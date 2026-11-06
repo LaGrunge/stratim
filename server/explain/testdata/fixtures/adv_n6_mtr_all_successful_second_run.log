@@ -1,0 +1,9 @@
+# want: mtr
+---
+Logging: ./mysql-test-run.pl --suite=engine
+engine.basic                             w1 [ fail ]
+mysqltest: At line 10: query 'CREATE TABLE t (a INT) ENGINE=engine' failed: 1286: Unknown storage engine 'engine'
+Aborting: engine.basic failed in default mode.
++ ./mysql-test-run.pl --suite=main --do-test=select
+main.select                              w1 [ pass ]   1200
+Completed: All 1 tests were successful.
