@@ -34,6 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -194,7 +195,7 @@ func TestRunReplaysSavedResponse(t *testing.T) {
 	assert.True(t, failed)
 	assert.Contains(t, out.String(), "pipeline #100")
 	assert.Regexp(t, `synthetic-logs time\s+900s\s+600s\s+OVER`, out.String())
-	assert.Contains(t, out.String(), "logs not checked: no API")
+	assert.Contains(t, out.String(), "logs and objectives not checked: no API")
 }
 
 func TestExitCode(t *testing.T) {
@@ -384,4 +385,21 @@ func TestKillBudgetCoversStopGrace(t *testing.T) {
 		assert.GreaterOrEqualf(t, b.MaxKillSeconds, grace+headroom,
 			"%s/%s: max_kill_seconds against the %ds stop grace", b.Workflow, b.Step, grace)
 	}
+}
+
+func TestCheckObjectives(t *testing.T) {
+	ok, within := 47.5, .96
+	breached, short := 9.0, .8
+	r := &sli.Report{WindowSeconds: 3600, Objectives: []sli.ObjectiveReport{
+		{Name: "pipeline_start_cold", Quantile: .95, TargetSeconds: 90, Count: 25, ValueSeconds: &ok, WithinTarget: &within, Status: sli.StatusOK},
+		{Name: "pipeline_start_warm", Quantile: .95, TargetSeconds: 5, Count: 10, ValueSeconds: &breached, WithinTarget: &short, Status: sli.StatusBreach},
+		{Name: "webhook_ack", Quantile: .95, TargetSeconds: .2, Status: sli.StatusNoData},
+	}}
+	results := CheckObjectives(r, []string{"pipeline_start_cold", "pipeline_start_warm", "webhook_ack", "gone"})
+	assert.Equal(t, []Result{
+		{Check: "objective pipeline_start_cold", Value: "47.5s, 96.0% of 25 within", Budget: "p95 ≤ 90s", OK: true},
+		{Check: "objective pipeline_start_warm", Value: "9s, 80.0% of 10 within", Budget: "p95 ≤ 5s", OK: false},
+		{Check: "objective webhook_ack", Value: "no data in 3600s", Budget: "p95 ≤ 0.2s", OK: true},
+		{Check: "objective gone", Value: "unknown to the server", Budget: "-", OK: false},
+	}, results)
 }

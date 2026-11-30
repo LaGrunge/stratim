@@ -33,6 +33,7 @@ import (
 	"os"
 	"text/tabwriter"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -66,7 +67,7 @@ func runMain(budgetsPath, pipelinePath string, getenv func(string) string, out i
 		if err != nil {
 			return false, err
 		}
-		src, logs = apiSource(cfg), &logSources{count: apiLogSource(cfg), status: apiStatusSource(cfg)}
+		src, logs = apiSource(cfg), &logSources{count: apiLogSource(cfg), status: apiStatusSource(cfg), slo: apiSLOSource(cfg)}
 	}
 	return run(budgets, src, logs, out)
 }
@@ -100,10 +101,11 @@ func fileSource(path string) source {
 	}
 }
 
-// logSources read the logs of steps.
+// logSources read the logs of steps, and the server's objectives.
 type logSources struct {
 	count  logSource
 	status statusSource
+	slo    sloSource
 }
 
 // run checks the pipeline from src, and the logs from logs unless it is nil.
@@ -116,17 +118,23 @@ func run(budgets Budgets, src source, logs *logSources, out io.Writer) (bool, er
 		return false, errors.New("no pipeline")
 	}
 	results := Check(p, budgets)
-	var countErr, statusErr error
+	var countErr, statusErr, sloErr error
 	if logs != nil {
 		var counted, seen []Result
 		counted, countErr = CheckLogs(p, budgets.Logs, logs.count)
 		seen, statusErr = CheckFinalizerLogs(p, budgets.Timeouts, logs.status)
 		results = append(append(results, counted...), seen...)
-	} else if len(budgets.Logs) > 0 || len(budgets.Timeouts) > 0 {
-		fmt.Fprintln(out, "logs not checked: no API")
+		if len(budgets.Objectives) > 0 && logs.slo != nil {
+			var r *sli.Report
+			if r, sloErr = logs.slo(); sloErr == nil {
+				results = append(results, CheckObjectives(r, budgets.Objectives)...)
+			}
+		}
+	} else if len(budgets.Logs) > 0 || len(budgets.Timeouts) > 0 || len(budgets.Objectives) > 0 {
+		fmt.Fprintln(out, "logs and objectives not checked: no API")
 	}
 	// report what was checked even when a log could not be read
-	return Failed(results), errors.Join(report(out, p.Number, results), countErr, statusErr)
+	return Failed(results), errors.Join(report(out, p.Number, results), countErr, statusErr, sloErr)
 }
 
 func report(out io.Writer, number int64, results []Result) error {

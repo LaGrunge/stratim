@@ -34,6 +34,33 @@ var flags = []cli.Flag{
 		Usage:   "interval at which the autoscaler will reconcile as duration string like 2h45m (https://pkg.go.dev/time#ParseDuration)",
 		Sources: cli.EnvVars("WOODPECKER_RECONCILIATION_INTERVAL"),
 	},
+	&cli.BoolFlag{
+		Name:    "queue-events",
+		Value:   true,
+		Usage:   "reconcile as soon as the server tells of a new pipeline, besides the interval",
+		Sources: cli.EnvVars("WOODPECKER_QUEUE_EVENTS"),
+	},
+	&cli.IntFlag{
+		Name:    "warm-agents",
+		Usage:   "agents kept up while warm-hours hold, with or without work (min-agents if more)",
+		Sources: cli.EnvVars("WOODPECKER_WARM_AGENTS"),
+	},
+	&cli.StringFlag{
+		Name:    "warm-hours",
+		Usage:   "when the warm agents are kept up, as in \"Mon-Fri 08:00-20:00\"; always if empty",
+		Sources: cli.EnvVars("WOODPECKER_WARM_HOURS"),
+	},
+	&cli.StringFlag{
+		Name:    "warm-timezone",
+		Value:   "UTC",
+		Usage:   "time zone of warm-hours, as in Europe/Berlin",
+		Sources: cli.EnvVars("WOODPECKER_WARM_TIMEZONE"),
+	},
+	&cli.StringFlag{
+		Name:    "metrics-server-addr",
+		Usage:   "address the autoscaler serves /metrics on, as :9002; none if empty",
+		Sources: cli.EnvVars("WOODPECKER_METRICS_SERVER_ADDR"),
+	},
 	&cli.StringFlag{
 		Name:    "pool-id",
 		Value:   "1",

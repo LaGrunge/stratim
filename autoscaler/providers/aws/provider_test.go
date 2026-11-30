@@ -121,7 +121,9 @@ func runRequest(instanceType, imageID, subnet, securityGroup string) func(*ec2.R
 		return in.InstanceType == ec2_types.InstanceType(instanceType) &&
 			aws.ToString(in.ImageId) == imageID &&
 			aws.ToString(in.SubnetId) == subnet &&
-			assert.ObjectsAreEqual([]string{securityGroup}, in.SecurityGroupIds)
+			assert.ObjectsAreEqual([]string{securityGroup}, in.SecurityGroupIds) &&
+			// a machine that shuts itself down goes away
+			in.InstanceInitiatedShutdownBehavior == ec2_types.ShutdownBehaviorTerminate
 	}
 }
 
