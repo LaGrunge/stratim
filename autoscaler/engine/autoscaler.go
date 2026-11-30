@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -56,6 +57,40 @@ type Autoscaler struct {
 	// unattributed until they connect, and scale-up in that window is bounded
 	// by the MaxAgents footprint as before.
 	pendingDeploys map[string]types.Capability
+
+	// now is the clock the warm hours are told on.
+	now func() time.Time
+}
+
+// SetClock has the autoscaler tell the time by now; for tests.
+func (a *Autoscaler) SetClock(now func() time.Time) {
+	a.now = now
+}
+
+// floor is how many agents the pool keeps up without work now: the
+// minimum, or the warm ones in their hours if more.
+func (a *Autoscaler) floor() int {
+	floor := a.config.MinAgents
+	if a.config.WarmAgents > floor && a.config.WarmHours.Holds(a.clock()) {
+		floor = a.config.WarmAgents
+	}
+	poolFloor.WithLabelValues(a.poolID()).Set(float64(floor))
+	return floor
+}
+
+func (a *Autoscaler) clock() time.Time {
+	if a.now == nil {
+		return time.Now()
+	}
+	return a.now()
+}
+
+// poolID is the pool the metrics are of.
+func (a *Autoscaler) poolID() string {
+	if a.config == nil {
+		return ""
+	}
+	return a.config.PoolID
 }
 
 // NewAutoscaler creates a new Autoscaler instance.
@@ -78,6 +113,7 @@ func NewAutoscaler(ctx context.Context, p types.Provider, client server.Client, 
 		pendingDeploys:       make(map[string]types.Capability),
 		providerCapabilities: caps,
 		scope:                instanceAdminPoolScope(),
+		now:                  time.Now,
 	}, nil
 }
 
@@ -90,9 +126,12 @@ func NewAutoscaler(ctx context.Context, p types.Provider, client server.Client, 
 // serve are excluded from the math — spinning up agents that can't run
 // them wouldn't help.
 func (a *Autoscaler) Reconcile(ctx context.Context) error {
+	// told whether the reconciliation gets to plan or not
+	a.floor()
 	if err := a.loadAgents(ctx); err != nil {
 		return fmt.Errorf("loading agents failed: %w", err)
 	}
+	poolAgents.WithLabelValues(a.poolID()).Set(float64(len(a.agents)))
 	if err := a.drainUnmatchedAgents(a.agentBuckets()); err != nil {
 		return fmt.Errorf("draining agents with unavailable capabilities failed: %w", err)
 	}

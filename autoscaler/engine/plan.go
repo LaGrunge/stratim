@@ -76,7 +76,7 @@ func (a *Autoscaler) planScaling(pending, running []woodpecker.Task) []bucketDec
 	}
 	finalDeltas := allocateBudget(states, rawDeltas, poolLimits{
 		Footprint: len(a.agents),
-		Min:       a.config.MinAgents,
+		Min:       a.floor(),
 		Max:       a.config.MaxAgents,
 	})
 

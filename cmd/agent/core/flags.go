@@ -84,6 +84,11 @@ var flags = []cli.Flag{
 		Value:   100,
 	},
 	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_ALIVE_FILE"),
+		Name:    "alive-file",
+		Usage:   "file the agent touches while it reaches its server or runs workflows, for the machine to end itself once it is stale; none if empty",
+	},
+	&cli.StringFlag{
 		Sources: cli.EnvVars("WOODPECKER_LOG_SPOOL_DIR"),
 		Name:    "log-spool-dir",
 		Usage:   "directory the logs not sent to the server yet wait in while it is unreachable; the system's temporary directory if empty",

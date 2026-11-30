@@ -49,7 +49,7 @@ const (
 
 	// Maximum amount of time between sending consecutive batched log messages.
 	// Controls the delay between the CI job generating a log record, and web users receiving it.
-	maxLogFlushPeriod time.Duration = time.Second
+	maxLogFlushPeriod time.Duration = 500 * time.Millisecond
 
 	// The end of a step waits at least maxLogFlushWait for the log lines
 	// queued before it to be sent, longer while the server is unreachable
