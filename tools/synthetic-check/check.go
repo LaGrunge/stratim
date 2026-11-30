@@ -45,6 +45,9 @@ type Budgets struct {
 	// Timeouts lists steps that must run into their timeout and what must
 	// follow them.
 	Timeouts []TimeoutBudget `json:"timeouts"`
+	// Objectives lists objectives of /api/v2/health/slo that must hold in
+	// its window, the run's pipeline among the ones observed.
+	Objectives []string `json:"objectives"`
 }
 
 // WorkflowBudget is what one workflow must end as and may last.

@@ -10,6 +10,7 @@
   },
   "overlapping": [["synthetic-parallel-a", "synthetic-parallel-b"]],
   "logs": [{ "workflow": "synthetic-logs", "step": "big-log", "lines": 3000000 }],
+  "objectives": ["pipeline_start_warm", "pipeline_start_cold"],
   "timeouts": [
     {
       "workflow": "synthetic-timeout",

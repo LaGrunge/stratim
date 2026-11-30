@@ -21,7 +21,12 @@ import (
 )
 
 type Config struct {
-	MinAgents              int
+	MinAgents int
+	// WarmAgents are kept up while WarmHours holds, the queue empty or not,
+	// so that a pipeline then starts without waiting for a machine; with
+	// MinAgents the higher counts. WarmHours nil holds always.
+	WarmAgents             int
+	WarmHours              *Schedule
 	MaxAgents              int
 	WorkflowsPerAgent      int
 	PoolID                 string

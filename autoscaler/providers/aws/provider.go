@@ -257,6 +257,9 @@ func (p *provider) DeployAgent(ctx context.Context, agent *woodpecker.Agent, cap
 		},
 		MinCount: aws.Int32(1),
 		MaxCount: aws.Int32(1),
+		// an agent's machine that shuts itself down, its server gone for
+		// long, goes away rather than waiting stopped
+		InstanceInitiatedShutdownBehavior: ec2_types.ShutdownBehaviorTerminate,
 		TagSpecifications: []ec2_types.TagSpecification{
 			{
 				ResourceType: "instance",
