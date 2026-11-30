@@ -7796,6 +7796,10 @@ const docTemplate = `{
                 },
                 "state": {
                     "$ref": "#/definitions/StatusValue"
+                },
+                "status_note": {
+                    "description": "StatusNote is a short note on the workflow its forge shows with the\nstatus, if it shows any (forge.Capabilities): a forge that took a\nstatus is sent it again when its note changes.",
+                    "type": "string"
                 }
             }
         }

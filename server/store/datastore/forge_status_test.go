@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -92,4 +93,57 @@ func TestForgeStatusCandidates(t *testing.T) {
 	count, err := store.engine.Count(new(model.ForgeStatus))
 	require.NoError(t, err)
 	assert.Zero(t, count)
+}
+
+// TestForgeStatusCandidatesNote: a status taken is unsent again when the
+// note of its workflow changes, and not while the note stays.
+func TestForgeStatusCandidatesNote(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
+	defer closer()
+
+	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusFailure, Event: model.EventPush}
+	_, err := store.engine.Insert(p)
+	require.NoError(t, err)
+	w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "test", State: model.StatusFailure}
+	require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+
+	// what the sender does when the forge took the status of w
+	took := func() {
+		require.NoError(t, store.ForgeStatusSet(&model.ForgeStatus{
+			WorkflowID: w.ID, PipelineID: p.ID, Value: model.ForgeStatusValue(p.Event, w.State, p.Status, w.StatusNote),
+		}))
+	}
+	unsent := func() bool {
+		got, err := store.ForgeStatusCandidates(0, 0, 100)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, w.StatusNote, got[0].StatusNote, "note read")
+		return got[0].Unsent()
+	}
+
+	took()
+	assert.False(t, unsent(), "taken, no note")
+	assert.Equal(t, "failure", model.ForgeStatusValue(p.Event, w.State, p.Status, ""), "a value without a note is as it was before notes")
+
+	w.StatusNote = "3 tests failed since abc123"
+	require.NoError(t, store.WorkflowUpdate(w))
+	assert.True(t, unsent(), "a note given: sent again")
+	took()
+	assert.False(t, unsent(), "the same note: not again")
+
+	w.StatusNote = "4 tests failed since abc123"
+	require.NoError(t, store.WorkflowUpdate(w))
+	assert.True(t, unsent(), "the note changed: sent again")
+	took()
+	assert.False(t, unsent())
+
+	w.StatusNote = strings.Repeat("ё", 1000) // longer than a value holds
+	require.NoError(t, store.WorkflowUpdate(w))
+	assert.True(t, unsent())
+	took()
+	assert.False(t, unsent(), "a long note is recorded")
+
+	w.StatusNote = ""
+	require.NoError(t, store.WorkflowUpdate(w))
+	assert.True(t, unsent(), "the note dropped: sent again")
 }

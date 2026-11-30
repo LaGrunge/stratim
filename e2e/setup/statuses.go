@@ -26,6 +26,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge/common"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -52,12 +54,29 @@ type Statuses struct {
 	taken     map[int64][]model.StatusValue // workflow ID -> states taken, in order
 	requested map[int64][]string            // pipeline ID -> workflows requested, each once, in order
 	requests  map[int64]int                 // pipeline ID -> status requests, taken or not
+	described map[int64][]string            // workflow ID -> descriptions taken, in order
+	noteMax   int                           // as the forge's capabilities say
 	failNext  int
 }
 
-func newStatuses() *Statuses {
-	return &Statuses{taken: make(map[int64][]model.StatusValue), requested: make(map[int64][]string), requests: make(map[int64]int)}
+func newStatuses(caps *forge.Capabilities) *Statuses {
+	s := &Statuses{
+		taken: make(map[int64][]model.StatusValue), requested: make(map[int64][]string), requests: make(map[int64]int),
+		described: make(map[int64][]string),
+	}
+	if caps != nil {
+		s.noteMax = caps.StatusDescriptionMax
+	}
+	return s
 }
+
+// describedForge is the mock forge telling what it can do.
+type describedForge struct {
+	*hookForge
+	caps forge.Capabilities
+}
+
+func (f *describedForge) Capabilities() forge.Capabilities { return f.caps }
 
 // FailNext makes the next n status requests fail as a forge that is down.
 func (s *Statuses) FailNext(n int) {
@@ -78,7 +97,17 @@ func (s *Statuses) status(_ context.Context, _ *model.User, _ *model.Repo, p *mo
 		return errors.New("forge unavailable")
 	}
 	s.taken[w.ID] = append(s.taken[w.ID], w.State)
+	// what a forge sends, as each does
+	s.described[w.ID] = append(s.described[w.ID], common.StatusDescription(w.State, w.StatusNote, s.noteMax))
 	return nil
+}
+
+// Described returns the descriptions of the statuses the forge took for
+// the workflow, in order.
+func (s *Statuses) Described(workflowID int64) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.described[workflowID])
 }
 
 // Taken returns the states the forge took for the workflow, in order.

@@ -1,0 +1,42 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package forge
+
+// Capabilities are what a forge can do beyond what every Forge does. The
+// server asks a forge what it can do, never which forge it is: a feature a
+// forge cannot carry is left out for that forge, and the server says so.
+//
+// The zero value is a forge that can do nothing more, as one that is not a
+// Describer. A field is added with the first feature that reads it.
+type Capabilities struct {
+	// StatusDescriptionMax is how many characters of a workflow's status
+	// note (model.Workflow.StatusNote) the forge shows with its status; 0
+	// when it shows none, and its statuses carry the usual description.
+	StatusDescriptionMax int
+}
+
+// Describer is a forge that tells what it can do.
+type Describer interface {
+	Capabilities() Capabilities
+}
+
+// CapabilitiesOf returns what f can do: none beyond a Forge if f does not
+// tell.
+func CapabilitiesOf(f Forge) Capabilities {
+	if d, ok := f.(Describer); ok {
+		return d.Capabilities()
+	}
+	return Capabilities{}
+}

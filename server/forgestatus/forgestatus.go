@@ -146,6 +146,7 @@ type Sender struct {
 	resentAt  time.Time      // when the last resent status was marked
 	resendAt  time.Time      // when the next request of a resent status may go
 	page      int            // candidates read at once
+	noNotes   map[int64]bool // forges told to show no status notes, by ID
 	wg        sync.WaitGroup // senders, for tests
 
 	// paced, for tests, learns the turn of each request of a resent status
@@ -221,6 +222,7 @@ func New(ctx context.Context, s Store, forgeOf func(*model.Repo) (forge.Forge, e
 		sent:       make(map[int64]string),
 		resending:  make(map[int64]int64),
 		page:       resendPage,
+		noNotes:    make(map[int64]bool),
 	}
 }
 
@@ -493,7 +495,7 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 	requested := false
 	for _, w := range l.marked(todo) {
 		seen[w.ID] = true
-		value := model.ForgeStatusValue(l.pipeline.Event, w.State, l.pipeline.Status)
+		value := model.ForgeStatusValue(l.pipeline.Event, w.State, l.pipeline.Status, w.StatusNote)
 		if s.sentValue(w.ID) == value {
 			s.done(w.ID, taken)
 			continue
@@ -508,6 +510,9 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 			}
 		}
 		requested = true
+		if w.StatusNote != "" {
+			s.tellNoNotes(l)
+		}
 		if todo.resend && s.paced != nil {
 			s.paced(turn)
 		}
@@ -651,10 +656,25 @@ func (s *Sender) load(pipelineID int64) (*loaded, error) {
 // it does.
 func (s *Sender) storeValue(pipeline *model.Pipeline, w *model.Workflow) {
 	err := s.store.ForgeStatusSet(&model.ForgeStatus{
-		WorkflowID: w.ID, PipelineID: pipeline.ID, Value: model.ForgeStatusValue(pipeline.Event, w.State, pipeline.Status),
+		WorkflowID: w.ID, PipelineID: pipeline.ID, Value: model.ForgeStatusValue(pipeline.Event, w.State, pipeline.Status, w.StatusNote),
 	})
 	if err != nil {
 		log.Warn().Err(err).Msgf("statuses of pipeline %d: cannot record the one of workflow %d", pipeline.ID, w.ID)
+	}
+}
+
+// tellNoNotes warns, once per forge, that the forge of the pipeline shows no
+// status notes, if it does not: its statuses go with the usual description.
+func (s *Sender) tellNoNotes(l *loaded) {
+	if forge.CapabilitiesOf(l.forge).StatusDescriptionMax > 0 {
+		return
+	}
+	s.mu.Lock()
+	told := s.noNotes[l.repo.ForgeID]
+	s.noNotes[l.repo.ForgeID] = true
+	s.mu.Unlock()
+	if !told {
+		log.Warn().Msgf("forge %s shows no status notes: the statuses of its workflows go with the usual description", l.forge.URL())
 	}
 }
 

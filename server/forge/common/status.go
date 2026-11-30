@@ -53,6 +53,21 @@ func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workfl
 	return ctx.String()
 }
 
+// StatusDescription is the description a forge shows with the status of a
+// workflow in state: its note (model.Workflow.StatusNote) on one line, cut
+// to limit characters; the usual description of the state when there is no
+// note or limit is 0, for a forge that shows none (forge.Capabilities).
+func StatusDescription(state model.StatusValue, note string, limit int) string {
+	note = model.StatusNoteText(note)
+	if note == "" || limit <= 0 {
+		return GetPipelineStatusDescription(state)
+	}
+	if runes := []rune(note); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return note
+}
+
 // GetPipelineStatusDescription is a helper function that generates a description
 // message for the current pipeline status.
 func GetPipelineStatusDescription(status model.StatusValue) string {

@@ -335,7 +335,7 @@ func (c *client) Status(ctx context.Context, u *model.User, repo *model.Repo, pi
 		State:       convertStatus(workflow.State),
 		URL:         common.GetPipelineStatusURL(repo, pipeline, workflow),
 		Key:         common.GetPipelineStatusContext(repo, pipeline, workflow),
-		Description: common.GetPipelineStatusDescription(workflow.State),
+		Description: common.StatusDescription(workflow.State, workflow.StatusNote, forge.CapabilitiesOf(c).StatusDescriptionMax),
 		Duration:    uint64((pipeline.Finished - pipeline.Started) * millisecondsInSecond),
 		Parent:      common.GetPipelineStatusContext(repo, pipeline, workflow),
 		DateAdded:   bitbucket.DateTime(time.Unix(pipeline.Started, 0)),

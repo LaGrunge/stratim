@@ -148,18 +148,35 @@ func (env *ServerEnv) DummyPipeline(event model.WebhookEvent) *model.Pipeline {
 // All resources are cleaned up via t.Cleanup.
 func StartServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta) *ServerEnv {
 	t.Helper()
+	return startServer(ctx, t, files, nil)
+}
+
+// StartDescribedServer is StartServer with a forge that tells it can do
+// caps (forge.Describer); the forge of StartServer does not tell.
+func StartDescribedServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta, caps forge.Capabilities) *ServerEnv {
+	t.Helper()
+	return startServer(ctx, t, files, &caps)
+}
+
+func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta, caps *forge.Capabilities) *ServerEnv {
+	t.Helper()
 	configLock.Lock()
 	defer configLock.Unlock()
 
 	memStore := newStore(ctx, t)
 	fixtures := seedFixtures(t, memStore)
-	statuses := newStatuses()
+	statuses := newStatuses(caps)
 	served := &Files{files: files}
 	mockForge := newMockForge(t, served, statuses)
 	stubHook(mockForge, fixtures.Repo)
 	hooks := &Deliveries{requests: make(map[string]*hookRequest)}
 
-	mgr, err := newTestManager(memStore, &hookForge{MockForge: mockForge, Deliveries: hooks})
+	hooked := &hookForge{MockForge: mockForge, Deliveries: hooks}
+	var theForge forge.Forge = hooked
+	if caps != nil {
+		theForge = &describedForge{hookForge: hooked, caps: *caps}
+	}
+	mgr, err := newTestManager(memStore, theForge)
 	require.NoError(t, err, "create services manager")
 
 	// as the server does (cmd/server): backed by the store
