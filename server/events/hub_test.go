@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 )
 
 var hubStart = time.Unix(t0, 0)
@@ -307,4 +308,24 @@ func TestHubSubscribers(t *testing.T) {
 	assert.Equal(t, 1, h.Subscribers())
 	sub.Close()
 	assert.Equal(t, 0, h.Subscribers())
+}
+
+func TestRecordDelivered(t *testing.T) {
+	at := hubStart
+	h := NewHub(Options{Now: func() time.Time { return at }})
+	sub, _ := h.Subscribe(Filter{}, Cursor{})
+	defer sub.Close()
+
+	at = hubStart.Add(time.Minute)
+	h.Append(Event{Type: PipelineCreated})
+	rec, ok, err := sub.TryNext()
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, at, rec.At, "taken on the hub's clock")
+
+	count, sum := sli.Totals(sli.StateToEvent)
+	rec.Delivered(at.Add(150 * time.Millisecond))
+	after, afterSum := sli.Totals(sli.StateToEvent)
+	assert.Equal(t, count+1, after)
+	assert.InDelta(t, .15, afterSum-sum, 1e-9)
 }

@@ -17,6 +17,7 @@ package router
 import (
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -27,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/metrics"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/header"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/token"
@@ -34,13 +36,13 @@ import (
 )
 
 // Load loads the router.
-func Load(noRouteHandler http.HandlerFunc, middleware ...gin.HandlerFunc) http.Handler {
-	e, _ := load(noRouteHandler, middleware...)
+func Load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) http.Handler {
+	e, _ := load(noRouteHandler, middlewares...)
 	return e
 }
 
 // load loads the router, and tells the routes open to bot tokens.
-func load(noRouteHandler http.HandlerFunc, middleware ...gin.HandlerFunc) (*gin.Engine, *session.BotRoutes) {
+func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin.Engine, *session.BotRoutes) {
 	e := gin.New()
 	e.UseRawPath = true
 	// the client's address comes from X-Forwarded-For only behind these
@@ -48,6 +50,9 @@ func load(noRouteHandler http.HandlerFunc, middleware ...gin.HandlerFunc) (*gin.
 		log.Error().Err(err).Msg("trusted proxies: not trusting any")
 		_ = e.SetTrustedProxies(nil)
 	}
+	// outside the recovery: a request whose handler panicked is timed with
+	// the 500 it answered
+	e.Use(middleware.Timing(time.Now))
 	e.Use(gin.Recovery())
 
 	e.Use(func(c *gin.Context) {
@@ -58,7 +63,7 @@ func load(noRouteHandler http.HandlerFunc, middleware ...gin.HandlerFunc) (*gin.
 	e.Use(header.NoCache)
 	e.Use(header.Options)
 	e.Use(header.Secure)
-	e.Use(middleware...)
+	e.Use(middlewares...)
 	e.Use(session.SetUser())
 	// the routes open to bot tokens, as apiRoutes registers them
 	bots := session.NewBotRoutes(server.Config.Server.RootPath)

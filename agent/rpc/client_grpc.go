@@ -430,6 +430,7 @@ func (c *client) EnqueueLog(logEntry *rpc.LogEntry) {
 		Line:     int32(logEntry.Line),
 		Time:     logEntry.Time,
 		Type:     int32(logEntry.Type),
+		Taken:    logEntry.Taken,
 	}
 }
 
@@ -576,6 +577,8 @@ func (c *client) sendLogs(ctx context.Context, entries []*proto.LogEntry) error 
 	// didn't either. backoff.Retry will keep trying through transient transport
 	// errors until MaxElapsedTime elapses.
 	_, err := retryRPC(ctx, c, "log", func() (*proto.Empty, error) {
+		// the server times the lines from it, on the agent's clock
+		req.Sent = time.Now().UnixMilli()
 		r, err := c.client.Log(ctx, req)
 		return r, classifyRPCErr(ctx, err)
 	})

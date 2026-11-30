@@ -102,6 +102,12 @@ type fifo struct {
 	// onCanceledExpired settles a canceled task whose lease expired before
 	// its Done: its agent is gone. Nil if not set.
 	onCanceledExpired func(task *model.Task)
+	// waits are why the tasks queued wait, by ID, to time their waits.
+	waits map[string]*waiting
+	// waitTick counts the ticks that noted why the tasks wait.
+	waitTick uint64
+	// now is the clock the waits are timed on.
+	now func() time.Time
 }
 
 // processTimeInterval is the time till the queue rearranges things,
@@ -136,6 +142,8 @@ func NewMemoryQueue(ctx context.Context) Queue {
 		extension:     constant.TaskTimeout,
 		canceledGrace: canceledLeaseGrace,
 		paused:        false,
+		waits:         make(map[string]*waiting),
+		now:           time.Now,
 	}
 	go q.process()
 	return q
@@ -148,6 +156,7 @@ func (q *fifo) PushAtOnce(_ context.Context, tasks []*model.Task) error {
 	for _, task := range tasks {
 		q.pending.PushBack(task)
 	}
+	q.startWaiting(tasks)
 	q.dirty = true
 	q.Unlock()
 	return nil
@@ -535,6 +544,7 @@ func (q *fifo) process() {
 
 		q.Lock()
 		if q.paused {
+			q.trackWaits()
 			q.Unlock()
 			continue
 		}
@@ -547,8 +557,10 @@ func (q *fifo) process() {
 		}
 		q.filterWaiting()
 		q.sortPending()
+		q.trackWaits()
 		for pending, worker := q.assignToWorker(); pending != nil && worker != nil; pending, worker = q.assignToWorker() {
 			task, _ := pending.Value.(*model.Task)
+			q.handedOut(task)
 			task.AgentID = worker.agentID
 			delete(q.workers, worker)
 			q.pending.Remove(pending)

@@ -25,6 +25,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 )
 
 const (
@@ -53,6 +54,14 @@ type Record struct {
 	Event Event
 	// Data is the event's JSON.
 	Data []byte
+	// At is when the hub took the event, on its clock.
+	At time.Time
+}
+
+// Delivered observes the time from the hub taking the event to now, when
+// it was written to a subscriber.
+func (r *Record) Delivered(now time.Time) {
+	sli.Since(sli.StateToEvent, r.At, now)
 }
 
 // Filter selects the events a subscriber gets. A zero field selects all.
@@ -190,7 +199,7 @@ func (h *Hub) Append(events ...Event) {
 			continue
 		}
 		h.nextID++
-		rec := Record{Event: e, Data: data}
+		rec := Record{Event: e, Data: data, At: h.now()}
 		h.ring.push(rec)
 		for s := range h.subs {
 			if s.filter.Match(&rec.Event) {

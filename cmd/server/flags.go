@@ -62,6 +62,12 @@ var flags = append([]cli.Flag{
 		Usage:   "time an active connection is allowed to stay open",
 		Value:   30 * time.Minute,
 	},
+	&cli.DurationFlag{
+		Sources: cli.EnvVars("WOODPECKER_DATABASE_SLOW_QUERY"),
+		Name:    "db-slow-query",
+		Usage:   "how long a database query takes to be logged as slow; 0 logs none",
+		Value:   250 * time.Millisecond,
+	},
 	&cli.UintFlag{
 		Sources: cli.EnvVars("WOODPECKER_DATABASE_MAX_RETRIES"),
 		Name:    "db-max-retries",
@@ -428,6 +434,23 @@ var flags = append([]cli.Flag{
 		Config: cli.StringConfig{
 			TrimSpace: true,
 		},
+	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("WOODPECKER_PPROF"),
+		Name:    "pprof",
+		Usage:   "serve the profiles of /api/debug/pprof to admins at any log level",
+	},
+	&cli.IntFlag{
+		Sources: cli.EnvVars("WOODPECKER_PROFILE_MUTEX_FRACTION"),
+		Name:    "profile-mutex-fraction",
+		Usage:   "on average 1/n of mutex contention events are in the mutex profile; 0 turns it off",
+		Value:   100,
+	},
+	&cli.DurationFlag{
+		Sources: cli.EnvVars("WOODPECKER_PROFILE_BLOCK_RATE"),
+		Name:    "profile-block-rate",
+		Usage:   "one blocking event per this much time blocked is in the block profile; 0 turns it off",
+		Value:   10 * time.Millisecond,
 	},
 	&cli.StringFlag{
 		Sources: cli.NewValueSourceChain(

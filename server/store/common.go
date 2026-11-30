@@ -22,6 +22,8 @@ type XORM struct {
 	MaxIdleConns    int
 	MaxOpenConns    int
 	ConnMaxLifetime time.Duration
+	// SlowQuery is how long a query takes to be logged as slow; never if 0.
+	SlowQuery time.Duration
 }
 
 // Opts are options for a new database connection.

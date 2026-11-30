@@ -1,0 +1,108 @@
+{
+  "status": "breach",
+  "window_seconds": 600,
+  "objectives": [
+    {
+      "name": "webhook_ack",
+      "description": "webhook answered",
+      "metric": "stratim_webhook_ack_seconds",
+      "quantile": 0.95,
+      "target_seconds": 0.2,
+      "count": 20,
+      "within_target": 0.95,
+      "value_seconds": 0.05,
+      "status": "ok"
+    },
+    {
+      "name": "webhook_to_pipeline",
+      "description": "webhook made into a pipeline",
+      "metric": "stratim_webhook_to_pipeline_seconds",
+      "quantile": 0.95,
+      "target_seconds": 1.5,
+      "count": 2,
+      "within_target": 0.5,
+      "value_seconds": 2.4,
+      "status": "breach"
+    },
+    {
+      "name": "pipeline_start_warm",
+      "description": "first workflow started on an agent that was there",
+      "metric": "stratim_pipeline_start_seconds",
+      "selector": "agent=\"warm\"",
+      "quantile": 0.95,
+      "target_seconds": 5,
+      "count": 1,
+      "within_target": 1,
+      "value_seconds": 4.875,
+      "status": "ok"
+    },
+    {
+      "name": "pipeline_start_cold",
+      "description": "first workflow started on an agent started for it",
+      "metric": "stratim_pipeline_start_seconds",
+      "selector": "agent=\"cold\"",
+      "quantile": 0.95,
+      "target_seconds": 90,
+      "count": 1,
+      "within_target": 1,
+      "value_seconds": 88.5,
+      "status": "ok"
+    },
+    {
+      "name": "state_to_event",
+      "description": "state change written to a subscriber",
+      "metric": "stratim_state_to_event_seconds",
+      "quantile": 0.95,
+      "target_seconds": 0.2,
+      "count": 1,
+      "within_target": 1,
+      "value_seconds": 0.0243,
+      "status": "ok"
+    },
+    {
+      "name": "event_to_forge_status",
+      "description": "workflow state taken by the forge",
+      "metric": "stratim_event_to_forge_status_seconds",
+      "quantile": 0.95,
+      "target_seconds": 3,
+      "count": 1,
+      "within_target": 1,
+      "value_seconds": 1.95,
+      "status": "ok"
+    },
+    {
+      "name": "log_lag",
+      "description": "log line from the agent stored",
+      "metric": "stratim_log_lag_seconds",
+      "quantile": 0.95,
+      "target_seconds": 1,
+      "count": 100,
+      "within_target": 0.99,
+      "value_seconds": 0.4899,
+      "status": "ok"
+    },
+    {
+      "name": "log_lag_p99",
+      "description": "log line from the agent stored, nearly all of them",
+      "metric": "stratim_log_lag_seconds",
+      "quantile": 0.99,
+      "target_seconds": 3,
+      "count": 100,
+      "within_target": 0.99,
+      "value_seconds": 0.5,
+      "status": "ok"
+    },
+    {
+      "name": "api_read",
+      "description": "API v2 read answered",
+      "metric": "stratim_http_request_duration_seconds",
+      "selector": "method=\"GET\",route=~\".*/api/v2/.*\"",
+      "quantile": 0.95,
+      "target_seconds": 0.1,
+      "count": 1,
+      "within_target": 1,
+      "value_seconds": 0.0243,
+      "status": "ok"
+    }
+  ]
+}

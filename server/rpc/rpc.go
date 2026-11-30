@@ -56,6 +56,8 @@ type RPC struct {
 	// killedCheckInterval replaces the const of the name when set; only
 	// tests set it.
 	killedCheckInterval time.Duration
+	// now is the clock the SLIs are timed on; time.Now if nil.
+	now func() time.Time
 }
 
 // Next blocks until it provides the next workflow to execute.
@@ -411,6 +413,7 @@ func (s *RPC) Init(c context.Context, strWorkflowID string, state rpc.WorkflowSt
 			log.Error().Err(err).Msgf("init: cannot update pipeline %d state", currentPipeline.ID)
 		case won:
 			currentPipeline = started
+			s.pipelineStarted(agent, started)
 		default:
 			if latest, err := s.store.GetPipeline(currentPipeline.ID); err == nil {
 				currentPipeline = latest
@@ -617,7 +620,9 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 		if transient.Is(err) {
 			return fmt.Errorf("store log entries: %w", err)
 		}
+		return nil
 	}
+	s.logsStored(rpcLogEntries)
 
 	return nil
 }
@@ -634,6 +639,8 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 		}
 	}
 
+	// an agent registers with no backend the first time only
+	booted := agent.Backend == "" && !agent.IsSystemAgent()
 	agent.Backend = info.Backend
 	agent.Platform = info.Platform
 	agent.Capacity = int32(info.Capacity)
@@ -643,6 +650,9 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 	err = s.store.AgentUpdate(agent)
 	if err != nil {
 		return -1, err
+	}
+	if booted {
+		s.agentBooted(agent)
 	}
 
 	return agent.ID, nil
