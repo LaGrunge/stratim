@@ -93,7 +93,7 @@ func (s *fakeStore) ForgeStatusCandidates(since, before int64, limit int) ([]*mo
 		for _, w := range s.workflows[id] {
 			if before == 0 || w.ID < before {
 				out = append(out, &model.ForgeStatusCandidate{
-					WorkflowID: w.ID, PipelineID: id, State: w.State, PipelineEvent: p.Event, PipelineStatus: p.Status, Value: s.taken[w.ID],
+					WorkflowID: w.ID, PipelineID: id, State: w.State, StatusNote: w.StatusNote, PipelineEvent: p.Event, PipelineStatus: p.Status, Value: s.taken[w.ID],
 				})
 			}
 		}
@@ -123,7 +123,7 @@ func (s *fakeStore) GetRepo(id int64) (*model.Repo, error) {
 	if s.noRepo {
 		return nil, store_types.ErrRecordNotExist
 	}
-	return &model.Repo{ID: id, UserID: 1, FullName: "octocat/hello"}, nil
+	return &model.Repo{ID: id, UserID: 1, FullName: "octocat/hello", ForgeID: id}, nil // a forge per repository
 }
 
 func (*fakeStore) GetUser(id int64) (*model.User, error) { return &model.User{ID: id}, nil }
@@ -149,6 +149,15 @@ func (s *fakeStore) set(pipelineID int64, status model.StatusValue, states ...mo
 		s.workflows[pipelineID] = append(s.workflows[pipelineID], &model.Workflow{
 			ID: pipelineID*100 + int64(i), PipelineID: pipelineID, Name: "w", State: state,
 		})
+	}
+}
+
+// note sets the status note of the workflows of pipeline 1.
+func (s *fakeStore) note(note string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, w := range s.workflows[1] {
+		w.StatusNote = note
 	}
 }
 
@@ -462,7 +471,7 @@ func TestPanicFreesThePipeline(t *testing.T) {
 	ff := &fakeForge{}
 	m := forge_mocks.NewMockForge(t)
 	first := true
-	m.On("Status", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return( //nolint:forbidigo // tests a panic
+	m.On("Status", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, u *model.User, r *model.Repo, p *model.Pipeline, w *model.Workflow) error {
 			if first {
 				first = false
@@ -490,7 +499,7 @@ func TestMarkDuringPanicSent(t *testing.T) {
 	m := forge_mocks.NewMockForge(t)
 	inside, release := make(chan struct{}), make(chan struct{})
 	first := true
-	m.On("Status", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return( //nolint:forbidigo // tests a panic
+	m.On("Status", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, u *model.User, r *model.Repo, p *model.Pipeline, w *model.Workflow) error {
 			if first {
 				first = false
@@ -837,7 +846,7 @@ func TestResentDoneWith(t *testing.T) {
 	t.Run("sender panicked", func(t *testing.T) {
 		st := newFakeStore()
 		m := forge_mocks.NewMockForge(t)
-		m.On("Status", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return( //nolint:forbidigo // tests a panic
+		m.On("Status", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 			func(context.Context, *model.User, *model.Repo, *model.Pipeline, *model.Workflow) error {
 				panic("boom") //nolint:forbidigo // tests a panic
 			},

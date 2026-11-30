@@ -14,6 +14,12 @@
 
 package model
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+)
+
 // ForgeStatus is the status of a workflow its forge last took, or refused
 // for good, as ForgeStatusValue gives it.
 type ForgeStatus struct {
@@ -28,27 +34,49 @@ func (ForgeStatus) TableName() string {
 }
 
 // ForgeStatusValue is what decides the status a forge shows of a workflow:
-// its state; and for a deployment, the status of its pipeline, which the
-// deployment shows. The rest of what a forge is sent (context, link,
-// description) follows from them or does not change.
+// its state and its status note; and for a deployment, the status of its
+// pipeline, which the deployment shows. The rest of what a forge is sent
+// (context, link) follows from them or does not change.
+//
+// The note is in the value whether the forge shows notes or not: a forge
+// that shows none is sent the same status again when a note changes, which
+// it takes as it took the first.
 //
 // The store keeps these values: changing what they are made of needs a
 // migration rewriting forge_statuses.value, or every status recorded is sent
-// again on the next start.
-func ForgeStatusValue(event WebhookEvent, workflowState, pipelineStatus StatusValue) string {
+// again on the next start. A workflow without a note has the value it had
+// before notes were.
+func ForgeStatusValue(event WebhookEvent, workflowState, pipelineStatus StatusValue, note string) string {
+	value := string(workflowState)
 	if event == EventDeploy {
-		return string(workflowState) + " " + string(pipelineStatus)
+		value += " " + string(pipelineStatus)
 	}
-	return string(workflowState)
+	if note = StatusNoteText(note); note != "" {
+		// a digest: a note may be longer than forge_statuses.value holds
+		sum := sha256.Sum256([]byte(note))
+		value += " note:" + hex.EncodeToString(sum[:noteDigestBytes])
+	}
+	return value
 }
 
+// StatusNoteText is a status note as a forge shows it: on one line, its
+// spaces collapsed; "" for a blank one.
+func StatusNoteText(note string) string {
+	return strings.Join(strings.Fields(note), " ")
+}
+
+// noteDigestBytes is how much of a note's digest a value keeps: enough that
+// two notes of a workflow do not share it by chance.
+const noteDigestBytes = 8
+
 // ForgeStatusCandidate is a workflow whose status its forge may not have
-// taken: its state, the event and status of its pipeline, and the
-// ForgeStatus value recorded ("" if none).
+// taken: its state and status note, the event and status of its pipeline,
+// and the ForgeStatus value recorded ("" if none).
 type ForgeStatusCandidate struct {
 	WorkflowID     int64        `xorm:"'workflow_id'"`
 	PipelineID     int64        `xorm:"'pipeline_id'"`
 	State          StatusValue  `xorm:"'state'"`
+	StatusNote     string       `xorm:"'status_note'"`
 	PipelineEvent  WebhookEvent `xorm:"'pipeline_event'"`
 	PipelineStatus StatusValue  `xorm:"'pipeline_status'"`
 	Value          string       `xorm:"'value'"`
@@ -56,5 +84,5 @@ type ForgeStatusCandidate struct {
 
 // Unsent tells whether the forge has not taken the current status.
 func (c *ForgeStatusCandidate) Unsent() bool {
-	return c.Value != ForgeStatusValue(c.PipelineEvent, c.State, c.PipelineStatus)
+	return c.Value != ForgeStatusValue(c.PipelineEvent, c.State, c.PipelineStatus, c.StatusNote)
 }

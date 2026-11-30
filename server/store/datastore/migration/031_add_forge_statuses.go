@@ -136,7 +136,7 @@ func seedForgeStatuses(sess *xorm.Session, since, settled int64) (int, error) {
 		for _, r := range rows {
 			if r.State.IsDone() && r.PipelineStatus.IsDone() {
 				statuses = append(statuses, &forgeStatusesV031{
-					WorkflowID: r.WorkflowID, PipelineID: r.PipelineID, Value: model.ForgeStatusValue(r.PipelineEvent, r.State, r.PipelineStatus),
+					WorkflowID: r.WorkflowID, PipelineID: r.PipelineID, Value: forgeStatusValueV031(r.PipelineEvent, r.State, r.PipelineStatus),
 				})
 			}
 		}
@@ -147,4 +147,14 @@ func seedForgeStatuses(sess *xorm.Session, since, settled int64) (int, error) {
 		}
 		seeded += len(statuses)
 	}
+}
+
+// forgeStatusValueV031 is model.ForgeStatusValue as it was when this
+// migration was written, of a workflow without a status note: what the
+// value is made of may change later, with a migration of its own.
+func forgeStatusValueV031(event model.WebhookEvent, workflowState, pipelineStatus model.StatusValue) string {
+	if event == model.EventDeploy {
+		return string(workflowState) + " " + string(pipelineStatus)
+	}
+	return string(workflowState)
 }

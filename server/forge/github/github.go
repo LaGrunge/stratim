@@ -48,7 +48,11 @@ const (
 	defaultAPI                 = "https://api.github.com/" // Default GitHub API URL
 	defaultPageSize            = 100
 	githubClientKey contextKey = "github_client"
+	// StatusDescriptionMax is the most a commit status description holds.
+	statusDescriptionMax = 140
 )
+
+var _ forge.Describer = (*client)(nil)
 
 // Opts defines configuration options.
 type Opts struct {
@@ -103,6 +107,11 @@ func (c *client) Name() string {
 // URL returns the root url of a configured forge.
 func (c *client) URL() string {
 	return c.url
+}
+
+// Capabilities tells what GitHub can do beyond a forge.
+func (c *client) Capabilities() forge.Capabilities {
+	return forge.Capabilities{StatusDescriptionMax: statusDescriptionMax}
 }
 
 // Login authenticates the session and returns the forge user details.
@@ -598,7 +607,7 @@ func (c *client) Status(ctx context.Context, user *model.User, repo *model.Repo,
 	_, resp, err := client.Repositories.CreateStatus(ctx, repo.Owner, repo.Name, pipeline.Commit, github.RepoStatus{
 		Context:     new(common.GetPipelineStatusContext(repo, pipeline, workflow)),
 		State:       new(convertStatus(workflow.State)),
-		Description: new(common.GetPipelineStatusDescription(workflow.State)),
+		Description: new(common.StatusDescription(workflow.State, workflow.StatusNote, c.Capabilities().StatusDescriptionMax)),
 		TargetURL:   new(common.GetPipelineStatusURL(repo, pipeline, workflow)),
 	})
 	return asStatusError(resp, err)
