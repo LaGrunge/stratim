@@ -67,6 +67,7 @@ message LogEntry {
   int32  line = 3;
   int32  type = 4; // 0 = stdout, 1 = stderr, 2 = exit-code, 3 = metadata, 4 = progress
   bytes  data = 5;
+  int64  taken = 6; // when the agent took the line, unix milliseconds on its clock; 0 from an older agent
 }
 
 message Filter {
@@ -121,6 +122,7 @@ message UpdateRequest {
 
 message LogRequest {
   repeated LogEntry logEntries = 1;
+  int64 sent = 2; // when the agent sent the request, unix milliseconds on its clock; 0 from an older agent
 }
 
 message Empty {

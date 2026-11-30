@@ -59,6 +59,7 @@ func (w *LineWriter) Write(p []byte) (n int, err error) {
 		Time:     int64(time.Since(w.startTime).Seconds()),
 		Type:     rpc.LogEntryStdout,
 		Line:     w.num,
+		Taken:    time.Now().UnixMilli(),
 	}
 
 	w.num++

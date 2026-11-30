@@ -35,6 +35,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -543,4 +544,51 @@ func TestRunStopsWhatItProcessesAfterAWhile(t *testing.T) {
 	// stopped: dispatch claims nothing
 	fx.inbox.dispatch(ctx, t.Context())
 	assert.Zero(t, fx.delivery(t, "other").Attempts)
+}
+
+func TestTimeToPipeline(t *testing.T) {
+	fx := newFixture(t)
+	fx.clock.Add(250 * time.Millisecond)
+	d := fx.receive(t, "timed")
+	count, sum := sli.Totals(sli.WebhookToPipeline)
+
+	// an attempt that made no pipeline is not timed, nor forgotten
+	fx.clock.Add(time.Second)
+	d.State = model.DeliveryPending
+	fx.inbox.timed(d, result{retry: true}, fx.clock.Now())
+	after, _ := sli.Totals(sli.WebhookToPipeline)
+	assert.Equal(t, count, after)
+
+	fx.clock.Add(500 * time.Millisecond)
+	d.State = model.DeliveryDone
+	fx.inbox.timed(d, result{state: model.DeliveryDone, pipeline: 1, queued: true}, fx.clock.Now())
+	after, afterSum := sli.Totals(sli.WebhookToPipeline)
+	assert.Equal(t, count+1, after)
+	assert.InDelta(t, 1.5, afterSum-sum, 1e-9, "from its arrival, to the millisecond")
+	assert.Empty(t, fx.inbox.arrived, "settled: forgotten")
+
+	// one received before the start counts from its second
+	before := &model.WebhookDelivery{ID: 99, Received: fx.clock.Now().Add(-3 * time.Second).Unix(), State: model.DeliveryDone}
+	fx.inbox.timed(before, result{queued: true}, fx.clock.Now())
+	_, lastSum := sli.Totals(sli.WebhookToPipeline)
+	assert.InDelta(t, 3.75, lastSum-afterSum, 1e-9)
+}
+
+func TestSettledDeliveryForgotten(t *testing.T) {
+	fx := newFixture(t)
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(fx.repo, skipped(), nil).Once()
+	fx.receive(t, "skip")
+	require.Len(t, fx.inbox.arrived, 1)
+	fx.run(t)
+	assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "skip").State)
+	assert.Empty(t, fx.inbox.arrived)
+}
+
+func TestPurgeForgetsOldArrivals(t *testing.T) {
+	fx := newFixture(t)
+	fx.inbox.arrived[41] = fx.clock.Now()
+	fx.inbox.arrived[42] = fx.clock.Now().Add(-giveUpAfter - time.Second)
+	fx.inbox.purge()
+	assert.Contains(t, fx.inbox.arrived, int64(41))
+	assert.NotContains(t, fx.inbox.arrived, int64(42), "settled before its arrival was noted: forgotten after all")
 }

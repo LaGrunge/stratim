@@ -82,6 +82,21 @@ func BlockHandler() gin.HandlerFunc {
 	}
 }
 
+// MutexHandler
+//
+//	@Summary		Get pprof stack traces of holders of contended mutexes
+//	@Description	Only available, when server was started with WOODPECKER_LOG_LEVEL=debug or WOODPECKER_PPROF=true
+//	@Router			/debug/pprof/mutex [get]
+//	@Produce		plain
+//	@Success		200
+//	@Tags			Process profiling and debugging
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+func MutexHandler() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		pprof.Handler("mutex").ServeHTTP(c.Writer, c.Request)
+	}
+}
+
 // ThreadCreateHandler
 //
 //	@Summary		Get pprof stack traces that led to the creation of new OS threads

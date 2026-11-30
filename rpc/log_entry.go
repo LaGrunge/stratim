@@ -35,6 +35,9 @@ type LogEntry struct {
 	Type     int    `json:"type,omitempty"`
 	Line     int    `json:"line,omitempty"`
 	Data     []byte `json:"data,omitempty"`
+	// Taken is when the agent took the line, in unix milliseconds; 0 if not
+	// known.
+	Taken int64 `json:"taken,omitempty"`
 }
 
 func (l *LogEntry) String() string {

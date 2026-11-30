@@ -48,6 +48,7 @@ func NewEngine(opts *store.Opts) (store.Store, error) {
 	engine.SetMaxOpenConns(opts.XORM.MaxOpenConns)
 	engine.SetMaxIdleConns(opts.XORM.MaxIdleConns)
 	engine.SetConnMaxLifetime(opts.XORM.ConnMaxLifetime)
+	engine.AddHook(newTimingHook(opts.XORM.SlowQuery, engine.DB().Stats))
 
 	return &storage{
 		engine: engine,

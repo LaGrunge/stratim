@@ -53,6 +53,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -150,6 +151,9 @@ type Sender struct {
 	// paced, for tests, learns the turn of each request of a resent status
 	// as the request goes; it is set before the first mark.
 	paced func(turn time.Time)
+	// now is the clock the time to a status taken is timed on; time.Now
+	// if nil. Tests set it before the first mark.
+	now func() time.Time
 }
 
 // marks are the workflows of one pipeline to sync.
@@ -157,9 +161,19 @@ type marks struct {
 	all       bool
 	workflows map[int64]bool
 	resend    bool // all of them are resent
+	// at is when each workflow was first marked on its own, and since when
+	// all were, live: a status is timed from it. None for one resent.
+	at    map[int64]time.Time
+	since time.Time
 }
 
 func (m *marks) add(o *marks) {
+	if o.all {
+		m.since = earliest(m.since, o.since)
+	}
+	for id, t := range o.at {
+		m.at[id] = earliest(m.at[id], t)
+	}
 	m.resend = (m.empty() || m.resend) && o.resend
 	m.all = m.all || o.all
 	for id := range o.workflows {
@@ -169,7 +183,26 @@ func (m *marks) add(o *marks) {
 
 func (m *marks) empty() bool { return !m.all && len(m.workflows) == 0 }
 
-func newMarks() *marks { return &marks{workflows: make(map[int64]bool)} }
+func newMarks() *marks {
+	return &marks{workflows: make(map[int64]bool), at: make(map[int64]time.Time)}
+}
+
+// markedAt is when the workflow was first marked live; zero if it was not.
+func (m *marks) markedAt(workflowID int64) time.Time {
+	t := m.at[workflowID]
+	if m.all {
+		t = earliest(t, m.since)
+	}
+	return t
+}
+
+// earliest is the earlier of the times that are set.
+func earliest(a, b time.Time) time.Time {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+		return b
+	}
+	return a
+}
 
 // New returns a sender that sends statuses until ctx is done; with refresh
 // it renews the token of a user if its forge needs it.
@@ -201,6 +234,7 @@ func (s *Sender) Pipeline(pipelineID int64) {
 	}
 	m := newMarks()
 	m.all = true
+	m.since = s.clock()
 	s.mark(pipelineID, m)
 }
 
@@ -211,6 +245,7 @@ func (s *Sender) Workflow(pipelineID, workflowID int64) {
 	}
 	m := newMarks()
 	m.workflows[workflowID] = true
+	m.at[workflowID] = s.clock()
 	s.mark(pipelineID, m)
 }
 
@@ -487,6 +522,9 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		}
 		switch result {
 		case taken:
+			if at := todo.markedAt(w.ID); !at.IsZero() {
+				sli.Since(sli.EventToForgeStatus, at, s.clock())
+			}
 			s.setSent(w.ID, value)
 			s.storeValue(l.pipeline, w)
 			if fl := p.failing[w.ID]; fl != nil && fl.value == value {
@@ -516,6 +554,9 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 			}
 			after = max(after, wait)
 			retry.workflows[w.ID] = true
+			if at := todo.markedAt(w.ID); !at.IsZero() {
+				retry.at[w.ID] = at
+			}
 		}
 		s.done(w.ID, result)
 		countStatus(result)
@@ -526,6 +567,14 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		}
 	}
 	return retry, after
+}
+
+// clock is the time the time to a status taken is timed on.
+func (s *Sender) clock() time.Time {
+	if s.now == nil {
+		return time.Now()
+	}
+	return s.now()
 }
 
 // errGone: what the statuses of a pipeline need is not in the store, so

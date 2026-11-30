@@ -54,6 +54,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/addon"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -69,6 +70,7 @@ func setupStore(ctx context.Context, c *cli.Command) (store.Store, error) {
 		MaxOpenConns:    c.Int("db-max-open-connections"),
 		MaxIdleConns:    c.Int("db-max-idle-connections"),
 		ConnMaxLifetime: c.Duration("db-max-connection-timeout"),
+		SlowQuery:       c.Duration("db-slow-query"),
 	}
 
 	if driver == "sqlite3" {
@@ -225,6 +227,7 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain)
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore)
+	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
 	server.Config.Services.Events = events.NewHub(events.Options{BufferSize: bufferSize})
 	server.Config.Services.Durations = summary.NewDurations(0)
 	if workers := c.Int("explain-workers"); workers > 0 {
@@ -254,6 +257,7 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 	// authentication
 	server.Config.Pipeline.AuthenticatePublicRepos = c.Bool("authenticate-public-repos")
 	server.Config.Server.AsyncRepositoryUpdate = c.Bool("async-repository-update")
+	server.Config.Server.Pprof = c.Bool("pprof")
 	server.Config.Server.TrustedProxies, err = parseTrustedProxies(c.StringSlice("trusted-proxies"))
 	if err != nil {
 		return fmt.Errorf("trusted-proxies: %w", err)

@@ -122,6 +122,7 @@ func TestBotRoutes(t *testing.T) {
 	env := newBotRouterEnv(t)
 	assert.Equal(t, []string{
 		"GET /api/v2/events",
+		"GET /api/v2/health/slo",
 		"GET /api/v2/pipelines/:pipeline_id/wait",
 		"GET /api/v2/steps/:step_id/explain",
 		"GET /api/v2/steps/:step_id/log",
@@ -172,7 +173,7 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		"POST /api/v2/pipelines/:pipeline_id/restart": fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {
-		if key == "GET /api/v2/whoami" {
+		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" {
 			continue // about no repo
 		}
 		path, ok := foreign[key]

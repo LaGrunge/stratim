@@ -16,6 +16,7 @@ package router
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
@@ -24,6 +25,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 )
 
@@ -264,6 +266,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		stream := apiBase.Group("/stream")
 		{
+			stream.Use(middleware.LongLived)
 			stream.GET("/logs/:repo_id/:pipeline/:step_id",
 				session.SetRepo(),
 				session.SetPerm(),
@@ -273,16 +276,19 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 		}
 
 		v2 := apiBase.Group("/v2")
+		v2.Use(middleware.ServerTiming(time.Now))
 		{
 			// the only routes open to bot tokens, with the scope each needs
 			read := func(audit session.BotAudit) session.BotRoute {
 				return session.BotRoute{Scope: model.BotScopeRead, Audit: audit}
 			}
 			bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), api.WhoamiV2)
+			bots.Handle(v2, http.MethodGet, "/health/slo", read(session.BotAuditNone),
+				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
 			bots.Handle(v2, http.MethodGet, "/events", read(session.BotAuditNone),
-				session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
+				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),
-				session.MustUser(), api.WaitPipelineV2(server.Config.Services.Events, server.Config.Services.Durations))
+				middleware.LongLived, session.MustUser(), api.WaitPipelineV2(server.Config.Services.Events, server.Config.Services.Durations))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/explain", read(session.BotAuditStep),
 				session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log", read(session.BotAuditStep),
@@ -302,7 +308,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			}
 		}
 
-		if zerolog.GlobalLevel() <= zerolog.DebugLevel {
+		if zerolog.GlobalLevel() <= zerolog.DebugLevel || server.Config.Server.Pprof {
 			debugger := apiBase.Group("/debug")
 			{
 				debugger.Use(session.MustAdmin())
@@ -310,6 +316,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				debugger.GET("/pprof/heap", debug.HeapHandler())
 				debugger.GET("/pprof/goroutine", debug.GoroutineHandler())
 				debugger.GET("/pprof/block", debug.BlockHandler())
+				debugger.GET("/pprof/mutex", debug.MutexHandler())
 				debugger.GET("/pprof/threadcreate", debug.ThreadCreateHandler())
 				debugger.GET("/pprof/cmdline", debug.CmdlineHandler())
 				debugger.GET("/pprof/profile", debug.ProfileHandler())

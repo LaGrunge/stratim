@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
@@ -70,7 +71,7 @@ func TestWriteLogBatchFirstError(t *testing.T) {
 			written := []string{}
 			err := writeLogBatch(&proto.LogRequest{LogEntries: []*proto.LogEntry{
 				{StepUuid: "a", Line: 0}, {StepUuid: "a", Line: 1}, {StepUuid: "b", Line: 0},
-			}}, func(step string, entries []*rpc.LogEntry) error {
+			}}, time.Now(), func(step string, entries []*rpc.LogEntry) error {
 				if step == tc.fail {
 					return mysql.ErrInvalidConn
 				}

@@ -157,7 +157,7 @@ func (s *WoodpeckerServer) Extend(c context.Context, req *proto.ExtendRequest) (
 }
 
 func (s *WoodpeckerServer) Log(c context.Context, req *proto.LogRequest) (*proto.Empty, error) {
-	err := writeLogBatch(req, func(stepUUID string, entries []*rpc.LogEntry) error {
+	err := writeLogBatch(req, time.Now(), func(stepUUID string, entries []*rpc.LogEntry) error {
 		if err := s.peer.Log(c, stepUUID, entries); err != nil {
 			log.Error().Err(err).Msg("could not write log entries")
 			return err
@@ -167,10 +167,15 @@ func (s *WoodpeckerServer) Log(c context.Context, req *proto.LogRequest) (*proto
 	return new(proto.Empty), err
 }
 
-// writeLogBatch writes the entries of req with write, step by step, in
-// order: all of them, returning the first error. The agent sends the whole
-// batch again on an error: the lines written already are dropped then.
-func writeLogBatch(req *proto.LogRequest, write func(stepUUID string, entries []*rpc.LogEntry) error) error {
+// writeLogBatch writes the entries of req, received then, with write, step
+// by step, in order: all of them, returning the first error. The agent sends
+// the whole batch again on an error: the lines written already are dropped
+// then.
+//
+// When an entry was taken is told on the agent's clock; it is moved to the
+// server's by the time from it to the request sent, on the same clock, so
+// that the clocks of agent and server need not agree.
+func writeLogBatch(req *proto.LogRequest, received time.Time, write func(stepUUID string, entries []*rpc.LogEntry) error) error {
 	var (
 		entries  []*rpc.LogEntry
 		stepUUID string
@@ -191,6 +196,7 @@ func writeLogBatch(req *proto.LogRequest, write func(stepUUID string, entries []
 			Time:     reqEntry.GetTime(),
 			StepUUID: reqEntry.GetStepUuid(),
 			Type:     int(reqEntry.GetType()),
+			Taken:    takenOnServer(reqEntry.GetTaken(), req.GetSent(), received),
 		}
 		if entry.StepUUID != stepUUID {
 			flush()
@@ -229,4 +235,14 @@ func (s *WoodpeckerServer) ReportHealth(c context.Context, req *proto.ReportHeal
 	res := new(proto.Empty)
 	err := s.peer.ReportHealth(c, req.GetStatus())
 	return res, err
+}
+
+// takenOnServer is when an entry taken then, in a request sent then, both
+// on the agent's clock in unix milliseconds, was taken on the server's
+// clock: 0 if the agent does not tell.
+func takenOnServer(taken, sent int64, received time.Time) int64 {
+	if taken <= 0 || sent <= 0 {
+		return 0
+	}
+	return received.UnixMilli() - max(sent-taken, 0)
 }

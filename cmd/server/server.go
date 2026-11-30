@@ -44,6 +44,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/web"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
@@ -137,6 +138,14 @@ func run(ctx context.Context, c *cli.Command) error {
 	log.Info().Msgf("starting Woodpecker server with version '%s'", version.String())
 
 	metric.StartMetricsCollector(ctx, c, _store)
+	if err := sli.Register(prometheus.DefaultRegisterer); err != nil {
+		return fmt.Errorf("register the SLI metrics: %w", err)
+	}
+	go server.Config.Services.SLO.Run(ctx)
+	if zerolog.GlobalLevel() <= zerolog.DebugLevel || server.Config.Server.Pprof {
+		// only where they are served: they cost a little
+		setupContentionProfiles(c)
+	}
 
 	// the statuses not through when the server stopped, in the background
 	server.Config.Services.Statuses.Resend(ctx)
