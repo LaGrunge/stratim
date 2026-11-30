@@ -16,12 +16,15 @@ package main
 
 import (
 	"context"
+	// The warm hours' time zone: the image has no zone files.
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	_ "github.com/joho/godotenv/autoload"
 	"github.com/prometheus/client_golang/prometheus"
@@ -72,11 +75,10 @@ func setupProvider(ctx context.Context, cmd *cli.Command, config *config.Config)
 func run(ctx context.Context, cmd *cli.Command) error {
 	log.Log().Msgf("starting autoscaler with version '%s'", version.String())
 
-	httpClient, serverURL, err := server.NewHTTPClient(ctx, cmd)
+	client, err := server.NewClient(ctx, cmd)
 	if err != nil {
 		return err
 	}
-	client := woodpecker.NewClient(serverURL, httpClient)
 
 	agentEnvironment := make(map[string]string)
 	for _, env := range cmd.StringSlice("agent-env") {
@@ -103,6 +105,9 @@ func run(ctx context.Context, cmd *cli.Command) error {
 
 	warmHours, err := parseWarmHours(cmd.String("warm-hours"), cmd.String("warm-timezone"))
 	if err != nil {
+		return err
+	}
+	if err := checkWarmAgents(cmd.Int("warm-agents"), cmd.Int("max-agents"), warmHours); err != nil {
 		return err
 	}
 
@@ -177,8 +182,8 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	// however long one takes; the server's events start one as soon as a
 	// pipeline is made, the interval catching what they miss.
 	kicks := engine.NewKicks()
-	if cmd.Bool("queue-events") {
-		go server.NewQueueWatcher(httpClient, serverURL, kicks.Kick).Run(ctx)
+	if events, ok := client.(woodpecker.Client); ok && cmd.Bool("queue-events") {
+		go server.NewQueueWatcher(events, kicks.Kick).Run(ctx)
 	}
 	autoscaler.Run(ctx, reconciliationInterval, kicks)
 	return nil
@@ -197,6 +202,20 @@ func parseWarmHours(hours, timezone string) (*config.Schedule, error) {
 	return config.ParseSchedule(hours, loc)
 }
 
+// checkWarmAgents refuses warm agents the pool cannot hold, and hours
+// without warm agents.
+func checkWarmAgents(warm, maxAgents int, hours *config.Schedule) error {
+	switch {
+	case warm < 0:
+		return fmt.Errorf("warm-agents must not be negative, got %d", warm)
+	case warm > maxAgents:
+		return fmt.Errorf("warm-agents (%d) is more than max-agents (%d)", warm, maxAgents)
+	case warm == 0 && hours != nil:
+		return errors.New("warm-hours is set but warm-agents is 0")
+	}
+	return nil
+}
+
 // startMetricsServer serves /metrics on addr until ctx is done; nothing if
 // addr is empty.
 func startMetricsServer(ctx context.Context, addr string) error {
@@ -210,13 +229,18 @@ func startMetricsServer(ctx context.Context, addr string) error {
 	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second} //nolint:mnd
+	// bound now: an address that cannot be served stops the start
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("metrics-server-addr: %w", err)
+	}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second} //nolint:mnd
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
 	}()
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error().Err(err).Str("addr", addr).Msg("metrics server failed")
 		}
 	}()

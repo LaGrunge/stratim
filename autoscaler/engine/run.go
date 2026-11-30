@@ -26,6 +26,10 @@ import (
 // API is not asked more than once a second.
 const minKickGap = time.Second
 
+// kickSettle is how long a reconciliation the queue started waits at
+// least: the server tells of a pipeline before its workflows are queued.
+const kickSettle = 300 * time.Millisecond
+
 // Kicks wake the autoscaler up: Kick asks for a reconciliation now. Kicks
 // that come while one is due are one.
 type Kicks struct {
@@ -45,9 +49,9 @@ func (k *Kicks) Kick() {
 	}
 }
 
-// Run reconciles the pool every interval, and as soon as kicks ask for it,
-// until ctx is done. A reconciliation the queue started follows the one
-// before by minKickGap at least.
+// Run reconciles the pool every interval, and kickSettle after kicks ask
+// for it, until ctx is done. A reconciliation the queue started follows the
+// one before by minKickGap at least.
 func (a *Autoscaler) Run(ctx context.Context, every time.Duration, kicks *Kicks) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -60,7 +64,7 @@ func (a *Autoscaler) Run(ctx context.Context, every time.Duration, kicks *Kicks)
 		case <-ticker.C:
 		case <-kicks.c:
 			trigger = TriggerQueue
-			if wait := minKickGap - time.Since(last); wait > 0 {
+			if wait := max(minKickGap-time.Since(last), kickSettle); wait > 0 {
 				select {
 				case <-ctx.Done():
 					return

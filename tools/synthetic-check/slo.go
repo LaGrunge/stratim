@@ -27,9 +27,15 @@ import (
 // sloSource reads how the server's objectives fared.
 type sloSource func() (*sli.Report, error)
 
+// minObservations is how many observations a breached objective needs to
+// fail the check: a night sees few pipelines, and one slow machine start of
+// them all, or of another pipeline that hour, is no breach to fail on.
+const minObservations = 5
+
 // CheckObjectives tells whether each objective named held in the report's
-// window: one breached fails, one without observations is reported and
-// passes, one the report does not have fails.
+// window: one breached on minObservations or more fails; one breached on
+// fewer, or without observations, is reported and passes; one the report
+// does not have fails.
 func CheckObjectives(r *sli.Report, names []string) []Result {
 	byName := make(map[string]sli.ObjectiveReport, len(r.Objectives))
 	for _, o := range r.Objectives {
@@ -48,7 +54,11 @@ func CheckObjectives(r *sli.Report, names []string) []Result {
 		if o.ValueSeconds != nil && o.WithinTarget != nil {
 			value = fmt.Sprintf("%s, %.1f%% of %d within", seconds2(*o.ValueSeconds), *o.WithinTarget*100, o.Count) //nolint:mnd
 		}
-		results = append(results, Result{Check: check, Value: value, Budget: budget, OK: o.Status != sli.StatusBreach})
+		failed := o.Status == sli.StatusBreach && o.Count >= minObservations
+		if o.Status == sli.StatusBreach && !failed {
+			value += fmt.Sprintf(" (too few to judge: %d needed)", minObservations)
+		}
+		results = append(results, Result{Check: check, Value: value, Budget: budget, OK: !failed})
 	}
 	return results
 }

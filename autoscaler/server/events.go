@@ -15,107 +15,92 @@
 package server
 
 import (
-	"bufio"
 	"context"
-	"errors"
-	"fmt"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 const (
-	// The events that put work in the queue: a pipeline made, by a webhook,
-	// a cron, a restart or by hand.
-	queueEventTypes = "pipeline.created"
-
-	// How long the watcher waits before it subscribes again, at first and
-	// at most.
-	firstResubscribeWait = time.Second
-	maxResubscribeWait   = time.Minute
-
-	// A stream that lasted this long was a working one: the wait before the
-	// next starts over.
-	healthyStream = time.Minute
-
-	// The longest line of the stream read: an event's data is far less.
-	maxLine = 1 << 20
+	// How long the watcher waits before it follows the events again, once a
+	// follower gave up or the server ended the stream for good.
+	followAgainAfter = time.Minute
+	// When a pipeline made is kicked for a second time: the server tells of
+	// it before its workflows are queued, and the first reconciliation may
+	// come before they are.
+	kickAgainAfter = 3 * time.Second
 )
 
 // QueueWatcher tells when the server's queue may have work it had not: it
 // follows the server's events, and kicks on each that puts work in the
-// queue. It also kicks each time it subscribes again, for what it may have
-// missed meanwhile. Events are a hint: the caller still looks at the queue,
-// and on a timer too, for the ones that never come.
+// queue, a pipeline made by a webhook, a cron, a restart or by hand, and
+// again a little later. It also kicks each time a stream starts, and when
+// the server tells events were missed. Events are a hint: the caller still
+// looks at the queue, and on a timer too, for the ones that never come.
 type QueueWatcher struct {
-	client    *http.Client
-	serverURL string
-	kick      func()
+	client woodpecker.Client
+	kick   func()
+	// opt tunes the follower; tests make it quicker.
+	opt woodpecker.EventsFollowOptions
+	// again is the wait before following again; kickAgain before kicking a
+	// pipeline made a second time.
+	again, kickAgain time.Duration
 }
 
-// NewQueueWatcher returns a watcher of the server at serverURL, which
-// calls kick; client carries the server's token.
-func NewQueueWatcher(client *http.Client, serverURL string, kick func()) *QueueWatcher {
-	return &QueueWatcher{client: client, serverURL: strings.TrimRight(serverURL, "/"), kick: kick}
+// NewQueueWatcher returns a watcher of the server client talks to, which
+// calls kick.
+func NewQueueWatcher(client woodpecker.Client, kick func()) *QueueWatcher {
+	// pipeline.created is told at the severity info, below the default
+	info := woodpecker.SeverityInfo
+	return &QueueWatcher{
+		client: client,
+		kick:   kick,
+		opt: woodpecker.EventsFollowOptions{PipelineEventsOptions: woodpecker.PipelineEventsOptions{
+			Types:       []woodpecker.PipelineEventType{woodpecker.PipelineCreated},
+			MinSeverity: &info,
+		}},
+		again:     followAgainAfter,
+		kickAgain: kickAgainAfter,
+	}
 }
 
-// Run follows the events until ctx is done, subscribing again whenever a
-// stream ends.
+// Run follows the events until ctx is done.
 func (w *QueueWatcher) Run(ctx context.Context) {
-	wait := firstResubscribeWait
-	for ctx.Err() == nil {
-		started := time.Now()
+	for {
 		err := w.follow(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		if time.Since(started) >= healthyStream {
-			wait = firstResubscribeWait
-		}
-		log.Warn().Err(err).Dur("again-in", wait).Msg("queue events: the stream ended, the timer still reconciles")
+		log.Warn().Err(err).Dur("again-in", w.again).Msg("queue events: not followed, the timer still reconciles")
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(w.again):
 		}
-		wait = min(wait*2, maxResubscribeWait) //nolint:mnd
 	}
 }
 
-// errStreamEnded: the server ended the stream, as it does when it stops.
-var errStreamEnded = errors.New("the server ended the stream")
-
-// follow reads one stream until it ends, kicking once it is open and on
-// each event of work.
+// follow follows the events with one follower until it ends: it reconnects
+// on its own, from the last event, and takes a silent stream for dead.
 func (w *QueueWatcher) follow(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.serverURL+"/api/v2/events?types="+queueEventTypes, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	resp, err := w.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("subscribe: %s", resp.Status)
-	}
-
-	// what came while it was not subscribed
-	w.kick()
-	lines := bufio.NewScanner(resp.Body)
-	lines.Buffer(make([]byte, 0, maxLine), maxLine)
-	for lines.Scan() {
-		name, value, _ := strings.Cut(lines.Text(), ": ")
-		if name == "event" && value == queueEventTypes {
+	f := woodpecker.NewEventsFollower(w.client, w.opt)
+	defer f.Close()
+	for {
+		frame, err := f.Next(ctx)
+		if err != nil {
+			return err
+		}
+		switch frame.Kind {
+		case woodpecker.FollowedHello, woodpecker.FollowedReset, woodpecker.FollowedUndecodable:
+			// a stream started, or events were missed
 			w.kick()
+		case woodpecker.FollowedEvent:
+			if frame.Event != nil && frame.Event.Type == woodpecker.PipelineCreated {
+				w.kick()
+				time.AfterFunc(w.kickAgain, w.kick)
+			}
 		}
 	}
-	if err := lines.Err(); err != nil {
-		return err
-	}
-	return errStreamEnded
 }

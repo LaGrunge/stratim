@@ -42,18 +42,26 @@ func (a *Autoscaler) cleanupDanglingAgents(ctx context.Context) error {
 		providerSet[name] = struct{}{}
 	}
 
+	// counted before any removal, which may fail half way
 	providerOnly, serverOnly := 0, 0
-	defer func() {
-		poolDrift.WithLabelValues(a.poolID(), "provider").Set(float64(providerOnly))
-		poolDrift.WithLabelValues(a.poolID(), "server").Set(float64(serverOnly))
-	}()
+	for name := range providerSet {
+		if _, ok := a.agents[name]; !ok {
+			providerOnly++
+		}
+	}
+	for name := range a.agents {
+		if _, ok := providerSet[name]; !ok {
+			serverOnly++
+		}
+	}
+	poolDrift.WithLabelValues(a.poolID(), "provider").Set(float64(providerOnly))
+	poolDrift.WithLabelValues(a.poolID(), "server").Set(float64(serverOnly))
 
 	// On provider but not on woodpecker → tear down on the provider.
 	for name := range providerSet {
 		if _, ok := a.agents[name]; ok {
 			continue
 		}
-		providerOnly++
 		log.Info().Str("agent", name).Str("reason", "not found on woodpecker").Msg("remove agent")
 		if err := a.provider.RemoveAgent(ctx, &woodpecker.Agent{Name: name}); err != nil {
 			return fmt.Errorf("types.RemoveAgent: %w", err)
@@ -65,7 +73,6 @@ func (a *Autoscaler) cleanupDanglingAgents(ctx context.Context) error {
 		if _, ok := providerSet[name]; ok {
 			continue
 		}
-		serverOnly++
 		log.Info().Str("agent", name).Str("reason", "not found on provider").Msg("remove agent")
 		if err := a.client.AgentDelete(agent.ID); err != nil {
 			return fmt.Errorf("client.AgentDelete: %w", err)
