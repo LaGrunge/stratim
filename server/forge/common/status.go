@@ -17,7 +17,6 @@ package common
 import (
 	"bytes"
 	"fmt"
-	"strings"
 	"text/template"
 
 	"github.com/rs/zerolog/log"
@@ -59,7 +58,7 @@ func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workfl
 // to limit characters; the usual description of the state when there is no
 // note or limit is 0, for a forge that shows none (forge.Capabilities).
 func StatusDescription(state model.StatusValue, note string, limit int) string {
-	note = strings.Join(strings.Fields(note), " ")
+	note = model.StatusNoteText(note)
 	if note == "" || limit <= 0 {
 		return GetPipelineStatusDescription(state)
 	}

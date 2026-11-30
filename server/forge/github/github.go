@@ -607,7 +607,7 @@ func (c *client) Status(ctx context.Context, user *model.User, repo *model.Repo,
 	_, resp, err := client.Repositories.CreateStatus(ctx, repo.Owner, repo.Name, pipeline.Commit, github.RepoStatus{
 		Context:     new(common.GetPipelineStatusContext(repo, pipeline, workflow)),
 		State:       new(convertStatus(workflow.State)),
-		Description: new(common.StatusDescription(workflow.State, workflow.StatusNote, statusDescriptionMax)),
+		Description: new(common.StatusDescription(workflow.State, workflow.StatusNote, c.Capabilities().StatusDescriptionMax)),
 		TargetURL:   new(common.GetPipelineStatusURL(repo, pipeline, workflow)),
 	})
 	return asStatusError(resp, err)

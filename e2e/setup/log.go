@@ -22,6 +22,8 @@ import (
 	"slices"
 	"sync"
 	"testing"
+
+	"github.com/rs/zerolog"
 )
 
 // Log is what the server logged since CaptureLog.
@@ -71,9 +73,13 @@ func LogWriter(out io.Writer) io.Writer {
 }
 
 // CaptureLog keeps what the server logs, through LogWriter, from now until
-// the test ends.
+// the test ends: warnings at least, whatever WOODPECKER_LOG_LEVEL says.
 func CaptureLog(t *testing.T) *Log {
 	t.Helper()
+	if level := zerolog.GlobalLevel(); level > zerolog.WarnLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		t.Cleanup(func() { zerolog.SetGlobalLevel(level) })
+	}
 	l := &Log{}
 	tee.mu.Lock()
 	tee.logs = append(tee.logs, l)

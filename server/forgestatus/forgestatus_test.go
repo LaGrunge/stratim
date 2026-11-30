@@ -123,7 +123,7 @@ func (s *fakeStore) GetRepo(id int64) (*model.Repo, error) {
 	if s.noRepo {
 		return nil, store_types.ErrRecordNotExist
 	}
-	return &model.Repo{ID: id, UserID: 1, FullName: "octocat/hello"}, nil
+	return &model.Repo{ID: id, UserID: 1, FullName: "octocat/hello", ForgeID: id}, nil // a forge per repository
 }
 
 func (*fakeStore) GetUser(id int64) (*model.User, error) { return &model.User{ID: id}, nil }

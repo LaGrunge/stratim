@@ -335,7 +335,9 @@ linters:
       - std-error-handling
     rules:
       # forges, and the code that sets them up from the configuration, know
-      # their names; the rest asks what a forge can do
+      # their names; the rest asks what a forge can do. The text is that of
+      # the two forbidigo messages on forge names: keep them in step. Code
+      # outside the forges holds a forge.Forge, which is what is matched.
       - linters:
           - forbidigo
         path: ^server/forge/|^server/services/setup\.go$|^e2e/setup/|_test\.go$

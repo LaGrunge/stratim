@@ -17,6 +17,7 @@ package model
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 )
 
 // ForgeStatus is the status of a workflow its forge last took, or refused
@@ -50,12 +51,18 @@ func ForgeStatusValue(event WebhookEvent, workflowState, pipelineStatus StatusVa
 	if event == EventDeploy {
 		value += " " + string(pipelineStatus)
 	}
-	if note != "" {
+	if note = StatusNoteText(note); note != "" {
 		// a digest: a note may be longer than forge_statuses.value holds
 		sum := sha256.Sum256([]byte(note))
 		value += " note:" + hex.EncodeToString(sum[:noteDigestBytes])
 	}
 	return value
+}
+
+// StatusNoteText is a status note as a forge shows it: on one line, its
+// spaces collapsed; "" for a blank one.
+func StatusNoteText(note string) string {
+	return strings.Join(strings.Fields(note), " ")
 }
 
 // noteDigestBytes is how much of a note's digest a value keeps: enough that
