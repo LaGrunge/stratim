@@ -227,7 +227,7 @@ type LogEntry struct {
 	Line          int32                  `protobuf:"varint,3,opt,name=line,proto3" json:"line,omitempty"`
 	Type          int32                  `protobuf:"varint,4,opt,name=type,proto3" json:"type,omitempty"` // 0 = stdout, 1 = stderr, 2 = exit-code, 3 = metadata, 4 = progress
 	Data          []byte                 `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`
-	Taken         int64                  `protobuf:"varint,6,opt,name=taken,proto3" json:"taken,omitempty"` // when the agent took the line, unix milliseconds; 0 from an older agent
+	Taken         int64                  `protobuf:"varint,6,opt,name=taken,proto3" json:"taken,omitempty"` // when the agent took the line, unix milliseconds on its clock; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -722,6 +722,7 @@ func (x *UpdateRequest) GetState() *StepState {
 type LogRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	LogEntries    []*LogEntry            `protobuf:"bytes,1,rep,name=logEntries,proto3" json:"logEntries,omitempty"`
+	Sent          int64                  `protobuf:"varint,2,opt,name=sent,proto3" json:"sent,omitempty"` // when the agent sent the request, unix milliseconds on its clock; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -761,6 +762,13 @@ func (x *LogRequest) GetLogEntries() []*LogEntry {
 		return x.LogEntries
 	}
 	return nil
+}
+
+func (x *LogRequest) GetSent() int64 {
+	if x != nil {
+		return x.Sent
+	}
+	return 0
 }
 
 type Empty struct {
@@ -1313,12 +1321,13 @@ const file_woodpecker_proto_rawDesc = "" +
 	"\x11_finalize_left_ms\"G\n" +
 	"\rUpdateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
-	"\x05state\x18\x02 \x01(\v2\x10.proto.StepStateR\x05state\"=\n" +
+	"\x05state\x18\x02 \x01(\v2\x10.proto.StepStateR\x05state\"Q\n" +
 	"\n" +
 	"LogRequest\x12/\n" +
 	"\n" +
 	"logEntries\x18\x01 \x03(\v2\x0f.proto.LogEntryR\n" +
-	"logEntries\"\a\n" +
+	"logEntries\x12\x12\n" +
+	"\x04sent\x18\x02 \x01(\x03R\x04sent\"\a\n" +
 	"\x05Empty\"-\n" +
 	"\x13ReportHealthRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\x80\x02\n" +

@@ -25,6 +25,7 @@ package sli
 
 import (
 	"errors"
+	"regexp"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -64,11 +65,13 @@ var (
 		"Time from a webhook arriving to its pipeline made and queued.",
 		[]float64{.05, .1, .25, .5, 1, 1.5, 2.5, 5, 10, 30, 60})
 
-	// PipelineStart is the time from a pipeline made to its first workflow
-	// started on an agent, by whether that agent was warm or cold.
+	// PipelineStart is the time from a pipeline made, or approved if it
+	// waited for that, to its first workflow started on an agent, by whether
+	// that agent was warm or cold. It counts from the second the pipeline
+	// was made in.
 	PipelineStart = newHistogramVec("pipeline_start_seconds",
-		"Time from a pipeline made to its first workflow started on an agent.",
-		[]float64{.5, 1, 2.5, 5, 10, 20, 30, 60, 90, 120, 180, 300, 600},
+		"Time from a pipeline made, or approved, to its first workflow started on an agent; from the second it was made in.",
+		[]float64{1, 2.5, 5, 10, 20, 30, 60, 90, 120, 180, 300, 600},
 		"agent")
 
 	// QueueWait is how long a workflow waited in the queue before an agent
@@ -97,9 +100,11 @@ var (
 		[]float64{.1, .25, .5, 1, 2, 3, 5, 10, 30, 60, 300})
 
 	// LogLag is the time from an agent taking a log line to the server
-	// storing it.
+	// storing it: to its request sent on the agent's clock, from its
+	// request received on the server's, so the clocks need not agree; the
+	// request's way over the network is left out.
 	LogLag = newHistogram("log_lag_seconds",
-		"Time from an agent taking a log line to the server storing it.",
+		"Time from an agent taking a log line to the server storing it, the request's way over the network left out.",
 		[]float64{.05, .1, .25, .5, 1, 2, 3, 5, 10, 30, 60})
 
 	// HTTP is the time of the server's HTTP requests, by method, route and
@@ -116,9 +121,10 @@ var (
 		[]float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
 		"method", "code")
 
-	// DB is the time of the queries to the store, by kind.
+	// DB is the time of the queries to the store, by kind: from asking for
+	// a connection to the result, or to the first rows of a read.
 	DB = newHistogramVec("db_query_duration_seconds",
-		"Time of queries to the store, by kind of statement.",
+		"Time of queries to the store, by kind of statement: from asking for a connection to the result, or the first rows of a read.",
 		[]float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5},
 		"op")
 )
@@ -180,4 +186,26 @@ func Totals(o prometheus.Observer) (count uint64, sum float64) {
 		return 0, 0
 	}
 	return d.GetHistogram().GetSampleCount(), d.GetHistogram().GetSampleSum()
+}
+
+// fqNamePattern finds the name in a Desc's text: Desc has no getter of it.
+var fqNamePattern = regexp.MustCompile(`fqName: "([^"]+)"`)
+
+// Names are the names of the histograms, as /metrics lists them.
+func Names() []string {
+	names := make([]string, 0, len(collectors))
+	for _, c := range collectors {
+		names = append(names, fqName(c))
+	}
+	return names
+}
+
+// fqName is the name of the one metric c describes.
+func fqName(c prometheus.Collector) string {
+	described := make(chan *prometheus.Desc, 1)
+	c.Describe(described)
+	if m := fqNamePattern.FindStringSubmatch((<-described).String()); m != nil {
+		return m[1]
+	}
+	return ""
 }

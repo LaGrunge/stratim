@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"sync"
 	"time"
@@ -37,17 +38,23 @@ const (
 // timingHook times each query into sli.DB, by kind of statement, and logs
 // the ones slower than slow; none if slow is 0. The arguments are never
 // logged: they may hold secrets.
+//
+// A query is timed as xorm does: from asking the pool for a connection,
+// so a wait for one counts, to its result, or its first rows for a read
+// (not the time it takes to read them all). A slow query is logged with
+// the pool's state, which tells a wait for a connection from slow SQL.
 type timingHook struct {
-	slow time.Duration
-	now  func() time.Time
+	slow  time.Duration
+	now   func() time.Time
+	stats func() sql.DBStats
 
 	mu      sync.Mutex
 	logged  time.Time // when a slow query was logged last
 	skipped int       // slow queries not logged since
 }
 
-func newTimingHook(slow time.Duration) *timingHook {
-	return &timingHook{slow: slow, now: time.Now}
+func newTimingHook(slow time.Duration, stats func() sql.DBStats) *timingHook {
+	return &timingHook{slow: slow, now: time.Now, stats: stats}
 }
 
 func (h *timingHook) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
@@ -78,16 +85,27 @@ func (h *timingHook) logSlow(c *contexts.ContextHook) {
 	if len(sql) > maxSlowSQL {
 		sql = sql[:maxSlowSQL] + "…"
 	}
-	log.Warn().Dur("took", c.ExecuteTime).Int("skipped", skipped).Err(c.Err).Str("sql", sql).Msg("slow query")
+	event := log.Warn().Dur("took", c.ExecuteTime).Int("skipped", skipped).Err(c.Err).Str("sql", sql)
+	if h.stats != nil {
+		pool := h.stats()
+		event = event.Int("pool_in_use", pool.InUse).Int("pool_open", pool.OpenConnections).
+			Int("pool_max_open", pool.MaxOpenConnections).Int64("pool_waits", pool.WaitCount).Dur("pool_waited", pool.WaitDuration)
+	}
+	event.Msg("slow query")
 }
 
-// statementKind is select, insert, update, delete or other: the first word
-// of the statement.
+// statementKind is the kind of a statement by its first word: select (a
+// WITH or a parenthesized SELECT too), insert, update, delete, begin,
+// commit, rollback, or other (DDL, say).
 func statementKind(sql string) string {
-	word, _, _ := strings.Cut(strings.TrimSpace(sql), " ")
+	word, _, _ := strings.Cut(strings.TrimLeft(strings.TrimSpace(sql), "( "), " ")
 	switch kind := strings.ToLower(word); kind {
-	case "select", "insert", "update", "delete":
+	case "select", "insert", "update", "delete", "commit", "rollback":
 		return kind
+	case "with":
+		return "select"
+	case "begin", "start":
+		return "begin"
 	default:
 		return "other"
 	}

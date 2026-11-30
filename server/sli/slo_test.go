@@ -110,6 +110,15 @@ func TestTrackerReport(t *testing.T) {
 	assert.Equal(t, StatusBreach, r.Status)
 }
 
+func TestReportBreachJustShortOfTheQuantile(t *testing.T) {
+	o := Objective{Name: "x", Quantile: .95, Target: time.Second}
+	// 19000 of 20001 within the target: 0.94995, told as 0.95
+	s := sample{bounds: []float64{1, 2}, counts: []uint64{19000, 20001}, count: 20001}
+	r := report(o, s)
+	assert.Equal(t, StatusBreach, r.Status)
+	assert.InDelta(t, .95, *r.WithinTarget, 1e-9)
+}
+
 func TestTrackerWindow(t *testing.T) {
 	ack, _, objectives := testObjectives()
 	c := &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
@@ -179,4 +188,18 @@ func TestTotals(t *testing.T) {
 	assert.InDelta(t, 3, sum, 1e-9)
 	count, _ = Totals(nil)
 	assert.Zero(t, count)
+}
+
+func TestObjectivesNameTheirSource(t *testing.T) {
+	for _, o := range DefaultObjectives() {
+		assert.Equal(t, o.Metric, fqName(o.source), o.Name)
+	}
+}
+
+func TestNames(t *testing.T) {
+	names := Names()
+	assert.Len(t, names, len(collectors))
+	assert.Contains(t, names, "stratim_webhook_ack_seconds")
+	assert.Contains(t, names, "stratim_db_query_duration_seconds")
+	assert.NotContains(t, names, "")
 }

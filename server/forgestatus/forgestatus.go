@@ -161,17 +161,18 @@ type marks struct {
 	all       bool
 	workflows map[int64]bool
 	resend    bool // all of them are resent
-	// since is when the earliest of them, not resent, was marked; zero if
-	// all are resent.
+	// at is when each workflow was first marked on its own, and since when
+	// all were, live: a status is timed from it. None for one resent.
+	at    map[int64]time.Time
 	since time.Time
 }
 
 func (m *marks) add(o *marks) {
-	switch {
-	case m.empty():
-		m.since = o.since
-	case !o.since.IsZero() && (m.since.IsZero() || o.since.Before(m.since)):
-		m.since = o.since
+	if o.all {
+		m.since = earliest(m.since, o.since)
+	}
+	for id, t := range o.at {
+		m.at[id] = earliest(m.at[id], t)
 	}
 	m.resend = (m.empty() || m.resend) && o.resend
 	m.all = m.all || o.all
@@ -182,7 +183,26 @@ func (m *marks) add(o *marks) {
 
 func (m *marks) empty() bool { return !m.all && len(m.workflows) == 0 }
 
-func newMarks() *marks { return &marks{workflows: make(map[int64]bool)} }
+func newMarks() *marks {
+	return &marks{workflows: make(map[int64]bool), at: make(map[int64]time.Time)}
+}
+
+// markedAt is when the workflow was first marked live; zero if it was not.
+func (m *marks) markedAt(workflowID int64) time.Time {
+	t := m.at[workflowID]
+	if m.all {
+		t = earliest(t, m.since)
+	}
+	return t
+}
+
+// earliest is the earlier of the times that are set.
+func earliest(a, b time.Time) time.Time {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+		return b
+	}
+	return a
+}
 
 // New returns a sender that sends statuses until ctx is done; with refresh
 // it renews the token of a user if its forge needs it.
@@ -225,7 +245,7 @@ func (s *Sender) Workflow(pipelineID, workflowID int64) {
 	}
 	m := newMarks()
 	m.workflows[workflowID] = true
-	m.since = s.clock()
+	m.at[workflowID] = s.clock()
 	s.mark(pipelineID, m)
 }
 
@@ -443,7 +463,6 @@ func refusedForAuth(err error) bool {
 func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, time.Duration) {
 	retry := newMarks()
 	retry.resend = todo.resend
-	retry.since = todo.since
 	l, err := s.load(p.id)
 	if errors.Is(err, errGone) {
 		// recorded so that a start does not send them again
@@ -503,8 +522,8 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		}
 		switch result {
 		case taken:
-			if !todo.since.IsZero() {
-				sli.Since(sli.EventToForgeStatus, todo.since, s.clock())
+			if at := todo.markedAt(w.ID); !at.IsZero() {
+				sli.Since(sli.EventToForgeStatus, at, s.clock())
 			}
 			s.setSent(w.ID, value)
 			s.storeValue(l.pipeline, w)
@@ -535,6 +554,9 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 			}
 			after = max(after, wait)
 			retry.workflows[w.ID] = true
+			if at := todo.markedAt(w.ID); !at.IsZero() {
+				retry.at[w.ID] = at
+			}
 		}
 		s.done(w.ID, result)
 		countStatus(result)

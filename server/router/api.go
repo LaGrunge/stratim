@@ -266,6 +266,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		stream := apiBase.Group("/stream")
 		{
+			stream.Use(middleware.LongLived)
 			stream.GET("/logs/:repo_id/:pipeline/:step_id",
 				session.SetRepo(),
 				session.SetPerm(),
@@ -285,9 +286,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			bots.Handle(v2, http.MethodGet, "/health/slo", read(session.BotAuditNone),
 				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
 			bots.Handle(v2, http.MethodGet, "/events", read(session.BotAuditNone),
-				session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
+				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),
-				session.MustUser(), api.WaitPipelineV2(server.Config.Services.Events, server.Config.Services.Durations))
+				middleware.LongLived, session.MustUser(), api.WaitPipelineV2(server.Config.Services.Events, server.Config.Services.Durations))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/explain", read(session.BotAuditStep),
 				session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log", read(session.BotAuditStep),

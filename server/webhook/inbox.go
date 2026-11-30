@@ -407,8 +407,18 @@ func (in *Inbox) timed(d *model.WebhookDelivery, res result, now time.Time) {
 	}
 }
 
-// purge deletes the deliveries settled long ago.
+// purge deletes the deliveries settled long ago, and forgets when those
+// that came over an hour ago came: one settled before its arrival was
+// noted, say.
 func (in *Inbox) purge() {
+	in.mu.Lock()
+	for id, at := range in.arrived {
+		if in.now().Sub(at) > giveUpAfter {
+			delete(in.arrived, id)
+		}
+	}
+	in.mu.Unlock()
+
 	before := in.now().Add(-keepSettled).Unix()
 	for {
 		n, err := in.store.WebhookDeliveriesPurge(before, purgeBatch)

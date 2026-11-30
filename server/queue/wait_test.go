@@ -136,3 +136,67 @@ func TestQueueWaitPausedAndForgotten(t *testing.T) {
 	assert.Empty(t, q.waits)
 	q.Unlock()
 }
+
+func newWaitQueue(t *testing.T) (*fifo, *testClock) {
+	t.Helper()
+	q, _ := NewMemoryQueue(t.Context()).(*fifo)
+	clock := &testClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	q.Lock()
+	q.now = clock.now
+	q.Unlock()
+	return q, clock
+}
+
+func TestQueueWaitForConcurrency(t *testing.T) {
+	ctx := t.Context()
+	q, clock := newWaitQueue(t)
+	first := &model.Task{ID: "group-1", PipelineID: 1, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
+	second := &model.Task{ID: "group-2", PipelineID: 2, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{first, second}))
+	got, err := q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, first, got)
+	// a tick saw the second held back by the group
+	require.Eventually(t, func() bool {
+		q.Lock()
+		defer q.Unlock()
+		w := q.waits[second.ID]
+		return w != nil && w.reason == sli.ReasonConcurrency
+	}, 5*time.Second, 10*time.Millisecond)
+	before := queueWaitTotals()
+
+	clock.advance(6 * time.Second)
+	require.NoError(t, q.Done(ctx, first.ID, model.StatusSuccess))
+	got, err = q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, second, got)
+
+	after := queueWaitTotals()
+	assert.Equal(t, uint64(1), after[sli.ReasonConcurrency].count-before[sli.ReasonConcurrency].count)
+	assert.InDelta(t, 6, after[sli.ReasonConcurrency].sum-before[sli.ReasonConcurrency].sum, 1e-9)
+}
+
+func TestQueueWaitAgainWhenPutBack(t *testing.T) {
+	ctx := t.Context()
+	q, clock := newWaitQueue(t)
+	task := &model.Task{ID: "put-back"}
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
+	_, err := q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	before := queueWaitTotals()
+
+	// handed to no agent after all: queued again, and waits again
+	q.putBack(task.ID)
+	require.Eventually(t, func() bool {
+		q.Lock()
+		defer q.Unlock()
+		return q.waits[task.ID] != nil
+	}, 5*time.Second, 10*time.Millisecond)
+	clock.advance(4 * time.Second)
+	_, err = q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+
+	after := queueWaitTotals()
+	assert.Equal(t, uint64(1), after[sli.ReasonAgent].count-before[sli.ReasonAgent].count)
+	assert.InDelta(t, 4, after[sli.ReasonAgent].sum-before[sli.ReasonAgent].sum, 1e-9)
+}

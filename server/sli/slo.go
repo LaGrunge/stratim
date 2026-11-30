@@ -127,8 +127,9 @@ func labelIs(name, value string) func(map[string]string) bool {
 type Report struct {
 	// Status is StatusBreach if an objective is breached, else StatusOK.
 	Status string `json:"status"`
-	// WindowSeconds is how far back the report looks: Window, or less
-	// while the server has run less long.
+	// WindowSeconds is how far back the report looks: from Window to a
+	// minute more, as the counts are kept each minute; less while the server
+	// has run less long.
 	WindowSeconds float64           `json:"window_seconds"`
 	Objectives    []ObjectiveReport `json:"objectives"`
 } //	@name	SLOReport
@@ -257,13 +258,14 @@ func report(o Objective, s sample) ObjectiveReport {
 	if s.count == 0 {
 		return or
 	}
-	within := round(s.within(o.Target.Seconds()) / float64(s.count))
-	value := round(s.quantile(o.Quantile))
-	or.WithinTarget, or.ValueSeconds = &within, &value
+	within := s.within(o.Target.Seconds()) / float64(s.count)
 	or.Status = StatusOK
 	if within < o.Quantile {
 		or.Status = StatusBreach
 	}
+	// rounded only as told: a share just short of the quantile breaches
+	within, value := round(within), round(s.quantile(o.Quantile))
+	or.WithinTarget, or.ValueSeconds = &within, &value
 	return or
 }
 

@@ -104,6 +104,8 @@ type fifo struct {
 	onCanceledExpired func(task *model.Task)
 	// waits are why the tasks queued wait, by ID, to time their waits.
 	waits map[string]*waiting
+	// waitTick counts the ticks that noted why the tasks wait.
+	waitTick uint64
 	// now is the clock the waits are timed on.
 	now func() time.Time
 }

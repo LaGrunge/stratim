@@ -583,3 +583,12 @@ func TestSettledDeliveryForgotten(t *testing.T) {
 	assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "skip").State)
 	assert.Empty(t, fx.inbox.arrived)
 }
+
+func TestPurgeForgetsOldArrivals(t *testing.T) {
+	fx := newFixture(t)
+	fx.inbox.arrived[41] = fx.clock.Now()
+	fx.inbox.arrived[42] = fx.clock.Now().Add(-giveUpAfter - time.Second)
+	fx.inbox.purge()
+	assert.Contains(t, fx.inbox.arrived, int64(41))
+	assert.NotContains(t, fx.inbox.arrived, int64(42), "settled before its arrival was noted: forgotten after all")
+}
