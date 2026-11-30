@@ -299,6 +299,15 @@ If set to 0 we are always blocking.
 
 ---
 
+## ALIVE_FILE
+
+- Name: `WOODPECKER_ALIVE_FILE`
+- Default: none
+
+A file the agent makes when it starts, if there is none, and touches every 30 seconds while it reaches its server or runs workflows. Something outside the agent, the machine's boot script say, can then end a machine whose agent has been of no use for long: its server gone, or never reached. An agent that restarts again and again, failing to connect, leaves the file as it is.
+
+---
+
 ## LOG_SPOOL_DIR
 
 - Name: `WOODPECKER_LOG_SPOOL_DIR`

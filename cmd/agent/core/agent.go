@@ -258,6 +258,9 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	serviceWaitingGroup.Go(func() error {
 		for {
 			err := client.ReportHealth(grpcCtx)
+			if err == nil {
+				noteContact()
+			}
 			if err != nil {
 				log.Err(err).Msg("failed to report health")
 				// Check if the error is due to context cancellation
@@ -340,6 +343,14 @@ func runWithRetry(backendEngines []types.Backend) func(ctx context.Context, c *c
 		}
 
 		initHealth()
+
+		// over every attempt to connect: one that keeps failing, its server
+		// gone, lets the file go stale
+		go keepAlive(ctx, c.String("alive-file"), aliveEvery, func() int {
+			counter.Lock()
+			defer counter.Unlock()
+			return counter.Running
+		})
 
 		retryCount := c.Int("connect-retry-count")
 		retryDelay := c.Duration("connect-retry-delay")

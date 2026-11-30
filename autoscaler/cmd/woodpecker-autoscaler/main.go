@@ -16,12 +16,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	_ "github.com/joho/godotenv/autoload"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v3"
@@ -38,6 +43,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/providers/vultr"
 	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/server"
 	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/version"
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 func setupProvider(ctx context.Context, cmd *cli.Command, config *config.Config) (types.Provider, error) {
@@ -66,10 +72,11 @@ func setupProvider(ctx context.Context, cmd *cli.Command, config *config.Config)
 func run(ctx context.Context, cmd *cli.Command) error {
 	log.Log().Msgf("starting autoscaler with version '%s'", version.String())
 
-	client, err := server.NewClient(ctx, cmd)
+	httpClient, serverURL, err := server.NewHTTPClient(ctx, cmd)
 	if err != nil {
 		return err
 	}
+	client := woodpecker.NewClient(serverURL, httpClient)
 
 	agentEnvironment := make(map[string]string)
 	for _, env := range cmd.StringSlice("agent-env") {
@@ -94,8 +101,15 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("'WOODPECKER_AGENT_ENV' has forbidden env var set: \"WOODPECKER_AGENT_LABELS\"")
 	}
 
+	warmHours, err := parseWarmHours(cmd.String("warm-hours"), cmd.String("warm-timezone"))
+	if err != nil {
+		return err
+	}
+
 	config := &config.Config{
 		MinAgents:         cmd.Int("min-agents"),
+		WarmAgents:        cmd.Int("warm-agents"),
+		WarmHours:         warmHours,
 		MaxAgents:         cmd.Int("max-agents"),
 		WorkflowsPerAgent: cmd.Int("workflows-per-agent"),
 		PoolID:            cmd.String("pool-id"),
@@ -151,22 +165,62 @@ func run(ctx context.Context, cmd *cli.Command) error {
 			Msg("hourly-round-up billing: idle agents are kept warm until just before each paid-hour boundary")
 	}
 
-	// A ticker keeps reconciliations reconciliationInterval apart, start to
-	// start, however long one takes; one that overruns the interval is
-	// followed by the next right away.
-	ticker := time.NewTicker(reconciliationInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			err := autoscaler.Reconcile(ctx)
-			if err != nil {
-				log.Error().Err(err).Msg("reconciliation failed")
-			}
-		}
+	if config.WarmAgents > 0 {
+		log.Info().Int("agents", config.WarmAgents).Str("hours", warmHours.String()).Msg("warm agents kept up")
 	}
+
+	if err := startMetricsServer(ctx, cmd.String("metrics-server-addr")); err != nil {
+		return err
+	}
+
+	// The interval keeps reconciliations that far apart, start to start,
+	// however long one takes; the server's events start one as soon as a
+	// pipeline is made, the interval catching what they miss.
+	kicks := engine.NewKicks()
+	if cmd.Bool("queue-events") {
+		go server.NewQueueWatcher(httpClient, serverURL, kicks.Kick).Run(ctx)
+	}
+	autoscaler.Run(ctx, reconciliationInterval, kicks)
+	return nil
+}
+
+// parseWarmHours reads when the warm agents are kept up; nil, always, for
+// none.
+func parseWarmHours(hours, timezone string) (*config.Schedule, error) {
+	if hours == "" {
+		return nil, nil //nolint:nilnil // always
+	}
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return nil, fmt.Errorf("warm-timezone: %w", err)
+	}
+	return config.ParseSchedule(hours, loc)
+}
+
+// startMetricsServer serves /metrics on addr until ctx is done; nothing if
+// addr is empty.
+func startMetricsServer(ctx context.Context, addr string) error {
+	if addr == "" {
+		return nil
+	}
+	registry := prometheus.NewRegistry()
+	if err := engine.Register(registry); err != nil {
+		return err
+	}
+	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second} //nolint:mnd
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error().Err(err).Str("addr", addr).Msg("metrics server failed")
+		}
+	}()
+	return nil
 }
 
 // parseReconciliationInterval reads the reconcile period, which must be

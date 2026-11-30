@@ -43,6 +43,16 @@ type Client interface {
 
 // NewClient returns a new client from the CLI context.
 func NewClient(ctx context.Context, c *cli.Command) (Client, error) {
+	httpClient, serverURL, err := NewHTTPClient(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return woodpecker.NewClient(serverURL, httpClient), nil
+}
+
+// NewHTTPClient returns the HTTP client of the server, which carries its
+// token, and the server's address, from the CLI context.
+func NewHTTPClient(ctx context.Context, c *cli.Command) (*http.Client, string, error) {
 	var (
 		skip        = c.Bool("skip-verify")
 		socks       = c.String("socks-proxy")
@@ -53,10 +63,10 @@ func NewClient(ctx context.Context, c *cli.Command) (Client, error) {
 	serverURL = strings.TrimRight(serverURL, "/")
 
 	if len(serverURL) == 0 {
-		return nil, fmt.Errorf("please provide the woodpecker server address")
+		return nil, "", fmt.Errorf("please provide the woodpecker server address")
 	}
 	if len(serverToken) == 0 {
-		return nil, fmt.Errorf("please provide a woodpecker access token")
+		return nil, "", fmt.Errorf("please provide a woodpecker access token")
 	}
 
 	// attempt to find system CA certs
@@ -82,11 +92,11 @@ func NewClient(ctx context.Context, c *cli.Command) (Client, error) {
 	if len(socks) != 0 && !socksOff {
 		dialer, err := proxy.SOCKS5("tcp", socks, nil, proxy.Direct)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		contextDialer, ok := dialer.(proxy.ContextDialer)
 		if !ok {
-			return nil, fmt.Errorf("failed to create SOCKS5 dialer with context support")
+			return nil, "", fmt.Errorf("failed to create SOCKS5 dialer with context support")
 		}
 		trans.Base = &http.Transport{
 			TLSClientConfig: tlsConfig,
@@ -100,5 +110,5 @@ func NewClient(ctx context.Context, c *cli.Command) (Client, error) {
 		}
 	}
 
-	return woodpecker.NewClient(serverURL, client), nil
+	return client, serverURL, nil
 }
