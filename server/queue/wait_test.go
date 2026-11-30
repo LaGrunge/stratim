@@ -1,0 +1,138 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package queue
+
+import (
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+)
+
+// testClock is a clock that moves only when told.
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+type waitTotals struct {
+	count uint64
+	sum   float64
+}
+
+func queueWaitTotals() map[string]waitTotals {
+	totals := make(map[string]waitTotals)
+	for _, reason := range []string{sli.ReasonAgent, sli.ReasonDeps, sli.ReasonConcurrency, sli.ReasonPaused} {
+		count, sum := sli.Totals(sli.QueueWait.WithLabelValues(reason))
+		totals[reason] = waitTotals{count, sum}
+	}
+	return totals
+}
+
+func TestQueueWaitByReason(t *testing.T) {
+	ctx := t.Context()
+	q, _ := NewMemoryQueue(ctx).(*fifo)
+	clock := &testClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	q.Lock()
+	q.now = clock.now
+	q.Unlock()
+	before := queueWaitTotals()
+
+	first := &model.Task{ID: "wait-1"}
+	second := &model.Task{ID: "wait-2", Dependencies: []string{"wait-1"}, DepStatus: make(map[string]model.StatusValue)}
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{first, second}))
+	// the tick that held the second back noted why it waits
+	require.Eventually(t, func() bool { return q.Info(ctx).Stats.WaitingOnDeps == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	clock.advance(10 * time.Second)
+	got, err := q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, first, got)
+
+	clock.advance(5 * time.Second)
+	require.NoError(t, q.Done(ctx, first.ID, model.StatusSuccess))
+	require.Eventually(t, func() bool { return q.Info(ctx).Stats.Pending == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	clock.advance(3 * time.Second)
+	got, err = q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, second, got)
+
+	after := queueWaitTotals()
+	// the first waited 10s for an agent; the second 15s for the first,
+	// then 3s for an agent
+	assert.Equal(t, uint64(2), after[sli.ReasonAgent].count-before[sli.ReasonAgent].count)
+	assert.InDelta(t, 13, after[sli.ReasonAgent].sum-before[sli.ReasonAgent].sum, 1e-9)
+	assert.Equal(t, uint64(1), after[sli.ReasonDeps].count-before[sli.ReasonDeps].count)
+	assert.InDelta(t, 15, after[sli.ReasonDeps].sum-before[sli.ReasonDeps].sum, 1e-9)
+	assert.Equal(t, before[sli.ReasonPaused], after[sli.ReasonPaused])
+
+	q.Lock()
+	assert.Empty(t, q.waits, "the tasks handed out are forgotten")
+	q.Unlock()
+}
+
+func TestQueueWaitPausedAndForgotten(t *testing.T) {
+	ctx := t.Context()
+	q, _ := NewMemoryQueue(ctx).(*fifo)
+	clock := &testClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	q.Lock()
+	q.now = clock.now
+	q.Unlock()
+	before := queueWaitTotals()
+
+	q.Pause()
+	task := &model.Task{ID: "paused-1"}
+	gone := &model.Task{ID: "paused-2"}
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task, gone}))
+	require.Eventually(t, func() bool {
+		q.Lock()
+		defer q.Unlock()
+		w := q.waits[task.ID]
+		return w != nil && w.reason == sli.ReasonPaused
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// one canceled while queued is forgotten without an observation
+	require.NoError(t, q.ErrorAtOnce(ctx, []string{gone.ID}, ErrCancel))
+	clock.advance(7 * time.Second)
+	q.Resume()
+	got, err := q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, task, got)
+
+	after := queueWaitTotals()
+	assert.Equal(t, uint64(1), after[sli.ReasonPaused].count-before[sli.ReasonPaused].count)
+	assert.InDelta(t, 7, after[sli.ReasonPaused].sum-before[sli.ReasonPaused].sum, 1e-9)
+	q.Lock()
+	assert.Empty(t, q.waits)
+	q.Unlock()
+}

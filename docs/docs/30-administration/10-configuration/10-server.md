@@ -584,6 +584,15 @@ Time an active database connection is allowed to stay open.
 
 ---
 
+### DATABASE_SLOW_QUERY
+
+- Name: `WOODPECKER_DATABASE_SLOW_QUERY`
+- Default: `250ms`
+
+A database query that takes at least this long is logged as a warning: the statement, without its arguments, and how long it took. At most ten are logged a second; the log counts the ones skipped. `0` logs none. Every query is timed in the `stratim_db_query_duration_seconds` metric anyway.
+
+---
+
 ### DATABASE_MAX_RETRIES
 
 - Name: `WOODPECKER_DATABASE_MAX_RETRIES`
@@ -747,6 +756,28 @@ Read the value for `WOODPECKER_GRPC_SECRET` from the specified filepath. The fil
 Configures an unprotected metrics endpoint. An empty value disables the metrics endpoint completely.
 
 Example: `:9001`
+
+---
+
+### Service level indicators
+
+Besides the counts and gauges, the metrics hold histograms of how fast the server does what its users wait for:
+
+| Metric | What it times |
+| --- | --- |
+| `stratim_webhook_ack_seconds` | a webhook arriving to its answer |
+| `stratim_webhook_to_pipeline_seconds` | a webhook arriving to its pipeline made and queued |
+| `stratim_pipeline_start_seconds{agent}` | a pipeline made to its first workflow started; `agent` is `cold` if the agent was made after the pipeline (by the autoscaler, say), else `warm` |
+| `stratim_queue_wait_seconds{reason}` | a workflow waiting in the queue, by `reason`: `deps`, `concurrency`, `agent`, `paused` |
+| `stratim_agent_boot_seconds` | an agent made to its first registration with the server, within an hour |
+| `stratim_state_to_event_seconds` | a pipeline's state change to its event written to a subscriber of `/api/v2/events` or `/api/v2/pipelines/{id}/wait` |
+| `stratim_event_to_forge_status_seconds` | a workflow's state change to the forge taking its status |
+| `stratim_log_lag_seconds` | an agent taking a log line to the server storing it (agents of this release on) |
+| `stratim_http_request_duration_seconds{method,route,code}` | HTTP requests, but streams and long polls |
+| `stratim_rpc_duration_seconds{method,code}` | agent RPCs, but the long polls `Next` and `Wait` |
+| `stratim_db_query_duration_seconds{op}` | database queries, by statement: `select`, `insert`, `update`, `delete`, `other` |
+
+`GET /api/v2/health/slo` tells how the server's objectives fared in the last hour, from these histograms. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
 
 ---
 
@@ -1088,6 +1119,33 @@ Read the value for `WOODPECKER_DATABASE_DATASOURCE` from the specified filepath
 
 Token to secure the Prometheus metrics endpoint.
 Must be set to enable the endpoint.
+
+---
+
+### PPROF
+
+- Name: `WOODPECKER_PPROF`
+- Default: `false`
+
+Serves the Go profiles under `/api/debug/pprof/` to admins at any log level; without it, only at log level `debug`.
+
+---
+
+### PROFILE_MUTEX_FRACTION
+
+- Name: `WOODPECKER_PROFILE_MUTEX_FRACTION`
+- Default: `100`
+
+On average one in this many mutex contention events is recorded in the `mutex` profile. `0` turns the profile off.
+
+---
+
+### PROFILE_BLOCK_RATE
+
+- Name: `WOODPECKER_PROFILE_BLOCK_RATE`
+- Default: `10ms`
+
+On average one blocking event per this much time spent blocked is recorded in the `block` profile. `0` turns the profile off.
 
 ---
 

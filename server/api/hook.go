@@ -23,11 +23,13 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
@@ -70,6 +72,7 @@ func getAgentName(store store.Store, agentNameMap map[int64]string, agentID int6
 //	@Param			hook	body	object	true	"the webhook payload; forge is automatically detected"
 func PostHook(c *gin.Context) {
 	_store := store.FromContext(c)
+	start := hookClock()
 
 	// a form is read first: looking for the token in it reads it. Any other
 	// body only once the token is checked.
@@ -131,6 +134,7 @@ func PostHook(c *gin.Context) {
 	// kept before it is answered, made into a pipeline after: a forge
 	// waits for no forge call nor config, and what is kept is not lost
 	created, err := inbox.Receive(repo, c.Request.Header, body)
+	defer func() { sli.Since(sli.WebhookAck, start, hookClock()) }()
 	switch {
 	case err != nil:
 		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot keep a webhook")
@@ -141,6 +145,9 @@ func PostHook(c *gin.Context) {
 		c.String(http.StatusAccepted, "kept")
 	}
 }
+
+// hookClock is the clock the answer to a webhook is timed on.
+var hookClock = time.Now
 
 // isForm tells whether the webhook's body is a form.
 func isForm(r *http.Request) bool {

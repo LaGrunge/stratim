@@ -430,6 +430,7 @@ func (c *client) EnqueueLog(logEntry *rpc.LogEntry) {
 		Line:     int32(logEntry.Line),
 		Time:     logEntry.Time,
 		Type:     int32(logEntry.Type),
+		Taken:    logEntry.Taken,
 	}
 }
 

@@ -205,7 +205,11 @@ func waitPipeline(c *gin.Context, hub *events.Hub, durations *summary.Durations,
 		}
 		outcome := until.Check(snapshot)
 		if outcome.Done {
-			return w.respond(c, snapshot, outcome, trigger)
+			err := w.respond(c, snapshot, outcome, trigger)
+			if err == nil && trigger != nil {
+				trigger.Delivered(time.Now())
+			}
+			return err
 		}
 
 		relevant := until.Watch(snapshot)

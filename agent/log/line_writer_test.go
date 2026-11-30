@@ -16,6 +16,7 @@ package log_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -26,34 +27,53 @@ import (
 	rpc_mocks "go.woodpecker-ci.org/woodpecker/v3/rpc/mocks"
 )
 
+// enqueued records the entries enqueued to peer.
+func enqueued(peer *rpc_mocks.MockPeer) *[]*rpc.LogEntry {
+	var entries []*rpc.LogEntry
+	peer.On("EnqueueLog", mock.Anything).Run(func(args mock.Arguments) {
+		entry, _ := args.Get(0).(*rpc.LogEntry)
+		entries = append(entries, entry)
+	})
+	return &entries
+}
+
+// untaken checks each entry tells when it was taken, between before and
+// after, and clears it to compare the rest.
+func untaken(t *testing.T, entries []*rpc.LogEntry, before, after time.Time) []*rpc.LogEntry {
+	t.Helper()
+	for _, e := range entries {
+		assert.GreaterOrEqual(t, e.Taken, before.UnixMilli())
+		assert.LessOrEqual(t, e.Taken, after.UnixMilli())
+		e.Taken = 0
+	}
+	return entries
+}
+
 func TestLineWriter(t *testing.T) {
 	peer := rpc_mocks.NewMockPeer(t)
-	peer.On("EnqueueLog", mock.Anything)
+	entries := enqueued(peer)
 
 	lw := log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d")
 
+	before := time.Now()
 	_, err := lw.Write([]byte("hello world\n"))
 	assert.NoError(t, err)
 	_, err = lw.Write([]byte("the previous line had no newline at the end"))
 	assert.NoError(t, err)
 
-	peer.AssertCalled(t, "EnqueueLog", &rpc.LogEntry{
+	assert.Equal(t, []*rpc.LogEntry{{
 		StepUUID: "e9ea76a5-44a1-4059-9c4a-6956c478b26d",
 		Time:     0,
 		Type:     rpc.LogEntryStdout,
 		Line:     0,
 		Data:     []byte("hello world"),
-	})
-
-	peer.AssertCalled(t, "EnqueueLog", &rpc.LogEntry{
+	}, {
 		StepUUID: "e9ea76a5-44a1-4059-9c4a-6956c478b26d",
 		Time:     0,
 		Type:     rpc.LogEntryStdout,
 		Line:     1,
 		Data:     []byte("the previous line had no newline at the end"),
-	})
-
-	peer.AssertExpectations(t)
+	}}, untaken(t, *entries, before, time.Now()))
 }
 
 // TestLineWriterWithSecretsReplaceWriter guards the agent contract: wrapping the
@@ -61,25 +81,24 @@ func TestLineWriter(t *testing.T) {
 // are enqueued, matching the previous built-in masking behavior.
 func TestLineWriterWithSecretsReplaceWriter(t *testing.T) {
 	peer := rpc_mocks.NewMockPeer(t)
-	peer.On("EnqueueLog", mock.Anything)
+	entries := enqueued(peer)
 
 	lw := shared.NewSecretsReplaceWriter(
 		log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d"),
 		[]string{"world"},
 	)
 
+	before := time.Now()
 	_, err := lw.Write([]byte("hello world\n"))
 	assert.NoError(t, err)
 
-	peer.AssertCalled(t, "EnqueueLog", &rpc.LogEntry{
+	assert.Equal(t, []*rpc.LogEntry{{
 		StepUUID: "e9ea76a5-44a1-4059-9c4a-6956c478b26d",
 		Time:     0,
 		Type:     rpc.LogEntryStdout,
 		Line:     0,
 		Data:     []byte("hello ********"),
-	})
-
-	peer.AssertExpectations(t)
+	}}, untaken(t, *entries, before, time.Now()))
 }
 
 // TestLineWriterDoesNotRetainInput guards the io.Writer contract: the caller

@@ -39,6 +39,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -134,7 +135,10 @@ type Inbox struct {
 	// late are the deliveries a Reconciler asked again, by repo and GUID:
 	// when they were first sent.
 	late map[lateKey]time.Time
-	wg   sync.WaitGroup
+	// arrived is when the deliveries received since the start, by ID, came;
+	// until they are settled.
+	arrived map[int64]time.Time
+	wg      sync.WaitGroup
 }
 
 type lateKey struct {
@@ -155,6 +159,7 @@ func New(s store.Store, end pipeline.WorkflowEnd, opts Options) *Inbox {
 		kick:    make(chan struct{}, 1),
 		busy:    make(map[int64]bool),
 		late:    make(map[lateKey]time.Time),
+		arrived: make(map[int64]time.Time),
 	}
 	if in.forgeOf == nil {
 		in.forgeOf = func(repo *model.Repo) (forge.Forge, error) {
@@ -200,7 +205,8 @@ func (in *Inbox) Receive(repo *model.Repo, header http.Header, body []byte) (boo
 	for _, h := range droppedHeaders {
 		kept.Del(h)
 	}
-	now := in.now().Unix()
+	arrival := in.now()
+	now := arrival.Unix()
 	sent := now
 	in.mu.Lock()
 	if at, ok := in.late[lateKey{repo.ID, guid}]; ok {
@@ -230,6 +236,9 @@ func (in *Inbox) Receive(repo *model.Repo, header http.Header, body []byte) (boo
 		return false, fmt.Errorf("keep the webhook: %w", err)
 	}
 	if created {
+		in.mu.Lock()
+		in.arrived[d.ID] = arrival
+		in.mu.Unlock()
 		in.Kick()
 	} else {
 		log.Debug().Str("repo", repo.FullName).Str("delivery", guid).Msg("webhook delivered again, taken already")
@@ -368,6 +377,7 @@ func (in *Inbox) handle(ctx context.Context, id int64) {
 	default:
 		logger.Debug().Str("state", string(d.State)).Int64("pipeline-id", d.PipelineID).Msg("webhook processed")
 	}
+	in.timed(d, res, now)
 	held, err := in.store.WebhookDeliveryUpdate(d)
 	switch {
 	case err != nil:
@@ -375,6 +385,25 @@ func (in *Inbox) handle(ctx context.Context, id int64) {
 		logger.Error().Err(err).Msg("webhook inbox: cannot record a delivery")
 	case !held:
 		logger.Warn().Msg("webhook inbox: the claim on a delivery expired while it was processed")
+	}
+}
+
+// timed observes the time from the delivery's arrival to its pipeline
+// queued, if the attempt queued one, and forgets when it arrived once it is
+// settled.
+func (in *Inbox) timed(d *model.WebhookDelivery, res result, now time.Time) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	arrival, ok := in.arrived[d.ID]
+	if !ok {
+		// came before the start: to the second
+		arrival = time.Unix(d.Received, 0)
+	}
+	if res.queued {
+		sli.Since(sli.WebhookToPipeline, arrival, now)
+	}
+	if d.State != model.DeliveryPending {
+		delete(in.arrived, d.ID)
 	}
 }
 

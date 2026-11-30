@@ -1,0 +1,118 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package queue
+
+import (
+	"time"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+)
+
+// waiting is why a queued task waits, and how long it waited for each
+// reason before.
+type waiting struct {
+	reason string
+	since  time.Time
+	spent  map[string]time.Duration
+}
+
+// startWaiting starts timing the wait of the tasks pushed now, for an
+// agent until the queue tells otherwise.
+// Expects the queue to be locked by the caller.
+func (q *fifo) startWaiting(tasks []*model.Task) {
+	now := q.clock()
+	if q.waits == nil {
+		q.waits = make(map[string]*waiting, len(tasks))
+	}
+	for _, task := range tasks {
+		if _, ok := q.waits[task.ID]; !ok {
+			q.waits[task.ID] = &waiting{reason: sli.ReasonAgent, since: now}
+		}
+	}
+}
+
+// trackWaits notes why each task still queued waits; a task the queue
+// does not hold any more is forgotten.
+// Expects the queue to be locked by the caller.
+func (q *fifo) trackWaits() {
+	now := q.clock()
+	waits := make(map[string]*waiting, q.pending.Len()+q.waitingOnDeps.Len())
+	note := func(task *model.Task, reason string) {
+		w, ok := q.waits[task.ID]
+		switch {
+		case !ok:
+			w = &waiting{reason: reason, since: now}
+		case w.reason != reason:
+			w.add(now)
+			w.reason = reason
+		}
+		waits[task.ID] = w
+	}
+	for element := q.waitingOnDeps.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		reason := sli.ReasonDeps
+		if q.paused {
+			reason = sli.ReasonPaused
+		}
+		note(task, reason)
+	}
+	for element := q.pending.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		reason := sli.ReasonAgent
+		switch {
+		case q.paused:
+			reason = sli.ReasonPaused
+		case !q.canRunConcurrent(task):
+			reason = sli.ReasonConcurrency
+		}
+		note(task, reason)
+	}
+	q.waits = waits
+}
+
+// handedOut observes how long the task waited, for each reason it had,
+// and forgets it.
+// Expects the queue to be locked by the caller.
+func (q *fifo) handedOut(task *model.Task) {
+	w, ok := q.waits[task.ID]
+	if !ok {
+		return
+	}
+	delete(q.waits, task.ID)
+	w.add(q.clock())
+	for reason, d := range w.spent {
+		if d > 0 || reason == w.reason {
+			sli.QueueWait.WithLabelValues(reason).Observe(d.Seconds())
+		}
+	}
+}
+
+// clock is the time the waits are timed on.
+func (q *fifo) clock() time.Time {
+	if q.now == nil {
+		return time.Now()
+	}
+	return q.now()
+}
+
+// add counts the time since the wait's reason was noted to it.
+func (w *waiting) add(now time.Time) {
+	if w.spent == nil {
+		w.spent = make(map[string]time.Duration, 1)
+	}
+	w.spent[w.reason] += max(now.Sub(w.since), 0)
+	w.since = now
+}

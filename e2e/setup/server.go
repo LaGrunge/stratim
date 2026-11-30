@@ -47,6 +47,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
@@ -194,6 +195,7 @@ func StartServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Manager = mgr
 	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
 	server.Config.Services.LogWindows = explain.NewWindows(memStore)
+	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
 	statusCtx, stopStatuses := context.WithCancelCause(ctx)
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)
 	server.Config.Services.Statuses.Resend(statusCtx)

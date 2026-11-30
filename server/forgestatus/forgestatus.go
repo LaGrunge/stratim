@@ -53,6 +53,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -150,6 +151,9 @@ type Sender struct {
 	// paced, for tests, learns the turn of each request of a resent status
 	// as the request goes; it is set before the first mark.
 	paced func(turn time.Time)
+	// now is the clock the time to a status taken is timed on; time.Now
+	// if nil. Tests set it before the first mark.
+	now func() time.Time
 }
 
 // marks are the workflows of one pipeline to sync.
@@ -157,9 +161,18 @@ type marks struct {
 	all       bool
 	workflows map[int64]bool
 	resend    bool // all of them are resent
+	// since is when the earliest of them, not resent, was marked; zero if
+	// all are resent.
+	since time.Time
 }
 
 func (m *marks) add(o *marks) {
+	switch {
+	case m.empty():
+		m.since = o.since
+	case !o.since.IsZero() && (m.since.IsZero() || o.since.Before(m.since)):
+		m.since = o.since
+	}
 	m.resend = (m.empty() || m.resend) && o.resend
 	m.all = m.all || o.all
 	for id := range o.workflows {
@@ -201,6 +214,7 @@ func (s *Sender) Pipeline(pipelineID int64) {
 	}
 	m := newMarks()
 	m.all = true
+	m.since = s.clock()
 	s.mark(pipelineID, m)
 }
 
@@ -211,6 +225,7 @@ func (s *Sender) Workflow(pipelineID, workflowID int64) {
 	}
 	m := newMarks()
 	m.workflows[workflowID] = true
+	m.since = s.clock()
 	s.mark(pipelineID, m)
 }
 
@@ -428,6 +443,7 @@ func refusedForAuth(err error) bool {
 func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, time.Duration) {
 	retry := newMarks()
 	retry.resend = todo.resend
+	retry.since = todo.since
 	l, err := s.load(p.id)
 	if errors.Is(err, errGone) {
 		// recorded so that a start does not send them again
@@ -487,6 +503,9 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		}
 		switch result {
 		case taken:
+			if !todo.since.IsZero() {
+				sli.Since(sli.EventToForgeStatus, todo.since, s.clock())
+			}
 			s.setSent(w.ID, value)
 			s.storeValue(l.pipeline, w)
 			if fl := p.failing[w.ID]; fl != nil && fl.value == value {
@@ -526,6 +545,14 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		}
 	}
 	return retry, after
+}
+
+// clock is the time the time to a status taken is timed on.
+func (s *Sender) clock() time.Time {
+	if s.now == nil {
+		return time.Now()
+	}
+	return s.now()
 }
 
 // errGone: what the statuses of a pipeline need is not in the store, so

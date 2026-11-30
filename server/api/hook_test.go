@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
@@ -196,4 +198,29 @@ func TestHookTakesTheLargestBody(t *testing.T) {
 	inbox := webhook.New(s, pipeline.WorkflowEnd{}, webhook.Options{})
 	assert.Equal(t, http.StatusAccepted, postHook(t, s, inbox, repo, hookSecret, "d-max", make([]byte, webhook.MaxBodyBytes)))
 	assert.Equal(t, http.StatusRequestEntityTooLarge, postHook(t, s, inbox, repo, hookSecret, "d-over", make([]byte, webhook.MaxBodyBytes+1)))
+}
+
+func TestHookAnswerTimed(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "123", Owner: "owner", Name: "name", FullName: "owner/name",
+		IsActive: true, UserID: 1, WebhookSecret: hookSecret,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	inbox := webhook.New(s, pipeline.WorkflowEnd{}, webhook.Options{})
+	// each reading of the clock is 40ms after the one before
+	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	api.SetHookClock(t, func() time.Time {
+		at = at.Add(40 * time.Millisecond)
+		return at
+	})
+	count, sum := sli.Totals(sli.WebhookAck)
+
+	assert.Equal(t, http.StatusAccepted, postHook(t, s, inbox, repo, hookSecret, "d-1", []byte(`{}`)))
+	assert.Equal(t, http.StatusOK, postHook(t, s, inbox, repo, hookSecret, "d-1", []byte(`{}`)))
+	assert.Equal(t, http.StatusBadRequest, postHook(t, s, inbox, repo, "wrong", "d-2", []byte(`{}`)))
+
+	after, afterSum := sli.Totals(sli.WebhookAck)
+	assert.Equal(t, count+2, after, "the webhooks kept are timed, a refused one is not")
+	assert.InDelta(t, .08, afterSum-sum, 1e-9)
 }
