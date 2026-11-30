@@ -191,6 +191,10 @@ linters:
         - pkg: google.golang.org/protobuf/proto
           alias: grpc_proto
 
+        # prometheus
+        - pkg: github.com/prometheus/client_model/go
+          alias: dto
+
         # woodpecker internal
         - pkg: go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types
           alias: backend_types

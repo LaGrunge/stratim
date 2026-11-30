@@ -41,6 +41,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
@@ -328,6 +329,7 @@ func TestEventsV2Stream(t *testing.T) {
 		env.fail(repo, env.pipeline(t, repo, 1))
 	}
 
+	delivered, _ := sli.Totals(sli.StateToEvent)
 	c := env.connect(t, "since=0&min_severity=error", loggedIn)
 	hello := c.next(t)
 	assert.Equal(t, "hello", hello.event)
@@ -355,6 +357,8 @@ func TestEventsV2Stream(t *testing.T) {
 	lastID, err := strconv.ParseInt(last.id, 10, 64)
 	require.NoError(t, err)
 	assert.Less(t, first, lastID, "the replay is after it")
+	count, _ := sli.Totals(sli.StateToEvent)
+	assert.Equal(t, delivered, count, "a replayed event is not timed")
 
 	// live: a new failure of mine, then pings
 	env.fail(env.mine, env.pipeline(t, env.mine, 2))
@@ -362,6 +366,10 @@ func TestEventsV2Stream(t *testing.T) {
 	assert.Equal(t, "step.failed", live.event)
 	assert.Equal(t, "workflow.finished", c.next(t).event)
 	assert.Equal(t, "pipeline.finished", c.next(t).event)
+	assert.Eventually(t, func() bool {
+		count, _ := sli.Totals(sli.StateToEvent)
+		return count == delivered+3
+	}, 5*time.Second, 10*time.Millisecond, "the live events are timed")
 	select {
 	case f := <-c.frames:
 		assert.True(t, f.comment, "an idle stream is pinged")

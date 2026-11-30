@@ -41,6 +41,8 @@ type result struct {
 	// may succeed, until giveUp after the delivery was received.
 	retry  bool
 	giveUp time.Duration
+	// queued tells the pipeline was made and its workflows queued.
+	queued bool
 }
 
 func retry(err error) result { return result{err: err, retry: true, giveUp: giveUpAfter} }
@@ -154,7 +156,7 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		}
 		return result{state: model.DeliveryFailed, pipeline: d.PipelineID, err: err}
 	case created != nil:
-		return result{state: model.DeliveryDone, pipeline: created.ID}
+		return result{state: model.DeliveryDone, pipeline: created.ID, queued: true}
 	default:
 		// the pipeline was stored and ended in error: its config, say
 		return result{state: model.DeliveryDone, pipeline: d.PipelineID}

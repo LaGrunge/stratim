@@ -450,6 +450,33 @@ const docTemplate = `{
                 }
             }
         },
+        "/debug/pprof/mutex": {
+            "get": {
+                "description": "Only available, when server was started with WOODPECKER_LOG_LEVEL=debug or WOODPECKER_PPROF=true",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Process profiling and debugging"
+                ],
+                "summary": "Get pprof stack traces of holders of contended mutexes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                }
+            }
+        },
         "/debug/pprof/profile": {
             "get": {
                 "description": "Only available, when server was started with WOODPECKER_LOG_LEVEL=debug\nAfter you get the profile file, use the go tool pprof command to investigate the profile.",
@@ -5077,6 +5104,36 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/health/slo": {
+            "get": {
+                "description": "For each objective of the server, the observations of its SLI in the last hour (less while the server has run less long): how many, the share within the target, and the quantile of the objective, estimated from the histogram's buckets. An objective holds while its share within the target is at least its quantile; status is breach if one does not, no_data for one without observations.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Health"
+                ],
+                "summary": "How the server's objectives fared",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SLOReport"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
                 "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem. Needs push access to the repo; a bot token needs the restart scope and the repo among those it may\nuse. The body is optional.",
@@ -6588,6 +6645,63 @@ const docTemplate = `{
                 },
                 "workflow_id": {
                     "type": "integer"
+                }
+            }
+        },
+        "SLOObjective": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count is how many observations the window has.",
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "metric": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "quantile": {
+                    "type": "number"
+                },
+                "selector": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "target_seconds": {
+                    "type": "number"
+                },
+                "value_seconds": {
+                    "description": "ValueSeconds is the quantile of the observations, estimated from the\nbuckets of the histogram; past its last bucket, the bound of that.",
+                    "type": "number"
+                },
+                "within_target": {
+                    "description": "WithinTarget is the share of them within the target; the objective\nholds while it is at least the quantile. None without observations.",
+                    "type": "number"
+                }
+            }
+        },
+        "SLOReport": {
+            "type": "object",
+            "properties": {
+                "objectives": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SLOObjective"
+                    }
+                },
+                "status": {
+                    "description": "Status is StatusBreach if an objective is breached, else StatusOK.",
+                    "type": "string"
+                },
+                "window_seconds": {
+                    "description": "WindowSeconds is how far back the report looks: Window, or less\nwhile the server has run less long.",
+                    "type": "number"
                 }
             }
         },

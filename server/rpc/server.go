@@ -191,6 +191,7 @@ func writeLogBatch(req *proto.LogRequest, write func(stepUUID string, entries []
 			Time:     reqEntry.GetTime(),
 			StepUUID: reqEntry.GetStepUuid(),
 			Type:     int(reqEntry.GetType()),
+			Taken:    reqEntry.GetTaken(),
 		}
 		if entry.StepUUID != stepUUID {
 			flush()

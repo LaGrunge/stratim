@@ -36,6 +36,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
@@ -267,12 +268,17 @@ func TestWaitV2PublicRepo(t *testing.T) {
 func TestWaitV2MetByAnEvent(t *testing.T) {
 	env := newEventsV2Env(t)
 	p := env.running(t, env.mine, 1)
+	delivered, _ := sli.Totals(sli.StateToEvent)
 
 	done := env.waitAsync(t.Context(), t, p.ID, "until=failed&timeout=10s")
 	env.failStep(t, p)
 	env.observe(t, env.mine, p.ID)
 
 	r := result(t, received(t, done)) //nolint:bodyclose // result closes it
+	assert.Eventually(t, func() bool {
+		count, _ := sli.Totals(sli.StateToEvent)
+		return count == delivered+1
+	}, 5*time.Second, 10*time.Millisecond, "the event that met the wait is timed")
 	assert.True(t, r.Met)
 	assert.Equal(t, events.ReasonStepFailed, r.Reason)
 	assert.Equal(t, "running", r.Pipeline.Status, "the pipeline still runs")

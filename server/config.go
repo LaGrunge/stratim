@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -49,6 +50,9 @@ var Config = struct {
 		Explain *explain.Explainer
 		// LogWindows gives windows of steps' logs for /api/v2.
 		LogWindows *explain.Windows
+		// SLO tells how the server's objectives fared, for
+		// /api/v2/health/slo.
+		SLO *sli.Tracker
 	}
 	Server struct {
 		JWTSecret             string
@@ -70,6 +74,9 @@ var Config = struct {
 		// TrustedProxies are the addresses or networks of the proxies whose
 		// X-Forwarded-For gives the client's address; none by default.
 		TrustedProxies []string
+		// Pprof serves the profiles of /api/debug/pprof to admins at any
+		// log level, not at debug only.
+		Pprof bool
 	}
 	Agent struct {
 		DisableUserRegisteredAgentRegistration bool

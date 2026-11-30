@@ -67,6 +67,7 @@ message LogEntry {
   int32  line = 3;
   int32  type = 4; // 0 = stdout, 1 = stderr, 2 = exit-code, 3 = metadata, 4 = progress
   bytes  data = 5;
+  int64  taken = 6; // when the agent took the line, unix milliseconds; 0 from an older agent
 }
 
 message Filter {

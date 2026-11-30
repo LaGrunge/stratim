@@ -149,19 +149,23 @@ func streamEvents(c *gin.Context, hub *events.Hub) {
 	// position is the id the client's cursor is at: the last event written
 	// to it, or where it went on from.
 	position := start.Resume
-	write := func(rec *events.Record) bool {
+	// write writes an event; one that is live, not replayed, is timed
+	write := func(rec *events.Record, live bool) bool {
 		wrote, err := writeRecord(rc, rw, access, rec)
 		if errors.Is(err, errUserGone) {
 			end(events.ErrorUnauthorized)
 		}
 		if wrote {
 			position = rec.Event.ID
+			if live {
+				rec.Delivered(time.Now())
+			}
 		}
 		return err == nil
 	}
 
 	for i := range start.Replay {
-		if !write(&start.Replay[i]) {
+		if !write(&start.Replay[i], false) {
 			return
 		}
 	}
@@ -201,7 +205,7 @@ func streamEvents(c *gin.Context, hub *events.Hub) {
 				if !ok {
 					break
 				}
-				if !write(&rec) {
+				if !write(&rec, true) {
 					return
 				}
 			}
