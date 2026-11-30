@@ -13,10 +13,13 @@
 | [Multiple workflows](../../../20-usage/25-workflows.md)                                                                | :white_check_mark:     | :white_check_mark:   | :white_check_mark:       | :white_check_mark:     | :white_check_mark:           | :white_check_mark:                                 |
 | [when.path filter](../../../20-usage/20-workflow-syntax.md#path)                                                       | :white_check_mark:     | :white_check_mark:   | :white_check_mark:       | :white_check_mark:     | :white_check_mark:           | :white_check_mark:                                 |
 | Webhooks missed while the server was away, delivered again²                                                            | :white_check_mark:     | :x:                  | :x:                      | :x:                    | :x:                          | :x:                                                |
+| Status note in the commit status³                                                                                      | :white_check_mark:     | :x:                  | :x:                      | :x:                    | :x:                          | :x:                                                |
 
 ¹ The deployment event can be triggered for all forges from Woodpecker directly. However, only GitHub can trigger them using webhooks.
 
 ² The server keeps every webhook before it answers it and creates the pipeline after, so a webhook it answered is not lost when it stops, and one a forge delivers again (with the same delivery ID) creates one pipeline. A webhook sent while the server is away fails on the forge side. GitHub keeps such failed deliveries: when the server starts, and every 5 minutes, it asks GitHub to deliver again the ones first sent in the last hour that never reached it (see [`WEBHOOK_RECONCILE_INTERVAL`](../10-server.md#webhook_reconcile_interval)). This uses the token of the repository's owner, as activating the repository does. A push or pull request delivered again this way creates no pipeline if a later one of its branch or pull request was created meanwhile.
+
+³ A workflow may carry a short note on its result, which the forge shows as the description of its commit status, cut to 140 characters on GitHub; a status the forge took is sent again when the note changes. The other forges show the usual description ("Pipeline failed"), and the server logs a warning once per forge.
 
 In addition to this, Woodpecker supports [addon forges](../100-addons.md) if the forge you are using does not meet the [Woodpecker requirements](../../../92-development/02-core-ideas.md#forges) or your setup is too specific to be included in the Woodpecker core.
 

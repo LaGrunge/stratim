@@ -229,7 +229,7 @@ func RefreshRepos(c *gin.Context) {
 	}
 
 	if err := updateRepoPermissions(c, user, _store, _forge, user.ForgeID); err != nil {
-		log.Error().Err(err).Msgf("Can't update repo permissions for user %s in forge %s", user.Login, _forge.Name())
+		log.Error().Err(err).Msgf("Can't update repo permissions for user %s in forge %s", user.Login, _forge.Name()) //nolint:forbidigo // named in a log, not checked
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}

@@ -324,7 +324,7 @@ func (c *Forgejo) Status(ctx context.Context, user *model.User, repo *model.Repo
 		forgejo.CreateStatusOption{
 			State:       getStatus(workflow.State),
 			TargetURL:   common.GetPipelineStatusURL(repo, pipeline, workflow),
-			Description: common.GetPipelineStatusDescription(workflow.State),
+			Description: common.StatusDescription(workflow.State, workflow.StatusNote, 0), // shows no notes
 			Context:     common.GetPipelineStatusContext(repo, pipeline, workflow),
 		},
 	)

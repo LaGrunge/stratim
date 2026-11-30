@@ -164,7 +164,14 @@ linters:
     errorlint:
       errorf-multi: true
     forbidigo:
+      analyze-types: true
       forbid:
+        - pattern: ^forge\.Forge\.Name$
+          pkg: ^go\.woodpecker-ci\.org/woodpecker/v3/server/forge$
+          msg: ask the forge what it can do (forge.CapabilitiesOf, an optional interface), not its name
+        - pattern: ^model\.ForgeType(Github|Gitlab|Gitea|Forgejo|Bitbucket|BitbucketDatacenter|Addon)$
+          pkg: ^go\.woodpecker-ci\.org/woodpecker/v3/server/model$
+          msg: ask the forge what it can do (forge.CapabilitiesOf, an optional interface), not its type
         - pattern: context\.WithCancel$
         - pattern: ^print.*$
         - pattern: panic
@@ -327,6 +334,12 @@ linters:
       - legacy
       - std-error-handling
     rules:
+      # forges, and the code that sets them up from the configuration, know
+      # their names; the rest asks what a forge can do
+      - linters:
+          - forbidigo
+        path: ^server/forge/|^server/services/setup\.go$|^e2e/setup/|_test\.go$
+        text: not its (name|type)
       - linters:
           - mnd
         path: fixtures|cmd/agent/flags.go|cmd/server/flags.go|pipeline/backend/kubernetes/flags.go|_test.go

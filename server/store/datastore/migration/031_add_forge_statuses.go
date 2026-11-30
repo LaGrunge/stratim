@@ -136,7 +136,7 @@ func seedForgeStatuses(sess *xorm.Session, since, settled int64) (int, error) {
 		for _, r := range rows {
 			if r.State.IsDone() && r.PipelineStatus.IsDone() {
 				statuses = append(statuses, &forgeStatusesV031{
-					WorkflowID: r.WorkflowID, PipelineID: r.PipelineID, Value: model.ForgeStatusValue(r.PipelineEvent, r.State, r.PipelineStatus),
+					WorkflowID: r.WorkflowID, PipelineID: r.PipelineID, Value: model.ForgeStatusValue(r.PipelineEvent, r.State, r.PipelineStatus, ""),
 				})
 			}
 		}

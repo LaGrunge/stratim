@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	zerolog.SetGlobalLevel(level)
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, NoColor: true})
+	log.Logger = log.Output(setup.LogWriter(zerolog.ConsoleWriter{Out: os.Stderr, NoColor: true}))
 	os.Exit(m.Run())
 }
 

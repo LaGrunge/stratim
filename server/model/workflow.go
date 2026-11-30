@@ -30,7 +30,11 @@ type Workflow struct {
 	Environ    map[string]string `json:"environ,omitempty"    xorm:"json 'environ'"`
 	DependsOn  []string          `json:"depends_on,omitempty" xorm:"json 'depends_on'"`
 	AxisID     int               `json:"-"                    xorm:"axis_id"`
-	Children   []*Step           `json:"children,omitempty"   xorm:"-"`
+	// StatusNote is a short note on the workflow its forge shows with the
+	// status, if it shows any (forge.Capabilities): a forge that took a
+	// status is sent it again when its note changes.
+	StatusNote string  `json:"status_note,omitempty" xorm:"TEXT 'status_note'"`
+	Children   []*Step `json:"children,omitempty"    xorm:"-"`
 }
 
 // TableName return database table name for xorm.

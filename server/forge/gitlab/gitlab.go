@@ -467,7 +467,7 @@ func (g *GitLab) Status(ctx context.Context, user *model.User, repo *model.Repo,
 
 	_, resp, err := client.Commits.SetCommitStatus(_repo.ID, pipeline.Commit, &gitlab.SetCommitStatusOptions{
 		State:       getStatus(workflow.State),
-		Description: new(common.GetPipelineStatusDescription(workflow.State)),
+		Description: new(common.StatusDescription(workflow.State, workflow.StatusNote, 0)), // shows no notes
 		TargetURL:   new(common.GetPipelineStatusURL(repo, pipeline, workflow)),
 		Context:     new(common.GetPipelineStatusContext(repo, pipeline, workflow)),
 	}, gitlab.WithContext(ctx))
