@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"bytes"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -31,12 +32,17 @@ import (
 
 func TestStatementKind(t *testing.T) {
 	for sql, kind := range map[string]string{
-		"SELECT `id` FROM `repos`":    "select",
-		"  insert INTO x VALUES (?)":  "insert",
-		"UPDATE x SET a=?":            "update",
-		"DELETE FROM x":               "delete",
-		"CREATE TABLE x (id INTEGER)": "other",
-		"":                            "other",
+		"SELECT `id` FROM `repos`":             "select",
+		"  insert INTO x VALUES (?)":           "insert",
+		"UPDATE x SET a=?":                     "update",
+		"DELETE FROM x":                        "delete",
+		"WITH t AS (SELECT 1) SELECT * FROM t": "select",
+		"(SELECT 1) UNION (SELECT 2)":          "select",
+		"BEGIN TRANSACTION":                    "begin",
+		"COMMIT":                               "commit",
+		"ROLLBACK":                             "rollback",
+		"CREATE TABLE x (id INTEGER)":          "other",
+		"":                                     "other",
 	} {
 		assert.Equal(t, kind, statementKind(sql), sql)
 	}
@@ -58,7 +64,7 @@ func TestTimingHookLogsSlowQueries(t *testing.T) {
 	t.Cleanup(func() { log.Logger = orig })
 
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	h := newTimingHook(200 * time.Millisecond)
+	h := newTimingHook(200*time.Millisecond, func() sql.DBStats { return sql.DBStats{InUse: 20, MaxOpenConnections: 20, WaitCount: 7} })
 	h.now = func() time.Time { return at }
 	query := func(took time.Duration) {
 		require.NoError(t, h.AfterProcess(&contexts.ContextHook{
@@ -77,12 +83,14 @@ func TestTimingHookLogsSlowQueries(t *testing.T) {
 	assert.Contains(t, lines[0], `"took":300`)
 	assert.Contains(t, lines[0], `"skipped":0`)
 	assert.Contains(t, lines[0], "SELECT * FROM `secrets`")
+	assert.Contains(t, lines[0], `"pool_in_use":20`, "a wait for a connection told from slow SQL")
+	assert.Contains(t, lines[0], `"pool_waits":7`)
 	assert.Contains(t, lines[1], `"took":500`)
 	assert.Contains(t, lines[1], `"skipped":1`, "the one skipped is counted in the next")
 	assert.NotContains(t, logs.String(), "the-secret-value", "arguments are never logged")
 
 	logs.Reset()
-	off := newTimingHook(0)
+	off := newTimingHook(0, nil)
 	require.NoError(t, off.AfterProcess(&contexts.ContextHook{SQL: "SELECT 1", ExecuteTime: time.Hour}))
 	assert.Empty(t, logs.String(), "0 logs none")
 }

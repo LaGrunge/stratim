@@ -30,19 +30,7 @@ import (
 )
 
 // SLIMetrics are the histograms of package sli, as /metrics lists them.
-var SLIMetrics = []string{
-	"stratim_webhook_ack_seconds",
-	"stratim_webhook_to_pipeline_seconds",
-	"stratim_pipeline_start_seconds",
-	"stratim_queue_wait_seconds",
-	"stratim_agent_boot_seconds",
-	"stratim_state_to_event_seconds",
-	"stratim_event_to_forge_status_seconds",
-	"stratim_log_lag_seconds",
-	"stratim_http_request_duration_seconds",
-	"stratim_rpc_duration_seconds",
-	"stratim_db_query_duration_seconds",
-}
+var SLIMetrics = sli.Names()
 
 var countLine = regexp.MustCompile(`^(stratim_\w+)_count(?:\{[^}]*\})? (\S+)$`)
 

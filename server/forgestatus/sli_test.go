@@ -56,9 +56,39 @@ func TestTimeToStatusTaken(t *testing.T) {
 
 	after, afterSum := sli.Totals(sli.EventToForgeStatus)
 	assert.Equal(t, count+2, after, "one for each status taken")
-	// the marks taken together count from the earliest: both 3s; or the
-	// second went on its own, 2s
-	assert.Contains(t, []float64{5, 6}, afterSum-sum)
+	assert.InDelta(t, 5, afterSum-sum, 1e-9, "each from its own mark: 3s and 2s")
+}
+
+func TestMarkedAt(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	m := newMarks()
+
+	// a workflow failing since t0, retried
+	retry := newMarks()
+	retry.workflows[100] = true
+	retry.at[100] = t0
+	m.add(retry)
+	// another marked a minute later
+	later := newMarks()
+	later.workflows[101] = true
+	later.at[101] = t0.Add(time.Minute)
+	m.add(later)
+	assert.Equal(t, t0, m.markedAt(100))
+	assert.Equal(t, t0.Add(time.Minute), m.markedAt(101), "not from the one retried")
+
+	// the whole pipeline marked later still: the earlier own mark counts
+	all := newMarks()
+	all.all = true
+	all.since = t0.Add(2 * time.Minute)
+	m.add(all)
+	assert.Equal(t, t0, m.markedAt(100))
+	assert.Equal(t, t0.Add(2*time.Minute), m.markedAt(102), "marked with the pipeline")
+
+	// a resent one has no mark time
+	resent := newMarks()
+	resent.workflows[200] = true
+	resent.resend = true
+	assert.True(t, resent.markedAt(200).IsZero())
 }
 
 func TestTimeToStatusRetried(t *testing.T) {

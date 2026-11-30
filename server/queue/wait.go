@@ -27,6 +27,8 @@ type waiting struct {
 	reason string
 	since  time.Time
 	spent  map[string]time.Duration
+	// tick is the last tick of the queue that saw the task queued.
+	tick uint64
 }
 
 // startWaiting starts timing the wait of the tasks pushed now, for an
@@ -49,17 +51,22 @@ func (q *fifo) startWaiting(tasks []*model.Task) {
 // Expects the queue to be locked by the caller.
 func (q *fifo) trackWaits() {
 	now := q.clock()
-	waits := make(map[string]*waiting, q.pending.Len()+q.waitingOnDeps.Len())
+	q.waitTick++
+	if q.waits == nil {
+		q.waits = make(map[string]*waiting)
+	}
 	note := func(task *model.Task, reason string) {
 		w, ok := q.waits[task.ID]
 		switch {
 		case !ok:
+			// queued again, its lease expired, say
 			w = &waiting{reason: reason, since: now}
+			q.waits[task.ID] = w
 		case w.reason != reason:
 			w.add(now)
 			w.reason = reason
 		}
-		waits[task.ID] = w
+		w.tick = q.waitTick
 	}
 	for element := q.waitingOnDeps.Front(); element != nil; element = element.Next() {
 		task, _ := element.Value.(*model.Task)
@@ -80,7 +87,11 @@ func (q *fifo) trackWaits() {
 		}
 		note(task, reason)
 	}
-	q.waits = waits
+	for id, w := range q.waits {
+		if w.tick != q.waitTick {
+			delete(q.waits, id)
+		}
+	}
 }
 
 // handedOut observes how long the task waited, for each reason it had,

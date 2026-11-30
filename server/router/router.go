@@ -50,8 +50,10 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 		log.Error().Err(err).Msg("trusted proxies: not trusting any")
 		_ = e.SetTrustedProxies(nil)
 	}
-	e.Use(gin.Recovery())
+	// outside the recovery: a request whose handler panicked is timed with
+	// the 500 it answered
 	e.Use(middleware.Timing(time.Now))
+	e.Use(gin.Recovery())
 
 	e.Use(func(c *gin.Context) {
 		log.Trace().Msgf("[%s] %s", c.Request.Method, c.Request.URL.Path)

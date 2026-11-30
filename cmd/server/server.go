@@ -142,7 +142,10 @@ func run(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("register the SLI metrics: %w", err)
 	}
 	go server.Config.Services.SLO.Run(ctx)
-	setupContentionProfiles(c)
+	if zerolog.GlobalLevel() <= zerolog.DebugLevel || server.Config.Server.Pprof {
+		// only where they are served: they cost a little
+		setupContentionProfiles(c)
+	}
 
 	// the statuses not through when the server stopped, in the background
 	server.Config.Services.Statuses.Resend(ctx)

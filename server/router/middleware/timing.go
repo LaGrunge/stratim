@@ -17,7 +17,6 @@ package middleware
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -29,29 +28,43 @@ import (
 // web UI's files, say.
 const unmatchedRoute = "unmatched"
 
+// longLivedKey marks a request of a route LongLived marks.
+const longLivedKey = "long-lived"
+
+// LongLived marks the requests of a stream or a long poll, which last as
+// long as their client wants: Timing leaves them out.
+func LongLived(c *gin.Context) {
+	c.Set(longLivedKey, true)
+	c.Next()
+}
+
 // Timing times each request into sli.HTTP on the clock now, by method,
-// route and status class. Streams and long polls, which last as long as
-// their client wants, are left out.
+// route and status class, but those of the routes marked LongLived.
 func Timing(now func() time.Time) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := now()
 		c.Next()
+		if c.GetBool(longLivedKey) {
+			return
+		}
 		route := c.FullPath()
 		if route == "" {
 			route = unmatchedRoute
 		}
-		if longLived(route) {
-			return
-		}
-		sli.Since(sli.HTTP.WithLabelValues(c.Request.Method, route, statusClass(c.Writer.Status())), start, now())
+		sli.Since(sli.HTTP.WithLabelValues(methodLabel(c.Request.Method), route, statusClass(c.Writer.Status())), start, now())
 	}
 }
 
-// longLived tells the routes of streams and long polls.
-func longLived(route string) bool {
-	return strings.Contains(route, "/api/stream/") ||
-		strings.HasSuffix(route, "/api/v2/events") ||
-		strings.HasSuffix(route, "/wait")
+// methodLabel is the method, or other for one HTTP does not define: a
+// client chooses it, and each label value is a series of its own.
+func methodLabel(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+		return method
+	default:
+		return "other"
+	}
 }
 
 // statusClass is 2xx for 200 and so on.

@@ -25,7 +25,7 @@ import (
 // SLOReportV2
 //
 //	@Summary		How the server's objectives fared
-//	@Description	For each objective of the server, the observations of its SLI in the last hour (less while the server has run less long): how many, the share within the target, and the quantile of the objective, estimated from the histogram's buckets. An objective holds while its share within the target is at least its quantile; status is breach if one does not, no_data for one without observations.
+//	@Description	For each objective of the server, the observations of its SLI in the last hour, up to a minute more (less while the server has run less long): how many, the share within the target, and the quantile of the objective, estimated from the histogram's buckets. An objective holds while its share within the target is at least its quantile; status is breach if one does not, no_data for one without observations.
 //	@Router			/v2/health/slo [get]
 //	@Produce		json
 //	@Success		200	{object}	sli.Report

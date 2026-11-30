@@ -36,13 +36,16 @@ func (s *RPC) clock() time.Time {
 }
 
 // pipelineStarted observes the start of the pipeline's first workflow on
-// the agent: cold if the agent was made after the pipeline, for it, say.
+// the agent, from when it could start: made, or approved if it waited for
+// that. Cold if the agent was made since, for it, say; one made the same
+// second counts as made for it.
 func (s *RPC) pipelineStarted(agent *model.Agent, p *model.Pipeline) {
+	ready := max(p.Created, p.Reviewed)
 	kind := sli.AgentWarm
-	if agent.Created > p.Created {
+	if agent.Created >= ready {
 		kind = sli.AgentCold
 	}
-	sli.Since(sli.PipelineStart.WithLabelValues(kind), time.Unix(p.Created, 0), s.clock())
+	sli.Since(sli.PipelineStart.WithLabelValues(kind), time.Unix(ready, 0), s.clock())
 }
 
 // agentBooted observes the first registration of an agent.

@@ -54,9 +54,9 @@ func TestTiming(t *testing.T) {
 	e := gin.New()
 	e.Use(Timing(clock.now))
 	e.GET("/api/v2/steps/:step_id/log", clock.handler(http.StatusOK))
-	e.GET("/api/v2/events", clock.handler(http.StatusOK))
-	e.GET("/api/v2/pipelines/:pipeline_id/wait", clock.handler(http.StatusOK))
-	e.GET("/api/stream/logs/:repo_id/:pipeline/:step_id", clock.handler(http.StatusOK))
+	e.GET("/api/v2/events", LongLived, clock.handler(http.StatusOK))
+	e.GET("/api/v2/pipelines/:pipeline_id/wait", LongLived, clock.handler(http.StatusOK))
+	e.GET("/api/stream/logs/:repo_id/:pipeline/:step_id", LongLived, clock.handler(http.StatusOK))
 	e.NoRoute(clock.handler(http.StatusNotFound))
 
 	logRoute := sli.HTTP.WithLabelValues(http.MethodGet, "/api/v2/steps/:step_id/log", "2xx")
@@ -79,6 +79,35 @@ func TestTiming(t *testing.T) {
 	get(e, "/no/such/page")
 	after, _ = sli.Totals(unmatched)
 	assert.Equal(t, count+1, after)
+
+	// a method of the client's own is no series of its own
+	other := sli.HTTP.WithLabelValues("other", unmatchedRoute, "4xx")
+	count, _ = sli.Totals(other)
+	for _, method := range []string{"FOO-1", "FOO-2"} {
+		e.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/no/such/page", nil))
+	}
+	after, _ = sli.Totals(other)
+	assert.Equal(t, count+2, after)
+}
+
+func TestTimingOfAPanic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	e := gin.New()
+	// as the router orders them
+	e.Use(Timing(func() time.Time { return at }), gin.Recovery())
+	e.GET("/api/v2/blows-up", func(*gin.Context) { panic("boom") }) //nolint:forbidigo // what is timed
+
+	failed := sli.HTTP.WithLabelValues(http.MethodGet, "/api/v2/blows-up", "5xx")
+	count, _ := sli.Totals(failed)
+	assert.Equal(t, http.StatusInternalServerError, get(e, "/api/v2/blows-up").Code)
+	after, _ := sli.Totals(failed)
+	assert.Equal(t, count+1, after, "timed with the 500 it answered")
+}
+
+func TestMethodLabel(t *testing.T) {
+	assert.Equal(t, http.MethodGet, methodLabel(http.MethodGet))
+	assert.Equal(t, "other", methodLabel("FOO-1234"), "a client's own method is no series of its own")
 }
 
 func TestStatusClass(t *testing.T) {

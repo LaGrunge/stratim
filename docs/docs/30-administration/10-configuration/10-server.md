@@ -589,7 +589,9 @@ Time an active database connection is allowed to stay open.
 - Name: `WOODPECKER_DATABASE_SLOW_QUERY`
 - Default: `250ms`
 
-A database query that takes at least this long is logged as a warning: the statement, without its arguments, and how long it took. At most ten are logged a second; the log counts the ones skipped. `0` logs none. Every query is timed in the `stratim_db_query_duration_seconds` metric anyway.
+A database query that takes at least this long is logged as a warning: the statement, without its arguments, how long it took, and the state of the connection pool. At most ten are logged a second; the log counts the ones skipped. `0` logs none. Every query is timed in the `stratim_db_query_duration_seconds` metric anyway.
+
+A query is timed from asking the pool for a connection, so a wait for one counts (the pool's state in the log tells it from slow SQL), to its result, or for a read to its first rows, not to all of them.
 
 ---
 
@@ -767,17 +769,17 @@ Besides the counts and gauges, the metrics hold histograms of how fast the serve
 | --- | --- |
 | `stratim_webhook_ack_seconds` | a webhook arriving to its answer |
 | `stratim_webhook_to_pipeline_seconds` | a webhook arriving to its pipeline made and queued |
-| `stratim_pipeline_start_seconds{agent}` | a pipeline made to its first workflow started; `agent` is `cold` if the agent was made after the pipeline (by the autoscaler, say), else `warm` |
+| `stratim_pipeline_start_seconds{agent}` | a pipeline made, or approved if it waited for that, to its first workflow started; `agent` is `cold` if the agent was made since (by the autoscaler, say), else `warm` |
 | `stratim_queue_wait_seconds{reason}` | a workflow waiting in the queue, by `reason`: `deps`, `concurrency`, `agent`, `paused` |
 | `stratim_agent_boot_seconds` | an agent made to its first registration with the server, within an hour |
 | `stratim_state_to_event_seconds` | a pipeline's state change to its event written to a subscriber of `/api/v2/events` or `/api/v2/pipelines/{id}/wait` |
 | `stratim_event_to_forge_status_seconds` | a workflow's state change to the forge taking its status |
-| `stratim_log_lag_seconds` | an agent taking a log line to the server storing it (agents of this release on) |
+| `stratim_log_lag_seconds` | an agent taking a log line to the server storing it, the request's way over the network left out (agents of this release on) |
 | `stratim_http_request_duration_seconds{method,route,code}` | HTTP requests, but streams and long polls |
 | `stratim_rpc_duration_seconds{method,code}` | agent RPCs, but the long polls `Next` and `Wait` |
-| `stratim_db_query_duration_seconds{op}` | database queries, by statement: `select`, `insert`, `update`, `delete`, `other` |
+| `stratim_db_query_duration_seconds{op}` | database queries, by statement: `select`, `insert`, `update`, `delete`, `begin`, `commit`, `rollback`, `other`; to a read's first rows |
 
-`GET /api/v2/health/slo` tells how the server's objectives fared in the last hour, from these histograms. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
+`GET /api/v2/health/slo` tells how the server's objectives fared in the last hour (up to a minute more), from these histograms. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
 
 ---
 
@@ -1136,7 +1138,7 @@ Serves the Go profiles under `/api/debug/pprof/` to admins at any log level; wit
 - Name: `WOODPECKER_PROFILE_MUTEX_FRACTION`
 - Default: `100`
 
-On average one in this many mutex contention events is recorded in the `mutex` profile. `0` turns the profile off.
+On average one in this many mutex contention events is recorded in the `mutex` profile, where the profiles are served (see `WOODPECKER_PPROF`). `0` turns the profile off.
 
 ---
 
@@ -1145,7 +1147,7 @@ On average one in this many mutex contention events is recorded in the `mutex` p
 - Name: `WOODPECKER_PROFILE_BLOCK_RATE`
 - Default: `10ms`
 
-On average one blocking event per this much time spent blocked is recorded in the `block` profile. `0` turns the profile off.
+On average one blocking event per this much time spent blocked is recorded in the `block` profile, where the profiles are served (see `WOODPECKER_PPROF`). `0` turns the profile off.
 
 ---
 

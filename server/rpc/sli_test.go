@@ -60,6 +60,18 @@ func TestPipelineStartedWarmOrCold(t *testing.T) {
 	})
 	assert.Equal(t, uint64(1), n, "an agent made after the pipeline is a cold one")
 	assert.InDelta(t, 4, sum, 1e-9)
+	n, _ = delta(sli.PipelineStart.WithLabelValues(sli.AgentCold), func() {
+		s.pipelineStarted(&model.Agent{Created: p.Created}, p)
+	})
+	assert.Equal(t, uint64(1), n, "made the same second: for it")
+
+	// one that waited an hour for approval counts from it
+	approved := &model.Pipeline{Created: sliNow.Add(-time.Hour).Unix(), Reviewed: sliNow.Add(-3 * time.Second).Unix()}
+	n, sum = delta(sli.PipelineStart.WithLabelValues(sli.AgentWarm), func() {
+		s.pipelineStarted(&model.Agent{Created: approved.Created + 60}, approved)
+	})
+	assert.Equal(t, uint64(1), n, "an agent made while it waited was there when it could start")
+	assert.InDelta(t, 3, sum, 1e-9)
 }
 
 func TestAgentBooted(t *testing.T) {
@@ -136,4 +148,27 @@ func TestRegisterAgentObservesBoot(t *testing.T) {
 
 	n, _ = register(&model.Agent{ID: 7, Created: made, OwnerID: model.IDNotSet, OrgID: model.IDNotSet})
 	assert.Zero(t, n, "a system agent is made as it connects")
+}
+
+func TestLogLinesTakenOnTheServersClock(t *testing.T) {
+	// the agent's clock is an hour ahead: what counts is the time from the
+	// line to its request, on the agent's clock
+	agent := sliNow.Add(time.Hour)
+	req := &proto.LogRequest{Sent: agent.UnixMilli(), LogEntries: []*proto.LogEntry{
+		{StepUuid: "a", Line: 0, Taken: agent.Add(-300 * time.Millisecond).UnixMilli()},
+		{StepUuid: "a", Line: 1}, // not told
+	}}
+	var got []*rpc.LogEntry
+	err := writeLogBatch(req, sliNow, func(_ string, entries []*rpc.LogEntry) error {
+		got = append(got, entries...)
+		return nil
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, sliNow.Add(-300*time.Millisecond).UnixMilli(), got[0].Taken)
+	assert.Zero(t, got[1].Taken)
+
+	// an older agent tells no time of sending
+	assert.Zero(t, takenOnServer(agent.UnixMilli(), 0, sliNow))
+	// one taken after the request was sent counts as sent at once
+	assert.Equal(t, sliNow.UnixMilli(), takenOnServer(agent.Add(time.Second).UnixMilli(), agent.UnixMilli(), sliNow))
 }
