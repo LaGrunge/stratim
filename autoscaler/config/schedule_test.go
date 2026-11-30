@@ -51,14 +51,33 @@ func TestScheduleDays(t *testing.T) {
 	assert.True(t, s.Holds(time.Date(2026, 12, 5, 11, 0, 0, 0, time.UTC)), "Saturday")
 	assert.False(t, s.Holds(time.Date(2026, 12, 4, 11, 0, 0, 0, time.UTC)), "Friday")
 
-	wraps, err := ParseSchedule("Fri-Mon 00:00-23:59", time.UTC)
+	wraps, err := ParseSchedule("Fri-Mon 00:00-24:00", time.UTC)
 	require.NoError(t, err)
 	assert.True(t, wraps.Holds(time.Date(2026, 12, 6, 1, 0, 0, 0, time.UTC)), "Sunday, in a range over the week's end")
 	assert.False(t, wraps.Holds(time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC)), "Wednesday")
+	assert.True(t, wraps.Holds(time.Date(2026, 12, 4, 23, 59, 30, 0, time.UTC)), "to the end of the day")
+	assert.False(t, wraps.Holds(time.Date(2026, 12, 3, 23, 59, 30, 0, time.UTC)), "Thursday")
+}
+
+func TestScheduleClockChanges(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	s, err := ParseSchedule("Sun 02:00-04:00", berlin)
+	require.NoError(t, err)
+
+	// 2027-03-28: 02:00 is put forward to 03:00, the window is an hour
+	assert.False(t, s.Holds(time.Date(2027, 3, 28, 0, 59, 0, 0, time.UTC)), "01:59 in Berlin")
+	assert.True(t, s.Holds(time.Date(2027, 3, 28, 1, 0, 0, 0, time.UTC)), "03:00 in Berlin")
+	assert.False(t, s.Holds(time.Date(2027, 3, 28, 2, 0, 0, 0, time.UTC)), "04:00 in Berlin")
+
+	// 2027-10-31: 03:00 is put back to 02:00, the window is three hours
+	assert.True(t, s.Holds(time.Date(2027, 10, 31, 0, 0, 0, 0, time.UTC)), "02:00 the first time")
+	assert.True(t, s.Holds(time.Date(2027, 10, 31, 1, 30, 0, 0, time.UTC)), "02:30 the second time")
+	assert.False(t, s.Holds(time.Date(2027, 10, 31, 3, 0, 0, 0, time.UTC)), "04:00")
 }
 
 func TestScheduleRefused(t *testing.T) {
-	for _, text := range []string{"", "Mon-Fri", "Funday 08:00-20:00", "Mon-Fri 8-20", "Mon-Fri 20:00-08:00", "Mon-Xyz 08:00-09:00"} {
+	for _, text := range []string{"", "Mon-Fri", "Funday 08:00-20:00", "Mon-Fri 8-20", "Mon-Fri 20:00-08:00", "Mon-Xyz 08:00-09:00", "Mon 24:00-24:00", "Mon 08:00-24:30"} {
 		_, err := ParseSchedule(text, time.UTC)
 		assert.Error(t, err, text)
 	}

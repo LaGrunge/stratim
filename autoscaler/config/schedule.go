@@ -36,7 +36,8 @@ var weekdays = map[string]time.Weekday{
 
 // ParseSchedule reads a schedule such as "Mon-Fri 08:00-20:00": days, a
 // range or a comma list of them, then the hours, the end not included, in
-// loc.
+// loc; 24:00 ends with the day. The hours are of the wall clock: on the
+// day a clock is put forward or back, the window is the same hours.
 func ParseSchedule(text string, loc *time.Location) (*Schedule, error) {
 	s := &Schedule{loc: loc, text: text}
 	daysText, hoursText, ok := strings.Cut(strings.TrimSpace(text), " ")
@@ -70,7 +71,9 @@ func ParseSchedule(text string, loc *time.Location) (*Schedule, error) {
 	if s.from, err = timeOfDay(fromText); err != nil {
 		return nil, fmt.Errorf("schedule %q: %w", text, err)
 	}
-	if s.till, err = timeOfDay(tillText); err != nil {
+	if tillText == "24:00" {
+		s.till = 24 * time.Hour //nolint:mnd
+	} else if s.till, err = timeOfDay(tillText); err != nil {
 		return nil, fmt.Errorf("schedule %q: %w", text, err)
 	}
 	if s.till <= s.from {

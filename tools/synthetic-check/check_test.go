@@ -394,12 +394,43 @@ func TestCheckObjectives(t *testing.T) {
 		{Name: "pipeline_start_cold", Quantile: .95, TargetSeconds: 90, Count: 25, ValueSeconds: &ok, WithinTarget: &within, Status: sli.StatusOK},
 		{Name: "pipeline_start_warm", Quantile: .95, TargetSeconds: 5, Count: 10, ValueSeconds: &breached, WithinTarget: &short, Status: sli.StatusBreach},
 		{Name: "webhook_ack", Quantile: .95, TargetSeconds: .2, Status: sli.StatusNoData},
+		{Name: "log_lag", Quantile: .95, TargetSeconds: 1, Count: 4, ValueSeconds: &breached, WithinTarget: &short, Status: sli.StatusBreach},
 	}}
-	results := CheckObjectives(r, []string{"pipeline_start_cold", "pipeline_start_warm", "webhook_ack", "gone"})
+	results := CheckObjectives(r, []string{"pipeline_start_cold", "pipeline_start_warm", "webhook_ack", "log_lag", "gone"})
 	assert.Equal(t, []Result{
 		{Check: "objective pipeline_start_cold", Value: "47.5s, 96.0% of 25 within", Budget: "p95 ≤ 90s", OK: true},
 		{Check: "objective pipeline_start_warm", Value: "9s, 80.0% of 10 within", Budget: "p95 ≤ 5s", OK: false},
 		{Check: "objective webhook_ack", Value: "no data in 3600s", Budget: "p95 ≤ 0.2s", OK: true},
+		{Check: "objective log_lag", Value: "9s, 80.0% of 4 within (too few to judge: 5 needed)", Budget: "p95 ≤ 1s", OK: true},
 		{Check: "objective gone", Value: "unknown to the server", Budget: "-", OK: false},
 	}, results)
+}
+
+func TestAPISLOSource(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status  int
+		body    string
+		wantErr string
+	}{
+		"read":     {status: http.StatusOK, body: `{"status":"ok","window_seconds":60,"objectives":[{"name":"x","status":"ok"}]}`},
+		"refused":  {status: http.StatusUnauthorized, wantErr: "401"},
+		"not JSON": {status: http.StatusOK, body: "<html>", wantErr: "get the objectives"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/api/v2/health/slo", r.URL.Path)
+				assert.Equal(t, "Bearer tok", r.Header.Get("Authorization"))
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			r, err := apiSLOSource(apiConfig{URL: srv.URL + "/", Token: "tok"})()
+			if tc.wantErr != "" {
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "x", r.Objectives[0].Name)
+		})
+	}
 }

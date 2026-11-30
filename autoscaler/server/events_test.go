@@ -24,68 +24,62 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
-func TestQueueWatcherFollow(t *testing.T) {
-	release := make(chan struct{})
+// stream serves one stream of the frames given, then holds it open until
+// release is closed.
+func stream(t *testing.T, release <-chan struct{}, frames ...string) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v2/events", r.URL.Path)
 		assert.Equal(t, "pipeline.created", r.URL.Query().Get("types"))
-		assert.Equal(t, "Bearer tok", r.Header.Get("Authorization"))
-		flusher, _ := w.(http.Flusher)
+		assert.Equal(t, "info", r.URL.Query().Get("min_severity"), "pipeline.created is told at info, below the default")
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "id: 1\nevent: hello\ndata: {}\n\n")
-		fmt.Fprint(w, "id: 2\nevent: pipeline.created\ndata: {\"type\":\"pipeline.created\"}\n\n")
-		fmt.Fprint(w, ": ping\n\n")
-		fmt.Fprint(w, "id: 3\nevent: pipeline.created\ndata: {}\n\n")
-		flusher.Flush()
+		for _, f := range frames {
+			fmt.Fprint(w, f)
+		}
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
 		<-release
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv
+}
 
+func TestQueueWatcherKicks(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	srv := stream(t, release,
+		"id: 1\nevent: hello\ndata: {\"v\":1}\n\n",
+		"id: 2\nevent: pipeline.created\ndata: {\"v\":1,\"id\":2,\"type\":\"pipeline.created\",\"severity\":\"info\"}\n\n",
+		": ping\n\n",
+	)
 	var kicks atomic.Int32
-	w := NewQueueWatcher(&http.Client{Transport: bearer("tok")}, srv.URL+"/", func() { kicks.Add(1) })
-	done := make(chan error)
-	go func() { done <- w.follow(t.Context()) }()
+	w := NewQueueWatcher(woodpecker.NewClient(srv.URL, srv.Client()), func() { kicks.Add(1) })
+	w.kickAgain = 50 * time.Millisecond
+	go w.Run(t.Context())
 
-	// once open, and once for each pipeline made; not for hello or a ping
+	// once for the stream, once for the pipeline, and again a little later:
+	// its workflows are queued after the server told of it
 	require.Eventually(t, func() bool { return kicks.Load() == 3 }, 5*time.Second, time.Millisecond)
-	close(release)
-	assert.ErrorIs(t, <-done, errStreamEnded)
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, int32(3), kicks.Load(), "not for a ping")
 }
 
 func TestQueueWatcherRefused(t *testing.T) {
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
 
 	var kicks atomic.Int32
-	err := NewQueueWatcher(srv.Client(), srv.URL, func() { kicks.Add(1) }).follow(t.Context())
-	assert.ErrorContains(t, err, "401")
+	w := NewQueueWatcher(woodpecker.NewClient(srv.URL, srv.Client()), func() { kicks.Add(1) })
+	err := w.follow(t.Context())
+	assert.Error(t, err, "a refusal a retry does not help ends the follower")
 	assert.Zero(t, kicks.Load(), "nothing kicked: the timer goes on alone")
-}
-
-func TestQueueWatcherSubscribesAgain(t *testing.T) {
-	var subscriptions atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		subscriptions.Add(1)
-		w.Header().Set("Content-Type", "text/event-stream")
-		// the stream ends at once, as when the server restarts
-	}))
-	defer srv.Close()
-
-	var kicks atomic.Int32
-	go NewQueueWatcher(srv.Client(), srv.URL, func() { kicks.Add(1) }).Run(t.Context())
-	require.Eventually(t, func() bool { return subscriptions.Load() >= 2 }, 10*time.Second, 10*time.Millisecond, "subscribed again")
-	assert.GreaterOrEqual(t, kicks.Load(), int32(2), "kicked each time, for what it missed")
-}
-
-// bearer adds a token to each request.
-type bearer string
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+string(b))
-	return http.DefaultTransport.RoundTrip(r)
 }

@@ -126,6 +126,8 @@ func NewAutoscaler(ctx context.Context, p types.Provider, client server.Client, 
 // serve are excluded from the math — spinning up agents that can't run
 // them wouldn't help.
 func (a *Autoscaler) Reconcile(ctx context.Context) error {
+	// told whether the reconciliation gets to plan or not
+	a.floor()
 	if err := a.loadAgents(ctx); err != nil {
 		return fmt.Errorf("loading agents failed: %w", err)
 	}

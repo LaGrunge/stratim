@@ -139,3 +139,12 @@ func TestWarmAgentsInTheirHours(t *testing.T) {
 		assert.True(t, agent.NoSchedule, "after the hours, drained or gone: %s", agent.Name)
 	}
 }
+
+// The minimum holds when the warm agents are fewer.
+func TestMinimumAboveWarmAgents(t *testing.T) {
+	cfg := testConfig(3, 4)
+	cfg.WarmAgents = 2
+	h := newHarness(t, cfg, dockerAMD64)
+	h.reconcile(t)
+	assert.Len(t, h.provider.deployed, 3)
+}

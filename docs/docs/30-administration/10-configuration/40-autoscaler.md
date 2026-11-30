@@ -38,24 +38,55 @@ services:
 
 The autoscaler reconciles its pool every `WOODPECKER_RECONCILIATION_INTERVAL`. It also follows the server's events (`/api/v2/events`, with its token) and reconciles as soon as a pipeline is made, a second after the reconciliation before at the earliest; the interval catches what the events miss, a server restart say. `WOODPECKER_QUEUE_EVENTS=false` turns that off.
 
-| Option                           | Default | What it does                                                                                                                                                                 |
-| -------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WOODPECKER_QUEUE_EVENTS`        | `true`  | reconcile as soon as the server tells of a new pipeline                                                                                                                      |
-| `WOODPECKER_WARM_AGENTS`         | `0`     | agents kept up while `WOODPECKER_WARM_HOURS` hold, with or without work; `WOODPECKER_MIN_AGENTS` if more                                                                     |
-| `WOODPECKER_WARM_HOURS`          | always  | when the warm agents are kept up, as in `Mon-Fri 08:00-20:00`: days (a range or a comma list) and hours, the end not included                                                |
-| `WOODPECKER_WARM_TIMEZONE`       | `UTC`   | the time zone of `WOODPECKER_WARM_HOURS`, as in `Europe/Berlin`                                                                                                              |
-| `WOODPECKER_METRICS_SERVER_ADDR` | none    | address `/metrics` is served on, as `:9002`: reconciliations by trigger, their time, the pool's agents, its floor, and the agents only the provider or only the server knows |
+| Option                           | Default | What it does                                                                                                                                                                                                                    |
+| -------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WOODPECKER_QUEUE_EVENTS`        | `true`  | reconcile as soon as the server tells of a new pipeline                                                                                                                                                                         |
+| `WOODPECKER_WARM_AGENTS`         | `0`     | agents kept up while `WOODPECKER_WARM_HOURS` hold, with or without work; `WOODPECKER_MIN_AGENTS` if more                                                                                                                        |
+| `WOODPECKER_WARM_HOURS`          | always  | when the warm agents are kept up, as in `Mon-Fri 08:00-20:00`: days (a range or a comma list) and hours of the wall clock, the end not included, `24:00` for the end of the day; set only with warm agents                      |
+| `WOODPECKER_WARM_TIMEZONE`       | `UTC`   | the time zone of `WOODPECKER_WARM_HOURS`, as in `Europe/Berlin`                                                                                                                                                                 |
+| `WOODPECKER_METRICS_SERVER_ADDR` | none    | address `/metrics` is served on, as `:9002`: reconciliations by trigger, their time, the pool's agents, its floor, and the agents only the provider or only the server knows; no authentication: keep it on an internal network |
 
 ### Machines whose server is gone
 
-<!-- cspell:words runcmd nohup poweroff -->
+<!-- cspell:words runcmd poweroff oneshot -->
 
-An agent with `WOODPECKER_ALIVE_FILE` set (see the agent's configuration) touches that file while it reaches its server or runs workflows. The machine's boot script can then shut the machine down once the file is stale, so that a machine lives on neither when the autoscaler is gone nor when its agent never connects. The AWS provider starts machines that terminate when they shut themselves down. For example, with the agent's file on a host directory mounted into its container:
+An agent with `WOODPECKER_ALIVE_FILE` set (see the agent's configuration) touches that file while it reaches its server or runs workflows. The file goes stale when the server is unreachable for long, or when the agent never registers; the machine can then shut itself down. A machine whose autoscaler is gone while its server is up stays up: watch the autoscaler, by the rate of `stratim_autoscaler_reconciliations_total` say. The AWS provider starts machines that terminate when they shut themselves down.
+
+The agent must write the file the machine watches: mount the host directory into its container, and set the variable. A watcher without them shuts the machine down an hour after boot, builds and all. For example, in the cloud-init template:
 
 ```yaml
+write_files:
+  - path: /root/docker-compose.yml
+    content: |
+      services:
+        woodpecker-agent:
+          image: {{ .Image }}
+          restart: always
+          volumes:
+            - /var/run/docker.sock:/var/run/docker.sock
+            - /var/lib/stratim-agent:/var/lib/stratim-agent
+          environment:
+            - WOODPECKER_ALIVE_FILE=/var/lib/stratim-agent/alive
+            {{- range $key, $value := .Environment }}
+            - {{ $key }}={{ $value }}
+            {{- end }}
+  # shut the machine down once the agent has been of no use for an hour
+  - path: /etc/systemd/system/agent-alive.service
+    content: |
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'f=/var/lib/stratim-agent/alive; [ $(( $(date +%%s) - $(stat -c %%Y "$f") )) -gt 3600 ] && systemctl poweroff || true'
+  - path: /etc/systemd/system/agent-alive.timer
+    content: |
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec=1min
+      [Install]
+      WantedBy=timers.target
+
 runcmd:
-  # stale from boot on, should the agent never start
+  # stale from boot on, should the agent never start; watched before it starts, and after a reboot
   - mkdir -p /var/lib/stratim-agent && touch /var/lib/stratim-agent/alive
+  - systemctl daemon-reload && systemctl enable --now agent-alive.timer
   - sh -xc "cd /root; docker compose up -d"
-  - nohup sh -c 'f=/var/lib/stratim-agent/alive; while sleep 60; do [ -e "$f" ] && [ $(( $(date +%s) - $(stat -c %Y "$f") )) -gt 3600 ] && poweroff; done' >/dev/null 2>&1 &
 ```
