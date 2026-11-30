@@ -765,19 +765,19 @@ Example: `:9001`
 
 Besides the counts and gauges, the metrics hold histograms of how fast the server does what its users wait for:
 
-| Metric | What it times |
-| --- | --- |
-| `stratim_webhook_ack_seconds` | a webhook arriving to its answer |
-| `stratim_webhook_to_pipeline_seconds` | a webhook arriving to its pipeline made and queued |
-| `stratim_pipeline_start_seconds{agent}` | a pipeline made, or approved if it waited for that, to its first workflow started; `agent` is `cold` if the agent was made since (by the autoscaler, say), else `warm` |
-| `stratim_queue_wait_seconds{reason}` | a workflow waiting in the queue, by `reason`: `deps`, `concurrency`, `agent`, `paused` |
-| `stratim_agent_boot_seconds` | an agent made to its first registration with the server, within an hour |
-| `stratim_state_to_event_seconds` | a pipeline's state change to its event written to a subscriber of `/api/v2/events` or `/api/v2/pipelines/{id}/wait` |
-| `stratim_event_to_forge_status_seconds` | a workflow's state change to the forge taking its status |
-| `stratim_log_lag_seconds` | an agent taking a log line to the server storing it, the request's way over the network left out (agents of this release on) |
-| `stratim_http_request_duration_seconds{method,route,code}` | HTTP requests, but streams and long polls |
-| `stratim_rpc_duration_seconds{method,code}` | agent RPCs, but the long polls `Next` and `Wait` |
-| `stratim_db_query_duration_seconds{op}` | database queries, by statement: `select`, `insert`, `update`, `delete`, `begin`, `commit`, `rollback`, `other`; to a read's first rows |
+| Metric                                                     | What it times                                                                                                                                                          |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stratim_webhook_ack_seconds`                              | a webhook arriving to its answer                                                                                                                                       |
+| `stratim_webhook_to_pipeline_seconds`                      | a webhook arriving to its pipeline made and queued                                                                                                                     |
+| `stratim_pipeline_start_seconds{agent}`                    | a pipeline made, or approved if it waited for that, to its first workflow started; `agent` is `cold` if the agent was made since (by the autoscaler, say), else `warm` |
+| `stratim_queue_wait_seconds{reason}`                       | a workflow waiting in the queue, by `reason`: `deps`, `concurrency`, `agent`, `paused`                                                                                 |
+| `stratim_agent_boot_seconds`                               | an agent made to its first registration with the server, within an hour                                                                                                |
+| `stratim_state_to_event_seconds`                           | a pipeline's state change to its event written to a subscriber of `/api/v2/events` or `/api/v2/pipelines/{id}/wait`                                                    |
+| `stratim_event_to_forge_status_seconds`                    | a workflow's state change to the forge taking its status                                                                                                               |
+| `stratim_log_lag_seconds`                                  | an agent taking a log line to the server storing it, the request's way over the network left out (agents of this release on)                                           |
+| `stratim_http_request_duration_seconds{method,route,code}` | HTTP requests, but streams and long polls                                                                                                                              |
+| `stratim_rpc_duration_seconds{method,code}`                | agent RPCs, but the long polls `Next` and `Wait`                                                                                                                       |
+| `stratim_db_query_duration_seconds{op}`                    | database queries, by statement: `select`, `insert`, `update`, `delete`, `begin`, `commit`, `rollback`, `other`; to a read's first rows                                 |
 
 `GET /api/v2/health/slo` tells how the server's objectives fared in the last hour (up to a minute more), from these histograms. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
 
