@@ -33,12 +33,9 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
-// NextPath is where the new UI, web-next, is served, under the root path.
-const NextPath = links.NextPath
-
 // basePathPlaceholder is what the build of web-next has where the root path
-// goes: Vite builds it with base /BASE_PATH/next/. The server replaces it in
-// its text files as they are served, as it does for the old UI.
+// goes: Vite builds it with base /BASE_PATH/. The server replaces it in its
+// text files as they are served, as it does for the old UI.
 const basePathPlaceholder = "/BASE_PATH"
 
 // textTypes are the extensions of the files of web-next whose placeholder is
@@ -88,24 +85,17 @@ func newNextUI(httpFS http.FileSystem, rootPath string) *nextUI {
 	n := &nextUI{fs: httpFS, rootPath: rootPath}
 	index, err := n.file("/index.html")
 	if err != nil {
-		log.Warn().Err(err).Msgf("web-next is not built: %s%s/ answers 404", rootPath, NextPath)
+		log.Warn().Err(err).Msgf("web-next is not built: the old UI is served at %s%s/", rootPath, links.LegacyPath)
 		return n
 	}
 	n.index = index
 	return n
 }
 
-// register adds the routes of web-next to the engine of the web UI.
-func (n *nextUI) register(e *gin.Engine) {
-	base := n.rootPath + NextPath
-	e.GET(base, redirect(base+"/", http.StatusMovedPermanently))
-	e.HEAD(base, redirect(base+"/", http.StatusMovedPermanently))
-	e.GET(base+"/*filepath", n.serve)
-	e.HEAD(base+"/*filepath", n.serve)
-}
-
-func (n *nextUI) serve(c *gin.Context) {
-	name := path.Clean("/" + c.Param("filepath"))
+// serve answers the file or route of web-next with the name, its path under
+// the root path.
+func (n *nextUI) serve(c *gin.Context, name string) {
+	name = path.Clean("/" + name)
 	if name == "/assets" || strings.HasPrefix(name, "/assets/") {
 		f, err := n.file(name)
 		if err != nil {

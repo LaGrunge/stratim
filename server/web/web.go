@@ -35,6 +35,13 @@ import (
 
 var indexHTML []byte
 
+// legacyHTTPFS and legacyLookup give the files of the old UI, nextHTTPFS
+// those of web-next; tests replace them.
+var (
+	legacyHTTPFS = web.HTTPFS
+	legacyLookup = web.Lookup
+)
+
 // nextHTTPFS gives the files of web-next; tests replace it.
 var nextHTTPFS = webnext.HTTPFS
 
@@ -50,6 +57,8 @@ func (f *prefixFS) Open(name string) (http.File, error) {
 // New returns a gin engine to serve the web frontend.
 func New() (*gin.Engine, error) {
 	e := gin.New()
+	// /legacy is a route, /legacy/ the old UI: no slash added or taken away
+	e.RedirectTrailingSlash = false
 	var err error
 	indexHTML, err = parseIndex()
 	if err != nil {
@@ -57,29 +66,52 @@ func New() (*gin.Engine, error) {
 	}
 
 	rootPath := server.Config.Server.RootPath
+	legacy := legacyPath()
 
-	httpFS, err := web.HTTPFS()
+	httpFS, err := legacyHTTPFS()
 	if err != nil {
 		return nil, err
 	}
-	f := &prefixFS{httpFS, rootPath}
-	e.GET(rootPath+"/favicon.svg", redirect(server.Config.Server.RootPath+"/favicons/favicon-light-default.svg", http.StatusPermanentRedirect))
-	e.GET(rootPath+"/favicons/*filepath", serveFile(f))
-	e.GET(rootPath+"/assets/*filepath", handleCustomFilesAndAssets(f))
-
-	// the new UI, beside the old one until it takes its place; without its
-	// files the old one is served, as before it was
-	if nextFS, err := nextHTTPFS(); err != nil {
-		log.Warn().Err(err).Msgf("web-next cannot be read: %s%s/ is not served", rootPath, NextPath)
-		links.SetNextServed(false)
-	} else {
-		next := newNextUI(nextFS, rootPath)
-		next.register(e)
-		// commit statuses link to the old UI while the new one has no pages
-		links.SetNextServed(next.index != nil)
+	// the old UI, at /legacy since the new one took the root
+	f := &prefixFS{httpFS, legacy}
+	e.GET(rootPath+"/favicon.svg", redirect(legacy+"/favicons/favicon-light-default.svg", http.StatusPermanentRedirect))
+	e.GET(legacy+"/favicons/*filepath", serveFile(f))
+	e.GET(legacy+"/assets/*filepath", handleCustomFilesAndAssets(f))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		e.Handle(method, legacy, redirect(legacy+"/", http.StatusMovedPermanently))
+		// the links of the time the new UI was at /next
+		e.Handle(method, rootPath+links.NextPath, redirectUnder(rootPath+links.NextPath, rootPath, http.StatusMovedPermanently))
+		e.Handle(method, rootPath+links.NextPath+"/*rest", redirectUnder(rootPath+links.NextPath, rootPath, http.StatusMovedPermanently))
+		// the pages of the old UI that bookmarks and old links lead to
+		for _, page := range legacyPages {
+			e.Handle(method, rootPath+page, redirectUnder(rootPath, legacy, http.StatusFound))
+			e.Handle(method, rootPath+page+"/*rest", redirectUnder(rootPath, legacy, http.StatusFound))
+		}
 	}
 
-	e.NoRoute(handleIndex)
+	// the new UI at the root; without its files, the old one is
+	var next *nextUI
+	if nextFS, err := nextHTTPFS(); err != nil {
+		log.Warn().Err(err).Msgf("web-next cannot be read: the old UI is served at %s/", legacy)
+	} else if n := newNextUI(nextFS, rootPath); n.index != nil {
+		next = n
+	}
+	// links lead to the old UI while the new one is not served
+	links.SetNextServed(next != nil)
+
+	e.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		switch {
+		case under(p, legacy):
+			handleIndex(c)
+		case !under(p, rootPath):
+			c.Status(http.StatusNotFound)
+		case next != nil:
+			next.serve(c, strings.TrimPrefix(p, rootPath))
+		default:
+			redirectUnder(rootPath, legacy, http.StatusFound)(c)
+		}
+	})
 
 	return e, nil
 }
@@ -144,6 +176,34 @@ func serveFile(f *prefixFS) func(ctx *gin.Context) {
 	}
 }
 
+// legacyPages are the first segments of the paths of the old UI's pages,
+// which are sent on to it under /legacy. Its other paths (/:owner/:repo/…)
+// are left to the new UI.
+var legacyPages = []string{"/repos", "/orgs", "/org", "/admin", "/user", "/login", "/cli"}
+
+// legacyPath is where the old UI is served: under the root path.
+func legacyPath() string { return server.Config.Server.RootPath + links.LegacyPath }
+
+// under tells whether the path is the prefix or below it; any path is under
+// the empty root path.
+func under(p, prefix string) bool {
+	return prefix == "" || p == prefix || strings.HasPrefix(p, prefix+"/")
+}
+
+// redirectUnder sends a request on from its path under one prefix to the
+// same path under another, with its query.
+func redirectUnder(from, to string, status int) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// one slash: //host or /\host would lead to another site
+		rest := "/" + strings.TrimLeft(strings.TrimPrefix(c.Request.URL.Path, from), "/\\")
+		location := to + rest
+		if c.Request.URL.RawQuery != "" {
+			location += "?" + c.Request.URL.RawQuery
+		}
+		http.Redirect(c.Writer, c.Request, location, status)
+	}
+}
+
 // redirect return gin helper to redirect a request.
 func redirect(location string, status ...int) func(ctx *gin.Context) {
 	return func(ctx *gin.Context) {
@@ -167,15 +227,16 @@ func handleIndex(c *gin.Context) {
 }
 
 func loadFile(path string) ([]byte, error) {
-	data, err := web.Lookup(path)
+	data, err := legacyLookup(path)
 	if err != nil {
 		return nil, err
 	}
 	return replaceBytes(data), nil
 }
 
+// replaceBytes puts the path of the old UI where its build has /BASE_PATH.
 func replaceBytes(data []byte) []byte {
-	return bytes.ReplaceAll(data, []byte("/BASE_PATH"), []byte(server.Config.Server.RootPath))
+	return bytes.ReplaceAll(data, []byte("/BASE_PATH"), []byte(legacyPath()))
 }
 
 func parseIndex() ([]byte, error) {
@@ -184,7 +245,7 @@ func parseIndex() ([]byte, error) {
 		return nil, fmt.Errorf("cannot find index.html: %w", err)
 	}
 	data = bytes.ReplaceAll(data, []byte("/web-config.js"), []byte(server.Config.Server.RootPath+"/web-config.js"))
-	data = bytes.ReplaceAll(data, []byte("/assets/custom.css"), []byte(server.Config.Server.RootPath+"/assets/custom.css"))
-	data = bytes.ReplaceAll(data, []byte("/assets/custom.js"), []byte(server.Config.Server.RootPath+"/assets/custom.js"))
+	data = bytes.ReplaceAll(data, []byte(`"/assets/custom.css"`), []byte(`"`+legacyPath()+`/assets/custom.css"`))
+	data = bytes.ReplaceAll(data, []byte(`"/assets/custom.js"`), []byte(`"`+legacyPath()+`/assets/custom.js"`))
 	return data, nil
 }

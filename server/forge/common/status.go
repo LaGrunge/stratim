@@ -106,5 +106,5 @@ func GetPipelineStatusURL(repo *model.Repo, pipeline *model.Pipeline, workflow *
 	if workflow != nil {
 		pid = workflow.PID
 	}
-	return links.StatusPipelineURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipeline.Number, pid)
+	return links.PipelinePageURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipeline.Number, pid)
 }

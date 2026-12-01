@@ -31,10 +31,10 @@ func TestPipelineURL(t *testing.T) {
 		pid                     int
 		want                    string
 	}{
-		{"without workflow", "https://ci.example.com", "octo", "hello", 0, "https://ci.example.com/next/r/octo/hello/p/42"},
-		{"with workflow", "https://ci.example.com", "octo", "hello", 3, "https://ci.example.com/next/r/octo/hello/p/42?workflow=3"},
-		{"escaped", "https://ci.example.com", "octo cat", "hello/world?", 3, "https://ci.example.com/next/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3"},
-		{"under a root path", "https://example.com/ci", "octo", "hello", 0, "https://example.com/ci/next/r/octo/hello/p/42"},
+		{"without workflow", "https://ci.example.com", "octo", "hello", 0, "https://ci.example.com/r/octo/hello/p/42"},
+		{"with workflow", "https://ci.example.com", "octo", "hello", 3, "https://ci.example.com/r/octo/hello/p/42?workflow=3"},
+		{"escaped", "https://ci.example.com", "octo cat", "hello/world?", 3, "https://ci.example.com/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3"},
+		{"under a root path", "https://example.com/ci", "octo", "hello", 0, "https://example.com/ci/r/octo/hello/p/42"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, PipelineURL(tt.host, tt.owner, tt.repo, 42, tt.pid))
@@ -43,26 +43,26 @@ func TestPipelineURL(t *testing.T) {
 }
 
 func TestOldPipelineURL(t *testing.T) {
-	assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42", OldPipelineURL("https://ci.example.com", 5, 42, 0))
-	assert.Equal(t, "https://example.com/ci/repos/5/pipeline/42/3", OldPipelineURL("https://example.com/ci", 5, 42, 3))
+	assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42", OldPipelineURL("https://ci.example.com", 5, 42, 0))
+	assert.Equal(t, "https://example.com/ci/legacy/repos/5/pipeline/42/3", OldPipelineURL("https://example.com/ci", 5, 42, 3))
 }
 
-func TestStatusPipelineURL(t *testing.T) {
+func TestPipelinePageURL(t *testing.T) {
 	t.Cleanup(func() { SetNextServed(true) })
 
 	assert.True(t, NextServed(), "the new UI is taken to be served until told otherwise")
-	assert.Equal(t, "https://ci.example.com/next/r/octo/hello/p/42?workflow=3",
-		StatusPipelineURL("https://ci.example.com", 5, "octo", "hello", 42, 3))
+	assert.Equal(t, "https://ci.example.com/r/octo/hello/p/42?workflow=3",
+		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 3))
 
 	SetNextServed(false)
-	assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42/3",
-		StatusPipelineURL("https://ci.example.com", 5, "octo", "hello", 42, 3))
-	assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42",
-		StatusPipelineURL("https://ci.example.com", 5, "octo", "hello", 42, 0))
+	assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42/3",
+		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 3))
+	assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42",
+		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 0))
 
 	SetNextServed(true)
-	assert.Equal(t, "https://ci.example.com/next/r/octo/hello/p/42",
-		StatusPipelineURL("https://ci.example.com", 5, "octo", "hello", 42, 0))
+	assert.Equal(t, "https://ci.example.com/r/octo/hello/p/42",
+		PipelinePageURL("https://ci.example.com", 5, "octo", "hello", 42, 0))
 }
 
 // TestPipelineURLMatchesTheRoute checks the link leads to a route web-next
@@ -76,7 +76,7 @@ func TestPipelineURLMatchesTheRoute(t *testing.T) {
 	route, err := os.ReadFile(filepath.Join(webNext, "routes", "r.$owner.$repo.p.$number.tsx"))
 	require.NoError(t, err, "the pipeline page of web-next")
 	assert.Contains(t, string(route), "createFileRoute('/r/$owner/$repo/p/$number')")
-	assert.True(t, strings.HasPrefix(PipelineURL("", "$owner", "$repo", 1, 0), NextPath+"/r/$owner/$repo/p/"))
+	assert.True(t, strings.HasPrefix(PipelineURL("", "$owner", "$repo", 1, 0), "/r/$owner/$repo/p/"))
 	assert.Contains(t, string(route), "validatePipelineSearch")
 
 	search, err := os.ReadFile(filepath.Join(webNext, "lib", "model", "pipelineSearch.ts"))

@@ -7,6 +7,7 @@ declare global {
     WOODPECKER_SKIP_VERSION_CHECK: boolean | undefined;
     WOODPECKER_CSRF: string | undefined;
     WOODPECKER_ROOT_PATH: string | undefined;
+    WOODPECKER_UI_PATH: string | undefined;
     WOODPECKER_ENABLE_SWAGGER: boolean | undefined;
     WOODPECKER_USER_REGISTERED_AGENTS: boolean | undefined;
     WOODPECKER_MAX_PIPELINE_LOG_LINE_COUNT: number | undefined;
@@ -21,6 +22,8 @@ export default () => ({
   skipVersionCheck: window.WOODPECKER_SKIP_VERSION_CHECK === true || false,
   csrf: window.WOODPECKER_CSRF ?? null,
   rootPath: window.WOODPECKER_ROOT_PATH ?? '',
+  // where this UI is served: under the root path, at /legacy since the new UI took its place
+  uiPath: window.WOODPECKER_UI_PATH ?? window.WOODPECKER_ROOT_PATH ?? '',
   enableSwagger: window.WOODPECKER_ENABLE_SWAGGER === true || false,
   userRegisteredAgents: window.WOODPECKER_USER_REGISTERED_AGENTS || false,
   maxPipelineLogLineCount: window.WOODPECKER_MAX_PIPELINE_LOG_LINE_COUNT ?? 5000,

@@ -114,9 +114,9 @@ func TestGetPipelineStatusURL(t *testing.T) {
 		name, host, want string
 		workflow         *model.Workflow
 	}{
-		{"without workflow", "https://ci.example.com", "https://ci.example.com/next/r/octo%20cat/hello%2Fworld%3F/p/42", nil},
-		{"with workflow", "https://ci.example.com", "https://ci.example.com/next/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3", wf},
-		{"under a root path", "https://example.com/ci", "https://example.com/ci/next/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3", wf},
+		{"without workflow", "https://ci.example.com", "https://ci.example.com/r/octo%20cat/hello%2Fworld%3F/p/42", nil},
+		{"with workflow", "https://ci.example.com", "https://ci.example.com/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3", wf},
+		{"under a root path", "https://example.com/ci", "https://example.com/ci/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3", wf},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server.Config.Server.Host = tt.host
@@ -128,8 +128,8 @@ func TestGetPipelineStatusURL(t *testing.T) {
 		links.SetNextServed(false)
 		defer links.SetNextServed(true)
 		server.Config.Server.Host = "https://ci.example.com"
-		assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42/3", common.GetPipelineStatusURL(repo, pipeline, wf))
-		assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42", common.GetPipelineStatusURL(repo, pipeline, nil))
+		assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42/3", common.GetPipelineStatusURL(repo, pipeline, wf))
+		assert.Equal(t, "https://ci.example.com/legacy/repos/5/pipeline/42", common.GetPipelineStatusURL(repo, pipeline, nil))
 	})
 }
 

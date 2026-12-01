@@ -51,7 +51,7 @@ func TestPipelineViewFailed(t *testing.T) {
 	assert.Empty(t, v.FailedSteps[0].Error, "without its error")
 	assert.Equal(t, 2, *v.FailedSteps[0].ExitCode)
 	assert.Equal(t, int64(60), *v.FailedSteps[0].DurationS)
-	assert.Equal(t, "https://ci/repos/7/pipeline/3", v.URL)
+	assert.Equal(t, "https://ci/r/o/r/p/3", v.URL)
 	assert.Empty(t, v.CommitURL, "a forge that tells no links")
 	assert.Empty(t, v.PullRequestURL, "not a pull request")
 

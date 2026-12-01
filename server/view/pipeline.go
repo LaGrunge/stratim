@@ -18,13 +18,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	weblinks "go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 const (
@@ -212,7 +212,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),
 		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
-		URL: fmt.Sprintf("%s/repos/%d/pipeline/%d", l.host, repo.ID, p.Number),
+		URL: pipelineURL(l.host, repo, p.Number),
 	}
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
 	if left, known := summary.ETA(p, in.typical, in.now); known {
@@ -335,4 +335,13 @@ func cut(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n-1]) + "…"
+}
+
+// pipelineURL is the link of the page of a pipeline of the repo.
+func pipelineURL(host string, repo *model.Repo, number int64) string {
+	owner, name := repo.Owner, repo.Name
+	if owner == "" || name == "" {
+		owner, name, _ = strings.Cut(repo.FullName, "/")
+	}
+	return weblinks.PipelinePageURL(host, repo.ID, owner, name, number, 0)
 }

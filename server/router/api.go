@@ -290,7 +290,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				}
 				return server.Config.Services.Manager.ForgeFromRepo(repo)
 			},
-			Host: server.Config.Server.Host + server.Config.Server.RootPath,
+			Host: server.Config.Server.Host,
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
@@ -307,7 +307,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				Windows: server.Config.Services.LogWindows != nil,
 				SLO:     server.Config.Services.SLO != nil,
 				Stalls:  server.Config.Services.Stalls != nil,
-				URL:     server.Config.Server.Host + server.Config.Server.RootPath,
+				URL:     server.Config.Server.Host,
 			}))
 			bots.Handle(v2, http.MethodGet, "/health/slo", read(session.BotAuditNone),
 				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
