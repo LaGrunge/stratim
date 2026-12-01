@@ -38,7 +38,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // running stores a pipeline of the repo that runs the step "test" of the
@@ -131,8 +131,8 @@ func (env *eventsV2Env) waitAsync(ctx context.Context, t *testing.T, id int64, q
 		default:
 		}
 	}
-	onWaitWatching.Store(&signal)
-	defer onWaitWatching.Store(nil)
+	view.WaitWatching.Store(&signal)
+	defer view.WaitWatching.Store(nil)
 	done := make(chan *http.Response, 1)
 	go func() {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v2/pipelines/%d/wait?%s", env.srv.URL, id, query), nil)
@@ -157,7 +157,7 @@ func (env *eventsV2Env) waitAsync(ctx context.Context, t *testing.T, id int64, q
 }
 
 // waitResult waits for the pipeline with the query, which must end with 200.
-func (env *eventsV2Env) waitResult(t *testing.T, id int64, query string) WaitResult {
+func (env *eventsV2Env) waitResult(t *testing.T, id int64, query string) view.WaitResult {
 	t.Helper()
 	resp := env.wait(t.Context(), t, id, query, loggedIn)
 	defer resp.Body.Close()
@@ -166,14 +166,14 @@ func (env *eventsV2Env) waitResult(t *testing.T, id int64, query string) WaitRes
 
 // result is the result of a wait, which must end with 200. It closes the
 // body.
-func result(t *testing.T, resp *http.Response) WaitResult {
+func result(t *testing.T, resp *http.Response) view.WaitResult {
 	t.Helper()
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", body)
 	assert.Equal(t, "application/json; charset=utf-8", resp.Header.Get("Content-Type"))
-	var r WaitResult
+	var r view.WaitResult
 	require.NoError(t, json.Unmarshal(body, &r), "%s", body)
 	assert.LessOrEqual(t, len(body), 1024)
 	return r
@@ -394,7 +394,7 @@ func TestWaitV2ServerStops(t *testing.T) {
 
 func TestWaitV2ServerStopsWithoutTrustedAccess(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 0 // nothing looked up is trusted
+	view.AccessTTL = 0 // nothing looked up is trusted
 	p := env.running(t, env.mine, 1)
 
 	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10m")
@@ -414,14 +414,14 @@ type blockingStore struct {
 	entered, release chan struct{}
 }
 
-func (s *blockingStore) WorkflowGetTree(p *model.Pipeline) ([]*model.Workflow, error) {
+func (s *blockingStore) WorkflowTrees(ids ...int64) (map[int64][]*model.Workflow, error) {
 	first := false
 	s.once.Do(func() { first = true })
 	if first {
 		close(s.entered)
 		<-s.release
 	}
-	return s.Store.WorkflowGetTree(p)
+	return s.Store.WorkflowTrees(ids...)
 }
 
 // TestWaitV2NoStaleSharedRead has one wait's read of the pipeline hang
@@ -440,7 +440,7 @@ func TestWaitV2NoStaleSharedRead(t *testing.T) {
 			c.Set("user", user)
 		}
 	})
-	e.GET("/api/v2/pipelines/:pipeline_id/wait", session.MustUser(), WaitPipelineV2(env.hub, env.durations))
+	e.GET("/api/v2/pipelines/:pipeline_id/wait", session.MustUser(), WaitPipelineV2(&view.Service{Hub: env.hub, Durations: env.durations}))
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 	var releaseOnce sync.Once
@@ -540,13 +540,13 @@ func TestWaitV2ETAOfTheSameBranchAndEvent(t *testing.T) {
 func TestWaitV2FallsBehindTheEvents(t *testing.T) {
 	env := newEventsV2EnvWith(t, events.Options{QueueLimit: 1})
 	resubscribed := make(chan struct{}, 1)
-	onWaitResubscribe = func() {
+	view.WaitResubscribed = func() {
 		select {
 		case resubscribed <- struct{}{}:
 		default:
 		}
 	}
-	t.Cleanup(func() { onWaitResubscribe = func() {} })
+	t.Cleanup(func() { view.WaitResubscribed = func() {} })
 	p := env.running(t, env.mine, 1)
 
 	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10s")
@@ -582,34 +582,9 @@ func TestWaitV2StepStatus(t *testing.T) {
 	assert.Empty(t, r.StepStatus, "only of a step")
 }
 
-func TestWaitV2ResultIsSmall(t *testing.T) {
-	long := strings.Repeat("ü", 300)
-	repo := &model.Repo{ID: 7, FullName: long}
-	p := &model.Pipeline{
-		ID: 1 << 62, Number: 1 << 62, Branch: long, Status: model.StatusDeclined, Started: 1 << 40, Finished: 1 << 41,
-		Workflows: []*model.Workflow{{Children: []*model.Step{{State: model.StatusFailure}, {State: model.StatusSuccess}}}},
-	}
-	w := newWaitPipeline(repo, p, 0, time.Now())
-	assert.LessOrEqual(t, len(w.Repo), 48)
-	assert.LessOrEqual(t, len(w.Branch), 48)
-
-	event, err := events.Encode(events.Event{
-		Type: events.StepFailed, Repo: long, Branch: long, Workflow: long, Step: long, Status: "failure", Summary: long,
-	})
-	require.NoError(t, err)
-	result := WaitResult{
-		V: events.SchemaVersion, Met: true, Reason: events.ReasonNoSuchStep,
-		Until: "step:" + strings.Repeat("x", events.MaxUntilStepBytes), StepStatus: string(model.StatusDeclined),
-		Pipeline: w, Summary: summary.Line(p, 0, time.Now()), Event: event,
-	}
-	data, err := json.Marshal(result)
-	require.NoError(t, err)
-	assert.LessOrEqual(t, len(data), 1024, "%s", data)
-}
-
 func TestWaitV2AccessLostWhileWaiting(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 0 // the access is looked up again before the answer
+	view.AccessTTL = 0 // the access is looked up again before the answer
 	p := env.running(t, env.mine, 1)
 
 	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10s")

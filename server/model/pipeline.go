@@ -17,49 +17,55 @@ package model
 
 import (
 	"fmt"
+	"regexp"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 )
 
 type Pipeline struct {
-	ID                   int64                   `json:"id"                          xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                           xorm:"UNIQUE(s) INDEX 'repo_id'"`
-	Number               int64                   `json:"number"                      xorm:"UNIQUE(s) 'number'"`
-	Author               string                  `json:"author"                      xorm:"INDEX 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
-	Parent               int64                   `json:"parent"                      xorm:"parent"`
-	Event                WebhookEvent            `json:"event"                       xorm:"event"`
-	EventReason          []string                `json:"event_reason"                xorm:"json 'event_reason'"`
-	Status               StatusValue             `json:"status"                      xorm:"INDEX 'status'"`
-	Errors               []*errors.PipelineError `json:"errors"                      xorm:"json 'errors'"`
-	Created              int64                   `json:"created"                     xorm:"'created' NOT NULL DEFAULT 0 created INDEX"`
-	Updated              int64                   `json:"updated"                     xorm:"'updated' NOT NULL DEFAULT 0 updated"`
-	Started              int64                   `json:"started"                     xorm:"started"`
-	Finished             int64                   `json:"finished"                    xorm:"finished"`
-	DeployTo             string                  `json:"deploy_to"                   xorm:"deploy"`
-	DeployTask           string                  `json:"deploy_task"                 xorm:"deploy_task"`
-	Commit               string                  `json:"commit"                      xorm:"commit"`
-	Branch               string                  `json:"branch"                      xorm:"branch"`
-	RerunCount           int64                   `json:"rerun_count"                 xorm:"rerun_count"`
-	PartialRestart       bool                    `json:"partial_restart"             xorm:"partial_restart"`                  // set if the pipeline only reruns the failed workflows of its parent
-	ReusedWorkflows      []*ReusedWorkflow       `json:"reused_workflows,omitempty"  xorm:"json LONGTEXT 'reused_workflows'"` // the workflows a partial restart took over from earlier pipelines
-	Ref                  string                  `json:"ref"                         xorm:"ref"`
-	Refspec              string                  `json:"refspec"                     xorm:"refspec"`
-	Avatar               string                  `json:"author_avatar"               xorm:"varchar(500) avatar"` // TODO: only & rename to AuthorAvatar // Avatar URL of the author of the commit
-	ForgeURL             string                  `json:"forge_url"                   xorm:"forge_url"`
-	Reviewer             string                  `json:"reviewed_by"                 xorm:"reviewer"`
-	Reviewed             int64                   `json:"reviewed"                    xorm:"reviewed"`
-	CancelInfo           *CancelInfo             `json:"cancel_info,omitempty"       xorm:"json 'cancel_info'"`
-	Workflows            []*Workflow             `json:"workflows,omitempty"         xorm:"-"`
-	ChangedFiles         []string                `json:"changed_files,omitempty"     xorm:"LONGTEXT 'changed_files'"`
-	AdditionalVariables  map[string]string       `json:"variables,omitempty"         xorm:"json 'additional_variables'"`
-	PullRequestLabels    []string                `json:"pr_labels,omitempty"         xorm:"json 'pr_labels'"`
-	PullRequestMilestone string                  `json:"pr_milestone,omitempty"      xorm:"pr_milestone"`
-	PullRequestDraft     bool                    `json:"pr_draft,omitempty"          xorm:"pr_draft"`
-	Cron                 string                  `json:"cron,omitempty"              xorm:"cron"` // name of the cron job
-	FromFork             bool                    `json:"from_fork,omitempty"         xorm:"from_fork"`
-	SelectedWorkflow     string                  `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
-	Version              string                  `json:"version"                     xorm:"'version'"`
+	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) 'repo_id'"`
+	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
+	Author               string                  `json:"author"                     xorm:"INDEX 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
+	Parent               int64                   `json:"parent"                     xorm:"parent"`
+	Event                WebhookEvent            `json:"event"                      xorm:"event"`
+	EventReason          []string                `json:"event_reason"               xorm:"json 'event_reason'"`
+	Status               StatusValue             `json:"status"                     xorm:"INDEX INDEX(pipelines_repo_status) 'status'"`
+	Errors               []*errors.PipelineError `json:"errors"                     xorm:"json 'errors'"`
+	Created              int64                   `json:"created"                    xorm:"'created' NOT NULL DEFAULT 0 created INDEX"`
+	Updated              int64                   `json:"updated"                    xorm:"'updated' NOT NULL DEFAULT 0 updated"`
+	Started              int64                   `json:"started"                    xorm:"started"`
+	Finished             int64                   `json:"finished"                   xorm:"finished"`
+	DeployTo             string                  `json:"deploy_to"                  xorm:"deploy"`
+	DeployTask           string                  `json:"deploy_task"                xorm:"deploy_task"`
+	Commit               string                  `json:"commit"                     xorm:"INDEX(pipelines_repo_commit) 'commit'"`
+	Branch               string                  `json:"branch"                     xorm:"INDEX(pipelines_repo_branch) 'branch'"`
+	RerunCount           int64                   `json:"rerun_count"                xorm:"rerun_count"`
+	PartialRestart       bool                    `json:"partial_restart"            xorm:"partial_restart"`                  // set if the pipeline only reruns the failed workflows of its parent
+	ReusedWorkflows      []*ReusedWorkflow       `json:"reused_workflows,omitempty" xorm:"json LONGTEXT 'reused_workflows'"` // the workflows a partial restart took over from earlier pipelines
+	Ref                  string                  `json:"ref"                        xorm:"ref"`
+	Refspec              string                  `json:"refspec"                    xorm:"refspec"`
+	Avatar               string                  `json:"author_avatar"              xorm:"varchar(500) avatar"` // TODO: only & rename to AuthorAvatar // Avatar URL of the author of the commit
+	ForgeURL             string                  `json:"forge_url"                  xorm:"forge_url"`
+	Reviewer             string                  `json:"reviewed_by"                xorm:"reviewer"`
+	Reviewed             int64                   `json:"reviewed"                   xorm:"reviewed"`
+	CancelInfo           *CancelInfo             `json:"cancel_info,omitempty"      xorm:"json 'cancel_info'"`
+	Workflows            []*Workflow             `json:"workflows,omitempty"        xorm:"-"`
+	ChangedFiles         []string                `json:"changed_files,omitempty"    xorm:"LONGTEXT 'changed_files'"`
+	AdditionalVariables  map[string]string       `json:"variables,omitempty"        xorm:"json 'additional_variables'"`
+	PullRequestLabels    []string                `json:"pr_labels,omitempty"        xorm:"json 'pr_labels'"`
+	PullRequestMilestone string                  `json:"pr_milestone,omitempty"     xorm:"pr_milestone"`
+	PullRequestDraft     bool                    `json:"pr_draft,omitempty"         xorm:"pr_draft"`
+	Cron                 string                  `json:"cron,omitempty"             xorm:"cron"` // name of the cron job
+	FromFork             bool                    `json:"from_fork,omitempty"        xorm:"from_fork"`
+	// PullRequest is the number of the pull request of a pull request
+	// event, as the forge numbers it ("" for other events): the number
+	// CI_COMMIT_PULL_REQUEST has, see PullRequestOf. Pipelines created
+	// before the column have none.
+	PullRequest      string `json:"pull_request,omitempty"      xorm:"INDEX(pipelines_repo_pull_request) 'pull_request'"`
+	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
+	Version          string `json:"version"                     xorm:"'version'"`
 
 	// Ongoing Work: https://github.com/woodpecker-ci/woodpecker/pull/4626
 	// // New
@@ -184,6 +190,19 @@ type PipelineFilter struct {
 	Status      StatusValue
 }
 
+// PipelineQuery selects the pipelines of a repo, newest first: those with
+// an id below Before (any if 0), on Branch, of Commit (a full sha or the
+// start of one), of the pull request PullRequest, in one of Statuses; at
+// most Limit of them. A field left zero selects any.
+type PipelineQuery struct {
+	Before      int64
+	Branch      string
+	Commit      string
+	PullRequest string
+	Statuses    []StatusValue
+	Limit       int
+}
+
 // IsMultiPipeline checks if step list contain more than one parent step.
 func (p Pipeline) IsMultiPipeline() bool {
 	return len(p.Workflows) > 1
@@ -217,3 +236,17 @@ type CancelInfo struct {
 	SupersededBy   int64  `json:"superseded_by,omitempty"`
 	CanceledByStep string `json:"canceled_by_step,omitempty"`
 } //	@name	CancelInfo
+
+// pullRequestNumber is the number of a pull request in the ref of its
+// pipeline, as every forge writes it (refs/pull/7/head,
+// refs/merge-requests/7/head, refs/pull-requests/7/from): its first digits.
+var pullRequestNumber = regexp.MustCompile(`\d+`)
+
+// PullRequestOf is the number of the pull request of a pipeline of the
+// event and ref; "" if the event is not of a pull request.
+func PullRequestOf(event WebhookEvent, ref string) string {
+	if !metadata.Event(event).IsPull() {
+		return ""
+	}
+	return pullRequestNumber.FindString(ref)
+}

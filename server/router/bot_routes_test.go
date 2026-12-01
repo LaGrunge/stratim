@@ -123,6 +123,8 @@ func TestBotRoutes(t *testing.T) {
 	assert.Equal(t, []string{
 		"GET /api/v2/events",
 		"GET /api/v2/health/slo",
+		"GET /api/v2/pipelines",
+		"GET /api/v2/pipelines/:pipeline_id",
 		"GET /api/v2/pipelines/:pipeline_id/wait",
 		"GET /api/v2/steps/:step_id/explain",
 		"GET /api/v2/steps/:step_id/log",
@@ -167,6 +169,8 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 
 	foreign := map[string]string{
 		"GET /api/v2/events":                          fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
+		"GET /api/v2/pipelines":                       fmt.Sprintf("/api/v2/pipelines?repo=%d", env.other.ID),
+		"GET /api/v2/pipelines/:pipeline_id":          fmt.Sprintf("/api/v2/pipelines/%d", pipeline.ID),
 		"GET /api/v2/pipelines/:pipeline_id/wait":     fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout=1", pipeline.ID),
 		"GET /api/v2/steps/:step_id/explain":          fmt.Sprintf("/api/v2/steps/%d/explain", step.ID),
 		"GET /api/v2/steps/:step_id/log":              fmt.Sprintf("/api/v2/steps/%d/log", step.ID),

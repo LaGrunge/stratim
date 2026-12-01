@@ -21,20 +21,52 @@ import (
 )
 
 func (s storage) WorkflowGetTree(pipeline *model.Pipeline) ([]*model.Workflow, error) {
-	sess := s.engine.NewSession()
-	wfList, err := s.workflowList(sess, pipeline)
+	trees, err := s.WorkflowTrees(pipeline.ID)
 	if err != nil {
 		return nil, err
 	}
+	return trees[pipeline.ID], nil
+}
 
-	for _, wf := range wfList {
-		wf.Children, err = s.stepListWorkflow(sess, wf)
-		if err != nil {
-			return nil, err
-		}
+// WorkflowTrees returns the workflows of the pipelines, each with its steps,
+// by pipeline id, in the order of their pids: in two queries, however many
+// pipelines and workflows there are.
+func (s storage) WorkflowTrees(pipelineIDs ...int64) (map[int64][]*model.Workflow, error) {
+	trees := make(map[int64][]*model.Workflow, len(pipelineIDs))
+	if len(pipelineIDs) == 0 {
+		return trees, nil
+	}
+	sess := s.engine.NewSession()
+	defer sess.Close()
+
+	var workflows []*model.Workflow
+	if err := sess.In("pipeline_id", pipelineIDs).OrderBy("pipeline_id, pid").Find(&workflows); err != nil {
+		return nil, err
+	}
+	if len(workflows) == 0 {
+		return trees, nil
+	}
+	var steps []*model.Step
+	if err := sess.In("pipeline_id", pipelineIDs).OrderBy("pipeline_id, pid").Find(&steps); err != nil {
+		return nil, err
 	}
 
-	return wfList, sess.Commit()
+	type workflowKey struct {
+		pipelineID int64
+		pid        int
+	}
+	byKey := make(map[workflowKey]*model.Workflow, len(workflows))
+	for _, w := range workflows {
+		w.Children = make([]*model.Step, 0)
+		byKey[workflowKey{w.PipelineID, w.PID}] = w
+		trees[w.PipelineID] = append(trees[w.PipelineID], w)
+	}
+	for _, step := range steps {
+		if w := byKey[workflowKey{step.PipelineID, step.PPID}]; w != nil {
+			w.Children = append(w.Children, step)
+		}
+	}
+	return trees, nil
 }
 
 func (s storage) WorkflowsCreate(workflows []*model.Workflow) error {

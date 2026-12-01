@@ -64,6 +64,30 @@ func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int6
 		Get(pipeline))
 }
 
+// PipelineFind finds the pipelines of a repo a query selects, newest first:
+// each filter has an index of (repo_id, field), the id of a row in it too.
+func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
+	cond := builder.NewCond().And(builder.Eq{"repo_id": repoID})
+	if q.Before > 0 {
+		cond = cond.And(builder.Lt{"id": q.Before})
+	}
+	if q.Branch != "" {
+		cond = cond.And(builder.Eq{"branch": q.Branch})
+	}
+	if q.Commit != "" {
+		// the start of a sha, hex digits: a range of the index
+		cond = cond.And(builder.Like{s.engine.Dialect().Quoter().Quote("commit"), q.Commit + "%"})
+	}
+	if q.PullRequest != "" {
+		cond = cond.And(builder.Eq{"pull_request": q.PullRequest})
+	}
+	if len(q.Statuses) > 0 {
+		cond = cond.And(builder.In("status", q.Statuses))
+	}
+	pipelines := make([]*model.Pipeline, 0, q.Limit)
+	return pipelines, s.engine.Where(cond).Desc("id").Limit(q.Limit).Find(&pipelines)
+}
+
 func (s storage) GetPipelineList(repo *model.Repo, p *model.ListOptionsWithAll, f *model.PipelineFilter) ([]*model.Pipeline, error) {
 	pipelines := make([]*model.Pipeline, 0, 16)
 
@@ -167,6 +191,10 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 
 		if !repoExist {
 			return ErrorRepoNotExist{RepoID: pipeline.RepoID}
+		}
+
+		if pipeline.PullRequest == "" {
+			pipeline.PullRequest = model.PullRequestOf(pipeline.Event, pipeline.Ref)
 		}
 
 		// calc pipeline number

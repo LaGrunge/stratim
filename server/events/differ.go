@@ -350,9 +350,9 @@ func (b *builder) step(w *model.Workflow, s *model.Step, t Type, severity Severi
 func (b *builder) stepEnded(w *model.Workflow, s *model.Step) {
 	t, severity := StepFinished, Info
 	switch s.State {
-	case model.StatusSkipped:
-		return
-	case model.StatusCanceled, model.StatusDeclined:
+	case model.StatusSkipped, model.StatusCanceled, model.StatusDeclined:
+		// told, at the least severity, so that a state with the events after
+		// it ends as the pipeline did
 		severity = Debug
 	case model.StatusKilled:
 		severity = Warning

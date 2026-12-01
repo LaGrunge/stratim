@@ -45,6 +45,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // eventsV2Env is a server of /api/v2/events over a sqlite store: a user who
@@ -94,11 +95,11 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	env.perm(t, env.mine, true)
 	env.perm(t, env.theirs, false)
 
-	pingInterval, ttl, manager := eventsPingInterval, v2AccessTTL, server.Config.Services.Manager
-	eventsPingInterval, v2AccessTTL = 50*time.Millisecond, time.Hour
+	pingInterval, ttl, manager := eventsPingInterval, view.AccessTTL, server.Config.Services.Manager
+	eventsPingInterval, view.AccessTTL = 50*time.Millisecond, time.Hour
 	server.Config.Services.Manager = nil // no forge to sync a permission with, unless a test sets one
 	t.Cleanup(func() {
-		eventsPingInterval, v2AccessTTL, server.Config.Services.Manager = pingInterval, ttl, manager
+		eventsPingInterval, view.AccessTTL, server.Config.Services.Manager = pingInterval, ttl, manager
 	})
 
 	e := gin.New()
@@ -119,7 +120,10 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	v2 := e.Group("/api/v2")
 	read := session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditPipeline}
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
-	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(env.hub, env.durations))
+	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
+	bots.Handle(v2, http.MethodGet, "/pipelines", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PipelinesV2(views))
+	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
+	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 		session.MustUser(), RestartPipelineV2)
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
@@ -456,10 +460,10 @@ func TestEventsV2AccessIsOfNow(t *testing.T) {
 }
 
 // TestEventsV2AccessChangesMidStream follows the user and their permissions
-// once v2AccessTTL passed.
+// once view.AccessTTL passed.
 func TestEventsV2AccessChangesMidStream(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 100 * time.Millisecond
+	view.AccessTTL = 100 * time.Millisecond
 	c := env.connect(t, "min_severity=error", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 	number := int64(0)
@@ -473,21 +477,21 @@ func TestEventsV2AccessChangesMidStream(t *testing.T) {
 	assert.Equal(t, []int64{env.mine.ID, env.mine.ID, env.mine.ID}, repoIDs(c.quiet(t)), "mine only")
 
 	env.setAdmin(t, true)
-	time.Sleep(v2AccessTTL)
+	time.Sleep(view.AccessTTL)
 	failBoth()
 	assert.Equal(t, []int64{env.mine.ID, env.mine.ID, env.mine.ID, env.theirs.ID, env.theirs.ID, env.theirs.ID},
 		repoIDs(c.quiet(t)), "an admin reads all")
 
 	env.setAdmin(t, false)
 	env.perm(t, env.mine, false)
-	time.Sleep(v2AccessTTL)
+	time.Sleep(view.AccessTTL)
 	failBoth()
 	assert.Empty(t, c.quiet(t), "neither once the admin and the pull are gone")
 }
 
 func TestEventsV2EndsWhenTheUserIsGone(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 100 * time.Millisecond
+	view.AccessTTL = 100 * time.Millisecond
 	c := env.connect(t, "", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 
@@ -532,7 +536,7 @@ func TestEventsV2NeverAsksTheForge(t *testing.T) {
 
 func TestEventsV2EndsWhenTheTokensAreReset(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 100 * time.Millisecond
+	view.AccessTTL = 100 * time.Millisecond
 	c := env.connect(t, "", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 
@@ -586,9 +590,9 @@ func TestEventsV2AccessBackoff(t *testing.T) {
 	s.On("GetRepo", repo.ID).Return(repo, nil).Once()
 	s.On("PermFind", user, repo).Return(nil, errors.New("database is down")).Once()
 
-	access := newRepoAccess(s, session.Principal{User: user})
+	access := view.NewAccess(s, view.Principal{User: user})
 	for range 3 {
-		allowed, err := access.allowed(repo.ID)
+		allowed, err := access.Allowed(repo.ID)
 		require.NoError(t, err)
 		assert.False(t, allowed, "denied, and not looked up again for the backoff")
 	}

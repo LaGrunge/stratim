@@ -35,6 +35,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 const (
@@ -85,12 +86,12 @@ func EventStreamV2(hub *events.Hub) gin.HandlerFunc {
 func streamEvents(c *gin.Context, hub *events.Hub) {
 	principal := session.PrincipalOf(c)
 	user := principal.User
-	access := newRepoAccess(store.FromContext(c), principal)
+	access := view.NewAccess(store.FromContext(c), view.Principal{User: principal.User, Bot: principal.Bot})
 
 	filter, err := parseEventsFilter(c, access)
 	if err != nil {
-		if status, ok := errors.AsType[*httpError](err); ok {
-			c.String(status.code, status.msg)
+		if code, msg, ok := v2Error(err); ok {
+			c.String(code, msg)
 			return
 		}
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
@@ -183,7 +184,7 @@ func streamEvents(c *gin.Context, hub *events.Hub) {
 			// this one once it is back
 			return
 		case <-ping.C:
-			if errors.Is(access.refresh(), errUserGone) {
+			if errors.Is(access.Refresh(), errUserGone) {
 				end(events.ErrorUnauthorized)
 				return
 			}
@@ -232,8 +233,8 @@ func writeStreamEvent(rc *http.ResponseController, w io.Writer, id, name string,
 
 // writeRecord writes an event if the user may read it, telling whether it
 // did. It returns errUserGone once the user is.
-func writeRecord(rc *http.ResponseController, w io.Writer, access *repoAccess, rec *events.Record) (bool, error) {
-	allowed, err := access.allowed(rec.Event.RepoID)
+func writeRecord(rc *http.ResponseController, w io.Writer, access *view.Access, rec *events.Record) (bool, error) {
+	allowed, err := access.Allowed(rec.Event.RepoID)
 	if err != nil || !allowed {
 		return false, err
 	}
@@ -247,7 +248,7 @@ func writeRecord(rc *http.ResponseController, w io.Writer, access *repoAccess, r
 
 // parseEventsFilter reads the filter of the query. A repo or pipeline that
 // does not exist or the user cannot read is not found.
-func parseEventsFilter(c *gin.Context, access *repoAccess) (events.Filter, error) {
+func parseEventsFilter(c *gin.Context, access *view.Access) (events.Filter, error) {
 	filter := events.Filter{MinSeverity: events.Notice, Branch: c.Query("branch")}
 
 	if s := c.Query("min_severity"); s != "" {
@@ -269,7 +270,7 @@ func parseEventsFilter(c *gin.Context, access *repoAccess) (events.Filter, error
 
 	var repos []*model.Repo
 	for _, ref := range c.QueryArray("repo") {
-		repo, err := access.findRepo(ref)
+		repo, err := access.FindRepo(ref)
 		if err != nil {
 			return filter, err
 		}
@@ -286,11 +287,11 @@ func parseEventsFilter(c *gin.Context, access *repoAccess) (events.Filter, error
 		if err != nil || id <= 0 {
 			return filter, badRequest("pipeline: want a pipeline id")
 		}
-		pipeline, err := access.store.GetPipeline(id)
+		pipeline, err := access.Store().GetPipeline(id)
 		if err != nil {
 			return filter, notFoundOr(err)
 		}
-		allowed, err := access.allowed(pipeline.RepoID)
+		allowed, err := access.Allowed(pipeline.RepoID)
 		if err != nil {
 			return filter, err
 		}
@@ -306,7 +307,7 @@ func parseEventsFilter(c *gin.Context, access *repoAccess) (events.Filter, error
 		if len(repos) != 1 {
 			return filter, badRequest("number: give the one repo it is of")
 		}
-		pipeline, err := access.store.GetPipelineNumber(repos[0], number)
+		pipeline, err := access.Store().GetPipelineNumber(repos[0], number)
 		if err != nil {
 			return filter, notFoundOr(err)
 		}

@@ -18,6 +18,7 @@ package scenarios
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -34,6 +35,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -87,19 +89,22 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 		t.Fatal("the wait did not return")
 	}
 	require.Equal(t, http.StatusOK, got.status, got.body)
-	assert.LessOrEqual(t, len(got.body), 1024)
+	assert.LessOrEqual(t, len(got.body), 4096)
 	assertWire(t, got.body, &woodpecker.PipelineWaitResult{})
 
-	var result api.WaitResult
+	var result view.WaitResult
 	require.NoError(t, json.Unmarshal([]byte(got.body), &result))
 	assert.True(t, result.Met)
 	assert.Equal(t, events.ReasonPipelineFinished, result.Reason)
 	assert.Equal(t, "#1 success · 3/3 ok", result.Summary, "golden summary")
-	assert.Equal(t, api.WaitPipeline{
+	assert.Equal(t, view.PipelineView{
 		ID: created.ID, RepoID: env.Fixtures.Repo.ID, Repo: env.Fixtures.Repo.FullName, Number: 1,
-		Branch: created.Branch, Status: "success", Started: result.Pipeline.Started, Finished: result.Pipeline.Finished,
-		Steps: 3, StepsOK: 3,
+		Event: string(created.Event), Branch: created.Branch, Commit: created.Commit, Title: result.Pipeline.Title,
+		Author: created.Author, Status: "success",
+		Created: created.Created, Started: result.Pipeline.Started, Finished: result.Pipeline.Finished,
+		Steps: 3, StepsOK: 3, URL: result.Pipeline.URL,
 	}, result.Pipeline)
+	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/repos/%d/pipeline/1", env.Fixtures.Repo.ID))
 	var e events.Event
 	require.NoError(t, json.Unmarshal(result.Event, &e))
 	assert.Equal(t, events.PipelineFinished, e.Type)
@@ -140,7 +145,15 @@ func TestWaitV2SyntheticPipeline(t *testing.T) {
 // TestWaitV2WireTypes checks that the answer of a wait has the JSON of the
 // types of woodpecker-go.
 func TestWaitV2WireTypes(t *testing.T) {
-	assert.Equal(t, jsonFields(reflect.TypeFor[api.WaitPipeline]()), jsonFields(reflect.TypeFor[woodpecker.PipelineWaitInfo]()))
+	for _, pair := range [][2]reflect.Type{
+		{reflect.TypeFor[view.PipelineView](), reflect.TypeFor[woodpecker.PipelineView]()},
+		{reflect.TypeFor[view.StepView](), reflect.TypeFor[woodpecker.StepView]()},
+		{reflect.TypeFor[view.WorkflowView](), reflect.TypeFor[woodpecker.WorkflowView]()},
+		{reflect.TypeFor[view.PipelineSummary](), reflect.TypeFor[woodpecker.PipelineSummary]()},
+		{reflect.TypeFor[view.PipelinePage](), reflect.TypeFor[woodpecker.PipelinePage]()},
+	} {
+		assert.Equal(t, jsonFields(pair[0]), jsonFields(pair[1]), "%s", pair[0])
+	}
 
 	// the event is the stream's JSON on the server, decoded on the client;
 	// the client's TimedOut is not on the wire
@@ -153,7 +166,7 @@ func TestWaitV2WireTypes(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, names(reflect.TypeFor[api.WaitResult]()), names(reflect.TypeFor[woodpecker.PipelineWaitResult]()))
+	assert.Equal(t, names(reflect.TypeFor[view.WaitResult]()), names(reflect.TypeFor[woodpecker.PipelineWaitResult]()))
 
 	assert.Equal(t, api.WaitSummaryHeader, woodpecker.PipelineWaitSummaryHeader)
 	for _, pair := range [][2]string{

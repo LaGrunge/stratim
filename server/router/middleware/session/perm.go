@@ -16,7 +16,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -24,8 +23,8 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // PermNeedsSync tells whether the stored permission of a user on a repo is
@@ -37,50 +36,19 @@ func PermNeedsSync(user *model.User, repo *model.Repo, perm *model.Perm, now tim
 		time.Unix(perm.Synced, 0).Add(PermSyncInterval).Before(now)
 }
 
-// EffectivePerm is what a user may do on a repo given their stored
-// permission: an admin everything; anyone pull a public repo, and a logged
-// in user an internal one. The perm given may be nil; it is not changed.
-func EffectivePerm(user *model.User, repo *model.Repo, perm *model.Perm) *model.Perm {
-	effective := new(model.Perm)
-	if perm != nil {
-		*effective = *perm
-	}
-	if user != nil && user.Admin {
-		effective.Pull = true
-		effective.Push = true
-		effective.Admin = true
-	}
-	if repo.Visibility == model.VisibilityPublic || (repo.Visibility == model.VisibilityInternal && user != nil) {
-		effective.Pull = true
-	}
-	return effective
+// EffectivePerm is perm.EffectivePerm.
+func EffectivePerm(user *model.User, repo *model.Repo, stored *model.Perm) *model.Perm {
+	return perm.EffectivePerm(user, repo, stored)
 }
 
-// CanRead tells whether a user may read a repo, its pipelines and their
-// events, given their stored permission.
-func CanRead(user *model.User, repo *model.Repo, perm *model.Perm) bool {
-	return EffectivePerm(user, repo, perm).Pull
+// CanRead is perm.CanRead.
+func CanRead(user *model.User, repo *model.Repo, stored *model.Perm) bool {
+	return perm.CanRead(user, repo, stored)
 }
 
-// CanReadStored tells whether a user may read a repo from the permission
-// stored, without asking the forge: a permission older than
-// PermSyncInterval counts as LoadPerm counts it when the forge cannot
-// confirm it, which keeps pull. No stored permission is none.
+// CanReadStored is perm.CanReadStored.
 func CanReadStored(s store.Store, user *model.User, repo *model.Repo) (bool, error) {
-	if CanRead(user, repo, nil) { // an admin, or a repo anyone may read
-		return true, nil
-	}
-	if user == nil {
-		return false, nil
-	}
-	perm, err := s.PermFind(user, repo)
-	switch {
-	case errors.Is(err, types.ErrRecordNotExist):
-		return false, nil
-	case err != nil:
-		return false, fmt.Errorf("find the permission of %s on %s: %w", user.Login, repo.FullName, err)
-	}
-	return CanRead(user, repo, perm), nil
+	return perm.CanReadStored(s, user, repo)
 }
 
 // LoadPerm gives the stored permission of a user on a repo, synced from the

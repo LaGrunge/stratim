@@ -36,6 +36,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -58,8 +59,8 @@ func (s *EventsV2Stream) Close() {
 
 // eventsV2URL serves /api/v2 of the test server over HTTP, once, to the
 // fixture owner, who may pull the fixture repo (a private one): the events,
-// /api/v2/pipelines/{id}/wait, and the explanations and windows of the
-// steps' logs.
+// the pipelines, their summaries and waits, and the explanations and windows
+// of the steps' logs.
 func (env *ServerEnv) eventsV2URL(t *testing.T) string {
 	t.Helper()
 	env.eventsV2Once.Do(func() {
@@ -70,8 +71,11 @@ func (env *ServerEnv) eventsV2URL(t *testing.T) string {
 			c.Set("store", env.Store)
 			c.Set("user", env.Fixtures.Owner)
 		})
+		views := &view.Service{Hub: env.Events, Durations: env.Durations, Host: "https://ci.example.test"}
 		e.GET("/api/v2/events", session.MustUser(), api.EventStreamV2(env.Events))
-		e.GET("/api/v2/pipelines/:pipeline_id/wait", session.MustUser(), api.WaitPipelineV2(env.Events, env.Durations))
+		e.GET("/api/v2/pipelines", session.MustUser(), api.PipelinesV2(views))
+		e.GET("/api/v2/pipelines/:pipeline_id", session.MustUser(), api.PipelineV2(views))
+		e.GET("/api/v2/pipelines/:pipeline_id/wait", session.MustUser(), api.WaitPipelineV2(views))
 		e.GET("/api/v2/steps/:step_id/explain", session.MustUser(), api.StepExplainV2(env.Explain))
 		e.GET("/api/v2/steps/:step_id/log", session.MustUser(), api.StepLogV2(env.LogWindows))
 		srv := httptest.NewServer(e)

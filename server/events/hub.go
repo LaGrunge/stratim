@@ -209,6 +209,16 @@ func (h *Hub) Append(events ...Event) {
 	}
 }
 
+// Head is the id of the newest event; the one before the first event when
+// there is none yet. A state read from the store after Head has every
+// change of the events up to it: a change is in the store before its event
+// is in the hub.
+func (h *Hub) Head() int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.nextID - 1
+}
+
 // Subscribe starts a subscription at the cursor. The events after the cursor
 // are in the start, the ones after them come from the subscription; none is
 // missed or repeated between them. The subscription ends with Close.

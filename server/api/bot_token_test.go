@@ -35,6 +35,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
 
@@ -269,7 +270,7 @@ func TestEventsV2BotToken(t *testing.T) {
 
 func TestEventsV2EndsWhenTheBotTokenIsRevoked(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 100 * time.Millisecond
+	view.AccessTTL = 100 * time.Millisecond
 	bot := env.createBot(t, BotTokenRequest{Name: "watcher", Scopes: []model.BotScope{model.BotScopeRead}})
 	c := env.connect(t, "", botAuth(bot.Token))
 	require.Equal(t, "hello", c.next(t).event)
@@ -366,7 +367,7 @@ func TestRestartV2Refused(t *testing.T) {
 // refused, at once and in a stream already open.
 func TestBotTokenOfAPromotedOwner(t *testing.T) {
 	env := newEventsV2Env(t)
-	v2AccessTTL = 100 * time.Millisecond
+	view.AccessTTL = 100 * time.Millisecond
 	for _, repo := range []*model.Repo{env.mine, env.theirs, env.open} {
 		env.fail(repo, env.pipeline(t, repo, 1))
 	}

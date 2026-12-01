@@ -101,6 +101,14 @@ type Client interface {
 	// the workflows depending on them.
 	PipelineRestartFailed(repoID, num int64, opt PipelineStartOptions) (*Pipeline, error)
 
+	// PipelineFind returns a page of the pipelines of a repo, newest first,
+	// from API v2.
+	PipelineFind(opt PipelineFindOptions) (*PipelinePage, error)
+
+	// PipelineSummary returns a pipeline with its workflows and their steps,
+	// from API v2.
+	PipelineSummary(pipelineID int64) (*PipelineSummary, error)
+
 	// PipelineWait waits until a condition of the pipeline with the id is
 	// met, at most the timeout; see PipelineWaitResult.
 	PipelineWait(pipelineID int64, opt PipelineWaitOptions) (*PipelineWaitResult, error)

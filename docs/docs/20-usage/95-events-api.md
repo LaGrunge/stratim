@@ -73,11 +73,11 @@ Names longer than 48 bytes are cut and end with `…`; the ids are exact. New fi
 | `workflow.started`  | a workflow starts                      | info                                                                                                      |
 | `workflow.finished` | a workflow ended                       | notice on success; error on failure, error or timeout; warning when killed; info when skipped or canceled |
 | `step.started`      | a step starts                          | debug                                                                                                     |
-| `step.finished`     | a step ended without failing           | info on success; warning when killed; debug when canceled before it started                               |
+| `step.finished`     | a step ended without failing           | info on success; warning when killed; debug when skipped, or canceled before it started                   |
 | `step.failed`       | a step failed, timed out or errored    | error; notice when its failure is ignored                                                                 |
 | `step.explained`    | the cause of a `step.failed` was found | that of its `step.failed`                                                                                 |
 
-Skipped steps give no event. A step that started and ended between two updates of the server gives `step.finished` without `step.started`.
+A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
 
 The severities, from the least: `debug` (progress nobody waits for), `info` (progress worth a look), `notice` (what one watching a pipeline waits for), `warning` (a human is needed, or a human stopped it), `error` (a failure).
 
@@ -130,7 +130,7 @@ The conditions:
 - `failed`: a step failed, timed out or errored and its failure is not ignored, or a workflow or the pipeline did. Killed and canceled are not failures. A pipeline that ends without failing ends the wait too, with `met` false: the condition can no longer be met.
 - `step:<name>`: the step of the name ended, in any workflow; `step:<workflow>/<step>` names the step of one workflow. Of a matrix, whose workflows share their names, the wait ends once the step ended in each of them. The wait ends on any end of the step, also when it failed, was skipped or canceled: `step_status` tells how it ended. A pipeline whose steps are known and that has no such step answers at once with `met` false and the reason `no_such_step`.
 
-The condition is checked against the pipeline as it is when the request comes, so a condition met already answers at once, and then after every event of the pipeline that may change it. When the condition is met, or can no longer be, the answer is 200 with JSON of about 1 KB at most:
+The condition is checked against the pipeline as it is when the request comes, so a condition met already answers at once, and then after every event of the pipeline that may change it. When the condition is met, or can no longer be, the answer is 200 with JSON of 4 KB at most:
 
 ```json
 {
@@ -143,32 +143,79 @@ The condition is checked against the pipeline as it is when the request comes, s
     "repo_id": 7,
     "repo": "owner/name",
     "number": 345,
+    "event": "pull_request",
     "branch": "main",
+    "commit": "4f1c…",
+    "pull_request": "57",
+    "title": "Fix the null bitmap",
     "status": "running",
+    "created": 1793933990,
     "started": 1793934000,
     "steps": 38,
     "steps_ok": 30,
     "steps_failed": 1,
-    "eta_s": 1500
+    "eta_s": 1500,
+    "failed": [
+      {
+        "id": 9120,
+        "name": "test",
+        "workflow_id": 901,
+        "workflow": "build",
+        "status": "failure",
+        "exit_code": 1,
+        "duration_s": 31
+      }
+    ],
+    "url": "https://ci.example.com/repos/7/pipeline/345",
+    "commit_url": "https://github.com/owner/name/commit/4f1c…",
+    "pr_url": "https://github.com/owner/name/pull/57"
   },
   "summary": "#345 running · 30/38 ok · 1 failed · ETA 25m",
   "event": { "v": 1, "id": 1793934000000042, "type": "step.failed", "...": "..." }
 }
 ```
 
-| Field         | Meaning                                                                                                                                                                                                                                            |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `met`         | whether the condition is met; `false` when it can no longer be                                                                                                                                                                                     |
-| `reason`      | `pipeline_finished`, `pipeline_failed`, `workflow_failed`, `step_failed`, `step_finished` or `no_such_step`                                                                                                                                        |
-| `until`       | the condition waited for                                                                                                                                                                                                                           |
-| `step_status` | of `step:<name>`, the status the step ended with; of steps of the name that ended differently, the one that matters most: `error`, `failure`, `timeout`, `killed`, `canceled`, `declined`, `success`, `skipped`                                    |
-| `pipeline`    | the pipeline, its `repo` and `branch` cut to 48 bytes as in the events: `steps` counts its steps that are not skipped, `steps_ok` the ones that succeeded, `steps_failed` the ones that failed and whose failure is not ignored; `eta_s` see below |
-| `summary`     | the pipeline in one line for a human                                                                                                                                                                                                               |
-| `event`       | the event after which the wait ended, as the stream has it; none when the condition was met already                                                                                                                                                |
+| Field         | Meaning                                                                                                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `met`         | whether the condition is met; `false` when it can no longer be                                                                                                                                                                                                                        |
+| `reason`      | `pipeline_finished`, `pipeline_failed`, `workflow_failed`, `step_failed`, `step_finished` or `no_such_step`                                                                                                                                                                           |
+| `until`       | the condition waited for                                                                                                                                                                                                                                                              |
+| `step_status` | of `step:<name>`, the status the step ended with; of steps of the name that ended differently, the one that matters most: `error`, `failure`, `timeout`, `killed`, `canceled`, `declined`, `success`, `skipped`                                                                       |
+| `pipeline`    | the pipeline as [the pipelines](#pipelines-and-their-summaries) tell of it: `steps` counts its steps that are not skipped, `steps_ok` the ones that succeeded, `steps_failed` the ones that failed and whose failure is not ignored, `failed` the first 5 of those; `eta_s` see below |
+| `summary`     | the pipeline in one line for a human                                                                                                                                                                                                                                                  |
+| `event`       | the event after which the wait ended, as the stream has it; none when the condition was met already                                                                                                                                                                                   |
 
 When the timeout passes first, or the server stops, the answer is 204 without a body, with the summary of the pipeline in the `X-Stratim-Summary` header; ask again to go on waiting. While the server restarts, a proxy in front of it answers 502 or 503: ask again after a backoff. The default timeout is below the minute a proxy commonly lets a request be idle; a proxy has to let a request take as long as a longer timeout given, see [long polls and streams](../30-administration/10-configuration/10-server.md#long-polls-and-streams).
 
 The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · ETA <time left>`: the failed part only when a step failed, the steps only when the pipeline has them. The time left, also in `eta_s`, is how long the latest successful pipeline of the same branch and event (push, pull request, …) took minus how long this one has run, rounded up to minutes; there is none when there is no such pipeline, the pipeline has no branch, it ended, or it has run longer already.
+
+## Pipelines and their summaries
+
+`GET /api/v2/pipelines?repo=<repo>` lists the pipelines of a repository, newest first, a page at a time; `GET /api/v2/pipelines/{pipeline_id}` tells of one pipeline with its workflows and their steps. Both need a login and read access to the repository, as the stream does: a repository or pipeline the user cannot read answers 404, a malformed parameter 400.
+
+| Parameter      | Meaning                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `repo`         | the repository, by its id or full name; required                                        |
+| `branch`       | the pipelines of the branch                                                             |
+| `commit`       | the pipelines of the commit: its sha or the start of it, 4 hex digits at least          |
+| `pull_request` | the pipelines of the pull request, by its number on the forge                           |
+| `status`       | the pipelines in one of the statuses, separated by commas, e.g. `failure,timeout,error` |
+| `limit`        | how many pipelines a page has, 1 to 100, 20 by default                                  |
+| `cursor`       | the `next_cursor` of the page before; the last page has none                            |
+
+```json
+{
+  "items": [{ "id": 812, "repo_id": 7, "repo": "owner/name", "number": 345, "status": "running", "...": "..." }],
+  "next_cursor": "811",
+  "event_id": 1793934000000041
+}
+```
+
+A pipeline has the fields of `pipeline` in the [answer of a wait](#waiting-for-a-pipeline): its repository, number, event, branch, commit, `pull_request` (the number of a pull request pipeline), `title` (the first line of the commit message or the pull request's title, cut to 200 characters: text of whoever wrote it), author, status, times, the counts of its steps, the first 5 steps that failed, and three links: `url`, its page on this server; `commit_url`, its commit on the forge, when the forge tells it (GitHub); `pr_url`, its pull request on the forge. The summary adds `workflows`, each with its `steps`. Names are cut as in the events, and a step's `error` to 200 characters.
+
+`event_id` is the newest event when the answer was read: the pipelines are as they were after it, and the events after it, from the [stream](#stream) with `since=<event_id>` or `Last-Event-ID`, bring them up to date. Each event tells the status of what it is about after it, so applying an event that came before the read changes nothing.
+
+Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page or summary that did not change answers 304 without a body. The tag does not change with `event_id` or `eta_s`, which change without the pipelines. An answer is compressed with gzip for a client that sends `Accept-Encoding: gzip`, and the server's time is in the `Server-Timing` header.
 
 ## Why a step failed
 

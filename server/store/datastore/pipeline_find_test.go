@@ -1,0 +1,116 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package datastore
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+func TestPipelineFind(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	repo := &model.Repo{UserID: 1, FullName: "octocat/hello", Owner: "octocat", Name: "hello", ForgeRemoteID: "1"}
+	other := &model.Repo{UserID: 1, FullName: "octocat/other", Owner: "octocat", Name: "other", ForgeRemoteID: "2"}
+	require.NoError(t, store.CreateRepo(repo))
+	require.NoError(t, store.CreateRepo(other))
+
+	create := func(r *model.Repo, p *model.Pipeline) *model.Pipeline {
+		p.RepoID = r.ID
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	push1 := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "aaaa1111", Ref: "refs/heads/main", Status: model.StatusSuccess})
+	pr7 := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb2222", Ref: "refs/pull/7/head", Status: model.StatusFailure})
+	push2 := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "dev", Commit: "aaaa3333", Ref: "refs/heads/dev", Status: model.StatusRunning})
+	pr7again := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb4444", Ref: "refs/pull/7/head", Status: model.StatusSuccess})
+	pr8 := create(repo, &model.Pipeline{Event: model.EventPullMetadata, Branch: "main", Commit: "cccc5555", Ref: "refs/pull/8/head", Status: model.StatusTimeout})
+	create(other, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "aaaa1111", Ref: "refs/pull/7/head", Status: model.StatusFailure})
+
+	assert.Equal(t, "7", pr7.PullRequest, "filled in on create")
+	assert.Empty(t, push1.PullRequest)
+
+	ids := func(q model.PipelineQuery) []int64 {
+		if q.Limit == 0 {
+			q.Limit = 50
+		}
+		got, err := store.PipelineFind(repo.ID, &q)
+		require.NoError(t, err)
+		out := make([]int64, 0, len(got))
+		for _, p := range got {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+
+	assert.Equal(t, []int64{pr8.ID, pr7again.ID, push2.ID, pr7.ID, push1.ID}, ids(model.PipelineQuery{}), "newest first, of the repo")
+	assert.Equal(t, []int64{pr8.ID, pr7again.ID}, ids(model.PipelineQuery{Limit: 2}), "limit")
+	assert.Equal(t, []int64{push2.ID, pr7.ID}, ids(model.PipelineQuery{Before: pr7again.ID, Limit: 2}), "page after the cursor")
+	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{Before: pr7.ID}), "the last page")
+	assert.Empty(t, ids(model.PipelineQuery{Before: push1.ID}))
+	assert.Equal(t, []int64{push2.ID}, ids(model.PipelineQuery{Branch: "dev"}), "branch")
+	assert.Equal(t, []int64{pr7again.ID, pr7.ID}, ids(model.PipelineQuery{PullRequest: "7"}), "pull request")
+	assert.Equal(t, []int64{pr8.ID}, ids(model.PipelineQuery{PullRequest: "8"}))
+	assert.Equal(t, []int64{push2.ID, push1.ID}, ids(model.PipelineQuery{Commit: "aaaa"}), "the start of a commit")
+	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{Commit: "aaaa1111"}), "a whole commit")
+	assert.Equal(t, []int64{pr8.ID, pr7.ID}, ids(model.PipelineQuery{Statuses: []model.StatusValue{model.StatusFailure, model.StatusTimeout}}), "statuses")
+	assert.Equal(t, []int64{pr7again.ID}, ids(model.PipelineQuery{Branch: "main", PullRequest: "7", Statuses: []model.StatusValue{model.StatusSuccess}}), "filters together")
+}
+
+// TestWorkflowTrees: the trees of several pipelines in one call, each step
+// under its own workflow though the pipelines' workflows share their pids.
+func TestWorkflowTrees(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Workflow), new(model.Step))
+	defer closer()
+
+	step := func(pipelineID int64, pid, ppid int, name string) *model.Step {
+		return &model.Step{UUID: fmt.Sprintf("%d-%d", pipelineID, pid), PipelineID: pipelineID, PID: pid, PPID: ppid, Name: name}
+	}
+	require.NoError(t, store.WorkflowsCreate([]*model.Workflow{
+		{PipelineID: 1, PID: 1, Name: "build", Children: []*model.Step{step(1, 3, 1, "b1"), step(1, 2, 1, "a1")}},
+		{PipelineID: 1, PID: 4, Name: "docs", Children: []*model.Step{step(1, 5, 4, "d1")}},
+		{PipelineID: 2, PID: 1, Name: "build", Children: []*model.Step{step(2, 2, 1, "a2")}},
+	}))
+	// a step of no workflow
+	_, err := store.engine.Insert(step(2, 9, 7, "orphan"))
+	require.NoError(t, err)
+
+	trees, err := store.WorkflowTrees(1, 2, 3)
+	require.NoError(t, err)
+	names := func(pipelineID int64) map[string][]string {
+		out := make(map[string][]string)
+		for _, w := range trees[pipelineID] {
+			out[w.Name] = []string{}
+			for _, s := range w.Children {
+				out[w.Name] = append(out[w.Name], s.Name)
+			}
+		}
+		return out
+	}
+	assert.Equal(t, map[string][]string{"build": {"a1", "b1"}, "docs": {"d1"}}, names(1), "steps by pid")
+	assert.Equal(t, map[string][]string{"build": {"a2"}}, names(2), "the orphan left out")
+	assert.NotContains(t, trees, int64(3), "a pipeline without workflows")
+	assert.Equal(t, []string{"build", "docs"}, []string{trees[1][0].Name, trees[1][1].Name}, "workflows by pid")
+
+	empty, err := store.WorkflowTrees()
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}

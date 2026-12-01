@@ -78,6 +78,9 @@ type Store interface {
 	GetPipelineLastBefore(*model.Repo, string, int64) (*model.Pipeline, error)
 	// GetPipelineList gets a list of pipelines for the repository
 	GetPipelineList(*model.Repo, *model.ListOptionsWithAll, *model.PipelineFilter) ([]*model.Pipeline, error)
+	// PipelineFind finds the pipelines of a repo a query selects, newest
+	// first, by the indexes of its fields.
+	PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error)
 	// GetRepoLatestPipelines gets the latest pipelines for the given repo IDs.
 	GetRepoLatestPipelines([]int64) ([]*model.Pipeline, error)
 	// GetActivePipelineList gets a list of the active pipelines for the repository
@@ -214,6 +217,9 @@ type Store interface {
 
 	// Workflow
 	WorkflowGetTree(*model.Pipeline) ([]*model.Workflow, error)
+	// WorkflowTrees returns the workflows of the pipelines with their steps,
+	// by pipeline id, in two queries.
+	WorkflowTrees(pipelineIDs ...int64) (map[int64][]*model.Workflow, error)
 	WorkflowList(*model.Pipeline) ([]*model.Workflow, error)
 	WorkflowsCreate([]*model.Workflow) error
 	WorkflowsReplace(*model.Pipeline, []*model.Workflow) error
