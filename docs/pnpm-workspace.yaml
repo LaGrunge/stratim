@@ -17,9 +17,9 @@ overrides:
   postcss-selector-parser: '^7.1.6'
   # CVE-2026-118764 is fixed only in minimatch 11. Both parents call the module
   # itself as a function, which minimatch 11 no longer exports; the patches in
-  # patches/ switch them to its named export.
-  'serve-handler>minimatch': '^11.0.4'
-  '@redocly/openapi-core>minimatch': '^11.0.4'
+  # patches/ switch them to its named export. CVE-2026-140008 needs 11.0.7.
+  'serve-handler>minimatch': '^11.0.7'
+  '@redocly/openapi-core>minimatch': '^11.0.7'
 
   # image-size is archived upstream and its last release (2.0.2) is affected by
   # CVE-2025-71329 and CVE-2025-71330 with no fixed version available.
