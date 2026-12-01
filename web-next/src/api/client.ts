@@ -53,8 +53,8 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
 }
 
 export const api = {
-  pipelines: (repo: string, signal?: AbortSignal) =>
-    get<PipelinePage>('/api/v2/pipelines' + qs({ repo, limit: 100 }), signal),
+  pipelines: (repo: string, signal?: AbortSignal, cursor?: string) =>
+    get<PipelinePage>('/api/v2/pipelines' + qs({ repo, limit: 100, cursor }), signal),
   pipeline: (id: number, signal?: AbortSignal) => get<PipelineSummary>(`/api/v2/pipelines/${id}`, signal),
   explain: (stepId: number, signal?: AbortSignal) => get<ExplainResult>(`/api/v2/steps/${stepId}/explain`, signal),
   logMeta: (stepId: number, signal?: AbortSignal) => get<LogMeta>(`/api/v2/steps/${stepId}/log/meta`, signal),
@@ -65,28 +65,70 @@ export const api = {
   ) => get<LogWindow>(`/api/v2/steps/${stepId}/log` + qs(q), signal),
 };
 
+/** The query keys: every cache read and write goes through these. */
+export const keys = {
+  allPipelines: ['pipeline'] as const,
+  allLists: ['pipelines'] as const,
+  pipelines: (repo: string) => ['pipelines', repo] as const,
+  pipeline: (id: number) => ['pipeline', id] as const,
+  explain: (stepId: number) => ['explain', stepId] as const,
+  logMeta: (stepId: number) => ['logMeta', stepId] as const,
+  log: (stepId: number) => ['log', stepId] as const,
+  logPage: (stepId: number, page: number) => ['log', stepId, page] as const,
+};
+
 export const LOG_PAGE = 200;
+const PAGE_BYTES = 262_144;
+/** A page cut short by max_bytes or the server's time limit is completed in at most this many asks. */
+const MAX_PAGE_ASKS = 8;
+
+/**
+ * A page of LOG_PAGE lines from its first line. The server may stop a window
+ * early (max_bytes, timeout); the page then goes on from next_from until it
+ * has its lines or the log ends.
+ */
+export async function fetchLogPage(
+  stepId: number,
+  page: number,
+  signal?: AbortSignal,
+  fetchWindow: typeof api.log = api.log,
+): Promise<LogWindow> {
+  const first = page * LOG_PAGE + 1;
+  let w = await fetchWindow(stepId, { from: first, lines: LOG_PAGE, max_bytes: PAGE_BYTES }, signal);
+  const lines = w.lines.slice();
+  for (let ask = 1; ask < MAX_PAGE_ASKS && !w.eof && w.next_from && lines.length < LOG_PAGE; ask++) {
+    if (w.stopped_by === 'lines') break;
+    w = await fetchWindow(stepId, { from: w.next_from, lines: LOG_PAGE - lines.length, max_bytes: PAGE_BYTES }, signal);
+    lines.push(...w.lines);
+  }
+  return { ...w, lines };
+}
 
 export const q = {
   pipelines: (repo: string) =>
-    queryOptions({ queryKey: ['pipelines', repo], queryFn: ({ signal }) => api.pipelines(repo, signal) }),
+    queryOptions({ queryKey: keys.pipelines(repo), queryFn: ({ signal }) => api.pipelines(repo, signal) }),
   pipeline: (id: number) =>
-    queryOptions({ queryKey: ['pipeline', id], queryFn: ({ signal }) => api.pipeline(id, signal) }),
+    queryOptions({ queryKey: keys.pipeline(id), queryFn: ({ signal }) => api.pipeline(id, signal) }),
   explain: (stepId: number) =>
     queryOptions({
-      queryKey: ['explain', stepId],
+      queryKey: keys.explain(stepId),
       queryFn: ({ signal }) => api.explain(stepId, signal),
       staleTime: Infinity,
     }),
-  logMeta: (stepId: number) =>
-    queryOptions({ queryKey: ['logMeta', stepId], queryFn: ({ signal }) => api.logMeta(stepId, signal) }),
-  /** A page of LOG_PAGE lines; pages of a finished step never change. */
-  logPage: (stepId: number, page: number) =>
+  /** The meta of a running step's log is asked again every few seconds. */
+  logMeta: (stepId: number, running = false) =>
     queryOptions({
-      queryKey: ['log', stepId, page],
-      queryFn: ({ signal }) =>
-        api.log(stepId, { from: page * LOG_PAGE + 1, lines: LOG_PAGE, max_bytes: 262144 }, signal),
-      staleTime: Infinity,
+      queryKey: keys.logMeta(stepId),
+      queryFn: ({ signal }) => api.logMeta(stepId, signal),
+      staleTime: running ? 0 : Infinity,
+      refetchInterval: running ? 3000 : false,
+    }),
+  /** A page of the log: final once the step ended; a running step's last page still grows. */
+  logPage: (stepId: number, page: number, running = false) =>
+    queryOptions({
+      queryKey: keys.logPage(stepId, page),
+      queryFn: ({ signal }) => fetchLogPage(stepId, page, signal),
+      staleTime: running ? 0 : Infinity,
       gcTime: 60_000,
     }),
 };

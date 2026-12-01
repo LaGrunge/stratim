@@ -175,20 +175,23 @@ export interface ApiError {
   error: { code: string; message: string; retryable?: boolean };
 }
 
-export type EventType =
-  | 'pipeline.created'
-  | 'pipeline.blocked'
-  | 'pipeline.started'
-  | 'pipeline.finished'
-  | 'workflow.started'
-  | 'workflow.finished'
-  | 'step.started'
-  | 'step.finished'
-  | 'step.failed'
-  | 'step.explained'
-  | 'step.stalled'
-  | 'step.resumed'
-  | (string & {});
+/** The types of events /api/v2/events names; the server may add more. */
+export const EVENT_TYPES = [
+  'pipeline.created',
+  'pipeline.blocked',
+  'pipeline.started',
+  'pipeline.finished',
+  'workflow.started',
+  'workflow.finished',
+  'step.started',
+  'step.finished',
+  'step.failed',
+  'step.explained',
+  'step.stalled',
+  'step.resumed',
+] as const;
+
+export type EventType = (typeof EVENT_TYPES)[number] | (string & {});
 
 /** events.Event: the data of a frame of /api/v2/events whose name has a dot. */
 export interface PipelineEvent {

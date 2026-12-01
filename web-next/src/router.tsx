@@ -24,15 +24,18 @@ import {
 } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { q } from './api/client';
+import { pipelineIdOf } from './api/resolve';
+import type { LiveStream } from './live/stream';
 import { Shell } from './pages/Shell';
 import { PipelineList } from './pages/PipelineList';
 import { PipelinePage } from './pages/PipelinePage';
 
-interface Ctx {
+export interface RouterCtx {
   queryClient: QueryClient;
+  live: LiveStream;
 }
 
-const rootRoute = createRootRouteWithContext<Ctx>()({
+const rootRoute = createRootRouteWithContext<RouterCtx>()({
   component: () => (
     <Shell>
       <Outlet />
@@ -40,15 +43,21 @@ const rootRoute = createRootRouteWithContext<Ctx>()({
   ),
 });
 
+/** The repository / leads to: VITE_DEFAULT_REPO, which pnpm dev:fixtures sets. */
+const DEFAULT_REPO: string | undefined = import.meta.env.VITE_DEFAULT_REPO;
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   beforeLoad: () => {
-    throw redirect({
-      to: '/r/$owner/$repo',
-      params: { owner: 'mariadb-corporation', repo: 'mariadb-columnstore-engine' },
-    });
+    const [owner, repo] = (DEFAULT_REPO ?? '').split('/');
+    if (owner && repo) throw redirect({ to: '/r/$owner/$repo', params: { owner, repo } });
   },
+  component: () => (
+    <div className="stub">
+      Open a repository at <span className="mono">/r/&lt;owner&gt;/&lt;name&gt;</span>.
+    </div>
+  ),
 });
 
 export const listRoute = createRoute({
@@ -73,23 +82,18 @@ export const pipelineRoute = createRoute({
   path: '/r/$owner/$repo/p/$number',
   validateSearch: (s: Record<string, unknown>): PipelineSearch => ({ step: posInt(s.step), L: posInt(s.L) }),
   loader: async ({ context, params }) => {
-    const repo = `${params.owner}/${params.repo}`;
-    const number = Number(params.number);
-    // API v2 finds a pipeline by id; the URL has its number. The list,
-    // usually cached already, maps one to the other.
-    const page = await context.queryClient.ensureQueryData(q.pipelines(repo));
-    const item = page.items.find((p) => p.number === number);
-    if (!item) throw notFound();
-    await context.queryClient.ensureQueryData(q.pipeline(item.id));
-    return { id: item.id };
+    const id = await pipelineIdOf(context.queryClient, `${params.owner}/${params.repo}`, Number(params.number));
+    if (id === undefined) throw notFound();
+    await context.queryClient.ensureQueryData(q.pipeline(id));
+    return { id };
   },
   component: PipelinePage,
 });
 
-export function createAppRouter(queryClient: QueryClient) {
+export function createAppRouter(queryClient: QueryClient, live: LiveStream) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, listRoute, pipelineRoute]),
-    context: { queryClient },
+    context: { queryClient, live },
     defaultPreload: 'intent',
     // TanStack Query owns caching; the router only asks it
     defaultPreloadStaleTime: 0,

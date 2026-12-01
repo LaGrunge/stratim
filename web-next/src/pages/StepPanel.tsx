@@ -16,14 +16,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { api, LOG_PAGE, q } from '../api/client';
+import { api, keys, LOG_PAGE, q } from '../api/client';
 import type { Cause, PipelineSummary, Step } from '../api/types';
-import { human, num, STATUS_WORD, stepKind, stepSeconds } from '../model/pipeline';
+import { human, num, statusWord, stepKind, stepSeconds, TERMINAL } from '../model/pipeline';
 import { Glyph, Icon } from '../ui/glyphs';
 import { LogView, type LogHandle } from './LogView';
 
 const TABS = ['Log', 'History', 'Tests', 'Timing', 'Artifacts', 'Environment'] as const;
 type Filter = 'all' | 'cause' | 'errors';
+/** Asks of one search, each going on from where the server stopped the last. */
+const MAX_GREP_ASKS = 25;
 
 export function StepPanel({
   step,
@@ -44,17 +46,27 @@ export function StepPanel({
   const [tab, setTab] = useState<(typeof TABS)[number]>('Log');
   const kind = stepKind(step);
   const failed = kind === 'fail';
+  const running = !TERMINAL.has(kind);
   const qc = useQueryClient();
+  // once the step ends, what was read of its log while it ran is read again
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      void qc.invalidateQueries({ queryKey: keys.logMeta(step.id) });
+      void qc.invalidateQueries({ queryKey: keys.log(step.id) });
+    }
+    wasRunning.current = running;
+  }, [qc, running, step.id]);
   // the page of the line to open at is asked at once, with the meta, not
   // after it: opening at the cause is one round trip
   useState(() => {
     const at = line ?? cause?.line;
-    if (at) void qc.prefetchQuery(q.logPage(step.id, Math.floor((at - 1) / LOG_PAGE)));
+    if (at) void qc.prefetchQuery(q.logPage(step.id, Math.floor((at - 1) / LOG_PAGE), running));
   });
   // explain gives the line count and every cause (minimap ticks); a step that
   // did not fail is asked its log meta instead
   const explain = useQuery({ ...q.explain(step.id), enabled: failed });
-  const meta = useQuery(q.logMeta(step.id));
+  const meta = useQuery(q.logMeta(step.id, running));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [];
@@ -79,18 +91,40 @@ export function StepPanel({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // one search at a time: a new one (or leaving the step) cancels the last
+  const search = useRef<AbortController | null>(null);
+  useEffect(() => () => search.current?.abort(), []);
   const findNext = async () => {
     const text = grep.trim();
     if (!text) return;
+    search.current?.abort();
+    const ctl = new AbortController();
+    search.current = ctl;
     setGrepNote('searching…');
-    const from = (logRef.current?.centerLine() ?? 0) + 1;
-    const w = await api.log(step.id, { grep: text, ignore_case: true, from, lines: 1, max_bytes: 4096 });
-    const hit = w.lines.find((l) => l.match !== false);
-    if (hit) {
-      setGrepNote('');
-      logRef.current?.goTo(hit.n);
-      setLine(hit.n);
-    } else setGrepNote(w.stopped_by === 'timeout' ? 'not found yet, Enter goes on' : 'no match below');
+    let from = (logRef.current?.centerLine() ?? 0) + 1;
+    try {
+      // the server stops a search after a while: go on from where it stopped
+      for (let ask = 0; ask < MAX_GREP_ASKS; ask++) {
+        const w = await api.log(
+          step.id,
+          { grep: text, ignore_case: true, from, lines: 1, max_bytes: 4096 },
+          ctl.signal,
+        );
+        if (ctl.signal.aborted) return;
+        const hit = w.lines.find((l) => l.match !== false);
+        if (hit) {
+          setGrepNote('');
+          logRef.current?.goTo(hit.n);
+          setLine(hit.n);
+          return;
+        }
+        if (w.stopped_by !== 'timeout' || !w.next_from) break;
+        from = w.next_from;
+      }
+      setGrepNote('no match below');
+    } catch (e) {
+      if (!ctl.signal.aborted) setGrepNote('search failed: ' + (e instanceof Error ? e.message : String(e)));
+    }
   };
 
   const nextError = () => {
@@ -113,7 +147,9 @@ export function StepPanel({
             <span>{step.workflow} ›</span> {step.name}
           </div>
           <div className="s">
-            <b style={{ color: failed ? 'var(--fail)' : undefined, fontWeight: 650 }}>{STATUS_WORD[kind]}</b>
+            <b style={{ color: failed ? 'var(--fail)' : undefined, fontWeight: 650 }}>
+              {statusWord(step.status, kind)}
+            </b>
             {step.exit_code !== undefined && ` · exit ${step.exit_code}`}
             {secs !== undefined && ` · ${human(secs)}`}
             {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
@@ -236,6 +272,7 @@ export function StepPanel({
               start={line ?? causeLine ?? 1}
               selected={line}
               ticks={ticks}
+              running={running}
               grep={grep.trim()}
               onSelect={setLine}
             />

@@ -23,7 +23,7 @@
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/api/types.ts';
 import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, REPO, REPO_ID, SHAPES } from './data.ts';
@@ -309,21 +309,25 @@ function events_(req: IncomingMessage, res: ServerResponse, u: URL) {
   const cursorRaw = (req.headers['last-event-id'] as string | undefined) ?? u.searchParams.get('since') ?? '';
   const head = nextId - 1;
   const oldest = events[0]?.ev.id ?? head;
+  const cursor = !cursorRaw ? undefined : cursorRaw === 'oldest' ? oldest - 1 : Number(cursorRaw);
+  const reset =
+    cursor !== undefined && (!Number.isFinite(cursor) || cursor > head || (cursor < oldest - 1 && events.length > 0));
+  // as the server: hello's id is where the stream goes on from, the cursor
+  // given when its events are replayed, else the newest event
+  const resume = cursor === undefined || reset ? head : cursor;
   res.write('retry: 3000\n\n');
   res.write(
-    `id: ${head}\nevent: hello\ndata: ${JSON.stringify({ v: 1, server: 'fixture', epoch: EPOCH, head, oldest })}\n\n`,
+    `id: ${resume}\nevent: hello\ndata: ${JSON.stringify({ v: 1, server: 'fixture', epoch: EPOCH, head, oldest })}\n\n`,
   );
-  if (cursorRaw) {
-    const cursor = cursorRaw === 'oldest' ? oldest - 1 : Number(cursorRaw);
-    if (cursor < oldest - 1 && events.length) {
-      res.write(`event: reset\ndata: ${JSON.stringify({ v: 1, reason: 'expired', epoch: EPOCH, head, oldest })}\n\n`);
-    } else {
-      for (const { ev, data } of events)
-        if (ev.id > cursor) res.write(`id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`);
-    }
+  if (reset) {
+    res.write(`event: reset\ndata: ${JSON.stringify({ v: 1, reason: 'expired', epoch: EPOCH, head, oldest })}\n\n`);
+  } else if (cursor !== undefined) {
+    for (const { ev, data } of events)
+      if (ev.id > cursor) res.write(`id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`);
   }
   clients.add(res);
-  const ping = setInterval(() => res.write(`id: ${nextId - 1}\n: ping\n\n`), 15_000);
+  // no id: a ping leaves the cursor at the last event written
+  const ping = setInterval(() => res.write(': ping\n\n'), 15_000);
   req.on('close', () => {
     clearInterval(ping);
     clients.delete(res);
@@ -375,7 +379,7 @@ const TYPES: Record<string, string> = {
 async function serveStatic(req: IncomingMessage, res: ServerResponse, u: URL) {
   const root = STATIC!;
   let file = normalize(join(root, decodeURIComponent(u.pathname)));
-  if (!file.startsWith(root)) return notFound(req, res);
+  if (file !== root && !file.startsWith(root + sep)) return notFound(req, res);
   try {
     if (!(await stat(file)).isFile()) throw new Error('dir');
   } catch {

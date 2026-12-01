@@ -16,10 +16,10 @@
 // cause, attention, workflows, run details) or, with ?step=, the navigator
 // and the step panel.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../api/client';
-import type { Cause, PipelineSummary, Step, Workflow } from '../api/types';
+import type { Cause, ExplainResult, PipelineSummary, Step, Workflow } from '../api/types';
 import {
   ago,
   attention,
@@ -33,14 +33,14 @@ import {
   splitTicket,
   repoTag,
   stepKind,
-  STATUS_WORD,
+  statusWord,
   workflowKind,
   type AttentionGroup,
   type Counts,
 } from '../model/pipeline';
 import { Glyph, Icon } from '../ui/glyphs';
 import { markOnce, markPainted, mark } from '../perf';
-import { watchRepo } from '../live/events';
+import { useLive } from '../live/useLive';
 import { Navigator } from './Navigator';
 import { StepPanel } from './StepPanel';
 import { paint } from './LogView';
@@ -66,22 +66,31 @@ function useCauses(lead: Step | undefined, open: Step | undefined): Map<number, 
   const want: number[] = [];
   if (lead && !lead.cause?.excerpt) want.push(lead.id);
   if (open && stepKind(open) === 'fail' && !open.cause && open.id !== lead?.id) want.push(open.id);
-  const results = useQueries({ queries: want.map((id) => q.explain(id)) });
-  const map = new Map<number, Cause>();
-  results.forEach((r, i) => {
-    const c = r.data?.causes[0];
-    if (c) map.set(want[i]!, c);
+  // combine is re-run only when a result changes: the map keeps its identity
+  // across renders, and so do the attention groups made from it
+  return useQueries({
+    queries: want.map((id) => q.explain(id)),
+    combine: causesOf,
   });
-  return map;
 }
 
 const NO_CAUSES = new Map<number, Cause>();
+
+/** A stable function: TanStack Query re-runs combine when its identity changes. */
+function causesOf(results: { data?: ExplainResult }[]): Map<number, Cause> {
+  const map = new Map<number, Cause>();
+  for (const r of results) {
+    const c = r.data?.causes[0];
+    if (r.data && c) map.set(r.data.step_id, c);
+  }
+  return map;
+}
 
 export function PipelinePage() {
   const { id } = route.useLoaderData();
   const { owner, repo } = route.useParams();
   const search = route.useSearch();
-  const qc = useQueryClient();
+  const live = useLive();
   const { data: p } = useQuery(q.pipeline(id));
 
   useLayoutEffect(() => {
@@ -89,10 +98,10 @@ export function PipelinePage() {
     markPainted('pipeline:content');
   }, [id]);
   useEffect(() => {
-    if (p) watchRepo(qc, p.repo, p.event_id);
     // the stream is opened once per repository, from the first summary's cursor
+    if (p) live.watchRepo(p.repo, p.event_id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qc, p?.repo]);
+  }, [live, p?.repo]);
 
   if (!p) return null;
   return <Pipeline p={p} owner={owner} repo={repo} stepId={search.step} line={search.L} />;
@@ -193,7 +202,7 @@ const Header = memo(function Header({
         <span>Pipeline #{p.number}</span>
       </div>
       <div className="head">
-        <Glyph kind={kind} size={22} label={STATUS_WORD[kind]} />
+        <Glyph kind={kind} size={22} label={statusWord(p.status, kind)} />
         <h1>
           {key && <span className="k">{key} </span>}
           {title}
@@ -221,7 +230,7 @@ const Header = memo(function Header({
       </div>
       <div className="meta">
         <span className="state" style={{ color }}>
-          {STATUS_WORD[kind]}
+          {statusWord(p.status, kind)}
         </span>
         <span className="dot">·</span>
         <span>
@@ -271,6 +280,7 @@ const SEGMENTS: [keyof Counts, string][] = [
   ['skip', 'skipped'],
   ['run', 'running'],
   ['pend', 'pending'],
+  ['unknown', 'other'],
   ['ok', 'passed'],
 ];
 

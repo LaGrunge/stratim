@@ -43,6 +43,7 @@ export function LogView({
   start,
   selected,
   ticks,
+  running = false,
   grep,
   onSelect,
 }: {
@@ -53,6 +54,7 @@ export function LogView({
   start: number;
   selected?: number;
   ticks: number[];
+  running?: boolean;
   grep: string;
   onSelect: (n: number) => void;
 }) {
@@ -131,7 +133,14 @@ export function LogView({
   for (let p = Math.max(0, pageOf(first + 1) - 1); p <= pageOf(Math.max(1, last)) + 1; p++) {
     if (p * LOG_PAGE < lineCount) pages.push(p);
   }
-  const results = useQueries({ queries: pages.map((p) => q.logPage(stepId, p)) });
+  // of a running step, the last page still grows: it is asked again
+  const lastPage = pageOf(Math.max(1, lineCount));
+  const results = useQueries({
+    queries: pages.map((p) => {
+      const tail = running && p >= lastPage;
+      return { ...q.logPage(stepId, p, tail), refetchInterval: tail ? 3000 : (false as const) };
+    }),
+  });
   const byPage = new Map<number, LogLine[]>();
   results.forEach((r, i) => r.data && byPage.set(pages[i]!, r.data.lines));
   const lineAt = (n: number): LogLine | undefined => {
