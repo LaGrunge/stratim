@@ -61,6 +61,8 @@ type eventsV2Env struct {
 	user               *model.User
 	mine, theirs, open *model.Repo
 	srv                *httptest.Server
+	// wrap, if set, is the store the requests read in place of store
+	wrap func(store.Store) store.Store
 }
 
 func newEventsV2Env(t *testing.T) *eventsV2Env {
@@ -106,7 +108,11 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	e := gin.New()
 	e.Use(middleware.Stopping(stopping))
 	e.Use(func(c *gin.Context) {
-		c.Set("store", s)
+		if env.wrap != nil {
+			c.Set("store", env.wrap(s))
+		} else {
+			c.Set("store", s)
+		}
 		if c.GetHeader("X-Test-User") != "" {
 			if user, err := s.GetUser(env.user.ID); err == nil {
 				c.Set("user", user)

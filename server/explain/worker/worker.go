@@ -51,6 +51,11 @@ const (
 	maxEventExcerptLines = 6
 )
 
+// CauseSaveTimeout bounds keeping the cause of a step, so that a store that
+// waits for a lock does not hold up the steps after it; a variable for the
+// tests.
+var CauseSaveTimeout = 5 * time.Second
+
 // The results of a job, the label of jobsTotal.
 const (
 	resultExplained = "explained"
@@ -74,9 +79,19 @@ var resets = promauto.NewCounter(prometheus.CounterOpts{
 	Help:      "Times the explaining of failed steps fell so far behind that some step.failed events were no longer kept.",
 })
 
-// Steps loads a step.
-type Steps interface {
+// causeSaveFailures counts the causes found that could not be kept; their
+// step.explained went out all the same.
+var causeSaveFailures = promauto.NewCounter(prometheus.CounterOpts{
+	Namespace: "woodpecker",
+	Name:      "explain_cause_save_failures_total",
+	Help:      "Causes of failed steps found in the background that could not be kept in the store.",
+})
+
+// Store loads a step and keeps the cause found of it, for the views of its
+// pipeline.
+type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
+	StepCauseSave(context.Context, *model.StepCause) error
 }
 
 // Options configure the workers; zero fields take the defaults.
@@ -94,7 +109,7 @@ type Options struct {
 type Pool struct {
 	hub       *events.Hub
 	explainer *explain.Explainer
-	steps     Steps
+	store     Store
 	timeout   time.Duration
 	queueSize int
 	now       func() time.Time
@@ -109,7 +124,7 @@ type shard struct {
 }
 
 // New makes a pool; Start starts it.
-func New(hub *events.Hub, x *explain.Explainer, steps Steps, o Options) *Pool {
+func New(hub *events.Hub, x *explain.Explainer, store Store, o Options) *Pool {
 	if o.Workers <= 0 {
 		o.Workers = DefaultWorkers
 	}
@@ -123,7 +138,7 @@ func New(hub *events.Hub, x *explain.Explainer, steps Steps, o Options) *Pool {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	p := &Pool{hub: hub, explainer: x, steps: steps, timeout: o.Timeout, queueSize: o.QueueSize, now: o.Now}
+	p := &Pool{hub: hub, explainer: x, store: store, timeout: o.Timeout, queueSize: o.QueueSize, now: o.Now}
 	for range o.Workers {
 		p.shards = append(p.shards, &shard{wake: make(chan struct{}, 1)})
 	}
@@ -236,10 +251,11 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 			result = resultError
 		}
 	}()
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
-	step, err := p.steps.StepLoad(failed.PipelineID, failed.StepID)
+	step, err := p.store.StepLoad(failed.PipelineID, failed.StepID)
 	if err != nil {
 		log.Debug().Err(err).Int64("step", failed.StepID).Msg("explain: cannot load the step that failed")
 		return resultError
@@ -252,8 +268,24 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 	if len(r.Causes) == 0 {
 		return resultNone
 	}
-	p.hub.Append(events.Explained(failed, EventCause(&r.Causes[0]), p.now()))
+	now := p.now()
+	first := &r.Causes[0]
+	// kept before it is told, so that a pipeline read on a step.explained
+	// has it; one not kept is still told
+	p.keep(parent, model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), now.Unix()))
+	p.hub.Append(events.Explained(failed, EventCause(first), now))
 	return resultExplained
+}
+
+// keep keeps the cause of a step within CauseSaveTimeout, or until the pool
+// stops, logging and counting a failure.
+func (p *Pool) keep(ctx context.Context, cause *model.StepCause) {
+	ctx, cancel := context.WithTimeout(ctx, CauseSaveTimeout)
+	defer cancel()
+	if err := p.store.StepCauseSave(ctx, cause); err != nil {
+		causeSaveFailures.Inc()
+		log.Warn().Err(err).Int64("step", cause.StepID).Msg("explain: cannot keep the cause of a failed step")
+	}
 }
 
 // EventCause is a cause as an event carries it.

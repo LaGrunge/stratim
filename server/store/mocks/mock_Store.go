@@ -7104,6 +7104,134 @@ func (_c *MockStore_StepByUUID_Call) RunAndReturn(run func(uuid string) (*model.
 	return _c
 }
 
+// StepCauseSave provides a mock function for the type MockStore
+func (_mock *MockStore) StepCauseSave(context1 context.Context, stepCause *model.StepCause) error {
+	ret := _mock.Called(context1, stepCause)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepCauseSave")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.StepCause) error); ok {
+		r0 = returnFunc(context1, stepCause)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_StepCauseSave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepCauseSave'
+type MockStore_StepCauseSave_Call struct {
+	*mock.Call
+}
+
+// StepCauseSave is a helper method to define mock.On call
+//   - context1 context.Context
+//   - stepCause *model.StepCause
+func (_e *MockStore_Expecter) StepCauseSave(context1 any, stepCause any) *MockStore_StepCauseSave_Call {
+	return &MockStore_StepCauseSave_Call{Call: _e.mock.On("StepCauseSave", context1, stepCause)}
+}
+
+func (_c *MockStore_StepCauseSave_Call) Run(run func(context1 context.Context, stepCause *model.StepCause)) *MockStore_StepCauseSave_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.StepCause
+		if args[1] != nil {
+			arg1 = args[1].(*model.StepCause)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepCauseSave_Call) Return(err error) *MockStore_StepCauseSave_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_StepCauseSave_Call) RunAndReturn(run func(context1 context.Context, stepCause *model.StepCause) error) *MockStore_StepCauseSave_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StepCausesFind provides a mock function for the type MockStore
+func (_mock *MockStore) StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error) {
+	var tmpRet mock.Arguments
+	if len(pipelineIDs) > 0 {
+		tmpRet = _mock.Called(pipelineIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepCausesFind")
+	}
+
+	var r0 map[int64]*model.StepCause
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]*model.StepCause, error)); ok {
+		return returnFunc(pipelineIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]*model.StepCause); ok {
+		r0 = returnFunc(pipelineIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]*model.StepCause)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(pipelineIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepCausesFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepCausesFind'
+type MockStore_StepCausesFind_Call struct {
+	*mock.Call
+}
+
+// StepCausesFind is a helper method to define mock.On call
+//   - pipelineIDs ...int64
+func (_e *MockStore_Expecter) StepCausesFind(pipelineIDs ...any) *MockStore_StepCausesFind_Call {
+	return &MockStore_StepCausesFind_Call{Call: _e.mock.On("StepCausesFind",
+		append([]any{}, pipelineIDs...)...)}
+}
+
+func (_c *MockStore_StepCausesFind_Call) Run(run func(pipelineIDs ...int64)) *MockStore_StepCausesFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepCausesFind_Call) Return(int64ToStepCause map[int64]*model.StepCause, err error) *MockStore_StepCausesFind_Call {
+	_c.Call.Return(int64ToStepCause, err)
+	return _c
+}
+
+func (_c *MockStore_StepCausesFind_Call) RunAndReturn(run func(pipelineIDs ...int64) (map[int64]*model.StepCause, error)) *MockStore_StepCausesFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StepFinish provides a mock function for the type MockStore
 func (_mock *MockStore) StepFinish(step *model.Step, from ...model.StatusValue) (bool, error) {
 	var tmpRet mock.Arguments
