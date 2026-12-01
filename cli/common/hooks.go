@@ -42,7 +42,7 @@ func Before(ctx context.Context, c *cli.Command) (context.Context, error) {
 		}
 
 		// Don't check for updates when the update command is executed
-		if firstArg := c.Args().First(); firstArg == "update" {
+		if firstArg := c.Args().First(); firstArg == "update" || firstArg == "mcp" {
 			return
 		}
 

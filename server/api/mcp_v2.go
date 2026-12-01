@@ -1,0 +1,229 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// The headers of an MCP request that tell the checkout the agent works in,
+// as the stdio bridge finds it: what the tools take when not told.
+const (
+	MCPRepoHeader   = "X-Stratim-Repo"
+	MCPBranchHeader = "X-Stratim-Branch"
+	MCPCommitHeader = "X-Stratim-Commit"
+)
+
+var (
+	mcpRepoPattern   = regexp.MustCompile(`^[^\s/]+(/[^\s/]+)+$`)
+	mcpCommitPattern = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+)
+
+// MCPDeps are what the tools of MCP read and do.
+type MCPDeps struct {
+	Views   *view.Service
+	Explain *explain.Explainer
+	Windows *explain.Windows
+	SLO     *sli.Tracker
+	// Keys are the idempotency keys of restarts, shared with the restarts of
+	// API v2.
+	Keys IdempotencyKeys
+}
+
+// MCPV2 is the MCP server, read-only or not, as the user of the request.
+//
+//	@Summary		MCP server
+//	@Description	The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.
+//	@Description	/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart
+//	@Description	scope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read
+//	@Description	is taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take
+//	@Description	when not told. The text of the tools may change in any version: it is read
+//	@Description	by models, not parsed.
+//	@Router			/v2/mcp [post]
+//	@Router			/v2/mcp/readonly [post]
+//	@Accept			json
+//	@Produce		json
+//	@Success		200
+//	@Success		202
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		413	{object}	apiv2.Error
+//	@Tags			MCP
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+func MCPV2(srv *mcp.Server, deps MCPDeps, readOnly bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Method != http.MethodPost {
+			srv.ServeHTTP(c.Writer, c.Request, nil) // refused before the call is needed
+			return
+		}
+		session.SkipBotAudit(c, true) // until a tool is called
+		access := v2Access(c)
+		call := &mcp.Call{
+			Backend:  &mcpBackend{c: c, deps: deps, access: access},
+			Defaults: mcpDefaults(c, access),
+			ReadOnly: readOnly,
+			Started: func(tool string) {
+				session.SkipBotAudit(c, false)
+				session.SetBotAuditReason(c, tool)
+			},
+		}
+		srv.ServeHTTP(c.Writer, c.Request, call)
+	}
+}
+
+const (
+	// The most repos X-Stratim-Repo names.
+	mcpMaxRepos = 4
+	// The longest header of the checkout taken.
+	mcpMaxHeader = 1024
+	// The longest branch name taken.
+	mcpMaxName = 255
+)
+
+// mcpDefaults are the defaults the headers of the request tell: of the
+// repos X-Stratim-Repo names, the first the user may read that is active,
+// e.g. the upstream of a fork before the fork. One that is not well-formed
+// is none.
+func mcpDefaults(c *gin.Context, access *view.Access) mcp.Defaults {
+	d := mcp.Defaults{Branch: c.GetHeader(MCPBranchHeader), Commit: c.GetHeader(MCPCommitHeader)}
+	if len(d.Branch) > mcpMaxName {
+		d.Branch = ""
+	}
+	if !mcpCommitPattern.MatchString(d.Commit) {
+		d.Commit = ""
+	}
+	header := c.GetHeader(MCPRepoHeader)
+	if header == "" || len(header) > mcpMaxHeader {
+		return d
+	}
+	for i, name := range strings.Split(header, ",") {
+		name = strings.TrimSpace(name)
+		if i == mcpMaxRepos || !mcpRepoPattern.MatchString(name) {
+			break
+		}
+		d.Candidates = append(d.Candidates, name)
+		repo, err := access.FindRepo(name)
+		if err == nil && repo.IsActive && d.Repo == "" {
+			d.Repo = repo.FullName
+		}
+	}
+	return d
+}
+
+// mcpBackend is what the tools of one MCP request read and do: the
+// operations of API v2, as its user.
+type mcpBackend struct {
+	c      *gin.Context
+	deps   MCPDeps
+	access *view.Access
+}
+
+func (b *mcpBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error) {
+	return b.deps.Views.Pipelines(b.access, q)
+}
+
+func (b *mcpBackend) Pipeline(id int64) (*view.PipelineSummary, error) {
+	return b.deps.Views.Pipeline(b.access, id)
+}
+
+func (b *mcpBackend) Wait(ctx context.Context, id int64, until events.Until, timeout time.Duration) (*view.WaitResult, error) {
+	out, err := b.deps.Views.Wait(ctx, b.access, id, view.WaitOptions{
+		Until: until, Timeout: timeout, Stopping: middleware.StoppingOf(b.c),
+	})
+	switch {
+	case errors.Is(err, view.ErrNoEvents):
+		return nil, view.Errorf(view.Unavailable, "%s", err.Error())
+	case err != nil:
+		return nil, err
+	case out.ClientGone:
+		return nil, context.Canceled
+	}
+	if out.Trigger != nil {
+		out.Trigger.Delivered(time.Now())
+	}
+	return out.Result, nil
+}
+
+func (b *mcpBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {
+	r, _, err := explainStep(b.c, ctx, b.deps.Explain, stepID)
+	return r, mcpReadError(err)
+}
+
+func (b *mcpBackend) Window(ctx context.Context, stepID int64, q explain.WindowQuery) (*explain.Window, error) {
+	w, _, err := stepLogWindow(b.c, ctx, b.deps.Windows, stepID, q)
+	return w, mcpReadError(err)
+}
+
+func (b *mcpBackend) LogMeta(ctx context.Context, stepID int64) (*explain.LogMeta, error) {
+	m, _, err := stepLogMeta(b.c, ctx, b.deps.Windows, stepID)
+	return m, mcpReadError(err)
+}
+
+// mcpReadError is the error of a read of a log as a tool tells it.
+func mcpReadError(err error) error {
+	if errors.Is(err, errClientGone) {
+		return context.Canceled
+	}
+	return err
+}
+
+func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, reason, key string) (*view.PipelineSummary, bool, error) {
+	if !b.CanRestart() {
+		return nil, false, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
+	}
+	if len(reason) > restartReasonMaxLen {
+		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
+	}
+	audit := "ci_restart"
+	if reason != "" {
+		audit += ": " + reason
+	}
+	session.SetBotAuditReason(b.c, audit)
+	//nolint:contextcheck // the restart is of the request, as over API v2
+	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, key)
+}
+
+func (b *mcpBackend) Health() (*sli.Report, error) {
+	if b.deps.SLO == nil {
+		return nil, view.Errorf(view.Unavailable, "the objectives are not tracked")
+	}
+	r := b.deps.SLO.Report()
+	return &r, nil
+}
+
+func (b *mcpBackend) CanRestart() bool {
+	bot := session.Bot(b.c)
+	return bot == nil || bot.HasScope(model.BotScopeRestart)
+}
+
+func (b *mcpBackend) Audit(pipelineID, stepID int64) {
+	session.SetBotAuditTarget(b.c, pipelineID, stepID)
+}

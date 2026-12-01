@@ -1,0 +1,256 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package mcp
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// now is the clock of the tests.
+var now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+func rfc(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+
+// fakeBackend answers the tools from what it holds.
+type fakeBackend struct {
+	mu        sync.Mutex
+	pipelines []view.PipelineView // newest first
+	causes    map[int64]*explain.Result
+	logs      map[int64][]explain.WindowLine
+	statuses  map[int64]string
+	explainIn time.Duration // how long Explain takes
+	wait      func(ctx context.Context, id int64, timeout time.Duration) (*view.WaitResult, error)
+	restarts  map[string]int64
+	nextID    int64
+	canWrite  bool
+	report    *sli.Report
+
+	queries []view.PipelineQuery
+	audits  [][2]int64
+}
+
+func newFake() *fakeBackend {
+	failedStep := view.StepView{
+		ID: 9912, Name: "unit-go", WorkflowID: 7, Workflow: "test", Status: "failure",
+		ExitCode: new(1), DurationS: new(int64(123)),
+	}
+	lintStep := view.StepView{
+		ID: 9915, Name: "golangci", WorkflowID: 8, Workflow: "lint", Status: "failure",
+		ExitCode: new(2), DurationS: new(int64(41)),
+	}
+	b := &fakeBackend{
+		pipelines: []view.PipelineView{{
+			ID: 48213, RepoID: 3, Repo: "lagrunge/stratim", Number: 1207, Trigger: "pull_request",
+			Branch: "feat/mcp", Commit: "9f3c2ab0c0ffee0000000000000000000000beef", PullRequest: "77",
+			Status: "failure", CreatedAt: rfc(11 * time.Minute), StartedAt: rfc(10*time.Minute + 12*time.Second),
+			FinishedAt: rfc(4 * time.Minute), StepsTotal: 14, StepsOK: 11, StepsFailed: 2,
+			FailedSteps: []view.StepView{failedStep, lintStep},
+			URL:         "https://ci.example/repos/3/pipeline/1207",
+		}, {
+			ID: 48190, RepoID: 3, Repo: "lagrunge/stratim", Number: 1203, Trigger: "push", Branch: "main",
+			Commit: "1a2b3c4d00000000000000000000000000000000", Status: "success",
+			CreatedAt: rfc(2*time.Hour + 10*time.Minute), StartedAt: rfc(2*time.Hour + 9*time.Minute),
+			FinishedAt: rfc(2 * time.Hour), StepsTotal: 14, StepsOK: 14,
+			URL: "https://ci.example/repos/3/pipeline/1203",
+		}},
+		causes: map[int64]*explain.Result{9912: {
+			StepID: 9912, StepStatus: "failure", ExitCode: new(1), LineCount: 1630, Whole: true, Untrusted: true,
+			Causes: []explain.Cause{{
+				Kind: "go-test", Title: "--- FAIL: TestWaitTimeout (0.02s)", Line: 1480, Confidence: explain.High,
+				Excerpt: []explain.Line{
+					{N: 1476, Text: "=== RUN   TestWaitStops"},
+					{N: 1477, Text: "--- PASS: TestWaitStops (0.01s)"},
+					{N: 1478, Text: "=== RUN   TestWaitTimeout"},
+					{N: 1479, Text: "    wait_test.go:88: want done=false, got true"},
+					{N: 1480, Text: "--- FAIL: TestWaitTimeout (0.02s)"},
+					{N: 1481, Text: "FAIL"},
+					{N: 1482, Text: "FAIL\tgo.woodpecker-ci.org/woodpecker/v3/server/view\t1.204s"},
+				},
+			}, {
+				Kind: "exit-code", Title: "exit code 1", Confidence: explain.Low,
+			}},
+		}},
+		logs:     make(map[int64][]explain.WindowLine),
+		statuses: map[int64]string{9912: "failure", 9915: "failure", 9001: "success"},
+		restarts: make(map[string]int64),
+		nextID:   48300,
+		canWrite: true,
+	}
+	for n := 1; n <= 1630; n++ {
+		text := "ok line " + strconv.Itoa(n)
+		switch n {
+		case 1479:
+			text = "    wait_test.go:88: want done=false, got true"
+		case 1480:
+			text = "--- FAIL: TestWaitTimeout (0.02s)"
+		}
+		b.logs[9912] = append(b.logs[9912], explain.WindowLine{N: n, TS: int64(n / 10), Text: text})
+	}
+	for n := 1; n <= 200; n++ {
+		b.logs[9001] = append(b.logs[9001], explain.WindowLine{N: n, Text: "built " + strconv.Itoa(n)})
+	}
+	return b
+}
+
+func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error) {
+	b.mu.Lock()
+	b.queries = append(b.queries, q)
+	b.mu.Unlock()
+	if q.Repo != "lagrunge/stratim" && q.Repo != "3" {
+		return nil, view.ErrNotFound
+	}
+	page := &view.PipelinePage{Items: []view.PipelineView{}}
+	for _, p := range b.pipelines {
+		switch {
+		case q.PullRequest != "" && p.PullRequest != q.PullRequest,
+			q.Branch != "" && p.Branch != q.Branch,
+			q.Commit != "" && !strings.HasPrefix(p.Commit, q.Commit),
+			len(q.Statuses) > 0 && !slices.Contains(q.Statuses, p.Status):
+			continue
+		}
+		if q.Limit > 0 && len(page.Items) == q.Limit {
+			page.NextCursor = strconv.FormatInt(page.Items[len(page.Items)-1].ID, 10)
+			break
+		}
+		page.Items = append(page.Items, p)
+	}
+	return page, nil
+}
+
+func (b *fakeBackend) Pipeline(id int64) (*view.PipelineSummary, error) {
+	for _, p := range b.pipelines {
+		if p.ID == id {
+			return &view.PipelineSummary{PipelineView: p}, nil
+		}
+	}
+	return nil, view.ErrNotFound
+}
+
+func (b *fakeBackend) Wait(ctx context.Context, id int64, _ events.Until, timeout time.Duration) (*view.WaitResult, error) {
+	if b.wait != nil {
+		return b.wait(ctx, id, timeout)
+	}
+	sum, err := b.Pipeline(id)
+	if err != nil {
+		return nil, err
+	}
+	return &view.WaitResult{V: 1, Done: true, Met: true, Reason: "pipeline_finished", Until: "finished", Pipeline: sum.PipelineView}, nil
+}
+
+func (b *fakeBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {
+	if b.explainIn > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, view.Errorf(view.Timeout, "the log could not be read in time")
+		case <-time.After(b.explainIn):
+		}
+	}
+	r, ok := b.causes[stepID]
+	if !ok {
+		if status, ok := b.statuses[stepID]; ok {
+			return &explain.Result{StepID: stepID, StepStatus: status, Causes: []explain.Cause{}, LineCount: len(b.logs[stepID]), Whole: true}, nil
+		}
+		return nil, view.ErrNotFound
+	}
+	return r, nil
+}
+
+// Window reads a window as explain.Windows does, simply.
+func (b *fakeBackend) Window(_ context.Context, stepID int64, q explain.WindowQuery) (*explain.Window, error) {
+	lines, ok := b.logs[stepID]
+	if !ok {
+		return nil, view.ErrNotFound
+	}
+	w := &explain.Window{StepID: stepID, StepStatus: b.statuses[stepID], Lines: []explain.WindowLine{}, Untrusted: true}
+	from := q.From
+	switch {
+	case q.AroundCause:
+		w.Around = b.causes[stepID].Causes[0].Line
+		from = max(w.Around-(q.Lines-1)/2, 1)
+	case q.AroundLine > 0:
+		w.Around = q.AroundLine
+		from = max(w.Around-(q.Lines-1)/2, 1)
+	case from < 0:
+		from = max(len(lines)+from+1, 1)
+	}
+	for _, l := range lines[from-1:] {
+		if len(w.Lines) == q.Lines {
+			w.NextFrom = l.N
+			w.StoppedBy = explain.StoppedByLines
+			break
+		}
+		match := q.Grep == "" && q.Regex == nil ||
+			q.Grep != "" && strings.Contains(l.Text, q.Grep) || q.Regex != nil && q.Regex.MatchString(l.Text)
+		if match {
+			l.Match = q.Grep != "" || q.Regex != nil
+			w.Lines = append(w.Lines, l)
+		}
+	}
+	w.EOF = w.StoppedBy == ""
+	return w, nil
+}
+
+func (b *fakeBackend) LogMeta(_ context.Context, stepID int64) (*explain.LogMeta, error) {
+	lines, ok := b.logs[stepID]
+	if !ok {
+		return nil, view.ErrNotFound
+	}
+	return &explain.LogMeta{StepID: stepID, StepStatus: b.statuses[stepID], LineCount: len(lines)}, nil
+}
+
+func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _, key string) (*view.PipelineSummary, bool, error) {
+	if _, err := b.Pipeline(id); err != nil {
+		return nil, false, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	replayed := true
+	newID, ok := b.restarts[key]
+	if !ok {
+		replayed, b.nextID = false, b.nextID+1
+		newID = b.nextID
+		b.restarts[key] = newID
+	}
+	_ = failedOnly
+	sum := &view.PipelineSummary{}
+	sum.ID, sum.Number, sum.Status = newID, 1300+newID-48300, "pending"
+	sum.URL = "https://ci.example/repos/3/pipeline/" + strconv.FormatInt(sum.Number, 10)
+	return sum, replayed, nil
+}
+
+func (b *fakeBackend) Health() (*sli.Report, error) {
+	if b.report == nil {
+		return nil, view.Errorf(view.Unavailable, "the objectives are not tracked")
+	}
+	return b.report, nil
+}
+
+func (b *fakeBackend) CanRestart() bool { return b.canWrite }
+
+func (b *fakeBackend) Audit(pipelineID, stepID int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.audits = append(b.audits, [2]int64{pipelineID, stepID})
+}

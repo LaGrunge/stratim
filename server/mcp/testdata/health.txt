@@ -1,0 +1,2 @@
+server breach · 3 objectives in the last 1h01m, 1 breached, 1 without data
+breach log_lag: p95 1.8s, target 1s, 91% within of 1200 — a log line reaches the server

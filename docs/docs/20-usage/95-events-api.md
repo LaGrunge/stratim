@@ -411,6 +411,7 @@ API v2 is unstable until it is released: anything may change, and the answers ca
 
 - Fields, routes, event types, frames, enum values (statuses, severities, reasons, codes, kinds) and error codes may be added. A client ignores the fields, event types and frames it does not know, and takes an enum value it does not know as unknown, not as an error.
 - `GET /api/v2/meta` tells the stability, the server and its version, what it offers (`features`), the values of the enums as the server has them now, and the limits of the routes: the defaults and bounds of the parameters, the budgets of the events, the window of events kept. Statuses come with their class: `done` once it ended, `failed` if it failed. Read it at start, and at most every minute after.
+- The text the tools of the [MCP server](97-mcp.md) answer with is read by models, not parsed: it may change in any version.
 - Ids are integers below 2^53, exact as JSON numbers in any language.
 - Times are RFC 3339 in UTC in fields that end with `_at`, and `ts` in events; durations are seconds in fields that end with `_s`.
 - A list answers `{"items": […], "next_cursor": "…"}` and takes `cursor` and `limit`; the cursor is opaque, and the last page has none.

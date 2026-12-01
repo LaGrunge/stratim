@@ -1,0 +1,232 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func fakeGit(remotes map[string]string, branch, commit string) func(context.Context, string, ...string) (string, error) {
+	return func(_ context.Context, _ string, args ...string) (string, error) {
+		switch strings.Join(args, " ") {
+		case "remote get-url upstream":
+			if u, ok := remotes["upstream"]; ok {
+				return u, nil
+			}
+		case "remote get-url origin":
+			if u, ok := remotes["origin"]; ok {
+				return u, nil
+			}
+		case "symbolic-ref --short -q HEAD":
+			return branch, nil
+		case "rev-parse -q --verify HEAD":
+			return commit, nil
+		}
+		return "", errors.New("exit status 1")
+	}
+}
+
+// runBridge passes the lines to the bridge and gives what it answered, a line
+// each.
+func runBridge(t *testing.T, b *Bridge, lines ...string) []string {
+	t.Helper()
+	var out bytes.Buffer
+	require.NoError(t, b.Run(t.Context(), strings.NewReader(strings.Join(lines, "\n")+"\n"), &out))
+	answers := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if answers[0] == "" {
+		return nil
+	}
+	return answers
+}
+
+func TestBridgePasses(t *testing.T) {
+	var mu sync.Mutex
+	var got []*http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, r)
+		mu.Unlock()
+		switch {
+		case strings.Contains(string(body), `"ci_wait"`):
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, ": running\n\n: running\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[]}}\n\n")
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, "{\n  \"jsonrpc\": \"2.0\", \"id\": 2, \"result\": {}\n}")
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	b := &Bridge{
+		Server: srv.URL + "/", Token: "stb_secret",
+		Git: fakeGit(map[string]string{"origin": "git@github.com:me/stratim.git", "upstream": "https://github.com/lagrunge/stratim"}, "feat/mcp", "9f3c2ab"),
+	}
+	answers := runBridge(t, b,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ci_status"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ci_wait","arguments":{"pipeline":1,"timeout_s":300}}}`,
+	)
+	require.Len(t, answers, 2)
+	assert.ElementsMatch(t, []string{
+		`{"jsonrpc":"2.0","id":2,"result":{}}`,
+		`{"jsonrpc":"2.0","id":3,"result":{"content":[]}}`,
+	}, answers, "one line each, the stream's message")
+
+	require.Len(t, got, 2, "notifications are not sent")
+	for _, r := range got {
+		assert.Equal(t, "/api/v2/mcp", r.URL.Path)
+		assert.Equal(t, "stb_secret", r.Header.Get("X-Stratim-Token"))
+		assert.Empty(t, r.Header.Get("Authorization"))
+		assert.Equal(t, "lagrunge/stratim,me/stratim", r.Header.Get("X-Stratim-Repo"), "the upstream first")
+		assert.Equal(t, "feat/mcp", r.Header.Get("X-Stratim-Branch"))
+		assert.Equal(t, "9f3c2ab", r.Header.Get("X-Stratim-Commit"))
+		assert.Contains(t, r.Header.Get("Accept"), "text/event-stream")
+	}
+
+	// a personal token, a repo set, read-only
+	got = nil
+	b = &Bridge{Server: srv.URL, Token: "personal", ReadOnly: true, Repo: "x/y", Git: fakeGit(nil, "", "")}
+	runBridge(t, b, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	require.Len(t, got, 1)
+	assert.Equal(t, "/api/v2/mcp/readonly", got[0].URL.Path)
+	assert.Equal(t, "Bearer personal", got[0].Header.Get("Authorization"))
+	assert.Equal(t, "x/y", got[0].Header.Get("X-Stratim-Repo"))
+	assert.Empty(t, got[0].Header.Get("X-Stratim-Branch"), "detached")
+}
+
+// What the server cannot answer is told as a tool's error the model reads,
+// with what to do about it.
+func TestBridgeFailures(t *testing.T) {
+	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Stratim-Token") == "stb_noscope" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":"missing_scope","message":"missing scope: read","scope":"read","retryable":false}}`)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(refused.Close)
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_status"}}`
+	for name, c := range map[string]struct {
+		b    *Bridge
+		line string
+		want string
+	}{
+		"unauthorized": {
+			&Bridge{Server: refused.URL, Token: "stb_bad"}, call,
+			`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"unauthorized: the server refused the token; set a valid one with woodpecker-cli setup or STRATIM_TOKEN","type":"text"}],"isError":true}}`,
+		},
+		"missing scope": {
+			&Bridge{Server: refused.URL, Token: "stb_noscope"}, call,
+			`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"missing_scope: missing scope: read","type":"text"}],"isError":true}}`,
+		},
+		"list unauthorized": {
+			&Bridge{Server: refused.URL, Token: "stb_bad"}, `{"jsonrpc":"2.0","id":"l","method":"tools/list"}`,
+			`{"error":{"code":-32603,"message":"unauthorized: the server refused the token; set a valid one with woodpecker-cli setup or STRATIM_TOKEN"},"id":"l","jsonrpc":"2.0"}`,
+		},
+		"not configured": {
+			&Bridge{}, call,
+			`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"` + notConfigured + `","type":"text"}],"isError":true}}`,
+		},
+		"not JSON": {
+			&Bridge{}, `{"jsonrpc":`,
+			`{"error":{"code":-32700,"message":"not a JSON-RPC message: unexpected end of JSON input"},"id":null,"jsonrpc":"2.0"}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.b.Git = fakeGit(nil, "", "")
+			answers := runBridge(t, c.b, c.line)
+			require.Len(t, answers, 1)
+			assert.JSONEq(t, c.want, answers[0])
+		})
+	}
+
+	b := &Bridge{Server: down.URL, Token: "stb_x", Git: fakeGit(nil, "", "")}
+	answers := runBridge(t, b, call)
+	require.Len(t, answers, 1)
+	assert.Contains(t, answers[0], `"isError":true`)
+	assert.Contains(t, answers[0], "unavailable: cannot reach "+down.URL)
+}
+
+// A bridge without a server starts, and tells how to set it up.
+func TestBridgeUnconfigured(t *testing.T) {
+	answers := runBridge(t, &Bridge{},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	require.Len(t, answers, 2)
+	joined := strings.Join(answers, "\n")
+	assert.Contains(t, joined, `"protocolVersion":"2025-06-18"`)
+	assert.Contains(t, joined, "run woodpecker-cli setup")
+}
+
+// A request the agent cancels is not waited for, nor answered.
+func TestBridgeCancel(t *testing.T) {
+	started, ended := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body) // the server sees a client go only once it read the body
+		close(started)
+		<-r.Context().Done()
+		close(ended)
+	}))
+	t.Cleanup(srv.Close)
+	in, feed := io.Pipe()
+	var out bytes.Buffer
+	b := &Bridge{Server: srv.URL, Token: "stb_x", Git: fakeGit(nil, "", "")}
+	done := make(chan error, 1)
+	go func() { done <- b.Run(t.Context(), in, &out) }()
+
+	_, _ = io.WriteString(feed, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ci_wait"}}`+"\n")
+	<-started
+	_, _ = io.WriteString(feed, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}`+"\n") //nolint:misspell // the name of the method
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request was not canceled")
+	}
+	feed.Close()
+	require.NoError(t, <-done)
+	assert.Empty(t, out.String())
+}
+
+func TestRepoOf(t *testing.T) {
+	for remote, want := range map[string]string{
+		"git@github.com:LaGrunge/stratim.git":          "LaGrunge/stratim",
+		"https://github.com/LaGrunge/stratim":          "LaGrunge/stratim",
+		"https://github.com/LaGrunge/stratim.git/":     "LaGrunge/stratim",
+		"ssh://git@gitlab.example:2222/g/sub/repo.git": "g/sub/repo",
+		"https://user:pw@gitea.example/o/r.git":        "o/r",
+		"/home/me/repos/stratim":                       "",
+		"stratim":                                      "",
+	} {
+		assert.Equal(t, want, RepoOf(remote), remote)
+	}
+}
