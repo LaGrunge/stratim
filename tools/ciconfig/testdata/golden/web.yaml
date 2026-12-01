@@ -173,6 +173,27 @@ steps:
     - .woodpecker/ci.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - mkdir -p /tmp/e2e
+  - tar -c --exclude=./node_modules --exclude=./dist --exclude=./dist-fixtures --exclude=./test-results
+    . | tar -x -C /tmp/e2e
+  - cd /tmp/e2e
+  - pnpm install --frozen-lockfile
+  - pnpm build:fixtures
+  - pnpm exec playwright test tests/pipeline.spec.ts
+  depends_on: []
+  directory: web-next/
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  name: next-e2e
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
 when:
 - event: pull_request
 - branch:

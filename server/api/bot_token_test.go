@@ -24,6 +24,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -181,12 +182,14 @@ func TestBotTokenManagement(t *testing.T) {
 		assert.Equal(t, created.ID, who.Bot.ID)
 		assert.Equal(t, []string{string(model.BotScopeRead)}, who.Bot.Scopes)
 		assert.NotContains(t, string(body), created.Token)
+		assert.NotContains(t, string(body), `"csrf"`, "a bot token has no session")
 
 		status, body = env.call(t, http.MethodGet, "/api/v2/whoami", me, nil)
 		require.Equal(t, http.StatusOK, status)
 		who = Whoami{}
 		require.NoError(t, json.Unmarshal(body, &who))
 		assert.Nil(t, who.Bot)
+		assert.NotContains(t, string(body), `"csrf"`, "a user token has no session")
 	})
 
 	t.Run("calls", func(t *testing.T) {
@@ -379,6 +382,55 @@ func TestRestartV2Refused(t *testing.T) {
 	require.Len(t, calls, 1)
 	assert.Zero(t, calls[0].RepoID)
 	assert.Zero(t, calls[0].PipelineID)
+}
+
+// sessionAuth is the header of a request made with the session cookie of
+// the user, as a web browser sends it, and the csrf token, if any.
+func sessionAuth(t *testing.T, user *model.User, csrf string) http.Header {
+	t.Helper()
+	tok := token.New(token.SessToken)
+	tok.Set("user-id", strconv.FormatInt(user.ID, 10))
+	signed, err := tok.Sign(user.Hash)
+	require.NoError(t, err)
+	header := http.Header{"Cookie": {"user_sess=" + signed}}
+	if csrf != "" {
+		header.Set("X-CSRF-TOKEN", csrf)
+	}
+	return header
+}
+
+// whoami of a session tells the csrf token its other requests send, and is
+// not kept by a cache.
+func TestWhoamiCsrf(t *testing.T) {
+	env := newEventsV2Env(t)
+	withCancelScheduler(t)
+	env.pushTo(t, env.mine)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env.srv.URL+"/api/v2/whoami", nil)
+	require.NoError(t, err)
+	maps.Copy(req.Header, sessionAuth(t, env.user, ""))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "private, no-store", resp.Header.Get("Cache-Control"))
+	var who Whoami
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&who))
+	assert.Equal(t, "me", who.User.Login)
+	require.NotEmpty(t, who.Csrf)
+
+	check := httptest.NewRequest(http.MethodPost, "/", nil)
+	check.Header.Set("X-CSRF-TOKEN", who.Csrf)
+	assert.NoError(t, token.CheckCsrf(check, func(*token.Token) (string, error) { return env.user.Hash, nil }))
+
+	// the session's other requests send it
+	p := env.pipeline(t, env.mine, 1)
+	status, _ := env.call(t, http.MethodPost, cancelPath(p), sessionAuth(t, env.user, ""), nil)
+	assert.Equal(t, http.StatusUnauthorized, status, "without the csrf token")
+	status, body := env.call(t, http.MethodPost, cancelPath(p), sessionAuth(t, env.user, who.Csrf), nil)
+	assert.Equal(t, http.StatusOK, status, string(body))
 }
 
 // A token its owner made unrestricted before they became an admin is

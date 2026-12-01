@@ -102,6 +102,8 @@ export interface PipelinesQuery {
   event?: string[];
   author?: string;
   number?: number;
+  /** the pull request's number, as the forge numbers it */
+  pull_request?: string;
   cursor?: string;
   limit?: number;
 }
@@ -142,7 +144,12 @@ export interface ApiError {
 }
 
 /** G.Whoami: GET /api/v2/whoami */
-export type Whoami = Omit<G.Whoami, 'user'> & { user?: Req<G.WhoamiUser, 'id' | 'login'> };
+export type Whoami = Omit<G.Whoami, 'user'> & {
+  user?: Req<G.WhoamiUser, 'id' | 'login'>;
+};
+
+/** G.RestartRequest: POST /api/v2/pipelines/{pipeline_id}/restart */
+export type RestartRequest = G.RestartRequest;
 
 /** The types of events /api/v2/events names; the server may add more. */
 export const EVENT_TYPES = [

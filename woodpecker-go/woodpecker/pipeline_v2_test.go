@@ -15,6 +15,7 @@
 package woodpecker
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -84,4 +85,31 @@ func TestPipelineSummary(t *testing.T) {
 	assert.Equal(t, int64(7), sum.EventID)
 	require.Len(t, sum.Workflows, 1)
 	assert.Equal(t, "test", sum.Workflows[0].Steps[0].Name)
+}
+
+func TestPipelineCancel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v2/pipelines/812/cancel", r.URL.Path)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.JSONEq(t, `{"reason":"superseded"}`, string(body))
+		_, _ = w.Write([]byte(`{"id":812,"status":"killed","event_id":7}`))
+	}))
+	t.Cleanup(srv.Close)
+	sum, err := NewClient(srv.URL, srv.Client()).PipelineCancel(812, PipelineCancelOptions{Reason: "superseded"})
+	require.NoError(t, err)
+	assert.Equal(t, "killed", sum.Status)
+}
+
+func TestPipelineCancelFinished(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"conflict","message":"the pipeline is success"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := NewClient(srv.URL, srv.Client()).PipelineCancel(812, PipelineCancelOptions{})
+	var clientErr *ClientError
+	require.ErrorAs(t, err, &clientErr)
+	assert.Equal(t, http.StatusConflict, clientErr.StatusCode)
 }

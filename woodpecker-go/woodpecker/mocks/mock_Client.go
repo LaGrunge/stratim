@@ -2924,6 +2924,74 @@ func (_c *MockClient_PipelineApprove_Call) RunAndReturn(run func(repoID int64, p
 	return _c
 }
 
+// PipelineCancel provides a mock function for the type MockClient
+func (_mock *MockClient) PipelineCancel(pipelineID int64, opt woodpecker.PipelineCancelOptions) (*woodpecker.PipelineSummary, error) {
+	ret := _mock.Called(pipelineID, opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineCancel")
+	}
+
+	var r0 *woodpecker.PipelineSummary
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.PipelineCancelOptions) (*woodpecker.PipelineSummary, error)); ok {
+		return returnFunc(pipelineID, opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.PipelineCancelOptions) *woodpecker.PipelineSummary); ok {
+		r0 = returnFunc(pipelineID, opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.PipelineSummary)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.PipelineCancelOptions) error); ok {
+		r1 = returnFunc(pipelineID, opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_PipelineCancel_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineCancel'
+type MockClient_PipelineCancel_Call struct {
+	*mock.Call
+}
+
+// PipelineCancel is a helper method to define mock.On call
+//   - pipelineID int64
+//   - opt woodpecker.PipelineCancelOptions
+func (_e *MockClient_Expecter) PipelineCancel(pipelineID any, opt any) *MockClient_PipelineCancel_Call {
+	return &MockClient_PipelineCancel_Call{Call: _e.mock.On("PipelineCancel", pipelineID, opt)}
+}
+
+func (_c *MockClient_PipelineCancel_Call) Run(run func(pipelineID int64, opt woodpecker.PipelineCancelOptions)) *MockClient_PipelineCancel_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 woodpecker.PipelineCancelOptions
+		if args[1] != nil {
+			arg1 = args[1].(woodpecker.PipelineCancelOptions)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_PipelineCancel_Call) Return(pipelineSummary *woodpecker.PipelineSummary, err error) *MockClient_PipelineCancel_Call {
+	_c.Call.Return(pipelineSummary, err)
+	return _c
+}
+
+func (_c *MockClient_PipelineCancel_Call) RunAndReturn(run func(pipelineID int64, opt woodpecker.PipelineCancelOptions) (*woodpecker.PipelineSummary, error)) *MockClient_PipelineCancel_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineCreate provides a mock function for the type MockClient
 func (_mock *MockClient) PipelineCreate(repoID int64, opts *woodpecker.PipelineOptions) (*woodpecker.Pipeline, error) {
 	ret := _mock.Called(repoID, opts)

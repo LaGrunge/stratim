@@ -29,10 +29,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 // NextPath is where the new UI, web-next, is served, under the root path.
-const NextPath = "/next"
+const NextPath = links.NextPath
 
 // basePathPlaceholder is what the build of web-next has where the root path
 // goes: Vite builds it with base /BASE_PATH/next/. The server replaces it in

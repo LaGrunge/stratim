@@ -1,0 +1,65 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The header's actions on a pipeline: which ones it offers, and what their
+// failures say.
+import { HttpError } from '../api/client';
+import type { Status } from '../api/types';
+import { kindOf } from './pipeline';
+
+export type Action = 'restart' | 'cancel';
+
+/**
+ * What the server cancels: a running, pending or blocked pipeline. One that
+ * is only created has not started yet, and cannot be canceled.
+ */
+export function canCancel(status: Status): boolean {
+  return status === 'pending' || status === 'running' || status === 'blocked';
+}
+
+/**
+ * The restart a finished pipeline offers: of the failed steps when some
+ * failed or were killed, else of all; none before it has ended.
+ */
+export function restartOffer(status: Status, failedOrKilled: number): 'failed' | 'all' | undefined {
+  if (canCancel(status) || status === 'created') return undefined;
+  const k = kindOf(status);
+  return failedOrKilled > 0 || k === 'fail' || k === 'killed' ? 'failed' : 'all';
+}
+
+/** One line about a failed action, for the note under the header. */
+export function actionError(action: Action, repo: string, e: unknown): string {
+  const verb = action === 'restart' ? 'restart' : 'cancel';
+  if (e instanceof HttpError) {
+    switch (e.status) {
+      case 401:
+        return `Sign in to ${verb} pipelines.`;
+      case 403:
+        return `To ${verb} it you need push access to ${repo}.`;
+      case 404:
+        return action === 'cancel' && e.code !== 'not_found'
+          ? 'This server cannot cancel pipelines from here yet.'
+          : 'The pipeline is gone.';
+      case 409:
+        return action === 'cancel'
+          ? 'It has already finished: nothing to cancel.'
+          : `It cannot be restarted: ${e.message || 'conflict'}.`;
+      case 429:
+        return 'Too many requests: try again in a moment.';
+      default:
+        return `Could not ${verb} it: ${e.message || 'HTTP ' + e.status}.`;
+    }
+  }
+  return `Could not reach the server to ${verb} it. Check the connection and try again.`;
+}

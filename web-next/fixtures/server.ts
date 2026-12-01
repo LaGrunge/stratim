@@ -23,7 +23,10 @@
 // Options in the environment: PORT, LIVE_TICK_MS (how often the live pipeline
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
 // POST /__fixture/reset starts again; POST /__fixture/create?repo= adds a
-// pipeline (pipeline.created, then pipeline.started a second later).
+// pipeline (pipeline.created, then pipeline.started a second later);
+// POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
+// access) until a reset. whoami tells a CSRF token, as for a session cookie:
+// a POST without it is refused (403).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -47,11 +50,19 @@ const events: { ev: PipelineEvent; data: string }[] = [];
 const clients = new Map<ServerResponse, (ev: PipelineEvent) => boolean>();
 const pipelines = new Map<number, PipelineSummary>();
 const LIVE_ID = 9119;
+/** The CSRF token whoami tells, as the server does for a session cookie. */
+const CSRF = 'fixture-csrf-token';
+/** Restart and cancel answer 403, as for a user without push access. */
+let deny = false;
+/** Idempotency-Key → the pipeline its restart made. */
+const restarts = new Map<string, number>();
 
 function init() {
   const now = Date.now();
   logs.clear();
   pipelines.clear();
+  restarts.clear();
+  deny = false;
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
   created = 0;
@@ -71,10 +82,12 @@ function startLive(now: number) {
   p.status = 'running';
   delete p.finished_at;
   p.started_at = new Date(now - 25 * 60_000).toISOString();
+  p.created_at = new Date(now - 26 * 60_000).toISOString();
   p.eta_s = 25 * 60;
   p.workflows.forEach((w, wi) => {
     const done = 8 + ((wi * 5) % 14);
     w.status = 'running';
+    w.started_at = new Date(now - 25 * 60_000 + wi * 7000).toISOString();
     delete w.finished_at;
     w.steps.forEach((s, si) => {
       delete s.cause;
@@ -267,6 +280,7 @@ function logWindow(step: Step, u: URL): LogWindow {
   const maxBytes = Math.min(1_048_576, Math.max(256, Number(u.searchParams.get('max_bytes') ?? 8192)));
   const around = u.searchParams.get('around');
   const grep = u.searchParams.get('grep');
+  const re = regexOf(u.searchParams.get('regex'), u.searchParams.get('ignore_case') === 'true');
   let from = Number(u.searchParams.get('from') ?? 1);
   if (from < 0) from = Math.max(1, spec.lines + from + 1);
   let center: number | undefined;
@@ -283,13 +297,13 @@ function logWindow(step: Step, u: URL): LogWindow {
   let scanned = 0;
   for (; n <= spec.lines && out.lines.length < lines; n++) {
     const l = lineOf(spec, n);
-    if (needle) {
+    if (needle || re) {
       if (++scanned > MAX_GREP_SCAN) {
         out.stopped_by = 'timeout';
         out.next_from = n;
         return out;
       }
-      if (!(ic ? l.text.toLowerCase() : l.text).includes(needle)) continue;
+      if (re ? !re.test(l.text) : !(ic ? l.text.toLowerCase() : l.text).includes(needle)) continue;
       l.match = true;
     }
     bytes += l.text.length + 32;
@@ -305,6 +319,30 @@ function logWindow(step: Step, u: URL): LogWindow {
     out.stopped_by ??= 'lines';
   }
   return out;
+}
+
+/** The regex of a log window, as RE2 reads it (a leading (?i) is the i flag); throws on a bad one. */
+function regexOf(raw: string | null, ignoreCase: boolean): RegExp | undefined {
+  if (raw === null) return undefined;
+  let src = raw;
+  let flags = ignoreCase ? 'i' : '';
+  if (src.startsWith('(?i)')) {
+    src = src.slice(4);
+    flags = 'i';
+  }
+  try {
+    return new RegExp(src, flags);
+  } catch (e) {
+    throw new BadParam('regex', 'regex: error parsing regexp: ' + (e instanceof Error ? e.message : String(e)));
+  }
+}
+
+class BadParam extends Error {
+  readonly param: string;
+  constructor(param: string, message: string) {
+    super(message);
+    this.param = param;
+  }
 }
 
 const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'];
@@ -394,6 +432,7 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
   for (const t of triggers) if (!TRIGGERS.includes(t)) return bad('event');
   const branch = q.get('branch') ?? '';
   const author = q.get('author') ?? '';
+  const pr = q.get('pull_request') ?? '';
   const number = q.get('number');
   if (number !== null && (repos.size !== 1 || !/^\d+$/.test(number))) return bad('number');
   const limit = Math.min(100, Math.max(1, Number(q.get('limit') ?? 20) || 20));
@@ -406,7 +445,8 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
         (!statuses.size || statuses.has(p.status)) &&
         (!triggers.size || triggers.has(p.trigger)) &&
         (!branch || p.branch === branch || p.source_branch === branch) &&
-        (!author || p.author === author),
+        (!author || p.author === author) &&
+        (!pr || p.pull_request === pr),
     )
     .sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? '') || b.id - a.id);
   const items = all.slice(offset, offset + limit).map(view);
@@ -477,13 +517,147 @@ function create(u: URL): PipelineSummary {
   return p;
 }
 
+// ---------- restart and cancel ----------
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/** A POST the server would take: the CSRF token of the session, and push access. */
+function refused(req: IncomingMessage, res: ServerResponse, what: string): boolean {
+  if (req.headers['x-csrf-token'] !== CSRF) {
+    send(req, res, 403, { error: { code: 'forbidden', message: 'invalid or missing CSRF token' } });
+    return true;
+  }
+  if (deny) {
+    send(req, res, 403, { error: { code: 'forbidden', message: `${what} needs push access to the repo` } });
+    return true;
+  }
+  return false;
+}
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let raw = '';
+  for await (const chunk of req) raw += String(chunk);
+  try {
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The new pipeline of a restart: the same commit, its steps waiting; queued, then running a second later. */
+function restartOf(src: PipelineSummary, failedOnly: boolean): PipelineSummary {
+  const id = 40_000 + created++;
+  const number = Math.max(...[...pipelines.values()].filter((p) => p.repo === src.repo).map((p) => p.number)) + 1;
+  const now = Date.now();
+  let seq = 0;
+  const workflows = src.workflows.map((w, wi) => {
+    // restart failed: the workflows that passed are not run again
+    const keep = failedOnly && !w.steps.some((s) => ['failure', 'killed', 'error'].includes(s.status));
+    return {
+      id: id * 10 + wi,
+      pid: w.pid,
+      name: w.name,
+      status: keep ? 'skipped' : 'pending',
+      steps: w.steps.map((s) => {
+        const step: Step = {
+          id: id * 1000 + seq++,
+          pid: s.pid,
+          name: s.name,
+          workflow_id: id * 10 + wi,
+          workflow: w.name,
+          status: keep ? 'skipped' : 'pending',
+        };
+        logs.set(step.id, logSpec(s.name, s.duration_s ?? 60));
+        return step;
+      }),
+    };
+  });
+  const p: PipelineSummary = {
+    ...src,
+    id,
+    number,
+    status: 'pending',
+    created_at: iso(now),
+    started_at: undefined,
+    finished_at: undefined,
+    eta_s: undefined,
+    steps_total: 0,
+    steps_ok: 0,
+    steps_failed: 0,
+    failed_steps: undefined,
+    url: src.url.replace(/\/\d+$/, '/' + number),
+    workflows,
+  };
+  pipelines.set(id, p);
+  emit(p, 'pipeline.created', 'notice', { status: p.status }, `#${p.number} created`);
+  setTimeout(() => {
+    p.status = 'running';
+    p.started_at = iso(Date.now());
+    const w = p.workflows.find((x) => x.status === 'pending');
+    if (w) {
+      w.status = 'running';
+      w.started_at = p.started_at;
+      w.steps[0]!.status = 'running';
+      w.steps[0]!.started_at = p.started_at;
+    }
+    emit(p, 'pipeline.started', 'notice', { status: p.status }, `#${p.number} started`);
+  }, 1000);
+  return p;
+}
+
+async function restart(req: IncomingMessage, res: ServerResponse, src: PipelineSummary) {
+  if (refused(req, res, 'restarting')) return;
+  const b = await body(req);
+  const key = req.headers['idempotency-key'] as string | undefined;
+  const again = key ? pipelines.get(restarts.get(key) ?? 0) : undefined;
+  if (again) return send(req, res, 201, { ...summary(again), event_id: nextId - 1 }, { 'Idempotent-Replayed': 'true' });
+  if (['pending', 'running', 'blocked'].includes(src.status))
+    return send(req, res, 409, { error: { code: 'conflict', message: 'the pipeline has not finished' } });
+  const p = restartOf(src, b.failed_only === true);
+  if (key) restarts.set(key, p.id);
+  return send(req, res, 201, { ...summary(p), event_id: nextId - 1 });
+}
+
+/** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
+function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
+  if (refused(req, res, 'canceling')) return;
+  if (!['pending', 'running', 'blocked'].includes(p.status))
+    return send(req, res, 409, { error: { code: 'conflict', message: 'the pipeline has already finished' } });
+  if (p.id === LIVE_ID) clearInterval(liveTimer);
+  const now = iso(Date.now());
+  for (const w of p.workflows) {
+    for (const s of w.steps) {
+      if (s.status === 'running') {
+        s.status = 'killed';
+        s.finished_at = now;
+        s.exit_code = 137;
+        s.duration_s = Math.max(0, Math.round((Date.now() - Date.parse(s.started_at ?? now)) / 1000));
+      } else if (s.status === 'pending' || s.status === 'blocked') s.status = 'skipped';
+    }
+    if (['pending', 'running', 'blocked'].includes(w.status)) {
+      w.status = 'killed';
+      w.finished_at = now;
+    }
+  }
+  p.status = 'killed';
+  p.finished_at = now;
+  delete p.eta_s;
+  emit(p, 'pipeline.finished', 'warning', { status: p.status }, `#${p.number} killed`);
+  return send(req, res, 200, { ...summary(p), event_id: nextId - 1 });
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
+  if (req.method === 'POST' && (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel)$/.exec(path))) {
+    const p = pipelines.get(Number(m[1]));
+    if (!p) return notFound(req, res);
+    return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(req, res);
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
   if (path === '/api/v2/repos') return repos(req, res, u);
-  if (path === '/api/v2/whoami') return send(req, res, 200, { user: { id: 1, login: ME } });
+  if (path === '/api/v2/whoami') return send(req, res, 200, { user: { id: 1, login: ME }, csrf: CSRF });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
@@ -502,7 +676,12 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         bytes: spec.lines * 72,
         last_line_t_s: spec.seconds,
       });
-    return send(req, res, 200, logWindow(step, u));
+    try {
+      return send(req, res, 200, logWindow(step, u));
+    } catch (e) {
+      if (!(e instanceof BadParam)) throw e;
+      return send(req, res, 400, { error: { code: 'invalid_param', message: e.message, param: e.param } });
+    }
   }
   return notFound(req, res);
 }
@@ -554,6 +733,11 @@ createServer((req, res) => {
   const u = new URL(req.url ?? '/', 'http://fixture');
   if (u.pathname === '/__fixture/reset' && req.method === 'POST') {
     init();
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/deny' && req.method === 'POST') {
+    deny = u.searchParams.get('on') !== '0';
     res.writeHead(204).end();
     return;
   }

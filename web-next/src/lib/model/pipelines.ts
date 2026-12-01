@@ -197,6 +197,7 @@ export function matchesQuery(p: Pipeline, q: Omit<PipelinesQuery, 'cursor'>): bo
   if (!q.repo.includes(p.repo)) return false;
   if (q.branch && p.branch !== q.branch && p.source_branch !== q.branch) return false;
   if (q.author && p.author !== q.author) return false;
+  if (q.pull_request && p.pull_request !== q.pull_request) return false;
   if (q.status?.length && !q.status.includes(p.status)) return false;
   if (q.event?.length && !q.event.includes(p.trigger)) return false;
   return true;

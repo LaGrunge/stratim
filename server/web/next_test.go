@@ -24,6 +24,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 // nextBuild is a build of web-next as Vite makes it with base
@@ -145,6 +147,7 @@ func TestNewWithoutNextFiles(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	was := nextHTTPFS
 	t.Cleanup(func() { nextHTTPFS = was })
+	t.Cleanup(func() { links.SetNextServed(true) })
 	nextHTTPFS = func() (http.FileSystem, error) { return nil, errors.New("no web-next root") }
 
 	e, err := New()
@@ -153,6 +156,33 @@ func TestNewWithoutNextFiles(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code, "the old UI answers its paths")
 	assert.NotContains(t, w.Body.String(), "/next/assets/", "not web-next")
 	assert.Equal(t, http.StatusOK, get(e, "/").Code, "the old UI")
+	assert.False(t, links.NextServed(), "commit statuses link to the old UI")
+}
+
+func TestNewTellsWhetherTheNextUIIsServed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	was := nextHTTPFS
+	t.Cleanup(func() {
+		nextHTTPFS = was
+		links.SetNextServed(true)
+	})
+
+	for _, tt := range []struct {
+		name   string
+		files  fstest.MapFS
+		served bool
+	}{
+		{"built", nextBuild, true},
+		{"not built", fstest.MapFS{".gitkeep": {Data: []byte{}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			links.SetNextServed(!tt.served)
+			nextHTTPFS = func() (http.FileSystem, error) { return http.FS(tt.files), nil }
+			_, err := New()
+			require.NoError(t, err)
+			assert.Equal(t, tt.served, links.NextServed())
+		})
+	}
 }
 
 func TestNewServesTheNextUI(t *testing.T) {

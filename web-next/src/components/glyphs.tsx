@@ -59,7 +59,9 @@ export type IconName =
   | 'cron'
   | 'filter'
   | 'check'
-  | 'theme';
+  | 'theme'
+  | 'copy'
+  | 'link';
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   return (
