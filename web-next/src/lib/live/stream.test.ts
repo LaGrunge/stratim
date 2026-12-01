@@ -1,0 +1,200 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { keys } from '../api/client';
+import type { PipelineEvent, PipelineSummary } from '../api/types';
+import { CLOSED, createLiveStream, type LiveDeps, type Source } from './stream';
+import { event, step, summary, workflow } from '../testing';
+
+class FakeSource implements Source {
+  readyState = 1;
+  onerror: ((e: Event) => void) | null = null;
+  onopen: ((e: Event) => void) | null = null;
+  closed = false;
+  private listeners = new Map<string, ((e: MessageEvent<string>) => void)[]>();
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
+  }
+  addEventListener(type: string, l: (e: MessageEvent<string>) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), l]);
+  }
+  close() {
+    this.closed = true;
+    this.readyState = CLOSED;
+  }
+  emit(type: string, data: string, lastEventId = '') {
+    for (const l of this.listeners.get(type) ?? []) l({ data, lastEventId } as MessageEvent<string>);
+  }
+  send(ev: PipelineEvent) {
+    this.emit(ev.type, JSON.stringify(ev), String(ev.id));
+  }
+}
+
+const LQ = { repo: ['o/r'] };
+
+function setup(extra: Partial<LiveDeps> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const sources: FakeSource[] = [];
+  const timers: (() => void)[] = [];
+  const queued: (() => void)[] = [];
+  const live = createLiveStream({
+    qc,
+    openSource: (url) => {
+      const s = new FakeSource(url);
+      sources.push(s);
+      return s;
+    },
+    schedule: (fn) => queued.push(fn),
+    setTimer: (fn) => timers.push(fn),
+    maxPending: 10,
+    ...extra,
+  });
+  const flush = () => queued.splice(0).forEach((f) => f());
+  return { qc, live, sources, timers, flush };
+}
+
+const p0 = () => summary([workflow(1, [step(11, 'running', { duration_s: undefined })], 'running')]);
+const finished = (id: number) =>
+  event(id, 'step.finished', { workflow_id: 1, step_id: 11, status: 'success', duration_s: 5 });
+
+describe('createLiveStream', () => {
+  it('opens one stream per tab at notice, from the cursor given', () => {
+    const { live, sources } = setup();
+    live.start(100);
+    live.start(120);
+    expect(sources).toHaveLength(1);
+    const u = new URL(sources[0]!.url, 'http://x');
+    expect(u.pathname).toBe('/api/v2/events');
+    expect(u.searchParams.get('min_severity')).toBe('notice');
+    expect(u.searchParams.get('since')).toBe('100');
+    expect(u.searchParams.has('repo')).toBe(false);
+    expect(u.searchParams.has('focus_pipeline')).toBe(false);
+  });
+
+  it('a focused pipeline reopens the one stream with focus_pipeline, from the older cursor', () => {
+    const { live, sources } = setup();
+    live.start(100);
+    sources[0]!.emit('hello', '{}', '140');
+    live.focus(7, 120); // the summary was read at event 120
+    expect(sources).toHaveLength(2);
+    expect(sources[0]!.closed).toBe(true);
+    const u = new URL(sources[1]!.url, 'http://x');
+    expect(u.searchParams.get('focus_pipeline')).toBe('7');
+    expect(u.searchParams.get('min_severity')).toBe('notice');
+    expect(u.searchParams.get('since')).toBe('120');
+    // the same focus, or the list again, keeps the stream
+    live.focus(7, 130);
+    live.start(150);
+    expect(sources).toHaveLength(2);
+    expect(sources.filter((s) => !s.closed)).toHaveLength(1);
+    live.focus(8);
+    expect(sources).toHaveLength(3);
+    expect(sources.filter((s) => !s.closed)).toHaveLength(1);
+  });
+
+  it('hands each batch to the lists', () => {
+    const batches: number[][] = [];
+    const { live, sources, flush } = setup({ onBatch: (evs) => batches.push(evs.map((e) => e.id)) });
+    live.start(100);
+    sources[0]!.send(finished(101));
+    sources[0]!.send(finished(102));
+    flush();
+    flush();
+    expect(batches).toEqual([[101, 102]]);
+  });
+
+  it('patches a cached summary in place once per batch', () => {
+    const { qc, live, sources, flush } = setup();
+    qc.setQueryData(keys.pipeline(7), p0());
+    live.start(100);
+    sources[0]!.send(finished(101));
+    expect(qc.getQueryData<PipelineSummary>(keys.pipeline(7))!.event_id).toBe(100);
+    flush();
+    const p = qc.getQueryData<PipelineSummary>(keys.pipeline(7))!;
+    expect(p.event_id).toBe(101);
+    expect(p.workflows[0]!.steps[0]!.status).toBe('success');
+  });
+
+  it('holds the events of a summary being read and applies those after it', async () => {
+    const { qc, live, sources, flush } = setup();
+    live.start(100);
+    let resolve!: (p: PipelineSummary) => void;
+    const read = qc.fetchQuery({
+      queryKey: keys.pipeline(7),
+      queryFn: () => new Promise<PipelineSummary>((r) => (resolve = r)),
+    });
+    sources[0]!.send(event(100, 'step.started', { workflow_id: 1, step_id: 11, status: 'running' }));
+    sources[0]!.send(finished(101));
+    flush();
+    resolve(p0()); // read at event 100: event 101 is not in it
+    await read;
+    const p = qc.getQueryData<PipelineSummary>(keys.pipeline(7))!;
+    expect(p.event_id).toBe(101);
+    expect(p.workflows[0]!.steps[0]!.status).toBe('success');
+  });
+
+  it('reads a summary again when an event names a step it does not have', () => {
+    const { qc, live, sources, flush } = setup();
+    qc.setQueryData(keys.pipeline(7), p0());
+    live.start(100);
+    sources[0]!.send(event(101, 'step.finished', { workflow_id: 1, step_id: 99 }));
+    flush();
+    const state = qc.getQueryState(keys.pipeline(7))!;
+    expect(state.isInvalidated).toBe(true);
+    expect((state.data as PipelineSummary).event_id).toBe(100);
+  });
+
+  it('a reset, a frame it cannot read, or too many events read the summaries again', () => {
+    for (const trigger of ['reset', 'garbage', 'flood'] as const) {
+      const { qc, live, sources } = setup();
+      qc.setQueryData(keys.pipeline(7), p0());
+      qc.setQueryData(keys.pipelines(LQ), { pages: [{ items: [], event_id: 100 }], pageParams: [''] });
+      live.start(100);
+      const s = sources[0]!;
+      if (trigger === 'reset') s.emit('reset', '{}');
+      if (trigger === 'garbage') s.emit('step.finished', '{not json');
+      if (trigger === 'flood') for (let i = 0; i < 11; i++) s.send(finished(101 + i));
+      expect(qc.getQueryState(keys.pipeline(7))!.isInvalidated).toBe(true);
+      if (trigger === 'reset') expect(qc.getQueryState(keys.pipelines(LQ))!.isInvalidated).toBe(true);
+    }
+  });
+
+  it('reopens a closed stream after a wait, from the last event', () => {
+    const { live, sources, timers } = setup();
+    live.start(100);
+    const s = sources[0]!;
+    s.emit('hello', '{}', '100');
+    s.send(finished(105));
+    s.readyState = CLOSED;
+    s.onerror!(new Event('error'));
+    expect(live.state()).toBe('down');
+    // watching again while it waits does not open a second stream
+    live.start(100);
+    expect(sources).toHaveLength(1);
+    timers.shift()!();
+    expect(sources).toHaveLength(2);
+    expect(sources[1]!.url).toContain('since=105');
+  });
+
+  it('stops on an end that is not retryable', () => {
+    const { live, sources, timers } = setup();
+    live.start();
+    sources[0]!.emit('end', JSON.stringify({ v: 1, code: 'unauthorized', retryable: false }));
+    expect(live.state()).toBe('down');
+    expect(timers).toHaveLength(0);
+  });
+});

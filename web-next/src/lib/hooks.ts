@@ -1,0 +1,88 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { q } from './api/client';
+
+/** True once the first content is painted: what is not needed for it waits until then. */
+export function useAfterPaint(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const raf = requestAnimationFrame(() => (t = setTimeout(() => setReady(true), 0)));
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
+  }, []);
+  return ready;
+}
+
+/**
+ * The signed-in user's login. Read after the first paint, so that it never
+ * counts among the requests before content (the Mine scope reads it before).
+ */
+export function useMe(now = false): string | undefined {
+  const ready = useAfterPaint();
+  const { data } = useQuery({ ...q.whoami(), enabled: ready || now, retry: false });
+  return data?.user?.login;
+}
+
+/** Date.now() every ms milliseconds while on; the time of the render while off. */
+export function useClock(ms: number, on = true): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms, on]);
+  return on ? now : Date.now();
+}
+
+/** Open state of a popover that closes on Esc and on a click outside it. */
+export function usePopover<T extends HTMLElement>(): {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  ref: RefObject<T | null>;
+} {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', down);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+/** Whether a key event is typing into a field. */
+export function typing(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null;
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+}

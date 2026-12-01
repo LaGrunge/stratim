@@ -91,6 +91,7 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
@@ -106,6 +107,7 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
@@ -121,6 +123,7 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
@@ -136,6 +139,23 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm gen:types --check
+  depends_on:
+  - next-install-dependencies
+  directory: web-next/
+  image: docker.io/node:26-alpine
+  name: next-gen-types-check
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
@@ -152,6 +172,7 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
 when:
 - event: pull_request
 - branch:

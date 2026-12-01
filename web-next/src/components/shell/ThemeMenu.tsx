@@ -1,0 +1,56 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The four themes: two dark, two light, a cold and a warm of each.
+import { Icon } from '../glyphs';
+import { usePopover } from '../../lib/hooks';
+import { setTheme, THEME_LABEL, THEMES, useTheme } from '../../lib/prefs';
+
+export function ThemeMenu() {
+  const theme = useTheme();
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+  return (
+    <div className="pop-anchor theme-anchor" ref={ref}>
+      <button
+        type="button"
+        className="btn sm icon quiet"
+        title="Theme"
+        aria-label="Theme"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="theme" />
+      </button>
+      {open && (
+        <div className="pop up end" role="menu" aria-label="Theme">
+          <div className="pop-h">Theme</div>
+          {THEMES.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="menuitemradio"
+              aria-checked={t === theme}
+              className={'pop-i theme-i' + (t === theme ? ' on' : '')}
+              onClick={() => setTheme(t)}
+            >
+              <span className={'sw sw-' + t} aria-hidden="true" />
+              <span className="pop-t">{THEME_LABEL[t]}</span>
+              {t === theme && <Icon name="check" size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
