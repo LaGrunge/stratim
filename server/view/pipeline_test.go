@@ -126,3 +126,19 @@ func TestWaitResultIsSmall(t *testing.T) {
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(data), 4096, "%s", data)
 }
+
+// The branches of a pull request are those of its refspec, whichever branch
+// its forge keeps.
+func TestPullRequestBranches(t *testing.T) {
+	repo := &model.Repo{ID: 1, FullName: "o/r"}
+	for name, p := range map[string]*model.Pipeline{
+		"github": {Event: model.EventPull, Branch: "main", Refspec: "feat/x:main", PullRequest: "7"},
+		"gitlab": {Event: model.EventPull, Branch: "feat/x", Refspec: "feat/x:main", PullRequest: "7"},
+	} {
+		v := newPipelineView(repo, p, links{}, 0, time.Now())
+		assert.Equal(t, "feat/x", v.SourceBranch, name)
+		assert.Equal(t, "main", v.TargetBranch, name)
+	}
+	push := newPipelineView(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Refspec: "a:b"}, links{}, 0, time.Now())
+	assert.Empty(t, push.SourceBranch+push.TargetBranch, "of a pull request only")
+}

@@ -1,4 +1,4 @@
-pipeline 48213 #1207 failure · PR 77 feat/mcp · 9f3c2ab · ran 6m12s, ended 4m ago
+pipeline 48213 #1207 failure · PR 77 feat/mcp → main · 9f3c2ab · ran 6m12s, ended 4m ago
 lagrunge/stratim · steps 14: 11 ok, 2 failed, 1 other · https://ci.example/repos/3/pipeline/1207
 failed:
   step 9912 test/unit-go failure exit 1 (2m03s)

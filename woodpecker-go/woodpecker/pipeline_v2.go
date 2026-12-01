@@ -37,8 +37,14 @@ type PipelineView struct {
 	Number int64  `json:"number"`
 	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
 	Trigger string `json:"trigger"`
-	Branch  string `json:"branch,omitempty"`
-	Commit  string `json:"commit"`
+	// Branch is the branch the forge tells of the pipeline: of a pull
+	// request, the one it goes into on GitHub, Gitea and Forgejo, the one it
+	// is from on GitLab and Bitbucket. SourceBranch and TargetBranch are
+	// those of a pull request, whatever the forge.
+	Branch       string `json:"branch,omitempty"`
+	SourceBranch string `json:"source_branch,omitempty"`
+	TargetBranch string `json:"target_branch,omitempty"`
+	Commit       string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`

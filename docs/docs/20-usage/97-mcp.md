@@ -29,22 +29,22 @@ The tools then need `repo` unless the client sends the headers `X-Stratim-Repo` 
 
 ## Tools
 
-| Tool           | Tells                                                                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci_status`    | The newest pipeline of a PR (`pr`), branch, commit or `pipeline` id: status, failed steps and the first cause of the first one, with its log lines (looked for 2 s at most). Without arguments, the checkout's HEAD, else its branch. |
-| `ci_pipelines` | The newest pipelines of a repo, one line each, by PR, branch, commit or status; `cursor` pages.                                                                                                                                       |
-| `ci_wait`      | Waits until a pipeline finished (`until`: `finished`, `failed`, `stalled`, `step:<name>`), at most `timeout_s` (50 by default, 1500 at most), then tells it as `ci_status` does. Not done by then: call it again.                     |
-| `ci_explain`   | The causes a failed step's log shows, each with its line and excerpt.                                                                                                                                                                 |
-| `ci_log`       | A window of a step's log: around the first cause of a failed step, else its end; or `from` a line, filtered by `grep`/`regex` with `context`, or `around=line:N`. 50 lines and 4096 bytes unless asked, lines cut to 300 characters.  |
-| `ci_restart`   | Restarts a pipeline, by default only its failed workflows (`failed_only`); the same restart asked again within 2 minutes is made once.                                                                                                |
-| `ci_health`    | Whether the server meets its objectives, and those it breaches.                                                                                                                                                                       |
+| Tool           | Tells                                                                                                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci_status`    | The newest pipeline of a PR (`pr`), branch, commit or `pipeline` id: status, failed steps and the first cause of the first one, with its log lines (looked for 2 s at most). Without arguments, the checkout's HEAD, else its branch. A branch means the work on it: its pushes and the pull requests from it, not those into it. |
+| `ci_pipelines` | The newest pipelines of a repo, one line each, by PR, branch, commit or status; `cursor` pages.                                                                                                                                                                                                                                   |
+| `ci_wait`      | Waits until a pipeline finished (`until`: `finished`, `failed`, `stalled`, `step:<name>`), at most `timeout_s` (50 by default, 1500 at most), then tells it as `ci_status` does. Not done by then: call it again.                                                                                                                 |
+| `ci_explain`   | The causes a failed step's log shows, each with its line and excerpt.                                                                                                                                                                                                                                                             |
+| `ci_log`       | A window of a step's log: around the first cause of a failed step, else its end; or `from` a line, filtered by `grep`/`regex` with `context`, or `around=line:N`. 50 lines and 4096 bytes unless asked, lines cut to 300 characters.                                                                                              |
+| `ci_restart`   | Restarts a pipeline, by default only its failed workflows (`failed_only`); the same restart asked again within 2 minutes is made once.                                                                                                                                                                                            |
+| `ci_health`    | Whether the server meets its objectives, and those it breaches.                                                                                                                                                                                                                                                                   |
 
 A wait longer than 55 seconds is answered as a stream of server-sent events, kept alive by a comment every 20 seconds, when the client accepts one, as `woodpecker-cli mcp` does.
 
 An answer to a failed pull request looks like this:
 
 ```text
-pipeline 48213 #1207 failure · PR 77 feat/mcp · 9f3c2ab · ran 6m12s, ended 4m ago
+pipeline 48213 #1207 failure · PR 77 feat/mcp → main · 9f3c2ab · ran 6m12s, ended 4m ago
 lagrunge/stratim · steps 14: 11 ok, 2 failed, 1 other · https://ci.example/repos/3/pipeline/1207
 failed:
   step 9912 test/unit-go failure exit 1 (2m03s)

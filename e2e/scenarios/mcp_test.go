@@ -149,7 +149,7 @@ func TestMCPFailedPR(t *testing.T) {
 	repo := env.Fixtures.Repo
 
 	p := env.DummyPipeline(model.EventPull)
-	p.Ref, p.Branch, p.Commit = "refs/pull/77/head", "feat/mcp", "c0ffee77"
+	p.Ref, p.Refspec, p.Branch, p.Commit = "refs/pull/77/head", "feat/mcp:main", "main", "c0ffee77"
 	created, err := pipeline.Create(t.Context(), env.Store, repo, p)
 	require.NoError(t, err)
 
@@ -167,7 +167,7 @@ func TestMCPFailedPR(t *testing.T) {
 		require.Contains(t, status, fmt.Sprintf("next: ci_wait pipeline=%d", created.ID), status)
 		status = s.tool("ci_wait", map[string]any{"pipeline": created.ID, "timeout_s": 60})
 	}
-	assert.Contains(t, status, fmt.Sprintf("pipeline %d #%d failure · PR 77 feat/mcp · c0ffee7", created.ID, created.Number))
+	assert.Contains(t, status, fmt.Sprintf("pipeline %d #%d failure · PR 77 feat/mcp → main · c0ffee7", created.ID, created.Number))
 	assert.Contains(t, status, repo.FullName+" · steps 1: 0 ok, 1 failed")
 	assert.Contains(t, status, "first cause, step ")
 	assert.Contains(t, status, "gtest · high")
@@ -185,6 +185,12 @@ func TestMCPFailedPR(t *testing.T) {
 	window := s.tool("ci_log", map[string]any{"step": stepID, "lines": 5})
 	assert.Contains(t, window, fmt.Sprintf("step %d failure · lines", stepID))
 	assert.Contains(t, window, "| [  FAILED  ] ColumnstoreRowgroup.SerializeNulls (3 ms)")
+
+	// a commit not pushed yet: the newest of the work on its branch, the PR
+	// from it
+	later := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: bot.Token, Git: checkoutGit(repo, "feat/mcp", "abcdef12")})
+	text := later.tool("ci_status", make(map[string]any))
+	assert.True(t, strings.HasPrefix(text, fmt.Sprintf("no pipeline for HEAD abcdef1 (not pushed?)\npipeline %d #%d failure · PR 77 feat/mcp → main", created.ID, created.Number)), text)
 
 	// the read-only server never offers a restart, whoever asks
 	ro := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), ReadOnly: true, Git: checkoutGit(repo, "", "")})

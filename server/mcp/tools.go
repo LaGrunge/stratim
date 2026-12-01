@@ -78,7 +78,7 @@ var statusTool = &Tool{
 	Props: []Prop{
 		{Name: "repo", Type: "string", Desc: "owner/name", Default: repoDefault},
 		{Name: "pr", Type: "string", Desc: "pull request number"},
-		{Name: "branch", Type: "string", Desc: "branch", Default: branchDefault},
+		{Name: "branch", Type: "string", Desc: "its pushes and PRs from it", Default: branchDefault},
 		{Name: "commit", Type: "string", Desc: "sha or its start"},
 		{Name: "pipeline", Type: "integer", Desc: "pipeline id; then no other argument"},
 	},
@@ -129,7 +129,7 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 		o.linef("no pipeline for HEAD %s (not pushed?)", short(q.Commit))
 		q.Commit, desc = "", "the repo"
 		if env.Defaults().Branch != "" {
-			q.Branch, desc = env.Defaults().Branch, "branch "+env.Defaults().Branch
+			q.HeadBranch, desc = env.Defaults().Branch, "branch "+env.Defaults().Branch
 		}
 		if page, err = env.Backend.Pipelines(q); err != nil {
 			return "", err
@@ -169,14 +169,14 @@ func (env *Env) query(a selector) (view.PipelineQuery, string, error) {
 		q.Commit = string(a.Commit)
 		return q, "commit " + q.Commit, nil
 	case a.Branch != "":
-		q.Branch = string(a.Branch)
-		return q, "branch " + q.Branch, nil
+		q.HeadBranch = string(a.Branch)
+		return q, "branch " + q.HeadBranch, nil
 	case env.Defaults().Commit != "" && a.Repo == "":
 		q.Commit = env.Defaults().Commit
 		return q, "HEAD " + short(q.Commit), nil
 	case env.Defaults().Branch != "" && a.Repo == "":
-		q.Branch = env.Defaults().Branch
-		return q, "branch " + q.Branch, nil
+		q.HeadBranch = env.Defaults().Branch
+		return q, "branch " + q.HeadBranch, nil
 	}
 	return q, "the repo", nil
 }
@@ -279,7 +279,7 @@ var pipelinesTool = &Tool{
 	Props: []Prop{
 		propRepo,
 		{Name: "pr", Type: "string", Desc: "pull request number"},
-		{Name: "branch", Type: "string", Desc: "branch"},
+		{Name: "branch", Type: "string", Desc: "its pushes and PRs from it"},
 		{Name: "commit", Type: "string", Desc: "sha or its start"},
 		{Name: "status", Type: "string", Desc: "e.g. failure, running, success"},
 		{Name: "limit", Type: "integer", Desc: "at most 20", Default: func(Defaults) string { return strconv.Itoa(PipelinesLimit) }},
@@ -303,7 +303,7 @@ func callPipelines(_ context.Context, env *Env, args json.RawMessage) (string, e
 		return "", err
 	}
 	q := view.PipelineQuery{
-		Repo: string(a.Repo), PullRequest: string(a.PR), Branch: string(a.Branch), Commit: string(a.Commit),
+		Repo: string(a.Repo), PullRequest: string(a.PR), HeadBranch: string(a.Branch), Commit: string(a.Commit),
 		Cursor: string(a.Cursor), Limit: int(a.Limit),
 	}
 	if q.Repo == "" {

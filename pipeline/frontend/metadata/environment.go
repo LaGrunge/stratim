@@ -117,7 +117,7 @@ func (m *Metadata) Environ() map[string]string {
 		setNonEmptyEnvVar(params, "CI_COMMIT_PRERELEASE", strconv.FormatBool(pipeline.Release.IsPrerelease))
 	}
 	if pipeline.Event.IsPull() {
-		sourceBranch, targetBranch := getSourceTargetBranches(commit.Refspec)
+		sourceBranch, targetBranch := SourceTargetBranches(commit.Refspec)
 		setNonEmptyEnvVar(params, "CI_COMMIT_SOURCE_BRANCH", sourceBranch)
 		setNonEmptyEnvVar(params, "CI_COMMIT_TARGET_BRANCH", targetBranch)
 		setNonEmptyEnvVar(params, "CI_COMMIT_PULL_REQUEST", pullRegexp.FindString(pipeline.Commit.Ref))
@@ -166,7 +166,7 @@ func (m *Metadata) Environ() map[string]string {
 	setNonEmptyEnvVar(params, "CI_PREV_COMMIT_AUTHOR", prevCommit.Author.Name)
 	setNonEmptyEnvVar(params, "CI_PREV_COMMIT_AUTHOR_EMAIL", prevCommit.Author.Email)
 	if prevPipeline.Event.IsPull() {
-		prevSourceBranch, prevTargetBranch := getSourceTargetBranches(prevCommit.Refspec)
+		prevSourceBranch, prevTargetBranch := SourceTargetBranches(prevCommit.Refspec)
 		setNonEmptyEnvVar(params, "CI_PREV_COMMIT_SOURCE_BRANCH", prevSourceBranch)
 		setNonEmptyEnvVar(params, "CI_PREV_COMMIT_TARGET_BRANCH", prevTargetBranch)
 	}
@@ -186,7 +186,10 @@ func (m *Metadata) getPipelineWebURL(pipeline Pipeline, stepNumber int) string {
 	return fmt.Sprintf("%s/repos/%d/pipeline/%d/%d", m.Sys.URL, m.Repo.ID, pipeline.Number, stepNumber)
 }
 
-func getSourceTargetBranches(refspec string) (string, string) {
+// SourceTargetBranches are the branch a pull request is from and the one it
+// goes into, from its refspec, source:target as every forge writes it; ""
+// for a refspec that is not one.
+func SourceTargetBranches(refspec string) (string, string) {
 	var (
 		sourceBranch string
 		targetBranch string

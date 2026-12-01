@@ -63,7 +63,7 @@ func newFake() *fakeBackend {
 	b := &fakeBackend{
 		pipelines: []view.PipelineView{{
 			ID: 48213, RepoID: 3, Repo: "lagrunge/stratim", Number: 1207, Trigger: "pull_request",
-			Branch: "feat/mcp", Commit: "9f3c2ab0c0ffee0000000000000000000000beef", PullRequest: "77",
+			Branch: "main", SourceBranch: "feat/mcp", TargetBranch: "main", Commit: "9f3c2ab0c0ffee0000000000000000000000beef", PullRequest: "77",
 			Status: "failure", CreatedAt: rfc(11 * time.Minute), StartedAt: rfc(10*time.Minute + 12*time.Second),
 			FinishedAt: rfc(4 * time.Minute), StepsTotal: 14, StepsOK: 11, StepsFailed: 2,
 			FailedSteps: []view.StepView{failedStep, lintStep},
@@ -126,6 +126,7 @@ func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error
 		switch {
 		case q.PullRequest != "" && p.PullRequest != q.PullRequest,
 			q.Branch != "" && p.Branch != q.Branch,
+			q.HeadBranch != "" && p.SourceBranch != q.HeadBranch && (p.PullRequest != "" || p.Branch != q.HeadBranch),
 			q.Commit != "" && !strings.HasPrefix(p.Commit, q.Commit),
 			len(q.Statuses) > 0 && !slices.Contains(q.Statuses, p.Status):
 			continue

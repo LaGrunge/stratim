@@ -39,14 +39,21 @@ func TestPipelineFind(t *testing.T) {
 		return p
 	}
 	push1 := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "aaaa1111", Ref: "refs/heads/main", Status: model.StatusSuccess})
-	pr7 := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb2222", Ref: "refs/pull/7/head", Status: model.StatusFailure})
+	pr7 := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb2222", Ref: "refs/pull/7/head", Refspec: "dev:main", Status: model.StatusFailure})
 	push2 := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "dev", Commit: "aaaa3333", Ref: "refs/heads/dev", Status: model.StatusRunning})
 	pr7again := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb4444", Ref: "refs/pull/7/head", Status: model.StatusSuccess})
-	pr8 := create(repo, &model.Pipeline{Event: model.EventPullMetadata, Branch: "main", Commit: "cccc5555", Ref: "refs/pull/8/head", Status: model.StatusTimeout})
+	pr8 := create(repo, &model.Pipeline{Event: model.EventPullMetadata, Branch: "main", Commit: "cccc5555", Ref: "refs/pull/8/head", Refspec: "feat/x:main", Status: model.StatusTimeout})
 	create(other, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "aaaa1111", Ref: "refs/pull/7/head", Status: model.StatusFailure})
+	// a pull request from a fork's main, and one of GitLab, whose branch is
+	// its source
+	fork := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "dddd6666", Ref: "refs/pull/9/head", Refspec: "main:main", FromFork: true, Status: model.StatusFailure})
+	gitlab := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "feat/g", Commit: "eeee7777", Ref: "refs/merge-requests/3/head", Refspec: "feat/g:main", Status: model.StatusSuccess})
 
 	assert.Equal(t, "7", pr7.PullRequest, "filled in on create")
 	assert.Empty(t, push1.PullRequest)
+	assert.Equal(t, "dev", pr7.SourceBranch, "filled in on create")
+	assert.Empty(t, pr7again.SourceBranch, "of no refspec")
+	assert.Empty(t, push1.SourceBranch)
 
 	ids := func(q model.PipelineQuery) []int64 {
 		if q.Limit == 0 {
@@ -61,8 +68,8 @@ func TestPipelineFind(t *testing.T) {
 		return out
 	}
 
-	assert.Equal(t, []int64{pr8.ID, pr7again.ID, push2.ID, pr7.ID, push1.ID}, ids(model.PipelineQuery{}), "newest first, of the repo")
-	assert.Equal(t, []int64{pr8.ID, pr7again.ID}, ids(model.PipelineQuery{Limit: 2}), "limit")
+	assert.Equal(t, []int64{gitlab.ID, fork.ID, pr8.ID, pr7again.ID, push2.ID, pr7.ID, push1.ID}, ids(model.PipelineQuery{}), "newest first, of the repo")
+	assert.Equal(t, []int64{gitlab.ID, fork.ID}, ids(model.PipelineQuery{Limit: 2}), "limit")
 	assert.Equal(t, []int64{push2.ID, pr7.ID}, ids(model.PipelineQuery{Before: pr7again.ID, Limit: 2}), "page after the cursor")
 	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{Before: pr7.ID}), "the last page")
 	assert.Empty(t, ids(model.PipelineQuery{Before: push1.ID}))
@@ -71,8 +78,15 @@ func TestPipelineFind(t *testing.T) {
 	assert.Equal(t, []int64{pr8.ID}, ids(model.PipelineQuery{PullRequest: "8"}))
 	assert.Equal(t, []int64{push2.ID, push1.ID}, ids(model.PipelineQuery{Commit: "aaaa"}), "the start of a commit")
 	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{Commit: "aaaa1111"}), "a whole commit")
-	assert.Equal(t, []int64{pr8.ID, pr7.ID}, ids(model.PipelineQuery{Statuses: []model.StatusValue{model.StatusFailure, model.StatusTimeout}}), "statuses")
+	assert.Equal(t, []int64{fork.ID, pr8.ID, pr7.ID}, ids(model.PipelineQuery{Statuses: []model.StatusValue{model.StatusFailure, model.StatusTimeout}}), "statuses")
 	assert.Equal(t, []int64{pr7again.ID}, ids(model.PipelineQuery{Branch: "main", PullRequest: "7", Statuses: []model.StatusValue{model.StatusSuccess}}), "filters together")
+	assert.Equal(t, []int64{push2.ID, pr7.ID}, ids(model.PipelineQuery{HeadBranch: "dev"}), "the work on a branch: pushes to it, pull requests from it")
+	assert.Equal(t, []int64{pr8.ID}, ids(model.PipelineQuery{HeadBranch: "feat/x"}))
+	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{HeadBranch: "main"}), "not the pull requests into it, nor from a fork's main")
+	assert.Equal(t, []int64{gitlab.ID}, ids(model.PipelineQuery{HeadBranch: "feat/g"}), "once, whichever branch the forge keeps")
+	assert.Equal(t, []int64{push2.ID}, ids(model.PipelineQuery{HeadBranch: "dev", Limit: 1}), "the newest of both, limited")
+	assert.Equal(t, []int64{pr7.ID}, ids(model.PipelineQuery{HeadBranch: "dev", Before: push2.ID}), "after the cursor")
+	assert.Equal(t, []int64{pr7.ID}, ids(model.PipelineQuery{HeadBranch: "dev", Statuses: []model.StatusValue{model.StatusFailure}}), "with the other filters")
 }
 
 // TestWorkflowTrees: the trees of several pipelines in one call, each step
