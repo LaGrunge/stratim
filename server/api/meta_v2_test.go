@@ -86,6 +86,10 @@ func TestMetaV2(t *testing.T) {
 	assert.Equal(t, MetaRange{Default: explain.DefaultWindowBytes, Min: explain.MinWindowBytes, Max: explain.MaxWindowBytes}, m.Log.MaxBytes)
 	assert.Equal(t, explain.Kinds(), m.Explain.CauseKinds)
 	assert.Equal(t, []string{"read", "restart"}, m.BotTokens.Scopes)
+	assert.Equal(t, view.MaxRepos, m.Pipelines.ReposMax)
+	assert.Equal(t, []string{
+		"push", "pull_request", "pull_request_closed", "pull_request_metadata", "tag", "release", "deployment", "cron", "manual",
+	}, m.Pipelines.Events)
 
 	var codes []string
 	for _, c := range m.Errors.Codes {

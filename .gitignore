@@ -24,6 +24,9 @@ __debug_bin*
 ### Frontend ###
 web/dist/**
 !web/dist/.gitkeep
+web-next/dist/**
+!web-next/dist/.gitkeep
+web-next/dist-fixtures/
 web/node_modules/
 web/*.log
 web/.env

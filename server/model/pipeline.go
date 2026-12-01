@@ -25,11 +25,11 @@ import (
 
 type Pipeline struct {
 	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) 'repo_id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) INDEX(pipelines_repo_author) INDEX(pipelines_repo_event) 'repo_id'"`
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
-	Author               string                  `json:"author"                     xorm:"INDEX 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
+	Author               string                  `json:"author"                     xorm:"INDEX INDEX(pipelines_repo_author) 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
-	Event                WebhookEvent            `json:"event"                      xorm:"event"`
+	Event                WebhookEvent            `json:"event"                      xorm:"INDEX(pipelines_repo_event) 'event'"`
 	EventReason          []string                `json:"event_reason"               xorm:"json 'event_reason'"`
 	Status               StatusValue             `json:"status"                     xorm:"INDEX INDEX(pipelines_repo_status) 'status'"`
 	Errors               []*errors.PipelineError `json:"errors"                     xorm:"json 'errors'"`
@@ -197,10 +197,12 @@ type PipelineFilter struct {
 
 // PipelineQuery selects the pipelines of a repo, newest first: those with
 // an id below Before (any if 0), on Branch, of Commit (a full sha or the
-// start of one), of the pull request PullRequest, in one of Statuses; at
-// most Limit of them. A field left zero selects any.
+// start of one), of the pull request PullRequest, in one of Statuses, of
+// one of Events, by Author (a login), with the Number; at most Limit of
+// them. A field left zero selects any.
 type PipelineQuery struct {
 	Before int64
+	Number int64
 	Branch string
 	// HeadBranch selects the pipelines of the work on a branch: the pushes
 	// to it and the pull requests from it, not those into it.
@@ -208,6 +210,8 @@ type PipelineQuery struct {
 	Commit      string
 	PullRequest string
 	Statuses    []StatusValue
+	Events      []WebhookEvent
+	Author      string
 	Limit       int
 }
 

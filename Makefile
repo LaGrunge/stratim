@@ -126,7 +126,7 @@ clean: ## Clean build artifacts
 
 .PHONY: clean-all
 clean-all: clean ## Clean all artifacts
-	rm -rf ${DIST_DIR} web/dist docs/build docs/node_modules web/node_modules
+	rm -rf ${DIST_DIR} web/dist docs/build docs/node_modules web/node_modules web-next/dist web-next/node_modules
 	# delete generated
 	rm -rf docs/docs/40-cli/90-reference.md docs/openapi.json
 
@@ -254,8 +254,9 @@ fuzz: ## Run all fuzz targets for FUZZ_TIME (default 30s) each
 
 ##@ Build
 
-build-ui: ## Build UI
+build-ui: ## Build UI: the old one, and web-next, served under /next/
 	(cd web/; pnpm install --frozen-lockfile; pnpm build)
+	(cd web-next/; pnpm install --frozen-lockfile; pnpm build)
 
 build-server: build-ui generate-openapi ## Build server
 	CGO_ENABLED=${CGO_ENABLED} GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags '$(TAGS)' -ldflags '${LDFLAGS}' -o ${DIST_DIR}/woodpecker-server${BIN_SUFFIX} go.woodpecker-ci.org/woodpecker/v3/cmd/server

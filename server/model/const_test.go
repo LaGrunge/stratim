@@ -52,3 +52,11 @@ func TestStatusValueHelpers(t *testing.T) {
 	assert.False(t, unknown.IsDone())
 	assert.False(t, unknown.IsFailure())
 }
+
+func TestWebhookEventsAreValid(t *testing.T) {
+	for _, e := range WebhookEvents {
+		assert.NoError(t, e.Validate(), e)
+	}
+	assert.Len(t, WebhookEvents, 9, "every event once")
+	assert.ErrorIs(t, WebhookEvent("commit").Validate(), ErrInvalidWebhookEvent)
+}

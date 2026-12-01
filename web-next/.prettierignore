@@ -1,4 +1,6 @@
 dist/
+dist-fixtures/
 test-results/
 playwright-report/
 pnpm-lock.yaml
+src/routeTree.gen.ts

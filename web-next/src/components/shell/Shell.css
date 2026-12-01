@@ -1,0 +1,312 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The frame: a 220px rail with labels, and the main column, fluid to the full width. */
+@layer components {
+  .app {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    height: 100%;
+  }
+  .rail {
+    background: var(--bar);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px 12px;
+    min-width: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 650 17px/1 var(--sans);
+    letter-spacing: -0.005em;
+    padding: 0 6px;
+    height: 30px;
+  }
+  .brand img {
+    width: 30px;
+    height: 30px;
+    flex: none;
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: 500 12.5px/1 var(--sans);
+    color: var(--ok);
+    margin-left: auto;
+  }
+  .live i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .live.connecting {
+    color: var(--ink3);
+  }
+  .live.down {
+    color: var(--fail);
+  }
+  .cmd {
+    height: 36px;
+    margin: 18px 0 12px;
+    border: 1px solid var(--line);
+    background: var(--inset);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px 0 12px;
+    color: var(--ink3);
+    width: 100%;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cmd:hover {
+    border-color: var(--line2);
+  }
+  .cmd span {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .rail nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail nav a {
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .rail nav a:hover {
+    color: var(--ink);
+  }
+  .rail nav a.on {
+    background: var(--s2);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .rail nav a.on .ic {
+    color: var(--accent);
+  }
+  .rail .bot {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+  .scope {
+    height: 38px;
+    width: 100%;
+    padding: 0 10px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    color: var(--ink2);
+    font: 500 14px/20px var(--sans);
+    cursor: pointer;
+  }
+  .scope span {
+    flex: 1;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scope:hover {
+    color: var(--ink);
+  }
+  .me {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 500;
+    height: 40px;
+    padding: 0 4px 0 6px;
+  }
+  .me .login {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .me .btn {
+    color: var(--ink3);
+  }
+  .av {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-grid;
+    place-items: center;
+    font: 650 11px/1 var(--sans);
+    letter-spacing: 0.02em;
+    color: var(--on-accent);
+    background: var(--accent);
+    flex: none;
+  }
+  .av:empty {
+    background: var(--s2);
+  }
+  main.page {
+    padding: 0 24px;
+    height: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* popovers of the rail and the filters: a card on the raised surface */
+  .pop-anchor {
+    position: relative;
+  }
+  .pop {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 6px);
+    left: 0;
+    min-width: 240px;
+    max-height: 60vh;
+    overflow: auto;
+    background: var(--s1);
+    border: 1px solid var(--line2);
+    border-radius: 12px;
+    padding: 6px;
+    box-shadow: var(--card-shadow);
+  }
+  .pop.up {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+  .pop.end {
+    left: auto;
+    right: 0;
+  }
+  .pop-h {
+    padding: 6px 10px 8px;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .pop-i {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 8px 0 10px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink2);
+    font: 500 14px/20px var(--sans);
+    text-align: left;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .pop-i:hover {
+    background: var(--s2);
+    color: var(--ink);
+  }
+  .pop-i.on {
+    color: var(--ink);
+  }
+  .pop-i .ic:last-child {
+    color: var(--accent);
+  }
+  .pop-t {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pop-add {
+    display: flex;
+    gap: 6px;
+    padding: 8px 4px 4px;
+    border-top: 1px solid var(--line);
+    margin-top: 6px;
+  }
+  .pop-add input,
+  .pop-text {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--inset);
+    color: var(--ink);
+    font: 450 13.5px/20px var(--mono);
+  }
+  .pop-add input:focus,
+  .pop-text:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .sw {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    border: 1px solid var(--line2);
+    flex: none;
+    display: grid;
+    place-items: center;
+  }
+  .sw::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .sw-graphite {
+    background: #17171f;
+  }
+  .sw-graphite::after {
+    background: #71bae9;
+  }
+  .sw-espresso {
+    background: #1f1a16;
+  }
+  .sw-espresso::after {
+    background: #6cb5c2;
+  }
+  .sw-porcelain {
+    background: #ffffff;
+  }
+  .sw-porcelain::after {
+    background: #297ab6;
+  }
+  .sw-linen {
+    background: #fffdf9;
+  }
+  .sw-linen::after {
+    background: #04798d;
+  }
+}

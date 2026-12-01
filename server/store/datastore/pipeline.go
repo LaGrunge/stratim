@@ -64,9 +64,13 @@ func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int6
 		Get(pipeline))
 }
 
-// PipelineFind finds the pipelines of a repo a query selects, newest first:
-// each filter has an index of (repo_id, field), the id of a row in it too;
-// HeadBranch two, see pipelinesOfHeadBranch.
+// PipelineFind finds the pipelines of a repo a query selects, newest first.
+// Branch, Commit, PullRequest, Statuses, Events and Author each have an
+// index of (repo_id, field), Number the unique one of (repo_id, number); the
+// id of a row is in each of them too. HeadBranch has two, see
+// pipelinesOfHeadBranch. Author is an exact match of the login, as cased as
+// the collation of the database tells: MariaDB and MySQL ignore case,
+// Postgres and sqlite do not.
 func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
 	cond := builder.NewCond().And(builder.Eq{"repo_id": repoID})
 	if q.Before > 0 {
@@ -85,6 +89,15 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	}
 	if len(q.Statuses) > 0 {
 		cond = cond.And(builder.In("status", q.Statuses))
+	}
+	if q.Number > 0 {
+		cond = cond.And(builder.Eq{"number": q.Number})
+	}
+	if len(q.Events) > 0 {
+		cond = cond.And(builder.In("event", q.Events))
+	}
+	if q.Author != "" {
+		cond = cond.And(builder.Eq{"author": q.Author})
 	}
 	if q.HeadBranch != "" {
 		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)

@@ -70,6 +70,9 @@ type PipelineEventsOptions struct {
 	// MinSeverity is the least severity; nil is the server's default,
 	// notice.
 	MinSeverity *EventSeverity
+	// FocusPipelineID is the id of a pipeline whose events come whatever
+	// their severity; the other events by MinSeverity.
+	FocusPipelineID int64
 	// Types are the types of the events; none is all.
 	Types []PipelineEventType
 	// LastEventID is the id of the last frame got, sent as Last-Event-ID:
@@ -127,6 +130,9 @@ func (c *client) PipelineEvents(ctx context.Context, opt PipelineEventsOptions) 
 	}
 	if opt.MinSeverity != nil {
 		query.Set("min_severity", opt.MinSeverity.String())
+	}
+	if opt.FocusPipelineID > 0 {
+		query.Set("focus_pipeline", strconv.FormatInt(opt.FocusPipelineID, 10))
 	}
 	if len(opt.Types) > 0 {
 		types := make([]string, len(opt.Types))

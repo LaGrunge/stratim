@@ -15,6 +15,7 @@ services:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - environment:
@@ -32,6 +33,7 @@ services:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 steps:
@@ -47,6 +49,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
     - .woodpecker/**
@@ -66,8 +69,9 @@ steps:
     path:
     - .woodpecker/**
 - commands:
-  - mkdir -p web/dist/
+  - mkdir -p web/dist/ web-next/dist/
   - echo "test" > web/dist/index.html
+  - echo "test" > web-next/dist/index.html
   image: docker.io/golang:1.27
   name: dummy-web
   when:
@@ -78,6 +82,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -95,6 +100,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -115,6 +121,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -132,6 +139,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -152,6 +160,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -168,6 +177,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -190,6 +200,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -208,6 +219,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -227,6 +239,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -248,6 +261,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -270,6 +284,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - depends_on:
@@ -300,6 +315,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 when:
@@ -313,5 +329,6 @@ when:
   - '**/*.go'
   - go.*
   - pipeline/schema/**
+  - cmd/server/testdata/**
   - Makefile
   - codecov.yaml

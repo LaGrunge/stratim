@@ -147,10 +147,14 @@ type MetaWait struct {
 
 // MetaPipelines tells of /api/v2/pipelines.
 type MetaPipelines struct {
-	Limit           MetaRange `json:"limit"`
-	CommitPrefixMin int       `json:"commit_prefix_min"`
-	FailedStepsMax  int       `json:"failed_steps_max"`
-	TextMaxChars    int       `json:"text_max_chars"`
+	Limit MetaRange `json:"limit"`
+	// ReposMax is how many repos a page may be of.
+	ReposMax int `json:"repos_max"`
+	// Events are the values of the event filter, the triggers of pipelines.
+	Events          []string `json:"events"`
+	CommitPrefixMin int      `json:"commit_prefix_min"`
+	FailedStepsMax  int      `json:"failed_steps_max"`
+	TextMaxChars    int      `json:"text_max_chars"`
 } //	@name	MetaPipelines
 
 // MetaLog tells of the log windows.
@@ -247,6 +251,15 @@ func MetaV2(deps MetaDeps) gin.HandlerFunc {
 	}
 }
 
+// eventNames are the names of the events of pipelines.
+func eventNames() []string {
+	names := make([]string, len(model.WebhookEvents))
+	for i, e := range model.WebhookEvents {
+		names[i] = string(e)
+	}
+	return names
+}
+
 func newMeta(deps MetaDeps, started time.Time) *Meta {
 	m := &Meta{
 		API: MetaAPI{Version: APIVersion, Stability: apiv2.Stability, SchemaV: events.SchemaVersion, Compat: Compat},
@@ -274,7 +287,8 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 			StepNameMaxBytes: events.MaxUntilStepBytes,
 		},
 		Pipelines: MetaPipelines{
-			Limit:           MetaRange{Default: view.DefaultLimit, Min: 1, Max: view.MaxLimit},
+			Limit: MetaRange{Default: view.DefaultLimit, Min: 1, Max: view.MaxLimit}, ReposMax: view.MaxRepos,
+			Events:          eventNames(),
 			CommitPrefixMin: view.MinCommitPrefix, FailedStepsMax: view.MaxFailedSteps, TextMaxChars: view.MaxText,
 		},
 		Log: MetaLog{

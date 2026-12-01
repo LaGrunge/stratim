@@ -150,6 +150,16 @@ func TestHubFilters(t *testing.T) {
 	assert.Equal(t, []Type{StepFailed},
 		types(Filter{PipelineID: 900, Types: []Type{StepFailed, StepStarted}, MinSeverity: Info}))
 	assert.Len(t, types(Filter{}), 14, "two pipelines of 7 events")
+
+	// the focused pipeline down to debug, the other by the least severity
+	focused := types(Filter{MinSeverity: Error, FocusPipelineID: 812})
+	assert.Len(t, focused, 7+3, "every event of the focused pipeline, the errors of the other")
+	assert.Equal(t, types(Filter{PipelineID: 812}), types(Filter{MinSeverity: Error, PipelineID: 812, FocusPipelineID: 812}))
+	assert.Equal(t, []Type{StepFailed, WorkflowFinished, PipelineFinished},
+		types(Filter{MinSeverity: Error, RepoIDs: []int64{other.ID}, FocusPipelineID: 812}), "the other filters still apply")
+	assert.Equal(t, []Type{StepStarted, StepFailed},
+		types(Filter{MinSeverity: Error, Types: []Type{StepFailed, StepStarted}, FocusPipelineID: 812, RepoIDs: []int64{testRepo.ID}}),
+		"the types still apply, the step started of info too")
 }
 
 // TestHubSubscribeWhilePublishing checks that the events published while a

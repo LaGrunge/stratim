@@ -1,0 +1,65 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* A screen of a later step: its title and one calm card. */
+@layer components {
+  .soon-hd {
+    display: flex;
+    align-items: center;
+    min-height: 62px;
+    padding-top: 22px;
+  }
+  .soon-hd h1 {
+    font: 650 24px/32px var(--sans);
+    letter-spacing: -0.015em;
+  }
+  .soon-card {
+    margin-top: 16px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 22px 24px;
+    background: var(--s1);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--card-shadow);
+    max-width: 880px;
+  }
+  .soon-ic {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--s2);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .soon-t {
+    flex: 1;
+    min-width: 0;
+  }
+  .soon-w {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .soon-d {
+    margin-top: 4px;
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 21px;
+  }
+}

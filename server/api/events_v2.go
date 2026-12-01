@@ -88,6 +88,7 @@ type EventStreamV2Data struct {
 //	@Param			pipeline_id		query	int		false	"only of the pipeline with this id"
 //	@Param			pipeline_number	query	int		false	"only of the pipeline with this number, of the one repo given"
 //	@Param			min_severity	query	string	false	"the least severity: debug, info, notice, warning or error"	default(notice)
+//	@Param			focus_pipeline	query	int		false	"the id of a pipeline whose events come whatever their severity, the others by min_severity"
 //	@Param			type			query	string	false	"only of these types, e.g. step.failed; may repeat or be separated by commas"
 func EventStreamV2(hub *events.Hub) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -303,16 +304,9 @@ func parseEventsFilter(c *gin.Context, access *view.Access) (events.Filter, erro
 		if err != nil || id <= 0 {
 			return filter, badRequest("pipeline_id: want a pipeline id")
 		}
-		pipeline, err := access.Store().GetPipeline(id)
-		if err != nil {
-			return filter, notFoundOr(err)
-		}
-		allowed, err := access.Allowed(pipeline.RepoID)
+		pipeline, err := findPipeline(access, id)
 		if err != nil {
 			return filter, err
-		}
-		if !allowed {
-			return filter, errNotFound
 		}
 		filter.PipelineID = pipeline.ID
 	case numberParam != "":
@@ -329,7 +323,35 @@ func parseEventsFilter(c *gin.Context, access *view.Access) (events.Filter, erro
 		}
 		filter.PipelineID = pipeline.ID
 	}
+
+	if focusParam := c.Query("focus_pipeline"); focusParam != "" {
+		id, err := strconv.ParseInt(focusParam, 10, 64)
+		if err != nil || id <= 0 {
+			return filter, badRequest("focus_pipeline: want a pipeline id")
+		}
+		pipeline, err := findPipeline(access, id)
+		if err != nil {
+			return filter, err
+		}
+		filter.FocusPipelineID = pipeline.ID
+	}
 	return filter, nil
+}
+
+// findPipeline finds a pipeline the user may read by its id.
+func findPipeline(access *view.Access, id int64) (*model.Pipeline, error) {
+	pipeline, err := access.Store().GetPipeline(id)
+	if err != nil {
+		return nil, notFoundOr(err)
+	}
+	allowed, err := access.Allowed(pipeline.RepoID)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, errNotFound
+	}
+	return pipeline, nil
 }
 
 // CursorOldest is the cursor of the oldest event kept: a stream from it

@@ -9,6 +9,15 @@ steps:
   image: docker.io/node:26-alpine
   name: build-web
 - commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
+  - pnpm build
+  directory: web-next/
+  image: docker.io/node:26-alpine
+  name: build-web-next
+- commands:
   - go mod vendor
   image: docker.io/golang:1.27
   name: vendor
@@ -19,6 +28,7 @@ steps:
   depends_on:
   - vendor
   - build-web
+  - build-web-next
   environment:
     ARCHIVE_IT: "1"
     PLATFORMS: linux|arm64/v8;linux|amd64;linux|riscv64;windows|amd64;freebsd|amd64
@@ -31,6 +41,7 @@ steps:
   depends_on:
   - vendor
   - build-web
+  - build-web-next
   image: docker.io/golang:1.27
   name: build-tarball
 - commands:
@@ -80,5 +91,7 @@ when:
   event: pull_request
   path:
   - Makefile
+  - web/**
+  - web-next/**
   - .woodpecker/binaries.jsonnet
   - .woodpecker/ci.libsonnet

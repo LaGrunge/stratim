@@ -1,0 +1,130 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The repositories in scope: what a list shows when its URL names none. The
+// user's own (GET /api/v2/repos, read when the switcher opens) until the
+// viewer picks some; any other repository can be added by name.
+import { useState } from 'react';
+import { Icon } from '../glyphs';
+import { usePopover } from '../../lib/hooks';
+import { setScope } from '../../lib/prefs';
+import { useScope } from '../../lib/scope';
+import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
+import { repoTag } from '../../lib/model/pipeline';
+
+export function ScopeSwitch() {
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+  const { repos: scope, auto, mine } = useScope({ auto: open, list: open });
+  const [text, setText] = useState('');
+  const inScope = new Set(scope);
+  // a list asks for MAX_REPOS at most: one more is refused, and the switcher says why
+  const full = !auto && scope.length >= MAX_REPOS;
+  const [refused, setRefused] = useState(false);
+  const toggle = (r: string) => {
+    if (inScope.has(r)) {
+      setRefused(false);
+      setScope(scope.filter((x) => x !== r));
+    } else if (full) setRefused(true);
+    else setScope([...scope, r]);
+  };
+  const add = () => {
+    const v = text.trim();
+    if (!REPO_RE.test(v)) return;
+    if (full && !inScope.has(v)) {
+      setRefused(true);
+      return;
+    }
+    setScope([...scope, v]);
+    setText('');
+  };
+  // the user's repositories in the API's order, after the chosen ones it does not list
+  const known = new Set(mine?.map((r) => r.full_name));
+  const options = [...scope.filter((r) => !known.has(r)), ...(mine ?? []).map((r) => r.full_name)];
+  const label = auto ? 'My repositories' : scope.map(repoTag).join(' + ');
+  return (
+    <div className="pop-anchor" ref={ref}>
+      <button
+        type="button"
+        className="scope"
+        title="Repositories in scope"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="repo" />
+        <span>{label}</span>
+        <Icon name="chev-d" size={12} />
+      </button>
+      {open && (
+        <div className="pop up" role="dialog" aria-label="Repositories in scope">
+          <div className="pop-h">Repositories in scope</div>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={auto}
+            className={'pop-i' + (auto ? ' on' : '')}
+            onClick={() => {
+              setRefused(false);
+              setScope(null);
+            }}
+          >
+            <span className="pop-t">My repositories, the newest first</span>
+            {auto && <Icon name="check" size={14} />}
+          </button>
+          {options.map((r) => {
+            const on = !auto && inScope.has(r);
+            return (
+              <button
+                key={r}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={on}
+                className={'pop-i' + (on ? ' on' : '')}
+                title={r}
+                onClick={() => (auto ? setScope([r]) : toggle(r))}
+              >
+                <span className="tag">{repoTag(r)}</span>
+                <span className="pop-t">{r}</span>
+                {on && <Icon name="check" size={14} />}
+              </button>
+            );
+          })}
+          {mine === undefined && auto && <div className="pop-h">Reading your repositories…</div>}
+          {full && refused && (
+            <div className="pop-h" role="status">
+              {MAX_REPOS} repositories at most: take one out to add another.
+            </div>
+          )}
+          <form
+            className="pop-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              add();
+            }}
+          >
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="owner/name"
+              aria-label="Add a repository"
+              spellCheck={false}
+            />
+            <button type="submit" className="btn sm mv" disabled={!REPO_RE.test(text.trim())}>
+              Add
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -136,7 +136,8 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 		}
 	}
 	if len(page.Items) == 0 {
-		return "", view.Errorf(view.NotFound, "no pipeline of %s in %s; ci_pipelines repo=%s lists the newest", desc, q.Repo, q.Repo)
+		repo := q.Repos[0]
+		return "", view.Errorf(view.NotFound, "no pipeline of %s in %s; ci_pipelines repo=%s lists the newest", desc, repo, repo)
 	}
 	p := &page.Items[0]
 	env.Target(p.ID, 0)
@@ -154,13 +155,14 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 // query is the query of the pipelines a selector selects, with the
 // defaults of the call, and what it selects in words.
 func (env *Env) query(a selector) (view.PipelineQuery, string, error) {
-	q := view.PipelineQuery{Repo: string(a.Repo)}
-	if q.Repo == "" {
-		q.Repo = env.Defaults().Repo
+	repo := string(a.Repo)
+	if repo == "" {
+		repo = env.Defaults().Repo
 	}
-	if q.Repo == "" {
-		return q, "", noRepo(env.Defaults())
+	if repo == "" {
+		return view.PipelineQuery{}, "", noRepo(env.Defaults())
 	}
+	q := view.PipelineQuery{Repos: []string{repo}}
 	switch {
 	case a.PR != "":
 		q.PullRequest = string(a.PR)
@@ -355,15 +357,16 @@ func callPipelines(_ context.Context, env *Env, args json.RawMessage) (string, e
 	if err := decode(args, &a); err != nil {
 		return "", err
 	}
-	q := view.PipelineQuery{
-		Repo: string(a.Repo), PullRequest: string(a.PR), HeadBranch: string(a.Branch), Commit: string(a.Commit),
-		Cursor: string(a.Cursor), Limit: int(a.Limit),
+	repo := string(a.Repo)
+	if repo == "" {
+		repo = env.Defaults().Repo
 	}
-	if q.Repo == "" {
-		q.Repo = env.Defaults().Repo
-	}
-	if q.Repo == "" {
+	if repo == "" {
 		return "", noRepo(env.Defaults())
+	}
+	q := view.PipelineQuery{
+		Repos: []string{repo}, PullRequest: string(a.PR), HeadBranch: string(a.Branch), Commit: string(a.Commit),
+		Cursor: string(a.Cursor), Limit: int(a.Limit),
 	}
 	if a.Status != "" {
 		q.Statuses = strings.Split(string(a.Status), ",")
@@ -380,10 +383,10 @@ func callPipelines(_ context.Context, env *Env, args json.RawMessage) (string, e
 	}
 	var o out
 	if len(page.Items) == 0 {
-		o.linef("no pipeline of %s matches", q.Repo)
+		o.linef("no pipeline of %s matches", repo)
 		return o.text(), nil
 	}
-	o.linef("%s, newest first:", q.Repo)
+	o.linef("%s, newest first:", repo)
 	for i := range page.Items {
 		p := &page.Items[i]
 		line := fmt.Sprintf("%d #%d %s · %s · %s · %s", p.ID, p.Number, p.Status, what(p), short(p.Commit), when(p, env.Now))

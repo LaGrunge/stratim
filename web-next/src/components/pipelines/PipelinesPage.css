@@ -1,0 +1,151 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The pipelines list: header, then cards of sections, virtualised (rows positioned in one tall box). */
+@layer components {
+  .pls {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .pls-hd {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-top: 22px;
+    min-height: 62px;
+    flex: none;
+  }
+  .pls-hd h1 {
+    font: 650 24px/32px var(--sans);
+    letter-spacing: -0.015em;
+    flex: none;
+  }
+  .pls-hd p {
+    color: var(--ink2);
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .pls-hd p b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .pls-hd p .run {
+    color: var(--run);
+    font-weight: 600;
+  }
+  .pls-hd .keys {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink3);
+    font-size: 13.5px;
+  }
+  .pls-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -24px;
+    padding: 16px 24px 20px;
+    scrollbar-width: thin;
+  }
+  .pls-inner {
+    position: relative;
+    width: 100%;
+  }
+  .pls .vr {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+  .pls .vr.gap {
+    padding-top: 20px;
+  }
+  /* a card is cut into rows: each draws its sides; the first its top, the last its bottom */
+  .pls .cs-seg {
+    background: var(--s1);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .pls .cs-seg.cs {
+    border-top: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+  }
+  .pls .cs-seg.ce {
+    border-bottom: 1px solid var(--line);
+    border-radius: 0 0 12px 12px;
+    box-shadow: var(--card-shadow);
+  }
+  .pls .cs-seg.cs .grp {
+    border-radius: 12px 12px 0 0;
+  }
+  .pls .cs-seg.ce .prow {
+    border-radius: 0 0 11px 11px;
+  }
+  .pls .cs-seg.ce .prow.sel {
+    border-radius: 10px;
+  }
+  .pls .cs-seg.tl {
+    background: transparent;
+    border: 0;
+  }
+  .pls .grp {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 35px;
+    padding: 0 18px;
+    background: var(--bar);
+    border-top: 1px solid var(--line);
+    color: var(--ink3);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .pls .grp.first {
+    border-top: 0;
+  }
+  .pls .grp b {
+    color: var(--ink2);
+    font-weight: 600;
+  }
+  .pls .grp .r {
+    margin-left: auto;
+  }
+  .pls .tail {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 64px;
+    color: var(--ink3);
+    font-size: 13.5px;
+  }
+  .pls-empty {
+    margin-top: 20px;
+    padding: 22px 24px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--s1);
+    color: var(--ink2);
+    max-width: 880px;
+  }
+  .pls-empty b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+}
