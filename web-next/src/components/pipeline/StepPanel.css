@@ -110,19 +110,6 @@
   .pc .x .s span {
     flex: 1;
   }
-  .hist {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 10px 20px;
-    border-bottom: 1px solid var(--line);
-    color: var(--ink3);
-    font-size: 13.5px;
-  }
-  .hist .lbl {
-    font-weight: 600;
-    color: var(--ink);
-  }
   .tb {
     display: flex;
     align-items: center;
@@ -138,8 +125,112 @@
     font-size: 13px;
     white-space: nowrap;
   }
-  .stub {
-    padding: 32px 20px;
+
+  .ph .s .st-fail {
+    color: var(--fail);
+  }
+  .ph .s .st-run {
+    color: var(--run);
+  }
+  .ph .s .st-ok {
+    color: var(--ok);
+  }
+  .ph .s b {
+    font-weight: 650;
+  }
+  .ph .btn.on {
+    color: var(--run-ink);
+  }
+  .tb .grep.bad {
+    border-color: var(--fail-l);
+  }
+  /* the regex toggle inside the search box */
+  .grep .rx {
+    font: 650 13px/1 var(--mono);
+    height: 22px;
+    min-width: 26px;
+    padding: 0 5px;
+    border-radius: 5px;
+    border: 1px solid transparent;
     color: var(--ink3);
+    cursor: pointer;
+  }
+  .grep .rx:hover {
+    color: var(--ink);
+    background: var(--s2);
+  }
+  .grep .rx.on {
+    color: var(--run-ink);
+    background: color-mix(in srgb, var(--accent) var(--sel-tint), transparent);
+    border-color: color-mix(in srgb, var(--accent) 75%, transparent);
+  }
+  .tb .nav {
+    display: flex;
+    gap: 4px;
+  }
+  .tb .nav .btn.sm.icon {
+    border-color: var(--line);
+  }
+  .tb .up {
+    display: block;
+    transform: rotate(180deg);
+  }
+  .tb .follow.btn.sm {
+    height: 32px;
+  }
+  .tb .follow:not(.on) {
+    background: transparent;
+    border-color: var(--line2);
+    color: var(--ink2);
+  }
+  .tb .info.bad {
+    color: var(--fail-ink);
+    white-space: normal;
+    text-align: right;
+    max-width: 50%;
+  }
+  .tb .seg button[disabled] {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  /* the selected lines, and what can be done with them */
+  .selbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px 10px 20px;
+    font-size: 13.5px;
+    color: var(--ink2);
+  }
+  .selbar > span {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .selbar b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+
+  /* the Details tab */
+  .dets {
+    padding: 8px 20px 20px;
+    overflow: auto;
+  }
+  .dets > div {
+    display: grid;
+    grid-template-columns: 130px minmax(0, 1fr);
+    gap: 16px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .dets dt {
+    color: var(--ink3);
+  }
+  .dets dd {
+    overflow-wrap: anywhere;
   }
 }

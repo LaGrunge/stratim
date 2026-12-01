@@ -45,24 +45,34 @@ const q = { kind: 'text', text: 'error' } as const;
 describe('findMatch', () => {
   it('finds the next match below, going on where the server stopped', async () => {
     const log = fakeLog(100_000, [10, 70_000], 25_000);
-    expect(await findMatch(log.fetch, 1, q, 10, 1)).toBe(70_000);
+    expect(await findMatch(log.fetch, 1, q, 10, 1)).toEqual({ line: 70_000 });
     expect(log.asks.map((a) => a.from)).toEqual([11, 25_011, 50_011]);
   });
 
   it('is undefined with no match below', async () => {
-    expect(await findMatch(fakeLog(500, [3]).fetch, 1, q, 3, 1)).toBeUndefined();
+    expect(await findMatch(fakeLog(500, [3]).fetch, 1, q, 3, 1)).toEqual({});
   });
 
   it('finds the nearest match above, in the chunk above', async () => {
     const log = fakeLog(100_000, [5, 900, 905, 50_000, 60_000]);
-    expect(await findMatch(log.fetch, 1, q, 60_000, -1)).toBe(50_000);
-    expect(await findMatch(log.fetch, 1, q, 905, -1)).toBe(900);
+    expect(await findMatch(log.fetch, 1, q, 60_000, -1)).toEqual({ line: 50_000 });
+    expect(await findMatch(log.fetch, 1, q, 905, -1)).toEqual({ line: 900 });
   });
 
   it('reads chunks further up until a match', async () => {
     const log = fakeLog(100_000, [7]);
-    expect(await findMatch(log.fetch, 1, q, 3 * UP_CHUNK + 50, -1)).toBe(7);
-    expect(await findMatch(log.fetch, 1, q, 7, -1)).toBeUndefined();
+    expect(await findMatch(log.fetch, 1, q, 3 * UP_CHUNK + 50, -1)).toEqual({ line: 7 });
+    expect(await findMatch(log.fetch, 1, q, 7, -1)).toEqual({});
+  });
+
+  it('says when it gave up before the log ended', async () => {
+    const down = fakeLog(10_000_000, [9_999_999], 1000);
+    expect(await findMatch(down.fetch, 1, q, 1, 1)).toEqual({ gaveUp: true, reached: 40_001 });
+    const up = fakeLog(10_000_000, [1]);
+    expect(await findMatch(up.fetch, 1, q, 9_000_000, -1)).toEqual({
+      gaveUp: true,
+      reached: 9_000_000 - 40 * UP_CHUNK,
+    });
   });
 
   it('passes the server errors on (an invalid regex is a 400)', async () => {

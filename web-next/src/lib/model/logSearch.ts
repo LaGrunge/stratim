@@ -52,9 +52,18 @@ export const UP_CHUNK = 20_000;
 const isMatch = (l: { match?: boolean }) => l.match !== false;
 
 /**
- * The first match after line `at` (dir 1) or the last before it (dir -1),
- * or undefined when there is none that way. Errors of the server (an invalid
- * regex: 400) are thrown as they come.
+ * A match's line; or none, with `gaveUp` when the asks ran out before the
+ * log did, and `reached`: the line a search again goes on from.
+ */
+export interface Found {
+  line?: number;
+  gaveUp?: boolean;
+  reached?: number;
+}
+
+/**
+ * The first match after line `at` (dir 1) or the last before it (dir -1).
+ * Errors of the server (an invalid regex: 400) are thrown as they come.
  */
 export async function findMatch(
   fetchWindow: FetchWindow,
@@ -63,7 +72,7 @@ export async function findMatch(
   at: number,
   dir: 1 | -1,
   signal?: AbortSignal,
-): Promise<number | undefined> {
+): Promise<Found> {
   const filter = windowFilter(q);
   let asks = 0;
   if (dir === 1) {
@@ -71,11 +80,11 @@ export async function findMatch(
     while (asks++ < MAX_SEARCH_ASKS) {
       const w = await fetchWindow(stepId, { ...filter, from, lines: 1, max_bytes: 4096 }, signal);
       const hit = w.lines.find(isMatch);
-      if (hit) return hit.n;
-      if (w.eof || !w.next_from || w.next_from <= from) return undefined;
+      if (hit) return { line: hit.n };
+      if (w.eof || !w.next_from || w.next_from <= from) return {};
       from = w.next_from;
     }
-    return undefined;
+    return { gaveUp: true, reached: from - 1 };
   }
   // up: read the chunk above, keep its last match; else the chunk above that
   let end = at - 1;
@@ -84,7 +93,7 @@ export async function findMatch(
     let from = start;
     let last: number | undefined;
     for (;;) {
-      if (asks++ >= MAX_SEARCH_ASKS) return last;
+      if (asks++ >= MAX_SEARCH_ASKS) return last === undefined ? { gaveUp: true, reached: end + 1 } : { line: last };
       const w = await fetchWindow(stepId, { ...filter, from, lines: 500, max_bytes: 65_536 }, signal);
       let past = false;
       for (const l of w.lines) {
@@ -94,10 +103,10 @@ export async function findMatch(
       if (past || w.eof || !w.next_from || w.next_from > end || w.next_from <= from) break;
       from = w.next_from;
     }
-    if (last !== undefined) return last;
+    if (last !== undefined) return { line: last };
     end = start - 1;
   }
-  return undefined;
+  return end >= 1 ? { gaveUp: true, reached: end + 1 } : {};
 }
 
 /**
