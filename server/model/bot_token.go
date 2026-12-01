@@ -41,7 +41,8 @@ const (
 	// BotScopeRead reads events, waits for pipelines and reads what a step
 	// did.
 	BotScopeRead BotScope = "read"
-	// BotScopeRestart restarts a pipeline, or its failed workflows.
+	// BotScopeRestart restarts a pipeline, or its failed workflows, and
+	// cancels one.
 	BotScopeRestart BotScope = "restart"
 	// BotScopeAnnotate is reserved for annotations of pipelines; it cannot
 	// be granted yet.

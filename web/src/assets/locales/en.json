@@ -532,7 +532,7 @@
         "name": "Name",
         "scopes": "Scopes",
         "scope_read": "Read events, wait for pipelines and read what their steps did",
-        "scope_restart": "Restart a pipeline, or its failed workflows",
+        "scope_restart": "Restart or cancel a pipeline, or restart its failed workflows",
         "repos": "Repositories",
         "repos_desc": "Restrict the token to these repositories; with none it may use all those you may.",
         "repos_admin": "The token of an admin has to name its repositories.",
