@@ -120,7 +120,7 @@ func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error
 	b.mu.Lock()
 	b.queries = append(b.queries, q)
 	b.mu.Unlock()
-	if q.Repo != "lagrunge/stratim" && q.Repo != "3" {
+	if len(q.Repos) != 1 || q.Repos[0] != "lagrunge/stratim" && q.Repos[0] != "3" {
 		return nil, view.ErrNotFound
 	}
 	page := &view.PipelinePage{Items: []view.PipelineView{}}

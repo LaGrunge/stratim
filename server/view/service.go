@@ -70,10 +70,8 @@ type Service struct {
 // PipelineQuery asks for a page of the pipelines of a repo, or of several
 // repos, newest first.
 type PipelineQuery struct {
-	// Repo is the id or the full name of the repo.
-	Repo string
-	// Repos are more repos, by id or full name: the page is of Repo and
-	// these, merged newest first. MaxRepos of them at most, Repo counted.
+	// Repos are the repos, by id or full name: the page is of them, merged
+	// newest first. One at least, MaxRepos at most.
 	Repos []string
 	// Branch, Commit (a whole sha or its start, 4 hex digits at least),
 	// PullRequest (its number), Statuses, Events (the events of the model,
@@ -102,8 +100,8 @@ const MaxRepos = 20
 
 // repos are the repos asked for, each once, in the order given.
 func (q PipelineQuery) repos() []string {
-	refs := make([]string, 0, 1+len(q.Repos))
-	for _, ref := range append([]string{q.Repo}, q.Repos...) {
+	refs := make([]string, 0, len(q.Repos))
+	for _, ref := range q.Repos {
 		if ref != "" && !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
@@ -137,30 +135,17 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 		return nil, InvalidError("number: give exactly one repo with it")
 	}
 	eventID := s.head()
-	repos := make(map[int64]*model.Repo, len(refs))
-	order := make([]int64, 0, len(refs))
-	for _, ref := range refs {
-		repo, err := a.FindRepo(ref)
-		if len(refs) > 1 && errors.Is(err, ErrNotFound) {
-			return nil, &Error{Kind: NotFound, Msg: fmt.Sprintf("repo: %s not found", ref), Param: "repo"}
-		}
-		if err != nil {
-			return nil, err
-		}
-		if _, seen := repos[repo.ID]; !seen {
-			repos[repo.ID] = repo
-			order = append(order, repo.ID)
-		}
+	repos, order, err := resolveRepos(refs, a.FindRepo)
+	if err != nil {
+		return nil, err
 	}
 	// one more, to tell whether there is a next page
 	find.Limit++
-	var pipelines []*model.Pipeline
-	for _, repoID := range order {
-		found, err := a.Store().PipelineFind(repoID, find)
-		if err != nil {
-			return nil, err
-		}
-		pipelines = newestOf(pipelines, found, find.Limit)
+	pipelines, err := newestAcross(order, find.Limit, func(repoID int64) ([]*model.Pipeline, error) {
+		return a.Store().PipelineFind(repoID, find)
+	})
+	if err != nil {
+		return nil, err
 	}
 	page := &PipelinePage{Items: make([]PipelineView, 0, len(pipelines)), EventID: eventID}
 	if len(pipelines) == find.Limit {
@@ -189,6 +174,42 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 		page.Items = append(page.Items, newPipelineView(repo, p, in))
 	}
 	return page, nil
+}
+
+// resolveRepos finds the repos of refs: by id, in the order first given,
+// each once (an id and a full name may name the same repo). Of several refs,
+// one not found is told by its ref.
+func resolveRepos(refs []string, find func(ref string) (*model.Repo, error)) (map[int64]*model.Repo, []int64, error) {
+	repos := make(map[int64]*model.Repo, len(refs))
+	order := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		repo, err := find(ref)
+		if len(refs) > 1 && errors.Is(err, ErrNotFound) {
+			return nil, nil, &Error{Kind: NotFound, Msg: fmt.Sprintf("repo: %s not found", ref), Param: "repo"}
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, seen := repos[repo.ID]; !seen {
+			repos[repo.ID] = repo
+			order = append(order, repo.ID)
+		}
+	}
+	return repos, order, nil
+}
+
+// newestAcross reads the pipelines of each repo, newest first, and merges
+// them into one list newest first, of limit at most.
+func newestAcross(repoIDs []int64, limit int, read func(repoID int64) ([]*model.Pipeline, error)) ([]*model.Pipeline, error) {
+	var pipelines []*model.Pipeline
+	for _, repoID := range repoIDs {
+		found, err := read(repoID)
+		if err != nil {
+			return nil, err
+		}
+		pipelines = newestOf(pipelines, found, limit)
+	}
+	return pipelines, nil
 }
 
 // newestOf merges two lists of pipelines, each newest first, into one

@@ -51,7 +51,7 @@ import (
 //	@Param			pull_request	query	string	false	"the number of a pull request"
 //	@Param			status			query	string	false	"statuses, separated by commas"
 //	@Param			event			query	string	false	"events: push, pull_request, pull_request_closed, pull_request_metadata, tag, release, deployment, cron or manual; may repeat or be separated by commas"
-//	@Param			author			query	string	false	"the login of the author"
+//	@Param			author			query	string	false	"the login of the author, matched whole; its case counts as the database's collation tells: MariaDB and MySQL ignore it, Postgres and SQLite do not"
 //	@Param			cursor			query	string	false	"the next_cursor of the page before"
 //	@Param			limit			query	int		false	"pipelines on a page, 1 to 100"	default(20)
 func PipelinesV2(views *view.Service) gin.HandlerFunc {

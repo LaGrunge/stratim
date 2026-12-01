@@ -15,6 +15,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -131,10 +132,27 @@ func TestNextUIHead(t *testing.T) {
 }
 
 func TestNextUINotBuilt(t *testing.T) {
-	e := nextEngine(t, fstest.MapFS{}, "")
-	assert.Equal(t, http.StatusNotFound, get(e, "/next/").Code)
-	assert.Equal(t, http.StatusNotFound, get(e, "/next/r/owner/name").Code)
-	assert.Equal(t, http.StatusTeapot, get(e, "/").Code)
+	// none, or the .gitkeep of a clone that did not build it
+	for _, files := range []fstest.MapFS{{}, {".gitkeep": {Data: []byte{}}}} {
+		e := nextEngine(t, files, "")
+		assert.Equal(t, http.StatusNotFound, get(e, "/next/").Code)
+		assert.Equal(t, http.StatusNotFound, get(e, "/next/r/owner/name").Code)
+		assert.Equal(t, http.StatusTeapot, get(e, "/").Code)
+	}
+}
+
+func TestNewWithoutNextFiles(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	was := nextHTTPFS
+	t.Cleanup(func() { nextHTTPFS = was })
+	nextHTTPFS = func() (http.FileSystem, error) { return nil, errors.New("no web-next root") }
+
+	e, err := New()
+	require.NoError(t, err, "the server starts without web-next")
+	w := get(e, "/next/")
+	assert.Equal(t, http.StatusOK, w.Code, "the old UI answers its paths")
+	assert.NotContains(t, w.Body.String(), "/next/assets/", "not web-next")
+	assert.Equal(t, http.StatusOK, get(e, "/").Code, "the old UI")
 }
 
 func TestNewServesTheNextUI(t *testing.T) {

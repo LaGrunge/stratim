@@ -16,7 +16,7 @@
 // scope. Kept in localStorage, which may be missing (a private window,
 // blocked site data): then the choice lasts for the tab.
 import { useSyncExternalStore } from 'react';
-import { REPO_RE } from './model/pipelines';
+import { parseRepos } from './model/repos';
 
 export const THEMES = ['graphite', 'espresso', 'porcelain', 'linen'] as const;
 export type Theme = (typeof THEMES)[number];
@@ -73,11 +73,6 @@ export function setTheme(t: Theme) {
 }
 export const useTheme = () => useSyncExternalStore(theme.subscribe, theme.get);
 
-/** Repositories as "owner/name", comma-separated: the valid ones, once each, sorted. */
-export function parseRepos(s: string | null | undefined): string[] {
-  return [...new Set((s ?? '').split(',').map((x) => x.trim()))].filter((x) => REPO_RE.test(x)).sort();
-}
-
 function remove(key: string) {
   try {
     localStorage.removeItem(key);
@@ -93,7 +88,7 @@ function remove(key: string) {
 const initial = parseRepos(load('stratim.scope'));
 const chosen = store<string[] | null>(initial.length ? initial : null);
 
-/** Chooses the repositories in scope; none (or null) goes back to the user's own. */
+/** Chooses the repositories in scope, MAX_REPOS at most; none (or null) goes back to the user's own. */
 export function setScope(repos: readonly string[] | null) {
   const v = parseRepos((repos ?? []).join(','));
   if (v.length) save('stratim.scope', v.join(','));

@@ -61,12 +61,20 @@ if (( SKIP_UI )); then
   for ui in web web-next; do
     [[ -f $ui/dist/index.html && "$(cat $ui/dist/index.html)" != "test" ]] || die "no built UI in $ui/dist"
   done
+  # a production build has the base the server replaces; a fixture build
+  # (base /) would load nothing under /next/
+  grep -q '/BASE_PATH/next/' web-next/dist/index.html ||
+    die "web-next/dist is not a production build (no /BASE_PATH/next/ in its index.html): pnpm build"
 else
+  # the node image of CI, so that the UIs are built as CI builds them
+  NODE_IMAGE="$(sed -n "s/^ *node: '\([^']*\)',\$/\1/p" .woodpecker/ci.libsonnet)"
+  [[ -n $NODE_IMAGE ]] || die "no node image in .woodpecker/ci.libsonnet"
   for ui in web web-next; do
-    log "building $ui ($VERSION)"
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack \
-      -v "$SRC/$ui:/$ui" -w "/$ui" docker.io/node:24 \
-      sh -c 'corepack pnpm install --frozen-lockfile && corepack pnpm build'
+    log "building $ui ($VERSION) in $NODE_IMAGE"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+      -v "$SRC/$ui:/$ui" -w "/$ui" "$NODE_IMAGE" \
+      sh -c 'npx --yes get-pnpm && export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm/bin:$PATH" &&
+        pnpm install --frozen-lockfile && pnpm build'
   done
 fi
 

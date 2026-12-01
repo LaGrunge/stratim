@@ -22,6 +22,7 @@ import { repoTag } from '../../lib/model/pipeline';
 import {
   EVENT_LABEL,
   EVENTS,
+  MAX_REPOS,
   REPO_RE,
   STATUS_LABEL,
   STATUSES,
@@ -78,7 +79,7 @@ export function FilterBar({ search, scope, counts, href, firstRef, onChange }: F
           <AddText
             placeholder="owner/name"
             label="Add a repository"
-            ok={(v) => REPO_RE.test(v)}
+            ok={(v) => REPO_RE.test(v) && (search.repo?.length ?? 0) < MAX_REPOS}
             onAdd={(v) => {
               set({ repo: [...new Set([...(search.repo ?? []), v])].sort() });
               close();

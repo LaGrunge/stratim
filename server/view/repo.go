@@ -62,8 +62,9 @@ func newRepoView(repo *model.Repo) RepoView {
 // as their forge told it, that they may read; with a bot token, only those
 // it is restricted to. The repo of the newest pipeline comes first, the
 // repos without one last, by name; limit of them at most, DefaultRepoLimit
-// when 0. Its reads are three, and one more for each repo that is not public before
-// the limit is reached: its permission.
+// when 0. Its reads are three, one more for each latestChunk repos past the
+// first ones, and one more for each repo that is not public before the limit
+// is reached: its permission.
 func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 	switch {
 	case limit == 0:
@@ -91,13 +92,10 @@ func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 	if len(repos) == 0 {
 		return list, nil
 	}
-	latest, err := a.Store().GetRepoLatestPipelines(ids)
+	// the order needs the newest pipeline of every repo, so all are read
+	newest, err := newestPipelines(ids, a.Store().GetRepoLatestPipelines)
 	if err != nil {
 		return nil, err
-	}
-	newest := make(map[int64]int64, len(latest))
-	for _, pipeline := range latest {
-		newest[pipeline.RepoID] = max(newest[pipeline.RepoID], pipeline.ID)
 	}
 	// pipeline ids grow across repos: the larger, the newer
 	slices.SortStableFunc(repos, func(x, y *model.Repo) int {
@@ -115,4 +113,24 @@ func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 		}
 	}
 	return list, nil
+}
+
+// latestChunk is how many repos one read of their latest pipelines asks for
+// at most, so that its query stays small.
+const latestChunk = 100
+
+// newestPipelines are the ids of the newest pipeline of each repo that has
+// one, by repo id: read latestChunk repos at a time.
+func newestPipelines(repoIDs []int64, read func(repoIDs []int64) ([]*model.Pipeline, error)) (map[int64]int64, error) {
+	newest := make(map[int64]int64, len(repoIDs))
+	for chunk := range slices.Chunk(repoIDs, latestChunk) {
+		latest, err := read(chunk)
+		if err != nil {
+			return nil, err
+		}
+		for _, pipeline := range latest {
+			newest[pipeline.RepoID] = max(newest[pipeline.RepoID], pipeline.ID)
+		}
+	}
+	return newest, nil
 }

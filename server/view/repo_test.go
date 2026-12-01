@@ -78,3 +78,38 @@ func TestRepos(t *testing.T) {
 		assert.Equal(t, "limit", e.Param)
 	}
 }
+
+func TestNewestPipelinesChunked(t *testing.T) {
+	ids := make([]int64, 0, 2*latestChunk+50)
+	for id := int64(1); id <= 2*latestChunk+50; id++ {
+		ids = append(ids, id)
+	}
+	var sizes []int
+	newest, err := newestPipelines(ids, func(chunk []int64) ([]*model.Pipeline, error) {
+		sizes = append(sizes, len(chunk))
+		var out []*model.Pipeline
+		for _, id := range chunk {
+			if id%2 == 0 { // the even repos have pipelines, two of them
+				out = append(out, &model.Pipeline{ID: id * 10, RepoID: id}, &model.Pipeline{ID: id*10 + 1, RepoID: id})
+			}
+		}
+		return out, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int{latestChunk, latestChunk, 50}, sizes, "latestChunk repos a read at most")
+	assert.Len(t, newest, latestChunk+25)
+	assert.Equal(t, int64(2*latestChunk*10+1), newest[2*latestChunk], "the newest of a repo")
+	assert.Zero(t, newest[1], "none for a repo without pipelines")
+
+	_, err = newestPipelines(ids, func([]int64) ([]*model.Pipeline, error) { return nil, errors.New("boom") })
+	assert.Error(t, err)
+
+	sizes = nil
+	newest, err = newestPipelines(nil, func(chunk []int64) ([]*model.Pipeline, error) {
+		sizes = append(sizes, len(chunk))
+		return nil, nil
+	})
+	require.NoError(t, err)
+	assert.Empty(t, newest)
+	assert.Empty(t, sizes, "no read without repos")
+}

@@ -18,7 +18,7 @@
 // Stratim server.
 //
 //   node fixtures/server.ts                 # API on :8787 (pnpm dev proxies to it)
-//   node fixtures/server.ts --static dist   # also serves the built app (budget tests)
+//   node fixtures/server.ts --static dist-fixtures   # also serves the fixture build (budget tests)
 //
 // Options in the environment: PORT, LIVE_TICK_MS (how often the live pipeline
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).

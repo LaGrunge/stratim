@@ -18,13 +18,13 @@ package webnext
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 )
 
 var webUIRoot string // do not forget to set it at build time
 
+// HTTPFS gives the files of the build, read from webUIRoot.
 func HTTPFS() (http.FileSystem, error) {
 	if stat, err := os.Stat(webUIRoot); err != nil {
 		return nil, fmt.Errorf("compiled in web-next root path '%s' does not exist: %w", webUIRoot, err)
@@ -32,18 +32,4 @@ func HTTPFS() (http.FileSystem, error) {
 		return nil, fmt.Errorf("compiled in web-next root path '%s' exist but is no directory", webUIRoot)
 	}
 	return http.Dir(webUIRoot), nil
-}
-
-func Lookup(path string) (buf []byte, err error) {
-	httpFS, err := HTTPFS()
-	if err != nil {
-		return nil, err
-	}
-	file, err := httpFS.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	return io.ReadAll(file)
 }

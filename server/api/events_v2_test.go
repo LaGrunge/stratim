@@ -464,6 +464,32 @@ func TestEventsV2Filters(t *testing.T) {
 		"the other filters still apply to the focused pipeline")
 }
 
+// TestEventsV2FocusOutsideFilters: focus_pipeline lowers the severity of
+// its pipeline only within the other filters: a repo filter that leaves its
+// repo out leaves its events out, and a bot token restricted away from its
+// repo cannot focus it.
+func TestEventsV2FocusOutsideFilters(t *testing.T) {
+	env := newEventsV2Env(t)
+	mine := env.pipeline(t, env.mine, 1)
+	open := env.pipeline(t, env.open, 1)
+	env.fail(env.mine, mine)
+	env.fail(env.open, open)
+
+	c := env.connect(t, fmt.Sprintf("since=oldest&repo=%d&min_severity=error&focus_pipeline=%d", env.mine.ID, open.ID), loggedIn)
+	require.Equal(t, "hello", c.next(t).event)
+	got := c.quiet(t)
+	require.NotEmpty(t, got, "the errors of the repo given")
+	for _, e := range got {
+		assert.Equal(t, mine.ID, e.PipelineID, "no event of the focused pipeline of another repo: %+v", e)
+	}
+
+	bot := env.createBot(t, BotTokenRequest{Name: "watcher", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.mine.ID}})
+	resp := env.get(t, fmt.Sprintf("repo=%d&focus_pipeline=%d", env.mine.ID, open.ID), botAuth(bot.Token))
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "a pipeline of a repo the token is restricted away from")
+	assert.Equal(t, "not_found", decodeV2Error(t, resp).Code)
+}
+
 func TestEventsV2Reset(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.fail(env.mine, env.pipeline(t, env.mine, 1))

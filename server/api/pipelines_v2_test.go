@@ -539,13 +539,14 @@ func TestPipelinesV2NumberEventAuthor(t *testing.T) {
 	for query, want := range map[string][]int64{
 		fmt.Sprintf("number=%d", cron.Number):            {cron.ID},
 		fmt.Sprintf("number=%d&event=push", cron.Number): {},
-		"number=99":              {},
-		"event=cron":             {cron.ID},
-		"event=push,manual":      {manual.ID, push.ID},
-		"event=push&event=tag":   {tag.ID, push.ID},
-		"author=alice":           {tag.ID, push.ID},
-		"author=alice&event=tag": {tag.ID},
-		"author=nobody":          {},
+		"number=99":                  {},
+		"number=9223372036854775807": {},
+		"event=cron":                 {cron.ID},
+		"event=push,manual":          {manual.ID, push.ID},
+		"event=push&event=tag":       {tag.ID, push.ID},
+		"author=alice":               {tag.ID, push.ID},
+		"author=alice&event=tag":     {tag.ID},
+		"author=nobody":              {},
 		fmt.Sprintf("author=alice&cursor=%d", tag.ID):        {push.ID},
 		fmt.Sprintf("event=manual&number=%d", manual.Number): {manual.ID},
 	} {
@@ -558,14 +559,15 @@ func TestPipelinesV2NumberEventAuthor(t *testing.T) {
 	assert.Empty(t, one.NextCursor, "the one pipeline of the number has no next page")
 
 	for query, param := range map[string]string{
-		"repo=me/mine&repo=other/open&number=1": "number",
-		"repo=me/mine,other/open&number=1":      "number",
-		"number=1":                              "repo",
-		"repo=me/mine&number=abc":               "number",
-		"repo=me/mine&number=0":                 "number",
-		"repo=me/mine&number=-1":                "number",
-		"repo=me/mine&event=Push":               "event",
-		"repo=me/mine&event=commit":             "event",
+		"repo=me/mine&repo=other/open&number=1":   "number",
+		"repo=me/mine,other/open&number=1":        "number",
+		"number=1":                                "repo",
+		"repo=me/mine&number=abc":                 "number",
+		"repo=me/mine&number=0":                   "number",
+		"repo=me/mine&number=-1":                  "number",
+		"repo=me/mine&number=9223372036854775808": "number",
+		"repo=me/mine&event=Push":                 "event",
+		"repo=me/mine&event=commit":               "event",
 	} {
 		resp := env.fetch(t, "/api/v2/pipelines?"+query)
 		e := decodeV2Error(t, resp)

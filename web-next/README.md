@@ -87,8 +87,9 @@ ones the server always sends.
 The server embeds `web-next/dist` (the Go package in `webnext.go`, as `web/` has `web.go`) and
 serves it at `{root}/next/` beside the old UI at `{root}/`, where `{root}` is the server's root
 path (the path of `WOODPECKER_HOST`, e.g. `/ci` of `https://example.net/ci`, else `""`). `make build-ui`, the release workflow and
-`scripts/build_images.sh` build it; the Go build needs `dist/` to exist, so without a build make a
-dummy one as CI does: `mkdir -p dist && echo test > dist/index.html`.
+`scripts/build_images.sh` build it. `dist/.gitkeep` is committed (the build puts it back after it
+empties `dist/`), so the Go build compiles without a build of the UI; the server then answers
+`{root}/next/` with 404.
 
 The contract between the build and the server:
 
@@ -114,9 +115,10 @@ The contract between the build and the server:
 - **The session.** It is the same origin as the old UI: the session cookie of a login there
   authenticates the API calls (`credentials: 'same-origin'`); `{root}/web-config.js` tells the
   user and the CSRF token, as for the old UI.
-- **Fixtures.** `pnpm build:fixtures` and `serve:fixtures` serve `dist/` from the fixture server:
-  either build them with `base: '/'`, or have the fixture server replace `/BASE_PATH` with `""`
-  and serve the app under `/next/` as the server does.
+- **Fixtures.** `pnpm build:fixtures` builds with `base: '/'` and the perf marks into
+  `dist-fixtures/` (git-ignored), never into `dist/`, and `pnpm serve:fixtures` serves it from the
+  fixture server. `scripts/build_images.sh --skip-ui` refuses a `dist/` that is not a production
+  build (its `index.html` must have `/BASE_PATH/next/`).
 
 ## Budgets
 
@@ -130,7 +132,7 @@ Both `size` and `test:budgets` build first, so they never measure a stale `dist/
 `pnpm test:budgets` needs `pnpm exec playwright install chromium`. Each test prints
 `BUDGET <name> <value> (budget <limit>)`. The app sets the User Timing marks the tests read
 (`src/lib/perf.ts`) only in the build for them (`pnpm build:fixtures`, `VITE_PERF_MARKS=1`, base
-`/`); a normal build has none.
+`/`, in `dist-fixtures/`); a normal build has none.
 
 Screenshots for comparison with the mockups (the list, the pipeline page, or both):
 

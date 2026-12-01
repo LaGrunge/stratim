@@ -14,7 +14,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Repo, RepoList } from '../api/types';
-import { AUTO_SCOPE, autoScope, defaultBranches, scopeOf } from './repos';
+import { MAX_REPOS } from './pipelines';
+import { AUTO_SCOPE, autoScope, defaultBranches, parseRepos, scopeOf } from './repos';
 
 const repo = (full_name: string, default_branch = 'main'): Repo => {
   const [owner = '', name = ''] = full_name.split('/');
@@ -43,6 +44,18 @@ describe('the repositories in scope', () => {
         throw new Error('404');
       }),
     ).toEqual([]);
+  });
+
+  it('parses the chosen repositories: nested and non-ASCII names, the invalid dropped, MAX_REPOS at most', () => {
+    expect(parseRepos('group/sub/proj, o/b,bad, o/b,/x,x/,a//b,a b/c,ünï/cødé')).toEqual([
+      'group/sub/proj',
+      'o/b',
+      'ünï/cødé',
+    ]);
+    expect(parseRepos(null)).toEqual([]);
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `o/r${String(i).padStart(2, '0')}`);
+    expect(parseRepos(names(MAX_REPOS).join(','))).toEqual(names(MAX_REPOS));
+    expect(parseRepos(names(MAX_REPOS + 1).join(','))).toEqual(names(MAX_REPOS));
   });
 
   it('tells the default branches the API told', () => {

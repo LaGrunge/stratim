@@ -20,7 +20,7 @@ import { Icon } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
 import { setScope } from '../../lib/prefs';
 import { useScope } from '../../lib/scope';
-import { REPO_RE } from '../../lib/model/pipelines';
+import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
 import { repoTag } from '../../lib/model/pipeline';
 
 export function ScopeSwitch() {
@@ -28,10 +28,23 @@ export function ScopeSwitch() {
   const { repos: scope, auto, mine } = useScope({ auto: open, list: open });
   const [text, setText] = useState('');
   const inScope = new Set(scope);
-  const toggle = (r: string) => setScope(inScope.has(r) ? scope.filter((x) => x !== r) : [...scope, r]);
+  // a list asks for MAX_REPOS at most: one more is refused, and the switcher says why
+  const full = !auto && scope.length >= MAX_REPOS;
+  const [refused, setRefused] = useState(false);
+  const toggle = (r: string) => {
+    if (inScope.has(r)) {
+      setRefused(false);
+      setScope(scope.filter((x) => x !== r));
+    } else if (full) setRefused(true);
+    else setScope([...scope, r]);
+  };
   const add = () => {
     const v = text.trim();
     if (!REPO_RE.test(v)) return;
+    if (full && !inScope.has(v)) {
+      setRefused(true);
+      return;
+    }
     setScope([...scope, v]);
     setText('');
   };
@@ -60,7 +73,10 @@ export function ScopeSwitch() {
             role="menuitemradio"
             aria-checked={auto}
             className={'pop-i' + (auto ? ' on' : '')}
-            onClick={() => setScope(null)}
+            onClick={() => {
+              setRefused(false);
+              setScope(null);
+            }}
           >
             <span className="pop-t">My repositories, the newest first</span>
             {auto && <Icon name="check" size={14} />}
@@ -84,6 +100,11 @@ export function ScopeSwitch() {
             );
           })}
           {mine === undefined && auto && <div className="pop-h">Reading your repositories…</div>}
+          {full && refused && (
+            <div className="pop-h" role="status">
+              {MAX_REPOS} repositories at most: take one out to add another.
+            </div>
+          )}
           <form
             className="pop-add"
             onSubmit={(e) => {

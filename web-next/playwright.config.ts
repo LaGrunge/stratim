@@ -30,8 +30,9 @@ export default defineConfig({
     browserName: 'chromium',
   },
   webServer: {
-    // built here, with the marks the tests read: never a stale or unmarked dist
-    command: `pnpm build:fixtures && node fixtures/server.ts --static dist`,
+    // built here, with the marks the tests read: never a stale or unmarked build; in
+    // dist-fixtures/, so that dist/ stays the one the server embeds
+    command: `pnpm build:fixtures && node fixtures/server.ts --static dist-fixtures`,
     timeout: 180_000,
     url: `http://127.0.0.1:${PORT}/api/v2/pipelines?repo=2`,
     env: { PORT: String(PORT), LIVE_TICK_MS: '150' },

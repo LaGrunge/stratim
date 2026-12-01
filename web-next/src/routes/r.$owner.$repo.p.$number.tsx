@@ -15,6 +15,7 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { pipelineIdOf } from '../lib/api/resolve';
+import { firstOf } from '../lib/search';
 import { PipelinePage } from '../components/pipeline/PipelinePage';
 
 export interface PipelineSearch {
@@ -22,7 +23,9 @@ export interface PipelineSearch {
   L?: number;
 }
 
-const posInt = (v: unknown): number | undefined => {
+/** A positive integer: of a param given more than once, the first. */
+const posInt = (raw: unknown): number | undefined => {
+  const v = firstOf(raw);
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
   return Number.isInteger(n) && n > 0 ? n : undefined;
 };

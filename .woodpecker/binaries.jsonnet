@@ -8,7 +8,7 @@ local goStep(name, depends_on, commands) = ci.goStep(name, commands, if depends_
 {
   when: [
     s.when.tag(),
-    s.when.pull_request() + { branch: '${CI_REPO_DEFAULT_BRANCH}', path: ['Makefile'] + ci.config(std.thisFile) },
+    s.when.pull_request() + { branch: '${CI_REPO_DEFAULT_BRANCH}', path: ['Makefile', 'web/**', 'web-next/**'] + ci.config(std.thisFile) },
   ],
 
   steps: [

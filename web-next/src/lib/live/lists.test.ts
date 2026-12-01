@@ -126,6 +126,33 @@ describe('createListLive', () => {
     expect(t.asked).toEqual([103, 103]);
   });
 
+  it('forgets the reads older than the spacing, and still spaces the recent ones', async () => {
+    const server = new Map([3, 4, 5, 6].map((id) => [id, p(id)]));
+    const t = setup(server);
+    t.put(
+      ALL,
+      [3, 4, 5].map((id) => server.get(id)!),
+    );
+    const ev = (id: number) =>
+      event(id, 'workflow.finished', { pipeline_id: id, pipeline_number: id + 100, repo: 'o/r', severity: 'notice' });
+    t.lists.apply([ev(3), ev(4), ev(5)]);
+    await t.run();
+    expect(t.lists.remembered()).toBe(3);
+    t.tick(1500);
+    t.lists.apply([ev(6)]);
+    await t.run();
+    expect(t.asked).toEqual([103, 104, 105, 106]);
+    expect(t.lists.remembered()).toBe(1); // 3, 4 and 5 forgotten
+    t.tick(300);
+    t.lists.apply([ev(6)]);
+    await t.run(); // 6 is still within the spacing: kept, and waited for
+    expect(t.asked).toEqual([103, 104, 105, 106]);
+    expect(t.lists.remembered()).toBe(1);
+    t.tick(800);
+    await t.run();
+    expect(t.asked).toEqual([103, 104, 105, 106, 106]);
+  });
+
   it('leaves the debug events of a focused pipeline to its page, and does nothing without lists', async () => {
     const server = new Map([[3, p(3)]]);
     const t = setup(server);

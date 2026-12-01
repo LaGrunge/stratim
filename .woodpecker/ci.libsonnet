@@ -43,7 +43,7 @@ local images = {
 
   paths:: {
     // Go code and what builds or checks it
-    go: ['.golangci.yaml', '**/*.go', 'go.*', 'pipeline/schema/**', 'Makefile', 'codecov.yaml'],
+    go: ['.golangci.yaml', '**/*.go', 'go.*', 'pipeline/schema/**', 'cmd/server/testdata/**', 'Makefile', 'codecov.yaml'],
     web: ['web/**', 'server/api/**'],
     docs: ['docs/**', 'cli/**', 'cmd/cli/**', 'server/api/**'],
     images: ['web/**', 'web-next/**', 'server/api/**', '**/*.go', 'go.*', 'pipeline/schema/**', 'docker/**'],

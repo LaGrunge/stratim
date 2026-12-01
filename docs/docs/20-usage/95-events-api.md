@@ -212,18 +212,18 @@ The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · E
 
 `GET /api/v2/pipelines?repo=<repo>` lists the pipelines of a repository, or of several, newest first, a page at a time; `GET /api/v2/pipelines/{pipeline_id}` tells of one pipeline with its workflows and their steps. Both need a login and read access to the repository, as the stream does: a repository or pipeline the user cannot read answers 404, a malformed parameter 400.
 
-| Parameter      | Meaning                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repo`         | the repository, by its id or full name; required. May be given more than once, or separated by commas, for the pipelines of up to 20 repositories |
-| `number`       | the pipeline with this number, of the one `repo` given: a page with it alone, or an empty one                                                     |
-| `branch`       | the pipelines of the branch, as the forge tells it (see below)                                                                                    |
-| `commit`       | the pipelines of the commit: its sha or the start of it, 4 hex digits at least                                                                    |
-| `pull_request` | the pipelines of the pull request, by its number on the forge                                                                                     |
-| `status`       | the pipelines in one of the statuses, separated by commas, e.g. `failure,timeout,error`                                                           |
-| `event`        | the pipelines of one of the events (see below); may be given more than once, or separated by commas                                               |
-| `author`       | the pipelines of the author, by login                                                                                                             |
-| `limit`        | how many pipelines a page has, 1 to 100, 20 by default                                                                                            |
-| `cursor`       | the `next_cursor` of the page before; the last page has none                                                                                      |
+| Parameter      | Meaning                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`         | the repository, by its id or full name; required. May be given more than once, or separated by commas, for the pipelines of up to 20 repositories           |
+| `number`       | the pipeline with this number, of the one `repo` given: a page with it alone, or an empty one                                                               |
+| `branch`       | the pipelines of the branch, as the forge tells it (see below)                                                                                              |
+| `commit`       | the pipelines of the commit: its sha or the start of it, 4 hex digits at least                                                                              |
+| `pull_request` | the pipelines of the pull request, by its number on the forge                                                                                               |
+| `status`       | the pipelines in one of the statuses, separated by commas, e.g. `failure,timeout,error`                                                                     |
+| `event`        | the pipelines of one of the events (see below); may be given more than once, or separated by commas                                                         |
+| `author`       | the pipelines of the author, by the exact login; its case counts as the database's collation tells: MariaDB and MySQL ignore it, Postgres and SQLite do not |
+| `limit`        | how many pipelines a page has, 1 to 100, 20 by default                                                                                                      |
+| `cursor`       | the `next_cursor` of the page before; the last page has none                                                                                                |
 
 The events are those of the forge's webhooks and of Stratim: `push`, `pull_request`, `pull_request_closed`, `pull_request_metadata`, `tag`, `release`, `deployment`, `cron` and `manual`; an item tells its event as `trigger`.
 

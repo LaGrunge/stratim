@@ -25,11 +25,11 @@ import (
 
 type Pipeline struct {
 	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) 'repo_id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) INDEX(pipelines_repo_author) INDEX(pipelines_repo_event) 'repo_id'"`
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
-	Author               string                  `json:"author"                     xorm:"INDEX 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
+	Author               string                  `json:"author"                     xorm:"INDEX INDEX(pipelines_repo_author) 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
-	Event                WebhookEvent            `json:"event"                      xorm:"event"`
+	Event                WebhookEvent            `json:"event"                      xorm:"INDEX(pipelines_repo_event) 'event'"`
 	EventReason          []string                `json:"event_reason"               xorm:"json 'event_reason'"`
 	Status               StatusValue             `json:"status"                     xorm:"INDEX INDEX(pipelines_repo_status) 'status'"`
 	Errors               []*errors.PipelineError `json:"errors"                     xorm:"json 'errors'"`

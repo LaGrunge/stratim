@@ -5470,7 +5470,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "the login of the author",
+                        "description": "the login of the author, matched whole; its case counts as the database's collation tells: MariaDB and MySQL ignore it, Postgres and SQLite do not",
                         "name": "author",
                         "in": "query"
                     },

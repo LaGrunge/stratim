@@ -91,5 +91,7 @@ when:
   event: pull_request
   path:
   - Makefile
+  - web/**
+  - web-next/**
   - .woodpecker/binaries.jsonnet
   - .woodpecker/ci.libsonnet

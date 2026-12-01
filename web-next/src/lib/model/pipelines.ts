@@ -16,6 +16,7 @@
 // sections it is shown in (Running, Queued, then a day at a time), its counts
 // and the keyboard selection. Pure, so it is tested without a browser.
 import type { Pipeline, PipelinesQuery } from '../api/types';
+import { firstOf } from '../search';
 import { kindOf } from './pipeline';
 
 export const EVENTS = [
@@ -79,27 +80,40 @@ export interface ListSearch {
   scope?: Scope;
 }
 
-export const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+/**
+ * A repository's full name as the API takes it: two segments or more (a
+ * group's nesting, e.g. group/sub/proj), none empty, of any letters but no
+ * white space, control characters or commas (which separate a list).
+ */
+export const REPO_RE = /^[^\s\p{Cc},/]+(?:\/[^\s\p{Cc},/]+)+$/u;
+/** How many repositories one list asks the API for at most (the server's MaxRepos). */
+export const MAX_REPOS = 20;
 const MAX_TEXT = 200;
 
-/** A list param: an array, or a string of comma-separated values; only the allowed ones, sorted, once each. */
-function listParam(v: unknown, ok: (s: string) => boolean): string[] | undefined {
-  const raw = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
-  const out = [...new Set(raw.filter((x): x is string => typeof x === 'string').map((x) => x.trim()))]
+/**
+ * A list param: an array (a repeated key) of strings of comma-separated
+ * values; only the allowed ones, sorted, once each, max of them at most.
+ */
+function listParam(v: unknown, ok: (s: string) => boolean, max = Infinity): string[] | undefined {
+  const raw = (Array.isArray(v) ? v : [v]).flatMap((x) => (typeof x === 'string' ? x.split(',') : []));
+  const out = [...new Set(raw.map((x) => x.trim()))]
     .filter((x) => x && ok(x))
-    .sort();
+    .sort()
+    .slice(0, max);
   return out.length ? out : undefined;
 }
 
+/** A scalar param: of a repeated key, the first (lib/search.ts). */
 function textParam(v: unknown): string | undefined {
-  const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+  const first = firstOf(v);
+  const s = typeof first === 'string' || typeof first === 'number' ? String(first).trim() : '';
   return s && s.length <= MAX_TEXT ? s : undefined;
 }
 
 /** The router's validateSearch of /pipelines: what is not understood is dropped. */
 export function validateListSearch(raw: Record<string, unknown>): ListSearch {
   const s: ListSearch = {};
-  const repo = listParam(raw.repo, (x) => REPO_RE.test(x));
+  const repo = listParam(raw.repo, (x) => REPO_RE.test(x), MAX_REPOS);
   if (repo) s.repo = repo;
   const branch = textParam(raw.branch);
   if (branch) s.branch = branch;
@@ -109,7 +123,8 @@ export function validateListSearch(raw: Record<string, unknown>): ListSearch {
   if (author) s.author = author;
   const status = listParam(raw.status, (x) => (STATUSES as readonly string[]).includes(x));
   if (status) s.status = status;
-  if ((SCOPES as readonly unknown[]).includes(raw.scope)) s.scope = raw.scope as Scope;
+  const scope = firstOf(raw.scope);
+  if ((SCOPES as readonly unknown[]).includes(scope)) s.scope = scope as Scope;
   return s;
 }
 

@@ -17,10 +17,18 @@
 // (the one of the newest pipeline first). Pure, so it is tested without a
 // browser; lib/scope.ts wires it to the query cache and the preferences.
 import type { Repo, RepoList } from '../api/types';
-import { REPO_RE } from './pipelines';
+import { MAX_REPOS, REPO_RE } from './pipelines';
 
 /** How many of the user's repositories a list shows: as many as one API query takes. */
-export const AUTO_SCOPE = 20;
+export const AUTO_SCOPE = MAX_REPOS;
+
+/** Repositories as "owner/name", comma-separated: the valid ones, once each, sorted, MAX_REPOS at most. */
+export function parseRepos(s: string | null | undefined): string[] {
+  return [...new Set((s ?? '').split(',').map((x) => x.trim()))]
+    .filter((x) => REPO_RE.test(x))
+    .sort()
+    .slice(0, MAX_REPOS);
+}
 
 /** The user's first AUTO_SCOPE repositories, sorted as the list query wants them. */
 export function autoScope(list: RepoList | undefined): string[] {

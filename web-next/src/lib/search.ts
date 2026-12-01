@@ -13,17 +13,26 @@
 // limitations under the License.
 
 // Search params as people write them: ?repo=a/b,c/d&status=failure&step=12,
-// not the router's default JSON. Every value is parsed as a string; each
-// route's validateSearch turns them into its types (lists split on commas).
+// not the router's default JSON. Every value is parsed as a string; a key
+// given more than once is kept as the array of its values, in order. Each
+// route's validateSearch turns them into its types: a list param splits each
+// value on commas and takes them all (?event=push&event=cron is
+// ?event=push,cron); a scalar param takes the first value (?branch=a&branch=b
+// is ?branch=a), as URLSearchParams.get does, and never joins them: a value
+// may hold a comma.
 
 export function parseSearch(search: string): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const out: Record<string, string | string[]> = {};
   for (const [k, v] of new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)) {
     const was = out[k];
-    // a repeated key joins as a list, like a comma-separated one
-    out[k] = was === undefined ? v : `${String(was)},${v}`;
+    out[k] = was === undefined ? v : Array.isArray(was) ? [...was, v] : [was, v];
   }
   return out;
+}
+
+/** The value of a scalar param: of a key given more than once, the first. */
+export function firstOf(v: unknown): unknown {
+  return Array.isArray(v) ? v[0] : v;
 }
 
 export function stringifySearch(search: Record<string, unknown>): string {

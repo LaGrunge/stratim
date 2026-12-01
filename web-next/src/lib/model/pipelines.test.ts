@@ -21,8 +21,10 @@ import {
   listCounts,
   listQuery,
   listRows,
+  MAX_REPOS,
   matchesQuery,
   moveSelection,
+  REPO_RE,
   scopeFilter,
   uniqueItems,
   validateListSearch,
@@ -69,6 +71,36 @@ describe('filters ↔ URL', () => {
       scope: 'mine',
     });
     expect(validateListSearch(parseSearch('?scope=everything&author=' + 'x'.repeat(201)))).toEqual({});
+  });
+
+  it('takes any full name the API takes: two segments or more, none empty, no white space', () => {
+    for (const ok of ['o/r', 'group/sub/proj', 'a/b/c/d', 'ünï/cødé', 'o/r.js', 'O_1/r-2', '1/2'])
+      expect(REPO_RE.test(ok), ok).toBe(true);
+    for (const bad of ['', 'o', '/r', 'o/', 'o//r', 'o /r', 'o/r\t', 'o/r\u0000', 'o/a,b', ' o/r'])
+      expect(REPO_RE.test(bad), JSON.stringify(bad)).toBe(false);
+  });
+
+  it('keeps the valid repositories of a mixed list, a nested one too', () => {
+    expect(validateListSearch(parseSearch('?repo=group/sub/proj,nope,o/r,o//r&repo=x/y/z,/a'))).toEqual({
+      repo: ['group/sub/proj', 'o/r', 'x/y/z'],
+    });
+    expect(validateListSearch(parseSearch('?repo=nope,/a'))).toEqual({});
+  });
+
+  it('asks for MAX_REPOS repositories at most', () => {
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `o/r${String(i).padStart(2, '0')}`);
+    expect(validateListSearch({ repo: names(MAX_REPOS).join(',') }).repo).toEqual(names(MAX_REPOS));
+    expect(validateListSearch({ repo: names(MAX_REPOS + 1).join(',') }).repo).toEqual(names(MAX_REPOS));
+    expect(validateListSearch({ repo: names(MAX_REPOS + 1) }).repo).toHaveLength(MAX_REPOS);
+  });
+
+  it('takes the first of a repeated scalar param', () => {
+    expect(validateListSearch(parseSearch('?branch=a&branch=b&author=x&author=y&scope=mine&scope=crons'))).toEqual({
+      branch: 'a',
+      author: 'x',
+      scope: 'mine',
+    });
+    expect(validateListSearch(parseSearch('?branch=feat,x'))).toEqual({ branch: 'feat,x' });
   });
 
   it('writes lists comma-separated and round-trips', () => {

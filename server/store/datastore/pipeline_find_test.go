@@ -130,6 +130,61 @@ func TestPipelineFindByEventAuthorNumber(t *testing.T) {
 	assert.Empty(t, ids(model.PipelineQuery{Number: 99}), "a number of none")
 }
 
+// TestPipelineFindAuthorCase pins the author filter: an exact match of the
+// login, as cased as the collation of the database tells. SQLite (the
+// default of the tests) and Postgres tell Alice from alice; MariaDB and
+// MySQL, case-insensitive by their default collation, do not.
+func TestPipelineFindAuthorCase(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	repo := &model.Repo{UserID: 1, FullName: "octocat/hello", Owner: "octocat", Name: "hello", ForgeRemoteID: "1"}
+	require.NoError(t, store.CreateRepo(repo))
+	p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main", Author: "alice", Status: model.StatusSuccess}
+	require.NoError(t, store.CreatePipeline(p))
+
+	find := func(author string) []*model.Pipeline {
+		got, err := store.PipelineFind(repo.ID, &model.PipelineQuery{Author: author, Limit: 10})
+		require.NoError(t, err)
+		return got
+	}
+	assert.Len(t, find("alice"), 1, "the login as stored")
+	assert.Empty(t, find("ali"), "no prefix match")
+	driver, _ := testDriverConfig()
+	if driver == "mysql" {
+		assert.Len(t, find("Alice"), 1, "MariaDB and MySQL ignore case")
+	} else {
+		assert.Empty(t, find("Alice"), "%s tells the case", driver)
+	}
+}
+
+// TestPipelineIndexes: model sync makes the indexes of the filters of
+// PipelineFind, (repo_id, field) each.
+func TestPipelineIndexes(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline))
+	defer closer()
+
+	tables, err := store.engine.DBMetas()
+	require.NoError(t, err)
+	var cols map[string][]string
+	for _, table := range tables {
+		if table.Name == "pipelines" {
+			cols = make(map[string][]string)
+			for _, index := range table.Indexes {
+				cols[index.Name] = index.Cols
+			}
+		}
+	}
+	require.NotNil(t, cols, "the pipelines table")
+	for name, want := range map[string][]string{
+		"pipelines_repo_author": {"repo_id", "author"},
+		"pipelines_repo_event":  {"repo_id", "event"},
+		"pipelines_repo_status": {"repo_id", "status"},
+	} {
+		assert.ElementsMatch(t, want, cols[name], name)
+	}
+}
+
 // TestWorkflowTrees: the trees of several pipelines in one call, each step
 // under its own workflow though the pipelines' workflows share their pids.
 func TestWorkflowTrees(t *testing.T) {

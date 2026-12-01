@@ -34,6 +34,9 @@ import (
 
 var indexHTML []byte
 
+// nextHTTPFS gives the files of web-next; tests replace it.
+var nextHTTPFS = webnext.HTTPFS
+
 type prefixFS struct {
 	fs     http.FileSystem
 	prefix string
@@ -63,12 +66,13 @@ func New() (*gin.Engine, error) {
 	e.GET(rootPath+"/favicons/*filepath", serveFile(f))
 	e.GET(rootPath+"/assets/*filepath", handleCustomFilesAndAssets(f))
 
-	// the new UI, beside the old one until it takes its place
-	nextFS, err := webnext.HTTPFS()
-	if err != nil {
-		return nil, err
+	// the new UI, beside the old one until it takes its place; without its
+	// files the old one is served, as before it was
+	if nextFS, err := nextHTTPFS(); err != nil {
+		log.Warn().Err(err).Msgf("web-next cannot be read: %s%s/ is not served", rootPath, NextPath)
+	} else {
+		newNextUI(nextFS, rootPath).register(e)
 	}
-	newNextUI(nextFS, rootPath).register(e)
 
 	e.NoRoute(handleIndex)
 

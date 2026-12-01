@@ -15,6 +15,7 @@ services:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - environment:
@@ -32,6 +33,7 @@ services:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 steps:
@@ -47,6 +49,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
     - .woodpecker/**
@@ -79,6 +82,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -96,6 +100,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -116,6 +121,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -133,6 +139,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -153,6 +160,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -169,6 +177,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -191,6 +200,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -209,6 +219,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -228,6 +239,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -249,6 +261,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - commands:
@@ -271,6 +284,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 - depends_on:
@@ -301,6 +315,7 @@ steps:
     - '**/*.go'
     - go.*
     - pipeline/schema/**
+    - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
 when:
@@ -314,5 +329,6 @@ when:
   - '**/*.go'
   - go.*
   - pipeline/schema/**
+  - cmd/server/testdata/**
   - Makefile
   - codecov.yaml

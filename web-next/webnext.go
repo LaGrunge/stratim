@@ -15,13 +15,13 @@
 //go:build !external_web
 
 // Package webnext holds the build of the new UI, web-next/dist, which the
-// server serves under {root}/next/. As web/, it needs dist/ to compile: pnpm
-// build, or a dummy dist/index.html as CI makes.
+// server serves under {root}/next/. Its dist/.gitkeep is committed, so that it
+// compiles before pnpm build; without dist/index.html the server answers
+// {root}/next/ with 404.
 package webnext
 
 import (
 	"embed"
-	"io"
 	"io/fs"
 	"net/http"
 )
@@ -29,24 +29,11 @@ import (
 //go:embed all:dist/*
 var webFiles embed.FS
 
+// HTTPFS gives the files of the build.
 func HTTPFS() (http.FileSystem, error) {
 	httpFS, err := fs.Sub(webFiles, "dist")
 	if err != nil {
 		return nil, err
 	}
 	return http.FS(httpFS), nil
-}
-
-func Lookup(path string) (buf []byte, err error) {
-	httpFS, err := HTTPFS()
-	if err != nil {
-		return nil, err
-	}
-	file, err := httpFS.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	return io.ReadAll(file)
 }

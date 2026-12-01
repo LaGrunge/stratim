@@ -40,6 +40,8 @@ export interface ListLiveDeps {
 
 export interface ListLive {
   apply(evs: readonly PipelineEvent[]): void;
+  /** How many pipelines it remembers the last read of (for the tests: it stays small). */
+  remembered(): number;
 }
 
 function lists(qc: QueryClient): [QueryKey, ListData][] {
@@ -100,6 +102,7 @@ export function createListLive(deps: ListLiveDeps): ListLive {
   const spacingMs = deps.spacingMs ?? 1000;
   /** Pipelines to read: id → repo and number. */
   const due = new Map<number, { repo: string; number: number }>();
+  /** When pipelines were last read: only those within spacingMs, which may not be read yet again. */
   const lastRead = new Map<number, number>();
   let timer = false;
 
@@ -114,6 +117,8 @@ export function createListLive(deps: ListLiveDeps): ListLive {
 
   async function run() {
     const t = now();
+    // a read older than the spacing no longer holds a pipeline back
+    for (const [id, at] of lastRead) if (at + spacingMs <= t) lastRead.delete(id);
     const batch: [number, { repo: string; number: number }][] = [];
     let wait = Infinity;
     for (const [id, ref] of due) {
@@ -144,6 +149,7 @@ export function createListLive(deps: ListLiveDeps): ListLive {
   }
 
   return {
+    remembered: () => lastRead.size,
     apply(evs) {
       const cached = lists(qc);
       if (!cached.length) return;
