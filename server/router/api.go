@@ -332,6 +332,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 				session.MustUser(), api.RestartPipelineV2(views, restartKeys))
+			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel",
+				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
+				session.MustUser(), api.CancelPipelineV2(views))
 
 			// MCP: a tool that restarts checks the restart scope itself
 			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools()}

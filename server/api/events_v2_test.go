@@ -38,6 +38,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
@@ -113,6 +114,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		} else {
 			c.Set("store", s)
 		}
+		c.Set(pipeline.WorkflowEndKey, pipeline.WorkflowEnd{Store: s})
 		if c.GetHeader("X-Test-User") != "" {
 			if user, err := s.GetUser(env.user.ID); err == nil {
 				c.Set("user", user)
@@ -135,6 +137,8 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 		session.MustUser(), RestartPipelineV2(views, NewIdempotencyKeys()))
+	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
+		session.MustUser(), CancelPipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
 	e.GET("/api/v2/bot-tokens", session.MustUser(), GetBotTokens)
 	e.POST("/api/v2/bot-tokens", session.MustUser(), PostBotToken)

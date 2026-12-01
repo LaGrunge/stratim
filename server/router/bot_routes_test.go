@@ -139,6 +139,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/whoami",
 		"POST /api/v2/mcp",
 		"POST /api/v2/mcp/readonly",
+		"POST /api/v2/pipelines/:pipeline_id/cancel",
 		"POST /api/v2/pipelines/:pipeline_id/restart",
 	}, env.bots.Keys())
 }
@@ -188,6 +189,7 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		"GET /api/v2/steps/:step_id/explain":          fmt.Sprintf("/api/v2/steps/%d/explain", step.ID),
 		"GET /api/v2/steps/:step_id/log":              fmt.Sprintf("/api/v2/steps/%d/log", step.ID),
 		"GET /api/v2/steps/:step_id/log/meta":         fmt.Sprintf("/api/v2/steps/%d/log/meta", step.ID),
+		"POST /api/v2/pipelines/:pipeline_id/cancel":  fmt.Sprintf("/api/v2/pipelines/%d/cancel", pipeline.ID),
 		"POST /api/v2/pipelines/:pipeline_id/restart": fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {
