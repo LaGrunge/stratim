@@ -105,6 +105,10 @@ type Client interface {
 	// newest first, from API v2.
 	PipelineFind(opt PipelineFindOptions) (*PipelinePage, error)
 
+	// UserRepos lists the active repos of the user that they may read, the
+	// one of the newest pipeline first, from API v2.
+	UserRepos(opt UserReposOptions) (*RepoViewList, error)
+
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.
 	PipelineSummary(pipelineID int64) (*PipelineSummary, error)

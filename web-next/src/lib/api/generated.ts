@@ -276,8 +276,10 @@ export interface MetaLog {
 
 export interface MetaPipelines {
   commit_prefix_min?: number;
+  events?: string[];
   failed_steps_max?: number;
   limit?: MetaRange;
+  repos_max?: number;
   text_max_chars?: number;
 }
 
@@ -372,6 +374,20 @@ export interface PipelineView {
   title?: string;
   trigger?: string;
   url?: string;
+}
+
+export interface RepoList {
+  items?: RepoView[];
+}
+
+export interface RepoView {
+  default_branch?: string;
+  forge_url?: string;
+  full_name?: string;
+  id?: number;
+  name?: string;
+  owner?: string;
+  private?: boolean;
 }
 
 export interface RestartRequest {
@@ -510,6 +526,7 @@ export interface Paths {
         pipeline_id?: number;
         pipeline_number?: number;
         min_severity?: string;
+        focus_pipeline?: number;
         type?: string;
       };
       header: { 'Last-Event-ID'?: string };
@@ -558,10 +575,13 @@ export interface Paths {
       path: never;
       query: {
         repo: string;
+        number?: number;
         branch?: string;
         commit?: string;
         pull_request?: string;
         status?: string;
+        event?: string;
+        author?: string;
         cursor?: string;
         limit?: number;
       };
@@ -595,6 +615,15 @@ export interface Paths {
       header: never;
       body: never;
       response: WaitResult;
+    };
+  };
+  '/v2/repos': {
+    get: {
+      path: never;
+      query: { limit?: number };
+      header: never;
+      body: never;
+      response: RepoList;
     };
   };
   '/v2/steps/{step_id}/explain': {

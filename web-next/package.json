@@ -11,9 +11,9 @@
   "scripts": {
     "dev": "vite",
     "fixtures": "node fixtures/server.ts",
-    "dev:fixtures": "VITE_DEFAULT_REPO=mariadb-corporation/mariadb-columnstore-engine,LaGrunge/stratim vite",
+    "dev:fixtures": "vite",
     "build": "tsc -p . && vite build",
-    "build:fixtures": "tsc -p . && FIXTURES=1 VITE_DEFAULT_REPO=mariadb-corporation/mariadb-columnstore-engine,LaGrunge/stratim VITE_PERF_MARKS=1 vite build",
+    "build:fixtures": "tsc -p . && FIXTURES=1 VITE_PERF_MARKS=1 vite build",
     "gen:types": "node scripts/gen-types.ts",
     "serve:fixtures": "node fixtures/server.ts --static dist",
     "typecheck": "tsc -p .",

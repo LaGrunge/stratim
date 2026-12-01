@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
 import { NAV } from './Shell';
-import { useScope } from '../../lib/prefs';
+import { useScope } from '../../lib/scope';
 import { repoTag } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import './JumpTo.css';
@@ -34,7 +34,7 @@ interface Entry {
 
 export default function JumpTo({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const scope = useScope();
+  const scope = useScope().repos;
   const [text, setText] = useState('');
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);

@@ -24,6 +24,7 @@ import type {
   PipelinePage,
   PipelinesQuery,
   PipelineSummary,
+  RepoList,
   Whoami,
 } from './types';
 
@@ -82,6 +83,7 @@ export const api = {
     (await api.pipelines({ repo: [repo], number }, signal)).items.find((p) => p.number === number),
   pipeline: (id: number, signal?: AbortSignal) => get<PipelineSummary>(`api/v2/pipelines/${id}`, signal),
   whoami: (signal?: AbortSignal) => get<Whoami>('api/v2/whoami', signal),
+  repos: (signal?: AbortSignal) => get<RepoList>('api/v2/repos', signal),
   explain: (stepId: number, signal?: AbortSignal) => get<ExplainResult>(`api/v2/steps/${stepId}/explain`, signal),
   logMeta: (stepId: number, signal?: AbortSignal) => get<LogMeta>(`api/v2/steps/${stepId}/log/meta`, signal),
   log: (
@@ -101,6 +103,7 @@ export const keys = {
   pipelineId: (repo: string, number: number) => ['pipelineId', repo, number] as const,
   pipeline: (id: number) => ['pipeline', id] as const,
   whoami: ['whoami'] as const,
+  repos: ['repos'] as const,
   explain: (stepId: number) => ['explain', stepId] as const,
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
   log: (stepId: number) => ['log', stepId] as const,
@@ -155,6 +158,13 @@ export const q = {
     }),
   whoami: () =>
     queryOptions({ queryKey: keys.whoami, queryFn: ({ signal }) => api.whoami(signal), staleTime: Infinity }),
+  /** The user's repositories, the one of the newest pipeline first: read again after a while, not on a revisit. */
+  repos: () =>
+    queryOptions({
+      queryKey: keys.repos,
+      queryFn: ({ signal }) => api.repos(signal),
+      staleTime: 5 * 60_000,
+    }),
   pipeline: (id: number) =>
     queryOptions({ queryKey: keys.pipeline(id), queryFn: ({ signal }) => api.pipeline(id, signal) }),
   explain: (stepId: number) =>

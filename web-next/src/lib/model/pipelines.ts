@@ -151,18 +151,29 @@ export function listQuery(s: ListSearch, scopeRepos: readonly string[], me?: str
 }
 
 /**
- * Default branches by name: API v2 does not tell a repository's default
- * branch yet, so "Default branches" keeps the usual names.
+ * Default branches by name: for a repository whose default branch the API
+ * did not tell, "Default branches" keeps the usual names.
  */
 export const DEFAULT_BRANCH = /^(main|master|trunk|develop|stable-[\w.]+)$/;
 
-/** What a scope keeps of what the API answered: the parts the API cannot ask. */
-export function scopeFilter(s: ListSearch, now: number): ((p: Pipeline) => boolean) | undefined {
+/**
+ * What a scope keeps of what the API answered: the parts the API cannot ask.
+ * defaults are the default branches of repositories, by full name.
+ */
+export function scopeFilter(
+  s: ListSearch,
+  now: number,
+  defaults?: ReadonlyMap<string, string>,
+): ((p: Pipeline) => boolean) | undefined {
   if (s.scope === 'failed-today') {
     const today = dayStart(now);
     return (p) => dayStart(Date.parse(p.created_at ?? p.started_at ?? '')) === today;
   }
-  if (s.scope === 'default') return (p) => DEFAULT_BRANCH.test(p.branch ?? '');
+  if (s.scope === 'default')
+    return (p) => {
+      const branch = defaults?.get(p.repo);
+      return branch ? p.branch === branch : DEFAULT_BRANCH.test(p.branch ?? '');
+    };
   return undefined;
 }
 

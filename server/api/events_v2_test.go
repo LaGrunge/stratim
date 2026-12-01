@@ -130,6 +130,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
 	bots.Handle(v2, http.MethodGet, "/pipelines", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PipelinesV2(views))
+	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},

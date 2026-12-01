@@ -12,25 +12,33 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The repositories in scope: what a list shows when its URL names none.
+// The repositories in scope: what a list shows when its URL names none. The
+// user's own (GET /api/v2/repos, read when the switcher opens) until the
+// viewer picks some; any other repository can be added by name.
 import { useState } from 'react';
 import { Icon } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
-import { setScope, useScope } from '../../lib/prefs';
+import { setScope } from '../../lib/prefs';
+import { useScope } from '../../lib/scope';
 import { REPO_RE } from '../../lib/model/pipelines';
 import { repoTag } from '../../lib/model/pipeline';
 
 export function ScopeSwitch() {
-  const scope = useScope();
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+  const { repos: scope, auto, mine } = useScope({ auto: open, list: open });
   const [text, setText] = useState('');
+  const inScope = new Set(scope);
+  const toggle = (r: string) => setScope(inScope.has(r) ? scope.filter((x) => x !== r) : [...scope, r]);
   const add = () => {
     const v = text.trim();
     if (!REPO_RE.test(v)) return;
     setScope([...scope, v]);
     setText('');
   };
-  const label = scope.length ? scope.map(repoTag).join(' + ') : 'No repositories';
+  // the user's repositories in the API's order, after the chosen ones it does not list
+  const known = new Set(mine?.map((r) => r.full_name));
+  const options = [...scope.filter((r) => !known.has(r)), ...(mine ?? []).map((r) => r.full_name)];
+  const label = auto ? 'My repositories' : scope.map(repoTag).join(' + ');
   return (
     <div className="pop-anchor" ref={ref}>
       <button
@@ -47,20 +55,35 @@ export function ScopeSwitch() {
       {open && (
         <div className="pop up" role="dialog" aria-label="Repositories in scope">
           <div className="pop-h">Repositories in scope</div>
-          {scope.map((r) => (
-            <div key={r} className="pop-i">
-              <span className="tag">{repoTag(r)}</span>
-              <span className="pop-t">{r}</span>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={auto}
+            className={'pop-i' + (auto ? ' on' : '')}
+            onClick={() => setScope(null)}
+          >
+            <span className="pop-t">My repositories, the newest first</span>
+            {auto && <Icon name="check" size={14} />}
+          </button>
+          {options.map((r) => {
+            const on = !auto && inScope.has(r);
+            return (
               <button
+                key={r}
                 type="button"
-                className="btn sm icon quiet"
-                aria-label={'Remove ' + r}
-                onClick={() => setScope(scope.filter((x) => x !== r))}
+                role="menuitemcheckbox"
+                aria-checked={on}
+                className={'pop-i' + (on ? ' on' : '')}
+                title={r}
+                onClick={() => (auto ? setScope([r]) : toggle(r))}
               >
-                <Icon name="x" size={14} />
+                <span className="tag">{repoTag(r)}</span>
+                <span className="pop-t">{r}</span>
+                {on && <Icon name="check" size={14} />}
               </button>
-            </div>
-          ))}
+            );
+          })}
+          {mine === undefined && auto && <div className="pop-h">Reading your repositories…</div>}
           <form
             className="pop-add"
             onSubmit={(e) => {

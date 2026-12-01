@@ -31,11 +31,14 @@ Keys: `Ctrl K` or `/` jump to a screen, repository or pipeline number. On the li
 the selection, `Enter` opens it, `f` the filters. On an open step: `j`/`k` move in the tree,
 `Enter` opens, `Esc` closes the panel, `f` the step filter, `/` the grep box. The theme menu
 (the user row of the rail) switches Graphite, Espresso, Porcelain and Linen; the repositories in
-scope (above it) are what a list shows when its URL names none. Both are kept in localStorage.
+scope (above it) are what a list shows when its URL names none: the user's own from
+`GET /api/v2/repos` (the first 20, the one of the newest pipeline first) until others are picked
+there. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
+and crons of each repository's default branch, as the API tells it.
 Only Pipelines is built in U1; the other screens of the rail say which step brings them.
 
 The fixture server (`fixtures/server.ts`, plain Node, no dependencies) answers the API v2 routes
-the pages use: `GET /api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
+the pages use: `GET /api/v2/repos` (`limit`), `/api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
 `branch`, `author`, `number` with one repo, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
 `/api/v2/whoami`, `/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes,
 grep, around), `/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (`min_severity`, default

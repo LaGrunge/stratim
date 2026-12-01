@@ -688,6 +688,46 @@
         }
       }
     },
+    "/v2/repos": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 50
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/RepoList"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/steps/{step_id}/explain": {
       "get": {
         "produces": [
@@ -2002,6 +2042,43 @@
         },
         "url": {
           "type": "string"
+        }
+      }
+    },
+    "RepoList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoView"
+          }
+        }
+      }
+    },
+    "RepoView": {
+      "type": "object",
+      "properties": {
+        "default_branch": {
+          "type": "string"
+        },
+        "forge_url": {
+          "type": "string"
+        },
+        "full_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "private": {
+          "type": "boolean"
         }
       }
     },

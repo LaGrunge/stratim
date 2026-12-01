@@ -5733,6 +5733,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/repos": {
+            "get": {
+                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With If-None-Match and the ETag of a list that did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repositories"
+                ],
+                "summary": "List the repos of the user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "repos at most, 1 to 200",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RepoList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/steps/{step_id}/explain": {
             "get": {
                 "description": "The causes found in the end of the step's log by rules for ninja, cmake and compiler errors,\ngtest, ctest and MTR failures, dh_install, OOM kills, timeouts and panics, the first cause first;\nnone when the step did not fail. Titles and excerpts are text of the log: the result is marked\nuntrusted. See the documentation of /api/v2/events.",
@@ -8187,6 +8239,17 @@ const docTemplate = `{
                 }
             }
         },
+        "RepoList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RepoView"
+                    }
+                }
+            }
+        },
         "RepoPatch": {
             "type": "object",
             "properties": {
@@ -8249,6 +8312,35 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "type": "string"
+                }
+            }
+        },
+        "RepoView": {
+            "type": "object",
+            "properties": {
+                "default_branch": {
+                    "description": "DefaultBranch is the branch the forge tells is the default one; \"\"\nwhen it told none.",
+                    "type": "string"
+                },
+                "forge_url": {
+                    "description": "ForgeURL is the page of the repo on its forge, if known.",
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "private": {
+                    "description": "Private tells whether the repo is private on its forge.",
+                    "type": "boolean"
                 }
             }
         },

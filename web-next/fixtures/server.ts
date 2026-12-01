@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A tiny fixture server of API v2 for web-next: pipelines, summaries,
-// explain, log windows and meta, and /api/v2/events with a scripted live
-// pipeline. Lets the budgets be measured without a Stratim server.
+// A tiny fixture server of API v2 for web-next: the user's repositories,
+// pipelines, summaries, explain, log windows and meta, and /api/v2/events
+// with a scripted live pipeline. Lets the budgets be measured without a
+// Stratim server.
 //
 //   node fixtures/server.ts                 # API on :8787 (pnpm dev proxies to it)
 //   node fixtures/server.ts --static dist   # also serves the built app (budget tests)
@@ -413,6 +414,35 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
   return send(req, res, 200, { items, next_cursor: next, event_id: nextId - 1 });
 }
 
+/** The default branch of each fixture repository. */
+const DEFAULT_BRANCHES: Record<string, string> = { [STR_REPO]: 'main' };
+
+/** GET /api/v2/repos: the user's repositories, the one of the newest pipeline first. */
+function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
+  const limitRaw = u.searchParams.get('limit');
+  const limit = limitRaw === null ? 50 : Number(limitRaw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+    return send(req, res, 400, { error: { code: 'invalid_request', message: 'limit: want 1 to 200', param: 'limit' } });
+  const newest = new Map<string, number>();
+  for (const p of pipelines.values()) newest.set(p.repo, Math.max(newest.get(p.repo) ?? 0, p.id));
+  const items = Object.entries(REPOS)
+    .sort(([a], [b]) => (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || a.localeCompare(b))
+    .slice(0, limit)
+    .map(([full_name, id]) => {
+      const [owner, name] = full_name.split('/') as [string, string];
+      return {
+        id,
+        full_name,
+        owner,
+        name,
+        default_branch: DEFAULT_BRANCHES[full_name] ?? 'stable-23.10',
+        forge_url: 'https://github.com/' + full_name,
+        private: false,
+      };
+    });
+  return send(req, res, 200, { items });
+}
+
 /** POST /__fixture/create?repo=: a new pipeline, queued, then running a second later. */
 let created = 0;
 function create(u: URL): PipelineSummary {
@@ -452,6 +482,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   let m: RegExpExecArray | null;
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
+  if (path === '/api/v2/repos') return repos(req, res, u);
   if (path === '/api/v2/whoami') return send(req, res, 200, { user: { id: 1, login: ME } });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));

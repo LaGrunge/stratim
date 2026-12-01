@@ -35,7 +35,7 @@ import {
   type ListSearch,
 } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
-import { useScope } from '../../lib/prefs';
+import { defaultBranches, useScope } from '../../lib/scope';
 import { FilterBar } from './FilterBar';
 import { PipelineRow } from './PipelineRow';
 import './PipelinesPage.css';
@@ -49,7 +49,9 @@ const LOAD_AHEAD = 8;
 export function PipelinesPage() {
   const search = route.useSearch();
   const navigate = useNavigate();
-  const scope = useScope();
+  const scopeState = useScope({ auto: search.repo === undefined, list: search.scope === 'default' });
+  const scope = scopeState.repos;
+  const defaults = useMemo(() => defaultBranches(scopeState.mine), [scopeState.mine]);
   const me = useMe(search.scope === 'mine');
   const live = useLive();
   const query = listQuery(search, scope, me);
@@ -65,9 +67,9 @@ export function PipelinesPage() {
 
   const all = useMemo(() => uniqueItems(list.data?.pages ?? []), [list.data]);
   const items = useMemo(() => {
-    const keep = scopeFilter(search, now);
+    const keep = scopeFilter(search, now, defaults);
     return keep ? all.filter(keep) : all;
-  }, [all, search, now]);
+  }, [all, search, now, defaults]);
   const rows = useMemo(
     () => listRows(items, now, { hasMore: !!list.hasNextPage, loading: list.isFetchingNextPage || list.isLoading }),
     [items, now, list.hasNextPage, list.isFetchingNextPage, list.isLoading],
@@ -104,8 +106,8 @@ export function PipelinesPage() {
       <FilterBar search={search} scope={scope} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
       {query === undefined && search.scope !== 'mine' ? (
         <div className="pls-empty">
-          <b>No repositories in scope.</b> Add one with the repository switcher at the bottom of the rail, or with the
-          Repo filter.
+          <b>No repositories in scope.</b> {scopeState.auto ? 'You have no active repositories yet. ' : ''}Add one with
+          the repository switcher at the bottom of the rail, or with the Repo filter.
         </div>
       ) : list.isError ? (
         <div className="pls-empty">

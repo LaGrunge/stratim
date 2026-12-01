@@ -128,6 +128,14 @@ export type LogWindow = Req<Omit<G.LogWindow, 'lines' | 'step_status' | 'stopped
 /** G.LogMeta: GET /api/v2/steps/{step_id}/log/meta */
 export type LogMeta = Req<G.LogMeta, 'step_id' | 'line_count' | 'bytes' | 'last_line_t_s'> & { step_status: Status };
 
+/** G.RepoView: a repository of the user. */
+export type Repo = Req<G.RepoView, 'id' | 'full_name' | 'owner' | 'name' | 'default_branch' | 'private'>;
+
+/** G.RepoList: GET /api/v2/repos, the repository of the newest pipeline first. */
+export interface RepoList {
+  items: Repo[];
+}
+
 /** G.Error */
 export interface ApiError {
   error: Req<G.ErrorBody, 'code' | 'message'>;

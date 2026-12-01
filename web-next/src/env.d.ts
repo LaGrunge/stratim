@@ -13,8 +13,6 @@
 // limitations under the License.
 
 interface ImportMetaEnv {
-  /** The repository / leads to, owner/name. */
-  readonly VITE_DEFAULT_REPO?: string;
   /** 1 to set the user-timing marks the budget tests read. */
   readonly VITE_PERF_MARKS?: string;
 }

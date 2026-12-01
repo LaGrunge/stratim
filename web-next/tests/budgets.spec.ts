@@ -280,7 +280,48 @@ test.describe('pipelines list', () => {
     report('list-requests-before-content', api.length, 2, '');
     console.log('  requests:', api.join(', '));
     expect(api.length).toBeLessThanOrEqual(2);
+    // none chosen: the user's repositories, then their pipelines
+    expect(api[0]).toBe('/api/v2/repos');
+    expect(api[1]).toContain('repo=LaGrunge%2Fstratim&repo=mariadb-corporation%2Fmariadb-columnstore-engine');
     await expect(page.getByTestId('pipeline-4518')).toBeVisible();
+  });
+
+  test('a chosen scope: 1 request before content', async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem('stratim.scope', 'mariadb-corporation/mariadb-columnstore-engine'),
+    );
+    await page.goto(LIST);
+    const commit = await markAt(page, 'list:commit');
+    const api = await page.evaluate(
+      (at) =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.includes('/api/') && e.startTime < at)
+          .map((e) => new URL(e.name).pathname + new URL(e.name).search),
+      commit,
+    );
+    report('list-chosen-scope-requests-before-content', api.length, 1, '');
+    expect(api).toEqual(['/api/v2/pipelines?limit=40&repo=mariadb-corporation%2Fmariadb-columnstore-engine']);
+    await expect(page.getByTestId('pipeline-4518')).toBeVisible();
+  });
+
+  test('the switcher lists the user’s repositories; picking one scopes the list', async ({ page }) => {
+    await page.goto(LIST);
+    await markAt(page, 'list:content');
+    await page.locator('button.scope').click();
+    const pop = page.getByRole('dialog', { name: 'Repositories in scope' });
+    await expect(pop.getByRole('menuitemradio', { name: /My repositories/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(pop.getByRole('menuitemcheckbox')).toHaveCount(2);
+    await pop.getByRole('menuitemcheckbox', { name: /LaGrunge\/stratim/ }).click();
+    await expect(pop.getByRole('menuitemcheckbox', { name: /LaGrunge\/stratim/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByTestId('pipeline-4518')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('stratim.scope'))).toBe('LaGrunge/stratim');
+    await pop.getByRole('menuitemradio', { name: /My repositories/ }).click();
+    await expect(page.getByTestId('pipeline-4518')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('stratim.scope'))).toBeNull();
   });
 
   test('the list updates from events without a reload', async ({ page }) => {

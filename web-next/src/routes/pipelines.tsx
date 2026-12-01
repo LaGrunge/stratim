@@ -15,7 +15,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { listQuery, validateListSearch } from '../lib/model/pipelines';
-import { getScope } from '../lib/prefs';
+import { loadScope } from '../lib/scope';
 import { PipelinesPage } from '../components/pipelines/PipelinesPage';
 
 // The pipelines of the repositories in scope; every filter in the URL.
@@ -24,9 +24,15 @@ export const Route = createFileRoute('/pipelines')({
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const qc = context.queryClient;
-    // Mine needs the user before the list can be asked
-    const me = deps.scope === 'mine' ? (await qc.ensureQueryData(q.whoami())).user?.login : undefined;
-    const query = listQuery(deps, getScope(), me);
+    // Default branches reads the user's repositories for theirs, beside the list
+    if (deps.scope === 'default') void qc.prefetchQuery(q.repos());
+    // Mine needs the user, and a URL without repositories the scope, before
+    // the list can be asked: both at once
+    const [me, scope] = await Promise.all([
+      deps.scope === 'mine' ? qc.ensureQueryData(q.whoami()).then((w) => w.user?.login) : undefined,
+      deps.repo ? [] : loadScope(qc),
+    ]);
+    const query = listQuery(deps, scope, me);
     if (query) await qc.ensureInfiniteQueryData(q.pipelines(query));
   },
   component: PipelinesPage,

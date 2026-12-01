@@ -100,6 +100,11 @@ describe('filters ↔ URL', () => {
     const feature = pipe({ branch: 'feat/x' });
     const stable = pipe({ branch: 'stable-23.10' });
     expect([feature, stable].filter(scopeFilter({ scope: 'default' }, NOW)!)).toEqual([stable]);
+    // the default branch the API tells, else the usual names
+    const develop = pipe({ repo: 'o/d', branch: 'develop' });
+    const trunk = pipe({ repo: 'o/d', branch: 'trunk' });
+    const defaults = new Map([['o/d', 'trunk']]);
+    expect([develop, trunk, stable].filter(scopeFilter({ scope: 'default' }, NOW, defaults)!)).toEqual([trunk, stable]);
     expect(scopeFilter({}, NOW)).toBeUndefined();
   });
 

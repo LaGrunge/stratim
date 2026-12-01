@@ -73,16 +73,32 @@ export function setTheme(t: Theme) {
 }
 export const useTheme = () => useSyncExternalStore(theme.subscribe, theme.get);
 
-/** The repositories a list shows when its URL names none: VITE_DEFAULT_REPO (comma-separated) until chosen. */
+/** Repositories as "owner/name", comma-separated: the valid ones, once each, sorted. */
 export function parseRepos(s: string | null | undefined): string[] {
   return [...new Set((s ?? '').split(',').map((x) => x.trim()))].filter((x) => REPO_RE.test(x)).sort();
 }
-const scope = store<string[]>(parseRepos(load('stratim.scope') ?? import.meta.env.VITE_DEFAULT_REPO));
 
-export function setScope(repos: readonly string[]) {
-  const v = parseRepos(repos.join(','));
-  save('stratim.scope', v.join(','));
-  scope.set(v);
+function remove(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // no storage: nothing kept
+  }
 }
-export const getScope = scope.get;
-export const useScope = () => useSyncExternalStore(scope.subscribe, scope.get);
+
+/**
+ * The repositories the viewer chose for a list whose URL names none, or null:
+ * none chosen, the list then shows the user's own (lib/scope.ts).
+ */
+const initial = parseRepos(load('stratim.scope'));
+const chosen = store<string[] | null>(initial.length ? initial : null);
+
+/** Chooses the repositories in scope; none (or null) goes back to the user's own. */
+export function setScope(repos: readonly string[] | null) {
+  const v = parseRepos((repos ?? []).join(','));
+  if (v.length) save('stratim.scope', v.join(','));
+  else remove('stratim.scope');
+  chosen.set(v.length ? v : null);
+}
+export const getChosenScope = chosen.get;
+export const useChosenScope = () => useSyncExternalStore(chosen.subscribe, chosen.get);

@@ -263,6 +263,32 @@ A failed step, in `failed_steps` of a page and of a summary and in the `steps` o
 
 Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page or summary that did not change answers 304 without a body. The tag does not change with `event_id` or `eta_s`, which change without the pipelines: the `X-Stratim-Event-ID` header tells the current `event_id`, also with a 304, and the stream goes on from it. An answer is compressed with gzip for a client that sends `Accept-Encoding: gzip`, and the server's time is in the `Server-Timing` header.
 
+## Repositories
+
+`GET /api/v2/repos` lists the repositories of the user: the active ones the user has a permission on, as their forge told it at their last login or sync, and may read. The repository of the newest pipeline comes first, those without a pipeline last, by name. A bot token restricted to repositories lists only those. A client that shows the pipelines of "my repositories" asks for these first, then for their pipelines with `GET /api/v2/pipelines?repo=…` (up to 20 repositories at a time).
+
+| Parameter | Meaning                                        |
+| --------- | ---------------------------------------------- |
+| `limit`   | how many repositories, 1 to 200, 50 by default |
+
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "full_name": "owner/name",
+      "owner": "owner",
+      "name": "name",
+      "default_branch": "main",
+      "forge_url": "https://github.com/owner/name",
+      "private": true
+    }
+  ]
+}
+```
+
+`default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit` answers 400.
+
 ## Why a step failed
 
 When a step fails, its `step.failed` goes out at once. In the background the server then reads the step's log without escape sequences: all of its last 4000 lines, at most 2 MiB of them, and of the lines before them those that look like a cause, with 5 lines before and 30 after each, the first ones first, at most 2000 lines and 1 MiB. So the first compiler error of a build that went on with `ninja -k 0`, or an MTR test that failed early in a long run, is found as well as what the log ends with. It looks for the first cause by a fixed set of rules, the first that matches by the order below. When it finds one, a `step.explained` event follows with the fields of the `step.failed`, its severity, and the cause in `cause`:
