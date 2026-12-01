@@ -6644,6 +6644,23 @@ const docTemplate = `{
                 }
             }
         },
+        "Bucket": {
+            "type": "string",
+            "enum": [
+                "fix_ci",
+                "rerun_ci",
+                "approve",
+                "running",
+                "green"
+            ],
+            "x-enum-varnames": [
+                "BucketFixCI",
+                "BucketRerunCI",
+                "BucketApprove",
+                "BucketRunning",
+                "BucketGreen"
+            ]
+        },
         "CancelInfo": {
             "type": "object",
             "properties": {
@@ -8449,7 +8466,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "bucket": {
-                    "$ref": "#/definitions/view.Bucket"
+                    "$ref": "#/definitions/Bucket"
                 },
                 "created_at": {
                     "type": "string"
@@ -10240,23 +10257,6 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
-        },
-        "view.Bucket": {
-            "type": "string",
-            "enum": [
-                "fix_ci",
-                "rerun_ci",
-                "approve",
-                "running",
-                "green"
-            ],
-            "x-enum-varnames": [
-                "BucketFixCI",
-                "BucketRerunCI",
-                "BucketApprove",
-                "BucketRunning",
-                "BucketGreen"
-            ]
         }
     }
 }`

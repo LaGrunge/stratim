@@ -14,7 +14,7 @@
 
 // The home page paints from its last answer on a reload: the views of
 // Actions (the user's login, their pull requests, the heads) are kept in
-// localStorage and seed the query cache as stale data, so that the page
+// sessionStorage, so in this tab only, and seed the query cache as stale data, so that the page
 // paints at once and is read again behind it. Storage may be absent or full:
 // then the page just waits for the server.
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
@@ -32,7 +32,7 @@ interface Snap<T> {
 
 export function loadSnapshot<T>(name: string, now = Date.now()): { data: T; at: number } | undefined {
   try {
-    const raw = localStorage.getItem(PREFIX + name);
+    const raw = sessionStorage.getItem(PREFIX + name);
     if (!raw) return undefined;
     const s = JSON.parse(raw) as Snap<T>;
     if (s.v !== VERSION || typeof s.at !== 'number' || now - s.at > MAX_AGE_MS) return undefined;
@@ -44,7 +44,7 @@ export function loadSnapshot<T>(name: string, now = Date.now()): { data: T; at: 
 
 export function saveSnapshot<T>(name: string, data: T, at = Date.now()): void {
   try {
-    localStorage.setItem(PREFIX + name, JSON.stringify({ v: VERSION, at, data } satisfies Snap<T>));
+    sessionStorage.setItem(PREFIX + name, JSON.stringify({ v: VERSION, at, data } satisfies Snap<T>));
   } catch {
     // no storage, or full: the next reload waits for the server
   }
@@ -61,6 +61,20 @@ export function seed(qc: QueryClient, key: QueryKey, name: string): boolean {
   if (!s) return false;
   qc.setQueryData(key, s.data, { updatedAt: s.at });
   return true;
+}
+
+/** Forgets every snapshot: when the session ends or another user signs in. */
+export function clearSnapshots(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k?.startsWith(PREFIX)) keys.push(k);
+    }
+    for (const k of keys) sessionStorage.removeItem(k);
+  } catch {
+    // no storage: nothing kept
+  }
 }
 
 /** The name of a snapshot of a query: one per key. */

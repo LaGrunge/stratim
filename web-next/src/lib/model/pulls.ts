@@ -78,7 +78,7 @@ export function shortAge(iso: string | undefined, now: number): string {
 /** The next move of a row: what its button says, or the text in its place. */
 export type NextMove =
   | { t: 'cause'; label: 'Open cause' }
-  | { t: 'restart'; label: 'Restart failed' }
+  | { t: 'restart'; label: 'Restart failed' | 'Restart' }
   | { t: 'run'; label: 'Run CI' }
   | { t: 'approve'; label: 'Approve' }
   | { t: 'text'; label: string };
@@ -91,7 +91,8 @@ export function nextMove(p: PullView): NextMove {
         ? { t: 'cause', label: 'Open cause' }
         : { t: 'restart', label: 'Restart failed' };
     case 'rerun_ci':
-      return p.head ? { t: 'restart', label: 'Restart failed' } : { t: 'run', label: 'Run CI' };
+      // stopped, not failed: run it whole again
+      return p.head ? { t: 'restart', label: 'Restart' } : { t: 'run', label: 'Run CI' };
     case 'approve':
       return { t: 'approve', label: 'Approve' };
     case 'running':

@@ -38,7 +38,7 @@ import (
 )
 
 // Bucket is what a pull request waits for, as its CI tells it.
-type Bucket string
+type Bucket string //	@name	Bucket
 
 // The buckets, in the order the list has them.
 const (

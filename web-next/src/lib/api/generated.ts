@@ -60,6 +60,8 @@ export interface BotTokenRequest {
   scopes?: string[];
 }
 
+export type Bucket = 'fix_ci' | 'rerun_ci' | 'approve' | 'running' | 'green';
+
 export interface CancelRequest {
   reason?: string;
 }
@@ -605,8 +607,6 @@ export interface WorkflowView {
   status?: string;
   steps?: StepView[];
 }
-
-export type Bucket = 'fix_ci' | 'rerun_ci' | 'approve' | 'running' | 'green';
 
 /** The operations of API v2, by path (under /api) and method. */
 export interface Paths {

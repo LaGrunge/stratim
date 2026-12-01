@@ -15,6 +15,7 @@
 // A typed client of API v2 and the TanStack Query keys and options built on it.
 import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
+import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
   ExplainResult,
@@ -62,6 +63,7 @@ let leaving = false;
 function toLogin() {
   if (leaving || typeof window === 'undefined') return;
   leaving = true;
+  clearSnapshots();
   window.location.assign(apiPath('login'));
 }
 

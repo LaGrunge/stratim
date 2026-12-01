@@ -58,7 +58,7 @@ test.describe('Actions', () => {
     await expect(page.getByTestId('pull-3312')).toBeVisible();
     // what the page keeps is written once its answers are in
     await page.waitForFunction(
-      () => Object.keys(localStorage).filter((k) => k.startsWith('stratim.snap.')).length >= 3,
+      () => Object.keys(sessionStorage).filter((k) => k.startsWith('stratim.snap.')).length >= 3,
     );
     /** app start → content painted on three reloads, and the median */
     const reloads = async () => {
@@ -137,7 +137,7 @@ test.describe('Actions', () => {
     await expect(page.getByTestId('matrix')).toBeVisible();
   });
 
-  test('r restarts the failed checks of the row under the cursor', async ({ page }) => {
+  test('r restarts the row under the cursor: a stopped run whole', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('pull-3301').waitFor();
     // #3301 is the third row: Fix CI has two
@@ -147,6 +147,8 @@ test.describe('Actions', () => {
     await page.keyboard.press('r');
     const req = await post;
     expect(req.headers()['idempotency-key']).toBeTruthy();
+    // #3301 was stopped, not failed: all of it runs again
+    expect(req.postDataJSON()).toMatchObject({ failed_only: false });
     await expect(page.getByTestId('pull-3301').getByTestId('restarted')).toBeVisible();
   });
 });

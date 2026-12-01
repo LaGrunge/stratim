@@ -106,7 +106,7 @@ describe('nextMove', () => {
   });
 
   it('restarts a stopped run and asks for a run without one', () => {
-    expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') })).t).toBe('restart');
+    expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') }))).toEqual({ t: 'restart', label: 'Restart' });
     expect(nextMove(pull(1, 'rerun_ci')).t).toBe('run');
     expect(nextMove(pull(1, 'running')).label).toBe('CI running');
   });

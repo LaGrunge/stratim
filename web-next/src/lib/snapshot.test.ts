@@ -14,7 +14,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { loadSnapshot, MAX_AGE_MS, saveSnapshot, seed, snapName } from './snapshot';
+import { clearSnapshots, loadSnapshot, MAX_AGE_MS, saveSnapshot, seed, snapName } from './snapshot';
 import { createRollupLive } from './live/rollups';
 import type { PipelineEvent } from './api/types';
 
@@ -33,7 +33,7 @@ function memoryStorage(): Storage {
 }
 
 describe('snapshots', () => {
-  beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
+  beforeEach(() => vi.stubGlobal('sessionStorage', memoryStorage()));
   afterEach(() => vi.unstubAllGlobals());
 
   it('keeps a value with its time and gives it back', () => {
@@ -44,9 +44,9 @@ describe('snapshots', () => {
   it('forgets one older than a day, or of another version', () => {
     saveSnapshot('me', 'leonid', 1000);
     expect(loadSnapshot('me', 1000 + MAX_AGE_MS + 1)).toBeUndefined();
-    localStorage.setItem('stratim.snap.x', JSON.stringify({ v: 0, at: 1000, data: 1 }));
+    sessionStorage.setItem('stratim.snap.x', JSON.stringify({ v: 0, at: 1000, data: 1 }));
     expect(loadSnapshot('x', 2000)).toBeUndefined();
-    localStorage.setItem('stratim.snap.y', '{not json');
+    sessionStorage.setItem('stratim.snap.y', '{not json');
     expect(loadSnapshot('y', 2000)).toBeUndefined();
   });
 
@@ -64,8 +64,45 @@ describe('snapshots', () => {
     expect(seed(qc, ['other'], snapName(['other']))).toBe(false);
   });
 
+  it('forgets every snapshot at once, and only its own keys', () => {
+    saveSnapshot('me', 'leonid');
+    saveSnapshot('x', 1);
+    sessionStorage.setItem('other', 'kept');
+    clearSnapshots();
+    expect(loadSnapshot('me')).toBeUndefined();
+    expect(loadSnapshot('x')).toBeUndefined();
+    expect(sessionStorage.getItem('other')).toBe('kept');
+  });
+
+  // actionsData reads the theme off the document when it loads: none here
+  const checkOf = async () => {
+    vi.stubGlobal('document', { documentElement: { dataset: {} } });
+    vi.stubGlobal('localStorage', memoryStorage());
+    return (await import('./actionsData')).checkKeptLogin;
+  };
+
+  it('drops the snapshots and loads again when another user is signed in now', async () => {
+    saveSnapshot('me', 'leonid');
+    saveSnapshot('x', 1);
+    const check = await checkOf();
+    const reload = vi.fn();
+    expect(check('leonid', 'denis', reload)).toBe(true);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(loadSnapshot('x')).toBeUndefined();
+  });
+
+  it('keeps the snapshots when the same user is signed in, or none was kept', async () => {
+    saveSnapshot('me', 'leonid');
+    const check = await checkOf();
+    const reload = vi.fn();
+    expect(check('leonid', 'leonid', reload)).toBe(false);
+    expect(check('', 'leonid', reload)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(loadSnapshot('me')?.data).toBe('leonid');
+  });
+
   it('works without storage', () => {
-    vi.stubGlobal('localStorage', undefined);
+    vi.stubGlobal('sessionStorage', undefined);
     expect(() => saveSnapshot('me', 'x')).not.toThrow();
     expect(loadSnapshot('me')).toBeUndefined();
   });

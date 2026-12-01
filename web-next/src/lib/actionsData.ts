@@ -20,7 +20,7 @@ import { useEffect } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { q } from './api/client';
 import { getChosenScope } from './prefs';
-import { loadSnapshot, saveSnapshot, seed, snapName } from './snapshot';
+import { clearSnapshots, loadSnapshot, saveSnapshot, seed, snapName } from './snapshot';
 
 /** The repositories asked for: those chosen, or none (the server's default, the user's). */
 export const askedRepos = (): string[] => getChosenScope() ?? [];
@@ -36,6 +36,18 @@ export async function loadMe(qc: QueryClient): Promise<string> {
   } catch {
     return '';
   }
+}
+
+/**
+ * Checks the login a reload painted with against whoami's, read after the
+ * paint: another user signed in now drops every snapshot, and the page loads
+ * again from the server. True when it does.
+ */
+export function checkKeptLogin(kept: string, now: string, reload = () => window.location.reload()): boolean {
+  if (!kept || kept === now) return false;
+  clearSnapshots();
+  reload();
+  return true;
 }
 
 /** Loads a query for a route: from the kept snapshot when there is one, else from the server. */

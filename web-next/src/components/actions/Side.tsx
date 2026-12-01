@@ -89,7 +89,7 @@ function Latest({ now }: { now: number }) {
   const items = list.data?.pages[0]?.items.slice(0, LATEST) ?? [];
   return (
     <section className="side">
-      <h2>
+      <h2 className="side-h">
         Latest pipelines
         <Link to="/pipelines" className="r">
           all pipelines

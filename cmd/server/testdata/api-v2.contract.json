@@ -1367,6 +1367,16 @@
         }
       }
     },
+    "Bucket": {
+      "type": "string",
+      "enum": [
+        "fix_ci",
+        "rerun_ci",
+        "approve",
+        "running",
+        "green"
+      ]
+    },
     "CancelRequest": {
       "type": "object",
       "properties": {
@@ -2476,7 +2486,7 @@
           "type": "string"
         },
         "bucket": {
-          "$ref": "#/definitions/view.Bucket"
+          "$ref": "#/definitions/Bucket"
         },
         "created_at": {
           "type": "string"
@@ -2903,16 +2913,6 @@
           }
         }
       }
-    },
-    "view.Bucket": {
-      "type": "string",
-      "enum": [
-        "fix_ci",
-        "rerun_ci",
-        "approve",
-        "running",
-        "green"
-      ]
     }
   }
 }

@@ -21,7 +21,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { keys, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
-import { askedRepos, useKeep } from '../../lib/actionsData';
+import { askedRepos, checkKeptLogin, useKeep } from '../../lib/actionsData';
 import { useClock, useMe, useShortcuts } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import { groupByBucket, myMoves } from '../../lib/model/pulls';
@@ -45,8 +45,11 @@ export function ActionsPage() {
   // the login whoami tells wins over the one kept; a new one is kept for the next reload
   const me = whoami ?? loaded.me;
   useEffect(() => {
-    if (whoami) saveSnapshot('me', whoami);
-  }, [whoami]);
+    if (!whoami) return;
+    // painted with another user's kept answers: forget them and load again
+    if (checkKeptLogin(loaded.me, whoami)) return;
+    saveSnapshot('me', whoami);
+  }, [whoami, loaded.me]);
   const repo = useChosenScope() ?? askedRepos();
   const pullsQ = useQuery(q.pulls({ repo, author: me }));
   useKeep(q.pulls({ repo, author: me }).queryKey, pullsQ.data, pullsQ.dataUpdatedAt);
@@ -92,7 +95,8 @@ export function ActionsPage() {
       if (!p.head || acts[k]?.t === 'busy') return;
       setActs((a) => ({ ...a, [k]: { t: 'busy' } }));
       try {
-        const s = await restartPipeline(qc, p.head.id, true);
+        // a failed head restarts its failed workflows; a stopped one runs whole again
+        const s = await restartPipeline(qc, p.head.id, p.bucket === 'fix_ci');
         qc.setQueryData(keys.pipeline(s.id), s);
         qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
         setActs((a) => ({ ...a, [k]: { t: 'done', number: s.number } }));
