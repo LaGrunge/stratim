@@ -21,8 +21,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -295,4 +297,21 @@ func TestBotRoutesOnlyBelowV2(t *testing.T) {
 	bots.Handle(e.Group("/api/v2"), http.MethodGet, "/y", BotRoute{}, func(*gin.Context) {})
 	assert.Equal(t, []string{"GET /ci/api/v2/x"}, bots.Keys(), "below the root path's /api/v2 only")
 	assert.Len(t, e.Routes(), 3)
+}
+
+func TestCutReason(t *testing.T) {
+	ascii := strings.Repeat("x", botReasonLimit)
+	assert.Equal(t, ascii, cutReason(ascii), "a reason of the limit is whole")
+	assert.Equal(t, ascii, cutReason(ascii+"y"))
+	assert.Equal(t, "short", cutReason("short"))
+
+	// of 2, 3 and 4 bytes: after the leading "x" the limit falls within one
+	for _, r := range []string{"ж", "€", "😀"} {
+		long := "x" + strings.Repeat(r, botReasonLimit)
+		cut := cutReason(long)
+		assert.LessOrEqual(t, len(cut), botReasonLimit)
+		assert.Greater(t, len(cut), botReasonLimit-len(r), "cut at the character's start")
+		assert.True(t, utf8.ValidString(cut), "%q cut within a character", r)
+		assert.True(t, strings.HasPrefix(long, cut))
+	}
 }
