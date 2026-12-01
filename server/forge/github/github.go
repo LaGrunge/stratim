@@ -52,7 +52,10 @@ const (
 	statusDescriptionMax = 140
 )
 
-var _ forge.Describer = (*client)(nil)
+var (
+	_ forge.Describer = (*client)(nil)
+	_ forge.Linker    = (*client)(nil)
+)
 
 // Opts defines configuration options.
 type Opts struct {
@@ -107,6 +110,11 @@ func (c *client) Name() string {
 // URL returns the root url of a configured forge.
 func (c *client) URL() string {
 	return c.url
+}
+
+// CommitURL is the page of a commit of the repo on GitHub.
+func (c *client) CommitURL(repo *model.Repo, sha string) string {
+	return strings.TrimSuffix(repo.ForgeURL, "/") + "/commit/" + sha
 }
 
 // Capabilities tells what GitHub can do beyond a forge.

@@ -14,6 +14,8 @@
 
 package forge
 
+import "go.woodpecker-ci.org/woodpecker/v3/server/model"
+
 // Capabilities are what a forge can do beyond what every Forge does. The
 // server asks a forge what it can do, never which forge it is: a feature a
 // forge cannot carry is left out for that forge, and the server says so.
@@ -39,4 +41,11 @@ func CapabilitiesOf(f Forge) Capabilities {
 		return d.Capabilities()
 	}
 	return Capabilities{}
+}
+
+// Linker is a forge that tells the links of what it keeps, for the server to
+// hand out ready: a client never builds a link of a forge itself.
+type Linker interface {
+	// CommitURL is the page of a commit of the repo.
+	CommitURL(repo *model.Repo, sha string) string
 }

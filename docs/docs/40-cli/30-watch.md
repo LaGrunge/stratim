@@ -5,9 +5,10 @@
 ```shell
 woodpecker-cli pipeline watch owner/name 345
 woodpecker-cli pipeline watch owner/name last --exit-on failed
+woodpecker-cli pipeline watch owner/name --pr 57
 ```
 
-The arguments are those of `pipeline show`: the repository, by its full name or id, and the number of the pipeline, or `last` (the default) for the latest one. The watch logs in as the other commands do, with the server and token of the [configuration](./20-configuration.md). It reads the [pipeline events API](../20-usage/95-events-api.md) of the server: a server without it answers 404, and the watch exits with code 3 and says so.
+The arguments are those of `pipeline show`: the repository, by its full name or id, and the number of the pipeline, or `last` (the default) for the latest one. With `--pr`, `--commit` or `--branch` instead of a number, the watch follows the latest pipeline of the pull request, the commit (its sha or the start of it) or the branch; given together, the latest pipeline that has them all. The watch logs in as the other commands do, with the server and token of the [configuration](./20-configuration.md). It reads the [pipeline events API](../20-usage/95-events-api.md) of the server: a server without it answers 404, and the watch exits with code 3 and says so.
 
 ## Options
 
@@ -18,6 +19,9 @@ The arguments are those of `pipeline show`: the repository, by its full name or 
 | `--severity`   | the least severity of the events printed, `notice` by default; `info` adds the steps that succeeded, `debug` the steps that started                     |
 | `--timeout`    | how long to watch at most, e.g. `30m`; no limit by default                                                                                              |
 | `--cause-wait` | with `--exit-on failed`, how long to wait for the cause of the failure the server finds in the step's log, `10s` by default; `0` exits at once          |
+| `--pr`         | the latest pipeline of the pull request with this number                                                                                                |
+| `--commit`     | the latest pipeline of the commit, by its sha or the start of it                                                                                        |
+| `--branch`     | the latest pipeline of the branch                                                                                                                       |
 
 The events the condition is decided on are followed whatever `--severity` says: `--severity error` prints only the failures, and still exits once the pipeline ended.
 

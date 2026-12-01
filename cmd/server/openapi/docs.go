@@ -5134,6 +5134,123 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines": {
+            "get": {
+                "description": "The pipelines of a repo, newest first, a page at a time: next_cursor asks for the next page. The\nfilters select the pipelines of a branch, a commit (a sha or its start), a pull request (its number)\nor of one of the statuses given. The page is as it was after the event event_id: the events after\nit, from /api/v2/events, bring it up to date. With If-None-Match and the ETag of a page that did\nnot change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "List the pipelines of a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the id or the full name of the repo",
+                        "name": "repo",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the branch",
+                        "name": "branch",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "a sha or its start, 4 hex digits at least",
+                        "name": "commit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the number of a pull request",
+                        "name": "pull_request",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "statuses, separated by commas",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the next_cursor of the page before",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "pipelines on a page, 1 to 100",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/view.PipelinePage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    }
+                }
+            }
+        },
+        "/v2/pipelines/{pipeline_id}": {
+            "get": {
+                "description": "The pipeline with its workflows and their steps, as it was after the event event_id: the events\nafter it, from /api/v2/events, bring it up to date. With If-None-Match and the ETag of a summary\nthat did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the summary of a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/view.PipelineSummary"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
                 "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem. Needs push access to the repo; a bot token needs the restart scope and the repo among those it may\nuse. The body is optional.",
@@ -5224,7 +5341,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/api.WaitResult"
+                            "$ref": "#/definitions/view.WaitResult"
                         }
                     },
                     "204": {
@@ -6102,6 +6219,10 @@ const docTemplate = `{
                     }
                 },
                 "pr_milestone": {
+                    "type": "string"
+                },
+                "pull_request": {
+                    "description": "PullRequest is the number of the pull request of a pull request\nevent, as the forge numbers it (\"\" for other events): the number\nCI_COMMIT_PULL_REQUEST has, see PullRequestOf.",
                     "type": "string"
                 },
                 "ref": {
@@ -7100,81 +7221,6 @@ const docTemplate = `{
                 }
             }
         },
-        "api.WaitPipeline": {
-            "type": "object",
-            "properties": {
-                "branch": {
-                    "type": "string"
-                },
-                "eta_s": {
-                    "description": "ETAS is how many seconds it will still take, if that is known.",
-                    "type": "integer"
-                },
-                "finished": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "number": {
-                    "type": "integer"
-                },
-                "repo": {
-                    "type": "string"
-                },
-                "repo_id": {
-                    "type": "integer"
-                },
-                "started": {
-                    "type": "integer"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "steps": {
-                    "description": "Steps are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
-                    "type": "integer"
-                },
-                "steps_failed": {
-                    "type": "integer"
-                },
-                "steps_ok": {
-                    "type": "integer"
-                }
-            }
-        },
-        "api.WaitResult": {
-            "type": "object",
-            "properties": {
-                "event": {
-                    "description": "Event is the event after which the wait ended, as the event stream\nhas it; none when the condition was so already.",
-                    "type": "object"
-                },
-                "met": {
-                    "type": "boolean"
-                },
-                "pipeline": {
-                    "$ref": "#/definitions/api.WaitPipeline"
-                },
-                "reason": {
-                    "type": "string"
-                },
-                "step_status": {
-                    "description": "StepStatus is, of until=step:\u003cname\u003e, the status the steps of the name\nended with; of several that ended differently, the one that matters\nmost (error, failure, timeout, killed, canceled, declined, success,\nskipped).",
-                    "type": "string"
-                },
-                "summary": {
-                    "type": "string"
-                },
-                "until": {
-                    "description": "Until is the condition waited for.",
-                    "type": "string"
-                },
-                "v": {
-                    "type": "integer"
-                }
-            }
-        },
         "errors.PipelineError": {
             "type": "object",
             "properties": {
@@ -7800,6 +7846,295 @@ const docTemplate = `{
                 "status_note": {
                     "description": "StatusNote is a short note on the workflow its forge shows with the\nstatus, if it shows any (forge.Capabilities): a forge that took a\nstatus is sent it again when its note changes.",
                     "type": "string"
+                }
+            }
+        },
+        "view.PipelinePage": {
+            "type": "object",
+            "properties": {
+                "event_id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/view.PipelineView"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "view.PipelineSummary": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "branch": {
+                    "type": "string"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "created": {
+                    "type": "integer"
+                },
+                "eta_s": {
+                    "description": "ETAS is how many seconds it will still take, if that is known.",
+                    "type": "integer"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "event_id": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "description": "Failed are the steps that failed, their failure not ignored, the first\n5 of them, without their errors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/view.StepView"
+                    }
+                },
+                "finished": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "pr_url": {
+                    "type": "string"
+                },
+                "pull_request": {
+                    "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "started": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "description": "Steps are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
+                    "type": "integer"
+                },
+                "steps_failed": {
+                    "type": "integer"
+                },
+                "steps_ok": {
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
+                    "type": "string"
+                },
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/view.WorkflowView"
+                    }
+                }
+            }
+        },
+        "view.PipelineView": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "branch": {
+                    "type": "string"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "created": {
+                    "type": "integer"
+                },
+                "eta_s": {
+                    "description": "ETAS is how many seconds it will still take, if that is known.",
+                    "type": "integer"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "failed": {
+                    "description": "Failed are the steps that failed, their failure not ignored, the first\n5 of them, without their errors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/view.StepView"
+                    }
+                },
+                "finished": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "pr_url": {
+                    "type": "string"
+                },
+                "pull_request": {
+                    "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "started": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "description": "Steps are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
+                    "type": "integer"
+                },
+                "steps_failed": {
+                    "type": "integer"
+                },
+                "steps_ok": {
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
+                    "type": "string"
+                }
+            }
+        },
+        "view.StepView": {
+            "type": "object",
+            "properties": {
+                "duration_s": {
+                    "description": "DurationS is how long it ran, once it ended.",
+                    "type": "integer"
+                },
+                "error": {
+                    "description": "Error is why it could not run or ended, cut to 200 characters.",
+                    "type": "string"
+                },
+                "exit_code": {
+                    "description": "ExitCode is set once a step that started ended.",
+                    "type": "integer"
+                },
+                "finished": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "ignored": {
+                    "description": "Ignored marks a failed step whose failure does not fail its workflow.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "started": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "workflow": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "view.WaitResult": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "description": "Event is the event after which the wait ended, as the event stream\nhas it; none when the condition was so already.",
+                    "type": "object"
+                },
+                "met": {
+                    "type": "boolean"
+                },
+                "pipeline": {
+                    "$ref": "#/definitions/view.PipelineView"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "step_status": {
+                    "description": "StepStatus is, of until=step:\u003cname\u003e, the status the steps of the name\nended with; of several that ended differently, the one that matters\nmost (error, failure, timeout, killed, canceled, declined, success,\nskipped).",
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "until": {
+                    "description": "Until is the condition waited for.",
+                    "type": "string"
+                },
+                "v": {
+                    "type": "integer"
+                }
+            }
+        },
+        "view.WorkflowView": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "finished": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "started": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/view.StepView"
+                    }
                 }
             }
         }

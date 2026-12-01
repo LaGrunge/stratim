@@ -3123,6 +3123,68 @@ func (_c *MockClient_PipelineEvents_Call) RunAndReturn(run func(ctx context.Cont
 	return _c
 }
 
+// PipelineFind provides a mock function for the type MockClient
+func (_mock *MockClient) PipelineFind(opt woodpecker.PipelineFindOptions) (*woodpecker.PipelinePage, error) {
+	ret := _mock.Called(opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineFind")
+	}
+
+	var r0 *woodpecker.PipelinePage
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.PipelineFindOptions) (*woodpecker.PipelinePage, error)); ok {
+		return returnFunc(opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.PipelineFindOptions) *woodpecker.PipelinePage); ok {
+		r0 = returnFunc(opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.PipelinePage)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(woodpecker.PipelineFindOptions) error); ok {
+		r1 = returnFunc(opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_PipelineFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineFind'
+type MockClient_PipelineFind_Call struct {
+	*mock.Call
+}
+
+// PipelineFind is a helper method to define mock.On call
+//   - opt woodpecker.PipelineFindOptions
+func (_e *MockClient_Expecter) PipelineFind(opt any) *MockClient_PipelineFind_Call {
+	return &MockClient_PipelineFind_Call{Call: _e.mock.On("PipelineFind", opt)}
+}
+
+func (_c *MockClient_PipelineFind_Call) Run(run func(opt woodpecker.PipelineFindOptions)) *MockClient_PipelineFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 woodpecker.PipelineFindOptions
+		if args[0] != nil {
+			arg0 = args[0].(woodpecker.PipelineFindOptions)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_PipelineFind_Call) Return(pipelinePage *woodpecker.PipelinePage, err error) *MockClient_PipelineFind_Call {
+	_c.Call.Return(pipelinePage, err)
+	return _c
+}
+
+func (_c *MockClient_PipelineFind_Call) RunAndReturn(run func(opt woodpecker.PipelineFindOptions) (*woodpecker.PipelinePage, error)) *MockClient_PipelineFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineLast provides a mock function for the type MockClient
 func (_mock *MockClient) PipelineLast(repoID int64, opt woodpecker.PipelineLastOptions) (*woodpecker.Pipeline, error) {
 	ret := _mock.Called(repoID, opt)
@@ -3708,6 +3770,68 @@ func (_c *MockClient_PipelineStop_Call) Return(err error) *MockClient_PipelineSt
 }
 
 func (_c *MockClient_PipelineStop_Call) RunAndReturn(run func(repoID int64, pipeline int64) error) *MockClient_PipelineStop_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PipelineSummary provides a mock function for the type MockClient
+func (_mock *MockClient) PipelineSummary(pipelineID int64) (*woodpecker.PipelineSummary, error) {
+	ret := _mock.Called(pipelineID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineSummary")
+	}
+
+	var r0 *woodpecker.PipelineSummary
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.PipelineSummary, error)); ok {
+		return returnFunc(pipelineID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.PipelineSummary); ok {
+		r0 = returnFunc(pipelineID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.PipelineSummary)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(pipelineID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_PipelineSummary_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineSummary'
+type MockClient_PipelineSummary_Call struct {
+	*mock.Call
+}
+
+// PipelineSummary is a helper method to define mock.On call
+//   - pipelineID int64
+func (_e *MockClient_Expecter) PipelineSummary(pipelineID any) *MockClient_PipelineSummary_Call {
+	return &MockClient_PipelineSummary_Call{Call: _e.mock.On("PipelineSummary", pipelineID)}
+}
+
+func (_c *MockClient_PipelineSummary_Call) Run(run func(pipelineID int64)) *MockClient_PipelineSummary_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_PipelineSummary_Call) Return(pipelineSummary *woodpecker.PipelineSummary, err error) *MockClient_PipelineSummary_Call {
+	_c.Call.Return(pipelineSummary, err)
+	return _c
+}
+
+func (_c *MockClient_PipelineSummary_Call) RunAndReturn(run func(pipelineID int64) (*woodpecker.PipelineSummary, error)) *MockClient_PipelineSummary_Call {
 	_c.Call.Return(run)
 	return _c
 }
