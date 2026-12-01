@@ -24,9 +24,11 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
@@ -277,6 +279,17 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		v2 := apiBase.Group("/v2")
 		v2.Use(middleware.ServerTiming(time.Now))
+		views := &view.Service{
+			Hub:       server.Config.Services.Events,
+			Durations: server.Config.Services.Durations,
+			ForgeOf: func(repo *model.Repo) (forge.Forge, error) {
+				if server.Config.Services.Manager == nil {
+					return nil, session.ErrNoForge
+				}
+				return server.Config.Services.Manager.ForgeFromRepo(repo)
+			},
+			Host: server.Config.Server.Host,
+		}
 		{
 			// the only routes open to bot tokens, with the scope each needs
 			read := func(audit session.BotAudit) session.BotRoute {
@@ -287,12 +300,16 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
 			bots.Handle(v2, http.MethodGet, "/events", read(session.BotAuditNone),
 				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
+			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
+			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),
+				middleware.Gzip, session.MustUser(), api.PipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),
-				middleware.LongLived, session.MustUser(), api.WaitPipelineV2(server.Config.Services.Events, server.Config.Services.Durations))
+				middleware.LongLived, session.MustUser(), api.WaitPipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/explain", read(session.BotAuditStep),
-				session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
+				middleware.Gzip, session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log", read(session.BotAuditStep),
-				session.MustUser(), api.StepLogV2(server.Config.Services.LogWindows))
+				middleware.Gzip, session.MustUser(), api.StepLogV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 				session.MustUser(), api.RestartPipelineV2)

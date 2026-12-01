@@ -98,24 +98,7 @@ type PipelineWaitResult struct {
 }
 
 // PipelineWaitInfo is the pipeline of a PipelineWaitResult.
-type PipelineWaitInfo struct {
-	ID       int64  `json:"id"`
-	RepoID   int64  `json:"repo_id"`
-	Repo     string `json:"repo"`
-	Number   int64  `json:"number"`
-	Branch   string `json:"branch,omitempty"`
-	Status   string `json:"status"`
-	Started  int64  `json:"started,omitempty"`
-	Finished int64  `json:"finished,omitempty"`
-	// Steps are the steps that are not skipped, StepsOK the ones that
-	// succeeded and StepsFailed the ones that failed, their failure not
-	// ignored.
-	Steps       int `json:"steps"`
-	StepsOK     int `json:"steps_ok"`
-	StepsFailed int `json:"steps_failed"`
-	// ETAS is how many seconds it will still take, if that is known.
-	ETAS *int64 `json:"eta_s,omitempty"`
-}
+type PipelineWaitInfo = PipelineView
 
 // PipelineWait waits until a condition of the pipeline with the id is met,
 // at most the timeout. A wait whose timeout passed first, or that the server

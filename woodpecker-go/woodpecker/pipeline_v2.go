@@ -1,0 +1,152 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package woodpecker
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+const (
+	pathPipelinesV2 = "%s/api/v2/pipelines"
+	pathPipelineV2  = "%s/api/v2/pipelines/%d"
+)
+
+// PipelineView is a pipeline as API v2 tells of it: the twin of the
+// server's view.PipelineView. Its repo and branch are cut as the events cut
+// them, and its fields are named as theirs.
+type PipelineView struct {
+	ID     int64  `json:"id"`
+	RepoID int64  `json:"repo_id"`
+	Repo   string `json:"repo"`
+	Number int64  `json:"number"`
+	Event  string `json:"event"`
+	Branch string `json:"branch,omitempty"`
+	Commit string `json:"commit"`
+	// PullRequest is the number of the pull request of a pull request
+	// pipeline, as the forge numbers it.
+	PullRequest string `json:"pull_request,omitempty"`
+	// Title is the first line of the commit message or the pull request's
+	// title, cut to 200 characters: text of whoever wrote it.
+	Title    string `json:"title,omitempty"`
+	Author   string `json:"author,omitempty"`
+	Status   string `json:"status"`
+	Created  int64  `json:"created"`
+	Started  int64  `json:"started,omitempty"`
+	Finished int64  `json:"finished,omitempty"`
+	// Steps are the steps that are not skipped, StepsOK the ones that
+	// succeeded and StepsFailed the ones that failed, their failure not
+	// ignored.
+	Steps       int `json:"steps"`
+	StepsOK     int `json:"steps_ok"`
+	StepsFailed int `json:"steps_failed"`
+	// ETAS is how many seconds it will still take, if that is known.
+	ETAS *int64 `json:"eta_s,omitempty"`
+	// Failed are the first 5 steps that failed, their failure not ignored.
+	Failed []StepView `json:"failed,omitempty"`
+	// URL is the page of the pipeline on the server; CommitURL the page of
+	// its commit on the forge, if the forge tells it; PullRequestURL the page of its
+	// pull request on the forge.
+	URL            string `json:"url"`
+	CommitURL      string `json:"commit_url,omitempty"`
+	PullRequestURL string `json:"pr_url,omitempty"`
+}
+
+// StepView is a step as API v2 tells of it.
+type StepView struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	WorkflowID int64  `json:"workflow_id"`
+	Workflow   string `json:"workflow"`
+	Status     string `json:"status"`
+	// ExitCode is set once a step that started ended.
+	ExitCode *int `json:"exit_code,omitempty"`
+	// Ignored marks a failed step whose failure does not fail its workflow.
+	Ignored  bool  `json:"ignored,omitempty"`
+	Started  int64 `json:"started,omitempty"`
+	Finished int64 `json:"finished,omitempty"`
+	// DurationS is how long it ran, once it ended.
+	DurationS *int64 `json:"duration_s,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// WorkflowView is a workflow of a PipelineSummary, with its steps.
+type WorkflowView struct {
+	ID       int64      `json:"id"`
+	Name     string     `json:"name"`
+	Status   string     `json:"status"`
+	Started  int64      `json:"started,omitempty"`
+	Finished int64      `json:"finished,omitempty"`
+	Error    string     `json:"error,omitempty"`
+	Steps    []StepView `json:"steps"`
+}
+
+// PipelineSummary is a pipeline with its workflows and their steps, as it
+// was after the event EventID: the events after it bring it up to date.
+type PipelineSummary struct {
+	PipelineView
+	EventID   int64          `json:"event_id"`
+	Workflows []WorkflowView `json:"workflows"`
+}
+
+// PipelinePage is a page of the pipelines of a repo, newest first.
+// NextCursor asks for the next page; none when this is the last.
+type PipelinePage struct {
+	Items      []PipelineView `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	EventID    int64          `json:"event_id"`
+}
+
+// PipelineFindOptions select the pipelines of a repo: of a branch, a commit
+// (a sha or its start), a pull request (its number), in one of the
+// statuses; a page of Limit at most (20 if 0), after Cursor.
+type PipelineFindOptions struct {
+	// Repo is the id or the full name of the repo.
+	Repo        string
+	Branch      string
+	Commit      string
+	PullRequest string
+	Statuses    []string
+	Cursor      string
+	Limit       int
+}
+
+// PipelineFind returns a page of the pipelines of a repo, newest first.
+func (c *client) PipelineFind(opt PipelineFindOptions) (*PipelinePage, error) {
+	query := url.Values{}
+	query.Set("repo", opt.Repo)
+	for key, value := range map[string]string{
+		"branch": opt.Branch, "commit": opt.Commit, "pull_request": opt.PullRequest, "cursor": opt.Cursor,
+		"status": strings.Join(opt.Statuses, ","),
+	} {
+		if value != "" {
+			query.Set(key, value)
+		}
+	}
+	if opt.Limit > 0 {
+		query.Set("limit", strconv.Itoa(opt.Limit))
+	}
+	out := new(PipelinePage)
+	return out, c.get(fmt.Sprintf(pathPipelinesV2, c.addr)+"?"+query.Encode(), out)
+}
+
+// PipelineSummary returns the pipeline with the id, with its workflows and
+// their steps.
+func (c *client) PipelineSummary(pipelineID int64) (*PipelineSummary, error) {
+	out := new(PipelineSummary)
+	return out, c.get(fmt.Sprintf(pathPipelineV2, c.addr, pipelineID), out)
+}

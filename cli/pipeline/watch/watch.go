@@ -41,6 +41,8 @@ var Command = &cli.Command{
 	Usage:     "follow a pipeline, one line per event, and exit with how it went",
 	ArgsUsage: "<repo-id|repo-full-name> [pipeline-number|last]",
 	Description: `Follows the events of a pipeline over /api/v2 until the condition of --exit-on is met.
+The pipeline is the one of the number, the latest one, or the latest one of a pull
+request, a commit or a branch with --pr, --commit or --branch.
 
 Exit codes: 0 the pipeline succeeded, or ended without failing with --exit-on failed;
 1 it failed or timed out, or with --exit-on failed a step or workflow failed before its end;
@@ -68,6 +70,18 @@ cannot be reached, does not serve /api/v2 or refuses the login; 4 --timeout pass
 			Name:  "timeout",
 			Usage: "how long to watch at most, 0 for no limit",
 		},
+		&cli.StringFlag{
+			Name:  "pr",
+			Usage: "watch the latest pipeline of the pull request with this number",
+		},
+		&cli.StringFlag{
+			Name:  "commit",
+			Usage: "watch the latest pipeline of the commit, its sha or the start of it",
+		},
+		&cli.StringFlag{
+			Name:  "branch",
+			Usage: "watch the latest pipeline of the branch",
+		},
 		&cli.DurationFlag{
 			Name:  "cause-wait",
 			Usage: "with --exit-on failed, how long to wait for the cause of the failure found in the log",
@@ -88,7 +102,8 @@ func run(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return cli.Exit(describe(err), ExitError)
 	}
-	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1))
+	find := Find{PullRequest: c.String("pr"), Commit: c.String("commit"), Branch: c.String("branch")}
+	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find)
 	if err != nil {
 		code, err := exitFor(ctx, opt.Timeout, err)
 		return cli.Exit(err.Error(), code)
@@ -108,14 +123,14 @@ func run(ctx context.Context, c *cli.Command) error {
 
 // resolveContext is resolve, given up on when the context ends: the
 // lookups of the client take no context.
-func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string) (Target, error) {
+func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find) (Target, error) {
 	type resolved struct {
 		target Target
 		err    error
 	}
 	done := make(chan resolved, 1)
 	go func() {
-		target, err := resolve(client, repoArg, pipelineArg)
+		target, err := resolve(client, repoArg, pipelineArg, find)
 		done <- resolved{target, err}
 	}()
 	select {
@@ -153,9 +168,33 @@ func parseOptions(c *cli.Command) (Options, error) {
 	return opt, nil
 }
 
+// Find selects the latest pipeline of a pull request, a commit or a branch;
+// the zero Find none.
+type Find struct {
+	PullRequest, Commit, Branch string
+}
+
+func (f Find) set() bool { return f.PullRequest != "" || f.Commit != "" || f.Branch != "" }
+
+func (f Find) String() string {
+	var parts []string
+	for _, p := range [][2]string{{"pull request", f.PullRequest}, {"commit", f.Commit}, {"branch", f.Branch}} {
+		if p[1] != "" {
+			parts = append(parts, p[0]+" "+p[1])
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 // resolve looks up the pipeline of a repository by its number, the latest
-// one with "last" or none.
-func resolve(client woodpecker.Client, repoArg, pipelineArg string) (Target, error) {
+// one with "last" or none, or the latest one find selects.
+func resolve(client woodpecker.Client, repoArg, pipelineArg string, find Find) (Target, error) {
+	if find.set() {
+		if pipelineArg != "" {
+			return Target{}, errors.New("give a pipeline number or --pr, --commit, --branch, not both")
+		}
+		return resolveFind(client, repoArg, find)
+	}
 	repoID, err := internal.ParseRepo(client, repoArg)
 	if err != nil {
 		return Target{}, err
@@ -184,6 +223,32 @@ func resolve(client woodpecker.Client, repoArg, pipelineArg string) (Target, err
 		if repo, err := client.Repo(repoID); err == nil {
 			name = repo.FullName
 		}
+	}
+	return Target{
+		PipelineID: pipeline.ID,
+		Name:       fmt.Sprintf("%s #%d", name, pipeline.Number),
+		Status:     pipeline.Status,
+	}, nil
+}
+
+// resolveFind looks up the latest pipeline of a repository find selects.
+func resolveFind(client woodpecker.Client, repoArg string, find Find) (Target, error) {
+	if repoArg == "" {
+		return Target{}, errors.New("want a repository")
+	}
+	page, err := client.PipelineFind(woodpecker.PipelineFindOptions{
+		Repo: repoArg, PullRequest: find.PullRequest, Commit: find.Commit, Branch: find.Branch, Limit: 1,
+	})
+	if err != nil {
+		return Target{}, fmt.Errorf("cannot find the latest pipeline of %s: %w", find, err)
+	}
+	if len(page.Items) == 0 {
+		return Target{}, fmt.Errorf("no pipeline of %s", find)
+	}
+	pipeline := page.Items[0]
+	name := repoArg
+	if !strings.Contains(name, "/") {
+		name = pipeline.Repo
 	}
 	return Target{
 		PipelineID: pipeline.ID,

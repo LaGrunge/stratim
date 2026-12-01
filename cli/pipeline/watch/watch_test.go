@@ -57,6 +57,18 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 		case <-time.After(time.Second):
 		}
 	})
+	mux.HandleFunc("/api/v2/pipelines", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		assert.Equal(t, "1", q.Get("limit"))
+		switch {
+		case q.Get("repo") != "owner/name" && q.Get("repo") != "7":
+			http.Error(w, "not found", http.StatusNotFound)
+		case q.Get("pull_request") == "7", q.Get("commit") == "abcd", q.Get("branch") == "main":
+			_, _ = w.Write([]byte(`{"items":[{"id":812,"number":345,"repo":"owner/name","status":"running"}],"event_id":1}`))
+		default:
+			_, _ = w.Write([]byte(`{"items":[],"event_id":1}`))
+		}
+	})
 	mux.Handle("/api/v2/", srv)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
@@ -103,6 +115,22 @@ func TestCommand(t *testing.T) {
 	assert.Equal(t, ExitFailed, code, "the latest pipeline")
 }
 
+// TestCommandFind: --pr, --commit and --branch watch the latest pipeline of
+// a pull request, a commit or a branch.
+func TestCommandFind(t *testing.T) {
+	for _, args := range [][]string{
+		{"--pr", "7", "owner/name"},
+		{"--commit", "abcd", "owner/name"},
+		{"--branch", "main", "7"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			code, out, _ := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, args...)
+			assert.Equal(t, ExitSuccess, code)
+			assert.Contains(t, out, "owner/name #345 (pipeline 812) until finished")
+		})
+	}
+}
+
 func TestCommandErrors(t *testing.T) {
 	for _, tc := range []struct {
 		args    []string
@@ -117,6 +145,9 @@ func TestCommandErrors(t *testing.T) {
 		{[]string{"--timeout", "-1s", "owner/name", "345"}, "--timeout and --cause-wait cannot be negative"},
 		{[]string{"--cause-wait", "-1s", "owner/name", "345"}, "--timeout and --cause-wait cannot be negative"},
 		{[]string{"owner/name", "347"}, "cannot find pipeline 347: the server answered 500: ?[2Jboom? now\n"},
+		{[]string{"--pr", "9", "owner/name"}, "no pipeline of pull request 9"},
+		{[]string{"--pr", "7", "owner/name", "345"}, "give a pipeline number or --pr, --commit, --branch, not both"},
+		{[]string{"--branch", "main", "other/repo"}, "cannot find the latest pipeline of branch main"},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
 			code, _, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, tc.args...)

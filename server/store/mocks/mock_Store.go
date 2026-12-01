@@ -5696,6 +5696,74 @@ func (_c *MockStore_PipelineConfigCreate_Call) RunAndReturn(run func(pipelineCon
 	return _c
 }
 
+// PipelineFind provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
+	ret := _mock.Called(repoID, q)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineFind")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.PipelineQuery) ([]*model.Pipeline, error)); ok {
+		return returnFunc(repoID, q)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.PipelineQuery) []*model.Pipeline); ok {
+		r0 = returnFunc(repoID, q)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, *model.PipelineQuery) error); ok {
+		r1 = returnFunc(repoID, q)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineFind'
+type MockStore_PipelineFind_Call struct {
+	*mock.Call
+}
+
+// PipelineFind is a helper method to define mock.On call
+//   - repoID int64
+//   - q *model.PipelineQuery
+func (_e *MockStore_Expecter) PipelineFind(repoID any, q any) *MockStore_PipelineFind_Call {
+	return &MockStore_PipelineFind_Call{Call: _e.mock.On("PipelineFind", repoID, q)}
+}
+
+func (_c *MockStore_PipelineFind_Call) Run(run func(repoID int64, q *model.PipelineQuery)) *MockStore_PipelineFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 *model.PipelineQuery
+		if args[1] != nil {
+			arg1 = args[1].(*model.PipelineQuery)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineFind_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_PipelineFind_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineFind_Call) RunAndReturn(run func(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error)) *MockStore_PipelineFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineFinish provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
 	ret := _mock.Called(pipeline)
@@ -9007,6 +9075,77 @@ func (_c *MockStore_WorkflowStart_Call) Return(b bool, err error) *MockStore_Wor
 }
 
 func (_c *MockStore_WorkflowStart_Call) RunAndReturn(run func(workflow *model.Workflow) (bool, error)) *MockStore_WorkflowStart_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WorkflowTrees provides a mock function for the type MockStore
+func (_mock *MockStore) WorkflowTrees(pipelineIDs ...int64) (map[int64][]*model.Workflow, error) {
+	var tmpRet mock.Arguments
+	if len(pipelineIDs) > 0 {
+		tmpRet = _mock.Called(pipelineIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for WorkflowTrees")
+	}
+
+	var r0 map[int64][]*model.Workflow
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64][]*model.Workflow, error)); ok {
+		return returnFunc(pipelineIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64][]*model.Workflow); ok {
+		r0 = returnFunc(pipelineIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64][]*model.Workflow)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(pipelineIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_WorkflowTrees_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WorkflowTrees'
+type MockStore_WorkflowTrees_Call struct {
+	*mock.Call
+}
+
+// WorkflowTrees is a helper method to define mock.On call
+//   - pipelineIDs ...int64
+func (_e *MockStore_Expecter) WorkflowTrees(pipelineIDs ...any) *MockStore_WorkflowTrees_Call {
+	return &MockStore_WorkflowTrees_Call{Call: _e.mock.On("WorkflowTrees",
+		append([]any{}, pipelineIDs...)...)}
+}
+
+func (_c *MockStore_WorkflowTrees_Call) Run(run func(pipelineIDs ...int64)) *MockStore_WorkflowTrees_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_WorkflowTrees_Call) Return(int64ToWorkflows map[int64][]*model.Workflow, err error) *MockStore_WorkflowTrees_Call {
+	_c.Call.Return(int64ToWorkflows, err)
+	return _c
+}
+
+func (_c *MockStore_WorkflowTrees_Call) RunAndReturn(run func(pipelineIDs ...int64) (map[int64][]*model.Workflow, error)) *MockStore_WorkflowTrees_Call {
 	_c.Call.Return(run)
 	return _c
 }

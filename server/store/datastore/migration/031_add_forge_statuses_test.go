@@ -151,7 +151,7 @@ func TestAddForgeStatusesKeepsIndexes(t *testing.T) {
 		assert.Equal(t, typ, after[name], "index %s", name)
 	}
 	assert.Equal(t, schemas.UniqueType, after["s"], "UQE_pipelines_s")
-	assert.Equal(t, schemas.IndexType, after["repo_id"], "IDX_pipelines_repo_id")
+	assert.Equal(t, schemas.IndexType, after["pipelines_repo_branch"], "IDX_pipelines_pipelines_repo_branch")
 	assert.Equal(t, schemas.IndexType, after["created"], "IDX_pipelines_created")
 }
 
