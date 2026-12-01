@@ -7661,7 +7661,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "failed_steps": {
-                    "description": "FailedSteps are the steps that failed, their failure not ignored, the\nfirst 5 of them, without their errors.",
+                    "description": "FailedSteps are the steps that failed, their failure not ignored, the\nfirst 5 of them, without their errors, each with its cause once found.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/StepView"
@@ -7756,7 +7756,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "failed_steps": {
-                    "description": "FailedSteps are the steps that failed, their failure not ignored, the\nfirst 5 of them, without their errors.",
+                    "description": "FailedSteps are the steps that failed, their failure not ignored, the\nfirst 5 of them, without their errors, each with its cause once found.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/StepView"
@@ -8502,6 +8502,31 @@ const docTemplate = `{
                 }
             }
         },
+        "StepCause": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "description": "Confidence is high, medium or low.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind names what found it: oom, timeout, error, mtr, panic, gtest,\ncrash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.",
+                    "type": "string"
+                },
+                "line": {
+                    "description": "Line is the number of the log line it is at, as the UI shows it, if\nit is at one.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is one line about it, at most 160 characters: text of the log.",
+                    "type": "string"
+                },
+                "untrusted": {
+                    "description": "Untrusted is always true: the title is text of the log.",
+                    "type": "boolean"
+                }
+            }
+        },
         "StepExplanation": {
             "type": "object",
             "properties": {
@@ -8559,6 +8584,14 @@ const docTemplate = `{
         "StepView": {
             "type": "object",
             "properties": {
+                "cause": {
+                    "description": "Cause is the first cause found in the log of a step that failed, once\nthe server found it in the background: none before, nor for a step\nit found none of, nor in the result of a wait, which is small.\n/api/v2/steps/{id}/explain tells all, with the lines of the log.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/StepCause"
+                        }
+                    ]
+                },
                 "duration_s": {
                     "description": "DurationS is how long it ran, once it ended.",
                     "type": "integer"

@@ -290,8 +290,8 @@ func TestPipelineV2Summary(t *testing.T) {
 // its handler: it looks the user up, as the server's session does.
 const userLookups = 1
 
-// TestPipelinesV2Queries: a page and a summary take five queries at most,
-// however many pipelines, workflows and steps they tell of.
+// TestPipelinesV2Queries: a page and a summary take six queries at most,
+// however many pipelines, workflows, steps and causes they tell of.
 func TestPipelinesV2Queries(t *testing.T) {
 	env := newEventsV2Env(t)
 	ps := env.seed(t, env.mine)
@@ -300,11 +300,64 @@ func TestPipelinesV2Queries(t *testing.T) {
 	count := queries(t)
 	page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&limit=10")
 	assert.Len(t, page.Items, 10)
-	assert.LessOrEqual(t, count()-userLookups, uint64(5), "a page")
+	assert.LessOrEqual(t, count()-userLookups, uint64(6), "a page")
 
 	count = queries(t)
 	fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
-	assert.LessOrEqual(t, count()-userLookups, uint64(5), "a summary")
+	assert.LessOrEqual(t, count()-userLookups, uint64(6), "a summary")
+
+	count = queries(t)
+	fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[0].ID))
+	assert.LessOrEqual(t, count()-userLookups, uint64(5), "a summary without a failed step reads no causes")
+}
+
+// TestPipelinesV2Causes: the failed steps of a page and of a summary tell
+// the cause the server found of them, the others none.
+func TestPipelinesV2Causes(t *testing.T) {
+	env := newEventsV2Env(t)
+	ps := env.seed(t, env.mine)
+	steps, err := env.store.StepList(ps[1].ID)
+	require.NoError(t, err)
+	byName := make(map[string]*model.Step)
+	for _, s := range steps {
+		byName[s.Name] = s
+	}
+	before := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
+	assert.Nil(t, before.Workflows[0].Steps[0].Cause, "none found yet")
+
+	for _, s := range []*model.Step{byName["test"], byName["lint"]} {
+		require.NoError(t, env.store.StepCauseSave(&model.StepCause{
+			StepID: s.ID, PipelineID: ps[1].ID, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
+			Confidence: "high", Created: 100,
+		}))
+	}
+	want := &view.CauseView{Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2, Confidence: "high", Untrusted: true}
+
+	sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
+	require.Len(t, sum.Workflows[0].Steps, 2)
+	assert.Equal(t, want, sum.Workflows[0].Steps[0].Cause)
+	assert.Nil(t, sum.Workflows[0].Steps[1].Cause, "not of a step that succeeded")
+	require.Len(t, sum.FailedSteps, 1)
+	assert.Equal(t, want, sum.FailedSteps[0].Cause)
+
+	page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine")
+	for _, item := range page.Items {
+		if item.ID != ps[1].ID {
+			for _, s := range item.FailedSteps {
+				assert.Nil(t, s.Cause, "pipeline %d", item.ID)
+			}
+			continue
+		}
+		require.Len(t, item.FailedSteps, 1)
+		assert.Equal(t, want, item.FailedSteps[0].Cause)
+	}
+
+	resp := env.fetch(t, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	require.NoError(t, err)
+	assert.Contains(t, string(body),
+		`"cause":{"kind":"gtest","title":"gtest: A.B failed at t.cc:12","line":2,"confidence":"high","untrusted":true}`)
 }
 
 func TestPipelinesV2Gzip(t *testing.T) {

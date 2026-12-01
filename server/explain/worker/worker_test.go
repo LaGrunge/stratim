@@ -17,7 +17,9 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,6 +73,29 @@ func (s steps) StepLoad(pipelineID, stepID int64) (*model.Step, error) {
 		return step, nil
 	}
 	return nil, types.ErrRecordNotExist
+}
+
+func (steps) StepCauseSave(*model.StepCause) error { return nil }
+
+// keeping is a store that keeps the causes, or fails to with err.
+type keeping struct {
+	steps
+	err   error
+	mu    sync.Mutex
+	saved []*model.StepCause
+}
+
+func (k *keeping) StepCauseSave(c *model.StepCause) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.saved = append(k.saved, c)
+	return k.err
+}
+
+func (k *keeping) causes() []*model.StepCause {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]*model.StepCause(nil), k.saved...)
 }
 
 const gtestLog = "[ RUN      ] A.B\n/src/t.cc:12: Failure\nExpected equality\n[  FAILED  ] A.B (1 ms)"
@@ -140,6 +165,47 @@ func TestPoolExplainsAFailedStep(t *testing.T) {
 	r, err := x.Explain(t.Context(), &model.Step{ID: 9, PipelineID: 3, State: model.StatusFailure, ExitCode: 1})
 	require.NoError(t, err)
 	assert.Equal(t, got.Event.Cause.Title, r.Causes[0].Title, "/explain serves the same")
+}
+
+func TestPoolKeepsTheCause(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	hub := events.NewHub(events.Options{})
+	x := explain.New(logs{9: gtestLog}, explain.Options{})
+	store := &keeping{steps: failedSteps([2]int64{3, 9})}
+	pool := New(hub, x, store, Options{Now: func() time.Time { return at }})
+	pool.Start(t.Context())
+	next := explained(t, hub)
+
+	hub.Append(failure(3, 9))
+	next(1)
+	assert.Equal(t, []*model.StepCause{{
+		StepID: 9, PipelineID: 3, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
+		Confidence: "high", Created: at.Unix(),
+	}}, store.causes(), "kept before it is told")
+}
+
+// A cause the store does not keep is told all the same.
+func TestPoolTellsACauseNotKept(t *testing.T) {
+	hub := events.NewHub(events.Options{})
+	x := explain.New(logs{9: gtestLog}, explain.Options{})
+	store := &keeping{steps: failedSteps([2]int64{3, 9}), err: errors.New("database is down")}
+	pool := New(hub, x, store, Options{})
+	pool.Start(t.Context())
+	next := explained(t, hub)
+
+	hub.Append(failure(3, 9))
+	got := next(1)[0]
+	require.NotNil(t, got.Event.Cause)
+	assert.Equal(t, "gtest", got.Event.Cause.Kind)
+	assert.Len(t, store.causes(), 1)
+}
+
+func TestStepCauseFitsTheStore(t *testing.T) {
+	c := &explain.Cause{Kind: "error", Title: strings.Repeat("é", 200), Confidence: explain.Low}
+	got := StepCause(&model.Step{ID: 2, PipelineID: 1}, c, time.Unix(5, 0))
+	assert.Equal(t, strings.Repeat("é", model.MaxStepCauseTitle), got.Title)
+	assert.EqualValues(t, 5, got.Created)
+	assert.Zero(t, got.Line)
 }
 
 // The step.explained events of a pipeline follow each other as its failures

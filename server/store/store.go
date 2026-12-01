@@ -326,6 +326,14 @@ type Store interface {
 	ForgeStatusSet(*model.ForgeStatus) error
 	ForgeStatusCandidates(since, before int64, limit int) ([]*model.ForgeStatusCandidate, error)
 
+	// StepCause
+	// StepCauseSave keeps the cause of a failed step, replacing the one it
+	// had; nothing for a step that is gone.
+	StepCauseSave(*model.StepCause) error
+	// StepCausesFind gives the causes of the failed steps of the pipelines,
+	// by step id, in one query.
+	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)
+
 	// Org
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)

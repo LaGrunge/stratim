@@ -2039,6 +2039,26 @@
         }
       }
     },
+    "StepCause": {
+      "type": "object",
+      "properties": {
+        "confidence": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
+        }
+      }
+    },
     "StepExplanation": {
       "type": "object",
       "properties": {
@@ -2074,6 +2094,13 @@
     "StepView": {
       "type": "object",
       "properties": {
+        "cause": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepCause"
+            }
+          ]
+        },
         "duration_s": {
           "type": "integer"
         },

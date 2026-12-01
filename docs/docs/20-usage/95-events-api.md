@@ -231,6 +231,24 @@ A pipeline's `branch` is the branch the forge tells of it: of a pull request, th
 
 A pipeline has the fields of `pipeline` in the [answer of a wait](#waiting-for-a-pipeline): its repository, number, `trigger` (`push`, `pull_request`, `tag`, `cron`, `manual`, …), branch, commit, `pull_request` (the number of a pull request pipeline), `title` (the first line of the commit message or the pull request's title, cut to 200 characters: text of whoever wrote it), author, status, `created_at`, `started_at` and `finished_at`, the counts of its steps, the first 5 steps that failed, and three links: `url`, its page on this server; `commit_url`, its commit on the forge, when the forge tells it (GitHub); `pull_request_url`, its pull request on the forge. The summary adds `workflows`, each with its `steps`. Names are whole, unlike in the events; a step's `error` is cut to 200 characters. Times are RFC 3339 in UTC and left out until they are so.
 
+A failed step, in `failed_steps` of a page and of a summary and in the `steps` of a summary, has a `cause` once the server [found why it failed](#why-a-step-failed) in the background: the first cause, as its `step.explained` told it, without the excerpt. The server keeps it, so it is there after the events are gone and after a restart. A step whose cause is not found yet, or none was, has no `cause`; neither has the `pipeline` of the answer of a wait, which stays small. The whole explanation, with the lines of the log, is that of `/api/v2/steps/{step_id}/explain`.
+
+```json
+{
+  "id": 9120,
+  "name": "test",
+  "status": "failure",
+  "...": "...",
+  "cause": {
+    "kind": "gtest",
+    "title": "gtest: ColumnstoreRowgroup.SerializeNulls failed at rowgroup-tests.cpp:211",
+    "line": 1187,
+    "confidence": "high",
+    "untrusted": true
+  }
+}
+```
+
 `event_id` is the newest event when the answer was read: the pipelines are as they were after it, and the events after it, from the [stream](#stream) with `since=<event_id>` or `Last-Event-ID`, bring them up to date. Each event tells the status of what it is about after it, so applying an event that came before the read changes nothing.
 
 Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page or summary that did not change answers 304 without a body. The tag does not change with `event_id` or `eta_s`, which change without the pipelines: the `X-Stratim-Event-ID` header tells the current `event_id`, also with a 304, and the stream goes on from it. An answer is compressed with gzip for a client that sends `Accept-Encoding: gzip`, and the server's time is in the `Server-Timing` header.
@@ -314,7 +332,7 @@ The excerpt in the event is shortened to fit; `GET /api/v2/steps/{step_id}/expla
 
 The result of a step that failed and ended, and whose log was looked through whole, is kept in memory for the latest 1024 steps with the last line of the log it was found from; it is found again when the log has another last line, when the log is deleted, and after a restart of the server. The step's agent sends all lines of a step before it reports its end, so the cause is found from the whole log; an older agent may send the last lines late, and its causes may miss them until they are stored. Upgrade the agents for complete causes. With the addon log store, which can only read a log whole, the last line is not checked: a result found a minute after the step finished is final.
 
-`STRATIM_EXPLAIN_WORKERS` sets how many failed steps are explained at once in the background, 2 by default, at most 16; the steps of one pipeline are explained one after the other, so its `step.explained` events follow each other as its `step.failed` events do. `0` turns `step.explained` off; the route above still explains steps. `STRATIM_EXPLAIN_TIMEOUT` bounds explaining one step, 10 seconds by default: a step whose cause is not found by then gets no `step.explained`, and the route finds it. When failures come faster than they are explained, the oldest waiting are dropped and counted in the metric `woodpecker_explain_jobs_total{result="dropped"}`; when they come so fast that the server no longer keeps some `step.failed` events by the time it takes them, those are not explained, and `woodpecker_explain_resets_total` counts it.
+`STRATIM_EXPLAIN_WORKERS` sets how many failed steps are explained at once in the background, 2 by default, at most 16; the steps of one pipeline are explained one after the other, so its `step.explained` events follow each other as its `step.failed` events do. `0` turns `step.explained` off, and the `cause` of the failed steps of the pipelines with it; the route above still explains steps. `STRATIM_EXPLAIN_TIMEOUT` bounds explaining one step, 10 seconds by default: a step whose cause is not found by then gets no `step.explained`, and the route finds it. When failures come faster than they are explained, the oldest waiting are dropped and counted in the metric `woodpecker_explain_jobs_total{result="dropped"}`; when they come so fast that the server no longer keeps some `step.failed` events by the time it takes them, those are not explained, and `woodpecker_explain_resets_total` counts it.
 
 ## Stalled steps
 

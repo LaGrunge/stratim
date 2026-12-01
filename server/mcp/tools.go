@@ -197,7 +197,13 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 	if len(p.FailedSteps) > 0 {
 		o.linef("failed:")
 		for i := range p.FailedSteps {
-			o.linef("  %s", stepLine(&p.FailedSteps[i]))
+			line := stepLine(&p.FailedSteps[i])
+			if c := p.FailedSteps[i].Cause; c != nil && (i > 0 || !cause) {
+				// the cause found before, of a step whose cause is not told
+				// below; its kind is the name of a rule, not text of the log
+				line += " · cause " + oneLine(c.Kind)
+			}
+			o.linef("  %s", line)
 		}
 		if more := p.StepsFailed - len(p.FailedSteps); more > 0 {
 			o.linef("  and %d more", more)
@@ -207,7 +213,7 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 	if len(p.FailedSteps) > 0 {
 		first := p.FailedSteps[0].ID
 		if cause {
-			if env.firstCause(ctx, o, first) {
+			if env.firstCause(ctx, o, &p.FailedSteps[0]) {
 				next = append(next, fmt.Sprintf("ci_log step=%d around=cause", first))
 			} else {
 				next = append(next, fmt.Sprintf("ci_explain step=%d", first))
@@ -226,12 +232,20 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 }
 
 // firstCause tells the first cause of a step that failed, found in
-// CauseBudget, or why none is; true when one is.
-func (env *Env) firstCause(ctx context.Context, o *out, stepID int64) bool {
+// CauseBudget, or why none is; true when one is. One not found in time is
+// the cause the server found before, without the lines of the log, if it
+// did.
+func (env *Env) firstCause(ctx context.Context, o *out, step *view.StepView) bool {
+	stepID := step.ID
 	ctx, cancel := context.WithTimeout(ctx, CauseBudget)
 	defer cancel()
 	r, err := env.Backend.Explain(ctx, stepID)
 	if err != nil {
+		if c := step.Cause; c != nil {
+			o.linef("first cause, step %d%s · %s · %s (%s):", stepID, lineAt(c.Line), c.Kind, c.Confidence, DataNote)
+			o.dataLine("title", 0, c.Title)
+			return true
+		}
 		o.linef("first cause: not found now (%s)", strings.SplitN(ErrorText(err), ":", 2)[0])
 		return false
 	}
@@ -243,6 +257,13 @@ func (env *Env) firstCause(ctx context.Context, o *out, stepID int64) bool {
 	o.linef("first cause, step %d%s · %s · %s (%s):", stepID, lineOf(c.Line, r.LineCount), c.Kind, c.Confidence, DataNote)
 	writeCause(o, c, StatusExcerpt)
 	return true
+}
+
+func lineAt(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" line %d", n)
 }
 
 func lineOf(n, count int) string {

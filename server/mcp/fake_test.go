@@ -55,10 +55,12 @@ func newFake() *fakeBackend {
 	failedStep := view.StepView{
 		ID: 9912, Name: "unit-go", WorkflowID: 7, Workflow: "test", Status: "failure",
 		ExitCode: new(1), DurationS: new(int64(123)),
+		Cause: &view.CauseView{Kind: "go-test", Title: "--- FAIL: TestWaitTimeout (0.02s)", Line: 1480, Confidence: "high", Untrusted: true},
 	}
 	lintStep := view.StepView{
 		ID: 9915, Name: "golangci", WorkflowID: 8, Workflow: "lint", Status: "failure",
 		ExitCode: new(2), DurationS: new(int64(41)),
+		Cause: &view.CauseView{Kind: "error", Title: "main.go:3:1: unused", Line: 40, Confidence: "medium", Untrusted: true},
 	}
 	b := &fakeBackend{
 		pipelines: []view.PipelineView{{
@@ -157,7 +159,13 @@ func (b *fakeBackend) Wait(ctx context.Context, id int64, _ events.Until, timeou
 	if err != nil {
 		return nil, err
 	}
-	return &view.WaitResult{V: 1, Done: true, Met: true, Reason: "pipeline_finished", Until: "finished", Pipeline: sum.PipelineView}, nil
+	// as the server's: a wait tells no causes, its result is small
+	p := sum.PipelineView
+	p.FailedSteps = append([]view.StepView(nil), p.FailedSteps...)
+	for i := range p.FailedSteps {
+		p.FailedSteps[i].Cause = nil
+	}
+	return &view.WaitResult{V: 1, Done: true, Met: true, Reason: "pipeline_finished", Until: "finished", Pipeline: p}, nil
 }
 
 func (b *fakeBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {
