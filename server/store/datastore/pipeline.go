@@ -86,6 +86,15 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if len(q.Statuses) > 0 {
 		cond = cond.And(builder.In("status", q.Statuses))
 	}
+	if q.Number > 0 {
+		cond = cond.And(builder.Eq{"number": q.Number})
+	}
+	if len(q.Events) > 0 {
+		cond = cond.And(builder.In("event", q.Events))
+	}
+	if q.Author != "" {
+		cond = cond.And(builder.Eq{"author": q.Author})
+	}
 	if q.HeadBranch != "" {
 		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)
 	}

@@ -304,6 +304,12 @@ func TestPipelinesV2Queries(t *testing.T) {
 	assert.Len(t, page.Items, 10)
 	assert.LessOrEqual(t, count()-userLookups, uint64(6), "a page")
 
+	env.seed(t, env.open)
+	count = queries(t)
+	page = fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&repo=other/open&limit=15")
+	assert.Len(t, page.Items, 15)
+	assert.LessOrEqual(t, count()-userLookups, uint64(6+3), "a page of two repos: three more reads")
+
 	count = queries(t)
 	fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
 	assert.LessOrEqual(t, count()-userLookups, uint64(6), "a summary")
@@ -421,4 +427,151 @@ func TestPipelinesV2Gzip(t *testing.T) {
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 	assert.Empty(t, resp.Header.Get("Content-Encoding"))
 	resp.Body.Close()
+}
+
+// ids are the ids of the items of a page.
+func ids(page view.PipelinePage) []int64 {
+	out := make([]int64, 0, len(page.Items))
+	for _, item := range page.Items {
+		out = append(out, item.ID)
+	}
+	return out
+}
+
+// TestPipelinesV2ManyRepos: a page of several repos is newest first across
+// them, and its cursor goes through every pipeline of them once, with the
+// filters too.
+func TestPipelinesV2ManyRepos(t *testing.T) {
+	env := newEventsV2Env(t)
+	var all, pushes []int64 // newest first
+	for i := range 7 {
+		for _, repo := range []*model.Repo{env.mine, env.open} {
+			event := []model.WebhookEvent{model.EventPush, model.EventCron, model.EventManual}[i%3]
+			p := &model.Pipeline{RepoID: repo.ID, Event: event, Branch: "main", Status: model.StatusSuccess, Author: "alice"}
+			require.NoError(t, env.store.CreatePipeline(p))
+			all = append([]int64{p.ID}, all...)
+			if event == model.EventPush {
+				pushes = append([]int64{p.ID}, pushes...)
+			}
+		}
+	}
+	theirs := &model.Pipeline{RepoID: env.theirs.ID, Event: model.EventPush, Status: model.StatusSuccess}
+	require.NoError(t, env.store.CreatePipeline(theirs))
+
+	walk := func(query string) []int64 {
+		var got []int64
+		cursor := ""
+		for range 20 {
+			page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?"+query+"&cursor="+cursor)
+			got = append(got, ids(page)...)
+			if page.NextCursor == "" {
+				return got
+			}
+			cursor = page.NextCursor
+		}
+		t.Fatalf("%s: no last page", query)
+		return nil
+	}
+	assert.Equal(t, all, walk("repo=me/mine&repo=other/open&limit=3"), "every pipeline once, newest first across the repos")
+	assert.Equal(t, all, walk(fmt.Sprintf("repo=%d,other/open&limit=4", env.mine.ID)), "separated by commas, by id or name")
+	assert.Equal(t, all, walk(fmt.Sprintf("repo=other/open&repo=%d&repo=me/mine&limit=100", env.mine.ID)), "a repo given twice is once")
+	assert.Equal(t, pushes, walk("repo=me/mine&repo=other/open&event=push&limit=2"), "a filter across the repos")
+
+	page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&repo=other/open&limit=2")
+	require.Len(t, page.Items, 2)
+	assert.Equal(t, []string{"other/open", "me/mine"}, []string{page.Items[0].Repo, page.Items[1].Repo}, "each item tells its repo")
+	assert.Equal(t, env.open.ID, page.Items[0].RepoID)
+	assert.Contains(t, page.Items[0].URL, fmt.Sprintf("/repos/%d/pipeline/", env.open.ID), "and its link")
+
+	// a repo the user may not read, or that is not: not found, which one told
+	for _, query := range []string{"repo=me/mine&repo=other/theirs", "repo=me/mine,nobody/nothing"} {
+		resp := env.fetch(t, "/api/v2/pipelines?"+query)
+		e := decodeV2Error(t, resp)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, query)
+		assert.Equal(t, "not_found", e.Code, query)
+		assert.Equal(t, "repo", e.Param, query)
+	}
+	// more repos than a page may be of
+	many := url.Values{}
+	for i := range view.MaxRepos + 1 {
+		many.Add("repo", fmt.Sprintf("someone/r%d", i))
+	}
+	resp := env.fetch(t, "/api/v2/pipelines?"+many.Encode())
+	e := decodeV2Error(t, resp)
+	resp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Equal(t, "repo", e.Param)
+}
+
+// TestPipelinesV2ManyReposBot: a bot token restricted to some repos lists
+// those only.
+func TestPipelinesV2ManyReposBot(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seed(t, env.mine)
+	env.seed(t, env.open)
+	bot := env.createBot(t, BotTokenRequest{Name: "watcher", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.mine.ID}})
+
+	status, body := env.call(t, http.MethodGet, "/api/v2/pipelines?repo=me/mine", botAuth(bot.Token), nil)
+	assert.Equal(t, http.StatusOK, status, string(body))
+	status, body = env.call(t, http.MethodGet, "/api/v2/pipelines?repo=me/mine&repo=other/open", botAuth(bot.Token), nil)
+	assert.Equal(t, http.StatusNotFound, status, "a repo the token is restricted away from: %s", body)
+	assert.Contains(t, string(body), "other/open")
+	status, _ = env.call(t, http.MethodGet, "/api/v2/pipelines?repo=me/mine&repo=other/open", userAuth(t, env.user), nil)
+	assert.Equal(t, http.StatusOK, status, "the owner reads both")
+}
+
+// TestPipelinesV2NumberEventAuthor: the pipeline with a number of the one
+// repo given, the pipelines of events and of an author.
+func TestPipelinesV2NumberEventAuthor(t *testing.T) {
+	env := newEventsV2Env(t)
+	create := func(event model.WebhookEvent, author string) *model.Pipeline {
+		p := &model.Pipeline{RepoID: env.mine.ID, Event: event, Branch: "main", Status: model.StatusSuccess, Author: author}
+		require.NoError(t, env.store.CreatePipeline(p))
+		return p
+	}
+	push := create(model.EventPush, "alice")
+	cron := create(model.EventCron, "")
+	manual := create(model.EventManual, "bob")
+	tag := create(model.EventTag, "alice")
+	env.seed(t, env.open) // its numbers are those of mine too
+
+	for query, want := range map[string][]int64{
+		fmt.Sprintf("number=%d", cron.Number):            {cron.ID},
+		fmt.Sprintf("number=%d&event=push", cron.Number): {},
+		"number=99":              {},
+		"event=cron":             {cron.ID},
+		"event=push,manual":      {manual.ID, push.ID},
+		"event=push&event=tag":   {tag.ID, push.ID},
+		"author=alice":           {tag.ID, push.ID},
+		"author=alice&event=tag": {tag.ID},
+		"author=nobody":          {},
+		fmt.Sprintf("author=alice&cursor=%d", tag.ID):        {push.ID},
+		fmt.Sprintf("event=manual&number=%d", manual.Number): {manual.ID},
+	} {
+		page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&"+query)
+		assert.Equal(t, want, ids(page), query)
+		assert.Empty(t, page.NextCursor, query)
+	}
+	one := fetchJSON[view.PipelinePage](t, env, fmt.Sprintf("/api/v2/pipelines?repo=me/mine&number=%d&limit=1", push.Number))
+	assert.Equal(t, []int64{push.ID}, ids(one))
+	assert.Empty(t, one.NextCursor, "the one pipeline of the number has no next page")
+
+	for query, param := range map[string]string{
+		"repo=me/mine&repo=other/open&number=1": "number",
+		"repo=me/mine,other/open&number=1":      "number",
+		"number=1":                              "repo",
+		"repo=me/mine&number=abc":               "number",
+		"repo=me/mine&number=0":                 "number",
+		"repo=me/mine&number=-1":                "number",
+		"repo=me/mine&event=Push":               "event",
+		"repo=me/mine&event=commit":             "event",
+	} {
+		resp := env.fetch(t, "/api/v2/pipelines?"+query)
+		e := decodeV2Error(t, resp)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, query)
+		assert.Equal(t, "invalid_request", e.Code, query)
+		assert.Equal(t, param, e.Param, query)
+	}
 }

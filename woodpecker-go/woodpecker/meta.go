@@ -73,6 +73,8 @@ type Meta struct {
 	} `json:"wait"`
 	Pipelines struct {
 		Limit           MetaRange `json:"limit"`
+		ReposMax        int       `json:"repos_max"`
+		Events          []string  `json:"events"`
 		CommitPrefixMin int       `json:"commit_prefix_min"`
 		FailedStepsMax  int       `json:"failed_steps_max"`
 		TextMaxChars    int       `json:"text_max_chars"`

@@ -316,6 +316,8 @@ func TestEventsV2BadRequests(t *testing.T) {
 		{query: fmt.Sprintf("pipeline_id=%d&pipeline_number=1&repo=%d", p.ID, env.mine.ID), status: http.StatusBadRequest},
 		{query: "pipeline_number=1", status: http.StatusBadRequest},
 		{query: "pipeline_id=abc", status: http.StatusBadRequest},
+		{query: "focus_pipeline=abc", status: http.StatusBadRequest},
+		{query: "focus_pipeline=0", status: http.StatusBadRequest},
 		{query: fmt.Sprintf("pipeline=%d", p.ID), status: http.StatusBadRequest},
 		{query: "number=1", status: http.StatusBadRequest},
 		{query: "types=step.failed", status: http.StatusBadRequest},
@@ -331,6 +333,8 @@ func TestEventsV2BadRequests(t *testing.T) {
 		{query: fmt.Sprintf("repo=%d&pipeline_number=99", env.mine.ID), status: http.StatusNotFound},
 		{query: "pipeline_id=99999", status: http.StatusNotFound},
 		{query: fmt.Sprintf("pipeline_id=%d", env.pipeline(t, env.theirs, 1).ID), status: http.StatusNotFound},
+		{query: "focus_pipeline=99999", status: http.StatusNotFound},
+		{query: fmt.Sprintf("focus_pipeline=%d", env.pipeline(t, env.theirs, 2).ID), status: http.StatusNotFound},
 	} {
 		t.Run(tt.query+fmt.Sprint(tt.header), func(t *testing.T) {
 			header := loggedIn.Clone()
@@ -437,6 +441,26 @@ func TestEventsV2Filters(t *testing.T) {
 	assert.Equal(t, []int64{first.ID, first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed,pipeline.started&min_severity=debug", first.ID)))
 	assert.Equal(t, []int64{first.ID, first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed&type=+pipeline.started&min_severity=debug", first.ID)))
 	assert.Equal(t, []int64{first.ID, second.ID}, pipelines(fmt.Sprintf("repo=%d,%s&type=pipeline.started&min_severity=debug", env.mine.ID, url.QueryEscape(env.mine.FullName))))
+
+	// the focused pipeline down to debug, the others by min_severity, in one stream
+	count := func(ids []int64, id int64) int {
+		n := 0
+		for _, got := range ids {
+			if got == id {
+				n++
+			}
+		}
+		return n
+	}
+	everyOfFirst := pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=debug", first.ID))
+	errorsOfSecond := pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=error", second.ID))
+	require.Greater(t, len(everyOfFirst), len(pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=error", first.ID))))
+	focused := pipelines(fmt.Sprintf("repo=%d&min_severity=error&focus_pipeline=%d", env.mine.ID, first.ID))
+	assert.Equal(t, len(everyOfFirst), count(focused, first.ID), "every event of the focused pipeline")
+	assert.Equal(t, len(errorsOfSecond), count(focused, second.ID), "the errors of the other")
+	assert.Len(t, focused, len(everyOfFirst)+len(errorsOfSecond), "of the repo given only")
+	assert.Equal(t, errorsOfSecond, pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=error&focus_pipeline=%d", second.ID, first.ID)),
+		"the other filters still apply to the focused pipeline")
 }
 
 func TestEventsV2Reset(t *testing.T) {

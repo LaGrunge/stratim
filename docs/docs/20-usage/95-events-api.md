@@ -101,7 +101,10 @@ Query parameters narrow the stream; they combine with and:
 | `pipeline_id`     | only of the pipeline with this id                                                                   |
 | `pipeline_number` | only of the pipeline with this number, of the one `repo` given                                      |
 | `min_severity`    | the least severity, `notice` by default; `debug` gives every event                                  |
+| `focus_pipeline`  | the id of a pipeline whose events come whatever their severity, down to `debug`                     |
 | `type`            | only of these types, e.g. `step.failed`; may be given more than once, or separated by commas        |
+
+`focus_pipeline` lets one stream follow one pipeline closely and everything else coarsely: e.g. `min_severity=warning&focus_pipeline=812` brings every event of pipeline 812, each step that starts and ends, and of the other pipelines only what needs a human. It only lowers the severity for that pipeline; the other filters still apply to its events, so with `repo` it has to be of one of those repositories, and with `type` only those types come. A reconnect with `Last-Event-ID` replays by the same filter, so a client that changes its focus opens a new stream from the id of the last event it got.
 
 A repository or pipeline that does not exist, or that the user cannot read, answers 404 `not_found`; a malformed parameter 400 `invalid_request`, see [Errors](#errors). The names these parameters had before, `pipeline`, `number` and `types`, answer 400 too, as does `timeout` of a wait, rather than being ignored.
 
@@ -207,17 +210,24 @@ The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · E
 
 ## Pipelines and their summaries
 
-`GET /api/v2/pipelines?repo=<repo>` lists the pipelines of a repository, newest first, a page at a time; `GET /api/v2/pipelines/{pipeline_id}` tells of one pipeline with its workflows and their steps. Both need a login and read access to the repository, as the stream does: a repository or pipeline the user cannot read answers 404, a malformed parameter 400.
+`GET /api/v2/pipelines?repo=<repo>` lists the pipelines of a repository, or of several, newest first, a page at a time; `GET /api/v2/pipelines/{pipeline_id}` tells of one pipeline with its workflows and their steps. Both need a login and read access to the repository, as the stream does: a repository or pipeline the user cannot read answers 404, a malformed parameter 400.
 
-| Parameter      | Meaning                                                                                 |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `repo`         | the repository, by its id or full name; required                                        |
-| `branch`       | the pipelines of the branch, as the forge tells it (see below)                          |
-| `commit`       | the pipelines of the commit: its sha or the start of it, 4 hex digits at least          |
-| `pull_request` | the pipelines of the pull request, by its number on the forge                           |
-| `status`       | the pipelines in one of the statuses, separated by commas, e.g. `failure,timeout,error` |
-| `limit`        | how many pipelines a page has, 1 to 100, 20 by default                                  |
-| `cursor`       | the `next_cursor` of the page before; the last page has none                            |
+| Parameter      | Meaning                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`         | the repository, by its id or full name; required. May be given more than once, or separated by commas, for the pipelines of up to 20 repositories |
+| `number`       | the pipeline with this number, of the one `repo` given: a page with it alone, or an empty one                                                     |
+| `branch`       | the pipelines of the branch, as the forge tells it (see below)                                                                                    |
+| `commit`       | the pipelines of the commit: its sha or the start of it, 4 hex digits at least                                                                    |
+| `pull_request` | the pipelines of the pull request, by its number on the forge                                                                                     |
+| `status`       | the pipelines in one of the statuses, separated by commas, e.g. `failure,timeout,error`                                                           |
+| `event`        | the pipelines of one of the events (see below); may be given more than once, or separated by commas                                               |
+| `author`       | the pipelines of the author, by login                                                                                                             |
+| `limit`        | how many pipelines a page has, 1 to 100, 20 by default                                                                                            |
+| `cursor`       | the `next_cursor` of the page before; the last page has none                                                                                      |
+
+The events are those of the forge's webhooks and of Stratim: `push`, `pull_request`, `pull_request_closed`, `pull_request_metadata`, `tag`, `release`, `deployment`, `cron` and `manual`; an item tells its event as `trigger`.
+
+The pipelines of several repositories come in one list, newest first across them, and `next_cursor` goes on across them too; each item tells its `repo_id` and `repo`. Every repository given has to be one the user can read: one that is not answers 404 and names it in the message, with `param` `repo`. `number` with no repository or with more than one answers 400.
 
 ```json
 {

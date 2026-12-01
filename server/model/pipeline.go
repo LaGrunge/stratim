@@ -197,10 +197,12 @@ type PipelineFilter struct {
 
 // PipelineQuery selects the pipelines of a repo, newest first: those with
 // an id below Before (any if 0), on Branch, of Commit (a full sha or the
-// start of one), of the pull request PullRequest, in one of Statuses; at
-// most Limit of them. A field left zero selects any.
+// start of one), of the pull request PullRequest, in one of Statuses, of
+// one of Events, by Author (a login), with the Number; at most Limit of
+// them. A field left zero selects any.
 type PipelineQuery struct {
 	Before int64
+	Number int64
 	Branch string
 	// HeadBranch selects the pipelines of the work on a branch: the pushes
 	// to it and the pull requests from it, not those into it.
@@ -208,6 +210,8 @@ type PipelineQuery struct {
 	Commit      string
 	PullRequest string
 	Statuses    []StatusValue
+	Events      []WebhookEvent
+	Author      string
 	Limit       int
 }
 

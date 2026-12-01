@@ -34,6 +34,12 @@ const (
 	EventManual       WebhookEvent = "manual"
 )
 
+// WebhookEvents are the events of pipelines, in the order they are
+// documented.
+var WebhookEvents = []WebhookEvent{
+	EventPush, EventPull, EventPullClosed, EventPullMetadata, EventTag, EventRelease, EventDeploy, EventCron, EventManual,
+}
+
 type WebhookEventList []WebhookEvent
 
 func (wel WebhookEventList) Len() int           { return len(wel) }

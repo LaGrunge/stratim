@@ -255,6 +255,11 @@
             "default": "notice"
           },
           {
+            "name": "focus_pipeline",
+            "in": "query",
+            "type": "integer"
+          },
+          {
             "name": "type",
             "in": "query",
             "type": "string"
@@ -440,6 +445,11 @@
             "required": true
           },
           {
+            "name": "number",
+            "in": "query",
+            "type": "integer"
+          },
+          {
             "name": "branch",
             "in": "query",
             "type": "string"
@@ -456,6 +466,16 @@
           },
           {
             "name": "status",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "event",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "author",
             "in": "query",
             "type": "string"
           },
@@ -1700,11 +1720,20 @@
         "commit_prefix_min": {
           "type": "integer"
         },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "failed_steps_max": {
           "type": "integer"
         },
         "limit": {
           "$ref": "#/definitions/MetaRange"
+        },
+        "repos_max": {
+          "type": "integer"
         },
         "text_max_chars": {
           "type": "integer"

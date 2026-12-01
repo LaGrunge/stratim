@@ -5180,6 +5180,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "integer",
+                        "description": "the id of a pipeline whose events come whatever their severity, the others by min_severity",
+                        "name": "focus_pipeline",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "only of these types, e.g. step.failed; may repeat or be separated by commas",
                         "name": "type",
@@ -5402,14 +5408,14 @@ const docTemplate = `{
         },
         "/v2/pipelines": {
             "get": {
-                "description": "The pipelines of a repo, newest first, a page at a time: next_cursor asks for the next page. The\nfilters select the pipelines of a branch, a commit (a sha or its start), a pull request (its number)\nor of one of the statuses given. The page is as it was after the event event_id: the events after\nit, from /api/v2/events, bring it up to date. With If-None-Match and the ETag of a page that did\nnot change, 304.",
+                "description": "The pipelines of a repo, or of several repos merged, newest first, a page at a time: next_cursor\nasks for the next page. The filters select the pipelines of a branch, a commit (a sha or its start),\na pull request (its number), of one of the statuses or events given, of an author (a login), or the\npipeline with a number of the one repo given. Every repo given must be one the user can read, else\n404. The page is as it was after the event event_id: the events after it, from /api/v2/events, bring\nit up to date. With If-None-Match and the ETag of a page that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Pipelines"
                 ],
-                "summary": "List the pipelines of a repo",
+                "summary": "List the pipelines of repos",
                 "parameters": [
                     {
                         "type": "string",
@@ -5421,10 +5427,16 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "the id or the full name of the repo",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
                         "name": "repo",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the number of a pipeline, of the one repo given",
+                        "name": "number",
+                        "in": "query"
                     },
                     {
                         "type": "string",
@@ -5448,6 +5460,18 @@ const docTemplate = `{
                         "type": "string",
                         "description": "statuses, separated by commas",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "events: push, pull_request, pull_request_closed, pull_request_metadata, tag, release, deployment, cron or manual; may repeat or be separated by commas",
+                        "name": "event",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the login of the author",
+                        "name": "author",
                         "in": "query"
                     },
                     {
@@ -7256,11 +7280,22 @@ const docTemplate = `{
                 "commit_prefix_min": {
                     "type": "integer"
                 },
+                "events": {
+                    "description": "Events are the values of the event filter, the triggers of pipelines.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "failed_steps_max": {
                     "type": "integer"
                 },
                 "limit": {
                     "$ref": "#/definitions/MetaRange"
+                },
+                "repos_max": {
+                    "description": "ReposMax is how many repos a page may be of.",
+                    "type": "integer"
                 },
                 "text_max_chars": {
                     "type": "integer"
