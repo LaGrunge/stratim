@@ -109,6 +109,31 @@
     color: var(--ink);
     font-weight: 600;
   }
+  .rail nav .n {
+    margin-left: auto;
+    font: 500 12.5px/18px var(--mono);
+    color: var(--ink3);
+  }
+  /* the user's moves: gold, attention, never a status */
+  .rail nav .n.mine {
+    background: var(--gold);
+    color: var(--on-gold);
+    padding: 0 6px;
+    border-radius: 5px;
+    font-weight: 700;
+  }
+  .rail nav .n.alert {
+    color: var(--fail-ink);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .rail nav .n.alert i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fail);
+  }
   .rail nav a.on .ic {
     color: var(--accent);
   }
@@ -175,6 +200,19 @@
   .av:empty {
     background: var(--s2);
   }
+  /* other people: calm pastels, fixed per login (components/avatar.tsx) */
+  .av.a2 {
+    background: #f2a4c8;
+    color: #3a0b22;
+  }
+  .av.a3 {
+    background: #9ae0c0;
+    color: #04261a;
+  }
+  .av.a4 {
+    background: #c3b0ff;
+    color: #1b1147;
+  }
   main.page {
     padding: 0 24px;
     height: 100%;
@@ -209,6 +247,11 @@
   .pop.end {
     left: auto;
     right: 0;
+  }
+  .pop-sep {
+    height: 1px;
+    margin: 6px 4px;
+    background: var(--line);
   }
   .pop-h {
     padding: 6px 10px 8px;

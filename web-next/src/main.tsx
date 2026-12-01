@@ -21,8 +21,12 @@ import { RouterProvider } from '@tanstack/react-router';
 import { createAppRouter } from './router';
 import { api } from './lib/api/client';
 import { createListLive } from './lib/live/lists';
+import { createRollupLive } from './lib/live/rollups';
 import { createLiveStream } from './lib/live/stream';
 import { mark } from './lib/perf';
+
+// the app's code starts: the budget of a page painted from a snapshot is timed from here
+mark('app:start');
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -35,6 +39,7 @@ const queryClient = new QueryClient({
   },
 });
 
+const rollups = createRollupLive(queryClient);
 const lists = createListLive({ qc: queryClient, fetchOne: (repo, number) => api.pipelineByNumber(repo, number) });
 
 /** The tab's one event stream (EventSource sends the session cookie of the same origin). */
@@ -44,7 +49,10 @@ const live = createLiveStream({
   onEvent: (ev) => {
     if (ev.type === 'step.failed' && ev.step_id) mark('sse:step.failed:' + ev.step_id);
   },
-  onBatch: (evs) => lists.apply(evs),
+  onBatch: (evs) => {
+    lists.apply(evs);
+    rollups.apply(evs);
+  },
 });
 
 const router = createAppRouter(queryClient, live);

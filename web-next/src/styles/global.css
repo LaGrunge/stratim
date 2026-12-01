@@ -376,3 +376,190 @@ body {
     width: 32px;
   }
 }
+
+/* Shared by the pages: the header of a pipeline or a pull request, the head
+   line of a list page, its two columns, section heads and cards, run strips. */
+@layer components {
+  /* the header of a pipeline or a pull request */
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink3);
+    font-size: 13.5px;
+    padding-top: 20px;
+  }
+  .crumbs a {
+    color: var(--ink2);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .head h1 {
+    font: 650 24px/32px var(--sans);
+    letter-spacing: -0.015em;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .head h1 .k {
+    color: var(--ink3);
+    font-weight: 500;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    color: var(--ink2);
+    height: 28px;
+    white-space: nowrap;
+  }
+  .meta .state {
+    font-weight: 650;
+  }
+  .meta .dot {
+    color: var(--ink3);
+    opacity: 0.7;
+  }
+  .meta .mono {
+    color: var(--ink);
+  }
+  .meta .s-fail {
+    color: var(--fail);
+  }
+  .meta .s-ok {
+    color: var(--ok);
+  }
+  .meta .s-run {
+    color: var(--run);
+  }
+  .meta .tm {
+    display: contents;
+  }
+
+  /* the head line of a list page: title, counts, keys */
+  .phd {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-top: 22px;
+    min-height: 62px;
+    flex: none;
+  }
+  .phd h1 {
+    font: 650 24px/32px var(--sans);
+    letter-spacing: -0.015em;
+  }
+  .phd > p {
+    color: var(--ink2);
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .phd .keys {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink3);
+    font-size: 13.5px;
+  }
+  /* a page of two columns that scrolls as one */
+  .cols2 {
+    display: grid;
+    gap: 32px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -24px;
+    padding: 0 24px 24px;
+    scrollbar-width: thin;
+  }
+  .cols2 > * {
+    min-width: 0;
+  }
+  .sec-h {
+    display: flex;
+    align-items: baseline;
+    padding: 18px 4px 10px;
+  }
+  .sec-h h2,
+  h2.side-h {
+    font: 650 15px/20px var(--sans);
+  }
+  .sec-h h2 .c,
+  h2.side-h .c {
+    font: 500 13px/20px var(--sans);
+    color: var(--ink3);
+    margin-left: 4px;
+  }
+  .sec-h .hint {
+    margin-left: auto;
+    color: var(--ink3);
+    font-size: 13px;
+  }
+  h2.side-h {
+    display: flex;
+    align-items: baseline;
+    padding: 0 4px 10px;
+  }
+  h2.side-h .r {
+    margin-left: auto;
+    font: 400 13px/20px var(--sans);
+    color: var(--ink3);
+  }
+  .card {
+    background: var(--s1);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--card-shadow);
+    overflow: hidden;
+  }
+
+  /* run strips: height is duration, colour is status */
+  .strip {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 3px;
+    flex: none;
+  }
+  .strip .sb {
+    display: block;
+    border-radius: 1.5px;
+    background: var(--ok-q);
+  }
+  .strip .sb:hover {
+    outline: 1px solid var(--ink);
+    outline-offset: 1px;
+  }
+  .strip .sb.k-fail {
+    background: var(--fail);
+  }
+  .strip .sb.k-flaky {
+    background: var(--flaky);
+  }
+  .strip .sb.k-run {
+    background: var(--run);
+  }
+  .strip .sb.k-pend {
+    background: color-mix(in srgb, var(--run) 35%, transparent);
+    outline: 1px dashed var(--run);
+    outline-offset: -1px;
+  }
+  .strip .sb.k-skip,
+  .strip .sb.k-unknown {
+    background: var(--ink3);
+    opacity: 0.55;
+  }
+  /* killed: hatched, so it reads apart from failed without colour */
+  .strip .sb.k-killed {
+    background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 4px);
+    outline: 1px solid var(--ink);
+    outline-offset: -1px;
+  }
+}

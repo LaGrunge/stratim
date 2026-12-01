@@ -16,68 +16,6 @@
 
 /* The header of the pipeline page: crumbs, title, actions, the meta line, the note of a refused action. */
 @layer components {
-  /* header */
-  .crumbs {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ink3);
-    font-size: 13.5px;
-    padding-top: 20px;
-  }
-  .crumbs a {
-    color: var(--ink2);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-top: 8px;
-  }
-  .head h1 {
-    font: 650 24px/32px var(--sans);
-    letter-spacing: -0.015em;
-    flex: 1;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .head h1 .k {
-    color: var(--ink3);
-    font-weight: 500;
-  }
-  .meta {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 8px;
-    color: var(--ink2);
-    height: 28px;
-    white-space: nowrap;
-  }
-  .meta .state {
-    font-weight: 650;
-  }
-  .meta .dot {
-    color: var(--ink3);
-    opacity: 0.7;
-  }
-  .meta .mono {
-    color: var(--ink);
-  }
-  .meta .s-fail {
-    color: var(--fail);
-  }
-  .meta .s-ok {
-    color: var(--ok);
-  }
-  .meta .s-run {
-    color: var(--run);
-  }
-  .meta .tm {
-    display: contents;
-  }
   .head .btn[disabled] {
     opacity: 0.6;
     cursor: progress;
