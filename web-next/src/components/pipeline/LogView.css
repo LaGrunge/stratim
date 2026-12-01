@@ -1,0 +1,145 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The log window. */
+@layer components {
+  /* the log window: rows positioned in line space, so a log of millions of */
+  /* lines needs no DOM height (browsers cap an element near 33M px) */
+  .logw {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18px;
+    background: var(--inset);
+    border-top: 1px solid var(--line);
+  }
+  .log {
+    position: relative;
+    overflow: hidden;
+    outline: none;
+    contain: strict;
+  }
+  .ln {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: grid;
+    grid-template-columns: 9ch 7ch minmax(0, 1fr);
+    height: 22px;
+    font: 450 14px/22px var(--mono);
+    white-space: pre;
+    will-change: transform;
+  }
+  .ln .n {
+    color: var(--ink3);
+    text-align: right;
+    padding-right: 1.5ch;
+    cursor: pointer;
+  }
+  .ln .tm {
+    color: var(--ink3);
+    opacity: 0.75;
+  }
+  .ln .x {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ln .p {
+    color: var(--ok);
+  }
+  .ln .f {
+    color: var(--fail);
+    font-weight: 700;
+  }
+  .ln .rm,
+  .ln.err .x {
+    color: var(--fail);
+  }
+  .ln .ad {
+    color: var(--ok);
+  }
+  .ln .hk {
+    color: var(--accent);
+  }
+  .ln .dim {
+    color: var(--ink3);
+  }
+  .ln mark {
+    background: var(--gold-t);
+    color: var(--gold-ink);
+    outline: 1px solid var(--gold-l);
+    border-radius: 2px;
+  }
+  .ln.sel {
+    background: var(--s2);
+  }
+  .ln.hit {
+    background: var(--gold-t);
+    box-shadow:
+      inset 0 1px var(--gold-l),
+      inset 0 -1px var(--gold-l);
+  }
+  .ln.hit .n {
+    color: var(--gold-ink);
+    font-weight: 700;
+  }
+  .ln .badge {
+    position: absolute;
+    right: 12px;
+    top: 0;
+    font: 650 12.5px/22px var(--sans);
+    color: var(--gold-ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ln.wait .x {
+    color: var(--ink3);
+    opacity: 0.5;
+  }
+  .mm {
+    border-left: 1px solid var(--line);
+    position: relative;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .mm i {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 2px;
+    background: var(--fail);
+    opacity: 0.8;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .mm i.c {
+    background: var(--gold);
+    height: 4px;
+    opacity: 1;
+    left: 2px;
+    right: 2px;
+  }
+  .mm i.w {
+    background: color-mix(in srgb, var(--ink3) 18%, transparent);
+    border: 1px solid var(--ink3);
+    left: 1px;
+    right: 1px;
+    border-radius: 3px;
+    opacity: 0.9;
+    min-height: 8px;
+  }
+}

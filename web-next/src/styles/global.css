@@ -1,0 +1,378 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Stratim web-next: the four themes as tokens (UI-DECISIONS §6), the base, and the atoms every page uses. */
+/* The CSS of a component sits next to it, in the components folder. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Tailwind utilities read the theme's CSS variables: switching data-theme */
+/* restyles everything without a rebuild. */
+@theme inline {
+  --spacing: 4px;
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --color-bg: var(--bg);
+  --color-bar: var(--bar);
+  --color-s1: var(--s1);
+  --color-s2: var(--s2);
+  --color-s3: var(--s3);
+  --color-inset: var(--inset);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-accent: var(--accent);
+  --color-fail: var(--fail);
+  --color-gold: var(--gold);
+  --color-gold-ink: var(--gold-ink);
+  --color-ok: var(--ok);
+  --color-run: var(--run);
+  --color-flaky: var(--flaky);
+}
+
+@font-face {
+  font-family: 'Golos Text';
+  src: url('/fonts/golos-text.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+/* Inconsolata instanced at width 110 (Consolas-like), weights 400–700. */
+@font-face {
+  font-family: 'Inconsolata';
+  src: url('/fonts/inconsolata-w110.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* ---------- themes: two dark, two light; cold and warm pairs ---------- */
+:root,
+:root[data-theme='graphite'] {
+  --bg: #0f0f14;
+  --bar: #131319;
+  --s1: #17171f;
+  --s2: #1f1f2a;
+  --s3: #2b2b3f;
+  --inset: #0a0a0e;
+  --line: #262631;
+  --line2: #3e3e52;
+  --ink: #edeef3;
+  --ink2: #b5b8c6;
+  --ink3: #8c90a2;
+  --fail: #e27965;
+  --fail-ink: #f9aa9a;
+  --gold: #dcb970;
+  --gold-ink: #f5dba8;
+  --ok: #62bc9c;
+  --ok-ink: #9fddc5;
+  --run: #71bae9;
+  --run-ink: #b0dffe;
+  --flaky: #ac7eba;
+  --flaky-ink: #cba9d6;
+  --idle: #9797a2;
+  --on-accent: #0b1220;
+  --tint: 14%;
+  --fail-tint: 14%;
+  --q: 50%;
+  --move-tint: 14%;
+  --sel-tint: 30%;
+  --card-shadow: none;
+  --on-gold: #1d1400;
+  color-scheme: dark;
+}
+:root[data-theme='espresso'] {
+  --bg: #15110e;
+  --bar: #1a1511;
+  --s1: #1f1a16;
+  --s2: #29231d;
+  --s3: #3a3027;
+  --inset: #0f0c0a;
+  --line: #302922;
+  --line2: #4e4338;
+  --ink: #f3eee8;
+  --ink2: #c5bcb2;
+  --ink3: #9c9289;
+  --fail: #e27a5e;
+  --fail-ink: #f9ab95;
+  --gold: #f7cb58;
+  --gold-ink: #fee6ab;
+  --ok: #78ba86;
+  --ok-ink: #addcb5;
+  --run: #6cb5c2;
+  --run-ink: #a7d8e1;
+  --flaky: #b67bad;
+  --flaky-ink: #d4a7cc;
+  --idle: #a0968f;
+  --tint: 16%;
+}
+:root[data-theme='porcelain'] {
+  --bg: #f3f3f7;
+  --bar: #fafafc;
+  --s1: #ffffff;
+  --s2: #ededf3;
+  --s3: #e0e0ec;
+  --inset: #f7f7fa;
+  --line: #dcdce5;
+  --line2: #b4b4c6;
+  --ink: #15151c;
+  --ink2: #474757;
+  --ink3: #626275;
+  --fail: #c6442e;
+  --fail-ink: #a72d19;
+  --gold: #ecb427;
+  --gold-ink: #855901;
+  --ok: #0c7f60;
+  --ok-ink: #05654c;
+  --run: #297ab6;
+  --run-ink: #106299;
+  --flaky: #7b226d;
+  --flaky-ink: #600854;
+  --idle: #676873;
+  --on-accent: #ffffff;
+  --tint: 9%;
+  --fail-tint: 7%;
+  --q: 72%;
+  --move-tint: 9%;
+  --sel-tint: 16%;
+  --card-shadow: 0 1px 2px rgb(30 25 20 / 5%), 0 1px 1px rgb(30 25 20 / 3%);
+  --on-gold: #2a1c00;
+  color-scheme: light;
+}
+:root[data-theme='linen'] {
+  --bg: #f4efe7;
+  --bar: #fbf8f2;
+  --s1: #fffdf9;
+  --s2: #efe8dd;
+  --s3: #e4daca;
+  --inset: #f8f4ed;
+  --line: #e0d6c6;
+  --line2: #bfb09b;
+  --ink: #1e1812;
+  --ink2: #4f4438;
+  --ink3: #6a5d4f;
+  --fail: #c54521;
+  --fail-ink: #a62f07;
+  --gold: #f1b12b;
+  --gold-ink: #875807;
+  --ok: #347d48;
+  --ok-ink: #1f6534;
+  --run: #04798d;
+  --run-ink: #0d606f;
+  --flaky: #6f287e;
+  --flaky-ink: #561164;
+  --idle: #71675f;
+  --on-accent: #ffffff;
+  --tint: 9%;
+  --fail-tint: 7%;
+  --q: 72%;
+  --move-tint: 9%;
+  --sel-tint: 16%;
+  --card-shadow: 0 1px 2px rgb(30 25 20 / 5%), 0 1px 1px rgb(30 25 20 / 3%);
+  --on-gold: #2a1c00;
+  color-scheme: light;
+}
+/* derived tones: one rule for every theme */
+:root {
+  --sans: 'Golos Text', system-ui, sans-serif;
+  --mono: 'Inconsolata', ui-monospace, monospace;
+  --accent: var(--run);
+  --accent-t: color-mix(in srgb, var(--accent) 13%, transparent);
+  --fail-t: color-mix(in srgb, var(--fail) var(--fail-tint), transparent);
+  --fail-l: color-mix(in srgb, var(--fail) 40%, transparent);
+  --gold-t: color-mix(in srgb, var(--gold) var(--tint), transparent);
+  --gold-l: color-mix(in srgb, var(--gold) 42%, transparent);
+  --ok-q: color-mix(in srgb, var(--ok) var(--q), transparent);
+  --flaky-t: color-mix(in srgb, var(--flaky) 14%, transparent);
+  --run-t: color-mix(in srgb, var(--run) var(--move-tint), transparent);
+  --ok-t: color-mix(in srgb, var(--ok) var(--move-tint), transparent);
+  --idle-t: color-mix(in srgb, var(--idle) var(--move-tint), transparent);
+  /* the selected row: a faint accent tint inside a 1px accent outline, radius 10 */
+  --sel-bg: color-mix(in srgb, var(--accent) 10%, var(--s1));
+  --sel-line: var(--accent);
+}
+
+/* ---------- base ---------- */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  font:
+    400 14px/20px var(--sans),
+    system-ui;
+  color: var(--ink);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
+  min-width: 1180px;
+  overflow: hidden;
+  scrollbar-color: var(--line2) var(--bg);
+}
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .mono {
+    font-family: var(--mono);
+    font-weight: 450;
+  }
+  .i2 {
+    color: var(--ink2);
+  }
+  .i3 {
+    color: var(--ink3);
+  }
+  .g {
+    flex: none;
+    display: block;
+  }
+  .g-ok {
+    color: var(--ok);
+  }
+  .g-fail {
+    color: var(--fail);
+  }
+  .g-run {
+    color: var(--run);
+  }
+  .g-pend,
+  .g-skip {
+    color: var(--ink3);
+  }
+  .g-flaky {
+    color: var(--flaky);
+  }
+  .g-killed {
+    color: var(--ink);
+  }
+  .g-unknown {
+    color: var(--ink2);
+  }
+  .g-cause {
+    color: var(--gold);
+  }
+  .ic {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    display: block;
+  }
+  kbd {
+    font: 500 12px/18px var(--mono);
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+    display: inline-grid;
+    place-items: center;
+    color: inherit;
+    opacity: 0.8;
+  }
+  .tag {
+    font: 500 12.5px/18px var(--mono);
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--accent-t);
+    color: var(--accent);
+    flex: none;
+  }
+  /* the tag of a repository other than the first: calm, not a status */
+  .tag.n {
+    background: var(--s2);
+    color: var(--ink2);
+  }
+  /* a calm action: 14% tint and a 38% line (9% in the light themes); chosen, 30% (16%) */
+  .btn.mv {
+    --c: var(--accent);
+    background: color-mix(in srgb, var(--c) var(--move-tint), transparent);
+    border-color: color-mix(in srgb, var(--c) 38%, transparent);
+    color: var(--run-ink);
+    font-weight: 600;
+  }
+  .btn.mv:hover,
+  .btn.mv.on {
+    background: color-mix(in srgb, var(--c) var(--sel-tint), var(--s1));
+    border-color: color-mix(in srgb, var(--c) 75%, transparent);
+    color: var(--ink);
+  }
+
+  /* buttons: no shouting fills (UI-DECISIONS §5) */
+  .btn {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line2);
+    background: transparent;
+    color: var(--ink);
+    font: 500 14px/1 var(--sans);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    flex: none;
+    cursor: pointer;
+  }
+  .btn:hover {
+    background: var(--s2);
+  }
+  .btn.pri {
+    background: color-mix(in srgb, var(--accent) 34%, var(--s1));
+    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .btn.pri kbd {
+    color: var(--run-ink);
+    opacity: 1;
+  }
+  :root[data-theme='porcelain'] .btn.pri,
+  :root[data-theme='linen'] .btn.pri {
+    background: color-mix(in srgb, var(--accent) 14%, var(--s1));
+    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+    color: var(--run-ink);
+  }
+  .btn.quiet {
+    border-color: transparent;
+    color: var(--ink2);
+    padding: 0 10px;
+  }
+  .btn.sm {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  .btn.icon {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .btn.sm.icon {
+    width: 32px;
+  }
+}

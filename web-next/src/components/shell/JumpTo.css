@@ -1,0 +1,99 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Jump to: a calm card over a dimmed page. */
+@layer components {
+  .jump-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 14vh;
+  }
+  .jump {
+    width: min(640px, calc(100vw - 48px));
+    background: var(--s1);
+    border: 1px solid var(--line2);
+    border-radius: 12px;
+    box-shadow: var(--card-shadow);
+    overflow: hidden;
+  }
+  .jump-in {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 14px 0 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink3);
+  }
+  .jump-in input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 15px/20px var(--sans);
+    outline: none;
+  }
+  .jump-in input::placeholder {
+    color: var(--ink3);
+  }
+  .jump-l {
+    list-style: none;
+    padding: 6px;
+    max-height: 50vh;
+    overflow: auto;
+  }
+  .jump-l li {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--ink2);
+    cursor: pointer;
+  }
+  .jump-l li.on {
+    background: var(--sel-bg);
+    border-color: var(--sel-line);
+    color: var(--ink);
+  }
+  .jump-l li.on .ic {
+    color: var(--accent);
+  }
+  .jump-l .jl {
+    font-weight: 500;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .jump-l .jh {
+    font-size: 13px;
+    color: var(--ink3);
+    white-space: nowrap;
+  }
+  .jump-l li.none {
+    color: var(--ink3);
+    cursor: default;
+  }
+}

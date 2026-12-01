@@ -1,4 +1,4 @@
-# web-next — U0 spike of the new Stratim UI
+# web-next — the new Stratim UI (U1: shell and pipelines list; the U0 spike pipeline page)
 
 The hardest screen of the new UI, the pipeline page of a 215-step pipeline with live events and a
 log of millions of lines, built on the candidate stack to measure it against the speed budgets.
@@ -20,22 +20,38 @@ pnpm fixtures          # the fixture API on :8787 (keep it running)
 pnpm dev:fixtures      # http://127.0.0.1:5173, /api proxied to the fixtures
 ```
 
-Open <http://127.0.0.1:5173/r/mariadb-corporation/mariadb-columnstore-engine/p/4518> (a failed
-pipeline of 215 steps), or `/p/4519` (a running one: the fixture server moves a step on every
-400 ms and fails one step on rocky9-arm64, whose cause follows 700 ms later). The list of the
-repository is `/r/mariadb-corporation/mariadb-columnstore-engine`.
+Open <http://127.0.0.1:5173/pipelines>: the pipelines of two repositories over a week (running,
+queued, finished), filters in the URL (`?repo=a/b,c/d&branch=&event=&author=&status=&scope=`,
+scopes `mine`, `failed-today`, `default`, `crons`), updated live from the event stream. A row
+opens the pipeline page, e.g. `/r/mariadb-corporation/mariadb-columnstore-engine/p/4518` (a
+failed pipeline of 215 steps), or `/p/4519` (a running one: the fixture server moves a step on
+every 400 ms and fails one step on rocky9-arm64, whose cause follows 700 ms later).
 
-Keys on an open step: `j`/`k` move in the tree, `Enter` opens, `Esc` closes the panel, `f` the
-step filter, `/` the grep box. The rail switches the four themes (Graphite is the polished one).
+Keys: `Ctrl K` or `/` jump to a screen, repository or pipeline number. On the list, `j`/`k` move
+the selection, `Enter` opens it, `f` the filters. On an open step: `j`/`k` move in the tree,
+`Enter` opens, `Esc` closes the panel, `f` the step filter, `/` the grep box. The theme menu
+(the user row of the rail) switches Graphite, Espresso, Porcelain and Linen; the repositories in
+scope (above it) are what a list shows when its URL names none. Both are kept in localStorage.
+Only Pipelines is built in U1; the other screens of the rail say which step brings them.
 
 The fixture server (`fixtures/server.ts`, plain Node, no dependencies) answers the API v2 routes
-the page uses: `GET /api/v2/pipelines?repo=`, `/api/v2/pipelines/{id}`,
-`/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes, grep, around),
-`/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (hello, replay by `Last-Event-ID`, reset,
-pings; hello's id is where the stream goes on from, as the server's). Its logs are made up line by line on request: the "300 MB" log of
-`rocky9-arm64 › mtr: columnstore/bugfixes` has 4.2M lines and is never stored. Environment:
-`PORT`, `LIVE_TICK_MS`, `NO_CAUSE=1` (summaries without the step causes, so the page has to call
-explain), and `POST /__fixture/reset` starts the live pipeline again.
+the pages use: `GET /api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
+`branch`, `author`, `number` with one repo, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
+`/api/v2/whoami`, `/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes,
+grep, around), `/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (`min_severity`, default
+notice, `focus_pipeline` at debug, `repo`; hello, replay by `Last-Event-ID`, reset, pings; hello's
+id is where the stream goes on from, as the server's). Its logs are made up line by line on
+request: the "300 MB" log of `rocky9-arm64 › mtr: columnstore/bugfixes` has 4.2M lines and is
+never stored. Environment: `PORT`, `LIVE_TICK_MS`, `NO_CAUSE=1` (summaries without the step
+causes, so the page has to call explain), `ROOT_PATH` (with `--static`: serve a production build
+at `{ROOT_PATH}/next/`, replacing `/BASE_PATH` as the Go server does). `POST /__fixture/reset`
+starts the live pipeline again; `POST /__fixture/create?repo=` adds a pipeline (created, then
+started a second later).
+
+The tab holds one event stream: at `notice` for the lists (a pipeline event patches its row,
+then that pipeline alone is read again by `repo` + `number`, batched, at most once a second), and
+reopened with `focus_pipeline` when a pipeline page opens, from the older of its cursor and the
+summary's, so that the page gets its pipeline's events at debug. Going back to the list keeps it.
 
 ## Run it against a server
 
@@ -47,13 +63,26 @@ Use a [bot token](../docs/docs/20-usage/96-bot-tokens.md) with only the `read` s
 to the repositories you look at. Vite listens on 127.0.0.1 and proxies `/api` there, adding the
 token (EventSource cannot send headers itself) to GET and HEAD requests of the page itself only;
 any other request to `/api` is answered 403. The route takes the repository's full name and the
-pipeline's number; API v2 finds pipelines by id, so the page looks the number up in the
-repository's pipeline list, following at most 5 more pages (see SPIKE.md, risks).
+pipeline's number; API v2 finds pipelines by id, so the page takes the id from a cached list, or
+asks `GET /api/v2/pipelines?repo=…&number=N`.
+
+## API types
+
+`src/lib/api/generated.ts` is generated from the server's frozen contract
+(`cmd/server/testdata/api-v2.contract.json`) by `scripts/gen-types.ts` (Node, prettier only):
+
+```bash
+pnpm gen:types           # after the contract changes
+pnpm gen:types --check   # CI (next-gen-types-check): fails if the file is stale
+```
+
+The contract marks no property required; `src/lib/api/types.ts` holds thin aliases that say which
+ones the server always sends.
 
 ## Budgets
 
 ```bash
-pnpm test              # Vitest: the event layer, the model, the log pages, the number lookup
+pnpm test              # Vitest: the event layer and the lists, the models, the log pages, the number lookup
 pnpm size              # builds, then size-limit: JS ≤ 200 KB gzip, CSS ≤ 15 KB gzip, fonts
 pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtures, CPU slowed 4×
 ```
@@ -61,27 +90,30 @@ pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtu
 Both `size` and `test:budgets` build first, so they never measure a stale `dist/`. The first
 `pnpm test:budgets` needs `pnpm exec playwright install chromium`. Each test prints
 `BUDGET <name> <value> (budget <limit>)`. The app sets the User Timing marks the tests read
-(`src/perf.ts`) only in the build for them (`pnpm build:fixtures`, `VITE_PERF_MARKS=1`); a normal
-build has none.
+(`src/lib/perf.ts`) only in the build for them (`pnpm build:fixtures`, `VITE_PERF_MARKS=1`, base
+`/`); a normal build has none.
 
-Screenshots for comparison with the mockups:
+Screenshots for comparison with the mockups (the list, the pipeline page, or both):
 
 ```bash
 pnpm build:fixtures && pnpm serve:fixtures &
-node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite
+node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porcelain,linen list
 ```
 
 ## Layout
 
-| Path                    | What                                                                 |
-| ----------------------- | -------------------------------------------------------------------- |
-| `src/api/`              | API v2 types (hand-written from the Go structs) and the typed client |
-| `src/live/stream.ts`    | the one EventSource per tab; events patch cached summaries in place  |
-| `src/live/apply.ts`     | applying events to a summary (pure)                                  |
-| `src/model/pipeline.ts` | counts, attention groups, the flattened tree, formatting             |
-| `src/pages/`            | shell, pipeline list, pipeline page, navigator, step panel, log view |
-| `src/styles.css`        | the four themes as CSS variables, Tailwind layers, the A+ components |
-| `public/fonts/`         | Golos Text and Inconsolata (width 110 instance), latin subsets, OFL  |
-| `fixtures/`             | the fixture server and its synthetic ColumnStore-shaped data         |
-| `src/**/*.test.ts`      | the unit tests (Vitest)                                              |
-| `tests/budgets.spec.ts` | the budget tests (Playwright)                                        |
+| Path                     | What                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `src/routes/`            | file-based routes (TanStack Router plugin → `src/routeTree.gen.ts`, committed)      |
+| `src/components/`        | shell (rail, Jump to, scope, theme), pipelines list, pipeline page; CSS beside each |
+| `src/lib/api/`           | generated API v2 types, their aliases, the typed client, number → id                |
+| `src/lib/live/stream.ts` | the one EventSource per tab; events patch cached summaries in place                 |
+| `src/lib/live/apply.ts`  | applying events to a summary (pure)                                                 |
+| `src/lib/live/lists.ts`  | keeping the cached lists current from the events                                    |
+| `src/lib/model/`         | the pipeline page's model; the list's filters, sections, selection                  |
+| `src/styles/global.css`  | the four themes as CSS variables, Tailwind layers, base and atoms                   |
+| `public/`                | the logo; Golos Text and Inconsolata (width 110), latin subsets, OFL                |
+| `fixtures/`              | the fixture server and its synthetic data (two repositories, a week)                |
+| `scripts/gen-types.ts`   | the generator of the API types                                                      |
+| `src/**/*.test.ts`       | the unit tests (Vitest)                                                             |
+| `tests/budgets.spec.ts`  | the budget tests (Playwright)                                                       |

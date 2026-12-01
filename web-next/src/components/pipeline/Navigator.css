@@ -1,0 +1,290 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The navigator of an open pipeline: needs attention and the tree. */
+@layer components {
+  /* ===== open state ===== */
+  .open {
+    display: grid;
+    grid-template-columns: minmax(380px, 0.42fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 24px;
+    flex: 1;
+    min-height: 0;
+    padding-bottom: 20px;
+  }
+  .tree {
+    background: var(--s1);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .na {
+    padding: 6px 0 8px;
+    border-bottom: 1px solid var(--line);
+    max-height: 40%;
+    overflow: auto;
+    flex: none;
+  }
+  .nah {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 12px 0 10px;
+    color: var(--ink3);
+    width: 100%;
+  }
+  .nah .h {
+    font: 650 14px/20px var(--sans);
+    color: var(--ink);
+  }
+  .nah .c {
+    font-size: 13px;
+  }
+  .nah .pin {
+    margin-left: auto;
+    font: 500 12px/18px var(--mono);
+    border: 1px solid var(--line2);
+    border-radius: 5px;
+    padding: 0 6px;
+  }
+  .nr {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 30px;
+    padding: 0 12px 0 34px;
+    white-space: nowrap;
+    color: var(--ink2);
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+  }
+  .nr .t {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nr .t b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .nr .cnt {
+    font: 500 12.5px/18px var(--mono);
+    color: var(--ink3);
+  }
+  .nr .d {
+    font: 450 13px/20px var(--mono);
+    color: var(--ink3);
+    width: 48px;
+    text-align: right;
+  }
+  .nr.cz {
+    background: var(--gold-t);
+  }
+  .nr.cz .t b {
+    color: var(--gold-ink);
+  }
+  .nr.sub {
+    padding-left: 56px;
+    font-size: 13.5px;
+  }
+  .nr.sel {
+    background: var(--sel-bg);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+    border-radius: 8px;
+    margin: 0 8px;
+    width: calc(100% - 16px);
+    padding-left: 48px;
+    padding-right: 4px;
+    color: var(--ink);
+  }
+  .tf {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .grep {
+    height: 32px;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    background: var(--inset);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 10px;
+    color: var(--ink3);
+    font-size: 13.5px;
+  }
+  .grep input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    color: var(--ink);
+    outline: none;
+  }
+  .grep input::placeholder {
+    color: var(--ink3);
+  }
+  .seg {
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    height: 32px;
+    padding: 2px;
+    gap: 2px;
+    flex: none;
+  }
+  .seg button {
+    padding: 0 10px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .seg button.on {
+    background: var(--s3);
+    color: var(--ink);
+  }
+  .tsc {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 6px 0;
+    outline: none;
+    contain: strict;
+  }
+  .tn,
+  .ts {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tn {
+    gap: 9px;
+    height: 38px;
+    padding: 0 12px 0 10px;
+  }
+  .tn .nm {
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tn .cnt {
+    color: var(--ink3);
+    font-size: 13px;
+  }
+  .tn .d,
+  .ts .d {
+    font: 450 13.5px/20px var(--mono);
+    color: var(--ink3);
+    width: 56px;
+    text-align: right;
+  }
+  .tn .d {
+    color: var(--ink2);
+  }
+  .tn .chev {
+    color: var(--ink3);
+  }
+  .tn.root .nm {
+    font-weight: 500;
+    color: var(--ink2);
+  }
+  .tn.wfn {
+    padding-left: 22px;
+  }
+  .ts {
+    gap: 10px;
+    height: 30px;
+    padding: 0 12px 0 16px;
+    margin-left: 36px;
+    border-left: 1px solid var(--line2);
+    color: var(--ink2);
+  }
+  .ts .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ts.bad {
+    color: var(--ink);
+  }
+  .ts.bad .nm {
+    font-weight: 600;
+  }
+  .ts.sel {
+    background: var(--sel-bg);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+    border-radius: 8px;
+    right: 8px;
+    padding-right: 4px;
+    color: var(--ink);
+  }
+  .tn.cur,
+  .ts.cur {
+    background: var(--s2);
+  }
+  .ts.sel.cur {
+    background: var(--sel-bg);
+  }
+  .tfoot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 10px;
+    border-top: 1px solid var(--line);
+    background: var(--bar);
+    color: var(--ink3);
+    font-size: 13px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .tfoot button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: var(--s2);
+    color: var(--ink2);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+}

@@ -16,6 +16,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
 
 // /api goes to the fixture server by default (pnpm fixtures), or to a real
 // Stratim server: STRATIM_URL=https://ci.example.com STRATIM_TOKEN=… pnpm dev
@@ -47,8 +48,25 @@ function guardApi(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [guardApi(), react(), tailwindcss()],
+// The production build is served by the Go server at {root}/next/: it is made
+// with the base /BASE_PATH/next/, and the server replaces the literal
+// /BASE_PATH with its root path as it serves the files. Dev, the unit tests
+// and the fixture build (FIXTURES=1: the budget tests, the screenshots) use /.
+export default defineConfig(({ command }) => ({
+  base: command === 'build' && process.env.FIXTURES !== '1' ? '/BASE_PATH/next/' : '/',
+  plugins: [
+    guardApi(),
+    // file-based routes: src/routes → src/routeTree.gen.ts (committed, so tsc needs no build first)
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true,
+      routesDirectory: './src/routes',
+      generatedRouteTree: './src/routeTree.gen.ts',
+      quoteStyle: 'single',
+    }),
+    react(),
+    tailwindcss(),
+  ],
   server: {
     port: 5173,
     host: '127.0.0.1',
@@ -68,4 +86,4 @@ export default defineConfig({
     // unit tests only: tests/ holds the Playwright budget tests
     include: ['src/**/*.test.ts'],
   },
-});
+}));
