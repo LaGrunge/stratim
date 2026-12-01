@@ -7556,7 +7556,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "source_branch": {
-                    "description": "SourceBranch is the branch a pull request pipeline is from (\"\" for\nother events), Branch being the one it goes into: see SourceBranchOf.\nPipelines created before the column have none.",
+                    "description": "SourceBranch is the branch a pull request pipeline is from (\"\" for\nother events), to find the pipelines of the work on a branch: see\nSourceBranchOf. Pipelines created before the column have none.",
                     "type": "string"
                 },
                 "started": {
@@ -7640,7 +7640,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "branch": {
-                    "description": "Branch is the branch of a push, or the one a pull request goes into;\nSourceBranch the one a pull request is from, if known.",
+                    "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
                 },
                 "commit": {
@@ -7708,6 +7708,9 @@ const docTemplate = `{
                     "description": "StepsTotal are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
                     "type": "integer"
                 },
+                "target_branch": {
+                    "type": "string"
+                },
                 "title": {
                     "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
                     "type": "string"
@@ -7735,7 +7738,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "branch": {
-                    "description": "Branch is the branch of a push, or the one a pull request goes into;\nSourceBranch the one a pull request is from, if known.",
+                    "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
                 },
                 "commit": {
@@ -7799,6 +7802,9 @@ const docTemplate = `{
                 "steps_total": {
                     "description": "StepsTotal are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
                     "type": "integer"
+                },
+                "target_branch": {
+                    "type": "string"
                 },
                 "title": {
                     "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",

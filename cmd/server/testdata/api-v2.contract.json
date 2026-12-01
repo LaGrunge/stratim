@@ -1876,6 +1876,9 @@
         "steps_total": {
           "type": "integer"
         },
+        "target_branch": {
+          "type": "string"
+        },
         "title": {
           "type": "string"
         },
@@ -1958,6 +1961,9 @@
         },
         "steps_total": {
           "type": "integer"
+        },
+        "target_branch": {
+          "type": "string"
         },
         "title": {
           "type": "string"

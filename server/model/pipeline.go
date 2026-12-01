@@ -18,7 +18,6 @@ package model
 import (
 	"fmt"
 	"regexp"
-	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
@@ -66,9 +65,9 @@ type Pipeline struct {
 	// before the column have none.
 	PullRequest string `json:"pull_request,omitempty" xorm:"INDEX(pipelines_repo_pull_request) 'pull_request'"`
 	// SourceBranch is the branch a pull request pipeline is from ("" for
-	// other events), Branch being the one it goes into: see SourceBranchOf.
-	// Pipelines created before the column have none.
-	SourceBranch string `json:"source_branch,omitempty" xorm:"notnull default '' INDEX(pipelines_repo_source_branch) 'source_branch'"`
+	// other events), to find the pipelines of the work on a branch: see
+	// SourceBranchOf. Pipelines created before the column have none.
+	SourceBranch string `json:"source_branch,omitempty" xorm:"NOT NULL DEFAULT '' INDEX(pipelines_repo_source_branch) 'source_branch'"`
 
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`
@@ -251,14 +250,22 @@ type CancelInfo struct {
 // refs/merge-requests/7/head, refs/pull-requests/7/from): its first digits.
 var pullRequestNumber = regexp.MustCompile(`\d+`)
 
-// SourceBranchOf is the branch a pipeline of the event and refspec is
-// from: of a pull request, the first branch of its refspec, which every
-// forge writes as source:target; "" for other events.
-func SourceBranchOf(event WebhookEvent, refspec string) string {
+// PullRequestBranches are the branch a pipeline of the event and refspec
+// is from and the one it goes into: of a pull request, the branches of its
+// refspec, source:target on every forge, as CI_COMMIT_SOURCE_BRANCH and
+// CI_COMMIT_TARGET_BRANCH have them; "" for other events. Branch is not one
+// of them: some forges keep the source there, others the target.
+func PullRequestBranches(event WebhookEvent, refspec string) (source, target string) {
 	if !metadata.Event(event).IsPull() {
-		return ""
+		return "", ""
 	}
-	source, _, _ := strings.Cut(refspec, ":")
+	return metadata.SourceTargetBranches(refspec)
+}
+
+// SourceBranchOf is the branch a pipeline of the event and refspec is from,
+// see PullRequestBranches.
+func SourceBranchOf(event WebhookEvent, refspec string) string {
+	source, _ := PullRequestBranches(event, refspec)
 	return source
 }
 

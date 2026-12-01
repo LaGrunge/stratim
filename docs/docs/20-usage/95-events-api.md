@@ -157,6 +157,7 @@ The condition is checked against the pipeline as it is when the request comes, s
     "trigger": "pull_request",
     "branch": "main",
     "source_branch": "fix-nulls",
+    "target_branch": "main",
     "commit": "4f1c…",
     "pull_request": "57",
     "title": "Fix the null bitmap",
@@ -211,7 +212,7 @@ The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · E
 | Parameter      | Meaning                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------- |
 | `repo`         | the repository, by its id or full name; required                                        |
-| `branch`       | the pipelines of the branch: of a pull request, the branch it goes into                 |
+| `branch`       | the pipelines of the branch, as the forge tells it (see below)                          |
 | `commit`       | the pipelines of the commit: its sha or the start of it, 4 hex digits at least          |
 | `pull_request` | the pipelines of the pull request, by its number on the forge                           |
 | `status`       | the pipelines in one of the statuses, separated by commas, e.g. `failure,timeout,error` |
@@ -226,7 +227,7 @@ The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · E
 }
 ```
 
-A pipeline's `branch` is the branch it ran for; of a pull request, the branch it goes into, and `source_branch` the one it comes from, which pipelines made before 2 December 2026 lack.
+A pipeline's `branch` is the branch the forge tells of it: of a pull request, the branch it goes into on GitHub, Gitea and Forgejo, the one it comes from on GitLab and Bitbucket. `source_branch` and `target_branch` are those of a pull request on every forge.
 
 A pipeline has the fields of `pipeline` in the [answer of a wait](#waiting-for-a-pipeline): its repository, number, `trigger` (`push`, `pull_request`, `tag`, `cron`, `manual`, …), branch, commit, `pull_request` (the number of a pull request pipeline), `title` (the first line of the commit message or the pull request's title, cut to 200 characters: text of whoever wrote it), author, status, `created_at`, `started_at` and `finished_at`, the counts of its steps, the first 5 steps that failed, and three links: `url`, its page on this server; `commit_url`, its commit on the forge, when the forge tells it (GitHub); `pull_request_url`, its pull request on the forge. The summary adds `workflows`, each with its `steps`. Names are whole, unlike in the events; a step's `error` is cut to 200 characters. Times are RFC 3339 in UTC and left out until they are so.
 

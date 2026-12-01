@@ -163,9 +163,11 @@ func short(sha string) string {
 // what is what a pipeline is of: PR 77 feat/x, push main, tag v1.
 func what(p *view.PipelineView) string {
 	switch {
+	case p.PullRequest != "" && p.SourceBranch != "" && p.TargetBranch != "":
+		return "PR " + p.PullRequest + " " + oneLine(p.SourceBranch) + " → " + oneLine(p.TargetBranch)
 	case p.PullRequest != "":
-		// from the branch it is from, if known, into the other
-		return strings.Join(strings.Fields("PR "+p.PullRequest+" "+oneLine(p.SourceBranch)+" → "+oneLine(p.Branch)), " ")
+		// the forge's branch, whichever end it is
+		return strings.TrimSpace("PR " + p.PullRequest + " " + oneLine(p.Branch))
 	case p.Branch != "":
 		return p.Trigger + " " + oneLine(p.Branch)
 	default:

@@ -169,7 +169,8 @@ func TestStatusRunning(t *testing.T) {
 	h := newHarness(t)
 	running := h.backend.pipelines[1]
 	running.ID, running.Number, running.Status, running.FinishedAt = 48220, 1209, "running", ""
-	running.Branch, running.SourceBranch, running.PullRequest, running.Trigger = "main", "feat/mcp", "77", "pull_request"
+	running.Branch, running.SourceBranch, running.TargetBranch = "main", "feat/mcp", "main"
+	running.PullRequest, running.Trigger = "77", "pull_request"
 	running.StartedAt, running.StepsOK, running.ETAS = rfc(2*time.Minute), 5, new(int64(185))
 	running.URL = "https://ci.example/repos/3/pipeline/1209"
 	h.backend.pipelines = append([]view.PipelineView{running}, h.backend.pipelines...)
@@ -188,13 +189,12 @@ func TestStatusCauseInTime(t *testing.T) {
 	assert.Contains(t, text, "first cause: not found now (timeout)\nnext: ci_explain step=9912 · ci_explain step=9915")
 }
 
-// A PR pipeline from before its source branch was kept tells the branch it
-// goes into.
+// A PR pipeline with no refspec tells the branch its forge tells.
 func TestStatusOfOldPR(t *testing.T) {
 	h := newHarness(t)
-	h.backend.pipelines[0].SourceBranch = ""
+	h.backend.pipelines[0].SourceBranch, h.backend.pipelines[0].TargetBranch = "", ""
 	text := h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77})
-	assert.True(t, strings.HasPrefix(text, "pipeline 48213 #1207 failure · PR 77 → main · 9f3c2ab"), text)
+	assert.True(t, strings.HasPrefix(text, "pipeline 48213 #1207 failure · PR 77 main · 9f3c2ab"), text)
 }
 
 func TestStatusErrors(t *testing.T) {
