@@ -51,6 +51,11 @@ const (
 	maxEventExcerptLines = 6
 )
 
+// CauseSaveTimeout bounds keeping the cause of a step, so that a store that
+// waits for a lock does not hold up the steps after it; a variable for the
+// tests.
+var CauseSaveTimeout = 5 * time.Second
+
 // The results of a job, the label of jobsTotal.
 const (
 	resultExplained = "explained"
@@ -74,11 +79,19 @@ var resets = promauto.NewCounter(prometheus.CounterOpts{
 	Help:      "Times the explaining of failed steps fell so far behind that some step.failed events were no longer kept.",
 })
 
+// causeSaveFailures counts the causes found that could not be kept; their
+// step.explained went out all the same.
+var causeSaveFailures = promauto.NewCounter(prometheus.CounterOpts{
+	Namespace: "woodpecker",
+	Name:      "explain_cause_save_failures_total",
+	Help:      "Causes of failed steps found in the background that could not be kept in the store.",
+})
+
 // Store loads a step and keeps the cause found of it, for the views of its
 // pipeline.
 type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
-	StepCauseSave(*model.StepCause) error
+	StepCauseSave(context.Context, *model.StepCause) error
 }
 
 // Options configure the workers; zero fields take the defaults.
@@ -238,6 +251,7 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 			result = resultError
 		}
 	}()
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
@@ -255,30 +269,22 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 		return resultNone
 	}
 	now := p.now()
+	first := &r.Causes[0]
 	// kept before it is told, so that a pipeline read on a step.explained
 	// has it; one not kept is still told
-	if err := p.store.StepCauseSave(StepCause(step, &r.Causes[0], now)); err != nil {
-		log.Warn().Err(err).Int64("step", failed.StepID).Msg("explain: cannot keep the cause of a failed step")
-	}
-	p.hub.Append(events.Explained(failed, EventCause(&r.Causes[0]), now))
+	p.keep(parent, model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), now.Unix()))
+	p.hub.Append(events.Explained(failed, EventCause(first), now))
 	return resultExplained
 }
 
-// StepCause is a cause of the step as the store keeps it, found at the time
-// given.
-func StepCause(step *model.Step, c *explain.Cause, at time.Time) *model.StepCause {
-	title := c.Title
-	if runes := []rune(title); len(runes) > model.MaxStepCauseTitle {
-		title = string(runes[:model.MaxStepCauseTitle])
-	}
-	return &model.StepCause{
-		StepID:     step.ID,
-		PipelineID: step.PipelineID,
-		Kind:       c.Kind,
-		Title:      title,
-		Line:       c.Line,
-		Confidence: string(c.Confidence),
-		Created:    at.Unix(),
+// keep keeps the cause of a step within CauseSaveTimeout, or until the pool
+// stops, logging and counting a failure.
+func (p *Pool) keep(ctx context.Context, cause *model.StepCause) {
+	ctx, cancel := context.WithTimeout(ctx, CauseSaveTimeout)
+	defer cancel()
+	if err := p.store.StepCauseSave(ctx, cause); err != nil {
+		causeSaveFailures.Inc()
+		log.Warn().Err(err).Int64("step", cause.StepID).Msg("explain: cannot keep the cause of a failed step")
 	}
 }
 

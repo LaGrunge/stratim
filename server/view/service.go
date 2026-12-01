@@ -124,13 +124,12 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	causes := s.causes(a, trees, ids)
-	l, now := s.links(repo), time.Now()
+	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
 	for _, p := range pipelines {
 		p.Workflows = trees[p.ID]
 		// the ETA of a page is what is known without a read
-		typical, _ := s.Durations.Cached(repo, p)
-		page.Items = append(page.Items, newPipelineView(repo, p, l, typical, now, causes))
+		in.typical, _ = s.Durations.Cached(repo, p)
+		page.Items = append(page.Items, newPipelineView(repo, p, in))
 	}
 	return page, nil
 }
@@ -187,16 +186,21 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	causes := s.causes(a, trees, []int64{p.ID})
+	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
-	typical := s.Durations.Typical(a.Store(), repo, p)
-	return newSummary(repo, p, s.links(repo), typical, time.Now(), eventID, causes), nil
+	in.typical = s.Durations.Typical(a.Store(), repo, p)
+	return newSummary(repo, p, in, eventID), nil
 }
 
-// causes are the causes found of the failed steps of the pipelines, in one
-// read, none if no step of them failed. A view that cannot read them is
+// StepCauses reads the causes found of failed steps.
+type StepCauses interface {
+	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)
+}
+
+// causesOf are the causes found of the failed steps of the pipelines, in
+// one read, none if no step of them failed. A view that cannot read them is
 // told without them: the cause is a hint, /explain tells it as well.
-func (s *Service) causes(a *Access, trees map[int64][]*model.Workflow, ids []int64) Causes {
+func causesOf(r StepCauses, trees map[int64][]*model.Workflow, ids []int64) Causes {
 	var failed []int64
 	for _, id := range ids {
 		if anyStepFailed(trees[id]) {
@@ -206,7 +210,7 @@ func (s *Service) causes(a *Access, trees map[int64][]*model.Workflow, ids []int
 	if len(failed) == 0 {
 		return nil
 	}
-	causes, err := a.Store().StepCausesFind(failed...)
+	causes, err := r.StepCausesFind(failed...)
 	if err != nil {
 		log.Warn().Err(err).Msg("view: cannot read the causes of failed steps")
 		return nil

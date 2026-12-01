@@ -192,15 +192,20 @@ func noRepo(d Defaults) error {
 // status tells a pipeline, its failed steps and, with cause, the first
 // cause of the first of them.
 func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause bool) {
+	var first *firstCause
+	if cause && len(p.FailedSteps) > 0 {
+		first = env.findFirstCause(ctx, &p.FailedSteps[0])
+	}
 	o.linef("%s", header(p, env.Now))
 	o.linef("%s · %s · %s", p.Repo, counts(p), p.URL)
 	if len(p.FailedSteps) > 0 {
 		o.linef("failed:")
 		for i := range p.FailedSteps {
 			line := stepLine(&p.FailedSteps[i])
-			if c := p.FailedSteps[i].Cause; c != nil && (i > 0 || !cause) {
-				// the cause found before, of a step whose cause is not told
-				// below; its kind is the name of a rule, not text of the log
+			if c := p.FailedSteps[i].Cause; c != nil && (i > 0 || first == nil) {
+				// the cause found before, of a step whose first cause is not
+				// told below; its kind is the name of a rule, not text of the
+				// log
 				line += " · cause " + oneLine(c.Kind)
 			}
 			o.linef("  %s", line)
@@ -210,15 +215,11 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 		}
 	}
 	var next []string
+	if first != nil {
+		first.write(o)
+		next = append(next, first.next())
+	}
 	if len(p.FailedSteps) > 0 {
-		first := p.FailedSteps[0].ID
-		if cause {
-			if env.firstCause(ctx, o, &p.FailedSteps[0]) {
-				next = append(next, fmt.Sprintf("ci_log step=%d around=cause", first))
-			} else {
-				next = append(next, fmt.Sprintf("ci_explain step=%d", first))
-			}
-		}
 		for _, s := range p.FailedSteps[1:] {
 			next = append(next, fmt.Sprintf("ci_explain step=%d", s.ID))
 		}
@@ -231,32 +232,63 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 	}
 }
 
-// firstCause tells the first cause of a step that failed, found in
-// CauseBudget, or why none is; true when one is. One not found in time is
-// the cause the server found before, without the lines of the log, if it
-// did.
-func (env *Env) firstCause(ctx context.Context, o *out, step *view.StepView) bool {
-	stepID := step.ID
+// firstCause is the first cause of a step that failed as a status tells
+// it: found now in its log, or else the one the server found before in the
+// background, or none.
+type firstCause struct {
+	stepID int64
+	// live is what was found now, with a cause.
+	live *explain.Result
+	// stored is the cause found before, when none could be found now.
+	stored *view.CauseView
+	// none tells why there is no cause, when there is none.
+	none string
+}
+
+// findFirstCause looks for the first cause of the step in its log for
+// CauseBudget at most; one not found then is the one found before, if the
+// server found one.
+func (env *Env) findFirstCause(ctx context.Context, step *view.StepView) *firstCause {
 	ctx, cancel := context.WithTimeout(ctx, CauseBudget)
 	defer cancel()
-	r, err := env.Backend.Explain(ctx, stepID)
-	if err != nil {
-		if c := step.Cause; c != nil {
-			o.linef("first cause, step %d%s · %s · %s (%s):", stepID, lineAt(c.Line), c.Kind, c.Confidence, DataNote)
-			o.dataLine("title", 0, c.Title)
-			return true
-		}
-		o.linef("first cause: not found now (%s)", strings.SplitN(ErrorText(err), ":", 2)[0])
-		return false
+	f := &firstCause{stepID: step.ID}
+	r, err := env.Backend.Explain(ctx, step.ID)
+	switch {
+	case err != nil && step.Cause != nil:
+		f.stored = step.Cause
+	case err != nil:
+		f.none = fmt.Sprintf("not found now (%s)", strings.SplitN(ErrorText(err), ":", 2)[0])
+	case len(r.Causes) == 0:
+		f.none = fmt.Sprintf("none found in its %d lines", r.LineCount)
+	default:
+		f.live = r
 	}
-	if len(r.Causes) == 0 {
-		o.linef("first cause: none found in its %d lines", r.LineCount)
-		return false
+	return f
+}
+
+// write tells the first cause.
+func (f *firstCause) write(o *out) {
+	switch {
+	case f.live != nil:
+		c := f.live.Causes[0]
+		o.linef("first cause, step %d%s · %s · %s (%s):", f.stepID, lineOf(c.Line, f.live.LineCount), c.Kind, c.Confidence, DataNote)
+		writeCause(o, c, StatusExcerpt)
+	case f.stored != nil:
+		c := f.stored
+		o.linef("first cause, step %d%s · %s · %s (%s):", f.stepID, lineAt(c.Line), c.Kind, c.Confidence, DataNote)
+		o.dataLine("title", 0, c.Title)
+	default:
+		o.linef("first cause: %s", f.none)
 	}
-	c := r.Causes[0]
-	o.linef("first cause, step %d%s · %s · %s (%s):", stepID, lineOf(c.Line, r.LineCount), c.Kind, c.Confidence, DataNote)
-	writeCause(o, c, StatusExcerpt)
-	return true
+}
+
+// next is the call to make next about the step: to read its log around its
+// cause, or to look for one.
+func (f *firstCause) next() string {
+	if f.none != "" {
+		return fmt.Sprintf("ci_explain step=%d", f.stepID)
+	}
+	return fmt.Sprintf("ci_log step=%d around=cause", f.stepID)
 }
 
 func lineAt(n int) string {

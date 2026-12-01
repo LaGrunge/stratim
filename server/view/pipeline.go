@@ -166,23 +166,38 @@ type links struct {
 // Causes are the causes found of failed steps, by step id.
 type Causes map[int64]*model.StepCause
 
+// noCauses are the causes the result of a wait tells: none, so that it
+// stays small.
+var noCauses Causes
+
 // of is the cause of the step as a view tells it: nil unless the step
-// failed and has one.
+// failed and has one. Its title is as the store keeps it, which made it fit.
 func (c Causes) of(s *model.Step) *CauseView {
 	cause := c[s.ID]
 	if cause == nil || !summary.Failed(s.State) {
 		return nil
 	}
 	return &CauseView{
-		Kind: cause.Kind, Title: cut(cause.Title, model.MaxStepCauseTitle), Line: cause.Line,
-		Confidence: cause.Confidence, Untrusted: true,
+		Kind: cause.Kind, Title: cause.Title, Line: cause.Line, Confidence: cause.Confidence, Untrusted: true,
 	}
 }
 
+// pipelineInputs are what a view of a pipeline is made of besides the
+// pipeline and its repo.
+type pipelineInputs struct {
+	links links
+	// typical is how long such a pipeline takes, for its ETA: unknown when
+	// 0.
+	typical time.Duration
+	now     time.Time
+	// causes are those of its failed steps: noCauses for none.
+	causes Causes
+}
+
 // newPipelineView is the view of a pipeline with its workflows and their
-// steps, which is not changed, and the causes of its failed steps. Its ETA
-// is from typical, unknown when 0.
-func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time, causes Causes) PipelineView {
+// steps, which is not changed.
+func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) PipelineView {
+	l, causes := in.links, in.causes
 	total, ok, failed := summary.StepCounts(p)
 	v := PipelineView{
 		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
@@ -194,7 +209,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 		URL: fmt.Sprintf("%s/repos/%d/pipeline/%d", l.host, repo.ID, p.Number),
 	}
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
-	if left, known := summary.ETA(p, typical, now); known {
+	if left, known := summary.ETA(p, in.typical, in.now); known {
 		seconds := int64((left + time.Second - 1) / time.Second)
 		v.ETAS = &seconds
 	}
@@ -235,9 +250,9 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 	return v
 }
 
-func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time, eventID int64, causes Causes) *PipelineSummary {
+func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID int64) *PipelineSummary {
 	sum := &PipelineSummary{
-		PipelineView: newPipelineView(repo, p, l, typical, now, causes),
+		PipelineView: newPipelineView(repo, p, in),
 		EventID:      eventID,
 		Workflows:    make([]WorkflowView, 0, len(p.Workflows)),
 	}
@@ -247,7 +262,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Durat
 			Error: cut(w.Error, MaxText), Steps: make([]StepView, 0, len(w.Children)),
 		}
 		for _, s := range w.Children {
-			wv.Steps = append(wv.Steps, newStepView(w, s, causes))
+			wv.Steps = append(wv.Steps, newStepView(w, s, in.causes))
 		}
 		sum.Workflows = append(sum.Workflows, wv)
 	}

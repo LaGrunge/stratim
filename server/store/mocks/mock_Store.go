@@ -7105,16 +7105,16 @@ func (_c *MockStore_StepByUUID_Call) RunAndReturn(run func(uuid string) (*model.
 }
 
 // StepCauseSave provides a mock function for the type MockStore
-func (_mock *MockStore) StepCauseSave(stepCause *model.StepCause) error {
-	ret := _mock.Called(stepCause)
+func (_mock *MockStore) StepCauseSave(context1 context.Context, stepCause *model.StepCause) error {
+	ret := _mock.Called(context1, stepCause)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StepCauseSave")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.StepCause) error); ok {
-		r0 = returnFunc(stepCause)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.StepCause) error); ok {
+		r0 = returnFunc(context1, stepCause)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -7127,19 +7127,25 @@ type MockStore_StepCauseSave_Call struct {
 }
 
 // StepCauseSave is a helper method to define mock.On call
+//   - context1 context.Context
 //   - stepCause *model.StepCause
-func (_e *MockStore_Expecter) StepCauseSave(stepCause any) *MockStore_StepCauseSave_Call {
-	return &MockStore_StepCauseSave_Call{Call: _e.mock.On("StepCauseSave", stepCause)}
+func (_e *MockStore_Expecter) StepCauseSave(context1 any, stepCause any) *MockStore_StepCauseSave_Call {
+	return &MockStore_StepCauseSave_Call{Call: _e.mock.On("StepCauseSave", context1, stepCause)}
 }
 
-func (_c *MockStore_StepCauseSave_Call) Run(run func(stepCause *model.StepCause)) *MockStore_StepCauseSave_Call {
+func (_c *MockStore_StepCauseSave_Call) Run(run func(context1 context.Context, stepCause *model.StepCause)) *MockStore_StepCauseSave_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.StepCause
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(*model.StepCause)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.StepCause
+		if args[1] != nil {
+			arg1 = args[1].(*model.StepCause)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -7150,7 +7156,7 @@ func (_c *MockStore_StepCauseSave_Call) Return(err error) *MockStore_StepCauseSa
 	return _c
 }
 
-func (_c *MockStore_StepCauseSave_Call) RunAndReturn(run func(stepCause *model.StepCause) error) *MockStore_StepCauseSave_Call {
+func (_c *MockStore_StepCauseSave_Call) RunAndReturn(run func(context1 context.Context, stepCause *model.StepCause) error) *MockStore_StepCauseSave_Call {
 	_c.Call.Return(run)
 	return _c
 }
