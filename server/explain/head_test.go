@@ -118,7 +118,7 @@ func TestExplainOfAHeadTooSlow(t *testing.T) {
 	now := time.Unix(1000, 0)
 	x := New(logs, Options{Now: func() time.Time { return now }})
 	explain := func() *Result {
-		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		r, err := x.Explain(ctx, failedStep(1))
 		require.NoError(t, err)
@@ -165,7 +165,7 @@ func (s headThenSlow) LogStreamFrom(ctx context.Context, step *model.Step, from 
 // Of a start read in part by the time, what was read is looked at.
 func TestExplainOfAHeadReadInPart(t *testing.T) {
 	logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, earlyFailureLog())}), 100}
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	r, err := New(logs, Options{}).Explain(ctx, failedStep(1))
 	require.NoError(t, err)

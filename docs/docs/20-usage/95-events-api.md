@@ -298,16 +298,16 @@ The result of a step that failed and ended, and whose log was looked through who
 
 `GET /api/v2/steps/{step_id}/log` gives a window of a step's log, without escape sequences, as the download of a log does:
 
-| Parameter     | Meaning                                                                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `from`        | the first line, from 1 (the default); a negative one counts from the end: `-100` for the last 100 lines                                      |
-| `lines`       | the most lines, 100 by default, at most 500                                                                                                  |
-| `max_bytes`   | the most bytes: of the lines' text, and 32 more for each line; 8192 by default, from 256 to 1048576                                          |
-| `grep`        | only the lines that contain this text, at most 256 bytes                                                                                     |
+| Parameter     | Meaning                                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`        | the first line, from 1 (the default); a negative one counts from the end: `-100` for the last 100 lines                                        |
+| `lines`       | the most lines, 100 by default, at most 500                                                                                                    |
+| `max_bytes`   | the most bytes: of the lines' text, and 32 more for each line; 8192 by default, from 256 to 1048576                                            |
+| `grep`        | only the lines that contain this text, at most 256 bytes                                                                                       |
 | `regex`       | only the lines that match this regular expression, at most 256 bytes; [RE2 syntax](https://github.com/google/re2/wiki/Syntax), not with `grep` |
-| `ignore_case` | `true` to match `grep` or `regex` ignoring the case                                                                                          |
-| `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                        |
-| `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex` |
+| `ignore_case` | `true` to match `grep` or `regex` ignoring the case                                                                                            |
+| `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                          |
+| `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex`   |
 
 ```json
 {
