@@ -50,6 +50,42 @@ any other request to `/api` is answered 403. The route takes the repository's fu
 pipeline's number; API v2 finds pipelines by id, so the page looks the number up in the
 repository's pipeline list, following at most 5 more pages (see SPIKE.md, risks).
 
+## Served by the server under `/next/`
+
+The server embeds `web-next/dist` (the Go package in `webnext.go`, as `web/` has `web.go`) and
+serves it at `{root}/next/` beside the old UI at `{root}/`, where `{root}` is the server's root
+path (the path of `WOODPECKER_HOST`, e.g. `/ci` of `https://example.net/ci`, else `""`). `make build-ui`, the release workflow and
+`scripts/build_images.sh` build it; the Go build needs `dist/` to exist, so without a build make a
+dummy one as CI does: `mkdir -p dist && echo test > dist/index.html`.
+
+The contract between the build and the server:
+
+- **Placeholder.** The production build is made with Vite `base: '/BASE_PATH/next/'`. The server
+  replaces every `/BASE_PATH` in the text files it serves (`.html`, `.js`, `.mjs`, `.css`,
+  `.json`, `.map`, `.webmanifest`, `.svg`, `.txt`) with `{root}`, as it does for the old UI;
+  binary files (fonts, images) are served as they are. So the URLs Vite writes into
+  `index.html`, the chunks and the CSS (`url(...)` of the fonts) come out right for any root.
+  `pnpm dev` keeps `base: '/'` (Vite's `command === 'serve'`).
+- **Base at runtime.** The app reads `import.meta.env.BASE_URL`, which the build writes in as
+  `/BASE_PATH/next/` and the server turns into `{root}/next/`: the router's `basepath` is it
+  without the trailing slash, and the server's root, for the API, is it without `next/`:
+  `const root = import.meta.env.BASE_URL.replace(/next\/$/, '')`, then
+  `fetch(root + 'api/v2/pipelines?…')` and `new EventSource(root + 'api/v2/events?…')`. Vite
+  puts the base before the absolute paths of `index.html` and of the CSS (`/fonts/…` becomes
+  `/BASE_PATH/next/fonts/…`), not before those in the code: there no path is written absolute
+  (`/api/…`, `/fonts/…`), a file of `public/` is `BASE_URL + 'fonts/…'`.
+- **Routes and caching.** Files under `assets/` (Vite's hashed names) are answered with
+  `Cache-Control: public, max-age=31536000, immutable`, and 404 when missing. Any other file that
+  is in `dist/` (e.g. `fonts/…` of `public/`) is answered with `no-cache` and an `ETag`. Every
+  other path under `{root}/next/` is a route of the app: `index.html` with `no-cache` and an
+  `ETag`. `{root}/next` redirects to `{root}/next/`.
+- **The session.** It is the same origin as the old UI: the session cookie of a login there
+  authenticates the API calls (`credentials: 'same-origin'`); `{root}/web-config.js` tells the
+  user and the CSRF token, as for the old UI.
+- **Fixtures.** `pnpm build:fixtures` and `serve:fixtures` serve `dist/` from the fixture server:
+  either build them with `base: '/'`, or have the fixture server replace `/BASE_PATH` with `""`
+  and serve the app under `/next/` as the server does.
+
 ## Budgets
 
 ```bash

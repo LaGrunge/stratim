@@ -46,7 +46,7 @@ local images = {
     go: ['.golangci.yaml', '**/*.go', 'go.*', 'pipeline/schema/**', 'Makefile', 'codecov.yaml'],
     web: ['web/**', 'server/api/**'],
     docs: ['docs/**', 'cli/**', 'cmd/cli/**', 'server/api/**'],
-    images: ['web/**', 'server/api/**', '**/*.go', 'go.*', 'pipeline/schema/**', 'docker/**'],
+    images: ['web/**', 'web-next/**', 'server/api/**', '**/*.go', 'go.*', 'pipeline/schema/**', 'docker/**'],
   },
 
   // synthetic: the triggers of the synthetic workflows (see synthetic.jsonnet)

@@ -66,8 +66,9 @@ steps:
     path:
     - .woodpecker/**
 - commands:
-  - mkdir -p web/dist/
+  - mkdir -p web/dist/ web-next/dist/
   - echo "test" > web/dist/index.html
+  - echo "test" > web-next/dist/index.html
   image: docker.io/golang:1.27
   name: dummy-web
   when:

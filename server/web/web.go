@@ -29,6 +29,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/web"
+	webnext "go.woodpecker-ci.org/woodpecker/v3/web-next"
 )
 
 var indexHTML []byte
@@ -61,6 +62,13 @@ func New() (*gin.Engine, error) {
 	e.GET(rootPath+"/favicon.svg", redirect(server.Config.Server.RootPath+"/favicons/favicon-light-default.svg", http.StatusPermanentRedirect))
 	e.GET(rootPath+"/favicons/*filepath", serveFile(f))
 	e.GET(rootPath+"/assets/*filepath", handleCustomFilesAndAssets(f))
+
+	// the new UI, beside the old one until it takes its place
+	nextFS, err := webnext.HTTPFS()
+	if err != nil {
+		return nil, err
+	}
+	newNextUI(nextFS, rootPath).register(e)
 
 	e.NoRoute(handleIndex)
 

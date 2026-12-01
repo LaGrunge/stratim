@@ -30,7 +30,7 @@ Usage: ${0##*/} [options]
 
   -n, --no-push     build the images locally (linux/amd64 only), push nothing
       --prefix NAME image name prefix (default: $REPO_PREFIX)
-      --skip-ui     reuse the UI already built in web/dist
+      --skip-ui     reuse the UIs already built in web/dist and web-next/dist
   -h, --help        this help
 EOF
   exit "${1:-0}"
@@ -56,13 +56,18 @@ STAGE="$(mktemp -d)"
 SMOKE_TAG="$REPO_PREFIX-server:smoke-$SHA"
 trap 'rm -rf "$STAGE"; docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true' EXIT
 
+# the old UI, and web-next, which the server serves under /next/
 if (( SKIP_UI )); then
-  [[ -f web/dist/index.html && "$(cat web/dist/index.html)" != "test" ]] || die "no built UI in web/dist"
+  for ui in web web-next; do
+    [[ -f $ui/dist/index.html && "$(cat $ui/dist/index.html)" != "test" ]] || die "no built UI in $ui/dist"
+  done
 else
-  log "building the UI ($VERSION)"
-  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack \
-    -v "$SRC/web:/web" -w /web docker.io/node:24 \
-    sh -c 'corepack pnpm install --frozen-lockfile && corepack pnpm build'
+  for ui in web web-next; do
+    log "building $ui ($VERSION)"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack \
+      -v "$SRC/$ui:/$ui" -w "/$ui" docker.io/node:24 \
+      sh -c 'corepack pnpm install --frozen-lockfile && corepack pnpm build'
+  done
 fi
 
 build() { # build <binary> <package> <ldflags> <arch>...
