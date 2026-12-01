@@ -87,7 +87,7 @@ func newBotRouterEnv(t *testing.T) *botRouterEnv {
 	server.Config.Services.Events = events.NewHub(events.Options{})
 	server.Config.Services.Durations = summary.NewDurations(0)
 	server.Config.Services.Explain = explain.New(s, explain.Options{})
-	server.Config.Services.LogWindows = explain.NewWindows(s)
+	server.Config.Services.LogWindows = explain.NewWindows(s, nil)
 	manager := manager_mocks.NewMockManager(t)
 	manager.EXPECT().ForgeFromUser(mock.Anything).Return(forge_mocks.NewMockForge(t), nil).Maybe()
 	server.Config.Services.Manager = manager
@@ -128,6 +128,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/pipelines/:pipeline_id/wait",
 		"GET /api/v2/steps/:step_id/explain",
 		"GET /api/v2/steps/:step_id/log",
+		"GET /api/v2/steps/:step_id/log/meta",
 		"GET /api/v2/whoami",
 		"POST /api/v2/pipelines/:pipeline_id/restart",
 	}, env.bots.Keys())
@@ -174,6 +175,7 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		"GET /api/v2/pipelines/:pipeline_id/wait":     fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout=1", pipeline.ID),
 		"GET /api/v2/steps/:step_id/explain":          fmt.Sprintf("/api/v2/steps/%d/explain", step.ID),
 		"GET /api/v2/steps/:step_id/log":              fmt.Sprintf("/api/v2/steps/%d/log", step.ID),
+		"GET /api/v2/steps/:step_id/log/meta":         fmt.Sprintf("/api/v2/steps/%d/log/meta", step.ID),
 		"POST /api/v2/pipelines/:pipeline_id/restart": fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {

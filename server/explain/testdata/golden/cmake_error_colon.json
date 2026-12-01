@@ -22,5 +22,6 @@
   ],
   "lines": 3,
   "from": 1,
+  "whole": true,
   "untrusted": true
 }

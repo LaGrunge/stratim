@@ -219,7 +219,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 ## Why a step failed
 
-When a step fails, its `step.failed` goes out at once. In the background the server then reads the end of the step's log, only its last 4000 lines and at most 2 MiB of them, without escape sequences, and looks for the first cause by a fixed set of rules, the first that matches by the order below. When it finds one, a `step.explained` event follows with the fields of the `step.failed`, its severity, and the cause in `cause`:
+When a step fails, its `step.failed` goes out at once. In the background the server then reads the step's log without escape sequences: all of its last 4000 lines, at most 2 MiB of them, and of the lines before them those that look like a cause, with 5 lines before and 30 after each, the first ones first, at most 2000 lines and 1 MiB. So the first compiler error of a build that went on with `ninja -k 0`, or an MTR test that failed early in a long run, is found as well as what the log ends with. It looks for the first cause by a fixed set of rules, the first that matches by the order below. When it finds one, a `step.explained` event follows with the fields of the `step.failed`, its severity, and the cause in `cause`:
 
 ```json
 {
@@ -283,13 +283,14 @@ The excerpt in the event is shortened to fit; `GET /api/v2/steps/{step_id}/expla
   ],
   "lines": 1240,
   "from": 1,
+  "whole": true,
   "untrusted": true
 }
 ```
 
-`lines` is the number of the log's last line and `from` the first line the rules looked at. A step that did not fail has no causes. The rules skip what only quotes: the source line a compiler echoes under an error and the `-- ` status lines of cmake. They read the output of a test that `ctest -V` prefixes with its number (`3: `) without the prefix, and so do the excerpts.
+`lines` is the number of the log's last line and `from` the first line of its end the rules looked at all of. `whole` tells that the lines before `from` were looked through as well; reading them takes at most three quarters of the time left, and of a log too long for that, `whole` is `false` and the causes are those of its end and of what was read of its start by then. Such a result is kept a minute and then found again when asked again; the `step.explained` of the background is sent from it all the same. Reading a log of 300 MB through takes a few seconds. A step that did not fail has no causes. The rules skip what only quotes: the source line a compiler echoes under an error and the `-- ` status lines of cmake. They read the output of a test that `ctest -V` prefixes with its number (`3: `) without the prefix, and so do the excerpts.
 
-The result of a step that failed and ended is kept in memory for the latest 1024 steps with the last line of the log it was found from; it is found again when the log has another last line, when the log is deleted, and after a restart of the server. The step's agent sends all lines of a step before it reports its end, so the cause is found from the whole log; an older agent may send the last lines late, and its causes may miss them until they are stored. Upgrade the agents for complete causes. With the addon log store, which can only read a log whole, the last line is not checked: a result found a minute after the step finished is final.
+The result of a step that failed and ended, and whose log was looked through whole, is kept in memory for the latest 1024 steps with the last line of the log it was found from; it is found again when the log has another last line, when the log is deleted, and after a restart of the server. The step's agent sends all lines of a step before it reports its end, so the cause is found from the whole log; an older agent may send the last lines late, and its causes may miss them until they are stored. Upgrade the agents for complete causes. With the addon log store, which can only read a log whole, the last line is not checked: a result found a minute after the step finished is final.
 
 `STRATIM_EXPLAIN_WORKERS` sets how many failed steps are explained at once in the background, 2 by default, at most 16; the steps of one pipeline are explained one after the other, so its `step.explained` events follow each other as its `step.failed` events do. `0` turns `step.explained` off; the route above still explains steps. `STRATIM_EXPLAIN_TIMEOUT` bounds explaining one step, 10 seconds by default: a step whose cause is not found by then gets no `step.explained`, and the route finds it. When failures come faster than they are explained, the oldest waiting are dropped and counted in the metric `woodpecker_explain_jobs_total{result="dropped"}`; when they come so fast that the server no longer keeps some `step.failed` events by the time it takes them, those are not explained, and `woodpecker_explain_resets_total` counts it.
 
@@ -297,27 +298,47 @@ The result of a step that failed and ended is kept in memory for the latest 1024
 
 `GET /api/v2/steps/{step_id}/log` gives a window of a step's log, without escape sequences, as the download of a log does:
 
-| Parameter     | Meaning                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------- |
-| `from`        | the first line, from 1 (the default); a negative one counts from the end: `-100` for the last 100 lines |
-| `lines`       | the most lines, 100 by default, at most 500                                                             |
-| `grep`        | only the lines that contain this text, at most 256 bytes                                                |
-| `ignore_case` | `true` to grep ignoring the case                                                                        |
+| Parameter     | Meaning                                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`        | the first line, from 1 (the default); a negative one counts from the end: `-100` for the last 100 lines                                        |
+| `lines`       | the most lines, 100 by default, at most 500                                                                                                    |
+| `max_bytes`   | the most bytes: of the lines' text, and 32 more for each line; 8192 by default, from 256 to 1048576                                            |
+| `grep`        | only the lines that contain this text, at most 256 bytes                                                                                       |
+| `regex`       | only the lines that match this regular expression, at most 256 bytes; [RE2 syntax](https://github.com/google/re2/wiki/Syntax), not with `grep` |
+| `ignore_case` | `true` to match `grep` or `regex` ignoring the case                                                                                            |
+| `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                          |
+| `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex`   |
 
 ```json
 {
   "step_id": 9911,
-  "lines": [{ "n": 1187, "text": "/src/tests/rowgroup-tests.cpp:211: Failure" }],
+  "lines": [
+    { "n": 1186, "t": 312, "text": "[ RUN      ] ColumnstoreRowgroup.SerializeNulls" },
+    { "n": 1187, "t": 312, "text": "/src/tests/rowgroup-tests.cpp:211: Failure", "match": true }
+  ],
   "next": 1188,
+  "stopped_by": "lines",
   "untrusted": true
 }
 ```
 
-`next` is the `from` of the next window; it is left out at the end of the log. Only the lines of the window are read, also of a window from the end and of a later window from `next`; with `grep`, the lines up to the ones that match. A line longer than 4096 bytes is cut and ends with `…`. A log that cannot be read within 10 seconds gives the lines found by then and the `next` to go on from, or 503 when it got to none of the window; an explanation not found by then answers 503 too. The server reads 8 logs at once for these routes; a request beyond them answers 503 and may be tried again.
+`t` is the time of a line in seconds since the step started. `next` is the `from` of the next window and `stopped_by` what ended this one: `lines`, `max_bytes` or `timeout`; both are left out at the end of the log. The first line of a window is cut to `max_bytes` if it is longer; any later line that does not fit starts the next window.
+
+With `grep` or `regex`, `match` marks the lines that match, as opposed to their context. A line that matches comes with all its context before it: when they do not fit together, the next window starts with that context. A window `around` a line has as many lines before it as after it, as many as fit, and the line itself always; `around` tells the line. Of a step with no cause at a line, `around=cause` gives the end of the log, without `around`. `around=cause` explains the step first, within the same 10 seconds; of a step that failed and ended, the explanation is mostly kept from before. A window around a line past the end of the log has no lines.
+
+Only the lines of the window are read, also of a window from the end and of a later window from `next`; with `grep` or `regex`, the lines up to the ones that match. A line longer than 4096 bytes is cut and ends with `…`. A log that cannot be read within 10 seconds gives the lines found by then and the `next` to go on from, or 503 when it got to none of the window; an explanation not found by then answers 503 too. The server reads 8 logs at once for these routes; a request beyond them answers 503 and may be tried again.
+
+`GET /api/v2/steps/{step_id}/log/meta` tells what a log is before it is read:
+
+```json
+{ "step_id": 9911, "status": "failure", "lines": 1240, "bytes": 231904, "time": 655 }
+```
+
+`lines` are its lines, `time` the time of its last line in seconds since the step started, and `bytes` the bytes it takes in the log store, which its text takes at most. The file store tells them from the end of the log's file without reading the rest, the database from the index of the lines and the sizes of their data; with the addon log store the log is read.
 
 A log keeps the first entry of each line number, in both log stores: a batch the agent sends again, or the output of a workflow run again from line 0 after its agent lost it, does not replace what the log has. The database refuses a batch with a line it has as a whole; the file store adds the lines of a batch after the last one the file has and drops the others, so the file stays in the order of its lines.
 
-Both routes need a login, as the stream does, and answer for a step of a repository the user can read, by the permission as the rest of the API checks it: synced from the forge once the stored one is an hour old. Any other step is not found, 404. A malformed parameter answers 400.
+These routes need a login, as the stream does, and answer for a step of a repository the user can read, by the permission as the rest of the API checks it: synced from the forge once the stored one is an hour old. Any other step is not found, 404. A malformed parameter answers 400.
 
 ## Untrusted text
 

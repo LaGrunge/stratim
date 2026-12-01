@@ -38,5 +38,6 @@
   ],
   "lines": 9,
   "from": 1,
+  "whole": true,
   "untrusted": true
 }

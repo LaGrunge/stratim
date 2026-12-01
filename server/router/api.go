@@ -310,6 +310,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				middleware.Gzip, session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log", read(session.BotAuditStep),
 				middleware.Gzip, session.MustUser(), api.StepLogV2(server.Config.Services.LogWindows))
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log/meta", read(session.BotAuditStep),
+				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 				session.MustUser(), api.RestartPipelineV2)

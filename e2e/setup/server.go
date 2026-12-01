@@ -211,7 +211,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Membership = cache.NewMembershipService(memStore)
 	server.Config.Services.Manager = mgr
 	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
-	server.Config.Services.LogWindows = explain.NewWindows(memStore)
+	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
 	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
 	statusCtx, stopStatuses := context.WithCancelCause(ctx)
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)

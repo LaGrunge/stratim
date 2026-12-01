@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 )
 
 func TestNewLogStore(t *testing.T) {
@@ -262,4 +263,36 @@ func TestLogStreamErrors(t *testing.T) {
 		})
 		assert.ErrorIs(t, err, context.Canceled)
 	})
+}
+
+// The meta of a log is told from its last whole record and the size of its
+// file.
+func TestLogMeta(t *testing.T) {
+	base := t.TempDir()
+	store, err := NewLogStore(base)
+	require.NoError(t, err)
+	meta, ok := store.(service_log.MetaReader)
+	require.True(t, ok)
+	step := &model.Step{ID: 1}
+
+	m, err := meta.LogMeta(t.Context(), step)
+	require.NoError(t, err)
+	assert.Equal(t, service_log.Meta{}, m, "no log")
+
+	require.NoError(t, store.LogAppend(t.Context(), step, []*model.LogEntry{
+		{StepID: 1, Line: 0, Time: 0, Data: []byte("one")},
+		{StepID: 1, Line: 1, Time: 7, Data: []byte("two")},
+	}))
+	// a record being written is not one yet
+	f, err := os.OpenFile(filepath.Join(base, "1.json"), os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString(`{"line":2,"time":9`)
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	info, err := os.Stat(filepath.Join(base, "1.json"))
+	require.NoError(t, err)
+
+	m, err = meta.LogMeta(t.Context(), step)
+	require.NoError(t, err)
+	assert.Equal(t, service_log.Meta{Lines: 2, Bytes: info.Size(), Time: 7}, m)
 }
