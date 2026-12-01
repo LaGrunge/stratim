@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // A typed client of API v2 and the TanStack Query keys and options built on it.
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import type {
   ApiError,
@@ -25,6 +25,7 @@ import type {
   PipelinesQuery,
   PipelineSummary,
   RepoList,
+  RestartRequest,
   Whoami,
 } from './types';
 
@@ -44,6 +45,11 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
   });
+  return answer<T>(res);
+}
+
+/** The body of an answer, or its API v2 error as an HttpError. */
+async function answer<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let code = 'http_' + res.status;
     let message = res.statusText;
@@ -57,6 +63,34 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw new HttpError(res.status, code, message);
   }
   return (await res.json()) as T;
+}
+
+/**
+ * The headers of a POST: the session's CSRF token when there is one (a
+ * session cookie; a token needs none), and an idempotency key when given.
+ */
+export function postHeaders(csrf: string | undefined, idempotencyKey?: string): Record<string, string> {
+  const h: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  if (csrf) h['X-CSRF-TOKEN'] = csrf;
+  if (idempotencyKey) h['Idempotency-Key'] = idempotencyKey;
+  return h;
+}
+
+async function post<T>(path: string, body: unknown, headers: Record<string, string>): Promise<T> {
+  const res = await fetch(apiPath(path), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  return answer<T>(res);
+}
+
+/** A random key: the same click sent twice restarts once. */
+export function idempotencyKey(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
 type Param = string | number | boolean | undefined | readonly string[];
@@ -88,10 +122,47 @@ export const api = {
   logMeta: (stepId: number, signal?: AbortSignal) => get<LogMeta>(`api/v2/steps/${stepId}/log/meta`, signal),
   log: (
     stepId: number,
-    q: { from?: number; lines?: number; max_bytes?: number; grep?: string; ignore_case?: boolean; around?: string },
+    q: {
+      from?: number;
+      lines?: number;
+      max_bytes?: number;
+      grep?: string;
+      regex?: string;
+      ignore_case?: boolean;
+      around?: string;
+    },
     signal?: AbortSignal,
   ) => get<LogWindow>(`api/v2/steps/${stepId}/log` + qs(q), signal),
+  /** 201: the new pipeline's summary. */
+  restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
+    post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
+  /** 200: the pipeline's summary, canceled. TODO(U2): the server half adds this route. */
+  cancel: (id: number, csrf: string | undefined) =>
+    post<PipelineSummary>(`api/v2/pipelines/${id}/cancel`, {}, postHeaders(csrf)),
 };
+
+/**
+ * The CSRF token to send with a POST: whoami is read once, lazily, right
+ * before the first one, never before the page's content.
+ */
+export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
+  try {
+    return (await qc.fetchQuery(q.whoami())).csrf || undefined;
+  } catch {
+    // no whoami: the POST goes without, and its answer says why it failed
+    return undefined;
+  }
+}
+
+export async function restartPipeline(qc: QueryClient, id: number, failedOnly: boolean): Promise<PipelineSummary> {
+  const csrf = await csrfOf(qc);
+  return api.restart(id, { failed_only: failedOnly }, csrf, idempotencyKey());
+}
+
+export async function cancelPipeline(qc: QueryClient, id: number): Promise<PipelineSummary> {
+  const csrf = await csrfOf(qc);
+  return api.cancel(id, csrf);
+}
 
 /** The query keys: every cache read and write goes through these. */
 export const keys = {

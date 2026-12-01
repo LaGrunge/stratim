@@ -1,0 +1,150 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The header of the pipeline page: crumbs, title, actions, the meta line, the note of a refused action. */
+@layer components {
+  /* header */
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink3);
+    font-size: 13.5px;
+    padding-top: 20px;
+  }
+  .crumbs a {
+    color: var(--ink2);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .head h1 {
+    font: 650 24px/32px var(--sans);
+    letter-spacing: -0.015em;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .head h1 .k {
+    color: var(--ink3);
+    font-weight: 500;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    color: var(--ink2);
+    height: 28px;
+    white-space: nowrap;
+  }
+  .meta .state {
+    font-weight: 650;
+  }
+  .meta .dot {
+    color: var(--ink3);
+    opacity: 0.7;
+  }
+  .meta .mono {
+    color: var(--ink);
+  }
+  .meta .s-fail {
+    color: var(--fail);
+  }
+  .meta .s-ok {
+    color: var(--ok);
+  }
+  .meta .s-run {
+    color: var(--run);
+  }
+  .meta .tm {
+    display: contents;
+  }
+  .head .btn[disabled] {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .head .btn .mono {
+    color: var(--ink2);
+  }
+  .head .forge {
+    color: var(--ink2);
+    gap: 6px;
+  }
+  .head .forge:hover {
+    color: var(--ink);
+  }
+  .head .pop {
+    min-width: 260px;
+  }
+  .head .pop .mono {
+    color: var(--ink3);
+  }
+
+  /* cancel, asked in place: the button turns into the question */
+  .confirm {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 4px 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--fail-l);
+    background: var(--fail-t);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .confirm > span {
+    margin-right: 4px;
+  }
+  .confirm .btn.sm {
+    height: 28px;
+    padding: 0 10px;
+  }
+  .btn.danger {
+    border-color: color-mix(in srgb, var(--fail) 70%, transparent);
+    background: color-mix(in srgb, var(--fail) 26%, var(--s1));
+    color: var(--ink);
+    font-weight: 650;
+  }
+  :root[data-theme='porcelain'] .btn.danger,
+  :root[data-theme='linen'] .btn.danger {
+    background: color-mix(in srgb, var(--fail) 12%, var(--s1));
+    color: var(--fail-ink);
+  }
+
+  /* why an action was refused: one line under the header */
+  .act-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 0 4px 0 12px;
+    min-height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--fail-l);
+    background: var(--fail-t);
+    color: var(--ink);
+  }
+  .act-note > span {
+    flex: 1;
+  }
+}

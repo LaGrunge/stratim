@@ -1,0 +1,175 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The pipeline page's actions and the log's tools, against the fixture
+// server: restart, cancel, deep links from the forge, search, line ranges,
+// the agent brief.
+import { test, expect, type Page } from '@playwright/test';
+
+const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
+const P4518 = REPO + '/p/4518';
+const P4519 = REPO + '/p/4519';
+/** rocky9-arm64 › mtr: columnstore/bugfixes of #4518: the 4.2M-line log, its cause at 4 196 452 */
+const BIG_STEP = 9118000 + 36 + 12;
+const CAUSE = 4_196_452;
+
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+test.beforeEach(async ({ page }) => {
+  await page.request.post('/__fixture/reset');
+});
+
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+test('Restart failed: the new pipeline opens, with the CSRF token whoami gave', async ({ page }) => {
+  await page.goto(P4518);
+  await page.getByTestId('first-cause').waitFor();
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST')
+      asked.push(`${r.url()} ${r.headers()['x-csrf-token'] ?? '-'} ${r.headers()['idempotency-key'] ? 'key' : '-'}`);
+  });
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/v2/pipelines/9118/restart'));
+  await page.keyboard.press('r');
+  const res = await answer;
+  expect(res.status()).toBe(201);
+  const { number } = (await res.json()) as { number: number };
+  await expect(page).toHaveURL(new RegExp(`/p/${number}$`));
+  await expect(page.locator('.meta .state')).toHaveText(/Pending|Running/);
+  expect(asked).toEqual([expect.stringMatching(/\/restart fixture-csrf-token key$/)]);
+});
+
+test('a refused restart says why under the header', async ({ page }) => {
+  await page.request.post('/__fixture/deny?on=1');
+  await page.goto(P4518);
+  await page.getByTestId('restart').click();
+  await expect(page.getByTestId('action-error')).toContainText(
+    'need push access to mariadb-corporation/mariadb-columnstore-engine',
+  );
+  await expect(page).toHaveURL(new RegExp('/p/4518$'));
+});
+
+test('Cancel asks in place: Esc is No, Yes cancels', async ({ page }) => {
+  await page.goto(P4519);
+  await expect(page.getByTestId('restart')).toHaveCount(0);
+  await page.getByTestId('cancel').click();
+  await expect(page.getByTestId('cancel-confirm')).toContainText('Cancel pipeline?');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cancel-confirm')).toHaveCount(0);
+  // Shift C asks again
+  await page.keyboard.press('Shift+C');
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/v2/pipelines/9119/cancel'));
+  await page.getByTestId('cancel-yes').click();
+  expect((await answer).status()).toBe(200);
+  await expect(page.locator('.meta .state')).toHaveText('Killed');
+  await expect(page.getByTestId('cancel')).toHaveCount(0);
+  await expect(page.getByTestId('restart')).toBeVisible();
+});
+
+test('?workflow= of a commit status opens its leading failed step at the cause', async ({ page }) => {
+  // rocky9-arm64 is the second workflow: pid 2
+  await page.goto(P4518 + '?workflow=2');
+  await expect(page.locator('.ln.hit')).toContainText('mcol-5512.result');
+  await expect(page).toHaveURL(new RegExp(`\\?step=${BIG_STEP}&L=${CAUSE}$`));
+  await expect(page.locator('.panel .ph')).toContainText('rocky9-arm64');
+});
+
+test('?workflow= of a workflow without failures shows it on the overview', async ({ page }) => {
+  await page.goto(P4518 + '?workflow=6');
+  await expect(page.locator('.wf .row.sel')).toContainText('packaging');
+  await expect(page).toHaveURL(/\?workflow=6$/);
+});
+
+test('regex search finds the next match; an invalid regex says why', async ({ page }) => {
+  await page.goto(`${P4518}?step=${BIG_STEP}&L=1`);
+  await page.locator('.ln[data-n="1"] .x').filter({ hasNotText: '·' }).waitFor();
+  await page.getByTestId('regex-toggle').click();
+  const grep = page.getByTestId('grep');
+  await grep.fill('mcol-5512\\s+w\\d \\[ fail');
+  await grep.press('Enter');
+  await expect(page.getByTestId('log-note')).toContainText('match at line 4', { timeout: 20_000 });
+  await expect(page).toHaveURL(/L=4196449$/);
+  await expect(page.locator('.ln[data-n="4196449"] mark')).toBeVisible();
+  // and back up: none above it
+  await grep.press('Shift+Enter');
+  await expect(page.getByTestId('log-note')).toContainText(/no match (nearby )?above/, { timeout: 20_000 });
+  await grep.fill('(a');
+  await grep.press('Enter');
+  await expect(page.getByTestId('log-note')).toContainText('regex: error parsing regexp');
+});
+
+test('Shift-click selects a range of lines; Copy lines and Copy link copy it', async ({ page }) => {
+  await page.goto(`${P4518}?step=${BIG_STEP}&L=${CAUSE}`);
+  await page.locator('.ln.hit').waitFor();
+  await page.locator(`.ln[data-n="${CAUSE - 2}"] .n`).click();
+  await page.locator(`.ln[data-n="${CAUSE + 3}"] .n`).click({ modifiers: ['Shift'] });
+  await expect(page).toHaveURL(new RegExp(`L=${CAUSE - 2}-${CAUSE + 3}$`));
+  await expect(page.locator('.ln.sel')).toHaveCount(6);
+  await expect(page.getByTestId('selection')).toContainText('6 lines');
+  await page.getByTestId('copy-lines').click();
+  await expect(page.getByTestId('copy-lines')).toContainText('Copied');
+  const text = await clipboard(page);
+  expect(text.split('\n').filter(Boolean)).toHaveLength(6);
+  expect(text).toContain('--- /mtr/suite/columnstore/bugfixes/r/mcol-5512.result');
+  await page.getByTestId('copy-link').click();
+  expect(await clipboard(page)).toMatch(new RegExp(`\\?step=${BIG_STEP}&L=${CAUSE - 2}-${CAUSE + 3}$`));
+  // the range survives a reload
+  await page.reload();
+  await expect(page.locator('.ln.sel')).toHaveCount(6);
+});
+
+test('Brief for an agent copies a Markdown brief, without a request', async ({ page }) => {
+  await page.goto(P4518);
+  await page.getByTestId('first-cause').locator('.ex .hit').waitFor();
+  let requests = 0;
+  page.on('request', (r) => r.url().includes('/api/') && requests++);
+  await page.getByTestId('brief').click();
+  await expect(page.getByTestId('brief')).toContainText('Copied');
+  const brief = await clipboard(page);
+  expect(brief).toContain('# Stratim pipeline #4518: `failure`');
+  expect(brief).toContain('## Leading cause');
+  expect(brief).toContain('mcol-5512.result');
+  expect(brief).toContain('ci_status {"pipeline": 9118}');
+  expect(requests).toBe(0);
+});
+
+test('Runs of this pull request list its runs and the last one that passed', async ({ page }) => {
+  await page.goto(P4518);
+  const runs = page.getByTestId('runs');
+  await expect(runs).toContainText('Runs of this pull request');
+  await expect(runs.locator('[aria-current=page]')).toContainText('#4518');
+  await expect(runs).toContainText('#4502');
+  await expect(page.getByTestId('last-passed')).toHaveText('#4502');
+  await page.getByTestId('run-4509').click();
+  await expect(page).toHaveURL(new RegExp('/p/4509$'));
+});
+
+test('a step that has not ended follows the tail of its log until the user scrolls up', async ({ page }) => {
+  // rocky9-arm64's last step: waiting for a while yet on the live pipeline
+  await page.goto(`${P4519}?step=${9119000 + 36 + 35}`);
+  const follow = page.getByTestId('follow');
+  await expect(follow).toHaveText(/Following/);
+  await expect(page.getByTestId('log-note')).toContainText('lines');
+  const note = await page.getByTestId('log-note').textContent();
+  const count = Number(/^([\d\u2009]+) lines/.exec(note ?? '')![1]!.replace(/\u2009/g, ''));
+  const last = page.locator('.ln').last();
+  await expect(last).toHaveAttribute('data-n', String(count));
+  await page.getByTestId('log').hover();
+  await page.mouse.wheel(0, -600);
+  await expect(follow).toHaveText(/^Follow$/);
+  await expect(last).not.toHaveAttribute('data-n', String(count));
+  await follow.click();
+  await expect(follow).toHaveText(/Following/);
+  await expect(last).toHaveAttribute('data-n', String(count));
+});

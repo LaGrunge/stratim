@@ -12,41 +12,67 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The panel of an open step: its header, tabs, the cause banner and the log.
-import { useEffect, useRef, useState } from 'react';
+// The panel of an open step: its header and tabs (Log, Details). The Log tab
+// has the cause banner, the search (text or regex, next and previous match),
+// the Errors filter, line selection with copying, and following the tail of a
+// running step's log.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { api, keys, LOG_PAGE, q } from '../../lib/api/client';
+import { api, HttpError, keys, q } from '../../lib/api/client';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
-import { human, num, statusWord, stepKind, stepSeconds, TERMINAL } from '../../lib/model/pipeline';
+import {
+  human,
+  num,
+  statusWord,
+  stepKind,
+  stepSeconds,
+  TERMINAL,
+  type AttentionGroup,
+  type Kind,
+} from '../../lib/model/pipeline';
+import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
+import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
+import { buildBrief } from '../../lib/model/brief';
+import { useCopy } from '../../lib/clipboard';
+import { useShortcuts } from '../../lib/hooks';
 import { Glyph, Icon } from '../glyphs';
-import { LogView, type LogHandle } from './LogView';
+import { LogView, pageOf, type LogHandle } from './LogView';
 import './StepPanel.css';
 
-const TABS = ['Log', 'History', 'Tests', 'Timing', 'Artifacts', 'Environment'] as const;
-type Filter = 'all' | 'cause' | 'errors';
-/** Asks of one search, each going on from where the server stopped the last. */
-const MAX_GREP_ASKS = 25;
+const TABS = ['Log', 'Details'] as const;
+type Tab = (typeof TABS)[number];
+/** Lines "Copy lines" copies at most. */
+export const MAX_COPY_LINES = 5000;
 
 export function StepPanel({
+  p,
   step,
   cause,
+  causes,
+  groups,
   sameIn,
-  line,
+  lines,
   onClose,
+  wide,
+  onWide,
   now,
 }: {
   p: PipelineSummary;
   step: Step;
   cause?: Cause;
+  causes: Map<number, Cause>;
+  groups: AttentionGroup[];
   sameIn: Step[];
-  line?: number;
+  /** the URL's L: a line or a range */
+  lines?: string;
   onClose: () => void;
+  wide: boolean;
+  onWide: () => void;
   now: number;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Log');
+  const [tab, setTab] = useState<Tab>('Log');
   const kind = stepKind(step);
-  const failed = kind === 'fail';
   const running = !TERMINAL.has(kind);
   const qc = useQueryClient();
   // once the step ends, what was read of its log while it ran is read again
@@ -58,87 +84,10 @@ export function StepPanel({
     }
     wasRunning.current = running;
   }, [qc, running, step.id]);
-  // the page of the line to open at is asked at once, with the meta, not
-  // after it: opening at the cause is one round trip
-  useState(() => {
-    const at = line ?? cause?.line;
-    if (at) void qc.prefetchQuery(q.logPage(step.id, Math.floor((at - 1) / LOG_PAGE), running));
-  });
-  // explain gives the line count and every cause (minimap ticks); a step that
-  // did not fail is asked its log meta instead
-  const explain = useQuery({ ...q.explain(step.id), enabled: failed });
-  const meta = useQuery(q.logMeta(step.id, running));
-  const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
-  const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
-  const ticks = explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [];
-  const others = sameIn.filter((s) => s.id !== step.id);
 
-  const logRef = useRef<LogHandle>(null);
-  const grepRef = useRef<HTMLInputElement>(null);
-  const [grep, setGrep] = useState('');
-  const [grepNote, setGrepNote] = useState('');
-  const [filter, setFilter] = useState<Filter>(line || causeLine ? 'cause' : 'all');
-  const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
-  const setLine = (n: number) => void navigate({ search: (s) => ({ ...s, L: n }), replace: true });
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === '/' && (e.target as HTMLElement).tagName !== 'INPUT') {
-        e.preventDefault();
-        grepRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  // one search at a time: a new one (or leaving the step) cancels the last
-  const search = useRef<AbortController | null>(null);
-  useEffect(() => () => search.current?.abort(), []);
-  const findNext = async () => {
-    const text = grep.trim();
-    if (!text) return;
-    search.current?.abort();
-    const ctl = new AbortController();
-    search.current = ctl;
-    setGrepNote('searching…');
-    let from = (logRef.current?.centerLine() ?? 0) + 1;
-    try {
-      // the server stops a search after a while: go on from where it stopped
-      for (let ask = 0; ask < MAX_GREP_ASKS; ask++) {
-        const w = await api.log(
-          step.id,
-          { grep: text, ignore_case: true, from, lines: 1, max_bytes: 4096 },
-          ctl.signal,
-        );
-        if (ctl.signal.aborted) return;
-        const hit = w.lines.find((l) => l.match !== false);
-        if (hit) {
-          setGrepNote('');
-          logRef.current?.goTo(hit.n);
-          setLine(hit.n);
-          return;
-        }
-        if (w.stopped_by !== 'timeout' || !w.next_from) break;
-        from = w.next_from;
-      }
-      setGrepNote('no match below');
-    } catch (e) {
-      if (!ctl.signal.aborted) setGrepNote('search failed: ' + (e instanceof Error ? e.message : String(e)));
-    }
-  };
-
-  const nextError = () => {
-    const at = logRef.current?.centerLine() ?? 0;
-    const next = ticks.find((n) => n > at) ?? ticks[0];
-    if (next) {
-      logRef.current?.goTo(next);
-      setLine(next);
-    }
-  };
+  useShortcuts({ z: onWide, ...(wide ? { Escape: onClose } : {}) });
 
   const secs = stepSeconds(step, now);
-  const mb = meta.data ? (meta.data.bytes / 1048576).toFixed(1) : '';
   return (
     <section className="panel" aria-label={'Step ' + step.name}>
       <div className="ph">
@@ -148,19 +97,19 @@ export function StepPanel({
             <span>{step.workflow} ›</span> {step.name}
           </div>
           <div className="s">
-            <b style={{ color: failed ? 'var(--fail)' : undefined, fontWeight: 650 }}>
-              {statusWord(step.status, kind)}
-            </b>
+            <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
             {step.exit_code !== undefined && ` · exit ${step.exit_code}`}
-            {secs !== undefined && ` · ${human(secs)}`}
+            {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs)}`}
             {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
           </div>
         </div>
-        <button className="btn sm" title="Not in the spike">
-          <Icon name="restart" size={15} />
-          Restart step
-        </button>
-        <button className="btn sm icon quiet" aria-label="Full screen" title="Full screen (z)">
+        <button
+          className={'btn sm icon quiet' + (wide ? ' on' : '')}
+          aria-label={wide ? 'Show the steps' : 'Widen the log'}
+          aria-pressed={wide}
+          title={(wide ? 'Show the steps' : 'Widen the log') + ' (z)'}
+          onClick={onWide}
+        >
           <Icon name="expand" size={15} />
         </button>
         <button className="btn sm quiet" title="Close" onClick={onClose}>
@@ -181,107 +130,419 @@ export function StepPanel({
           </button>
         ))}
       </div>
-      {tab !== 'Log' ? (
-        <div className="stub">{tab}: not built in the U0 spike.</div>
+      {tab === 'Details' ? (
+        <Details step={step} kind={kind} cause={cause} now={now} />
       ) : (
-        <>
-          {failed && (
-            <div className="pc" data-testid="cause-banner">
-              <Glyph kind="cause" size={16} />
-              <div className="x">
-                <div className="a">
-                  <b>First cause</b> · {cause ? cause.title : 'looking for it in the log…'}
-                </div>
-                <div className="s">
-                  <span>
-                    {cause && `${cause.kind} · confidence ${cause.confidence}`}
-                    {causeLine && lineCount ? ` · line ${num(causeLine)} of ${num(lineCount)}` : ''}
-                    {others.length > 0 && ` · same cause on ${others.map((s) => s.workflow).join(', ')}`}
-                  </span>
-                  <button className="btn sm" title="Not in the spike">
-                    <Icon name="compare" size={15} />
-                    Compare
-                  </button>
-                  <button className="btn sm" title="Not in the spike">
-                    <Icon name="brief" size={15} />
-                    Brief for an agent
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          <div className="hist">
-            <span className="lbl">Last 20 runs</span>
-            <span>step history is not in API v2 yet</span>
-          </div>
-          <div className="tb">
-            <label className="grep">
-              <Icon name="search" size={14} />
-              <input
-                ref={grepRef}
-                placeholder="grep"
-                value={grep}
-                onChange={(e) => {
-                  setGrep(e.target.value);
-                  setGrepNote('');
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void findNext();
-                }}
-                aria-label="Find in the log"
-              />
-              <kbd>/</kbd>
-            </label>
-            <div className="seg" role="group" aria-label="Lines">
-              <button className={filter === 'all' ? 'on' : undefined} onClick={() => setFilter('all')}>
-                All
-              </button>
-              <button
-                className={filter === 'cause' ? 'on' : undefined}
-                disabled={!causeLine}
-                onClick={() => {
-                  setFilter('cause');
-                  if (causeLine) {
-                    logRef.current?.goTo(causeLine);
-                    setLine(causeLine);
-                  }
-                }}
-              >
-                Around cause
-              </button>
-              <button
-                className={filter === 'errors' ? 'on' : undefined}
-                onClick={() => {
-                  setFilter('errors');
-                  nextError();
-                }}
-              >
-                Errors<span className="i3">{ticks.length}</span>
-              </button>
-            </div>
-            <span className="info">
-              {grepNote ||
-                (lineCount !== undefined ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}` : 'reading the log…')}
-            </span>
-          </div>
-          {lineCount !== undefined ? (
-            <LogView
-              ref={logRef}
-              stepId={step.id}
-              lineCount={lineCount}
-              causeLine={causeLine}
-              start={line ?? causeLine ?? 1}
-              selected={line}
-              ticks={ticks}
-              running={running}
-              grep={grep.trim()}
-              onSelect={setLine}
-            />
-          ) : (
-            <div className="logw" />
-          )}
-        </>
+        <LogTab
+          p={p}
+          step={step}
+          kind={kind}
+          running={running}
+          cause={cause}
+          causes={causes}
+          groups={groups}
+          sameIn={sameIn}
+          lines={lines}
+        />
       )}
     </section>
   );
 }
+
+/** 4:12 of a running step */
+function clockOf(s: number): string {
+  const m = Math.floor(s / 60);
+  return m >= 60
+    ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+    : `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function LogTab({
+  p,
+  step,
+  kind,
+  running,
+  cause,
+  causes,
+  groups,
+  sameIn,
+  lines,
+}: {
+  p: PipelineSummary;
+  step: Step;
+  kind: Kind;
+  running: boolean;
+  cause?: Cause;
+  causes: Map<number, Cause>;
+  groups: AttentionGroup[];
+  sameIn: Step[];
+  lines?: string;
+}) {
+  const failed = kind === 'fail';
+  const qc = useQueryClient();
+  const range = useMemo(() => parseLines(lines), [lines]);
+  // the page of the line to open at is asked at once, with the meta, not
+  // after it: opening at the cause is one round trip
+  useState(() => {
+    const at = range?.from ?? cause?.line;
+    if (at) void qc.prefetchQuery(q.logPage(step.id, pageOf(at), running));
+  });
+  // explain gives the line count and every cause (minimap ticks); a step that
+  // did not fail is asked its log meta instead
+  const explain = useQuery({ ...q.explain(step.id), enabled: failed });
+  const meta = useQuery(q.logMeta(step.id, running));
+  const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
+  const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
+  const ticks = useMemo(
+    () => explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [],
+    [explain.data],
+  );
+  const others = sameIn.filter((s) => s.id !== step.id);
+
+  const viewRef = useRef<LogHandle>(null);
+  const grepRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState('');
+  const [regex, setRegex] = useState(false);
+  const [active, setActive] = useState<LogQuery | undefined>();
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | undefined>();
+  const [follow, setFollow] = useState(() => running && !range && !causeLine);
+  const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
+  const setL = (r: LineRange | undefined) =>
+    void navigate({ search: (s) => ({ ...s, L: r && formatLines(r) }), replace: true });
+  const anchor = useRef<number | undefined>(range?.from);
+  const { copy, state } = useCopy();
+  const match = useMemo(() => matcher(active), [active]);
+
+  useEffect(() => {
+    if (!running) setFollow(false);
+  }, [running]);
+  useShortcuts({
+    '/': () => grepRef.current?.focus(),
+  });
+
+  // one search at a time: a new one (or leaving the step) cancels the last
+  const search = useRef<AbortController | null>(null);
+  const lastHit = useRef<number | undefined>(undefined);
+  useEffect(() => () => search.current?.abort(), []);
+  const step_ = async (query: LogQuery, dir: 1 | -1) => {
+    search.current?.abort();
+    const ctl = new AbortController();
+    search.current = ctl;
+    setActive(query);
+    setNote({ text: 'searching…' });
+    const at = lastHit.current ?? viewRef.current?.centerLine() ?? 0;
+    try {
+      const found = await findMatch(api.log, step.id, query, at, dir, ctl.signal);
+      if (ctl.signal.aborted) return;
+      const n = found.line;
+      if (n === undefined) {
+        const way = dir === 1 ? 'below' : 'above';
+        setNote({ text: found.gaveUp ? `no match nearby ${way}: search again to go on` : `no match ${way}` });
+        // a search again goes on from where this one stopped
+        if (found.gaveUp) lastHit.current = found.reached;
+        return;
+      }
+      lastHit.current = n;
+      setFollow(false);
+      viewRef.current?.goTo(n);
+      anchor.current = n;
+      setL({ from: n, to: n });
+      setNote({ text: `${query.kind === 'errors' ? 'error-like line' : 'match'} at line ${num(n)}` });
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      // a regex the server cannot read: its 400 says why
+      const msg = e instanceof HttpError && e.status === 400 ? e.message : 'search failed: ' + String(e);
+      setNote({ text: msg, bad: true });
+    }
+  };
+  const queryOf = (): LogQuery | undefined => {
+    const t = text.trim();
+    if (!t) return undefined;
+    return regex ? { kind: 'regex', text: t } : { kind: 'text', text: t };
+  };
+  const findIn = (dir: 1 | -1) => {
+    const query = active?.kind === 'errors' && !text.trim() ? active : queryOf();
+    if (query) void step_(query, dir);
+  };
+  const resetSearch = () => {
+    lastHit.current = undefined;
+    setNote(undefined);
+  };
+
+  const onLine = (n: number, extend: boolean) => {
+    lastHit.current = undefined;
+    if (extend && anchor.current !== undefined) setL(spanLines(anchor.current, n));
+    else {
+      anchor.current = n;
+      setL(range && range.from === n && range.to === n ? undefined : { from: n, to: n });
+    }
+  };
+
+  const copyLines = async (): Promise<string> => {
+    if (!range) return '';
+    const to = Math.min(range.to, range.from + MAX_COPY_LINES - 1);
+    const out: string[] = [];
+    for (let pg = pageOf(range.from); pg <= pageOf(to); pg++) {
+      const w = await qc.fetchQuery(q.logPage(step.id, pg, running));
+      for (const l of w.lines) if (l.n >= range.from && l.n <= to) out.push(l.text);
+    }
+    if (to < range.to)
+      setNote({ text: `copied the first ${num(MAX_COPY_LINES)} lines of the ${num(range.to - range.from + 1)}` });
+    return out.join('\n') + '\n';
+  };
+
+  const mode: 'all' | 'cause' | 'errors' =
+    active?.kind === 'errors' ? 'errors' : causeLine && range?.from === causeLine && !active ? 'cause' : 'all';
+  const mb = meta.data ? (meta.data.bytes / 1048576).toFixed(1) : '';
+  const brief = () => buildBrief(p, groups, causes, location.href.replace(/\?.*$/, ''));
+  const briefState = state('brief');
+  const linesState = state('lines');
+  const linkState = state('link');
+
+  return (
+    <>
+      {failed && (
+        <div className="pc" data-testid="cause-banner">
+          <Glyph kind="cause" size={16} />
+          <div className="x">
+            <div className="a">
+              <b>First cause</b> · {cause ? cause.title : 'looking for it in the log…'}
+            </div>
+            <div className="s">
+              <span>
+                {cause && `${cause.kind} · confidence ${cause.confidence}`}
+                {causeLine && lineCount ? ` · line ${num(causeLine)} of ${num(lineCount)}` : ''}
+                {others.length > 0 && ` · same cause on ${others.map((s) => s.workflow).join(', ')}`}
+              </span>
+              <button className="btn sm" onClick={() => void copy('brief', brief)} data-testid="brief-step">
+                <Icon name={briefState === 'copied' ? 'check' : 'brief'} size={15} />
+                {briefState === 'copied' ? 'Copied' : briefState === 'failed' ? 'Could not copy' : 'Brief for an agent'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="tb">
+        <label className={'grep' + (note?.bad ? ' bad' : '')}>
+          <Icon name="search" size={14} />
+          <input
+            ref={grepRef}
+            placeholder={regex ? 'regex (RE2)' : 'grep'}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              resetSearch();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                findIn(e.shiftKey ? -1 : 1);
+              }
+            }}
+            aria-label="Find in the log"
+            aria-invalid={note?.bad || undefined}
+            spellCheck={false}
+            data-testid="grep"
+          />
+          <button
+            type="button"
+            className={'rx' + (regex ? ' on' : '')}
+            aria-pressed={regex}
+            title={regex ? 'Regular expression (RE2): on' : 'Regular expression (RE2): off'}
+            onClick={() => {
+              setRegex((r) => !r);
+              resetSearch();
+            }}
+            data-testid="regex-toggle"
+          >
+            .*
+          </button>
+          <kbd>/</kbd>
+        </label>
+        <div className="nav" role="group" aria-label="Matches">
+          <button
+            className="btn sm icon"
+            aria-label="Previous match (Shift Enter)"
+            title="Previous match (Shift Enter)"
+            onClick={() => findIn(-1)}
+          >
+            <span className="up">
+              <Icon name="chev-d" size={15} />
+            </span>
+          </button>
+          <button
+            className="btn sm icon"
+            aria-label="Next match (Enter)"
+            title="Next match (Enter)"
+            onClick={() => findIn(1)}
+            data-testid="next-match"
+          >
+            <Icon name="chev-d" size={15} />
+          </button>
+        </div>
+        <div className="seg" role="group" aria-label="Lines">
+          <button
+            className={mode === 'all' ? 'on' : undefined}
+            onClick={() => {
+              setActive(undefined);
+              resetSearch();
+            }}
+          >
+            All
+          </button>
+          <button
+            className={mode === 'cause' ? 'on' : undefined}
+            disabled={!causeLine}
+            onClick={() => {
+              if (!causeLine) return;
+              setActive(undefined);
+              resetSearch();
+              setFollow(false);
+              viewRef.current?.goTo(causeLine);
+              anchor.current = causeLine;
+              setL({ from: causeLine, to: causeLine });
+            }}
+          >
+            Around cause
+          </button>
+          <button
+            className={mode === 'errors' ? 'on' : undefined}
+            title="Lines that look like errors: error, fatal, fail, panic, exception, assertion, abort, segfault. Enter or the arrows step through them."
+            onClick={() => {
+              lastHit.current = mode === 'errors' ? lastHit.current : undefined;
+              void step_({ kind: 'errors' }, 1);
+            }}
+            data-testid="errors"
+          >
+            Errors
+          </button>
+        </div>
+        {running && (
+          <button
+            className={'btn sm mv follow' + (follow ? ' on' : '')}
+            aria-pressed={follow}
+            onClick={() => setFollow((f) => !f)}
+            title="Keep the newest lines in view (End)"
+            data-testid="follow"
+          >
+            <span className="up">
+              <Icon name="push" size={14} />
+            </span>
+            {follow ? 'Following' : 'Follow'}
+          </button>
+        )}
+        <span className={'info' + (note?.bad ? ' bad' : '')} role="status" data-testid="log-note">
+          {note?.text ??
+            (lineCount !== undefined
+              ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}${running ? ' · streaming' : ''}`
+              : 'reading the log…')}
+        </span>
+      </div>
+      {range && (
+        <div className="sel-bar" data-testid="selection">
+          <span>
+            {range.from === range.to ? (
+              <>
+                Line <b>{num(range.from)}</b>
+              </>
+            ) : (
+              <>
+                Lines <b>{num(range.from)}</b>–<b>{num(range.to)}</b> · {num(range.to - range.from + 1)} lines
+              </>
+            )}
+            <span className="i3">
+              {' '}
+              · Shift-click a line number to {range.from === range.to ? 'select a range' : 'change it'}
+            </span>
+          </span>
+          <button className="btn sm" onClick={() => void copy('lines', copyLines)} data-testid="copy-lines">
+            <Icon name={linesState === 'copied' ? 'check' : 'copy'} size={14} />
+            {linesState === 'copied' ? 'Copied' : linesState === 'failed' ? 'Could not copy' : 'Copy lines'}
+          </button>
+          <button className="btn sm" onClick={() => void copy('link', location.href)} data-testid="copy-link">
+            <Icon name={linkState === 'copied' ? 'check' : 'link'} size={14} />
+            {linkState === 'copied' ? 'Copied' : 'Copy link'}
+          </button>
+          <button
+            className="btn sm icon quiet"
+            aria-label="Clear the selection"
+            onClick={() => {
+              anchor.current = undefined;
+              setL(undefined);
+            }}
+          >
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
+      {lineCount !== undefined ? (
+        <LogView
+          ref={viewRef}
+          stepId={step.id}
+          lineCount={lineCount}
+          causeLine={causeLine}
+          start={range?.from ?? causeLine ?? 1}
+          selection={range}
+          ticks={ticks}
+          running={running}
+          match={match}
+          follow={follow}
+          onFollow={setFollow}
+          onLine={onLine}
+        />
+      ) : (
+        <div className="logw" />
+      )}
+    </>
+  );
+}
+
+/** 2026-12-01 11:42:07, local time, without Intl. */
+function at(iso: string | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+}
+
+/** What the API tells of the step: rows without data are left out. */
+function Details({ step, kind, cause, now }: { step: Step; kind: Kind; cause?: Cause; now: number }) {
+  const secs = stepSeconds(step, now);
+  const rows: [string, React.ReactNode][] = [
+    ['Step', <span className="mono">{step.name}</span>],
+    ['Workflow', step.workflow],
+    ['Status', statusWord(step.status, kind) + (step.ignored ? ' (its failure is ignored)' : '')],
+  ];
+  if (step.exit_code !== undefined) rows.push(['Exit code', <span className="mono">{step.exit_code}</span>]);
+  if (step.started_at) rows.push(['Started', at(step.started_at)]);
+  if (step.finished_at) rows.push(['Finished', at(step.finished_at)]);
+  if (secs !== undefined) rows.push([running(kind) ? 'Running for' : 'Duration', human(secs)]);
+  if (step.attempts && step.attempts > 1) rows.push(['Tries', String(step.attempts)]);
+  if (step.error) rows.push(['Error', step.error]);
+  if (cause)
+    rows.push([
+      'Cause',
+      <>
+        <span className="mono">{cause.title}</span>
+        <span className="i3">
+          {' '}
+          · {cause.kind} · confidence {cause.confidence}
+          {cause.line ? ` · line ${num(cause.line)}` : ''}
+        </span>
+      </>,
+    ]);
+  rows.push(['Step id', <span className="mono">{step.id}</span>]);
+  return (
+    <dl className="step-details" data-testid="details">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const running = (k: Kind) => k === 'run';

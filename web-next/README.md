@@ -1,8 +1,8 @@
-# web-next — the new Stratim UI (U1: shell and pipelines list; the U0 spike pipeline page)
+# web-next — the new Stratim UI (U1: shell and pipelines list; U2: the pipeline page and its log)
 
-The hardest screen of the new UI, the pipeline page of a 215-step pipeline with live events and a
-log of millions of lines, built on the candidate stack to measure it against the speed budgets.
-Results and the stack decision: [SPIKE.md](SPIKE.md).
+The new UI: the shell, the pipelines list and the pipeline page with its log. The stack was chosen
+by the U0 spike on the hardest screen, the pipeline page of a 215-step pipeline with live events and
+a log of millions of lines: [SPIKE.md](SPIKE.md) (a historical record).
 
 Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, TanStack Virtual,
 Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
@@ -35,13 +35,15 @@ scope (above it) are what a list shows when its URL names none: the user's own f
 `GET /api/v2/repos` (the first 20, the one of the newest pipeline first) until others are picked
 there. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
 and crons of each repository's default branch, as the API tells it.
-Only Pipelines is built in U1; the other screens of the rail say which step brings them.
+Pipelines and the pipeline page are built; the other screens of the rail say which step brings them.
 
 The fixture server (`fixtures/server.ts`, plain Node, no dependencies) answers the API v2 routes
 the pages use: `GET /api/v2/repos` (`limit`), `/api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
-`branch`, `author`, `number` with one repo, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
-`/api/v2/whoami`, `/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes,
-grep, around), `/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (`min_severity`, default
+`branch`, `author`, `number` with one repo, `pull_request`, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
+`/api/v2/whoami` (with a `csrf` token, as for a session cookie),
+`POST /api/v2/pipelines/{id}/restart` and `/cancel` (they want that token as `X-CSRF-TOKEN`),
+`/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes, grep, regex,
+ignore_case, around; a bad regex is a 400), `/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (`min_severity`, default
 notice, `focus_pipeline` at debug, `repo`; hello, replay by `Last-Event-ID`, reset, pings; hello's
 id is where the stream goes on from, as the server's). Its logs are made up line by line on
 request: the "300 MB" log of `rocky9-arm64 › mtr: columnstore/bugfixes` has 4.2M lines and is
@@ -49,12 +51,44 @@ never stored. Environment: `PORT`, `LIVE_TICK_MS`, `NO_CAUSE=1` (summaries witho
 causes, so the page has to call explain), `ROOT_PATH` (with `--static`: serve a production build
 at `{ROOT_PATH}/next/`, replacing `/BASE_PATH` as the Go server does). `POST /__fixture/reset`
 starts the live pipeline again; `POST /__fixture/create?repo=` adds a pipeline (created, then
-started a second later).
+started a second later); `POST /__fixture/deny?on=1` makes restart and cancel answer 403 (no
+push access) until a reset.
 
 The tab holds one event stream: at `notice` for the lists (a pipeline event patches its row,
 then that pipeline alone is read again by `repo` + `number`, batched, at most once a second), and
 reopened with `focus_pipeline` when a pipeline page opens, from the older of its cursor and the
 summary's, so that the page gets its pipeline's events at debug. Going back to the list keeps it.
+
+## The pipeline page
+
+`/r/{owner}/{repo}/p/{number}`, three levels of disclosure: the overview (header, step bar, the
+first cause, what else needs attention, the workflows, run details, the runs of the pull request
+or of the branch), an open step (the tree on the left, the step panel on the right), and the step
+panel's tabs (Log, Details). URL params:
+
+| Param          | What                                                                                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `step=ID`      | the open step                                                                                                                                                                                                                                                                                          |
+| `L=N`, `L=A-B` | a line or a range of lines of its log, selected and in view; `L=40-12` is read as `12-40`                                                                                                                                                                                                              |
+| `workflow=PID` | a workflow by its pid, as the forge's commit statuses link it: opens its leading failed step (the page's own rule: the surest cause shared by the most steps, else its first killed step) at its cause line, then the URL says `step` and `L`; a workflow without failures is outlined on the overview |
+
+Keys on the page: `r` restart (the failed workflows when some failed, else all), `Shift C` cancel
+(asks in place; `Esc` is no), `u` the pull request on the forge (the commit for other pipelines),
+`l` open the log at the first cause. On an open step: `j`/`k`/`Enter` in the tree, `f` the step
+filter, `/` the log search (`Enter` next match, `Shift Enter` previous; `.*` makes it an RE2
+regex), `z` widen the log, `Esc` close. In the log: click a line number to select it, Shift-click
+another to select the range; "Copy lines" copies at most 5000 lines; `End` goes to the end and,
+on a step that has not ended, follows the tail again (scrolling up stops following).
+
+The API calls: `GET /api/v2/pipelines?repo=&number=` (number → id, unless a cached list knows it)
+and `GET /api/v2/pipelines/{id}` before the content; after it, `explain` of the leading failed step,
+`GET /api/v2/pipelines?repo=&pull_request=` (or `&branch=`) for the runs, and the event stream.
+An open step reads `log/meta` (every 3 s while it runs), log windows of 200 lines as they come into
+view, `explain` when it failed, and the log with `grep`/`regex` to search. Restart and cancel are
+`POST /api/v2/pipelines/{id}/restart` (with an `Idempotency-Key`) and `/cancel`; right before the
+first POST the page reads `GET /api/v2/whoami` once, and sends its `csrf` as `X-CSRF-TOKEN` (a
+session cookie has one, a token none). The buttons are shown to everyone; a 403 says under the
+header that pushing rights are needed.
 
 ## Run it against a server
 
@@ -80,7 +114,9 @@ pnpm gen:types --check   # CI (next-gen-types-check): fails if the file is stale
 ```
 
 The contract marks no property required; `src/lib/api/types.ts` holds thin aliases that say which
-ones the server always sends.
+ones the server always sends. Until the contract has them, `csrf` of whoami, `pid` of
+workflows and steps and the cancel route are written by hand there and in `client.ts`, marked
+`TODO(U2)`.
 
 ## Served by the server under `/next/`
 
@@ -125,7 +161,8 @@ The contract between the build and the server:
 ```bash
 pnpm test              # Vitest: the event layer and the lists, the models, the log pages, the number lookup
 pnpm size              # builds, then size-limit: JS ≤ 200 KB gzip, CSS ≤ 15 KB gzip, fonts
-pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtures, CPU slowed 4×
+pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtures; the budgets (CPU slowed 4×)
+                       # and the pipeline page's actions and log tools (tests/pipeline.spec.ts)
 ```
 
 Both `size` and `test:budgets` build first, so they never measure a stale `dist/`. The first
@@ -138,7 +175,7 @@ Screenshots for comparison with the mockups (the list, the pipeline page, or bot
 
 ```bash
 pnpm build:fixtures && pnpm serve:fixtures &
-node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porcelain,linen list
+node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porcelain,linen pipeline
 ```
 
 ## Layout
