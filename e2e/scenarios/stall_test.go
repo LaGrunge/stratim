@@ -69,7 +69,7 @@ steps:
 	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
 
-	resp := env.WaitV2(t, created.ID, "until=stalled&timeout=30")
+	resp := env.WaitV2(t, created.ID, "until=stalled&timeout_s=30")
 	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	require.NoError(t, err)
@@ -81,8 +81,8 @@ steps:
 	assert.Equal(t, events.ReasonStepStalled, result.Reason)
 	assert.Equal(t, "stalled", result.Until)
 	assert.Equal(t, "running", result.Pipeline.Status)
-	var stalled events.Event
-	require.NoError(t, json.Unmarshal(result.Event, &stalled))
+	require.NotNil(t, result.Event)
+	stalled := *result.Event
 	assert.Equal(t, events.StepStalled, stalled.Type)
 	assert.Equal(t, "quiet", stalled.Step)
 	assert.Equal(t, events.Warning, stalled.Severity)

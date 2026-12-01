@@ -1,6 +1,6 @@
 {
   "step_id": 1,
-  "status": "failure",
+  "step_status": "failure",
   "exit_code": 1,
   "causes": [
     {
@@ -40,7 +40,7 @@
       ]
     }
   ],
-  "lines": 27,
+  "line_count": 27,
   "from": 1,
   "whole": true,
   "untrusted": true

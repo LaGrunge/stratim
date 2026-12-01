@@ -45,11 +45,11 @@ func TestPipelineViewFailed(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r", ForgeURL: "https://forge.example.test/o/r"}
 	v := newPipelineView(repo, failingPipeline(8, "test"), links{host: "https://ci"}, 0, time.Now())
 	assert.Equal(t, 8, v.StepsFailed, "every failure counted")
-	require.Len(t, v.Failed, maxFailed, "the first of them told")
-	assert.Equal(t, int64(100), v.Failed[0].ID)
-	assert.Empty(t, v.Failed[0].Error, "without its error")
-	assert.Equal(t, 2, *v.Failed[0].ExitCode)
-	assert.Equal(t, int64(60), *v.Failed[0].DurationS)
+	require.Len(t, v.FailedSteps, MaxFailedSteps, "the first of them told")
+	assert.Equal(t, int64(100), v.FailedSteps[0].ID)
+	assert.Empty(t, v.FailedSteps[0].Error, "without its error")
+	assert.Equal(t, 2, *v.FailedSteps[0].ExitCode)
+	assert.Equal(t, int64(60), *v.FailedSteps[0].DurationS)
 	assert.Equal(t, "https://ci/repos/7/pipeline/3", v.URL)
 	assert.Empty(t, v.CommitURL, "a forge that tells no links")
 	assert.Empty(t, v.PullRequestURL, "not a pull request")
@@ -58,7 +58,7 @@ func TestPipelineViewFailed(t *testing.T) {
 	assert.Equal(t, int64(42), sum.EventID)
 	steps := sum.Workflows[0].Steps
 	require.Len(t, steps, 2)
-	assert.Len(t, []rune(steps[0].Error), maxText, "the error cut")
+	assert.Len(t, []rune(steps[0].Error), MaxText, "the error cut")
 	assert.True(t, steps[1].Ignored)
 }
 
@@ -99,29 +99,30 @@ func TestETagIgnoresTheEventAndTheETA(t *testing.T) {
 	assert.NotNil(t, pageA.Items[0].ETAS, "the page itself keeps it")
 }
 
-// TestWaitResultIsSmall: the result of a wait fits 4 KiB at the most it can
-// hold: long names, a long title, the failed steps it tells of.
+// TestWaitResultIsSmall: the result of a wait fits 4 KiB with names as long
+// as an event keeps them, a long title and the failed steps it tells of.
 func TestWaitResultIsSmall(t *testing.T) {
-	long := strings.Repeat("ü", 300)
+	long := strings.Repeat("ü", events.MaxNameBytes/2)
 	repo := &model.Repo{ID: 7, FullName: long, ForgeURL: "https://forge.example.test/" + strings.Repeat("o", 100)}
-	p := failingPipeline(maxFailed+3, long)
+	p := failingPipeline(MaxFailedSteps+3, long)
 	p.ID, p.Number, p.Branch, p.Title, p.Started, p.Finished = 1<<62, 1<<62, long, long, 1<<40, 1<<41
 	p.Event, p.PullRequest, p.ForgeURL, p.Commit, p.Author = model.EventPull, "123456789", "https://forge.example.test/"+strings.Repeat("p", 200), strings.Repeat("f", 64), long
 	l := links{host: "https://ci.example.test", commitURL: func(r *model.Repo, sha string) string { return r.ForgeURL + "/commit/" + sha }}
 	v := newPipelineView(repo, p, l, 0, time.Now())
-	assert.LessOrEqual(t, len(v.Repo), 48)
-	assert.LessOrEqual(t, len(v.Branch), 48)
+	assert.Equal(t, long, v.Repo, "a view does not cut names")
 
-	event, err := events.Encode(events.Event{
+	data, err := events.Encode(events.Event{
 		Type: events.StepFailed, Repo: long, Branch: long, Workflow: long, Step: long, Status: "failure", Summary: long,
 	})
 	require.NoError(t, err)
+	event := new(events.Event)
+	require.NoError(t, json.Unmarshal(data, event))
 	result := WaitResult{
 		V: events.SchemaVersion, Met: true, Reason: events.ReasonNoSuchStep,
 		Until: "step:" + strings.Repeat("x", events.MaxUntilStepBytes), StepStatus: string(model.StatusDeclined),
 		Pipeline: v, Summary: summary.Line(p, 0, time.Now()), Event: event,
 	}
-	data, err := json.Marshal(result)
+	data, err = json.Marshal(result)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(data), 4096, "%s", data)
 }

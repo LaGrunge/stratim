@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -27,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 const (
@@ -38,12 +40,16 @@ const (
 	// How many calls of a token are listed by default, and at most.
 	botCallsDefault = 100
 	botCallsMax     = 1000
+	// How many tokens are listed by default, and at most.
+	botTokensDefault = 50
+	botTokensMax     = 100
 )
 
 // BotTokenRequest creates a bot token.
 type BotTokenRequest struct {
-	Name   string           `json:"name"`
-	Scopes []model.BotScope `json:"scopes"`
+	Name string `json:"name"`
+	// Scopes are read and restart; the scopes are open.
+	Scopes []model.BotScope `json:"scopes" swaggertype:"array,string"`
 	// RepoIDs restrict the token to these repos; an admin has to name them.
 	RepoIDs []int64 `json:"repo_ids"`
 	// ExpiresInDays is how long the token lives: 1 to 365 days, 30 if 0.
@@ -52,9 +58,57 @@ type BotTokenRequest struct {
 
 // BotTokenInfo is a bot token as the API shows it: never its secret.
 type BotTokenInfo struct {
-	model.BotToken
-	Status model.BotTokenStatus `json:"status"`
-} //	@name	BotTokenInfo
+	ID      int64  `json:"id"`
+	OwnerID int64  `json:"owner_id"`
+	Name    string `json:"name"`
+	// Prefix is the start of the token, to tell it in a list.
+	Prefix string `json:"prefix"`
+	// Scopes are read and restart; the scopes are open.
+	Scopes []string `json:"scopes"`
+	// RepoIDs restrict the token to these repos; none restricts it to
+	// nothing more than its owner's.
+	RepoIDs []int64 `json:"repo_ids"`
+	// Status is active, expired or revoked; the statuses are open.
+	Status string `json:"status"`
+	// The times are RFC 3339 in UTC; LastUsedAt and RevokedAt are left out
+	// until it is so.
+	CreatedAt  string `json:"created_at,omitempty"`
+	ExpiresAt  string `json:"expires_at,omitempty"`
+	LastUsedAt string `json:"last_used_at,omitempty"`
+	RevokedAt  string `json:"revoked_at,omitempty"`
+} //	@name	BotToken
+
+// BotTokenPage is a page of bot tokens, newest first. NextCursor asks for
+// the next page; none when this is the last.
+type BotTokenPage struct {
+	Items      []BotTokenInfo `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+} //	@name	BotTokenPage
+
+// BotTokenCallInfo is a call made with a bot token.
+type BotTokenCallInfo struct {
+	ID int64 `json:"id"`
+	// CreatedAt is when it was made, RFC 3339 in UTC.
+	CreatedAt  string `json:"created_at,omitempty"`
+	Method     string `json:"method"`
+	Route      string `json:"route"`
+	RepoID     int64  `json:"repo_id,omitempty"`
+	PipelineID int64  `json:"pipeline_id,omitempty"`
+	// HTTPStatus is the status it was answered with.
+	HTTPStatus int    `json:"http_status"`
+	LatencyMS  int64  `json:"latency_ms"`
+	IP         string `json:"ip"`
+	// Reason is the reason of a write the caller gave, or why the call was
+	// refused.
+	Reason string `json:"reason,omitempty"`
+} //	@name	BotTokenCall
+
+// BotTokenCallPage is a page of the calls of a bot token, newest first.
+// NextCursor asks for the next page; none when this is the last.
+type BotTokenCallPage struct {
+	Items      []BotTokenCallInfo `json:"items"`
+	NextCursor string             `json:"next_cursor,omitempty"`
+} //	@name	BotTokenCallPage
 
 // BotTokenCreated is a bot token just created, with its secret: the only
 // time the server tells it.
@@ -78,9 +132,14 @@ type WhoamiUser struct {
 } //	@name	WhoamiUser
 
 func newBotTokenInfo(token *model.BotToken, now time.Time) BotTokenInfo {
-	info := BotTokenInfo{BotToken: *token, Status: token.Status(now)}
-	if info.Scopes == nil {
-		info.Scopes = []model.BotScope{}
+	info := BotTokenInfo{
+		ID: token.ID, OwnerID: token.OwnerID, Name: token.Name, Prefix: token.Prefix,
+		Scopes: make([]string, 0, len(token.Scopes)), RepoIDs: token.RepoIDs, Status: string(token.Status(now)),
+		CreatedAt: view.TimeAt(token.Created), ExpiresAt: view.TimeAt(token.Expires),
+		LastUsedAt: view.TimeAt(token.LastUsed), RevokedAt: view.TimeAt(token.Revoked),
+	}
+	for _, scope := range token.Scopes {
+		info.Scopes = append(info.Scopes, string(scope))
 	}
 	if info.RepoIDs == nil {
 		info.RepoIDs = []int64{}
@@ -88,11 +147,35 @@ func newBotTokenInfo(token *model.BotToken, now time.Time) BotTokenInfo {
 	return info
 }
 
+func newBotTokenCallInfo(call *model.BotTokenCall) BotTokenCallInfo {
+	return BotTokenCallInfo{
+		ID: call.ID, CreatedAt: view.TimeAt(call.Created), Method: call.Method, Route: call.Route,
+		RepoID: call.RepoID, PipelineID: call.PipelineID, HTTPStatus: call.Status, LatencyMS: call.LatencyMS,
+		IP: call.IP, Reason: call.Reason,
+	}
+}
+
+// queryLimit is the limit of a list: def if not given, else 1 to most.
+func queryLimit(c *gin.Context, def, most int) (int, error) {
+	s := c.Query("limit")
+	if s == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > most {
+		return 0, badRequest("limit: want 1 to %d", most)
+	}
+	return n, nil
+}
+
+// errBadCursor refuses a cursor that is not a next_cursor of the list.
+var errBadCursor = view.InvalidError("cursor: want the next_cursor of the page before")
+
 // refuseBot answers 403 to a request made with a bot token: bot tokens are
 // managed by their owner only.
 func refuseBot(c *gin.Context) bool {
 	if session.Bot(c) != nil {
-		c.String(http.StatusForbidden, "bot tokens cannot manage bot tokens")
+		abortV2f(c, view.Forbidden, "bot tokens cannot manage bot tokens")
 		return true
 	}
 	return false
@@ -105,6 +188,7 @@ func refuseBot(c *gin.Context) bool {
 //	@Router			/v2/whoami [get]
 //	@Produce		json
 //	@Success		200	{object}	Whoami
+//	@Failure		401	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func WhoamiV2(c *gin.Context) {
@@ -120,15 +204,19 @@ func WhoamiV2(c *gin.Context) {
 // GetBotTokens
 //
 //	@Summary		List bot tokens
-//	@Description	The bot tokens of the user, newest first; an admin lists those of all users with all=true.
+//	@Description	The bot tokens of the user, newest first, a page at a time: next_cursor asks for the next page. An
+//	@Description	admin lists those of all users with all=true.
 //	@Router			/v2/bot-tokens [get]
 //	@Produce		json
-//	@Success		200	{array}	BotTokenInfo
+//	@Success		200	{object}	BotTokenPage
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			all				query	bool	false	"of all users (admins only)"
-//	@Param			page			query	int		false	"for response pagination, page offset number"	default(1)
-//	@Param			perPage			query	int		false	"for response pagination, max items per page"	default(50)
+//	@Param			cursor			query	string	false	"the next_cursor of the page before"
+//	@Param			limit			query	int		false	"tokens on a page, 1 to 100"	default(50)
 func GetBotTokens(c *gin.Context) {
 	if refuseBot(c) {
 		return
@@ -137,22 +225,38 @@ func GetBotTokens(c *gin.Context) {
 	owner := user.ID
 	if c.Query("all") == "true" {
 		if !user.Admin {
-			c.String(http.StatusForbidden, "only admins list the bot tokens of all users")
+			abortV2f(c, view.Forbidden, "only admins list the bot tokens of all users")
 			return
 		}
 		owner = 0
 	}
-	tokens, err := store.FromContext(c).BotTokenList(owner, &model.ListOptionsWithAll{ListOptions: session.Pagination(c)})
+	limit, err := queryLimit(c, botTokensDefault, botTokensMax)
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		writeV2Error(c, err)
+		return
+	}
+	var before int64
+	if cursor := c.Query("cursor"); cursor != "" {
+		if before, err = strconv.ParseInt(cursor, 10, 64); err != nil || before <= 0 {
+			writeV2Error(c, errBadCursor)
+			return
+		}
+	}
+	tokens, err := store.FromContext(c).BotTokenList(owner, before, limit+1)
+	if err != nil {
+		writeV2Error(c, err)
 		return
 	}
 	now := time.Now()
-	infos := make([]BotTokenInfo, 0, len(tokens))
-	for _, token := range tokens {
-		infos = append(infos, newBotTokenInfo(token, now))
+	page := BotTokenPage{Items: make([]BotTokenInfo, 0, len(tokens))}
+	for i, token := range tokens {
+		if i == limit {
+			page.NextCursor = strconv.FormatInt(tokens[i-1].ID, 10)
+			break
+		}
+		page.Items = append(page.Items, newBotTokenInfo(token, now))
 	}
-	c.JSON(http.StatusOK, infos)
+	c.JSON(http.StatusOK, page)
 }
 
 // PostBotToken
@@ -164,6 +268,10 @@ func GetBotTokens(c *gin.Context) {
 //	@Router			/v2/bot-tokens [post]
 //	@Produce		json
 //	@Success		201	{object}	BotTokenCreated
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			request			body	BotTokenRequest	true	"the token to create"
@@ -173,7 +281,7 @@ func PostBotToken(c *gin.Context) {
 	}
 	var req BotTokenRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.String(http.StatusBadRequest, "invalid body: %s", err)
+		abortV2f(c, view.Invalid, "body: %s", err)
 		return
 	}
 	days := req.ExpiresInDays
@@ -181,7 +289,7 @@ func PostBotToken(c *gin.Context) {
 		days = botTokenDefaultDays
 	}
 	if days < 1 || days > botTokenMaxDays {
-		c.String(http.StatusBadRequest, "expires_in_days: want 1 to %d", botTokenMaxDays)
+		abortV2f(c, view.Invalid, "expires_in_days: want 1 to %d", botTokenMaxDays)
 		return
 	}
 
@@ -196,11 +304,11 @@ func PostBotToken(c *gin.Context) {
 		Expires: now.Add(time.Duration(days) * 24 * time.Hour).Unix(),
 	}
 	if err := token.Validate(); err != nil {
-		c.String(http.StatusBadRequest, "%s", err)
+		abortV2f(c, view.Invalid, "%s", err)
 		return
 	}
 	if user.Admin && len(token.RepoIDs) == 0 {
-		c.String(http.StatusBadRequest, "repo_ids: the bot token of an admin has to name its repos")
+		abortV2f(c, view.Invalid, "repo_ids: the bot token of an admin has to name its repos")
 		return
 	}
 
@@ -210,20 +318,20 @@ func PostBotToken(c *gin.Context) {
 	for _, id := range token.RepoIDs {
 		repo, err := _store.GetRepo(id)
 		if errors.Is(err, types.ErrRecordNotExist) {
-			c.String(http.StatusBadRequest, "repo_ids: no repo %d", id)
+			abortV2f(c, view.Invalid, "repo_ids: no repo %d", id)
 			return
 		}
 		if err != nil {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			writeV2Error(c, err)
 			return
 		}
 		readable, err := acting.CanReadStored(_store, repo)
 		if err != nil {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			writeV2Error(c, err)
 			return
 		}
 		if !readable {
-			c.String(http.StatusBadRequest, "repo_ids: no repo %d", id)
+			abortV2f(c, view.Invalid, "repo_ids: no repo %d", id)
 			return
 		}
 	}
@@ -232,11 +340,11 @@ func PostBotToken(c *gin.Context) {
 	token.Hash, token.Prefix = hash, shown
 	err := _store.BotTokenCreate(token, botTokensPerUser, now.Unix())
 	if errors.Is(err, types.ErrBotTokenLimit) {
-		c.String(http.StatusConflict, "at most %d active bot tokens per user: revoke one first", botTokensPerUser)
+		abortV2f(c, view.Conflict, "at most %d active bot tokens per user: revoke one first", botTokensPerUser)
 		return
 	}
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		writeV2Error(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, BotTokenCreated{BotTokenInfo: newBotTokenInfo(token, now), Token: secret})
@@ -247,16 +355,16 @@ func PostBotToken(c *gin.Context) {
 func botTokenOf(c *gin.Context) *model.BotToken {
 	id, err := strconv.ParseInt(c.Param("token_id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.String(http.StatusBadRequest, "token_id: want a bot token id")
+		abortV2f(c, view.Invalid, "token_id: want a bot token id")
 		return nil
 	}
 	token, err := store.FromContext(c).BotTokenGet(id)
 	if err != nil {
-		handleDBError(c, err)
+		writeV2Error(c, notFoundOr(err))
 		return nil
 	}
 	if user := session.User(c); token.OwnerID != user.ID && !user.Admin {
-		c.AbortWithStatus(http.StatusNotFound)
+		writeV2Error(c, errNotFound)
 		return nil
 	}
 	return token
@@ -269,6 +377,10 @@ func botTokenOf(c *gin.Context) *model.BotToken {
 //	@Description	with it end within a minute. A revoked token stays listed; revoking it again changes nothing.
 //	@Router			/v2/bot-tokens/{token_id} [delete]
 //	@Success		204
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			token_id		path	int		true	"the id of the bot token"
@@ -281,7 +393,7 @@ func DeleteBotToken(c *gin.Context) {
 		return
 	}
 	if _, err := store.FromContext(c).BotTokenRevoke(token.ID, time.Now().Unix()); err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		writeV2Error(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -290,36 +402,58 @@ func DeleteBotToken(c *gin.Context) {
 // GetBotTokenCalls
 //
 //	@Summary		List the calls of a bot token
-//	@Description	The latest calls made with a bot token of the user, or any for an admin, newest first: what was
-//	@Description	called, the answer and why a call was refused. Calls are kept for a retention set on the server.
+//	@Description	The latest calls made with a bot token of the user, or any for an admin, newest first, a page at a
+//	@Description	time: what was called, the answer and why a call was refused. Calls are kept for a retention set on the
+//	@Description	server.
 //	@Router			/v2/bot-tokens/{token_id}/calls [get]
 //	@Produce		json
-//	@Success		200	{array}	BotTokenCall
+//	@Success		200	{object}	BotTokenCallPage
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			token_id		path	int		true	"the id of the bot token"
-//	@Param			limit			query	int		false	"how many calls at most, up to 1000"	default(100)
+//	@Param			cursor			query	string	false	"the next_cursor of the page before"
+//	@Param			limit			query	int		false	"calls on a page, 1 to 1000"	default(100)
 func GetBotTokenCalls(c *gin.Context) {
 	if refuseBot(c) {
 		return
 	}
-	limit := botCallsDefault
-	if s := c.Query("limit"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 || n > botCallsMax {
-			c.String(http.StatusBadRequest, "limit: want 1 to %d", botCallsMax)
+	limit, err := queryLimit(c, botCallsDefault, botCallsMax)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	var before model.BotTokenCallCursor
+	if cursor := c.Query("cursor"); cursor != "" {
+		created, id, ok := strings.Cut(cursor, "_")
+		var errCreated, errID error
+		before.Created, errCreated = strconv.ParseInt(created, 10, 64)
+		before.ID, errID = strconv.ParseInt(id, 10, 64)
+		if !ok || errCreated != nil || errID != nil || before.ID <= 0 {
+			writeV2Error(c, errBadCursor)
 			return
 		}
-		limit = n
 	}
 	token := botTokenOf(c)
 	if token == nil {
 		return
 	}
-	calls, err := store.FromContext(c).BotTokenCallList(token.ID, limit)
+	calls, err := store.FromContext(c).BotTokenCallList(token.ID, before, limit+1)
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		writeV2Error(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, calls)
+	page := BotTokenCallPage{Items: make([]BotTokenCallInfo, 0, len(calls))}
+	for i, call := range calls {
+		if i == limit {
+			last := calls[i-1]
+			page.NextCursor = strconv.FormatInt(last.Created, 10) + "_" + strconv.FormatInt(last.ID, 10)
+			break
+		}
+		page.Items = append(page.Items, newBotTokenCallInfo(call))
+	}
+	c.JSON(http.StatusOK, page)
 }

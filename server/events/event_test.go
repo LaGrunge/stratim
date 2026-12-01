@@ -29,7 +29,7 @@ func stepExplained(cause *Cause) Event {
 	long := strings.Repeat("ä", 100)
 	return Event{
 		ID: time.Now().UnixMicro(), Type: StepExplained, Severity: Error, TS: "2026-11-06T03:12:08Z",
-		RepoID: 1 << 40, Repo: "org/" + long, PipelineID: 1 << 40, Number: 1 << 30, Branch: long,
+		RepoID: 1 << 40, Repo: "org/" + long, PipelineID: 1 << 40, PipelineNumber: 1 << 30, Branch: long,
 		Workflow: long, WorkflowID: 1 << 40, Step: long, StepID: 1 << 40, Status: "failure",
 		Summary: strings.Repeat("s", maxSummaryRunes), Cause: cause,
 	}
@@ -44,13 +44,13 @@ func encodeWithoutCause(t *testing.T, e Event) []byte {
 }
 
 func TestEncodeCarriesTheCauseWithinTheBudget(t *testing.T) {
-	var lines []string
-	for range 12 {
-		lines = append(lines, strings.Repeat(`<é">`, 60)) // escaped to more bytes than it has
+	var lines []Line
+	for i := range 12 {
+		lines = append(lines, Line{N: 1180 + i, Text: strings.Repeat(`<é">`, 60)}) // escaped to more bytes than it has
 	}
 	cause := &Cause{
 		Kind: "ninja", Title: "ninja: " + strings.Repeat("t", 200), Line: 1187, Confidence: "high",
-		Excerpt: strings.Join(lines, "\n"), Untrusted: true,
+		Excerpt: lines, Untrusted: true,
 	}
 	e := stepExplained(cause)
 	data, err := Encode(e)
@@ -64,9 +64,12 @@ func TestEncodeCarriesTheCauseWithinTheBudget(t *testing.T) {
 	assert.Equal(t, 1187, decoded.Cause.Line)
 	assert.True(t, decoded.Cause.Untrusted)
 	assert.NotEmpty(t, decoded.Cause.Title)
-	assert.NotContains(t, decoded.Cause.Excerpt, "\n", "the lines that do not fit are dropped")
-	assert.True(t, strings.HasSuffix(decoded.Cause.Excerpt, ellipsis), "the one left is cut")
-	assert.True(t, strings.HasPrefix(cause.Excerpt, strings.TrimSuffix(decoded.Cause.Excerpt, ellipsis)), "from its end")
+	require.Len(t, decoded.Cause.Excerpt, 1, "the lines that do not fit are dropped")
+	first := decoded.Cause.Excerpt[0]
+	assert.Equal(t, 1180, first.N, "the first line is kept")
+	assert.True(t, strings.HasSuffix(first.Text, ellipsis), "the one left is cut")
+	assert.True(t, strings.HasPrefix(lines[0].Text, strings.TrimSuffix(first.Text, ellipsis)), "from its end")
+	assert.True(t, decoded.Truncated, "its names were cut")
 
 	base := encodeWithoutCause(t, e)
 	assert.LessOrEqual(t, len(base), MaxEventBytes, "without its cause an event takes what any does")
@@ -74,11 +77,11 @@ func TestEncodeCarriesTheCauseWithinTheBudget(t *testing.T) {
 	again, err := json.Marshal(decoded)
 	require.NoError(t, err)
 	assert.JSONEq(t, string(base), string(again), "the cause does not cut the rest")
-	assert.Len(t, cause.Excerpt, len(strings.Join(lines, "\n")), "the caller's cause stays whole")
+	assert.Len(t, cause.Excerpt, len(lines), "the caller's cause stays whole")
 }
 
 func TestEncodeKeepsASmallCauseWhole(t *testing.T) {
-	cause := &Cause{Kind: "gtest", Title: "gtest: A.B failed", Line: 3, Confidence: "high", Excerpt: "a\nb", Untrusted: true}
+	cause := &Cause{Kind: "gtest", Title: "gtest: A.B failed", Line: 3, Confidence: "high", Excerpt: []Line{{N: 2, Text: "a"}, {N: 3, Text: "b"}}, Untrusted: true}
 	e := stepExplained(cause)
 	data, err := Encode(e)
 	require.NoError(t, err)
@@ -107,7 +110,7 @@ func TestExplained(t *testing.T) {
 	exit := 1
 	failed := Event{
 		V: SchemaVersion, ID: 41, Type: StepFailed, Severity: Notice, TS: "2026-11-06T03:12:08Z",
-		RepoID: 7, Repo: "owner/name", PipelineID: 812, Number: 345, Workflow: "build", WorkflowID: 4410,
+		RepoID: 7, Repo: "owner/name", PipelineID: 812, PipelineNumber: 345, Workflow: "build", WorkflowID: 4410,
 		Step: "test", StepID: 9911, Status: "failure", ExitCode: &exit, Ignored: true,
 		Summary: "#345 build/test failure after 31s, exit 1 (ignored)",
 	}
@@ -128,7 +131,7 @@ func TestStalledAndResumed(t *testing.T) {
 	code, duration := 3, int64(5)
 	started := Event{
 		V: 1, ID: 9, Type: StepStarted, Severity: Debug, TS: "2026-12-01T03:00:00Z",
-		RepoID: 1, Repo: "o/r", PipelineID: 7, Number: 42, Branch: "main",
+		RepoID: 1, Repo: "o/r", PipelineID: 7, PipelineNumber: 42, Branch: "main",
 		Workflow: "test", WorkflowID: 70, Step: "mtr", StepID: 700, Status: "running",
 		ExitCode: &code, DurationS: &duration, Ignored: true, Cause: &Cause{Kind: "oom"},
 	}
@@ -138,7 +141,7 @@ func TestStalledAndResumed(t *testing.T) {
 	silent := int64(600)
 	assert.Equal(t, Event{
 		Type: StepStalled, Severity: Warning, TS: "2026-12-01T02:10:00Z",
-		RepoID: 1, Repo: "o/r", PipelineID: 7, Number: 42, Branch: "main",
+		RepoID: 1, Repo: "o/r", PipelineID: 7, PipelineNumber: 42, Branch: "main",
 		Workflow: "test", WorkflowID: 70, Step: "mtr", StepID: 700, Status: "running",
 		SilentS: &silent, Summary: "#42 test/mtr no output for 10m0s",
 	}, stalled, "the step of the event, without its id, end or cause")

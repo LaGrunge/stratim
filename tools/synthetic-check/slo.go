@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -85,6 +86,10 @@ func apiSLOSource(cfg apiConfig) sloSource {
 		r := new(sli.Report)
 		if err := json.NewDecoder(resp.Body).Decode(r); err != nil {
 			return nil, fmt.Errorf("get the objectives: %w", err)
+		}
+		if r.WindowSeconds <= 0 && len(r.Objectives) > 0 {
+			// a server of another version names its fields otherwise
+			return nil, errors.New("get the objectives: the report has no window_s: a server of another version?")
 		}
 		return r, nil
 	}

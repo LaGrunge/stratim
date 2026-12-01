@@ -88,7 +88,8 @@ type Options struct {
 	ExitOn string
 	// Level is LevelLine or LevelSummary.
 	Level string
-	// Severity is the least severity of the events printed at LevelLine.
+	// Severity is the least severity of the events printed at LevelLine;
+	// notice if empty.
 	Severity woodpecker.EventSeverity
 	// Timeout bounds the whole watch; 0 is none.
 	Timeout time.Duration
@@ -170,6 +171,9 @@ func exitFor(ctx context.Context, timeout time.Duration, err error) (int, error)
 // returns the exit code. An error tells why a watch could not run to its
 // condition, with its code.
 func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Options) (int, error) {
+	if opt.Severity == "" {
+		opt.Severity = woodpecker.SeverityNotice
+	}
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
@@ -341,14 +345,14 @@ func (w *watcher) frame(ctx context.Context, f *woodpecker.FollowedFrame) (int, 
 
 // event handles a pipeline event, telling whether it ends the watch.
 func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, bool) {
-	if w.opt.Level == LevelLine && e.Severity >= w.opt.Severity {
+	if w.opt.Level == LevelLine && e.Severity.Rank() >= w.opt.Severity.Rank() {
 		w.printEvent(e)
 	}
 
 	if w.failed != nil {
 		// a failure ended the watch: only its cause is waited for
 		if e.Type == woodpecker.StepExplained && (w.failed.StepID == 0 || e.StepID == w.failed.StepID) {
-			if w.opt.Level == LevelLine && e.Severity < w.opt.Severity {
+			if w.opt.Level == LevelLine && e.Severity.Rank() < w.opt.Severity.Rank() {
 				w.printEvent(e)
 			}
 			return w.finishFailed(e), true
@@ -441,7 +445,8 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 	}
 	w.checkFailures = 0
 	r := res.result
-	if r.TimedOut {
+	if !r.Done {
+		// the timeout passed, or the server stops: ask again
 		w.printSummary("", r.Summary)
 		if w.recheck {
 			w.wantCheck(ctx, !w.recheckNow)
@@ -521,7 +526,10 @@ func (w *watcher) streamSeverity() woodpecker.EventSeverity {
 	if w.opt.Level == LevelSummary {
 		return woodpecker.SeverityInfo
 	}
-	return min(w.opt.Severity, woodpecker.SeverityNotice)
+	if w.opt.Severity.Rank() < woodpecker.SeverityNotice.Rank() {
+		return w.opt.Severity
+	}
+	return woodpecker.SeverityNotice
 }
 
 // note prints a note about the connection.
@@ -536,6 +544,9 @@ func streamError(err error) error {
 	if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok {
 		switch clientErr.StatusCode {
 		case http.StatusNotFound:
+			if clientErr.Code != "" {
+				return fmt.Errorf("the server refused the event stream: %w", err)
+			}
 			return errors.New("the server does not serve /api/v2/events (404): watch needs a server with the pipeline events API")
 		case http.StatusUnauthorized, http.StatusForbidden:
 			return fmt.Errorf("the server refused the login to the event stream (%d)", clientErr.StatusCode)

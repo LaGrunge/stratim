@@ -123,6 +123,7 @@ func TestBotRoutes(t *testing.T) {
 	assert.Equal(t, []string{
 		"GET /api/v2/events",
 		"GET /api/v2/health/slo",
+		"GET /api/v2/meta",
 		"GET /api/v2/pipelines",
 		"GET /api/v2/pipelines/:pipeline_id",
 		"GET /api/v2/pipelines/:pipeline_id/wait",
@@ -154,7 +155,10 @@ func TestBotTokensOnlyOnTheirRoutes(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			w := env.do(route.Method, routeParam.ReplaceAllString(route.Path, "1"), http.Header{bottoken.Header: {secret}})
 			assert.Equal(t, http.StatusForbidden, w.Code)
-			assert.Equal(t, "bot tokens are not accepted here", w.Body.String())
+			assert.Contains(t, w.Body.String(), "bot tokens are not accepted here")
+			if strings.HasPrefix(route.Path, "/api/v2/") {
+				assert.Contains(t, w.Body.String(), `"code":"forbidden"`, "an error of API v2")
+			}
 		})
 	}
 	assert.Greater(t, tried, 100, "the routes of the server")
@@ -172,14 +176,14 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		"GET /api/v2/events":                          fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
 		"GET /api/v2/pipelines":                       fmt.Sprintf("/api/v2/pipelines?repo=%d", env.other.ID),
 		"GET /api/v2/pipelines/:pipeline_id":          fmt.Sprintf("/api/v2/pipelines/%d", pipeline.ID),
-		"GET /api/v2/pipelines/:pipeline_id/wait":     fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout=1", pipeline.ID),
+		"GET /api/v2/pipelines/:pipeline_id/wait":     fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=1", pipeline.ID),
 		"GET /api/v2/steps/:step_id/explain":          fmt.Sprintf("/api/v2/steps/%d/explain", step.ID),
 		"GET /api/v2/steps/:step_id/log":              fmt.Sprintf("/api/v2/steps/%d/log", step.ID),
 		"GET /api/v2/steps/:step_id/log/meta":         fmt.Sprintf("/api/v2/steps/%d/log/meta", step.ID),
 		"POST /api/v2/pipelines/:pipeline_id/restart": fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {
-		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" {
+		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" || key == "GET /api/v2/meta" {
 			continue // about no repo
 		}
 		path, ok := foreign[key]
@@ -210,7 +214,7 @@ func TestBotAuditAddress(t *testing.T) {
 	last := func() string {
 		token, err := env.store.BotTokenFindByHash(model.HashBotToken(secret))
 		require.NoError(t, err)
-		calls, err := env.store.BotTokenCallList(token.ID, 1)
+		calls, err := env.store.BotTokenCallList(token.ID, model.BotTokenCallCursor{}, 1)
 		require.NoError(t, err)
 		require.Len(t, calls, 1)
 		return calls[0].IP

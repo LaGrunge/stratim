@@ -59,7 +59,7 @@ func (w *Windows) around(ctx context.Context, step *model.Step, q WindowQuery, n
 			return errWindowFull
 		}
 		buf = ansi.StripLine(buf[:0], entry.Data)
-		got = append(got, WindowLine{N: entry.Line + 1, T: entry.Time, Text: truncateBytes(string(buf), MaxWindowLineBytes)})
+		got = append(got, WindowLine{N: entry.Line + 1, TS: entry.Time, Text: truncateBytes(string(buf), MaxWindowLineBytes)})
 		return nil
 	})
 	switch {
@@ -97,11 +97,11 @@ func (w *Windows) around(ctx context.Context, step *model.Step, q WindowQuery, n
 	window.Lines = got[lo : hi+1]
 	switch {
 	case hi+1 < len(got):
-		window.Next, window.StoppedBy = got[hi].N+1, StoppedByBytes
+		window.NextFrom, window.StoppedBy = got[hi].N+1, StoppedByBytes
 	case cut:
-		window.Next, window.StoppedBy = got[hi].N+1, StoppedByTime
+		window.NextFrom, window.StoppedBy = got[hi].N+1, StoppedByTime
 	case more:
-		window.Next, window.StoppedBy = got[hi].N+1, StoppedByLines
+		window.NextFrom, window.StoppedBy = got[hi].N+1, StoppedByLines
 	}
 	return window, nil
 }

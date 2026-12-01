@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // SLOReportV2
@@ -29,12 +30,14 @@ import (
 //	@Router			/v2/health/slo [get]
 //	@Produce		json
 //	@Success		200	{object}	sli.Report
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Health
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func SLOReportV2(tracker *sli.Tracker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if tracker == nil {
-			c.String(http.StatusServiceUnavailable, "the objectives are not tracked")
+			abortV2f(c, view.Unavailable, "the objectives are not tracked")
 			return
 		}
 		c.JSON(http.StatusOK, tracker.Report())

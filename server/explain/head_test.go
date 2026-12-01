@@ -63,7 +63,7 @@ func TestExplainFindsACauseBeforeTheTail(t *testing.T) {
 			assert.Equal(t, 4, first.Line, "a line before the last %d", TailLines)
 			assert.Equal(t, total-TailLines+1, r.From)
 			assert.True(t, r.Whole)
-			assert.Equal(t, total, r.Lines)
+			assert.Equal(t, total, r.LineCount)
 		})
 	}
 }

@@ -79,7 +79,7 @@ func failure(pipelineID, stepID int64) events.Event {
 	exit := 1
 	return events.Event{
 		Type: events.StepFailed, Severity: events.Error, TS: "2026-11-06T03:12:08Z", RepoID: 7, Repo: "owner/name",
-		PipelineID: pipelineID, Number: 3, Workflow: "build", WorkflowID: 10, Step: "test", StepID: stepID,
+		PipelineID: pipelineID, PipelineNumber: 3, Workflow: "build", WorkflowID: 10, Step: "test", StepID: stepID,
 		Status: "failure", ExitCode: &exit, Summary: "#3 build/test failure, exit 1",
 	}
 }
@@ -130,8 +130,10 @@ func TestPoolExplainsAFailedStep(t *testing.T) {
 		Title:      "gtest: A.B failed at t.cc:12",
 		Line:       2,
 		Confidence: "high",
-		Excerpt:    "/src/t.cc:12: Failure\nExpected equality\n[  FAILED  ] A.B (1 ms)",
-		Untrusted:  true,
+		Excerpt: []events.Line{
+			{N: 2, Text: "/src/t.cc:12: Failure"}, {N: 3, Text: "Expected equality"}, {N: 4, Text: "[  FAILED  ] A.B (1 ms)"},
+		},
+		Untrusted: true,
 	}, *got.Event.Cause)
 	assert.LessOrEqual(t, len(got.Data), events.MaxStepExplainedBytes)
 
@@ -202,7 +204,7 @@ func TestPoolCatchesUp(t *testing.T) {
 	// what the hub kept, read back once all are there
 	var got []events.Record
 	require.Eventually(t, func() bool {
-		sub, start := hub.Subscribe(events.Filter{Types: []events.Type{events.StepExplained}}, events.Cursor{Set: true})
+		sub, start := hub.Subscribe(events.Filter{Types: []events.Type{events.StepExplained}}, events.Cursor{Set: true, Oldest: true})
 		sub.Close()
 		got = start.Replay
 		return len(got) == total
@@ -251,7 +253,7 @@ func TestEventCauseFitsTheEvent(t *testing.T) {
 	failed := failure(1, 2)
 	failed.Repo = strings.Repeat("r", 100)
 	cause := EventCause(c)
-	assert.Equal(t, maxEventExcerptLines, strings.Count(cause.Excerpt, "\n")+1)
+	assert.Len(t, cause.Excerpt, maxEventExcerptLines)
 	data, err := events.Encode(events.Explained(&failed, cause, time.Now()))
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(data), events.MaxStepExplainedBytes)

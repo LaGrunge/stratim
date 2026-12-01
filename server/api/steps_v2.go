@@ -32,10 +32,11 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // MaxStepLogReadsV2 are the most logs /api/v2 reads at once; a request
-// beyond them is answered 503.
+// beyond them is answered 429.
 const MaxStepLogReadsV2 = 8
 
 var (
@@ -56,13 +57,19 @@ var (
 //	@Router			/v2/steps/{step_id}/explain [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.Result
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"
 func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if x == nil {
-			c.String(http.StatusServiceUnavailable, "explaining steps is not available")
+			abortV2f(c, view.Unavailable, "explaining steps is not available")
 			return
 		}
 		step, ok := readableStep(c)
@@ -81,7 +88,7 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 			stepLogV2Error(c, ctx, step, err)
 			return
 		}
-		c.JSON(http.StatusOK, result)
+		writeStepAnswer(c, step, result)
 	}
 }
 
@@ -99,6 +106,12 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 //	@Router			/v2/steps/{step_id}/log [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.Window
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"
@@ -113,12 +126,12 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if w == nil {
-			c.String(http.StatusServiceUnavailable, "log windows are not available")
+			abortV2f(c, view.Unavailable, "log windows are not available")
 			return
 		}
 		q, err := parseWindowQuery(c)
 		if err != nil {
-			c.String(http.StatusBadRequest, err.Error())
+			writeV2Error(c, view.InvalidError("%s", err.Error()))
 			return
 		}
 		step, ok := readableStep(c)
@@ -137,7 +150,7 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 			stepLogV2Error(c, ctx, step, err)
 			return
 		}
-		c.JSON(http.StatusOK, window)
+		writeStepAnswer(c, step, window)
 	}
 }
 
@@ -150,13 +163,19 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 //	@Router			/v2/steps/{step_id}/log/meta [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.LogMeta
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"
 func StepLogMetaV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if w == nil {
-			c.String(http.StatusServiceUnavailable, "log windows are not available")
+			abortV2f(c, view.Unavailable, "log windows are not available")
 			return
 		}
 		step, ok := readableStep(c)
@@ -175,8 +194,18 @@ func StepLogMetaV2(w *explain.Windows) gin.HandlerFunc {
 			stepLogV2Error(c, ctx, step, err)
 			return
 		}
-		c.JSON(http.StatusOK, meta)
+		writeStepAnswer(c, step, meta)
 	}
+}
+
+// writeStepAnswer answers what was read of the log of a step; of a step
+// that ended, with an ETag: what is read of its log does not change.
+func writeStepAnswer(c *gin.Context, step *model.Step, v any) {
+	if !step.State.IsDone() {
+		c.JSON(http.StatusOK, v)
+		return
+	}
+	writeTagged(c, v, view.ETagOf(v))
 }
 
 // readContext is the context of reading a log for a request: it ends with
@@ -195,14 +224,24 @@ func readContext(c *gin.Context) (context.Context, context.CancelFunc) {
 	return ctx, cancel
 }
 
-// acquireLogRead takes a token to read a log, or answers 503 when all are
+// isClosed tells whether the channel is closed.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// acquireLogRead takes a token to read a log, or answers 429 when all are
 // taken.
 func acquireLogRead(c *gin.Context) (func(), bool) {
 	select {
 	case stepLogReadsV2 <- struct{}{}:
 		return func() { <-stepLogReadsV2 }, true
 	default:
-		c.String(http.StatusServiceUnavailable, "too many logs are being read, try again")
+		writeV2Error(c, &view.Error{Kind: view.Overloaded, Msg: "too many logs are being read, try again", RetryAfter: time.Second})
 		return nil, false
 	}
 }
@@ -284,15 +323,15 @@ func queryIntIn(c *gin.Context, name string, def, lo, hi int) (int, error) {
 func readableStep(c *gin.Context) (*model.Step, bool) {
 	id, err := strconv.ParseInt(c.Param("step_id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.String(http.StatusBadRequest, "step_id: want a step id")
+		abortV2f(c, view.Invalid, "step_id: want a step id")
 		return nil, false
 	}
 	s := store.FromContext(c)
 	fail := func(err error) (*model.Step, bool) {
 		if errors.Is(err, types.ErrRecordNotExist) {
-			c.String(http.StatusNotFound, "not found")
+			abortV2f(c, view.NotFound, "not found")
 		} else {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			writeV2Error(c, err)
 		}
 		return nil, false
 	}
@@ -326,9 +365,13 @@ func stepLogV2Error(c *gin.Context, ctx context.Context, step *model.Step, err e
 		return
 	}
 	if ctx.Err() != nil {
-		c.String(http.StatusServiceUnavailable, "the log could not be read in time")
+		if stopping := middleware.StoppingOf(c); stopping != nil && isClosed(stopping) {
+			abortV2f(c, view.Stopping, "the server stops")
+			return
+		}
+		abortV2f(c, view.Timeout, "the log could not be read in time")
 		return
 	}
 	log.Error().Err(err).Int64("step", step.ID).Msg("api v2: cannot read the log of a step")
-	_ = c.AbortWithError(http.StatusInternalServerError, err)
+	writeV2Error(c, err)
 }

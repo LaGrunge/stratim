@@ -80,8 +80,8 @@ func (w *watcher) printCause(e *woodpecker.PipelineEvent) {
 // the log it quotes, marked.
 func (w *watcher) printCauseAt(ts time.Time, typ string, e *woodpecker.PipelineEvent) {
 	w.line(ts, typ, where(e), e.Status, causeText(e.Cause))
-	if first, _, _ := strings.Cut(e.Cause.Excerpt, "\n"); strings.TrimSpace(first) != "" {
-		fmt.Fprintln(w.opt.Out, logPrefix+cut(clean(first), maxLogLine))
+	if len(e.Cause.Excerpt) > 0 && strings.TrimSpace(e.Cause.Excerpt[0].Text) != "" {
+		fmt.Fprintln(w.opt.Out, logPrefix+cut(clean(e.Cause.Excerpt[0].Text), maxLogLine))
 	}
 }
 

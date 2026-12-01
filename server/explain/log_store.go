@@ -25,15 +25,16 @@ import (
 // can.
 type LogMeta struct {
 	StepID int64 `json:"step_id"`
-	// Status is the step's.
-	Status string `json:"status"`
-	// Lines are the lines of the log, 0 of none.
-	Lines int `json:"lines"`
+	// StepStatus is the step's.
+	StepStatus string `json:"step_status"`
+	// LineCount are the lines of the log, 0 of none.
+	LineCount int `json:"line_count"`
 	// Bytes are the bytes the log takes in the store; its text takes at
 	// most as many.
 	Bytes int64 `json:"bytes"`
-	// Time is the time of its last line, in seconds since the step started.
-	Time int64 `json:"time"`
+	// LastLineTS is the time of its last line, in seconds since the step
+	// started.
+	LastLineTS int64 `json:"last_line_t_s"`
 } //	@name	LogMeta
 
 // Meta tells what the step's log is.
@@ -42,7 +43,7 @@ func (w *Windows) Meta(ctx context.Context, step *model.Step) (*LogMeta, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &LogMeta{StepID: step.ID, Status: string(step.State), Lines: m.Lines, Bytes: m.Bytes, Time: m.Time}, nil
+	return &LogMeta{StepID: step.ID, StepStatus: string(step.State), LineCount: m.Lines, Bytes: m.Bytes, LastLineTS: m.Time}, nil
 }
 
 // ForgetDeleted wraps a log store so that deleting the log of a step drops

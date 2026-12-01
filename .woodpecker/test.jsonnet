@@ -47,7 +47,7 @@ local afterVendor = { depends_on: ['vendor'] };
       "bash -c 'shopt -s globstar; addlicense -check -ignore \"vendor/**\" -ignore cmd/server/openapi/docs.go -ignore \"plugins/clone/**\" -ignore \"plugins/s3/**\" **/*.go'",
     ], { when: onPullRequest }),
 
-    test: goStep(['make test-agent', 'make test-server', 'make test-cli', 'make test-lib'], afterVendor { when: onChange }),
+    test: goStep(['make test-agent', 'make test-server', 'make test-cli', 'make test-lib', 'make test-autoscaler'], afterVendor { when: onChange }),
 
     'test-e2e': goStep(['make test-e2e'], afterVendor { when: onChange }),
 

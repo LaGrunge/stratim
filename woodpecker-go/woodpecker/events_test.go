@@ -16,27 +16,57 @@ package woodpecker
 
 import (
 	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestEventSeverityText(t *testing.T) {
-	for s := SeverityDebug; s <= SeverityError; s++ {
-		text, err := s.MarshalText()
+func TestEventSeverityRank(t *testing.T) {
+	for i, s := range EventSeverities {
+		assert.Equal(t, i, s.Rank(), s)
+		parsed, err := ParseEventSeverity(strings.ToUpper(string(s)))
 		require.NoError(t, err)
-		var parsed EventSeverity
-		require.NoError(t, parsed.UnmarshalText(text))
 		assert.Equal(t, s, parsed)
 	}
-	var strict EventSeverity
-	require.Error(t, strict.UnmarshalText([]byte("critical")))
-	require.Error(t, strict.UnmarshalText([]byte("")))
+	assert.Greater(t, EventSeverity("critical").Rank(), SeverityError.Rank(), "one it does not know ranks above all")
 	_, err := ParseEventSeverity("fatal")
 	assert.Error(t, err)
-	_, err = EventSeverity(9).MarshalText()
-	assert.Error(t, err)
+}
+
+// TestUnknownValuesDecode: the enums are open, a newer server may send
+// values the client does not know; they decode, and nothing fails.
+func TestUnknownValuesDecode(t *testing.T) {
+	var e PipelineEvent
+	require.NoError(t, json.Unmarshal([]byte(`{"v":1,"id":7,"type":"step.retried","severity":"critical",`+
+		`"status":"quarantined","cause":{"kind":"new","confidence":"certain","excerpt":[{"n":1,"text":"x"}]},"new_field":1}`), &e))
+	assert.Equal(t, PipelineEventType("step.retried"), e.Type)
+	assert.Equal(t, EventSeverity("critical"), e.Severity)
+	assert.Equal(t, "quarantined", e.Status)
+	assert.Equal(t, "certain", e.Cause.Confidence)
+
+	var r PipelineWaitResult
+	require.NoError(t, json.Unmarshal([]byte(`{"v":1,"done":false,"reason":"paused","until":"finished",`+
+		`"pipeline":{"id":1,"trigger":"merge_queue","status":"quarantined"},"event":{"severity":"critical"}}`), &r))
+	assert.Equal(t, "paused", r.Reason)
+	assert.Equal(t, "merge_queue", r.Pipeline.Trigger)
+
+	var reset EventsReset
+	require.NoError(t, json.Unmarshal([]byte(`{"v":1,"reason":"migrated"}`), &reset))
+	assert.Equal(t, EventsResetReason("migrated"), reset.Reason)
+
+	var token BotToken
+	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"scopes":["read","annotate"],"status":"suspended"}`), &token))
+	assert.Equal(t, "suspended", token.Status)
+
+	err := newClientError(http.StatusTeapot, []byte(`{"error":{"code":"brewing","message":"later","retryable":true,"retry_after_s":3}}`))
+	assert.Equal(t, "brewing", err.Code)
+	assert.True(t, err.Retryable)
+	assert.Equal(t, 3*time.Second, err.RetryAfter)
+	assert.True(t, IsRetryableEventsError(err), "a code it does not know is retried as the server tells")
 }
 
 func TestPipelineEventJSON(t *testing.T) {

@@ -52,17 +52,18 @@ func handleDBError(c *gin.Context, err error) {
 	_ = c.AbortWithError(http.StatusInternalServerError, err)
 }
 
-// If the forge has a refresh token, the current access token may be stale.
-// Therefore, we should refresh prior to dispatching the job.
-func refreshUserToken(c *gin.Context, user *model.User) {
-	_store := store.FromContext(c)
+// refreshUser refreshes the forge token of the user, if the forge has a
+// refresh token: the current access token may be stale, so it is refreshed
+// before the job is dispatched. An error if the user's forge cannot be
+// found.
+func refreshUser(c *gin.Context, user *model.User) error {
 	_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
 	if err != nil {
 		log.Error().Err(err).Msg("Cannot get forge from user")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
+		return err
 	}
-	forge.Refresh(c, _forge, _store, user)
+	forge.Refresh(c, _forge, store.FromContext(c), user)
+	return nil
 }
 
 // pipelineDeleteAllowed checks if the given pipeline can be deleted based on its status.

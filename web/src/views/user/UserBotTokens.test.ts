@@ -48,10 +48,8 @@ const token = (id: number, name: string, extra: Partial<BotToken> = {}): BotToke
   prefix: `stb_${name.slice(0, 8)}`,
   scopes: ['read'],
   repo_ids: [],
-  created: 1_800_000_000,
-  expires: 1_802_592_000,
-  last_used: 0,
-  revoked: 0,
+  created_at: '2027-01-15T08:00:00Z',
+  expires_at: '2027-02-14T08:00:00Z',
   status: 'active',
   ...extra,
 });
@@ -76,8 +74,8 @@ describe('userBotTokens', () => {
     auth.user = { admin: false };
     getRepoList.mockResolvedValue(repos);
     getBotTokens.mockResolvedValue([
-      token(1, 'watcher', { repo_ids: [9], last_used: 1_800_000_100 }),
-      token(2, 'old', { status: 'revoked', revoked: 1_800_000_200 }),
+      token(1, 'watcher', { repo_ids: [9], last_used_at: '2027-01-15T08:01:40Z' }),
+      token(2, 'old', { status: 'revoked', revoked_at: '2027-01-15T08:03:20Z' }),
     ]);
   });
 

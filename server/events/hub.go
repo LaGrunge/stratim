@@ -82,15 +82,18 @@ func (f *Filter) Match(e *Event) bool {
 		(len(f.Types) == 0 || slices.Contains(f.Types, e.Type))
 }
 
-// Cursor is where a subscription starts: live only when not Set, after the
-// event with ID when set, or with every event kept when ID is 0.
+// Cursor is where a subscription starts: live only when not Set, with
+// every event kept when Oldest, else after the event with ID.
 type Cursor struct {
-	ID  int64
-	Set bool
+	ID     int64
+	Set    bool
+	Oldest bool
 }
 
 // Start is how a subscription starts.
 type Start struct {
+	// Epoch is the hub's: see Hub.Epoch.
+	Epoch int64
 	// Head is the id of the newest event, Oldest of the oldest kept: Head+1
 	// when none is.
 	Head, Oldest int64
@@ -138,6 +141,7 @@ type Hub struct {
 	subs       map[*Subscription]struct{}
 	firstID    int64
 	nextID     int64
+	bufferSize int
 	queueLimit int
 	now        func() time.Time
 }
@@ -163,6 +167,7 @@ func NewHub(o Options) *Hub {
 		subs:       make(map[*Subscription]struct{}),
 		firstID:    first,
 		nextID:     first,
+		bufferSize: o.BufferSize,
 		queueLimit: o.QueueLimit,
 		now:        o.Now,
 	}
@@ -219,6 +224,17 @@ func (h *Hub) Head() int64 {
 	return h.nextID - 1
 }
 
+// Epoch is the id the events of the hub start after: the events of a server
+// that restarted start after a greater one.
+func (h *Hub) Epoch() int64 { return h.firstID - 1 }
+
+// Kept is how many of the latest events the hub keeps for replay.
+func (h *Hub) Kept() int { return h.bufferSize }
+
+// QueueLimit is how many events may wait for one subscriber before it is
+// ended as too slow.
+func (h *Hub) QueueLimit() int { return h.queueLimit }
+
 // Subscribe starts a subscription at the cursor. The events after the cursor
 // are in the start, the ones after them come from the subscription; none is
 // missed or repeated between them. The subscription ends with Close.
@@ -226,7 +242,7 @@ func (h *Hub) Subscribe(f Filter, c Cursor) (*Subscription, Start) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	start := Start{Head: h.nextID - 1, Oldest: h.nextID}
+	start := Start{Epoch: h.Epoch(), Head: h.nextID - 1, Oldest: h.nextID}
 	if oldest, ok := h.ring.oldest(); ok {
 		start.Oldest = oldest
 	}
@@ -235,7 +251,7 @@ func (h *Hub) Subscribe(f Filter, c Cursor) (*Subscription, Start) {
 	replayAfter := int64(-1) // none
 	switch {
 	case !c.Set:
-	case c.ID == 0:
+	case c.Oldest:
 		replayAfter = start.Oldest - 1
 	case c.ID < h.firstID-1:
 		start.Reset = ResetRestart

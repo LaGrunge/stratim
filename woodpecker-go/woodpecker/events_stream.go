@@ -31,12 +31,18 @@ import (
 
 const pathEvents = "%s/api/v2/events"
 
-// The names of the frames about the stream itself.
+// The names of the frames about the stream itself. The name of a pipeline
+// event always has a dot, the name of a frame never: a client ignores a
+// frame without a dot that it does not know.
 const (
 	EventsFrameHello = "hello"
 	EventsFrameReset = "reset"
-	EventsFrameError = "error"
+	EventsFrameEnd   = "end"
 )
+
+// EventsCursorOldest is the LastEventID that replays every event the server
+// keeps.
+const EventsCursorOldest = "oldest"
 
 // EventsMaxFrame bounds a frame of the stream, its id, name and data
 // together; an event takes at most 1536 bytes.
@@ -58,15 +64,17 @@ type PipelineEventsOptions struct {
 	Branch string
 	// PipelineID is the id of the one pipeline.
 	PipelineID int64
-	// Number is the number of the one pipeline, of the one repo of Repos.
-	Number int64
+	// PipelineNumber is the number of the one pipeline, of the one repo of
+	// Repos.
+	PipelineNumber int64
 	// MinSeverity is the least severity; nil is the server's default,
 	// notice.
 	MinSeverity *EventSeverity
 	// Types are the types of the events; none is all.
 	Types []PipelineEventType
 	// LastEventID is the id of the last frame got, sent as Last-Event-ID:
-	// the stream replays the events after it.
+	// the stream replays the events after it; EventsCursorOldest replays
+	// every event kept.
 	LastEventID string
 }
 
@@ -74,7 +82,7 @@ type PipelineEventsOptions struct {
 type EventsFrame struct {
 	// ID is the frame's id, if it has one: the cursor to go on from.
 	ID string
-	// Event is hello, reset or error about the stream, or the type of a
+	// Event is hello, reset or end about the stream, or the type of a
 	// pipeline event; none on a frame that only moves the cursor (a ping) or
 	// sets Retry.
 	Event string
@@ -85,17 +93,13 @@ type EventsFrame struct {
 }
 
 // IsPipelineEvent tells whether the frame is a pipeline event, not one about
-// the stream.
+// the stream: its name has a dot.
 func (f *EventsFrame) IsPipelineEvent() bool {
-	switch f.Event {
-	case "", EventsFrameHello, EventsFrameReset, EventsFrameError:
-		return false
-	}
-	return len(f.Data) > 0
+	return strings.Contains(f.Event, ".") && len(f.Data) > 0
 }
 
 // Decode decodes the frame's JSON into v, e.g. a PipelineEvent, an
-// EventsHello, an EventsReset or an EventsError.
+// EventsHello, an EventsReset or an EventsEnd.
 func (f *EventsFrame) Decode(v any) error {
 	if err := json.Unmarshal(f.Data, v); err != nil {
 		return fmt.Errorf("decode %s frame: %w", f.Event, err)
@@ -116,10 +120,10 @@ func (c *client) PipelineEvents(ctx context.Context, opt PipelineEventsOptions) 
 		query.Set("branch", opt.Branch)
 	}
 	if opt.PipelineID > 0 {
-		query.Set("pipeline", strconv.FormatInt(opt.PipelineID, 10))
+		query.Set("pipeline_id", strconv.FormatInt(opt.PipelineID, 10))
 	}
-	if opt.Number > 0 {
-		query.Set("number", strconv.FormatInt(opt.Number, 10))
+	if opt.PipelineNumber > 0 {
+		query.Set("pipeline_number", strconv.FormatInt(opt.PipelineNumber, 10))
 	}
 	if opt.MinSeverity != nil {
 		query.Set("min_severity", opt.MinSeverity.String())
@@ -129,7 +133,7 @@ func (c *client) PipelineEvents(ctx context.Context, opt PipelineEventsOptions) 
 		for i, t := range opt.Types {
 			types[i] = string(t)
 		}
-		query.Set("types", strings.Join(types, ","))
+		query.Set("type", strings.Join(types, ","))
 	}
 	uri := fmt.Sprintf(pathEvents, c.addr)
 	if len(query) > 0 {
@@ -151,7 +155,7 @@ func (c *client) PipelineEvents(ctx context.Context, opt PipelineEventsOptions) 
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, eventsMaxErrorBody))
-		return nil, &ClientError{StatusCode: resp.StatusCode, Message: string(body)}
+		return nil, newClientError(resp.StatusCode, body)
 	}
 	return NewEventsFrameReader(resp.Body), nil
 }

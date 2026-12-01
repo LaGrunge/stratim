@@ -81,6 +81,13 @@ func (s StatusValue) Validate() error {
 }
 
 // IsDone reports whether s is a final state: no further work will happen.
+// Statuses are all statuses, in the order a pipeline goes through them.
+var Statuses = []StatusValue{
+	StatusCreated, StatusBlocked, StatusPending, StatusRunning,
+	StatusSuccess, StatusFailure, StatusTimeout, StatusError,
+	StatusKilled, StatusCanceled, StatusDeclined, StatusSkipped,
+}
+
 func (s StatusValue) IsDone() bool {
 	switch s {
 	case StatusSuccess, StatusFailure, StatusTimeout, StatusKilled, StatusCanceled, StatusSkipped, StatusError, StatusDeclined:

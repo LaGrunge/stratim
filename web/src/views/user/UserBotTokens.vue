@@ -69,12 +69,12 @@
         <Badge :value="statusText(token)" />
         <span class="text-wp-text-alt-100 text-sm">{{ repoNames(token) }}</span>
         <span class="text-wp-text-alt-100 ml-auto text-sm">
-          {{ $t('user.settings.bot_tokens.expires', { date: date(token.expires) }) }}
+          {{ $t('user.settings.bot_tokens.expires', { date: date(token.expires_at) }) }}
         </span>
         <span class="text-wp-text-alt-100 text-sm">
           {{
-            token.last_used
-              ? $t('user.settings.bot_tokens.last_used', { date: date(token.last_used) })
+            token.last_used_at
+              ? $t('user.settings.bot_tokens.last_used', { date: date(token.last_used_at) })
               : $t('user.settings.bot_tokens.never_used')
           }}
         </span>
@@ -193,8 +193,8 @@ async function copySecret() {
   }
 }
 
-function date(unix: number): string {
-  return new Date(unix * 1000).toLocaleDateString();
+function date(at: string): string {
+  return new Date(at).toLocaleDateString();
 }
 
 // the start of a token, to tell it
