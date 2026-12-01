@@ -86,3 +86,25 @@ export function typing(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null;
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 }
+
+/**
+ * Single-key shortcuts of a page, by KeyboardEvent.key ('r', 'C' is Shift C):
+ * not while typing in a field, nor with Ctrl, Alt or Meta. The handlers are
+ * read at the key press, so they may change every render.
+ */
+export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on = true): void {
+  const ref = useRef(map);
+  ref.current = map;
+  useEffect(() => {
+    if (!on) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e)) return;
+      const fn = ref.current[e.key];
+      if (!fn) return;
+      e.preventDefault();
+      fn(e);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [on]);
+}
