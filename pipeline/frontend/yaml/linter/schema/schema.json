@@ -488,6 +488,10 @@
           "description": "End the step when it runs longer: a duration such as 90s or 1h30m, or minutes. A detached step has none.",
           "$ref": "#/definitions/duration"
         },
+        "stall_after": {
+          "description": "Tell the step stalled with a step.stalled event when it writes nothing to its log for longer, in place of the server's default: a duration such as 90s or 1h30m, or minutes. A detached step never is.",
+          "$ref": "#/definitions/duration"
+        },
         "failure": {
           "description": "How to handle the failure of this step. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#failure",
           "type": "string",
@@ -555,6 +559,10 @@
         },
         "timeout": {
           "description": "End the step when it runs longer: a duration such as 90s or 1h30m, or minutes. A detached step has none.",
+          "$ref": "#/definitions/duration"
+        },
+        "stall_after": {
+          "description": "Tell the step stalled with a step.stalled event when it writes nothing to its log for longer, in place of the server's default: a duration such as 90s or 1h30m, or minutes. A detached step never is.",
           "$ref": "#/definitions/duration"
         },
         "failure": {

@@ -41,7 +41,14 @@ type Step struct {
 	// Finalizer is set for an on_finish step: a cancel leaves it to the
 	// agent, which runs it after the other steps were stopped.
 	Finalizer bool `json:"finalizer,omitempty" xorm:"NOT NULL DEFAULT false 'finalizer'"`
-} //	@name	Step
+	// StallAfter is how many seconds the step may write nothing to its log
+	// before the server tells it stalled: 0 is the server's default, and
+	// StallNever is a detached step or service, never told stalled.
+	StallAfter int64 `json:"stall_after,omitempty" xorm:"NOT NULL DEFAULT 0 'stall_after'"`
+}
+
+// StallNever is the StallAfter of a step never told stalled.
+const StallNever = -1 //	@name	Step
 
 // TableName return database table name for xorm.
 func (Step) TableName() string {

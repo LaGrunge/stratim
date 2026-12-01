@@ -45,6 +45,8 @@ type Budgets struct {
 	// Timeouts lists steps that must run into their timeout and what must
 	// follow them.
 	Timeouts []TimeoutBudget `json:"timeouts"`
+	// Stalls lists steps that must be told stalled in time, and resumed.
+	Stalls []StallBudget `json:"stalls"`
 	// Objectives lists objectives of /api/v2/health/slo that must hold in
 	// its window, the run's pipeline among the ones observed.
 	Objectives []string `json:"objectives"`
@@ -116,6 +118,9 @@ func (b Budgets) validate() error {
 	}
 	for _, t := range b.Timeouts {
 		errs = append(errs, t.validate(b.Workflows)...)
+	}
+	for _, s := range b.Stalls {
+		errs = append(errs, s.validate(b.Workflows)...)
 	}
 	return errors.Join(errs...)
 }

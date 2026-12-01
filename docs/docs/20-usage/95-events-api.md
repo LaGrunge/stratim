@@ -59,6 +59,7 @@ Every event is one line of JSON of at most 400 bytes; a `step.explained` with it
 | `exit_code`               | on the end of a step that started                                                                         |
 | `ignored`                 | `true` on a failed step whose failure is ignored (`failure: ignore`)                                      |
 | `duration_s`              | on an end, how long it ran in seconds                                                                     |
+| `silent_s`                | on `step.stalled` and `step.resumed`, how long the step wrote nothing, see [Stalled steps](#stalled-steps) |
 | `summary`                 | one line for a human, at most 160 characters, never taken from a log                                      |
 | `cause`                   | on `step.explained`, why the step failed, see [Why a step failed](#why-a-step-failed)                     |
 
@@ -76,6 +77,8 @@ Names longer than 48 bytes are cut and end with `…`; the ids are exact. New fi
 | `step.finished`     | a step ended without failing           | info on success; warning when killed; debug when skipped, or canceled before it started                   |
 | `step.failed`       | a step failed, timed out or errored    | error; notice when its failure is ignored                                                                 |
 | `step.explained`    | the cause of a `step.failed` was found | that of its `step.failed`                                                                                 |
+| `step.stalled`      | a running step wrote nothing for long  | warning                                                                                                   |
+| `step.resumed`      | a stalled step wrote again             | notice                                                                                                    |
 
 A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
 
@@ -121,13 +124,14 @@ It needs a login and read access to the pipeline's repository, as the stream doe
 
 | Parameter | Meaning                                                                                                                    |
 | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `until`   | `finished` (the default), `failed`, or `step:<name>` with a name of at most 128 bytes; see below                           |
+| `until`   | `finished` (the default), `failed`, `stalled`, or `step:<name>` with a name of at most 128 bytes; see below                |
 | `timeout` | how long to wait at most: seconds, or a duration such as `90s` or `10m`; 50 seconds by default, at most 25 minutes (`25m`) |
 
 The conditions:
 
 - `finished`: the pipeline ended, whatever its status.
 - `failed`: a step failed, timed out or errored and its failure is not ignored, or a workflow or the pipeline did. Killed and canceled are not failures. A pipeline that ends without failing ends the wait too, with `met` false: the condition can no longer be met.
+- `stalled`: a step of the pipeline [stalled](#stalled-steps): it runs and wrote nothing to its log for longer than its `stall_after`. A step stalled already answers at once. A pipeline that ends first ends the wait with `met` false.
 - `step:<name>`: the step of the name ended, in any workflow; `step:<workflow>/<step>` names the step of one workflow. Of a matrix, whose workflows share their names, the wait ends once the step ended in each of them. The wait ends on any end of the step, also when it failed, was skipped or canceled: `step_status` tells how it ended. A pipeline whose steps are known and that has no such step answers at once with `met` false and the reason `no_such_step`.
 
 The condition is checked against the pipeline as it is when the request comes, so a condition met already answers at once, and then after every event of the pipeline that may change it. When the condition is met, or can no longer be, the answer is 200 with JSON of 4 KB at most:
@@ -178,7 +182,7 @@ The condition is checked against the pipeline as it is when the request comes, s
 | Field         | Meaning                                                                                                                                                                                                                                                                               |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `met`         | whether the condition is met; `false` when it can no longer be                                                                                                                                                                                                                        |
-| `reason`      | `pipeline_finished`, `pipeline_failed`, `workflow_failed`, `step_failed`, `step_finished` or `no_such_step`                                                                                                                                                                           |
+| `reason`      | `pipeline_finished`, `pipeline_failed`, `workflow_failed`, `step_failed`, `step_finished`, `step_stalled` or `no_such_step`                                                                                                                                                           |
 | `until`       | the condition waited for                                                                                                                                                                                                                                                              |
 | `step_status` | of `step:<name>`, the status the step ended with; of steps of the name that ended differently, the one that matters most: `error`, `failure`, `timeout`, `killed`, `canceled`, `declined`, `success`, `skipped`                                                                       |
 | `pipeline`    | the pipeline as [the pipelines](#pipelines-and-their-summaries) tell of it: `steps` counts its steps that are not skipped, `steps_ok` the ones that succeeded, `steps_failed` the ones that failed and whose failure is not ignored, `failed` the first 5 of those; `eta_s` see below |
@@ -293,6 +297,14 @@ The excerpt in the event is shortened to fit; `GET /api/v2/steps/{step_id}/expla
 The result of a step that failed and ended, and whose log was looked through whole, is kept in memory for the latest 1024 steps with the last line of the log it was found from; it is found again when the log has another last line, when the log is deleted, and after a restart of the server. The step's agent sends all lines of a step before it reports its end, so the cause is found from the whole log; an older agent may send the last lines late, and its causes may miss them until they are stored. Upgrade the agents for complete causes. With the addon log store, which can only read a log whole, the last line is not checked: a result found a minute after the step finished is final.
 
 `STRATIM_EXPLAIN_WORKERS` sets how many failed steps are explained at once in the background, 2 by default, at most 16; the steps of one pipeline are explained one after the other, so its `step.explained` events follow each other as its `step.failed` events do. `0` turns `step.explained` off; the route above still explains steps. `STRATIM_EXPLAIN_TIMEOUT` bounds explaining one step, 10 seconds by default: a step whose cause is not found by then gets no `step.explained`, and the route finds it. When failures come faster than they are explained, the oldest waiting are dropped and counted in the metric `woodpecker_explain_jobs_total{result="dropped"}`; when they come so fast that the server no longer keeps some `step.failed` events by the time it takes them, those are not explained, and `woodpecker_explain_resets_total` counts it.
+
+## Stalled steps
+
+A step that hangs, such as a deadlocked test or a command waiting for input, is told long before its timeout ends it: a running step that wrote nothing to its log for longer than its `stall_after` gets a `step.stalled` event, and once it writes again a `step.resumed`. Both carry the fields of the step's `step.started` and `silent_s`: on `step.stalled` how long the step has been silent so far, on `step.resumed` how long it was silent in all. A step is told stalled once per silence, at most 5 seconds late.
+
+A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.md#stall_after); the others take the server's `STRATIM_STEP_STALL_AFTER`, 30 minutes by default; `0` watches only the steps that set `stall_after`. Detached steps and services are never told stalled. A step that started before the server did is watched from the first update of its pipeline after the start. The metric `woodpecker_step_stall_events_total{type}` counts the events.
+
+`wait?until=stalled` waits for a step that stalled, and `woodpecker-cli pipeline watch --exit-on stalled` exits with code 5 on one.
 
 ## Log windows
 

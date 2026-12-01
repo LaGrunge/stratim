@@ -34,6 +34,9 @@ const (
 	UntilFailed UntilKind = "failed"
 	// UntilStep waits for a step to end.
 	UntilStep UntilKind = "step"
+	// UntilStalled waits for a step that runs and wrote nothing to its log
+	// for longer than its stall_after.
+	UntilStalled UntilKind = "stalled"
 )
 
 // MaxUntilStepBytes is the longest name of the step of UntilStep.
@@ -46,14 +49,16 @@ type Until struct {
 	Step string
 }
 
-// ParseUntil parses a condition: finished, failed or step:<name>; an empty
-// one is finished.
+// ParseUntil parses a condition: finished, failed, stalled or step:<name>;
+// an empty one is finished.
 func ParseUntil(s string) (Until, error) {
 	switch {
 	case s == "" || s == string(UntilFinished):
 		return Until{Kind: UntilFinished}, nil
 	case s == string(UntilFailed):
 		return Until{Kind: UntilFailed}, nil
+	case s == string(UntilStalled):
+		return Until{Kind: UntilStalled}, nil
 	case strings.HasPrefix(s, string(UntilStep)+":"):
 		name := strings.TrimPrefix(s, string(UntilStep)+":")
 		if strings.TrimSpace(name) == "" {
@@ -64,7 +69,7 @@ func ParseUntil(s string) (Until, error) {
 		}
 		return Until{Kind: UntilStep, Step: name}, nil
 	default:
-		return Until{}, fmt.Errorf("unknown until %q, want finished, failed or step:<name>", s)
+		return Until{}, fmt.Errorf("unknown until %q, want finished, failed, stalled or step:<name>", s)
 	}
 }
 
@@ -82,6 +87,8 @@ func (u Until) Types() []Type {
 		return []Type{StepFailed, WorkflowFinished, PipelineFinished}
 	case UntilStep:
 		return []Type{StepFinished, StepFailed, WorkflowFinished, PipelineFinished}
+	case UntilStalled:
+		return []Type{StepStalled, PipelineFinished}
 	default:
 		return []Type{PipelineFinished}
 	}
@@ -90,6 +97,8 @@ func (u Until) Types() []Type {
 // Watch tells, from the pipeline as it was last seen, the events after which
 // the condition may have changed and has to be checked again; the others
 // can be dropped. The end of the pipeline always may change it.
+//
+// Of UntilStalled it is a step.stalled.
 //
 // Of UntilFailed it is a failure that is not ignored. Of UntilStep it is the
 // end of a step of the name or of a workflow with one, which ends the steps
@@ -129,6 +138,8 @@ func (u Until) Watch(p *model.Pipeline) func(*Event) bool {
 				return e.Type == PipelineFinished
 			}
 		}
+	case UntilStalled:
+		return func(e *Event) bool { return e.Type == StepStalled || e.Type == PipelineFinished }
 	default:
 		return func(e *Event) bool { return e.Type == PipelineFinished }
 	}
@@ -153,6 +164,9 @@ const (
 	ReasonStepFinished = "step_finished"
 	// ReasonNoSuchStep is a pipeline without the step waited for.
 	ReasonNoSuchStep = "no_such_step"
+	// ReasonStepStalled is a step that runs and wrote nothing to its log
+	// for longer than its stall_after.
+	ReasonStepStalled = "step_stalled"
 )
 
 // Outcome is what a condition is in a pipeline.
@@ -169,13 +183,20 @@ type Outcome struct {
 }
 
 // Check tells the condition in the pipeline, with its workflows and their
-// steps.
+// steps. A pipeline does not show a step that stalled: of UntilStalled it
+// tells only that the pipeline ended, and the waiter asks the watchdog of
+// the steps.
 func (u Until) Check(p *model.Pipeline) Outcome {
 	switch u.Kind {
 	case UntilFailed:
 		return checkFailed(p)
 	case UntilStep:
 		return u.checkStep(p)
+	case UntilStalled:
+		if p.Status.IsDone() {
+			return Outcome{Done: true, Reason: ReasonPipelineFinished}
+		}
+		return Outcome{}
 	default:
 		if p.Status.IsDone() {
 			return Outcome{Done: true, Met: true, Reason: ReasonPipelineFinished}

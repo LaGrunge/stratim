@@ -399,3 +399,10 @@ func ended(status string, durationS *int64) string {
 	}
 	return fmt.Sprintf("%s after %s", status, time.Duration(*durationS)*time.Second)
 }
+
+// StepOf is the event of a step of a pipeline as step.started has it, at the
+// time given, without a summary: what Stalled and Resumed are made from.
+func StepOf(repo *model.Repo, p *model.Pipeline, w *model.Workflow, s *model.Step, now time.Time) Event {
+	b := builder{repo: repo, p: p, now: now}
+	return b.withStep(b.base(StepStarted, Debug, s.Started), w, s)
+}

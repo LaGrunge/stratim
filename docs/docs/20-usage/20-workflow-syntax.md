@@ -214,6 +214,20 @@ A step that runs longer than its `timeout` is stopped and ends as `timeout`, wit
 
 The workflow's own [`timeout`](#timeout-1) still applies around it.
 
+### `stall_after`
+
+A running step that writes nothing to its log for longer than its `stall_after` is told stalled: a [`step.stalled` event](../20-usage/95-events-api.md#stalled-steps) goes out, and a `step.resumed` once it writes again. The step goes on running; only its [`timeout`](#timeout) stops it. Without `stall_after` the server's default applies, 30 minutes unless the admin changed it. A duration (`90s`, `1h30m`) or a number of minutes. A detached step and a service are never told stalled.
+
+```diff
+ steps:
+   - name: mtr
+     image: mariadb-test
+     commands:
+       - ./mtr --parallel=8
++    stall_after: 10m
++    timeout: 2h
+```
+
 ### `on_finish`
 
 A step with `on_finish: true` is a finalizer: it runs at the end of its workflow whatever the outcome, after a success, a failure, a step or workflow [`timeout`](#timeout) or a cancel, once all other steps ended or were stopped. Collecting logs and artifacts and cleaning up are what it is for.

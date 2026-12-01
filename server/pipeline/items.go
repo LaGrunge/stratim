@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -314,6 +315,7 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 					Type:       model.StepType(step.Type),
 					DependsOn:  step.DependsOn,
 					Finalizer:  stage.Finalizer,
+					StallAfter: stallAfter(step.Detached, step.StallAfter),
 				}
 
 				if pipeline.Status == model.StatusBlocked {
@@ -333,4 +335,16 @@ func setPipelineItemWorkflowIDs(pipelineItems []*builder.Item, workflows []*mode
 	for i, wf := range workflows {
 		pipelineItems[i].Workflow.ID = wf.ID
 	}
+}
+
+// stallAfter is the StallAfter of the model of a step: never for a detached
+// step or service, which runs as long as the others do without a word.
+func stallAfter(detached bool, after time.Duration) int64 {
+	if detached {
+		return model.StallNever
+	}
+	if after <= 0 {
+		return 0
+	}
+	return max(int64(after/time.Second), 1)
 }

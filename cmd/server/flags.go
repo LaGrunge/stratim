@@ -26,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain/worker"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/utils/hostmatcher"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/logger"
@@ -371,6 +372,12 @@ var flags = append([]cli.Flag{
 		Name:    "explain-timeout",
 		Usage:   "the longest explaining one failed step in the background may take",
 		Value:   worker.DefaultTimeout,
+	},
+	&cli.DurationFlag{
+		Sources: cli.EnvVars("STRATIM_STEP_STALL_AFTER"),
+		Name:    "step-stall-after",
+		Usage:   "how long a running step may write nothing to its log before a step.stalled event tells it, unless the step sets stall_after; 0 watches only the steps that do",
+		Value:   stall.DefaultAfter,
 	},
 	&cli.StringSliceFlag{
 		Sources: cli.EnvVars("STRATIM_TRUSTED_PROXIES"),

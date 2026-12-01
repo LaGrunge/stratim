@@ -43,6 +43,11 @@ const (
 	// StepExplained follows a step.failed with the cause of the failure,
 	// once the server found it in the step's log.
 	StepExplained PipelineEventType = "step.explained"
+	// StepStalled is a running step that wrote nothing to its log for longer
+	// than its stall_after.
+	StepStalled PipelineEventType = "step.stalled"
+	// StepResumed is a stalled step that wrote to its log again.
+	StepResumed PipelineEventType = "step.resumed"
 )
 
 // PipelineEventTypes are all pipeline event types, in the order they are
@@ -51,6 +56,7 @@ var PipelineEventTypes = []PipelineEventType{
 	PipelineCreated, PipelineBlocked, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished,
 	StepStarted, StepFinished, StepFailed, StepExplained,
+	StepStalled, StepResumed,
 }
 
 // ParsePipelineEventType parses the name of a pipeline event type.
@@ -150,6 +156,9 @@ type PipelineEvent struct {
 	Ignored bool `json:"ignored,omitempty"`
 	// DurationS is how long it ran, on the end of what started.
 	DurationS *int64 `json:"duration_s,omitempty"`
+	// SilentS is how long the step wrote nothing to its log, in seconds:
+	// so far on step.stalled, in all on step.resumed.
+	SilentS *int64 `json:"silent_s,omitempty"`
 
 	// Summary is one line for a human, made from the fields above and never
 	// from a log.

@@ -55,6 +55,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -238,9 +239,20 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 		pool.Start(ctx)
 		log.Info().Int("workers", workers).Msg("failed steps: explaining them in the background")
 	}
+	stallAfter := c.Duration("step-stall-after")
+	if stallAfter < 0 {
+		return fmt.Errorf("step-stall-after: want 0 or more, not %s", stallAfter)
+	}
+	if stallAfter == 0 {
+		stallAfter = -1 // only the steps that set stall_after
+	}
+	server.Config.Services.Stalls = stall.New(server.Config.Services.Events, s, stall.Options{After: stallAfter})
+	server.Config.Services.Stalls.Start(ctx)
+	// the watchdog after the hub: a step.started comes before its step.stalled
 	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, queue, pubsub,
 		scheduler.WithPipelineObserver(server.Config.Services.Events),
-		scheduler.WithPipelineObserver(server.Config.Services.Durations))
+		scheduler.WithPipelineObserver(server.Config.Services.Durations),
+		scheduler.WithPipelineObserver(server.Config.Services.Stalls))
 	server.Config.Services.Manager, err = services.NewManager(c, s, setup.Forge)
 	if err != nil {
 		return fmt.Errorf("could not setup service manager: %w", err)

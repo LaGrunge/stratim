@@ -124,6 +124,31 @@
       ]
     },
     {
+      "id": 1009,
+      "pipeline_id": 44,
+      "pid": 9,
+      "name": "synthetic-stall",
+      "state": "success",
+      "started": 1793900200,
+      "finished": 1793900306,
+      "agent_id": 1,
+      "children": [
+        {
+          "id": 2009,
+          "uuid": "00000000-0000-0000-0000-000000000009",
+          "pipeline_id": 44,
+          "pid": 109,
+          "ppid": 9,
+          "name": "quiet",
+          "state": "success",
+          "exit_code": 0,
+          "started": 1793900200,
+          "finished": 1793900305,
+          "type": "commands"
+        }
+      ]
+    },
+    {
       "id": 1006,
       "pipeline_id": 44,
       "pid": 6,

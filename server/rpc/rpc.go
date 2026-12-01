@@ -623,6 +623,9 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 		return nil
 	}
 	s.logsStored(rpcLogEntries)
+	if stalls := server.Config.Services.Stalls; stalls != nil {
+		stalls.Output(step.ID, s.clock())
+	}
 
 	return nil
 }

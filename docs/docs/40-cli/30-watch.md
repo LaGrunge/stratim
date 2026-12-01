@@ -14,7 +14,7 @@ The arguments are those of `pipeline show`: the repository, by its full name or 
 
 | Option         | Meaning                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--exit-on`    | `finished` (the default): exit when the pipeline ended; `failed`: exit on the first failure of a step or workflow that is not ignored, or when it ended |
+| `--exit-on`    | `finished` (the default): exit when the pipeline ended; `failed`: exit on the first failure of a step or workflow that is not ignored, or when it ended; `stalled`: exit on a step that [stalled](../20-usage/95-events-api.md#stalled-steps), or when it ended |
 | `--level`      | `line` (the default): a line per event; `summary`: a line with the summary of the pipeline whenever it changed                                          |
 | `--severity`   | the least severity of the events printed, `notice` by default; `info` adds the steps that succeeded, `debug` the steps that started                     |
 | `--timeout`    | how long to watch at most, e.g. `30m`; no limit by default                                                                                              |
@@ -53,6 +53,7 @@ Notes about the connection, such as a reconnect, go to the standard error.
 | `2`   | the pipeline ended killed, canceled, declined or in an error, also with `--exit-on failed`                                                                                                                                        |
 | `3`   | a wrong usage, a pipeline not found, a server that cannot be reached, that does not serve `/api/v2` or refuses the login                                                                                                          |
 | `4`   | `--timeout` passed first, also while the pipeline is looked up                                                                                                                                                                    |
+| `5`   | with `--exit-on stalled`, a step wrote nothing to its log for longer than its `stall_after`                                                                                                                                       |
 | `130` | interrupted with Ctrl-C or a termination signal, also while the pipeline is looked up                                                                                                                                             |
 
 ## Reconnecting

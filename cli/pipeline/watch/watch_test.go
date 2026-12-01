@@ -136,7 +136,7 @@ func TestCommandErrors(t *testing.T) {
 		args    []string
 		message string
 	}{
-		{[]string{"--exit-on", "never", "owner/name", "345"}, `--exit-on: want finished or failed, not "never"`},
+		{[]string{"--exit-on", "never", "owner/name", "345"}, `--exit-on: want finished, failed or stalled, not "never"`},
 		{[]string{"--level", "chatty", "owner/name", "345"}, `--level: want line or summary, not "chatty"`},
 		{[]string{"--severity", "loud", "owner/name", "345"}, `--severity: unknown severity "loud"`},
 		{[]string{"owner/name", "first"}, `want a pipeline number or last, not "first"`},

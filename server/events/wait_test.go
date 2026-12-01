@@ -33,6 +33,7 @@ func TestParseUntil(t *testing.T) {
 		{"", Until{Kind: UntilFinished}},
 		{"finished", Until{Kind: UntilFinished}},
 		{"failed", Until{Kind: UntilFailed}},
+		{"stalled", Until{Kind: UntilStalled}},
 		{"step:test", Until{Kind: UntilStep, Step: "test"}},
 		{"step:build/test", Until{Kind: UntilStep, Step: "build/test"}},
 		{"step:a:b", Until{Kind: UntilStep, Step: "a:b"}},
@@ -46,14 +47,14 @@ func TestParseUntil(t *testing.T) {
 	}
 	_, err := ParseUntil("step:" + strings.Repeat("x", MaxUntilStepBytes))
 	require.NoError(t, err, "the longest step name")
-	for _, bad := range []string{"done", "step", "step:", "step: ", "Finished", "failed,finished", "step:" + strings.Repeat("x", MaxUntilStepBytes+1)} {
+	for _, bad := range []string{"done", "step", "step:", "step: ", "Finished", "Stalled", "stalled:x", "failed,finished", "step:" + strings.Repeat("x", MaxUntilStepBytes+1)} {
 		_, err := ParseUntil(bad)
 		assert.Error(t, err, bad)
 	}
 }
 
 func TestUntilTypes(t *testing.T) {
-	for _, u := range []Until{{Kind: UntilFinished}, {Kind: UntilFailed}, {Kind: UntilStep, Step: "x"}} {
+	for _, u := range []Until{{Kind: UntilFinished}, {Kind: UntilFailed}, {Kind: UntilStep, Step: "x"}, {Kind: UntilStalled}} {
 		assert.True(t, slices.Contains(u.Types(), PipelineFinished), "%s ends with the pipeline", u)
 	}
 	assert.Equal(t, []Type{PipelineFinished}, Until{Kind: UntilFinished}.Types())
@@ -234,5 +235,25 @@ func TestUntilWatch(t *testing.T) {
 				assert.Equal(t, want, relevant(e), "%s of step %d, workflow %d, %s", e.Type, e.StepID, e.WorkflowID, e.Status)
 			}
 		})
+	}
+}
+
+func TestUntilStalled(t *testing.T) {
+	u := Until{Kind: UntilStalled}
+	assert.Equal(t, []Type{StepStalled, PipelineFinished}, u.Types())
+
+	running := &model.Pipeline{Status: model.StatusRunning}
+	assert.Equal(t, Outcome{}, u.Check(running), "a pipeline does not show a step that stalled")
+	for _, status := range []model.StatusValue{model.StatusSuccess, model.StatusFailure, model.StatusKilled} {
+		assert.Equal(t, Outcome{Done: true, Reason: ReasonPipelineFinished}, u.Check(&model.Pipeline{Status: status}),
+			"a pipeline that ended can no longer stall: %s", status)
+	}
+
+	relevant := u.Watch(running)
+	for typ, want := range map[Type]bool{
+		StepStalled: true, PipelineFinished: true,
+		StepResumed: false, StepFailed: false, StepStarted: false, WorkflowFinished: false,
+	} {
+		assert.Equal(t, want, relevant(&Event{Type: typ}), typ)
 	}
 }

@@ -44,3 +44,37 @@ steps:
 	assert.Equal(t, 20*time.Minute, steps["build"].Timeout)
 	assert.Zero(t, steps["test"].Timeout)
 }
+
+// TestStallAfter: a step's stall_after reaches its step, a step without one
+// has none.
+func TestStallAfter(t *testing.T) {
+	t.Parallel()
+	items, err := buildConfig(t, nil, nil, `
+steps:
+  - name: mtr
+    image: golang
+    commands: [make test]
+    stall_after: 90s
+  - name: lint
+    image: golang
+    commands: [make lint]
+    stall_after: 10
+  - name: build
+    image: golang
+    commands: [make]
+`)
+	require.NoError(t, err)
+	steps := stepsByName(items)
+	assert.Equal(t, 90*time.Second, steps["mtr"].StallAfter)
+	assert.Equal(t, 10*time.Minute, steps["lint"].StallAfter, "a number is minutes")
+	assert.Zero(t, steps["build"].StallAfter)
+
+	_, err = buildConfig(t, nil, nil, `
+steps:
+  - name: mtr
+    image: golang
+    commands: [make test]
+    stall_after: 0s
+`)
+	assert.Error(t, err, "zero is refused, as a timeout of zero is")
+}

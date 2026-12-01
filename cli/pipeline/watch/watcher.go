@@ -44,6 +44,8 @@ const (
 	ExitError = 3
 	// ExitTimeout is a watch whose --timeout passed first.
 	ExitTimeout = 4
+	// ExitStalled is a step that stalled when watched for one.
+	ExitStalled = 5
 	// ExitInterrupted is a watch stopped by Ctrl-C or a termination signal.
 	ExitInterrupted = 130
 )
@@ -55,6 +57,9 @@ const (
 	// ExitOnFailed ends the watch on the first failure that is not ignored,
 	// or when the pipeline ended.
 	ExitOnFailed = woodpecker.PipelineWaitFailed
+	// ExitOnStalled ends the watch when a step stalled: it wrote nothing to
+	// its log for longer than its stall_after; or when the pipeline ended.
+	ExitOnStalled = woodpecker.PipelineWaitStalled
 )
 
 // The levels of detail.
@@ -79,7 +84,7 @@ const defaultSummaryInterval = 5 * time.Second
 
 // Options tell how to watch.
 type Options struct {
-	// ExitOn is ExitOnFinished or ExitOnFailed.
+	// ExitOn is ExitOnFinished, ExitOnFailed or ExitOnStalled.
 	ExitOn string
 	// Level is LevelLine or LevelSummary.
 	Level string
@@ -358,6 +363,8 @@ func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, 
 		return w.startFailed(e, e.Status, e.Summary)
 	case w.opt.ExitOn == ExitOnFailed && e.Type == woodpecker.WorkflowFinished && woodpecker.IsFailureStatus(e.Status):
 		return w.finish(ExitFailed, e.Status, e.Summary), true
+	case w.opt.ExitOn == ExitOnStalled && e.Type == woodpecker.StepStalled:
+		return w.finish(ExitStalled, e.Status, e.Summary), true
 	}
 	if w.opt.Level == LevelSummary {
 		w.wantCheck(ctx, true)
@@ -445,6 +452,12 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 		return 0, false, nil // the cause is waited for
 	}
 	status := r.Pipeline.Status
+	if r.Met && w.opt.ExitOn == ExitOnStalled {
+		if r.Event != nil {
+			return w.finish(ExitStalled, r.Event.Status, r.Event.Summary), true, nil
+		}
+		return w.finish(ExitStalled, status, r.Summary), true, nil
+	}
 	// the failure of a step or workflow before the end ends a watch for a
 	// failure; the end of the pipeline gives the code of its status
 	if r.Met && w.opt.ExitOn == ExitOnFailed && r.Reason != woodpecker.PipelineWaitReasonPipelineFailed {
