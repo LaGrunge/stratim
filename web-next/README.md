@@ -7,7 +7,8 @@ a log of millions of lines: [SPIKE.md](SPIKE.md) (a historical record).
 Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, TanStack Virtual,
 Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
 `web/` or its build. CI (`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck,
-format check, unit tests, build and size budgets; the Playwright speed budgets join CI in U4.
+format check, unit tests, build and size budgets, and the Playwright tests of the pipeline page
+(`next-e2e`); the Playwright speed budgets join CI in U4.
 Dependencies are installed under the same policy as `web/` (`pnpm-workspace.yaml`: no build
 scripts, releases at least a day old).
 
