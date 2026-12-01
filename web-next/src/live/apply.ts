@@ -1,0 +1,107 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Applying events to a pipeline summary: pure, so it is tested without a
+// browser (apply.test.ts).
+import type { PipelineEvent, PipelineSummary, Step } from '../api/types';
+
+export interface Applied {
+  summary: PipelineSummary;
+  /**
+   * The summary no longer matches the events: one named a workflow or step
+   * it does not have, or changed what a summary does not carry. Load it
+   * again; its event_id stays at the last event that applied.
+   */
+  stale: boolean;
+}
+
+/** Events that change what only a new read of the pipeline tells (its workflows, approval). */
+const REREAD = new Set(['pipeline.created', 'pipeline.blocked', 'pipeline.started']);
+
+/**
+ * Applies events in id order to a summary, returning a new one that shares
+ * what did not change. Events at or before the summary's event_id are in it
+ * already, and so are duplicates.
+ */
+export function applyEvents(p: PipelineSummary, evs: readonly PipelineEvent[]): Applied {
+  let next = p;
+  const sorted = evs.length > 1 ? [...evs].sort((a, b) => a.id - b.id) : evs;
+  for (const ev of sorted) {
+    if (ev.id <= next.event_id || ev.pipeline_id !== p.id) continue;
+    const out = applyEvent(next, ev);
+    if (!out) return { summary: next, stale: true };
+    next = out;
+  }
+  return { summary: next, stale: false };
+}
+
+function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | undefined {
+  if (REREAD.has(ev.type)) return undefined;
+  const out: PipelineSummary = { ...p, event_id: ev.id };
+  if (ev.type.startsWith('pipeline.')) {
+    out.status = ev.status;
+    if (ev.type === 'pipeline.finished') out.finished_at = ev.ts;
+    return out;
+  }
+  const wi = p.workflows.findIndex((w) => w.id === ev.workflow_id);
+  if (wi < 0) return undefined;
+  const wf = p.workflows[wi]!;
+  let nwf = wf;
+  if (ev.type.startsWith('workflow.')) {
+    nwf = { ...wf, status: ev.status };
+    if (ev.type === 'workflow.started') nwf.started_at ??= ev.ts;
+    if (ev.type === 'workflow.finished') nwf.finished_at = ev.ts;
+  } else if (ev.type.startsWith('step.')) {
+    const si = wf.steps.findIndex((s) => s.id === ev.step_id);
+    if (si < 0) return undefined;
+    const steps = wf.steps.slice();
+    steps[si] = applyStep(wf.steps[si]!, ev);
+    nwf = { ...wf, steps };
+  } else {
+    // a type this client does not know: its event id is passed
+    return out;
+  }
+  const workflows = p.workflows.slice();
+  workflows[wi] = nwf;
+  out.workflows = workflows;
+  return out;
+}
+
+function applyStep(s: Step, ev: PipelineEvent): Step {
+  const ns: Step = { ...s, status: ev.status };
+  switch (ev.type) {
+    case 'step.started':
+      if (s.finished_at) {
+        // started again: a retry; what the last run ended with is gone
+        delete ns.finished_at;
+        delete ns.duration_s;
+        delete ns.exit_code;
+        delete ns.cause;
+        ns.attempts = (s.attempts ?? 1) + 1;
+      }
+      ns.started_at = ev.ts;
+      break;
+    case 'step.finished':
+    case 'step.failed':
+      ns.finished_at = ev.ts;
+      if (ev.duration_s !== undefined) ns.duration_s = ev.duration_s;
+      if (ev.exit_code !== undefined) ns.exit_code = ev.exit_code;
+      if (ev.ignored) ns.ignored = true;
+      break;
+    case 'step.explained':
+      if (ev.cause) ns.cause = ev.cause;
+      break;
+  }
+  return ns;
+}

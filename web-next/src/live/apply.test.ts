@@ -1,0 +1,109 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import { applyEvents } from './apply';
+import { event, step, summary, workflow } from '../testing';
+
+const base = () =>
+  summary([workflow(1, [step(11, 'success'), step(12, 'running', { duration_s: undefined })], 'running')]);
+const ofStep = (p: ReturnType<typeof base>, id: number) => p.workflows[0]!.steps.find((s) => s.id === id)!;
+
+describe('applyEvents', () => {
+  it('applies a step event and moves event_id', () => {
+    const { summary: p, stale } = applyEvents(base(), [
+      event(101, 'step.failed', { workflow_id: 1, step_id: 12, status: 'failure', exit_code: 1, duration_s: 31 }),
+    ]);
+    expect(stale).toBe(false);
+    expect(p.event_id).toBe(101);
+    expect(ofStep(p, 12)).toMatchObject({ status: 'failure', exit_code: 1, duration_s: 31 });
+  });
+
+  it('skips events at or before event_id, and duplicates', () => {
+    const before = base();
+    const ev = event(101, 'step.finished', { workflow_id: 1, step_id: 12, status: 'success' });
+    const once = applyEvents(before, [
+      event(100, 'step.failed', { workflow_id: 1, step_id: 11, status: 'failure' }),
+      ev,
+    ]);
+    const twice = applyEvents(once.summary, [ev]);
+    expect(ofStep(once.summary, 11).status).toBe('success');
+    expect(twice.summary).toBe(once.summary);
+  });
+
+  it('applies out-of-order events in id order', () => {
+    const { summary: p } = applyEvents(base(), [
+      event(103, 'step.finished', { workflow_id: 1, step_id: 12, status: 'success' }),
+      event(102, 'step.started', { workflow_id: 1, step_id: 12, status: 'running' }),
+    ]);
+    expect(ofStep(p, 12).status).toBe('success');
+    expect(p.event_id).toBe(103);
+  });
+
+  it('shares what did not change', () => {
+    const before = base();
+    const { summary: p } = applyEvents(before, [event(101, 'pipeline.finished', { status: 'success' })]);
+    expect(p.workflows).toBe(before.workflows);
+  });
+
+  it('marks the summary stale on an unknown step or workflow, keeping event_id', () => {
+    for (const ev of [
+      event(101, 'step.finished', { workflow_id: 1, step_id: 99 }),
+      event(101, 'workflow.finished', { workflow_id: 9 }),
+    ]) {
+      const { summary: p, stale } = applyEvents(base(), [ev]);
+      expect(stale).toBe(true);
+      expect(p.event_id).toBe(100);
+    }
+  });
+
+  it('asks for a new read on pipeline.started and pipeline.blocked', () => {
+    expect(applyEvents(base(), [event(101, 'pipeline.started', { status: 'running' })]).stale).toBe(true);
+    expect(applyEvents(base(), [event(101, 'pipeline.blocked', { status: 'blocked' })]).stale).toBe(true);
+  });
+
+  it('a step started again is a retry: the last run is cleared and attempts counted', () => {
+    const p0 = summary([
+      workflow(1, [
+        step(11, 'failure', { exit_code: 1, finished_at: 'x', cause: { kind: 'exit', title: 't', confidence: 'low' } }),
+      ]),
+    ]);
+    const { summary: p } = applyEvents(p0, [
+      event(101, 'step.started', { workflow_id: 1, step_id: 11, status: 'running', ts: 'T' }),
+    ]);
+    const s = ofStep(p, 11);
+    expect(s).toMatchObject({ status: 'running', started_at: 'T', attempts: 2 });
+    expect(s.finished_at).toBeUndefined();
+    expect(s.duration_s).toBeUndefined();
+    expect(s.exit_code).toBeUndefined();
+    expect(s.cause).toBeUndefined();
+  });
+
+  it('step.explained sets the cause, an unknown event type passes', () => {
+    const cause = { kind: 'mtr', title: 'x', line: 3, confidence: 'high' };
+    const { summary: p, stale } = applyEvents(base(), [
+      event(101, 'step.explained', { workflow_id: 1, step_id: 11, status: 'failure', cause }),
+      event(102, 'step.renamed', { workflow_id: 1, step_id: 11 }),
+    ]);
+    expect(stale).toBe(false);
+    expect(ofStep(p, 11).cause).toEqual(cause);
+    expect(p.event_id).toBe(102);
+  });
+
+  it('ignores events of another pipeline', () => {
+    const before = base();
+    const { summary: p } = applyEvents(before, [event(101, 'pipeline.finished', { pipeline_id: 8 })]);
+    expect(p).toBe(before);
+  });
+});
