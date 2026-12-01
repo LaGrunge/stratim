@@ -82,7 +82,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	env.stop = func() { stop(nil) }
 	t.Cleanup(env.stop)
 
-	env.user = &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1"}
+	env.user = &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1", Avatar: "https://avatars.example.test/me"}
 	require.NoError(t, s.CreateUser(env.user))
 	other := &model.User{Login: "other", ForgeRemoteID: "u2", Hash: "h2"}
 	require.NoError(t, s.CreateUser(other))

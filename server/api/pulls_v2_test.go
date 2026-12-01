@@ -68,7 +68,7 @@ func pullPipeline(number, commit string, status model.StatusValue) model.Pipelin
 	return model.Pipeline{
 		Event: model.EventPull, Branch: "main", Commit: commit, Ref: "refs/pull/" + number + "/head",
 		Refspec: "feat/x:main", PullRequest: number, Status: status, Message: "commit " + commit + "\n\nbody",
-		Title: "Pull " + number, Author: "me",
+		Title: "Pull " + number, Author: "me", Avatar: "https://avatars.example.test/me",
 	}
 }
 
@@ -94,7 +94,7 @@ func (env *eventsV2Env) seedPulls(t *testing.T) map[string]*model.Pipeline {
 		return []*model.PullRequest{
 			{Index: "10", Title: "Fix the join", Author: "me", HeadSHA: "c3", SourceBranch: "feat/x", TargetBranch: "main", URL: "https://forge.example.test/me/mine/pull/10", UpdatedAt: 500},
 			{Index: "11", Title: "Bump a pin", Author: "anna", HeadSHA: "c9", UpdatedAt: 400},
-			{Index: "12", Title: "Spill", Author: "me", HeadSHA: "d1", UpdatedAt: 300},
+			{Index: "12", Title: "Spill", Author: "me", AuthorAvatar: "https://forge.example.test/avatars/me", HeadSHA: "d1", UpdatedAt: 300},
 		}, nil
 	}
 	return ps
@@ -124,6 +124,11 @@ func TestPullsV2(t *testing.T) {
 
 	assert.EqualValues(t, 12, running.Number)
 	assert.Equal(t, view.BucketRunning, running.Bucket)
+
+	// the author's picture: the forge's, else that of the head pipeline's author
+	assert.Equal(t, "https://avatars.example.test/me", fix.Head.AuthorAvatar)
+	assert.Equal(t, "https://avatars.example.test/me", fix.AuthorAvatar, "the forge told none")
+	assert.Equal(t, "https://forge.example.test/avatars/me", running.AuthorAvatar)
 
 	all := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
 	require.Len(t, all.Items, 3)

@@ -48,7 +48,7 @@ var pullsPayload = `
 		"html_url": "https://github.com/octocat/Hello-World/pull/412",
 		"created_at": "2026-11-29T10:00:00Z",
 		"updated_at": "2026-12-01T09:30:00Z",
-		"user": {"login": "leonid"},
+		"user": {"login": "leonid", "avatar_url": "https://avatars.example.test/u/1"},
 		"head": {"ref": "feat/join", "sha": "3f2a1c9aaaabbbbccccddddeeeeffff000011112"},
 		"base": {"ref": "main", "sha": "0000"}
 	},

@@ -510,6 +510,7 @@ func toPullRequest(pr *gitea.PullRequest) *model.PullRequest {
 	}
 	if pr.Poster != nil {
 		out.Author = pr.Poster.UserName
+		out.AuthorAvatar = pr.Poster.AvatarURL
 	}
 	if pr.Head != nil {
 		out.HeadSHA, out.SourceBranch = pr.Head.Sha, pr.Head.Ref

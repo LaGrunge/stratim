@@ -62,7 +62,9 @@ type PipelineView struct {
 	// title, cut to 200 characters: text of whoever wrote it.
 	Title  string `json:"title,omitempty"`
 	Author string `json:"author,omitempty"`
-	Status string `json:"status"`
+	// AuthorAvatar is the URL of the author's picture, as the forge told it.
+	AuthorAvatar string `json:"author_avatar,omitempty"`
+	Status       string `json:"status"`
 	// CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each
 	// left out until it is so.
 	CreatedAt  string `json:"created_at,omitempty"`
@@ -210,7 +212,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 	v := PipelineView{
 		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
 		Trigger: string(p.Event), Branch: p.Branch, Commit: p.Commit, PullRequest: p.PullRequest,
-		Title: cut(firstLine(titleOf(p))), Author: p.Author,
+		Title: cut(firstLine(titleOf(p))), Author: p.Author, AuthorAvatar: p.Avatar,
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),
 		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
