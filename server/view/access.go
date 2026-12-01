@@ -23,7 +23,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -38,7 +38,7 @@ var (
 )
 
 // Access tells the repos the user of a request or stream may read, by
-// session.CanReadStored, from the repos and permissions as they are now;
+// perm.CanReadStored, from the repos and permissions as they are now;
 // with a bot token, only those of the repos it is restricted to.
 // What it found is trusted for AccessTTL; then the user and the repos
 // are looked up again.
@@ -61,15 +61,32 @@ type accessEntry struct {
 	until   time.Time
 }
 
-func NewAccess(s store.Store, p session.Principal) *Access {
+// Principal is who a request is of: a user, and the bot token it came with,
+// if any, the user then its owner as the token acts.
+type Principal struct {
+	User *model.User
+	Bot  *model.BotToken
+}
+
+// canReadStored tells whether the principal may read a repo from the stored
+// permission of its user, never asking the forge: nothing of a repo a bot
+// token is restricted away from.
+func (p Principal) canReadStored(s store.Store, repo *model.Repo) (bool, error) {
+	if p.Bot != nil && !p.Bot.AllowsRepo(repo.ID) {
+		return false, nil
+	}
+	return perm.CanReadStored(s, p.User, repo)
+}
+
+func NewAccess(s store.Store, p Principal) *Access {
 	return &Access{store: s, user: p.User, hash: p.User.Hash, bot: p.Bot, repos: make(map[int64]accessEntry), checked: time.Now()}
 }
 
 // Store is the store the access looks things up in.
 func (a *Access) Store() store.Store { return a.store }
 
-func (a *Access) Principal() session.Principal {
-	return session.Principal{User: a.user, Bot: a.bot}
+func (a *Access) Principal() Principal {
+	return Principal{User: a.user, Bot: a.bot}
 }
 
 // Refresh looks the user, and the bot token, up again once AccessTTL
@@ -135,7 +152,7 @@ func (a *Access) Allowed(repoID int64) (bool, error) {
 // canRead tells whether the user may read the repo, from the stored
 // permission: a stream never asks the forge.
 func (a *Access) canRead(repo *model.Repo) bool {
-	allowed, err := a.Principal().CanReadStored(a.store, repo)
+	allowed, err := a.Principal().canReadStored(a.store, repo)
 	if err != nil {
 		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
 		a.deny(repo.ID)

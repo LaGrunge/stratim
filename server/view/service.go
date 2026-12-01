@@ -17,6 +17,7 @@ package view
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -122,9 +123,11 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 
 // find checks the query and makes the query of the store of it.
 func (q PipelineQuery) find() (*model.PipelineQuery, error) {
+	// a sha as a forge shows it, or as it was copied
+	q.Commit = strings.ToLower(q.Commit)
 	find := &model.PipelineQuery{Branch: q.Branch, Commit: q.Commit, PullRequest: q.PullRequest, Limit: q.Limit}
 	if q.Commit != "" && !commitPattern.MatchString(q.Commit) {
-		return nil, InvalidError("commit: want a sha or its start, 4 to 64 lowercase hex digits")
+		return nil, InvalidError("commit: want a sha or its start, 4 to 64 hex digits")
 	}
 	if q.PullRequest != "" && !numberPattern.MatchString(q.PullRequest) {
 		return nil, InvalidError("pull_request: want the number of a pull request")

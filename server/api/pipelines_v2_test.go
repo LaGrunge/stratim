@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -171,6 +172,39 @@ func TestPipelinesV2Pages(t *testing.T) {
 	}
 }
 
+// TestPipelinesV2PageBounds: a page that is exactly full has no next page,
+// an empty one no items but [], and limits at their bounds.
+func TestPipelinesV2PageBounds(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seed(t, env.mine) // 4 of them on main
+
+	first := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&branch=main&limit=1")
+	assert.Len(t, first.Items, 1)
+	assert.NotEmpty(t, first.NextCursor)
+	all := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&branch=main&limit=4")
+	assert.Len(t, all.Items, 4, "main has 4")
+	assert.Empty(t, all.NextCursor, "a page exactly full is the last")
+	half := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&branch=main&limit=2")
+	second := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&branch=main&limit=2&cursor="+half.NextCursor)
+	assert.Len(t, second.Items, 2)
+	assert.Empty(t, second.NextCursor, "the second of two full pages is the last")
+	assert.Len(t, fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&limit=100").Items, 5)
+
+	resp := env.fetch(t, "/api/v2/pipelines?repo=me/mine&branch=none")
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `"items":[]`)
+	assert.NotContains(t, string(body), "next_cursor")
+
+	upper := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&commit=AAAA1111")
+	assert.Len(t, upper.Items, 1, "a sha in capitals")
+	empty := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&status=,")
+	assert.Len(t, empty.Items, 5, "no status given: any")
+	twice := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&status=failure,,failure")
+	assert.Len(t, twice.Items, 1)
+}
+
 func TestPipelinesV2Refused(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seed(t, env.theirs)
@@ -181,6 +215,9 @@ func TestPipelinesV2Refused(t *testing.T) {
 		"repo=me/mine&pull_request=x": http.StatusBadRequest,
 		"repo=me/mine&status=lost":    http.StatusBadRequest,
 		"repo=me/mine&limit=0":        http.StatusBadRequest,
+		"repo=me/mine&limit=-1":       http.StatusBadRequest,
+		"repo=me/mine&limit=abc":      http.StatusBadRequest,
+		"repo=me/mine&status=Failure": http.StatusBadRequest,
 		"repo=me/mine&limit=101":      http.StatusBadRequest,
 		"repo=me/mine&cursor=-1":      http.StatusBadRequest,
 		"repo=other/theirs":           http.StatusNotFound,
@@ -238,7 +275,7 @@ func TestPipelineV2Summary(t *testing.T) {
 	pageTag := resp.Header.Get("ETag")
 	resp.Body.Close()
 	env.hub.Append(events.Event{Type: events.PipelineCreated})
-	resp = env.fetch(t, "/api/v2/pipelines?repo=me/mine", "If-None-Match", "W/"+pageTag)
+	resp = env.fetch(t, "/api/v2/pipelines?repo=me/mine", "If-None-Match", strings.TrimPrefix(pageTag, "W/")) // compared weakly
 	resp.Body.Close()
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 }

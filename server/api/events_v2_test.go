@@ -590,7 +590,7 @@ func TestEventsV2AccessBackoff(t *testing.T) {
 	s.On("GetRepo", repo.ID).Return(repo, nil).Once()
 	s.On("PermFind", user, repo).Return(nil, errors.New("database is down")).Once()
 
-	access := view.NewAccess(s, session.Principal{User: user})
+	access := view.NewAccess(s, view.Principal{User: user})
 	for range 3 {
 		allowed, err := access.Allowed(repo.ID)
 		require.NoError(t, err)

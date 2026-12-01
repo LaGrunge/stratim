@@ -26,8 +26,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
-	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -88,7 +86,7 @@ func waitPipeline(c *gin.Context, views *view.Service) error {
 	if err != nil {
 		return err
 	}
-	access := view.NewAccess(store.FromContext(c), session.PrincipalOf(c))
+	access := v2Access(c)
 	out, err := views.Wait(c.Request.Context(), access, id, view.WaitOptions{
 		Until: until, Timeout: timeout, Stopping: middleware.StoppingOf(c),
 	})

@@ -60,7 +60,6 @@ var migrationTasks = []*xormigrate.Migration{
 	&replaceZeroForgeIDsInUsers,
 	&deduplicateLogEntries,
 	&addForgeStatuses,
-	&addPipelinePullRequest,
 }
 
 var allBeans = []any{

@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,4 +73,44 @@ func TestPipelineFind(t *testing.T) {
 	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{Commit: "aaaa1111"}), "a whole commit")
 	assert.Equal(t, []int64{pr8.ID, pr7.ID}, ids(model.PipelineQuery{Statuses: []model.StatusValue{model.StatusFailure, model.StatusTimeout}}), "statuses")
 	assert.Equal(t, []int64{pr7again.ID}, ids(model.PipelineQuery{Branch: "main", PullRequest: "7", Statuses: []model.StatusValue{model.StatusSuccess}}), "filters together")
+}
+
+// TestWorkflowTrees: the trees of several pipelines in one call, each step
+// under its own workflow though the pipelines' workflows share their pids.
+func TestWorkflowTrees(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Workflow), new(model.Step))
+	defer closer()
+
+	step := func(pipelineID int64, pid, ppid int, name string) *model.Step {
+		return &model.Step{UUID: fmt.Sprintf("%d-%d", pipelineID, pid), PipelineID: pipelineID, PID: pid, PPID: ppid, Name: name}
+	}
+	require.NoError(t, store.WorkflowsCreate([]*model.Workflow{
+		{PipelineID: 1, PID: 1, Name: "build", Children: []*model.Step{step(1, 3, 1, "b1"), step(1, 2, 1, "a1")}},
+		{PipelineID: 1, PID: 4, Name: "docs", Children: []*model.Step{step(1, 5, 4, "d1")}},
+		{PipelineID: 2, PID: 1, Name: "build", Children: []*model.Step{step(2, 2, 1, "a2")}},
+	}))
+	// a step of no workflow
+	_, err := store.engine.Insert(step(2, 9, 7, "orphan"))
+	require.NoError(t, err)
+
+	trees, err := store.WorkflowTrees(1, 2, 3)
+	require.NoError(t, err)
+	names := func(pipelineID int64) map[string][]string {
+		out := make(map[string][]string)
+		for _, w := range trees[pipelineID] {
+			out[w.Name] = []string{}
+			for _, s := range w.Children {
+				out[w.Name] = append(out[w.Name], s.Name)
+			}
+		}
+		return out
+	}
+	assert.Equal(t, map[string][]string{"build": {"a1", "b1"}, "docs": {"d1"}}, names(1), "steps by pid")
+	assert.Equal(t, map[string][]string{"build": {"a2"}}, names(2), "the orphan left out")
+	assert.NotContains(t, trees, int64(3), "a pipeline without workflows")
+	assert.Equal(t, []string{"build", "docs"}, []string{trees[1][0].Name, trees[1][1].Name}, "workflows by pid")
+
+	empty, err := store.WorkflowTrees()
+	require.NoError(t, err)
+	assert.Empty(t, empty)
 }

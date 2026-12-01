@@ -36,11 +36,12 @@ var gzipWriters = sync.Pool{New: func() any {
 // it is written whole in one write of gzipMinBytes or more, as the JSON of
 // API v2 is. Not for a stream: it is not flushed as it goes.
 func Gzip(c *gin.Context) {
+	// the answer depends on it, compressed or not
+	c.Writer.Header().Add("Vary", "Accept-Encoding")
 	if !acceptsGzip(c.GetHeader("Accept-Encoding")) {
 		c.Next()
 		return
 	}
-	c.Header("Vary", "Accept-Encoding")
 	w := &gzipResponseWriter{ResponseWriter: c.Writer}
 	c.Writer = w
 	defer func() {

@@ -86,7 +86,7 @@ func EventStreamV2(hub *events.Hub) gin.HandlerFunc {
 func streamEvents(c *gin.Context, hub *events.Hub) {
 	principal := session.PrincipalOf(c)
 	user := principal.User
-	access := view.NewAccess(store.FromContext(c), principal)
+	access := view.NewAccess(store.FromContext(c), view.Principal{User: principal.User, Bot: principal.Bot})
 
 	filter, err := parseEventsFilter(c, access)
 	if err != nil {

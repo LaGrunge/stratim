@@ -23,8 +23,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -70,7 +68,7 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 			}
 			q.Limit = limit
 		}
-		page, err := views.Pipelines(view.NewAccess(store.FromContext(c), session.PrincipalOf(c)), q)
+		page, err := views.Pipelines(v2Access(c), q)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -99,7 +97,7 @@ func PipelineV2(views *view.Service) gin.HandlerFunc {
 			c.String(http.StatusBadRequest, "pipeline_id: want a pipeline id")
 			return
 		}
-		summary, err := views.Pipeline(view.NewAccess(store.FromContext(c), session.PrincipalOf(c)), id)
+		summary, err := views.Pipeline(v2Access(c), id)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -138,8 +136,9 @@ func writeTagged(c *gin.Context, v any, etag string) {
 }
 
 // matches tells whether an If-None-Match header names the ETag: one of its
-// tags, weak or not, or *.
+// tags, compared weakly, or *.
 func matches(header, etag string) bool {
+	etag = strings.TrimPrefix(etag, "W/")
 	for tag := range strings.SplitSeq(header, ",") {
 		tag = strings.TrimPrefix(strings.TrimSpace(tag), "W/")
 		if tag == etag || tag == "*" {

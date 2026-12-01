@@ -229,7 +229,8 @@ func etagOf(v any) string {
 		return ""
 	}
 	sum := sha256.Sum256(data)
-	return `"` + hex.EncodeToString(sum[:16]) + `"`
+	// weak: the same answer, compressed or not
+	return `W/"` + hex.EncodeToString(sum[:16]) + `"`
 }
 
 // titleOf is the title of a pipeline: of its pull request, or the message

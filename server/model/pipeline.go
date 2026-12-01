@@ -25,7 +25,7 @@ import (
 
 type Pipeline struct {
 	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) 'repo_id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) 'repo_id'"`
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
 	Author               string                  `json:"author"                     xorm:"INDEX 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
@@ -61,7 +61,8 @@ type Pipeline struct {
 	FromFork             bool                    `json:"from_fork,omitempty"        xorm:"from_fork"`
 	// PullRequest is the number of the pull request of a pull request
 	// event, as the forge numbers it ("" for other events): the number
-	// CI_COMMIT_PULL_REQUEST has, see PullRequestOf.
+	// CI_COMMIT_PULL_REQUEST has, see PullRequestOf. Pipelines created
+	// before the column have none.
 	PullRequest      string `json:"pull_request,omitempty"      xorm:"INDEX(pipelines_repo_pull_request) 'pull_request'"`
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`

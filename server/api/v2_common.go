@@ -20,6 +20,10 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -55,4 +59,11 @@ func v2Error(err error) (int, string, bool) {
 	default:
 		return http.StatusInternalServerError, e.Msg, true
 	}
+}
+
+// v2Access is the access of the user of a request to repos, as the views
+// check it.
+func v2Access(c *gin.Context) *view.Access {
+	p := session.PrincipalOf(c)
+	return view.NewAccess(store.FromContext(c), view.Principal{User: p.User, Bot: p.Bot})
 }
