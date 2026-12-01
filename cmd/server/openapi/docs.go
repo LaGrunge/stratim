@@ -6222,7 +6222,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "pull_request": {
-                    "description": "PullRequest is the number of the pull request of a pull request\nevent, as the forge numbers it (\"\" for other events): the number\nCI_COMMIT_PULL_REQUEST has, see PullRequestOf.",
+                    "description": "PullRequest is the number of the pull request of a pull request\nevent, as the forge numbers it (\"\" for other events): the number\nCI_COMMIT_PULL_REQUEST has, see PullRequestOf. Pipelines created\nbefore the column have none.",
                     "type": "string"
                 },
                 "ref": {
