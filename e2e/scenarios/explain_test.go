@@ -95,8 +95,23 @@ func TestExplainFailedStep(t *testing.T) {
 	var window explain.Window
 	env.GetV2(t, fmt.Sprintf("steps/%d/log?from=%d&lines=1", failed.StepID, failed.Cause.Line), &window)
 	assert.True(t, window.Untrusted)
-	assert.Equal(t, []explain.Line{{N: failed.Cause.Line, Text: "/src/tests/rowgroup-tests.cpp:211: Failure"}}, window.Lines)
+	require.Len(t, window.Lines, 1)
+	assert.Equal(t, failed.Cause.Line, window.Lines[0].N)
+	assert.Equal(t, "/src/tests/rowgroup-tests.cpp:211: Failure", window.Lines[0].Text)
+	assert.GreaterOrEqual(t, window.Lines[0].T, int64(0))
 	assert.Equal(t, failed.Cause.Line+1, window.Next)
+
+	window = explain.Window{}
+	env.GetV2(t, fmt.Sprintf("steps/%d/log?around=cause&lines=3", failed.StepID), &window)
+	assert.Equal(t, failed.Cause.Line, window.Around)
+	require.Len(t, window.Lines, 3)
+	assert.Equal(t, failed.Cause.Line, window.Lines[1].N, "the cause in the middle")
+
+	var meta explain.LogMeta
+	env.GetV2(t, fmt.Sprintf("steps/%d/log/meta", failed.StepID), &meta)
+	assert.Equal(t, failed.StepID, meta.StepID)
+	assert.Equal(t, result.Lines, meta.Lines)
+	assert.Positive(t, meta.Bytes)
 
 	window = explain.Window{}
 	env.GetV2(t, fmt.Sprintf("steps/%d/log?grep=%s&ignore_case=true", failed.StepID, url.QueryEscape("[  failed  ]")), &window)
