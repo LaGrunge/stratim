@@ -25,10 +25,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
 func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
@@ -323,9 +325,27 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				middleware.Gzip, session.MustUser(), api.StepLogV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log/meta", read(session.BotAuditStep),
 				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
+			// restarts made over API v2 and MCP share their idempotency keys
+			restartKeys := api.NewIdempotencyKeys()
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-				session.MustUser(), api.RestartPipelineV2(views, api.NewIdempotencyKeys()))
+				session.MustUser(), api.RestartPipelineV2(views, restartKeys))
+
+			// MCP: a tool that restarts checks the restart scope itself
+			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools()}
+			mcpDeps := api.MCPDeps{
+				Views: views, Explain: server.Config.Services.Explain, Windows: server.Config.Services.LogWindows,
+				SLO: server.Config.Services.SLO, Keys: restartKeys,
+			}
+			for path, readOnly := range map[string]bool{"/mcp": false, "/mcp/readonly": true} {
+				handler := api.MCPV2(mcpServer, mcpDeps, readOnly)
+				bots.Handle(v2, http.MethodPost, path, session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditSet},
+					middleware.LongLived, session.MustUser(), handler)
+				// answered 405: this server sends no streams of its own and keeps no sessions
+				for _, method := range []string{http.MethodGet, http.MethodDelete} {
+					bots.Handle(v2, method, path, session.BotRoute{}, handler)
+				}
+			}
 
 			// bot tokens are managed by their owner, never with a bot token
 			botTokens := v2.Group("/bot-tokens")

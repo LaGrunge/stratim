@@ -88,34 +88,46 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return nil, badRequest("body: %s", err)
 	}
-	if len(req.Reason) > restartReasonMaxLen {
-		return nil, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
-	}
-	key := c.GetHeader(IdempotencyKeyHeader)
-	if len(key) > idempotencyKeyMaxLen {
-		return nil, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
-	}
 	session.SetBotAuditReason(c, req.Reason)
+	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, c.GetHeader(IdempotencyKeyHeader), idempotencyKeyTTL)
+	if replayed {
+		c.Header("Idempotent-Replayed", "true")
+	}
+	return summary, err
+}
 
+// restartPipelineV2Core restarts the pipeline with the id as the user of the
+// request, at most once for the idempotency key if one is given, which is
+// kept for ttl: replayed tells the pipeline is the one an earlier request
+// with the key made.
+func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest, key string, ttl time.Duration) (
+	summary *view.PipelineSummary, replayed bool, err error,
+) {
+	if len(req.Reason) > restartReasonMaxLen {
+		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
+	}
+	if len(key) > idempotencyKeyMaxLen {
+		return nil, false, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
+	}
 	_store := store.FromContext(c)
 	pl, err := _store.GetPipeline(id)
 	if err != nil {
-		return nil, notFoundOr(err)
+		return nil, false, notFoundOr(err)
 	}
 	repo, err := _store.GetRepo(pl.RepoID)
 	if err != nil {
-		return nil, notFoundOr(err)
+		return nil, false, notFoundOr(err)
 	}
 	principal := session.PrincipalOf(c)
 	perm, err := principal.Perm(c, _store, session.RepoForge(repo), repo, time.Now())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !perm.Pull {
-		return nil, errNotFound
+		return nil, false, errNotFound
 	}
 	if !perm.Push {
-		return nil, view.Errorf(view.Forbidden, "restarting needs push access to the repo")
+		return nil, false, view.Errorf(view.Forbidden, "restarting needs push access to the repo")
 	}
 
 	restarted := func() (int64, error) {
@@ -145,16 +157,13 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 		newID, err = restarted()
 	} else {
 		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
-		var replayed bool
-		newID, replayed, err = keys.Do(c.Request.Context(), principalOf(principal), key, fingerprint, restarted)
-		if replayed {
-			c.Header("Idempotent-Replayed", "true")
-		}
+		newID, replayed, err = keys.DoWithin(c.Request.Context(), principalOf(principal), key, fingerprint, ttl, restarted)
 	}
 	if err != nil {
-		return nil, err
+		return nil, replayed, err
 	}
-	return views.Pipeline(v2Access(c), newID)
+	summary, err = views.Pipeline(v2Access(c), newID)
+	return summary, replayed, err
 }
 
 // principalOf names the user and bot token of a request, whose idempotency

@@ -71,7 +71,7 @@ func newBotRouterEnv(t *testing.T) *botRouterEnv {
 	env.owner = &model.User{Login: "owner", ForgeRemoteID: "1", Hash: "h", Expiry: time.Now().Add(time.Hour).Unix()}
 	require.NoError(t, s.CreateUser(env.owner))
 	repo := func(name string) *model.Repo {
-		r := &model.Repo{UserID: env.owner.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, Visibility: model.VisibilityPrivate}
+		r := &model.Repo{UserID: env.owner.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, Visibility: model.VisibilityPrivate, IsActive: true}
 		require.NoError(t, s.CreateRepo(r))
 		require.NoError(t, s.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: r.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
 		p := &model.Pipeline{RepoID: r.ID, Number: 1, Status: model.StatusFailure}
@@ -90,6 +90,7 @@ func newBotRouterEnv(t *testing.T) *botRouterEnv {
 	server.Config.Services.LogWindows = explain.NewWindows(s, nil)
 	manager := manager_mocks.NewMockManager(t)
 	manager.EXPECT().ForgeFromUser(mock.Anything).Return(forge_mocks.NewMockForge(t), nil).Maybe()
+	manager.EXPECT().ForgeFromRepo(mock.Anything).Return(forge_mocks.NewMockForge(t), nil).Maybe()
 	server.Config.Services.Manager = manager
 
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", s) })
@@ -121,8 +122,12 @@ var allScopes = []model.BotScope{model.BotScopeRead, model.BotScopeRestart, mode
 func TestBotRoutes(t *testing.T) {
 	env := newBotRouterEnv(t)
 	assert.Equal(t, []string{
+		"DELETE /api/v2/mcp",
+		"DELETE /api/v2/mcp/readonly",
 		"GET /api/v2/events",
 		"GET /api/v2/health/slo",
+		"GET /api/v2/mcp",
+		"GET /api/v2/mcp/readonly",
 		"GET /api/v2/meta",
 		"GET /api/v2/pipelines",
 		"GET /api/v2/pipelines/:pipeline_id",
@@ -131,6 +136,8 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/steps/:step_id/log",
 		"GET /api/v2/steps/:step_id/log/meta",
 		"GET /api/v2/whoami",
+		"POST /api/v2/mcp",
+		"POST /api/v2/mcp/readonly",
 		"POST /api/v2/pipelines/:pipeline_id/restart",
 	}, env.bots.Keys())
 }
@@ -185,6 +192,9 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 	for _, key := range env.bots.Keys() {
 		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" || key == "GET /api/v2/meta" {
 			continue // about no repo
+		}
+		if strings.Contains(key, "/api/v2/mcp") {
+			continue // the tools answer of each repo, see TestMCPRestrictedToken
 		}
 		path, ok := foreign[key]
 		if !assert.True(t, ok, "%s is tried with a repo the token is restricted away from", key) {

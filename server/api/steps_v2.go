@@ -31,7 +31,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -68,24 +67,13 @@ var (
 //	@Param			step_id			path	int		true	"the step id"
 func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if x == nil {
-			abortV2f(c, view.Unavailable, "explaining steps is not available")
-			return
-		}
-		step, ok := readableStep(c)
+		id, ok := stepIDParam(c)
 		if !ok {
 			return
 		}
-		release, ok := acquireLogRead(c)
-		if !ok {
-			return
-		}
-		defer release()
-		ctx, cancel := readContext(c)
-		defer cancel()
-		result, err := x.Explain(ctx, step)
+		result, step, err := explainStep(c, c.Request.Context(), x, id)
 		if err != nil {
-			stepLogV2Error(c, ctx, step, err)
+			stepLogV2Error(c, err)
 			return
 		}
 		writeStepAnswer(c, step, result)
@@ -125,29 +113,18 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 //	@Param			around			query	string	false	"cause, or line:N: the lines around it instead of from on; not with from, grep or regex"
 func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if w == nil {
-			abortV2f(c, view.Unavailable, "log windows are not available")
-			return
-		}
 		q, err := parseWindowQuery(c)
 		if err != nil {
 			writeV2Error(c, view.InvalidError("%s", err.Error()))
 			return
 		}
-		step, ok := readableStep(c)
+		id, ok := stepIDParam(c)
 		if !ok {
 			return
 		}
-		release, ok := acquireLogRead(c)
-		if !ok {
-			return
-		}
-		defer release()
-		ctx, cancel := readContext(c)
-		defer cancel()
-		window, err := w.Window(ctx, step, q)
+		window, step, err := stepLogWindow(c, c.Request.Context(), w, id, q)
 		if err != nil {
-			stepLogV2Error(c, ctx, step, err)
+			stepLogV2Error(c, err)
 			return
 		}
 		writeStepAnswer(c, step, window)
@@ -174,24 +151,13 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 //	@Param			step_id			path	int		true	"the step id"
 func StepLogMetaV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if w == nil {
-			abortV2f(c, view.Unavailable, "log windows are not available")
-			return
-		}
-		step, ok := readableStep(c)
+		id, ok := stepIDParam(c)
 		if !ok {
 			return
 		}
-		release, ok := acquireLogRead(c)
-		if !ok {
-			return
-		}
-		defer release()
-		ctx, cancel := readContext(c)
-		defer cancel()
-		meta, err := w.Meta(ctx, step)
+		meta, step, err := stepLogMeta(c, c.Request.Context(), w, id)
 		if err != nil {
-			stepLogV2Error(c, ctx, step, err)
+			stepLogV2Error(c, err)
 			return
 		}
 		writeStepAnswer(c, step, meta)
@@ -210,8 +176,8 @@ func writeStepAnswer(c *gin.Context, step *model.Step, v any) {
 
 // readContext is the context of reading a log for a request: it ends with
 // the request, after stepLogV2Timeout, or once the server stops.
-func readContext(c *gin.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), stepLogV2Timeout)
+func readContext(c *gin.Context, parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(parent, stepLogV2Timeout)
 	if stopping := middleware.StoppingOf(c); stopping != nil {
 		go func() {
 			select {
@@ -234,16 +200,70 @@ func isClosed(ch <-chan struct{}) bool {
 	}
 }
 
-// acquireLogRead takes a token to read a log, or answers 429 when all are
-// taken.
-func acquireLogRead(c *gin.Context) (func(), bool) {
+// acquireLogRead takes a token to read a log, or refuses as overloaded when
+// all are taken.
+func acquireLogRead() (func(), error) {
 	select {
 	case stepLogReadsV2 <- struct{}{}:
-		return func() { <-stepLogReadsV2 }, true
+		return func() { <-stepLogReadsV2 }, nil
 	default:
-		writeV2Error(c, &view.Error{Kind: view.Overloaded, Msg: "too many logs are being read, try again", RetryAfter: time.Second})
-		return nil, false
+		return nil, &view.Error{Kind: view.Overloaded, Msg: "too many logs are being read, try again", RetryAfter: time.Second}
 	}
+}
+
+// errClientGone is the error of a read whose client went away: nothing is
+// answered.
+var errClientGone = errors.New("the client went away")
+
+// explainStep explains a step the user of the request may read.
+func explainStep(c *gin.Context, parent context.Context, x *explain.Explainer, id int64) (*explain.Result, *model.Step, error) {
+	if x == nil {
+		return nil, nil, view.Errorf(view.Unavailable, "explaining steps is not available")
+	}
+	return readStepLog(c, parent, id, x.Explain)
+}
+
+// stepLogWindow reads a window of the log of a step the user of the request
+// may read.
+func stepLogWindow(c *gin.Context, parent context.Context, w *explain.Windows, id int64, q explain.WindowQuery) (*explain.Window, *model.Step, error) {
+	if w == nil {
+		return nil, nil, view.Errorf(view.Unavailable, "log windows are not available")
+	}
+	return readStepLog(c, parent, id, func(ctx context.Context, step *model.Step) (*explain.Window, error) {
+		return w.Window(ctx, step, q)
+	})
+}
+
+// stepLogMeta tells what the log of a step the user of the request may read
+// is.
+func stepLogMeta(c *gin.Context, parent context.Context, w *explain.Windows, id int64) (*explain.LogMeta, *model.Step, error) {
+	if w == nil {
+		return nil, nil, view.Errorf(view.Unavailable, "log windows are not available")
+	}
+	return readStepLog(c, parent, id, w.Meta)
+}
+
+// readStepLog reads of the log of the step with the id, which the user of
+// the request may read, with read: one of MaxStepLogReadsV2 at once, in
+// stepLogV2Timeout at most, and no longer than the parent context lasts.
+func readStepLog[T any](c *gin.Context, parent context.Context, id int64, read func(context.Context, *model.Step) (T, error)) (T, *model.Step, error) {
+	var none T
+	step, err := readableStep(parent, c, id)
+	if err != nil {
+		return none, nil, err
+	}
+	release, err := acquireLogRead()
+	if err != nil {
+		return none, nil, err
+	}
+	defer release()
+	ctx, cancel := readContext(c, parent)
+	defer cancel()
+	v, err := read(ctx, step)
+	if err != nil {
+		return none, nil, readError(c, ctx, step, err)
+	}
+	return v, step, nil
 }
 
 func parseWindowQuery(c *gin.Context) (explain.WindowQuery, error) {
@@ -316,62 +336,69 @@ func queryIntIn(c *gin.Context, name string, def, lo, hi int) (int, error) {
 	return n, nil
 }
 
-// readableStep loads the step of the path that the user may read, by the
-// permission as the rest of the API checks it: stored, and synced from the
-// forge once it is old. A step that does not exist or that the user may not
-// read is not found. It answers the request when it gives false.
-func readableStep(c *gin.Context) (*model.Step, bool) {
+// stepIDParam is the step_id of the path; it answers the request when it
+// gives false.
+func stepIDParam(c *gin.Context) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("step_id"), 10, 64)
 	if err != nil || id <= 0 {
 		abortV2f(c, view.Invalid, "step_id: want a step id")
-		return nil, false
+		return 0, false
 	}
-	s := store.FromContext(c)
-	fail := func(err error) (*model.Step, bool) {
-		if errors.Is(err, types.ErrRecordNotExist) {
-			abortV2f(c, view.NotFound, "not found")
-		} else {
-			writeV2Error(c, err)
-		}
-		return nil, false
-	}
+	return id, true
+}
+
+// readableStep loads the step with the id that the user may read, by the
+// permission as the rest of the API checks it: stored, and synced from the
+// forge once it is old. A step that does not exist or that the user may not
+// read is not found.
+func readableStep(ctx context.Context, c *gin.Context, id int64) (*model.Step, error) {
+	s := store.FromContext(c) //nolint:contextcheck // the store of the request, not a context to read in
 	step, err := s.StepGet(id)
 	if err != nil {
-		return fail(err)
+		return nil, notFoundOr(err)
 	}
 	pipeline, err := s.GetPipeline(step.PipelineID)
 	if err != nil {
-		return fail(err)
+		return nil, notFoundOr(err)
 	}
 	repo, err := s.GetRepo(pipeline.RepoID)
 	if err != nil {
-		return fail(err)
+		return nil, notFoundOr(err)
 	}
-	perm, err := session.PrincipalOf(c).Perm(c, s, session.RepoForge(repo), repo, time.Now())
+	perm, err := session.PrincipalOf(c).Perm(ctx, s, session.RepoForge(repo), repo, time.Now())
 	if err != nil {
-		return fail(err)
+		return nil, notFoundOr(err)
 	}
 	if !perm.Pull {
-		return fail(types.ErrRecordNotExist)
+		return nil, errNotFound
 	}
-	return step, true
+	return step, nil
+}
+
+// readError is the error of a read of the log of a step in ctx: the client
+// went away, the server stops, the read took too long, or else err.
+func readError(c *gin.Context, ctx context.Context, step *model.Step, err error) error {
+	if c.Request.Context().Err() != nil {
+		return errClientGone
+	}
+	if ctx.Err() != nil {
+		if stopping := middleware.StoppingOf(c); stopping != nil && isClosed(stopping) {
+			return view.Errorf(view.Stopping, "the server stops")
+		}
+		return view.Errorf(view.Timeout, "the log could not be read in time")
+	}
+	if _, ok := errors.AsType[*view.Error](err); !ok {
+		log.Error().Err(err).Int64("step", step.ID).Msg("api v2: cannot read the log of a step")
+	}
+	return err
 }
 
 // stepLogV2Error answers a request whose log could not be read; one whose
 // client went away is not answered.
-func stepLogV2Error(c *gin.Context, ctx context.Context, step *model.Step, err error) {
-	if c.Request.Context().Err() != nil {
+func stepLogV2Error(c *gin.Context, err error) {
+	if errors.Is(err, errClientGone) {
 		c.Abort()
 		return
 	}
-	if ctx.Err() != nil {
-		if stopping := middleware.StoppingOf(c); stopping != nil && isClosed(stopping) {
-			abortV2f(c, view.Stopping, "the server stops")
-			return
-		}
-		abortV2f(c, view.Timeout, "the log could not be read in time")
-		return
-	}
-	log.Error().Err(err).Int64("step", step.ID).Msg("api v2: cannot read the log of a step")
 	writeV2Error(c, err)
 }

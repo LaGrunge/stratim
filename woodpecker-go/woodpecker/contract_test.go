@@ -82,3 +82,17 @@ func jsonNames(ty reflect.Type) []string {
 	slices.Sort(out)
 	return out
 }
+
+// The routes of MCP the SDK names are those of the contract.
+func TestMCPPathsInContract(t *testing.T) {
+	data, err := os.ReadFile(contractFile)
+	require.NoError(t, err)
+	var contract struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	require.NoError(t, json.Unmarshal(data, &contract))
+	// the paths of the contract are below /api
+	for _, path := range []string{MCPPath, MCPReadOnlyPath} {
+		assert.Contains(t, contract.Paths, strings.TrimPrefix(path, "/api"), path)
+	}
+}
