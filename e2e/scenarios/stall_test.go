@@ -69,7 +69,7 @@ steps:
 	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
 
-	resp := env.WaitV2(t, created.ID, "until=stalled&timeout=30")
+	resp := env.WaitV2(t, created.ID, "until=stalled&timeout_s=30")
 	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	require.NoError(t, err)

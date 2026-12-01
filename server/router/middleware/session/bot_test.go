@@ -247,7 +247,7 @@ func TestBotTokenRoutesAndScopes(t *testing.T) {
 	t.Run("a scope missing", func(t *testing.T) {
 		w := env.do(t, http.MethodPost, restart, botHeader(readerSecret))
 		assert.Equal(t, http.StatusForbidden, w.Code)
-		assert.Equal(t, "missing scope: restart", w.Body.String())
+		assert.JSONEq(t, `{"error":{"code":"missing_scope","message":"missing scope: restart","scope":"restart","retryable":false}}`, w.Body.String())
 		call := env.lastCall(t, reader.ID)
 		assert.Equal(t, http.StatusForbidden, call.Status)
 		assert.Equal(t, "missing scope restart", call.Reason)
@@ -256,7 +256,7 @@ func TestBotTokenRoutesAndScopes(t *testing.T) {
 
 		w = env.do(t, http.MethodGet, "/api/v2/read", botHeader(restarterSecret))
 		assert.Equal(t, http.StatusForbidden, w.Code)
-		assert.Equal(t, "missing scope: read", w.Body.String())
+		assert.JSONEq(t, `{"error":{"code":"missing_scope","message":"missing scope: read","scope":"read","retryable":false}}`, w.Body.String())
 	})
 	t.Run("the scope granted", func(t *testing.T) {
 		w := env.do(t, http.MethodPost, restart, botHeader(restarterSecret))

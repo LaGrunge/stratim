@@ -211,8 +211,8 @@ func (s *EventsV2Stream) Until(t *testing.T, timeout time.Duration, match func(e
 	var frames []SSEFrame
 	for {
 		f := s.Next(t, time.Until(deadline))
-		if f.ID == "" {
-			continue // hello, reset
+		if f.ID == "" || !strings.Contains(f.Event, ".") || f.Data == "" {
+			continue // hello, reset, a ping that moves the cursor
 		}
 		var e events.Event
 		require.NoError(t, json.Unmarshal([]byte(f.Data), &e), "decode event %s", f.Data)

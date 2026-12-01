@@ -85,7 +85,8 @@ func TestV2ErrorEnvelope(t *testing.T) {
 	assert.Equal(t, Body{Code: "internal", Message: "internal error", Retryable: true}, errorOf(t, w), "the cause is not told")
 
 	w = serve(e, "/api/v2/scope")
-	assert.Equal(t, Body{Code: "missing_scope", Message: "missing scope: restart", Scope: "restart"}, errorOf(t, w))
+	assert.Equal(t, Body{Code: "forbidden", Message: "missing scope: restart"}, errorOf(t, w),
+		"the text of a 403 is a forbidden; the guard of bot tokens tells a missing scope itself")
 
 	w = serve(e, "/api/v2/teapot")
 	assert.Equal(t, http.StatusTeapot, w.Code, "a status the kinds do not have stays")
