@@ -30,9 +30,11 @@ const (
 	idempotencyKeyMaxLen = 200
 	// A key is kept for idempotencyKeyTTL after its request succeeded.
 	idempotencyKeyTTL = time.Hour
-	// At most idempotencyKeysMax keys are kept; a request with a new key
-	// beyond them is refused as overloaded.
-	idempotencyKeysMax = 10000
+	// At most idempotencyKeysMax keys are kept, and of one user or bot
+	// token idempotencyKeysPerPrincipal; a request with a new key beyond
+	// them is refused as overloaded.
+	idempotencyKeysMax          = 10000
+	idempotencyKeysPerPrincipal = 100
 	// The expired keys are let go of every idempotencySweepEvery new keys.
 	idempotencySweepEvery = 100
 )
@@ -42,10 +44,11 @@ const (
 type IdempotencyKeys interface {
 	// Do runs create once for the key: a request with the same key gets
 	// the id the first one made, told replayed, or waits for it while it
-	// runs, until the context ends. A key used for another request, as the
-	// fingerprint tells, is a conflict. A create that failed is forgotten:
-	// the next request with the key runs create again.
-	Do(ctx context.Context, key, fingerprint string, create func() (int64, error)) (id int64, replayed bool, err error)
+	// runs, until the context ends. Keys are of their principal, a user and
+	// bot token. A key used for another request, as the fingerprint tells,
+	// is a conflict. A create that failed is forgotten: the next request with
+	// the key runs create again.
+	Do(ctx context.Context, principal, key, fingerprint string, create func() (int64, error)) (id int64, replayed bool, err error)
 }
 
 // NewIdempotencyKeys keeps the keys in memory, for idempotencyKeyTTL.
@@ -56,12 +59,15 @@ type idempotencyKeys struct {
 	now   func() time.Time
 	mu    sync.Mutex
 	byKey map[string]*idempotent
+	// of maps a principal to how many keys it has
+	of    map[string]int
 	added int
 }
 
 // idempotent is the request of a key: running until done is closed, then
 // what it made, if it succeeded.
 type idempotent struct {
+	principal   string
 	fingerprint string
 	done        chan struct{}
 	id          int64
@@ -70,27 +76,29 @@ type idempotent struct {
 }
 
 func newIdempotencyKeys(now func() time.Time) *idempotencyKeys {
-	return &idempotencyKeys{now: now, byKey: make(map[string]*idempotent)}
+	return &idempotencyKeys{now: now, byKey: make(map[string]*idempotent), of: make(map[string]int)}
 }
 
-func (k *idempotencyKeys) Do(ctx context.Context, key, fingerprint string, create func() (int64, error)) (int64, bool, error) {
+func (k *idempotencyKeys) Do(ctx context.Context, principal, key, fingerprint string, create func() (int64, error)) (int64, bool, error) {
+	key = principal + "\x00" + key
 	for {
 		k.mu.Lock()
 		e, ok := k.byKey[key]
 		if ok && e.ok && k.now().Sub(e.at) > idempotencyKeyTTL {
-			delete(k.byKey, key)
+			k.forget(key, e)
 			ok = false
 		}
 		if !ok {
 			if k.added++; k.added%idempotencySweepEvery == 0 {
 				k.sweep()
 			}
-			if len(k.byKey) >= idempotencyKeysMax {
+			if len(k.byKey) >= idempotencyKeysMax || k.of[principal] >= idempotencyKeysPerPrincipal {
 				k.mu.Unlock()
 				return 0, false, &view.Error{Kind: view.Overloaded, Msg: "too many idempotency keys, try again later", RetryAfter: time.Minute}
 			}
-			e = &idempotent{fingerprint: fingerprint, done: make(chan struct{})}
+			e = &idempotent{principal: principal, fingerprint: fingerprint, done: make(chan struct{})}
 			k.byKey[key] = e
+			k.of[principal]++
 			k.mu.Unlock()
 			return k.run(key, e, create)
 		}
@@ -119,7 +127,7 @@ func (k *idempotencyKeys) run(key string, e *idempotent, create func() (int64, e
 		if returned && err == nil {
 			e.id, e.ok, e.at = id, true, k.now()
 		} else {
-			delete(k.byKey, key)
+			k.forget(key, e)
 		}
 		k.mu.Unlock()
 		close(e.done)
@@ -134,7 +142,15 @@ func (k *idempotencyKeys) sweep() {
 	now := k.now()
 	for key, e := range k.byKey {
 		if e.ok && now.Sub(e.at) > idempotencyKeyTTL {
-			delete(k.byKey, key)
+			k.forget(key, e)
 		}
+	}
+}
+
+// forget lets go of a key. The caller holds mu.
+func (k *idempotencyKeys) forget(key string, e *idempotent) {
+	delete(k.byKey, key)
+	if k.of[e.principal]--; k.of[e.principal] <= 0 {
+		delete(k.of, e.principal)
 	}
 }

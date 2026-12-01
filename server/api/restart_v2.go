@@ -146,7 +146,7 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 	} else {
 		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
 		var replayed bool
-		newID, replayed, err = keys.Do(c.Request.Context(), principalKey(principal, key), fingerprint, restarted)
+		newID, replayed, err = keys.Do(c.Request.Context(), principalOf(principal), key, fingerprint, restarted)
 		if replayed {
 			c.Header("Idempotent-Replayed", "true")
 		}
@@ -157,9 +157,9 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 	return views.Pipeline(v2Access(c), newID)
 }
 
-// principalKey is the idempotency key of the user and bot token of a
-// request.
-func principalKey(p session.Principal, key string) string {
+// principalOf names the user and bot token of a request, whose idempotency
+// keys are theirs.
+func principalOf(p session.Principal) string {
 	var userID, botID int64
 	if p.User != nil {
 		userID = p.User.ID
@@ -167,5 +167,5 @@ func principalKey(p session.Principal, key string) string {
 	if p.Bot != nil {
 		botID = p.Bot.ID
 	}
-	return fmt.Sprintf("%d/%d/%s", userID, botID, key)
+	return fmt.Sprintf("%d/%d", userID, botID)
 }
