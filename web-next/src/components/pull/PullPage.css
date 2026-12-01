@@ -1,0 +1,382 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The pull request page (mockup H/pull): CI's word on the head, checks × commits, causes. */
+@layer components {
+  .pull {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -24px;
+    padding: 0 24px 28px;
+    scrollbar-width: thin;
+  }
+  .pull .head h1 .k,
+  .pull .head h1 .n {
+    color: var(--ink3);
+    font-weight: 500;
+  }
+  .pull .head .btn[disabled] {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .pull .meta b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .pull .meta .state.open {
+    color: var(--ok-ink);
+  }
+  .pull .meta .state.draft,
+  .pull .meta .state.gone {
+    color: var(--ink3);
+  }
+  .pull .err-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    color: var(--fail-ink);
+    font-size: 13.5px;
+  }
+  .pull-cols {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 640px);
+    gap: 32px;
+    margin-top: 18px;
+  }
+  .pull-cols > * {
+    min-width: 0;
+  }
+  .pull-r {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .pull .box,
+  .pull .why,
+  .pull .mx-wrap {
+    background: var(--s1);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--card-shadow);
+  }
+  .pull-empty {
+    padding: 16px 18px;
+    color: var(--ink2);
+    border: 1px dashed var(--line2);
+    border-radius: 12px;
+  }
+
+  /* CI's word on the head: the first line of the merge box */
+  .pull .bl {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .pull .bl:first-child {
+    border-top: 0;
+  }
+  .pull .bl .x {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pull .bl .x b {
+    font-weight: 600;
+  }
+  .pull .bl .x span {
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .pull .bl.b-note {
+    color: var(--ink3);
+  }
+  .pull .bl.b-note .x span {
+    color: var(--ink3);
+  }
+  .pull .btn.cause {
+    --c: var(--fail);
+    color: var(--fail-ink);
+  }
+
+  /* checks × commits */
+  .pull .mx-wrap {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .mx {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    font-size: 13.5px;
+  }
+  .mx th,
+  .mx td {
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+    padding: 0;
+    height: 44px;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .mx thead th {
+    border-top: 0;
+    height: 62px;
+    vertical-align: middle;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .mx th.nm {
+    border-left: 0;
+    padding: 0 16px;
+    font-weight: 600;
+    color: var(--ink);
+    position: sticky;
+    left: 0;
+    background: var(--s1);
+    z-index: 1;
+    min-width: 160px;
+  }
+  .mx thead th.nm {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .mx .colh {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 14px;
+    color: var(--ink);
+  }
+  .mx .colh .a {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mx .colh .try {
+    font: 500 12px/16px var(--mono);
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--accent-t);
+    color: var(--run-ink);
+  }
+  .mx .colh .s {
+    font-size: 12.5px;
+    color: var(--ink3);
+  }
+  .mx .colh .s b {
+    color: var(--gold-ink);
+    font-weight: 600;
+  }
+  .mx th.hd {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
+  .mx td a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    padding: 0 14px;
+    color: var(--ink2);
+  }
+  .mx td a:hover {
+    background: var(--s2);
+    color: var(--ink);
+  }
+  .mx td .w {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 180px;
+  }
+  .mx td.k-fail .w {
+    color: var(--ink);
+  }
+  .mx td .d {
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--ink3);
+  }
+  .mx td.none {
+    color: var(--ink3);
+    text-align: center;
+  }
+  /* the column of the commit where a check turned red: a gold ground, attention not status */
+  .mx td.broke,
+  .mx th.broke {
+    background: var(--gold-t);
+  }
+  .mx td.sup,
+  .mx th.sup {
+    width: 22px;
+    min-width: 22px;
+    max-width: 22px;
+    text-align: center;
+    background: color-mix(in srgb, var(--ink3) 8%, transparent);
+  }
+  .mx td.sup .g {
+    margin: 0 auto;
+    opacity: 0.6;
+  }
+  /* the verdict stays in view while the attempts scroll */
+  .mx .vd {
+    position: sticky;
+    right: 0;
+    background: var(--s1);
+    box-shadow: -1px 0 0 var(--line);
+    padding: 0 16px;
+    min-width: 150px;
+    color: var(--ink2);
+  }
+  .mx thead .vd {
+    color: var(--ink2);
+  }
+  .mx td.vd.t-fail {
+    color: var(--fail-ink);
+    font-weight: 500;
+  }
+  .mx td.vd.t-flaky {
+    color: var(--flaky-ink);
+  }
+  .mx td.vd.t-ok {
+    color: var(--ok-ink);
+  }
+  .mx td.vd.t-run {
+    color: var(--run-ink);
+  }
+  .mx-legend {
+    display: flex;
+    gap: 20px;
+    padding: 10px 4px 0;
+    color: var(--ink3);
+    font-size: 13px;
+  }
+  .mx-legend span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .mx-legend i {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    display: block;
+  }
+  .mx-legend .lg-broke {
+    background: var(--gold-t);
+    box-shadow: inset 0 0 0 1px var(--gold-l);
+  }
+  .mx-legend .lg-sup {
+    background: color-mix(in srgb, var(--ink3) 18%, transparent);
+  }
+
+  /* why it is red */
+  .pull .cause {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .pull .cause:first-child {
+    border-top: 0;
+    border-radius: 12px 12px 0 0;
+  }
+  .pull .cause.first {
+    background: var(--gold-t);
+  }
+  .pull .cause .x {
+    flex: 1;
+    min-width: 0;
+  }
+  .pull .cause .a {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pull .cause .fc {
+    color: var(--gold-ink);
+  }
+  .pull .cause .kd {
+    color: var(--ink2);
+  }
+  .pull .cause .a .mono {
+    font-size: 13.5px;
+  }
+  .pull .cause .s {
+    color: var(--ink2);
+    font-size: 13px;
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* commits and pipelines */
+  .pull .cm,
+  .pull .pl {
+    display: grid;
+    align-items: center;
+    column-gap: 10px;
+    padding: 0 16px;
+    min-height: 44px;
+    border-top: 1px solid var(--line);
+  }
+  .pull .cm {
+    grid-template-columns: 13px 70px minmax(0, 1fr) auto;
+  }
+  .pull .pl {
+    grid-template-columns: 13px 60px minmax(0, 1fr) auto;
+    color: var(--ink);
+  }
+  .pull .cm:first-child,
+  .pull .pl:first-child {
+    border-top: 0;
+  }
+  .pull .pl:hover {
+    background: color-mix(in srgb, var(--s2) 55%, transparent);
+  }
+  .pull .pl.more {
+    display: block;
+    color: var(--ink3);
+    line-height: 44px;
+  }
+  .pull .cm .sha,
+  .pull .pl .n {
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .pull .cm .x {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pull .cm .x b {
+    font-weight: 600;
+  }
+  .pull .cm .w,
+  .pull .pl .w {
+    color: var(--ink3);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}

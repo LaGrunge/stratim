@@ -68,12 +68,12 @@ function keepGitkeep(): Plugin {
   };
 }
 
-// The production build is served by the Go server at {root}/next/: it is made
-// with the base /BASE_PATH/next/, and the server replaces the literal
-// /BASE_PATH with its root path as it serves the files. Dev, the unit tests
+// The production build is served by the Go server at {root}/: it is made with
+// the base /BASE_PATH/, and the server replaces the literal /BASE_PATH with its
+// root path as it serves the files. Dev, the unit tests
 // and the fixture build (FIXTURES=1: the budget tests, the screenshots) use /.
 export default defineConfig(({ command }) => ({
-  base: command === 'build' && process.env.FIXTURES !== '1' ? '/BASE_PATH/next/' : '/',
+  base: command === 'build' && process.env.FIXTURES !== '1' ? '/BASE_PATH/' : '/',
   plugins: [
     guardApi(),
     keepGitkeep(),

@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
+import { loadActions } from '../lib/actionsData';
+import { ActionsPage } from '../components/actions/ActionsPage';
 
-// Pipelines is the screen of U1; Actions becomes the home page in U3.
+// The home page: the user's pull requests by what CI asks of them (Actions v0).
 export const Route = createFileRoute('/')({
-  beforeLoad: () => {
-    throw redirect({ to: '/pipelines', replace: true });
-  },
+  loader: ({ context }) => loadActions(context.queryClient),
+  component: ActionsPage,
 });

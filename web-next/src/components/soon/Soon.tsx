@@ -19,23 +19,11 @@ import { Icon, type IconName } from '../glyphs';
 import './Soon.css';
 
 export const SECTIONS = {
-  actions: {
-    title: 'Actions',
-    icon: 'actions',
-    when: 'U3',
-    what: 'Your moves, in order: fix CI, answer every review comment, review, merge, and what waits on others.',
-  },
   pulls: {
     title: 'Pull requests',
     icon: 'pr',
-    when: 'U3',
+    when: 'a later phase',
     what: 'Open pull requests with their runs combined, who has the next move, and the state of their checks.',
-  },
-  main: {
-    title: 'Main',
-    icon: 'main',
-    when: 'U3',
-    what: 'The default branches and the crons: their last runs, and who owns a red one.',
   },
   flakes: {
     title: 'Flakes',
@@ -77,7 +65,7 @@ export function Soon({ section }: { section: SectionKey }) {
           <Icon name={s.icon} size={20} />
         </span>
         <div className="soon-t">
-          <p className="soon-w">{s.when ? `Coming in ${s.when === 'U3' ? 'step U3' : s.when}` : 'Not found'}</p>
+          <p className="soon-w">{s.when ? `Coming in ${s.when}` : 'Not found'}</p>
           <p className="soon-d">{s.what}</p>
         </div>
         <Link to="/pipelines" className="btn sm mv">

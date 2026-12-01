@@ -187,3 +187,77 @@ export type PipelineEvent = Req<
 export type StreamHello = Req<G.EventsHello, 'v' | 'server' | 'epoch' | 'head' | 'oldest'>;
 export type StreamReset = StreamHello & { reason: 'restart' | 'expired' | 'invalid' | (string & {}) };
 export type StreamEnd = Req<G.EventsEnd, 'v' | 'code' | 'retryable'>;
+
+// ---------- U3: pull requests and heads ----------
+
+/** The buckets of Actions v0, in their order: CI only, before the PR store. */
+export const BUCKETS = ['fix_ci', 'rerun_ci', 'approve', 'running', 'green'] as const satisfies readonly G.Bucket[];
+export type Bucket = G.Bucket;
+
+/** G.WorkflowChip: a workflow of a PR's head pipeline, a check chip. */
+export type PullCheck = Req<Omit<G.WorkflowChip, 'status'>, 'name'> & { status: Status };
+
+/** G.PullView: an open pull request with the pipeline of its head commit. */
+export type PullView = Req<
+  Omit<G.PullView, 'bucket' | 'head' | 'workflows'>,
+  'repo' | 'repo_id' | 'number' | 'title' | 'draft' | 'head_sha' | 'attempt'
+> & {
+  bucket: Bucket | (string & {});
+  /** the newest pipeline of the PR on its head commit; none when the head has no run */
+  head?: Pipeline | null;
+  /** of head, worst first, max 12 */
+  workflows: PullCheck[];
+  /** PullDetail only: open, or unknown when the forge no longer lists it */
+  state?: 'open' | 'unknown' | (string & {});
+};
+
+/** G.PullList: GET /api/v2/pulls */
+export type PullList = Req<Omit<G.PullList, 'items' | 'counts' | 'errors'>, 'event_id'> & {
+  items: PullView[];
+  counts: Record<Bucket, number> & { total: number };
+  errors?: Req<G.RepoError, 'repo' | 'code'>[];
+};
+
+/** G.WorkflowCell: one run of a check in the matrix of a PR. */
+export type WorkflowCell = Req<Omit<G.WorkflowCell, 'status' | 'failed_step'>, 'name' | 'pid' | 'flaky'> & {
+  status: Status;
+  failed_step?: Req<G.FailedStepRef, 'id' | 'name'> | null;
+};
+
+/** G.PullAttempt: a pipeline of a commit of a PR. */
+export type PullAttempt = Req<Omit<G.PullAttempt, 'pipeline' | 'workflows'>, 'attempt' | 'superseded'> & {
+  pipeline: Pipeline;
+  workflows: WorkflowCell[];
+};
+
+/** G.PullCommit: a commit of a PR with its attempts, oldest first. */
+export type PullCommit = Req<Omit<G.PullCommit, 'attempts'>, 'sha' | 'is_head'> & { attempts: PullAttempt[] };
+
+/** G.PullDetail: GET /api/v2/pulls/{owner}/{name}/{number} */
+export type PullDetail = Req<Omit<G.PullDetail, 'pull' | 'commits'>, 'rows' | 'event_id'> & {
+  pull: PullView;
+  commits: PullCommit[];
+};
+
+/** G.PipelineRef: a pipeline named by a head. */
+export type PipelineRef = Req<G.PipelineRef, 'id' | 'number'>;
+
+/** G.RunCell: a run in a head's strip. */
+export type RunCell = Req<Omit<G.RunCell, 'status'>, 'id' | 'number'> & { status: Status };
+
+/** G.HeadView: a default branch or a cron with its last runs. */
+export type HeadView = Req<
+  Omit<G.HeadView, 'runs' | 'failed_steps' | 'red_since' | 'last_green' | 'kind' | 'state'>,
+  'repo' | 'repo_id' | 'name' | 'branch'
+> & {
+  kind: 'branch' | 'cron' | (string & {});
+  state: 'green' | 'red' | 'running' | 'none' | (string & {});
+  red_since?: PipelineRef | null;
+  last_green?: PipelineRef | null;
+  /** last 30, oldest first */
+  runs: RunCell[];
+  failed_steps?: Step[];
+};
+
+/** G.HeadList: GET /api/v2/heads */
+export type HeadList = Req<Omit<G.HeadList, 'items'>, 'event_id'> & { items: HeadView[] };

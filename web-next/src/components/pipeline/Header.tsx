@@ -36,6 +36,7 @@ import {
 import { hhmm, repoParams } from '../../lib/model/pipelines';
 import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
+import { APP_BASE } from '../../lib/base';
 import { Glyph, Icon } from '../glyphs';
 import './Header.css';
 
@@ -69,6 +70,11 @@ function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: s
       href: `${base}/tree/${p.branch.split('/').map(encodeURIComponent).join('/')}`,
     });
   return out;
+}
+
+/** The pipeline's page in the old UI, which the server serves at {root}/legacy/. */
+export function oldUiUrl(p: { repo_id: number; number: number }): string {
+  return `${APP_BASE}legacy/repos/${p.repo_id}/pipeline/${p.number}`;
 }
 
 function openExternal(href: string) {
@@ -141,9 +147,13 @@ export const Header = memo(function Header({
     }
   };
 
+  // a pull request's pipeline leads up to the PR page; any other to the forge's page of its commit
+  const pr = p.pull_request && /^\d+$/.test(p.pull_request) ? p.pull_request : undefined;
+  const toPull = () => pr && void navigate({ to: '/r/$owner/$repo/pull/$number', params: { owner, repo, number: pr } });
+
   useShortcuts({
     r: () => void restart(),
-    u: () => primary && openExternal(primary.href),
+    u: () => (pr ? toPull() : primary && openExternal(primary.href)),
     C: () => cancelable && !busy && setConfirming(true),
   });
 
@@ -157,7 +167,13 @@ export const Header = memo(function Header({
         {p.pull_request && (
           <>
             <span>/</span>
-            <span className="i2">Pull request #{p.pull_request}</span>
+            {pr ? (
+              <Link to="/r/$owner/$repo/pull/$number" params={{ owner, repo, number: pr }}>
+                Pull request #{pr}
+              </Link>
+            ) : (
+              <span className="i2">Pull request #{p.pull_request}</span>
+            )}
           </>
         )}
         <span>/</span>
@@ -201,12 +217,30 @@ export const Header = memo(function Header({
               {busy === 'cancel' ? 'Cancelling…' : 'Cancel'}
             </button>
           ))}
-        {primary && (
-          <a className="btn" href={primary.href} target="_blank" rel="noopener noreferrer" data-testid="forge-primary">
-            {primary.label}
-            {primary.mono && <span className="mono">{primary.mono}</span>}
+        {pr ? (
+          <Link
+            className="btn"
+            to="/r/$owner/$repo/pull/$number"
+            params={{ owner, repo, number: pr }}
+            data-testid="pull-link"
+          >
+            Pull request #{pr}
             <kbd>u</kbd>
-          </a>
+          </Link>
+        ) : (
+          primary && (
+            <a
+              className="btn"
+              href={primary.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="forge-primary"
+            >
+              {primary.label}
+              {primary.mono && <span className="mono">{primary.mono}</span>}
+              <kbd>u</kbd>
+            </a>
+          )
         )}
         {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href)} />}
         <MoreMenu p={p} />
@@ -372,8 +406,8 @@ function MoreMenu({ p }: { p: PipelineSummary }) {
             </span>
             {state('id') === 'copied' && <Icon name="check" size={14} />}
           </button>
-          {p.url && (
-            <a role="menuitem" className="pop-i" href={p.url} onClick={() => setOpen(false)}>
+          {p.repo_id && (
+            <a role="menuitem" className="pop-i" href={oldUiUrl(p)} onClick={() => setOpen(false)}>
               <span className="pop-t">Open in the old UI</span>
               <Icon name="ext" size={14} />
             </a>
