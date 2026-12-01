@@ -182,7 +182,8 @@ func TestStallAfterOfTheStep(t *testing.T) {
 	for id := range int64(4) {
 		s.set(id+1, model.StatusRunning)
 	}
-	service := step(3, model.StatusRunning, 0)
+	// a service is detached: the pipeline gives it StallNever
+	service := step(3, model.StatusRunning, model.StallNever)
 	service.Type = model.StepTypeService
 	w.Observe(repo, pipeline(model.StatusRunning,
 		step(1, model.StatusRunning, 60),               // its own
@@ -204,7 +205,7 @@ func TestStallAfterOfTheStep(t *testing.T) {
 }
 
 func TestNoDefault(t *testing.T) {
-	w, h, s, c := setup(-1)
+	w, h, s, c := setup(0)
 	s.set(1, model.StatusRunning)
 	s.set(2, model.StatusRunning)
 	w.Observe(repo, pipeline(model.StatusRunning, step(1, model.StatusRunning, 0), step(2, model.StatusRunning, 120)))
@@ -215,10 +216,16 @@ func TestNoDefault(t *testing.T) {
 	assert.Equal(t, int64(2), h.last().StepID)
 }
 
-func TestDefaultAfter(t *testing.T) {
+func TestDefaults(t *testing.T) {
 	w := New(&hub{}, &steps{}, Options{})
-	assert.Equal(t, DefaultAfter, w.after)
+	assert.Zero(t, w.after, "no default: only the steps with their own")
 	assert.Equal(t, DefaultTick, w.tick)
+}
+
+func TestCheckAfter(t *testing.T) {
+	require.NoError(t, CheckAfter(0))
+	require.NoError(t, CheckAfter(90*time.Second))
+	assert.EqualError(t, CheckAfter(-time.Second), "want 0 or more, not -1s")
 }
 
 func TestEndedStepsAreForgotten(t *testing.T) {

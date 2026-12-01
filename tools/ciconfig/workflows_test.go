@@ -282,7 +282,7 @@ func stepNames(items []*builder.Item, workflow string) []string {
 }
 
 // syntheticWorkflows are those the nightly synthetic cron runs.
-var syntheticWorkflows = []string{"synthetic-check", "synthetic-logs", "synthetic-parallel-a", "synthetic-parallel-b", "synthetic-tests", "synthetic-timeout"}
+var syntheticWorkflows = []string{"synthetic-check", "synthetic-logs", "synthetic-parallel-a", "synthetic-parallel-b", "synthetic-stall", "synthetic-tests", "synthetic-timeout"}
 
 // TestCrons: the server makes exactly one cron of .woodpecker/, the
 // synthetic one, nightly at 03:00 UTC.

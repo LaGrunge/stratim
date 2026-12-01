@@ -22,6 +22,7 @@ package stall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -52,6 +53,13 @@ var eventsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 	Help:      "Steps told stalled or resumed, by the type of the event: step.stalled or step.resumed.",
 }, []string{"type"})
 
+// loadErrors counts the loads of silent steps that failed.
+var loadErrors = promauto.NewCounter(prometheus.CounterOpts{
+	Namespace: "woodpecker",
+	Name:      "step_stall_load_errors_total",
+	Help:      "Silent steps that could not be read from the store to tell whether they still run.",
+})
+
 // Appender takes the events of the watchdog: the hub of the events.
 type Appender interface {
 	Append(events ...events.Event)
@@ -63,12 +71,12 @@ type Steps interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 }
 
-// Options configure a watchdog; zero fields take the defaults.
+// Options configure a watchdog.
 type Options struct {
 	// After is how long a step whose stall_after is not set may be silent;
-	// negative is forever: only steps with their own are watched.
+	// 0 is forever: only steps with their own are watched. See CheckAfter.
 	After time.Duration
-	// Tick is how often the steps are looked at.
+	// Tick is how often the steps are looked at, DefaultTick if 0.
 	Tick time.Duration
 	// Now is the clock, time.Now by default.
 	Now func() time.Time
@@ -97,17 +105,30 @@ type Watchdog struct {
 	tick  time.Duration
 	now   func() time.Time
 
+	// emitting orders the events: taken before mu is let go of, held while
+	// one is appended, so the output of the steps does not wait for that.
+	emitting sync.Mutex
+	// loadFailed is when a load of a step last failed, to warn of it at
+	// most every minute.
+	loadFailed time.Time
+
 	mu sync.Mutex
 	// byStep are the steps watched, by id; byPipeline the same by pipeline.
 	byStep     map[int64]*watched
 	byPipeline map[int64]map[int64]*watched
 }
 
+// CheckAfter tells whether a step may be silent for the time given by
+// default: 0 (only the steps with their own stall_after) or more.
+func CheckAfter(after time.Duration) error {
+	if after < 0 {
+		return fmt.Errorf("want 0 or more, not %s", after)
+	}
+	return nil
+}
+
 // New makes a watchdog; Start starts looking at the steps.
 func New(hub Appender, steps Steps, o Options) *Watchdog {
-	if o.After == 0 {
-		o.After = DefaultAfter
-	}
 	if o.Tick <= 0 {
 		o.Tick = DefaultTick
 	}
@@ -139,7 +160,7 @@ func (w *Watchdog) Start(ctx context.Context) {
 // afterOf is how long the step may be silent; 0 is forever.
 func (w *Watchdog) afterOf(s *model.Step) time.Duration {
 	switch {
-	case s.StallAfter == model.StallNever || s.Type == model.StepTypeService:
+	case s.StallAfter == model.StallNever:
 		return 0
 	case s.StallAfter > 0:
 		return time.Duration(s.StallAfter) * time.Second
@@ -203,16 +224,20 @@ func (w *Watchdog) forget(pipelineID, stepID int64) {
 // that was stalled is told resumed.
 func (w *Watchdog) Output(stepID int64, at time.Time) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	x, ok := w.byStep[stepID]
 	if !ok || at.Before(x.last) {
+		w.mu.Unlock()
 		return
 	}
-	if x.stalled {
-		x.stalled = false
-		w.append(events.Resumed(&x.step, at.Sub(x.last), at))
+	if !x.stalled {
+		x.last = at
+		w.mu.Unlock()
+		return
 	}
+	x.stalled = false
+	e := events.Resumed(&x.step, at.Sub(x.last), at)
 	x.last = at
+	w.emit(e)
 }
 
 // Stalled tells whether a step of the pipeline is stalled now.
@@ -263,7 +288,7 @@ func (w *Watchdog) Check() {
 		step, err := w.steps.StepLoad(c.pipelineID, c.stepID)
 		if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
 			// tried again on the next tick
-			log.Debug().Err(err).Int64("step", c.stepID).Msg("stall: cannot load a silent step")
+			w.loadFailedAt(now, c.stepID, err)
 			continue
 		}
 		running := err == nil && step.State == model.StatusRunning
@@ -279,15 +304,30 @@ func (w *Watchdog) Check() {
 		case c.x.last.Equal(c.last):
 			// no output meanwhile
 			c.x.stalled, c.x.checked = true, now
-			w.append(events.Stalled(&c.x.step, now.Sub(c.x.last), now))
+			w.emit(events.Stalled(&c.x.step, now.Sub(c.x.last), now))
+			continue
 		}
 		w.mu.Unlock()
 	}
 }
 
-// append appends an event. The caller holds mu, so the events of a step
-// keep their order.
-func (w *Watchdog) append(e events.Event) {
+// loadFailedAt counts a load of a step that failed, and warns of it at most
+// every minute: a store failing for long tells no step stalled.
+func (w *Watchdog) loadFailedAt(now time.Time, stepID int64, err error) {
+	loadErrors.Inc()
+	if now.Sub(w.loadFailed) < time.Minute {
+		return
+	}
+	w.loadFailed = now
+	log.Warn().Err(err).Int64("step", stepID).Msg("stall: cannot load a silent step, telling no step stalled until it can")
+}
+
+// emit appends an event. The caller holds mu, which it lets go of: the
+// event is appended after that, before any event emitted later.
+func (w *Watchdog) emit(e events.Event) {
+	w.emitting.Lock()
+	w.mu.Unlock()
+	defer w.emitting.Unlock()
 	eventsTotal.WithLabelValues(string(e.Type)).Inc()
 	w.hub.Append(e)
 }

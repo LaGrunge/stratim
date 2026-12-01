@@ -605,6 +605,11 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 		})
 	}
 
+	// the step wrote, whether its lines are stored or not
+	if stalls := server.Config.Services.Stalls; stalls != nil {
+		stalls.Output(step.ID, s.clock())
+	}
+
 	// make sure writes to pubsub are non blocking (https://github.com/woodpecker-ci/woodpecker/blob/c919f32e0b6432a95e1a6d3d0ad662f591adf73f/server/logging/log.go#L9)
 	go func() {
 		// write line to listening web clients
@@ -623,9 +628,6 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 		return nil
 	}
 	s.logsStored(rpcLogEntries)
-	if stalls := server.Config.Services.Stalls; stalls != nil {
-		stalls.Output(step.ID, s.clock())
-	}
 
 	return nil
 }

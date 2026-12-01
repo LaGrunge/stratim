@@ -45,10 +45,10 @@ type Step struct {
 	// before the server tells it stalled: 0 is the server's default, and
 	// StallNever is a detached step or service, never told stalled.
 	StallAfter int64 `json:"stall_after,omitempty" xorm:"NOT NULL DEFAULT 0 'stall_after'"`
-}
+} //	@name	Step
 
 // StallNever is the StallAfter of a step never told stalled.
-const StallNever = -1 //	@name	Step
+const StallNever = -1
 
 // TableName return database table name for xorm.
 func (Step) TableName() string {

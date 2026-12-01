@@ -7061,6 +7061,61 @@ const docTemplate = `{
                 "StatusCreated"
             ]
         },
+        "Step": {
+            "type": "object",
+            "properties": {
+                "depends_on": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "exit_code": {
+                    "type": "integer"
+                },
+                "finalizer": {
+                    "description": "Finalizer is set for an on_finish step: a cancel leaves it to the\nagent, which runs it after the other steps were stopped.",
+                    "type": "boolean"
+                },
+                "finished": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "ppid": {
+                    "type": "integer"
+                },
+                "stall_after": {
+                    "description": "StallAfter is how many seconds the step may write nothing to its log\nbefore the server tells it stalled: 0 is the server's default, and\nStallNever is a detached step or service, never told stalled.",
+                    "type": "integer"
+                },
+                "started": {
+                    "type": "integer"
+                },
+                "state": {
+                    "$ref": "#/definitions/StatusValue"
+                },
+                "type": {
+                    "$ref": "#/definitions/StepType"
+                },
+                "uuid": {
+                    "type": "string"
+                }
+            }
+        },
         "StepExplanation": {
             "type": "object",
             "properties": {
@@ -7832,61 +7887,6 @@ const docTemplate = `{
                 }
             }
         },
-        "model.Step": {
-            "type": "object",
-            "properties": {
-                "depends_on": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "error": {
-                    "type": "string"
-                },
-                "exit_code": {
-                    "type": "integer"
-                },
-                "finalizer": {
-                    "description": "Finalizer is set for an on_finish step: a cancel leaves it to the\nagent, which runs it after the other steps were stopped.",
-                    "type": "boolean"
-                },
-                "finished": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "pid": {
-                    "type": "integer"
-                },
-                "pipeline_id": {
-                    "type": "integer"
-                },
-                "ppid": {
-                    "type": "integer"
-                },
-                "stall_after": {
-                    "description": "StallAfter is how many seconds the step may write nothing to its log\nbefore the server tells it stalled: 0 is the server's default, and\nStallNever is a detached step or service, never told stalled.",
-                    "type": "integer"
-                },
-                "started": {
-                    "type": "integer"
-                },
-                "state": {
-                    "$ref": "#/definitions/StatusValue"
-                },
-                "type": {
-                    "$ref": "#/definitions/StepType"
-                },
-                "uuid": {
-                    "type": "string"
-                }
-            }
-        },
         "model.TrustedConfiguration": {
             "type": "object",
             "properties": {
@@ -7924,7 +7924,7 @@ const docTemplate = `{
                 "children": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.Step"
+                        "$ref": "#/definitions/Step"
                     }
                 },
                 "depends_on": {

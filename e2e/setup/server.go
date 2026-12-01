@@ -210,7 +210,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Events = hub
 	durations := summary.NewDurations(0)
 	server.Config.Services.Durations = durations
-	stalls := stall.New(hub, memStore, stall.Options{After: -1, Tick: StallTick})
+	stalls := stall.New(hub, memStore, stall.Options{Tick: StallTick})
 	stalls.Start(t.Context()) //nolint:contextcheck
 	server.Config.Services.Stalls = stalls
 	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, hub, durations, stalls) //nolint:contextcheck

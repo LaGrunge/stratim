@@ -183,18 +183,14 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 }
 
 // check tells the condition in the pipeline read after the event given, if
-// any. A wait for a stalled step is met by the step.stalled it was woken by,
-// though the step may have resumed since, or by a step that stalled before.
+// any, with what the pipeline does not show of itself.
 func (w *waiter) check(p *model.Pipeline, trigger *events.Record) events.Outcome {
-	outcome := w.until.Check(p)
-	if outcome.Done || w.until.Kind != events.UntilStalled {
-		return outcome
+	var signals events.Signals
+	if w.until.Kind == events.UntilStalled {
+		signals.Stalled = trigger != nil && trigger.Event.Type == events.StepStalled ||
+			w.s.Stalls != nil && w.s.Stalls.Stalled(w.id)
 	}
-	if trigger != nil && trigger.Event.Type == events.StepStalled ||
-		w.s.Stalls != nil && w.s.Stalls.Stalled(w.id) {
-		return events.Outcome{Done: true, Met: true, Reason: events.ReasonStepStalled}
-	}
-	return outcome
+	return w.until.Check(p, signals)
 }
 
 // load reads the pipeline with its workflows and their steps, once for the

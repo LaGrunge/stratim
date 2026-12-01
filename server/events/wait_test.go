@@ -185,7 +185,7 @@ func TestUntilCheck(t *testing.T) {
 		{"step: a config error", step("deploy"), pl(model.StatusError, -1, 0), Outcome{Done: true, Reason: ReasonPipelineFinished}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.until.Check(tt.p))
+			assert.Equal(t, tt.want, tt.until.Check(tt.p, Signals{}))
 		})
 	}
 }
@@ -243,9 +243,11 @@ func TestUntilStalled(t *testing.T) {
 	assert.Equal(t, []Type{StepStalled, PipelineFinished}, u.Types())
 
 	running := &model.Pipeline{Status: model.StatusRunning}
-	assert.Equal(t, Outcome{}, u.Check(running), "a pipeline does not show a step that stalled")
+	assert.Equal(t, Outcome{}, u.Check(running, Signals{}), "a pipeline does not show a step that stalled")
+	assert.Equal(t, Outcome{Done: true, Met: true, Reason: ReasonStepStalled}, u.Check(running, Signals{Stalled: true}))
+	assert.Equal(t, Outcome{}, Until{Kind: UntilFinished}.Check(running, Signals{Stalled: true}), "only of a wait for a stall")
 	for _, status := range []model.StatusValue{model.StatusSuccess, model.StatusFailure, model.StatusKilled} {
-		assert.Equal(t, Outcome{Done: true, Reason: ReasonPipelineFinished}, u.Check(&model.Pipeline{Status: status}),
+		assert.Equal(t, Outcome{Done: true, Reason: ReasonPipelineFinished}, u.Check(&model.Pipeline{Status: status}, Signals{Stalled: true}),
 			"a pipeline that ended can no longer stall: %s", status)
 	}
 

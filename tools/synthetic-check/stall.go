@@ -24,16 +24,16 @@ import (
 )
 
 // StallBudget says that a step goes silent for longer than its stall_after
-// and writes again: the server tells it stalled at most MaxLateSeconds after
-// its stall_after, counted from the step's start, and then resumed.
+// and writes again: the server tells it stalled once it was silent for its
+// stall_after, at most MaxLateSeconds later, and then resumed.
 type StallBudget struct {
 	Workflow string `json:"workflow"`
 	Step     string `json:"step"`
 	// StallAfterSeconds is the step's stall_after in the config.
 	StallAfterSeconds int64 `json:"stall_after_seconds"`
-	// MaxLateSeconds is how much later than that the step.stalled may come:
-	// Started is stamped before the image pull, and the server looks at the
-	// steps every few seconds.
+	// MaxLateSeconds is how much later than that the step.stalled may come,
+	// by the silence it tells: the server looks at the steps every few
+	// seconds, and the last output reaches it a little after it was written.
 	MaxLateSeconds int64 `json:"max_late_seconds"`
 	// Note says why the budget is what it is; the check does not read it.
 	Note string `json:"note,omitempty"`
@@ -76,9 +76,8 @@ func CheckStalls(p *woodpecker.Pipeline, budgets []StallBudget, src stallSource)
 
 func checkStall(p *woodpecker.Pipeline, b StallBudget, got []*woodpecker.PipelineEvent) []Result {
 	label := b.Workflow + "/" + b.Step
-	stalledBudget := fmt.Sprintf("%s to %s after the start", seconds(b.StallAfterSeconds-clockSlackSeconds),
-		seconds(b.StallAfterSeconds+b.MaxLateSeconds))
-	stalled := Result{Check: label + " step.stalled", Budget: stalledBudget}
+	stalled := Result{Check: label + " step.stalled", Budget: fmt.Sprintf("%s to %s silent",
+		seconds(b.StallAfterSeconds), seconds(b.StallAfterSeconds+b.MaxLateSeconds))}
 	resumed := Result{Check: label + " step.resumed", Budget: "after step.stalled"}
 
 	step := findStep(p, b.Workflow, b.Step)
@@ -101,14 +100,9 @@ func checkStall(p *woodpecker.Pipeline, b StallBudget, got []*woodpecker.Pipelin
 
 	stalled.Value, resumed.Value = "none", "none"
 	if first != nil {
-		at, err := time.Parse(time.RFC3339, first.TS)
-		if err != nil {
-			stalled.Value = "bad ts " + first.TS
-		} else {
-			took := at.Unix() - step.Started
-			stalled.Value = seconds(took)
-			stalled.OK = took >= b.StallAfterSeconds-clockSlackSeconds && took <= b.StallAfterSeconds+b.MaxLateSeconds
-		}
+		stalled.Value = silent(first)
+		stalled.OK = first.SilentS != nil &&
+			*first.SilentS >= b.StallAfterSeconds && *first.SilentS <= b.StallAfterSeconds+b.MaxLateSeconds
 	}
 	if after != nil {
 		resumed.Value, resumed.OK = "after "+silent(after), after.SilentS != nil && *after.SilentS >= b.StallAfterSeconds
@@ -141,12 +135,18 @@ func apiStallSource(cfg apiConfig) stallSource {
 	}
 }
 
+// errEventsNotKept is a server that no longer keeps the events of the
+// pipeline, e.g. it restarted since, or many came after them: the stalls
+// cannot be checked.
+var errEventsNotKept = errors.New("the server no longer keeps the events of the pipeline: stalls not checked")
+
 // readStalls reads the stalls of the pipeline until the context ends; a
-// context that ended is no error.
+// context that ended is no error. The pipeline.started of the pipeline tells
+// that the server still keeps its events.
 func readStalls(ctx context.Context, client woodpecker.Client, pipelineID int64) ([]*woodpecker.PipelineEvent, error) {
 	stream, err := client.PipelineEvents(ctx, woodpecker.PipelineEventsOptions{
 		PipelineID:  pipelineID,
-		Types:       []woodpecker.PipelineEventType{woodpecker.StepStalled, woodpecker.StepResumed},
+		Types:       []woodpecker.PipelineEventType{woodpecker.PipelineStarted, woodpecker.StepStalled, woodpecker.StepResumed},
 		LastEventID: "0", // all the server keeps
 	})
 	if err != nil {
@@ -154,21 +154,27 @@ func readStalls(ctx context.Context, client woodpecker.Client, pipelineID int64)
 	}
 	defer stream.Close()
 	var got []*woodpecker.PipelineEvent
+	kept := false
 	for {
 		f, err := stream.Next()
 		switch {
 		case ctx.Err() != nil:
+			if !kept {
+				return got, errEventsNotKept
+			}
 			return got, nil
 		case err != nil:
 			return got, err
-		case f.Event == woodpecker.EventsFrameReset:
-			return got, errors.New("the server no longer keeps all the events of the pipeline")
 		case !f.IsPipelineEvent():
 			continue
 		}
 		e := new(woodpecker.PipelineEvent)
 		if err := f.Decode(e); err != nil {
 			return got, err
+		}
+		if e.Type == woodpecker.PipelineStarted {
+			kept = true
+			continue
 		}
 		got = append(got, e)
 	}

@@ -54,7 +54,7 @@
       "step": "quiet",
       "stall_after_seconds": 30,
       "max_late_seconds": 60,
-      "note": "max_late_seconds: Started is stamped before the image pull, and the server looks at the silent steps every 5s"
+      "note": "max_late_seconds: by the silence step.stalled tells; the server looks at the silent steps every 5s and the agent sends output every half second"
     }
   ]
 }

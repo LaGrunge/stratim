@@ -182,19 +182,28 @@ type Outcome struct {
 	StepStatus model.StatusValue
 }
 
+// Signals are what a pipeline does not show of itself, for Check.
+type Signals struct {
+	// Stalled is a step of the pipeline that stalled: told stalled by the
+	// watchdog of the steps now, or by the step.stalled the waiter was woken
+	// by, though the step may have resumed since.
+	Stalled bool
+}
+
 // Check tells the condition in the pipeline, with its workflows and their
-// steps. A pipeline does not show a step that stalled: of UntilStalled it
-// tells only that the pipeline ended, and the waiter asks the watchdog of
-// the steps.
-func (u Until) Check(p *model.Pipeline) Outcome {
+// steps, and the signals of it. The end of the pipeline comes first.
+func (u Until) Check(p *model.Pipeline, s Signals) Outcome {
 	switch u.Kind {
 	case UntilFailed:
 		return checkFailed(p)
 	case UntilStep:
 		return u.checkStep(p)
 	case UntilStalled:
-		if p.Status.IsDone() {
+		switch {
+		case p.Status.IsDone():
 			return Outcome{Done: true, Reason: ReasonPipelineFinished}
+		case s.Stalled:
+			return Outcome{Done: true, Met: true, Reason: ReasonStepStalled}
 		}
 		return Outcome{}
 	default:

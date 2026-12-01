@@ -54,17 +54,17 @@ func checkStallsOf(t *testing.T, got ...*woodpecker.PipelineEvent) map[string]st
 
 func TestCheckStalls(t *testing.T) {
 	const quiet = 2009
-	stalled := stallEvent(woodpecker.StepStalled, quiet, 35, 30)
+	stalled := stallEvent(woodpecker.StepStalled, quiet, 50, 35)
 	resumed := stallEvent(woodpecker.StepResumed, quiet, 101, 100)
 
 	assert.Empty(t, checkStallsOf(t, stalled, resumed), "in time, then resumed")
 	assert.Empty(t, checkStallsOf(t, stallEvent(woodpecker.StepStalled, 1, 1, 1), stalled, resumed),
 		"the events of other steps are left alone")
-	assert.Empty(t, checkStallsOf(t, stallEvent(woodpecker.StepStalled, quiet, 90, 30), resumed), "at the end of the budget")
+	assert.Empty(t, checkStallsOf(t, stallEvent(woodpecker.StepStalled, quiet, 95, 90), resumed), "at the end of the budget")
 
-	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "91s"},
-		checkStallsOf(t, stallEvent(woodpecker.StepStalled, quiet, 91, 30), resumed), "late")
-	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "10s"},
+	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "91s silent"},
+		checkStallsOf(t, stallEvent(woodpecker.StepStalled, quiet, 96, 91), resumed), "late")
+	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "10s silent"},
 		checkStallsOf(t, stallEvent(woodpecker.StepStalled, quiet, 10, 10), resumed), "too early")
 	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "none", "synthetic-stall/quiet step.resumed": "none"},
 		checkStallsOf(t), "not told")
@@ -73,8 +73,8 @@ func TestCheckStalls(t *testing.T) {
 	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.resumed": "after 20s silent, shorter than stall_after"},
 		checkStallsOf(t, stalled, stallEvent(woodpecker.StepResumed, quiet, 101, 20)))
 	bad := *stalled
-	bad.TS = "yesterday"
-	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "bad ts yesterday"}, checkStallsOf(t, &bad, resumed))
+	bad.SilentS = nil
+	assert.Equal(t, map[string]string{"synthetic-stall/quiet step.stalled": "no silent_s"}, checkStallsOf(t, &bad, resumed))
 }
 
 func TestCheckStallsWithoutTheStep(t *testing.T) {
@@ -107,6 +107,7 @@ func TestReadStalls(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		var b bytes.Buffer
 		b.WriteString("id: 1\nevent: hello\ndata: {\"v\":1}\n\n")
+		b.WriteString("id: 1\nevent: pipeline.started\ndata: {\"v\":1,\"id\":1,\"type\":\"pipeline.started\",\"pipeline_id\":44}\n\n")
 		fmt.Fprintf(&b, "id: 2\nevent: step.stalled\ndata: {\"v\":1,\"id\":2,\"type\":\"step.stalled\",\"step_id\":2009,\"silent_s\":30,\"ts\":\"x\"}\n\n")
 		fmt.Fprintf(&b, "id: 3\nevent: step.resumed\ndata: {\"v\":1,\"id\":3,\"type\":\"step.resumed\",\"step_id\":2009,\"silent_s\":70,\"ts\":\"x\"}\n\n")
 		_, _ = w.Write(b.Bytes())
@@ -124,17 +125,22 @@ func TestReadStalls(t *testing.T) {
 	assert.Equal(t, woodpecker.StepResumed, got[1].Type)
 	assert.Equal(t, "0", lastEventID, "all the events kept")
 	assert.Contains(t, query, "pipeline=44")
-	assert.Contains(t, query, "types=step.stalled%2Cstep.resumed")
+	assert.Contains(t, query, "types=pipeline.started%2Cstep.stalled%2Cstep.resumed")
 }
 
-func TestReadStallsReset(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+// Without the pipeline.started of the pipeline, the server no longer keeps
+// its events, after a restart or many events since: the stalls cannot be
+// checked, which is no stall missed.
+func TestReadStallsNotKept(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("id: 1\nevent: hello\ndata: {\"v\":1}\n\nevent: reset\ndata: {\"v\":1,\"reason\":\"restart\"}\n\n"))
+		_, _ = w.Write([]byte("id: 1\nevent: hello\ndata: {\"v\":1}\n\n"))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
 	}))
 	defer server.Close()
-	_, err := readStallsFor(t, server.URL, time.Second)
-	assert.ErrorContains(t, err, "no longer keeps")
+	_, err := readStallsFor(t, server.URL, 200*time.Millisecond)
+	assert.ErrorIs(t, err, errEventsNotKept)
 }
 
 func readStallsFor(t *testing.T, url string, d time.Duration) ([]*woodpecker.PipelineEvent, error) {

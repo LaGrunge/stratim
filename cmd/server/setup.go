@@ -240,11 +240,8 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 		log.Info().Int("workers", workers).Msg("failed steps: explaining them in the background")
 	}
 	stallAfter := c.Duration("step-stall-after")
-	if stallAfter < 0 {
-		return fmt.Errorf("step-stall-after: want 0 or more, not %s", stallAfter)
-	}
-	if stallAfter == 0 {
-		stallAfter = -1 // only the steps that set stall_after
+	if err := stall.CheckAfter(stallAfter); err != nil {
+		return fmt.Errorf("step-stall-after: %w", err)
 	}
 	server.Config.Services.Stalls = stall.New(server.Config.Services.Events, s, stall.Options{After: stallAfter})
 	server.Config.Services.Stalls.Start(ctx)
