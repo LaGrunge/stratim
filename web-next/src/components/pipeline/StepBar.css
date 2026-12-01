@@ -1,0 +1,85 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The step bar of the pipeline page (StepBar.tsx). */
+@layer components {
+  /* step summary bar */
+  .sum {
+    margin-top: 18px;
+    padding: 16px 0 18px;
+    border-top: 1px solid var(--line);
+  }
+  .bar {
+    display: flex;
+    gap: 3px;
+    height: 8px;
+  }
+  .bar i {
+    display: block;
+    border-radius: 2px;
+    background: var(--ok-q);
+    transition: flex-grow 0.3s;
+  }
+  .bar i.fail {
+    background: var(--fail);
+  }
+  .bar i.killed {
+    background: var(--ink);
+  }
+  .bar i.flaky {
+    background: var(--flaky);
+  }
+  .bar i.skip {
+    background: var(--ink3);
+    opacity: 0.5;
+  }
+  .bar i.run {
+    background: var(--run);
+  }
+  .bar i.pend,
+  .bar i.unknown {
+    background: var(--line2);
+  }
+  .chips {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+    align-items: center;
+  }
+  .chip {
+    height: 30px;
+    padding: 0 11px 0 9px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink2);
+    border: 1px solid transparent;
+  }
+  .chip b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .chip.on {
+    background: var(--fail-t);
+    border-color: var(--fail-l);
+  }
+  .chips .r {
+    margin-left: auto;
+    color: var(--ink3);
+    font-size: 13.5px;
+  }
+}

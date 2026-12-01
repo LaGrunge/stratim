@@ -488,3 +488,7 @@ What the stream does not tell:
 ### Restarting safely
 
 `POST /api/v2/pipelines/{pipeline_id}/restart` answers 201 with the new pipeline, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. With an `Idempotency-Key` header of at most 200 bytes, a request sent again with the same key within an hour answers with the pipeline the first one made, with `Idempotent-Replayed: true`, instead of making another; a key used for another pipeline or `failed_only` answers 409. The keys are kept by the server process, per user and bot token. A pipeline whose config selects none of its workflows any more is not made: 409 `conflict`.
+
+### Canceling
+
+`POST /api/v2/pipelines/{pipeline_id}/cancel` cancels a pending, running or blocked pipeline and answers 200 with it, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. It needs push access to the repository, as a restart does; a [bot token](96-bot-tokens.md) needs the `restart` scope. The body is optional: `{"reason": "…"}`, at most 200 bytes, recorded in the calls of a bot token. A pipeline that finished already answers 409 `conflict`, so a cancel sent again answers 409 once the first one took: sending it again is safe, and it needs no `Idempotency-Key`. Workflows the agents still run may end a little later, after their finalizers; a cancel of a canceled pipeline whose finalizers still run stops those too.

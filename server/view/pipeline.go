@@ -89,7 +89,10 @@ type PipelineView struct {
 
 // StepView is a step as API v2 tells of it, named as the events name it.
 type StepView struct {
-	ID         int64  `json:"id"`
+	ID int64 `json:"id"`
+	// PID is the step's number in its pipeline, in the order it was planned
+	// to run: stable from one run of the pipeline to the next.
+	PID        int    `json:"pid"`
 	Name       string `json:"name"`
 	WorkflowID int64  `json:"workflow_id"`
 	Workflow   string `json:"workflow"`
@@ -130,7 +133,10 @@ type CauseView struct {
 
 // WorkflowView is a workflow of a PipelineSummary, with its steps.
 type WorkflowView struct {
-	ID         int64      `json:"id"`
+	ID int64 `json:"id"`
+	// PID is the workflow's number in its pipeline, as the links of the
+	// commit statuses carry it (?workflow=).
+	PID        int        `json:"pid"`
 	Name       string     `json:"name"`
 	Status     string     `json:"status"`
 	StartedAt  string     `json:"started_at,omitempty"`
@@ -234,7 +240,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 
 func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 	v := StepView{
-		ID: s.ID, Name: s.Name, WorkflowID: w.ID, Workflow: w.Name, Status: string(s.State),
+		ID: s.ID, PID: s.PID, Name: s.Name, WorkflowID: w.ID, Workflow: w.Name, Status: string(s.State),
 		Ignored:   summary.Failed(s.State) && s.Failure == model.FailureIgnore,
 		StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error, MaxText),
 		Cause: causes.of(s),
@@ -258,7 +264,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 	}
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
-			ID: w.ID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
+			ID: w.ID, PID: w.PID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
 			Error: cut(w.Error, MaxText), Steps: make([]StepView, 0, len(w.Children)),
 		}
 		for _, s := range w.Children {

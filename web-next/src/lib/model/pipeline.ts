@@ -14,7 +14,7 @@
 
 // What the pipeline page derives from a summary: status kinds, counts, the
 // groups that need attention and the rows of the navigator tree.
-import type { Cause, PipelineSummary, Status, Step, Workflow } from '../api/types';
+import type { Cause, Pipeline, PipelineSummary, Status, Step, Workflow } from '../api/types';
 
 /** The look of a status: each has its own glyph shape, not only a color. */
 export type Kind = 'ok' | 'fail' | 'run' | 'pend' | 'skip' | 'killed' | 'flaky' | 'unknown';
@@ -155,6 +155,105 @@ export function ago(iso: string | undefined, now: number): string {
 export function num(n: number): string {
   // not toLocaleString: its first call loads ICU data, 30 ms on a slow CPU
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
+}
+
+// ---------- run order ----------
+
+/**
+ * Items in run order: by pid, the place the config gives each, which is the
+ * same from run to run (not by start time: steps of a workflow that run side
+ * by side would swap places between runs). Steps not started yet, skipped or
+ * retried keep their place. Without a pid on every item, the order the server
+ * sent, which it reads by pid; equal pid values keep it too. The same array when it
+ * is already in order, so that memoised rows keep their props.
+ */
+export function inRunOrder<T extends { pid?: number }>(items: readonly T[]): readonly T[] {
+  if (items.length < 2 || !items.every((x) => x.pid !== undefined)) return items;
+  let sorted = true;
+  for (let i = 1; i < items.length && sorted; i++) if (items[i - 1]!.pid! > items[i]!.pid!) sorted = false;
+  if (sorted) return items;
+  return items
+    .map((x, i) => [x, i] as const)
+    .sort(([a, i], [b, j]) => a.pid! - b.pid! || i - j)
+    .map(([x]) => x);
+}
+
+/** The summary with its workflows and their steps in run order: the same objects where nothing moved. */
+export function inRunOrderPipeline(p: PipelineSummary): PipelineSummary {
+  let changed = false;
+  const wfs = inRunOrder(p.workflows).map((w) => {
+    const ordered = inRunOrder(w.steps);
+    if (ordered === w.steps) return w;
+    changed = true;
+    return { ...w, steps: ordered as Step[] };
+  });
+  if (!changed && wfs.every((w, i) => w === p.workflows[i])) return p;
+  return { ...p, workflows: wfs };
+}
+
+/**
+ * The pid of a workflow, as the forge's status links name it: the
+ * server's, else its place from 1 (workflows are numbered first, from 1).
+ */
+export function workflowPid(p: PipelineSummary, w: Workflow): number {
+  return w.pid ?? p.workflows.indexOf(w) + 1;
+}
+
+export interface DeepLink {
+  workflow: Workflow;
+  /** its leading failed (else killed) step, opened at its cause line */
+  step?: Step;
+  line?: number;
+}
+
+/**
+ * Where ?workflow=PID leads: the workflow's leading failed step, by the rule
+ * the page leads with (attention), else its first killed step; none when the
+ * pid names no workflow. A workflow with neither is shown, not opened.
+ */
+export function deepLink(p: PipelineSummary, pid: number, causes: Map<number, Cause>): DeepLink | undefined {
+  const workflow = p.workflows.find((w) => workflowPid(p, w) === pid);
+  if (!workflow) return undefined;
+  const g = attention({ ...p, workflows: [workflow] }, causes).find(
+    (x) => x.kind === 'cause' || x.kind === 'fail' || x.kind === 'killed',
+  );
+  const step = g?.steps[0];
+  if (!step) return { workflow };
+  return { workflow, step, line: (causes.get(step.id) ?? step.cause)?.line };
+}
+
+/** What a run in a list of runs came to, in a phrase its data supports. */
+export function runPhrase(p: Pipeline, now: number): string {
+  const kind = kindOf(p.status);
+  const failed = p.steps_failed;
+  const steps = (n: number) => `${n} step${n === 1 ? '' : 's'}`;
+  switch (kind) {
+    case 'run':
+      return `running · ${p.steps_ok} of ${p.steps_total} passed${failed ? ` · ${failed} failed already` : ''}`;
+    case 'pend':
+      return p.status === 'blocked' ? 'waiting for approval' : 'queued';
+    case 'ok':
+      return `passed in ${human(spanSeconds(p.started_at, p.finished_at, now))}`;
+    case 'fail': {
+      if (!failed) return p.status === 'error' ? 'errored' : 'failed';
+      const cause = p.failed_steps?.find((s) => s.cause)?.cause;
+      return `${steps(failed)} failed${cause ? ` · ${cause.kind}` : ''}`;
+    }
+    case 'killed':
+      return 'killed';
+    case 'skip':
+      return p.status === 'declined' ? 'declined' : 'canceled';
+    default:
+      return p.status;
+  }
+}
+
+/** The newest run before this one that passed: "Last passed in #N". */
+export function lastPassed(runs: readonly Pipeline[], current: Pipeline): Pipeline | undefined {
+  let best: Pipeline | undefined;
+  for (const r of runs)
+    if (r.number < current.number && kindOf(r.status) === 'ok' && (!best || r.number > best.number)) best = r;
+  return best;
 }
 
 export function steps(p: PipelineSummary): Step[] {

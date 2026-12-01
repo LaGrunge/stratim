@@ -122,6 +122,9 @@ type Whoami struct {
 	User WhoamiUser `json:"user"`
 	// Bot is the bot token the request is made with, if any.
 	Bot *BotTokenInfo `json:"bot,omitempty"`
+	// Csrf is the token the web UI sends in X-CSRF-TOKEN with every request
+	// but a GET; only of a request made with the session of a web browser.
+	Csrf string `json:"csrf,omitempty"`
 } //	@name	Whoami
 
 // WhoamiUser is the user a request is made by; with a bot token, its
@@ -184,7 +187,9 @@ func refuseBot(c *gin.Context) bool {
 // WhoamiV2
 //
 //	@Summary		Who the request is made by
-//	@Description	The user of the request; with a bot token, its owner and the token, scopes and expiry included.
+//	@Description	The user of the request; with a bot token, its owner and the token, scopes and expiry included. Of a
+//	@Description	request made with the session of a web browser, the csrf token the web UI sends with its other
+//	@Description	requests; never stored by a cache.
 //	@Router			/v2/whoami [get]
 //	@Produce		json
 //	@Success		200	{object}	Whoami
@@ -198,6 +203,15 @@ func WhoamiV2(c *gin.Context) {
 		info := newBotTokenInfo(bot, time.Now())
 		who.Bot = &info
 	}
+	if session.BySession(c) {
+		csrf, err := session.CsrfToken(user)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		who.Csrf = csrf
+	}
+	c.Header("Cache-Control", "private, no-store")
 	c.JSON(http.StatusOK, who)
 }
 

@@ -9,6 +9,9 @@ local images = {
   xgo: 'docker.io/techknowlogick/xgo:go-1.27.x',
   trivy: 'docker.io/woodpeckerci/plugin-trivy:1.6.1',
   golangciLint: 'golangci/golangci-lint:v2.15.0',
+  // the browsers of web-next's page tests: the exact @playwright/test of
+  // web-next/pnpm-lock.yaml, else Playwright finds no browsers it can drive
+  playwright: 'mcr.microsoft.com/playwright:v1.65.1-noble',
 };
 
 {

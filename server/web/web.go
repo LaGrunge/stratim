@@ -28,6 +28,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 	"go.woodpecker-ci.org/woodpecker/v3/web"
 	webnext "go.woodpecker-ci.org/woodpecker/v3/web-next"
 )
@@ -70,8 +71,12 @@ func New() (*gin.Engine, error) {
 	// files the old one is served, as before it was
 	if nextFS, err := nextHTTPFS(); err != nil {
 		log.Warn().Err(err).Msgf("web-next cannot be read: %s%s/ is not served", rootPath, NextPath)
+		links.SetNextServed(false)
 	} else {
-		newNextUI(nextFS, rootPath).register(e)
+		next := newNextUI(nextFS, rootPath)
+		next.register(e)
+		// commit statuses link to the old UI while the new one has no pages
+		links.SetNextServed(next.index != nil)
 	}
 
 	e.NoRoute(handleIndex)

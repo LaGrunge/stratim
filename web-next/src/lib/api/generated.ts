@@ -60,6 +60,10 @@ export interface BotTokenRequest {
   scopes?: string[];
 }
 
+export interface CancelRequest {
+  reason?: string;
+}
+
 export interface Error {
   error?: ErrorBody;
 }
@@ -442,6 +446,7 @@ export interface StepView {
   id?: number;
   ignored?: boolean;
   name?: string;
+  pid?: number;
   started_at?: string;
   status?: string;
   workflow?: string;
@@ -462,6 +467,7 @@ export interface WaitResult {
 
 export interface Whoami {
   bot?: BotToken;
+  csrf?: string;
   user?: WhoamiUser;
 }
 
@@ -475,6 +481,7 @@ export interface WorkflowView {
   finished_at?: string;
   id?: number;
   name?: string;
+  pid?: number;
   started_at?: string;
   status?: string;
   steps?: StepView[];
@@ -596,6 +603,15 @@ export interface Paths {
       query: never;
       header: never;
       body: never;
+      response: PipelineSummary;
+    };
+  };
+  '/v2/pipelines/{pipeline_id}/cancel': {
+    post: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: CancelRequest;
       response: PipelineSummary;
     };
   };

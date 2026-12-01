@@ -234,12 +234,12 @@ export const SHAPES: Shape[] = [
   {
     id: 9102,
     number: 4502,
-    title: 'MCOL-5498 Bump DuckDB pin',
+    title: 'MCOL-5512 Fix join pushdown for outer joins',
     author: 'denis',
     commit: '7be44f0a1b2c3d4e5f60718293a4b5c6d7e8f901',
-    source: 'feat/mcol-5498',
+    source: 'feat/mcol-5512',
     target: 'stable-23.10',
-    pr: '3309',
+    pr: '3312',
     finishedAgo: 50 * 3600,
     specials: {},
   },
@@ -274,6 +274,8 @@ export function buildPipeline(shape: Shape, now: number): PipelineSummary {
       const d = durations[wi]![si]!;
       const s: Step = {
         id,
+        // as the server numbers them: the workflows 1…6, then their steps
+        pid: WORKFLOWS.length + seq,
         name,
         workflow_id: wid,
         workflow: wfName,
@@ -298,7 +300,15 @@ export function buildPipeline(shape: Shape, now: number): PipelineSummary {
       : steps.some((s) => s.status === 'killed')
         ? 'killed'
         : 'success';
-    wfs.push({ id: wid, name: wfName, status: worst, started_at: iso(wfStart), finished_at: iso(t), steps });
+    wfs.push({
+      id: wid,
+      pid: wi + 1,
+      name: wfName,
+      status: worst,
+      started_at: iso(wfStart),
+      finished_at: iso(t),
+      steps,
+    });
   });
   const all = wfs.flatMap((w) => w.steps);
   const failed = all.filter((s) => s.status === 'failure');

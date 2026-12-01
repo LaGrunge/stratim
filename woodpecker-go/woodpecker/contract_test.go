@@ -65,6 +65,7 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"Meta":             reflect.TypeFor[Meta](),
 		"MetaStatus":       reflect.TypeFor[MetaStatus](),
 		"MetaRange":        reflect.TypeFor[MetaRange](),
+		"Whoami":           reflect.TypeFor[Whoami](),
 		"ErrorBody":        reflect.TypeFor[apiError]().Field(0).Type,
 	} {
 		def, ok := contract.Definitions[name]

@@ -1,0 +1,149 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The right column's run details and the runs of the pull request (or the
+// branch) of a pipeline.
+import { Link } from '@tanstack/react-router';
+import type { Pipeline, PipelineSummary } from '../../lib/api/types';
+import { ago, countSteps, human, kindOf, runPhrase, spanSeconds } from '../../lib/model/pipeline';
+import { repoParams } from '../../lib/model/pipelines';
+import { Glyph, Icon } from '../glyphs';
+
+const TRIGGER_WORD: Record<string, string> = {
+  push: 'Push',
+  pull_request: 'Pull request',
+  pull_request_closed: 'Pull request closed',
+  pull_request_metadata: 'Pull request edited',
+  tag: 'Tag',
+  release: 'Release',
+  deployment: 'Deployment',
+  cron: 'Cron',
+  manual: 'Manual',
+};
+
+/** What the API tells of the run: rows without data are left out. */
+export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
+  const c = countSteps(p);
+  const wait = spanSeconds(p.created_at, p.started_at, now);
+  const ran = spanSeconds(p.started_at, p.finished_at, now);
+  const timing = [
+    ran !== undefined && (p.finished_at ? `ran ${human(ran)}` : `running ${human(ran)}`),
+    !p.finished_at && p.eta_s !== undefined && `about ${human(p.eta_s)} to go`,
+    wait !== undefined && `waited ${human(wait)} for agents`,
+    !p.started_at && p.created_at && `queued ${ago(p.created_at, now)}`,
+  ].filter(Boolean);
+  const trigger = TRIGGER_WORD[p.trigger] ?? p.trigger;
+  const rows: [string, React.ReactNode][] = [];
+  if (timing.length) rows.push(['Timing', timing.join(' · ')]);
+  rows.push([
+    'Changes',
+    <>
+      {p.commit_url ? (
+        <a className="mono lnk" href={p.commit_url} target="_blank" rel="noopener noreferrer">
+          {p.commit.slice(0, 7)}
+        </a>
+      ) : (
+        <span className="mono">{p.commit.slice(0, 7)}</span>
+      )}
+      {p.author && ` by ${p.author}`}
+      {p.title && ` · ${p.title}`}
+    </>,
+  ]);
+  rows.push([
+    'Trigger',
+    p.pull_request
+      ? `${trigger} #${p.pull_request}${p.target_branch ? ` into ${p.target_branch}` : ''}`
+      : `${trigger}${p.branch ? ` on ${p.branch}` : ''}`,
+  ]);
+  rows.push([
+    'Steps',
+    [
+      `${c.ok + c.flaky} of ${c.total - c.skip} passed`,
+      c.fail && `${c.fail} failed`,
+      c.killed && `${c.killed} killed`,
+      c.flaky && `${c.flaky} on retry`,
+      c.run && `${c.run} running`,
+      c.pend && `${c.pend} waiting`,
+      c.skip && `${c.skip} skipped`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  ]);
+  return (
+    <section className="sec det">
+      <h2>Run details</h2>
+      <div className="rows">
+        {rows.map(([k, v]) => (
+          <div className="row" key={k}>
+            <span className="k">{k}</span>
+            <span className="v">{v}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function Runs({
+  p,
+  runs,
+  scope,
+  now,
+}: {
+  p: PipelineSummary;
+  runs: Pipeline[];
+  scope: 'pr' | 'branch';
+  now: number;
+}) {
+  return (
+    <section className="sec runs" data-testid="runs">
+      <h2>
+        {scope === 'pr' ? (
+          'Runs of this pull request'
+        ) : (
+          <>
+            Recent runs on <span className="mono">{p.branch}</span>
+          </>
+        )}{' '}
+        <span className="c">{runs.length}</span>
+      </h2>
+      <div className="rows">
+        {runs.map((r) => {
+          const cur = r.id === p.id;
+          return (
+            <Link
+              key={r.id}
+              to="/r/$owner/$repo/p/$number"
+              params={{ ...repoParams(r.repo), number: String(r.number) }}
+              className={'row' + (cur ? ' sel' : '')}
+              aria-current={cur ? 'page' : undefined}
+              data-testid={'run-' + r.number}
+            >
+              <Glyph kind={kindOf(r.status)} size={14} label={r.status} />
+              <span className="num">#{r.number}</span>
+              <span className="t">
+                <span className="mono i3">{r.commit.slice(0, 7)}</span> · {runPhrase(r, now)}
+                {cur && <span className="i3"> · this run</span>}
+              </span>
+              <span className="when">{ago(r.finished_at ?? r.started_at ?? r.created_at, now)}</span>
+              <span className="chev">
+                <Icon name="chev-r" />
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

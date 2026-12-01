@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -63,12 +64,23 @@ func Bot(c *gin.Context) *model.BotToken {
 }
 
 // SetBotAuditReason records the reason a caller gave for a write, for the
-// audit line of the call.
+// audit line of the call: its first botReasonLimit bytes, cut where a
+// character starts.
 func SetBotAuditReason(c *gin.Context, reason string) {
-	if len(reason) > botReasonLimit {
-		reason = reason[:botReasonLimit]
+	c.Set(botReasonKey, cutReason(reason))
+}
+
+// cutReason is the reason cut to at most botReasonLimit bytes, not within
+// a UTF-8 character.
+func cutReason(reason string) string {
+	if len(reason) <= botReasonLimit {
+		return reason
 	}
-	c.Set(botReasonKey, reason)
+	cut := botReasonLimit
+	for cut > 0 && !utf8.RuneStart(reason[cut]) {
+		cut--
+	}
+	return reason[:cut]
 }
 
 // SetBotAuditTarget records what a call of a route audited with

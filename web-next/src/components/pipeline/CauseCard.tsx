@@ -1,0 +1,124 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The first cause card of the overview: the leading failed step's cause, its
+// excerpt, and the brief for a coding agent.
+import { Link } from '@tanstack/react-router';
+import type { Cause, Pipeline, PipelineSummary, Step } from '../../lib/api/types';
+import { kindOf, num, type AttentionGroup } from '../../lib/model/pipeline';
+import { repoParams } from '../../lib/model/pipelines';
+import { buildBrief } from '../../lib/model/brief';
+import { useShortcuts } from '../../lib/hooks';
+import { useCopy } from '../../lib/clipboard';
+import { Glyph, Icon } from '../glyphs';
+import { paint } from './LogView';
+import './CauseCard.css';
+
+export function CauseCard({
+  p,
+  group,
+  groups,
+  causes,
+  passed,
+  onOpen,
+}: {
+  p: PipelineSummary;
+  group?: AttentionGroup;
+  groups: AttentionGroup[];
+  causes: Map<number, Cause>;
+  passed?: Pipeline;
+  onOpen: (s: Step, at?: number) => void;
+}) {
+  const { copy, state } = useCopy();
+  const step = group?.steps[0];
+  const cause = group?.cause;
+  useShortcuts({ l: () => step && onOpen(step, cause?.line) });
+  if (!group || !step) {
+    const k = kindOf(p.status);
+    return (
+      <section className="cause none">
+        <div className="lab">
+          <Glyph kind={k === 'run' || k === 'pend' ? k : 'ok'} size={14} />
+          <span>{k === 'run' || k === 'pend' ? 'No step has failed so far.' : 'No step failed.'}</span>
+        </div>
+      </section>
+    );
+  }
+  const brief = () => buildBrief(p, groups, causes, location.href.replace(/\?.*$/, ''));
+  const copied = state('brief');
+  return (
+    <section className="cause" data-testid="first-cause">
+      <div className="lab">
+        <Glyph kind="cause" size={14} />
+        <b>First cause</b>
+        <span>{cause ? `${cause.kind} · confidence ${cause.confidence}` : 'looking for it in the log…'}</span>
+        {cause?.line && <span className="r">line {num(cause.line)}</span>}
+      </div>
+      <h2 className="ch">
+        {cause ? cause.title : `${step.workflow} › ${step.name} failed, exit ${step.exit_code ?? '?'}`}
+      </h2>
+      <p>
+        {group.steps.length > 1 ? (
+          <>
+            <b>Same cause in {group.steps.length} steps</b>:{' '}
+            {group.steps.map((s) => `${s.workflow} › ${s.name}`).join(', ')}.
+          </>
+        ) : (
+          <>
+            In <span className="mono">{step.name}</span> on {step.workflow}, exit {step.exit_code ?? '?'}.
+          </>
+        )}
+        {passed && (
+          <>
+            {' '}
+            Last passed in{' '}
+            <Link
+              to="/r/$owner/$repo/p/$number"
+              params={{ ...repoParams(passed.repo), number: String(passed.number) }}
+              className="lnk"
+              data-testid="last-passed"
+            >
+              #{passed.number}
+            </Link>
+            .
+          </>
+        )}
+      </p>
+      <div className="ex">
+        {cause?.excerpt?.map((l) => (
+          <div key={l.n} className={l.n === cause.line ? 'hit' : undefined}>
+            <span className="n">{l.n}</span>
+            <span className={l.n > (cause.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
+              {paint(l.text)}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="acts">
+        <button className="btn pri" onClick={() => onOpen(step, cause?.line)} data-testid="open-log-at-cause">
+          Open log at cause<kbd>l</kbd>
+        </button>
+        <button
+          className={'btn' + (copied === 'copied' ? ' done' : '')}
+          onClick={() => void copy('brief', brief)}
+          title="Copy a Markdown brief of this failure for a coding agent"
+          data-testid="brief"
+        >
+          <Icon name={copied === 'copied' ? 'check' : 'brief'} />
+          {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Could not copy' : 'Brief for an agent'}
+        </button>
+      </div>
+    </section>
+  );
+}

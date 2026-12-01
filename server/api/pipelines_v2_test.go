@@ -152,7 +152,7 @@ func TestPipelinesV2Pages(t *testing.T) {
 		Commit: "bbbb2222", PullRequest: "7", Title: "Fix it", Status: "failure", CreatedAt: view.TimeAt(ps[1].Created),
 		StepsTotal: 2, StepsOK: 1, StepsFailed: 1,
 		FailedSteps: []view.StepView{{
-			ID: failed.FailedSteps[0].ID, Name: "test", WorkflowID: failed.FailedSteps[0].WorkflowID, Workflow: "build",
+			ID: failed.FailedSteps[0].ID, PID: 2, Name: "test", WorkflowID: failed.FailedSteps[0].WorkflowID, Workflow: "build",
 			Status: "failure", ExitCode: new(1), StartedAt: "1970-01-01T00:01:40Z", FinishedAt: "1970-01-01T00:02:40Z",
 			DurationS: new(int64(60)),
 		}},
@@ -286,6 +286,34 @@ func TestPipelineV2Summary(t *testing.T) {
 	resp = env.fetch(t, "/api/v2/pipelines?repo=me/mine", "If-None-Match", strings.TrimPrefix(pageTag, "W/")) // compared weakly
 	resp.Body.Close()
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
+}
+
+// The summary tells the pids of workflows and steps as stored, not their
+// places: those of a pipeline whose workflow 2 was not selected skip it.
+func TestPipelineV2PIDs(t *testing.T) {
+	env := newEventsV2Env(t)
+	p := &model.Pipeline{RepoID: env.mine.ID, Number: 1, Event: model.EventPush, Branch: "main", Status: model.StatusSuccess}
+	require.NoError(t, env.store.CreatePipeline(p))
+	step := func(pid, ppid int, name string) *model.Step {
+		return &model.Step{
+			UUID: fmt.Sprintf("%d-%d", p.ID, pid), PipelineID: p.ID, PID: pid, PPID: ppid, Name: name, State: model.StatusSuccess,
+		}
+	}
+	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{
+		{PipelineID: p.ID, PID: 1, Name: "build", State: model.StatusSuccess, Children: []*model.Step{step(4, 1, "compile")}},
+		{PipelineID: p.ID, PID: 3, Name: "test", State: model.StatusSuccess, Children: []*model.Step{step(5, 3, "unit"), step(6, 3, "lint")}},
+	}))
+
+	sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", p.ID))
+	require.Len(t, sum.Workflows, 2)
+	assert.Equal(t, "build", sum.Workflows[0].Name)
+	assert.Equal(t, 1, sum.Workflows[0].PID)
+	assert.Equal(t, "test", sum.Workflows[1].Name)
+	assert.Equal(t, 3, sum.Workflows[1].PID)
+	require.Len(t, sum.Workflows[0].Steps, 1)
+	assert.Equal(t, 4, sum.Workflows[0].Steps[0].PID)
+	require.Len(t, sum.Workflows[1].Steps, 2)
+	assert.Equal(t, []int{5, 6}, []int{sum.Workflows[1].Steps[0].PID, sum.Workflows[1].Steps[1].PID})
 }
 
 // userLookups are the queries the test server makes of each request before

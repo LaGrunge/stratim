@@ -1,6 +1,7 @@
 // The web UI: install, lint, format, typecheck, test. And web-next, the new
 // UI being built beside it: typecheck, format, unit tests, build and its size
-// budgets (its Playwright speed budgets join CI in U4).
+// budgets, and the Playwright tests of the pipeline page (its Playwright
+// speed budgets join CI in U4).
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
@@ -32,5 +33,16 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
     next('next-gen-types-check', ['pnpm gen:types --check'], afterNextInstall),
     // builds, then checks JS ≤ 200 KB and CSS ≤ 15 KB gzip
     next('next-size', ['pnpm size'], { depends_on: ['next-install-dependencies', 'next-format-check'] }),
+    // the pipeline page's tests in Chromium, against a fixture build. Its own
+    // install in a copy of web-next: the node_modules of the steps above are
+    // for musl (alpine), this image is glibc, and they run meanwhile
+    s.step('next-e2e', ci.images.playwright, ci.pnpm([
+      'mkdir -p /tmp/e2e',
+      'tar -c --exclude=./node_modules --exclude=./dist --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e',
+      'cd /tmp/e2e',
+      'pnpm install --frozen-lockfile',
+      'pnpm build:fixtures',
+      'pnpm exec playwright test tests/pipeline.spec.ts',
+    ]), { directory: 'web-next/', when: onChangeNext, depends_on: [] }),
   ],
 }

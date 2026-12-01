@@ -35,6 +35,8 @@ import {
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const ROW_H = { root: 34, wf: 38, step: 30 } as const;
 
 /** Typing in a field must not move the tree. */
@@ -149,18 +151,24 @@ export function Navigator({
 
   return (
     <section className="tree" aria-label="Steps">
-      <div className="na">
-        <button className="nah" onClick={() => setNaOpen((o) => !o)} aria-expanded={naOpen}>
-          <Icon name={naOpen ? 'chev-d' : 'chev-r'} size={14} />
-          <span className="h">Needs attention</span>
-          <span className="c">
-            {groups.reduce((n, g) => n + g.steps.length, 0)} steps · {groups.length} groups
-          </span>
-          <span className="pin">pinned</span>
-        </button>
-        {naOpen &&
-          groups.map((g) => <AttentionGroupRows key={g.key} g={g} selected={selected} onOpen={onOpen} now={now} />)}
-      </div>
+      {groups.length > 0 && (
+        <div className="na">
+          <button className="nah" onClick={() => setNaOpen((o) => !o)} aria-expanded={naOpen}>
+            <Icon name={naOpen ? 'chev-d' : 'chev-r'} size={14} />
+            <span className="h">Needs attention</span>
+            <span className="c">
+              {plural(
+                groups.reduce((n, g) => n + g.steps.length, 0),
+                'step',
+              )}{' '}
+              · {plural(groups.length, 'group')}
+            </span>
+            <span className="pin">pinned</span>
+          </button>
+          {naOpen &&
+            groups.map((g) => <AttentionGroupRows key={g.key} g={g} selected={selected} onOpen={onOpen} now={now} />)}
+        </div>
+      )}
       <div className="tf">
         <label className="grep">
           <Icon name="search" size={14} />
@@ -201,7 +209,7 @@ export function Navigator({
                     <Icon name="chev-d" size={14} />
                   </span>
                   <Glyph kind={pk} size={14} />
-                  <span className="nm">Pipeline #{p.number} · attempt 1</span>
+                  <span className="nm">Pipeline #{p.number}</span>
                   <span className="cnt">
                     {counts.ok + counts.flaky} of {counts.total}
                   </span>

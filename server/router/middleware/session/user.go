@@ -40,6 +40,23 @@ func User(c *gin.Context) *model.User {
 	return u
 }
 
+// sessionKey marks a request authenticated by the session of a web browser.
+const sessionKey = "user-session"
+
+// BySession tells whether the user of the request was authenticated by the
+// session of a web browser, not by a token.
+func BySession(c *gin.Context) bool {
+	return c.GetBool(sessionKey)
+}
+
+// CsrfToken is the token a web browser sends in X-CSRF-TOKEN with every
+// request but a GET made with the session of the user.
+func CsrfToken(user *model.User) (string, error) {
+	t := token.New(token.CsrfToken)
+	t.Set("user-id", strconv.FormatInt(user.ID, 10))
+	return t.Sign(user.Hash)
+}
+
 func SetUser() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// a bot token is the only credential of a request that carries one
@@ -75,6 +92,7 @@ func SetUser() gin.HandlerFunc {
 					c.AbortWithStatus(http.StatusUnauthorized)
 					return
 				}
+				c.Set(sessionKey, true)
 			}
 		}
 		c.Next()

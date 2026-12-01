@@ -1,0 +1,385 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The header of the pipeline page: where it is, its title and status, and
+// what can be done with it: restart or cancel, its pull request or commit on
+// the forge, and a menu of the rest. Restart and cancel are shown to everyone
+// (the summary does not say who may act); a refusal says why under the header.
+import { memo, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
+import type { PipelineSummary } from '../../lib/api/types';
+import { actionError, canCancel, restartOffer, type Action } from '../../lib/model/actions';
+import {
+  ago,
+  clock,
+  human,
+  kindOf,
+  repoTag,
+  spanSeconds,
+  splitTicket,
+  statusWord,
+  type Counts,
+} from '../../lib/model/pipeline';
+import { hhmm, repoParams } from '../../lib/model/pipelines';
+import { usePopover, useShortcuts } from '../../lib/hooks';
+import { useCopy } from '../../lib/clipboard';
+import { Glyph, Icon } from '../glyphs';
+import './Header.css';
+
+/** The forge's name from one of its URLs; "the forge" when it is not one this client knows. */
+export function forgeName(url: string | undefined): string {
+  let host = '';
+  try {
+    host = new URL(url ?? '').hostname;
+  } catch {
+    return 'the forge';
+  }
+  if (host === 'github.com' || host.endsWith('.github.com')) return 'GitHub';
+  if (host.includes('gitlab')) return 'GitLab';
+  if (host === 'codeberg.org') return 'Codeberg';
+  if (host.includes('bitbucket')) return 'Bitbucket';
+  return host || 'the forge';
+}
+
+/** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
+function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: string }[] {
+  const out: { label: string; href: string; mono?: string }[] = [];
+  if (p.pull_request && p.pull_request_url)
+    out.push({ label: `Pull request #${p.pull_request}`, href: p.pull_request_url });
+  if (p.commit_url) out.push({ label: 'Commit', mono: p.commit.slice(0, 7), href: p.commit_url });
+  // a branch page only where its URL is known: GitHub's /tree/; a PR's branch may be on a fork
+  const base = p.commit_url && forgeName(p.commit_url) === 'GitHub' ? p.commit_url.replace(/\/commit\/[^/]+$/, '') : '';
+  if (base && !p.pull_request && p.branch && p.trigger !== 'tag')
+    out.push({
+      label: 'Branch',
+      mono: p.branch,
+      href: `${base}/tree/${p.branch.split('/').map(encodeURIComponent).join('/')}`,
+    });
+  return out;
+}
+
+function openExternal(href: string) {
+  window.open(href, '_blank', 'noopener,noreferrer');
+}
+
+export const Header = memo(function Header({
+  p,
+  owner,
+  repo,
+  now,
+  counts,
+}: {
+  p: PipelineSummary;
+  owner: string;
+  repo: string;
+  now: number;
+  counts: Counts;
+}) {
+  const kind = kindOf(p.status);
+  const [key, title] = splitTicket(p.title);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState<Action | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [confirming, setConfirming] = useState(false);
+  const offer = restartOffer(p.status, counts.fail + counts.killed);
+  const cancelable = canCancel(p.status);
+  const links = forgeLinks(p);
+  const primary = links[0];
+
+  // a new pipeline page starts without the note of the one before
+  useEffect(() => {
+    setError(undefined);
+    setConfirming(false);
+  }, [p.id]);
+
+  const restart = async () => {
+    if (!offer || busy) return;
+    setBusy('restart');
+    setError(undefined);
+    try {
+      const s = await restartPipeline(qc, p.id, offer === 'failed');
+      // the new pipeline's page opens from the cache: its summary is the answer
+      qc.setQueryData(keys.pipeline(s.id), s);
+      qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
+      await navigate({
+        to: '/r/$owner/$repo/p/$number',
+        params: { ...repoParams(s.repo), number: String(s.number) },
+      });
+    } catch (e) {
+      setError(actionError('restart', p.repo, e));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const cancel = async () => {
+    if (busy) return;
+    setConfirming(false);
+    setBusy('cancel');
+    setError(undefined);
+    try {
+      const s = await cancelPipeline(qc, p.id);
+      qc.setQueryData(keys.pipeline(p.id), s);
+    } catch (e) {
+      setError(actionError('cancel', p.repo, e));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  useShortcuts({
+    r: () => void restart(),
+    u: () => primary && openExternal(primary.href),
+    C: () => cancelable && !busy && setConfirming(true),
+  });
+
+  return (
+    <>
+      <div className="crumbs">
+        <span className="tag">{repoTag(repo)}</span>
+        <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
+          {repo}
+        </Link>
+        {p.pull_request && (
+          <>
+            <span>/</span>
+            <span className="i2">Pull request #{p.pull_request}</span>
+          </>
+        )}
+        <span>/</span>
+        <span>Pipeline #{p.number}</span>
+      </div>
+      <div className="head">
+        <Glyph kind={kind} size={22} label={statusWord(p.status, kind)} />
+        <h1>
+          {key && <span className="k">{key} </span>}
+          {title || p.commit.slice(0, 7)}
+        </h1>
+        {offer && (
+          <button
+            className={'btn' + (offer === 'failed' ? ' pri' : '')}
+            onClick={() => void restart()}
+            disabled={!!busy}
+            aria-busy={busy === 'restart'}
+            data-testid="restart"
+            title={
+              offer === 'failed' ? 'Restart the failed workflows as a new pipeline' : 'Run it again as a new pipeline'
+            }
+          >
+            <Icon name="restart" />
+            {busy === 'restart' ? 'Restarting…' : offer === 'failed' ? 'Restart failed' : 'Restart'}
+            <kbd>r</kbd>
+          </button>
+        )}
+        {cancelable &&
+          (confirming ? (
+            <CancelConfirm onYes={() => void cancel()} onNo={() => setConfirming(false)} />
+          ) : (
+            <button
+              className="btn"
+              onClick={() => setConfirming(true)}
+              disabled={!!busy}
+              aria-busy={busy === 'cancel'}
+              data-testid="cancel"
+              title="Cancel the pipeline (Shift C)"
+            >
+              <Icon name="x" />
+              {busy === 'cancel' ? 'Cancelling…' : 'Cancel'}
+            </button>
+          ))}
+        {primary && (
+          <a className="btn" href={primary.href} target="_blank" rel="noopener noreferrer" data-testid="forge-primary">
+            {primary.label}
+            {primary.mono && <span className="mono">{primary.mono}</span>}
+            <kbd>u</kbd>
+          </a>
+        )}
+        {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href)} />}
+        <MoreMenu p={p} />
+      </div>
+      <div className="meta">
+        <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
+        {(p.source_branch || p.branch) && (
+          <>
+            <span className="dot">·</span>
+            <span>
+              <span className="mono">{p.source_branch ?? p.branch}</span>
+              {p.target_branch && (
+                <>
+                  {' → '}
+                  <span className="mono">{p.target_branch}</span>
+                </>
+              )}
+            </span>
+          </>
+        )}
+        <span className="dot">·</span>
+        <span>
+          <span className="mono">{p.commit.slice(0, 7)}</span>
+          {p.author && ` by ${p.author}`}
+        </span>
+        <Timing p={p} now={now} />
+        {/* attempts: a switcher goes here once the API tells a pipeline's attempts */}
+      </div>
+      {error && (
+        <div className="act-note" role="alert" data-testid="action-error">
+          <Glyph kind="fail" size={12} />
+          <span>{error}</span>
+          <button className="btn sm icon quiet" aria-label="Dismiss" onClick={() => setError(undefined)}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+});
+
+/** started 16:39, running 31:20 · ETA 17:35, in ~25 min — or ran 47m 12s · finished 8 min ago. */
+function Timing({ p, now }: { p: PipelineSummary; now: number }) {
+  const parts: string[] = [];
+  if (p.finished_at) {
+    const ran = spanSeconds(p.started_at, p.finished_at, now);
+    if (ran !== undefined) parts.push('ran ' + human(ran));
+    parts.push('finished ' + ago(p.finished_at, now));
+  } else if (p.started_at) {
+    parts.push(`started ${hhmm(p.started_at)}, running ${clock(spanSeconds(p.started_at, undefined, now))}`);
+    if (p.eta_s !== undefined) {
+      const at = new Date(now + p.eta_s * 1000).toISOString();
+      parts.push(`ETA ${hhmm(at)}, in ~${Math.max(1, Math.round(p.eta_s / 60))} min`);
+    }
+  } else if (p.created_at) {
+    parts.push((p.status === 'blocked' ? 'waiting for approval since ' : 'queued ') + ago(p.created_at, now));
+  }
+  return (
+    <>
+      {parts.map((t) => (
+        <span key={t.slice(0, 4)} className="tm">
+          <span className="dot">·</span>
+          <span>{t}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** In place of the Cancel button: "Cancel pipeline? Yes / No"; Esc is No. */
+function CancelConfirm({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
+  const noRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    noRef.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onNo();
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    return () => document.removeEventListener('keydown', key, true);
+  }, [onNo]);
+  return (
+    <div className="confirm" role="group" aria-label="Cancel the pipeline?" data-testid="cancel-confirm">
+      <span>Cancel pipeline?</span>
+      <button className="btn sm danger" onClick={onYes} data-testid="cancel-yes">
+        Yes, cancel
+      </button>
+      <button className="btn sm" ref={noRef} onClick={onNo}>
+        No<kbd>Esc</kbd>
+      </button>
+    </div>
+  );
+}
+
+function ForgeMenu({ links, name }: { links: { label: string; href: string; mono?: string }[]; name: string }) {
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+  return (
+    <div className="pop-anchor" ref={ref}>
+      <button
+        className="btn quiet forge"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen(!open)}
+        data-testid="forge-menu"
+      >
+        <Icon name="ext" size={15} />
+        on {name}
+        <Icon name="chev-d" size={14} />
+      </button>
+      {open && (
+        <div className="pop end" role="menu" aria-label={'On ' + name}>
+          {links.map((l) => (
+            <a
+              key={l.href}
+              role="menuitem"
+              className="pop-i"
+              href={l.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setOpen(false)}
+            >
+              <span className="pop-t">
+                {l.label} {l.mono && <span className="mono">{l.mono}</span>}
+              </span>
+              <Icon name="ext" size={14} />
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MoreMenu({ p }: { p: PipelineSummary }) {
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+  const { copy, state } = useCopy();
+  const word = (k: string, label: string) =>
+    state(k) === 'copied' ? 'Copied' : state(k) === 'failed' ? 'Could not copy' : label;
+  return (
+    <div className="pop-anchor" ref={ref}>
+      <button
+        className="btn icon"
+        aria-label="More actions"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen(!open)}
+        data-testid="more"
+      >
+        <Icon name="more" />
+      </button>
+      {open && (
+        <div className="pop end" role="menu" aria-label="More actions">
+          <button role="menuitem" className="pop-i" onClick={() => void copy('link', location.href)}>
+            <span className="pop-t">{word('link', 'Copy link')}</span>
+            {state('link') === 'copied' && <Icon name="check" size={14} />}
+          </button>
+          <button role="menuitem" className="pop-i" onClick={() => void copy('id', String(p.id))}>
+            <span className="pop-t">
+              {word('id', 'Copy pipeline id')} <span className="mono i3">{p.id}</span>
+            </span>
+            {state('id') === 'copied' && <Icon name="check" size={14} />}
+          </button>
+          {p.url && (
+            <a role="menuitem" className="pop-i" href={p.url} onClick={() => setOpen(false)}>
+              <span className="pop-t">Open in the old UI</span>
+              <Icon name="ext" size={14} />
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

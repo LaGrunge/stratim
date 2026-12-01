@@ -148,7 +148,7 @@ func TestStatusDeployment(t *testing.T) {
 	require.NoError(t, decodeErr)
 	assert.Equal(t, "success", body.State)
 	assert.Equal(t, "Pipeline was successful", body.Description)
-	assert.Contains(t, body.LogURL, "/repos/7/pipeline/9")
+	assert.Contains(t, body.LogURL, "/next/r/octocat/Hello-World/p/9")
 }
 
 var (

@@ -1,0 +1,93 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The step bar under the header: one segment per kind of step, its chips, and
+// how far a running pipeline has got.
+import { memo } from 'react';
+import type { PipelineSummary } from '../../lib/api/types';
+import { workflowKind, type Counts } from '../../lib/model/pipeline';
+import { Glyph } from '../glyphs';
+import './StepBar.css';
+
+const SEGMENTS: [keyof Counts, string][] = [
+  ['fail', 'failed'],
+  ['killed', 'killed'],
+  ['flaky', 'passed on retry'],
+  ['skip', 'skipped'],
+  ['run', 'running'],
+  ['pend', 'pending'],
+  ['unknown', 'other'],
+  ['ok', 'passed'],
+];
+/** While it runs: what failed already, what runs, what passed, then what waits (mockup H). */
+const SEGMENTS_RUNNING: [keyof Counts, string][] = [
+  ['fail', 'failed already'],
+  ['killed', 'killed'],
+  ['run', 'running'],
+  ['ok', 'passed'],
+  ['flaky', 'passed on retry'],
+  ['skip', 'skipped'],
+  ['unknown', 'other'],
+  ['pend', 'waiting'],
+];
+
+export const StepBar = memo(function StepBar({ p, counts }: { p: PipelineSummary; counts: Counts }) {
+  const running = counts.run + counts.pend > 0 && !p.finished_at;
+  const segments = running ? SEGMENTS_RUNNING : SEGMENTS;
+  const label = segments
+    .filter(([k]) => counts[k])
+    .map(([k, w]) => `${counts[k]} ${w}`)
+    .join(', ');
+  const done = counts.total - counts.run - counts.pend;
+  const wfRunning = p.workflows.filter((w) => workflowKind(w) === 'run').length;
+  return (
+    <div className="sum">
+      <div className="bar" role="img" aria-label={`${counts.total} steps: ${label}`}>
+        {segments.map(([k]) =>
+          counts[k] ? (
+            <i
+              key={k}
+              className={k}
+              style={{ flex: `${counts[k]} 0 ${k === 'ok' || k === 'pend' ? 0 : Math.max(10, counts[k] * 5)}px` }}
+            />
+          ) : null,
+        )}
+      </div>
+      <div className="chips">
+        {segments.map(([k, w]) =>
+          counts[k] ? (
+            <span key={k} className={'chip' + (k === 'fail' ? ' on' : '')}>
+              <Glyph kind={k as 'ok'} size={12} />
+              <b>{counts[k]}</b>
+              {w}
+            </span>
+          ) : null,
+        )}
+        <span className="r">
+          {running ? (
+            <>
+              <b>
+                {done} of {counts.total}
+              </b>{' '}
+              done · {Math.floor((done / Math.max(1, counts.total)) * 100)}% · {wfRunning} of {p.workflows.length}{' '}
+              workflows running
+            </>
+          ) : (
+            `${counts.total} steps in ${p.workflows.length} workflows`
+          )}
+        </span>
+      </div>
+    </div>
+  );
+});

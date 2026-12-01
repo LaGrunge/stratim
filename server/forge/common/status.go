@@ -16,13 +16,13 @@ package common
 
 import (
 	"bytes"
-	"fmt"
 	"text/template"
 
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow) string {
@@ -97,10 +97,14 @@ func GetPipelineStatusDescription(status model.StatusValue) string {
 	}
 }
 
+// GetPipelineStatusURL is the link of a commit status: the pipeline's page in
+// the web UI, opened on the workflow if one is given; in the old UI when the
+// new one (web-next) is not served. The host of the server includes its root
+// path.
 func GetPipelineStatusURL(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow) string {
-	if workflow == nil {
-		return fmt.Sprintf("%s/repos/%d/pipeline/%d", server.Config.Server.Host, repo.ID, pipeline.Number)
+	pid := 0
+	if workflow != nil {
+		pid = workflow.PID
 	}
-
-	return fmt.Sprintf("%s/repos/%d/pipeline/%d/%d", server.Config.Server.Host, repo.ID, pipeline.Number, workflow.PID)
+	return links.StatusPipelineURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipeline.Number, pid)
 }

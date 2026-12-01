@@ -16,12 +16,16 @@ import { defineConfig } from '@playwright/test';
 
 // The budget tests run the production build against the fixture server.
 const PORT = 8788;
+/** In CI (next-e2e) the step has built dist-fixtures/ right before. */
+const CI = !!process.env.CI;
 
 export default defineConfig({
   testDir: 'tests',
   testMatch: '*.spec.ts',
+  // one at a time: the tests share the fixture server's live pipeline, and time the pages
   workers: 1,
-  retries: 0,
+  retries: CI ? 1 : 0,
+  forbidOnly: CI,
   timeout: 60_000,
   reporter: [['list']],
   use: {
@@ -30,9 +34,9 @@ export default defineConfig({
     browserName: 'chromium',
   },
   webServer: {
-    // built here, with the marks the tests read: never a stale or unmarked build; in
-    // dist-fixtures/, so that dist/ stays the one the server embeds
-    command: `pnpm build:fixtures && node fixtures/server.ts --static dist-fixtures`,
+    // built here (in CI by the step itself), with the marks the tests read: never a stale or
+    // unmarked build; in dist-fixtures/, so that dist/ stays the one the server embeds
+    command: `${CI ? '' : 'pnpm build:fixtures && '}node fixtures/server.ts --static dist-fixtures`,
     timeout: 180_000,
     url: `http://127.0.0.1:${PORT}/api/v2/pipelines?repo=2`,
     env: { PORT: String(PORT), LIVE_TICK_MS: '150' },

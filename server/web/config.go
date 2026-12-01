@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"text/template"
 
@@ -27,7 +26,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
-	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
@@ -36,9 +34,7 @@ func Config(c *gin.Context) {
 
 	var csrf string
 	if user != nil {
-		t := token.New(token.CsrfToken)
-		t.Set("user-id", strconv.FormatInt(user.ID, 10))
-		csrf, _ = t.Sign(user.Hash)
+		csrf, _ = session.CsrfToken(user)
 	}
 
 	var configPaths []string

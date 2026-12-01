@@ -77,7 +77,9 @@ type PipelineView struct {
 
 // StepView is a step as API v2 tells of it.
 type StepView struct {
-	ID         int64  `json:"id"`
+	ID int64 `json:"id"`
+	// PID is the step's number in its pipeline: stable from run to run.
+	PID        int    `json:"pid"`
 	Name       string `json:"name"`
 	WorkflowID int64  `json:"workflow_id"`
 	Workflow   string `json:"workflow"`
@@ -116,7 +118,9 @@ type StepCause struct {
 
 // WorkflowView is a workflow of a PipelineSummary, with its steps.
 type WorkflowView struct {
-	ID         int64      `json:"id"`
+	ID int64 `json:"id"`
+	// PID is the workflow's number in its pipeline.
+	PID        int        `json:"pid"`
 	Name       string     `json:"name"`
 	Status     string     `json:"status"`
 	StartedAt  time.Time  `json:"started_at,omitzero"`

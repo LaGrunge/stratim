@@ -1,0 +1,115 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The first cause card of the overview (CauseCard.tsx). */
+@layer components {
+  /* first cause card */
+  .cause {
+    border: 1px solid var(--gold-l);
+    background: color-mix(in srgb, var(--gold) var(--tint), var(--s1));
+    border-radius: 12px;
+    padding: 20px 24px;
+  }
+  .cause .lab {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13.5px;
+    color: var(--ink2);
+  }
+  .cause .lab b {
+    color: var(--gold-ink);
+    font-weight: 650;
+  }
+  .cause .lab .r {
+    margin-left: auto;
+    color: var(--ink3);
+  }
+  .cause .ch {
+    font: 650 19px/26px var(--sans);
+    letter-spacing: -0.01em;
+    margin-top: 10px;
+    overflow-wrap: anywhere;
+  }
+  .cause p {
+    color: var(--ink2);
+    margin-top: 6px;
+    max-width: 80ch;
+    line-height: 22px;
+  }
+  .cause p b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .ex {
+    margin-top: 16px;
+    background: var(--inset);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 0;
+    min-height: 60px;
+  }
+  .ex div {
+    display: grid;
+    grid-template-columns: 8ch 1fr;
+    font: 450 14px/24px var(--mono);
+    white-space: pre;
+    padding: 0 14px 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ex .n {
+    color: var(--ink3);
+    text-align: right;
+    padding-right: 2ch;
+  }
+  .ex .hit {
+    background: var(--gold-t);
+    box-shadow:
+      inset 0 1px var(--gold-l),
+      inset 0 -1px var(--gold-l);
+  }
+  .ex .hit .n {
+    color: var(--gold-ink);
+  }
+  .ex .f,
+  .ex .rm {
+    color: var(--fail);
+  }
+  .ex .f {
+    font-weight: 700;
+  }
+  .ex .ad,
+  .ex .p {
+    color: var(--ok);
+  }
+  .ex .hk {
+    color: var(--accent);
+  }
+  .cause .acts {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .cause.none {
+    border-color: var(--line);
+    background: var(--s1);
+  }
+  .btn.done {
+    border-color: color-mix(in srgb, var(--ok) 60%, transparent);
+    color: var(--ok-ink);
+  }
+}

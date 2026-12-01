@@ -15,25 +15,14 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { pipelineIdOf } from '../lib/api/resolve';
-import { firstOf } from '../lib/search';
+import { posInt, validatePipelineSearch } from '../lib/model/pipelineSearch';
 import { PipelinePage } from '../components/pipeline/PipelinePage';
 
-export interface PipelineSearch {
-  step?: number;
-  L?: number;
-}
-
-/** A positive integer: of a param given more than once, the first. */
-const posInt = (raw: unknown): number | undefined => {
-  const v = firstOf(raw);
-  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
-  return Number.isInteger(n) && n > 0 ? n : undefined;
-};
-
-// The pipeline page of the U0 spike (U2 redoes it): its URL carries the
-// repository and the pipeline's number, the API reads the pipeline by id.
+// The pipeline page: its URL carries the repository and the pipeline's
+// number, the API reads the pipeline by id. Search params: step, L (a line
+// or a range a-b), workflow (a workflow's pid, from the forge's status links).
 export const Route = createFileRoute('/r/$owner/$repo/p/$number')({
-  validateSearch: (s: Record<string, unknown>): PipelineSearch => ({ step: posInt(s.step), L: posInt(s.L) }),
+  validateSearch: validatePipelineSearch,
   loader: async ({ context, params }) => {
     const number = posInt(params.number);
     if (number === undefined) throw notFound();
