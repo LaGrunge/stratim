@@ -12,16 +12,16 @@ The arguments are those of `pipeline show`: the repository, by its full name or 
 
 ## Options
 
-| Option         | Meaning                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Option         | Meaning                                                                                                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--exit-on`    | `finished` (the default): exit when the pipeline ended; `failed`: exit on the first failure of a step or workflow that is not ignored, or when it ended; `stalled`: exit on a step that [stalled](../20-usage/95-events-api.md#stalled-steps), or when it ended |
-| `--level`      | `line` (the default): a line per event; `summary`: a line with the summary of the pipeline whenever it changed                                          |
-| `--severity`   | the least severity of the events printed, `notice` by default; `info` adds the steps that succeeded, `debug` the steps that started                     |
-| `--timeout`    | how long to watch at most, e.g. `30m`; no limit by default                                                                                              |
-| `--cause-wait` | with `--exit-on failed`, how long to wait for the cause of the failure the server finds in the step's log, `10s` by default; `0` exits at once          |
-| `--pr`         | the latest pipeline of the pull request with this number                                                                                                |
-| `--commit`     | the latest pipeline of the commit, by its sha or the start of it                                                                                        |
-| `--branch`     | the latest pipeline of the branch                                                                                                                       |
+| `--level`      | `line` (the default): a line per event; `summary`: a line with the summary of the pipeline whenever it changed                                                                                                                                                  |
+| `--severity`   | the least severity of the events printed, `notice` by default; `info` adds the steps that succeeded, `debug` the steps that started                                                                                                                             |
+| `--timeout`    | how long to watch at most, e.g. `30m`; no limit by default                                                                                                                                                                                                      |
+| `--cause-wait` | with `--exit-on failed`, how long to wait for the cause of the failure the server finds in the step's log, `10s` by default; `0` exits at once                                                                                                                  |
+| `--pr`         | the latest pipeline of the pull request with this number                                                                                                                                                                                                        |
+| `--commit`     | the latest pipeline of the commit, by its sha or the start of it                                                                                                                                                                                                |
+| `--branch`     | the latest pipeline of the branch                                                                                                                                                                                                                               |
 
 The events the condition is decided on are followed whatever `--severity` says: `--severity error` prints only the failures, and still exits once the pipeline ended.
 

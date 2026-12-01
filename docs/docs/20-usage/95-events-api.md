@@ -43,25 +43,25 @@ For an admin, `hello` and `reset` also carry `head` and `oldest`: the ids of the
 
 Every event is one line of JSON of at most 400 bytes; a `step.explained` with its `cause` takes at most 1536:
 
-| Field                     | Meaning                                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `v`                       | the schema version, `1`                                                                                   |
-| `id`                      | the event's id, the same as the SSE `id`; the ids of a server grow by one across all its repositories     |
-| `type`                    | what happened, see below                                                                                  |
-| `severity`                | how much it matters, see below                                                                            |
-| `ts`                      | when it happened, RFC 3339 in UTC                                                                         |
-| `repo_id`, `repo`         | the repository: its id and full name                                                                      |
-| `pipeline_id`, `number`   | the pipeline: its id and its number in the repository                                                     |
-| `branch`                  | the pipeline's branch; of a pull request, its target branch                                               |
-| `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids |
-| `step`, `step_id`         | the step, on step events                                                                                  |
-| `status`                  | the status of what the event is about after it                                                            |
-| `exit_code`               | on the end of a step that started                                                                         |
-| `ignored`                 | `true` on a failed step whose failure is ignored (`failure: ignore`)                                      |
-| `duration_s`              | on an end, how long it ran in seconds                                                                     |
+| Field                     | Meaning                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `v`                       | the schema version, `1`                                                                                    |
+| `id`                      | the event's id, the same as the SSE `id`; the ids of a server grow by one across all its repositories      |
+| `type`                    | what happened, see below                                                                                   |
+| `severity`                | how much it matters, see below                                                                             |
+| `ts`                      | when it happened, RFC 3339 in UTC                                                                          |
+| `repo_id`, `repo`         | the repository: its id and full name                                                                       |
+| `pipeline_id`, `number`   | the pipeline: its id and its number in the repository                                                      |
+| `branch`                  | the pipeline's branch; of a pull request, its target branch                                                |
+| `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids  |
+| `step`, `step_id`         | the step, on step events                                                                                   |
+| `status`                  | the status of what the event is about after it                                                             |
+| `exit_code`               | on the end of a step that started                                                                          |
+| `ignored`                 | `true` on a failed step whose failure is ignored (`failure: ignore`)                                       |
+| `duration_s`              | on an end, how long it ran in seconds                                                                      |
 | `silent_s`                | on `step.stalled` and `step.resumed`, how long the step wrote nothing, see [Stalled steps](#stalled-steps) |
-| `summary`                 | one line for a human, at most 160 characters, never taken from a log                                      |
-| `cause`                   | on `step.explained`, why the step failed, see [Why a step failed](#why-a-step-failed)                     |
+| `summary`                 | one line for a human, at most 160 characters, never taken from a log                                       |
+| `cause`                   | on `step.explained`, why the step failed, see [Why a step failed](#why-a-step-failed)                      |
 
 Names longer than 48 bytes are cut and end with `…`; the ids are exact. New fields may be added within a schema version: ignore the fields and event types you do not know.
 
