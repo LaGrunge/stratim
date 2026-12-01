@@ -12,41 +12,54 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The pipeline page: header and step bar, then either the overview (first
-// cause, attention, workflows, run details) or, with ?step=, the navigator
-// and the step panel.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+// The pipeline page, three levels of disclosure: the header and step bar,
+// then the overview (first cause, attention, workflows, run details, the runs
+// of its pull request or branch) or, with ?step=, the navigator and the step
+// panel, whose tabs are the third level. ?workflow=PID (the forge's commit
+// status links) opens that workflow's leading failed step.
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
-import type { Cause, ExplainResult, PipelineSummary, Step, Workflow } from '../../lib/api/types';
+import type { Cause, ExplainResult, Pipeline, PipelineSummary, Step, Workflow } from '../../lib/api/types';
 import {
   ago,
   attention,
   clock,
   countSteps,
+  deepLink,
   findStep,
   human,
+  inRunOrderPipeline,
   kindOf,
+  lastPassed,
   num,
+  runPhrase,
   spanSeconds,
-  splitTicket,
-  repoTag,
   stepKind,
-  statusWord,
+  stepSeconds,
   workflowKind,
   type AttentionGroup,
   type Counts,
 } from '../../lib/model/pipeline';
+import { repoParams } from '../../lib/model/pipelines';
+import type { PipelineSearch } from '../../lib/model/pipelineSearch';
+import { buildBrief } from '../../lib/model/brief';
+import { useAfterPaint, useShortcuts } from '../../lib/hooks';
+import { useCopy } from '../../lib/clipboard';
 import { Glyph, Icon } from '../glyphs';
 import { markOnce, markPainted, mark } from '../../lib/perf';
 import { useLive } from '../../lib/live/useLive';
+import { Header } from './Header';
 import { Navigator } from './Navigator';
 import { StepPanel } from './StepPanel';
 import { paint } from './LogView';
 import './PipelinePage.css';
 
 const route = getRouteApi('/r/$owner/$repo/p/$number');
+
+/** Runs of the pull request (or branch) the right column lists. */
+const RUNS = 8;
 
 /** A clock that ticks only while something runs. */
 export function useNow(running: boolean): number {
@@ -92,7 +105,9 @@ export function PipelinePage() {
   const { owner, repo } = route.useParams();
   const search = route.useSearch();
   const live = useLive();
-  const { data: p } = useQuery(q.pipeline(id));
+  const { data: raw } = useQuery(q.pipeline(id));
+  // steps in run order; the same summary object when the server's order is it
+  const p = useMemo(() => raw && inRunOrderPipeline(raw), [raw]);
 
   useLayoutEffect(() => {
     mark('pipeline:commit');
@@ -106,30 +121,45 @@ export function PipelinePage() {
   }, [live, id, p !== undefined]);
 
   if (!p) return null;
-  return <Pipeline p={p} owner={owner} repo={repo} stepId={search.step} line={search.L} />;
+  return <PipelineView p={p} owner={owner} repo={repo} search={search} />;
 }
 
-function Pipeline({
+function PipelineView({
   p,
   owner,
   repo,
-  stepId,
-  line,
+  search,
 }: {
   p: PipelineSummary;
   owner: string;
   repo: string;
-  stepId?: number;
-  line?: number;
+  search: PipelineSearch;
 }) {
-  const running = p.status === 'running' || p.status === 'pending';
+  const running = !p.finished_at && (p.status === 'running' || p.status === 'pending');
   const now = useNow(running);
+  const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
+  // ?workflow= of a forge's status link: its leading failed step, by the
+  // summary's causes (the same rule the page leads with)
+  const link = useMemo(
+    () =>
+      search.workflow !== undefined && search.step === undefined ? deepLink(p, search.workflow, NO_CAUSES) : undefined,
+    [p, search.workflow, search.step],
+  );
+  const stepId = search.step ?? link?.step?.id;
+  const lineParam = search.L ?? (link?.step && link.line ? String(link.line) : undefined);
+  const linkedStep = link?.step?.id;
+  useEffect(() => {
+    // the URL then names the step: shareable, and Back does not come here again
+    if (linkedStep !== undefined) void navigate({ search: { step: linkedStep, L: lineParam }, replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedStep]);
+
   const open = findStep(p, stepId);
   const lead = useMemo(() => attention(p, NO_CAUSES)[0]?.steps[0], [p]);
   const causes = useCauses(lead, open);
   const counts = useMemo(() => countSteps(p), [p]);
   const groups = useMemo(() => attention(p, causes), [p, causes]);
-  const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
+  const [wide, setWide] = useState(false);
 
   useEffect(() => {
     for (const g of groups) if (g.cause) for (const s of g.steps) markOnce('cause:shown:' + s.id);
@@ -138,7 +168,7 @@ function Pipeline({
   const openStep = useCallback(
     (s: Step, at?: number) => {
       mark('open:click');
-      void navigate({ search: { step: s.id, L: at } });
+      void navigate({ search: { step: s.id, L: at === undefined ? undefined : String(at) } });
     },
     [navigate],
   );
@@ -149,131 +179,36 @@ function Pipeline({
       <Header p={p} owner={owner} repo={repo} now={now} counts={counts} />
       <StepBar p={p} counts={counts} />
       {open ? (
-        <div className="open">
-          <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />
+        <div className={'open' + (wide ? ' wide' : '')}>
+          {!wide && <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />}
           <StepPanel
             key={open.id}
             p={p}
             step={open}
             cause={open.cause ?? causes.get(open.id)}
+            causes={causes}
+            groups={groups}
             sameIn={groups.find((g) => g.steps.some((s) => s.id === open.id))?.steps ?? []}
-            line={line}
+            lines={lineParam}
             onClose={close}
+            wide={wide}
+            onWide={() => setWide((w) => !w)}
             now={now}
           />
         </div>
       ) : (
-        <Overview p={p} groups={groups} onOpen={openStep} now={now} />
+        <Overview
+          p={p}
+          groups={groups}
+          causes={causes}
+          onOpen={openStep}
+          now={now}
+          highlight={link && !link.step ? link.workflow.id : undefined}
+        />
       )}
     </>
   );
 }
-
-const Header = memo(function Header({
-  p,
-  owner,
-  repo,
-  now,
-  counts,
-}: {
-  p: PipelineSummary;
-  owner: string;
-  repo: string;
-  now: number;
-  counts: Counts;
-}) {
-  const kind = kindOf(p.status);
-  const [key, title] = splitTicket(p.title);
-  const ran = spanSeconds(p.started_at, p.finished_at, now);
-  const color =
-    kind === 'fail' ? 'var(--fail)' : kind === 'ok' ? 'var(--ok)' : kind === 'run' ? 'var(--run)' : 'var(--ink2)';
-  return (
-    <>
-      <div className="crumbs">
-        <span className="tag">{repoTag(repo)}</span>
-        <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
-          {repo}
-        </Link>
-        {p.pull_request && (
-          <>
-            <span>/</span>
-            <span className="i2">Pull request #{p.pull_request}</span>
-          </>
-        )}
-        <span>/</span>
-        <span>Pipeline #{p.number}</span>
-      </div>
-      <div className="head">
-        <Glyph kind={kind} size={22} label={statusWord(p.status, kind)} />
-        <h1>
-          {key && <span className="k">{key} </span>}
-          {title}
-        </h1>
-        {counts.fail + counts.killed > 0 && (
-          <button className="btn pri" title="Restart the failed steps (not in the spike)">
-            <Icon name="restart" />
-            Restart failed<kbd>r</kbd>
-          </button>
-        )}
-        {p.pull_request_url && (
-          <a className="btn" href={p.pull_request_url}>
-            Open PR<kbd>u</kbd>
-          </a>
-        )}
-        {p.commit_url && (
-          <a className="btn" href={p.commit_url}>
-            <Icon name="ext" />
-            GitHub
-          </a>
-        )}
-        <button className="btn icon" aria-label="More actions" title="More: cancel, restart all, copy link">
-          <Icon name="more" />
-        </button>
-      </div>
-      <div className="meta">
-        <span className="state" style={{ color }}>
-          {statusWord(p.status, kind)}
-        </span>
-        <span className="dot">·</span>
-        <span>
-          <span className="mono">{p.source_branch ?? p.branch}</span>
-          {p.target_branch && (
-            <>
-              {' → '}
-              <span className="mono">{p.target_branch}</span>
-            </>
-          )}
-        </span>
-        <span className="dot">·</span>
-        <span>
-          <span className="mono">{p.commit.slice(0, 7)}</span> by {p.author}
-        </span>
-        {ran !== undefined && (
-          <>
-            <span className="dot">·</span>
-            <span>
-              {p.finished_at ? 'ran' : 'running'} {human(ran)}
-            </span>
-          </>
-        )}
-        <span className="dot">·</span>
-        <span>
-          {p.finished_at
-            ? 'finished ' + ago(p.finished_at, now)
-            : p.eta_s
-              ? `ETA ${Math.ceil(p.eta_s / 60)}m`
-              : 'started ' + ago(p.started_at, now)}
-        </span>
-        <div className="att">
-          <span>Attempt</span>
-          <a className="on" href="#" onClick={(e) => e.preventDefault()}>
-            <Glyph kind={kind} size={10} />1 of 1
-          </a>
-        </div>
-      </div>
-    </>
-  );
-});
 
 const SEGMENTS: [keyof Counts, string][] = [
   ['fail', 'failed'],
@@ -285,26 +220,42 @@ const SEGMENTS: [keyof Counts, string][] = [
   ['unknown', 'other'],
   ['ok', 'passed'],
 ];
+/** While it runs: what failed already, what runs, what passed, then what waits (mockup H). */
+const SEGMENTS_RUNNING: [keyof Counts, string][] = [
+  ['fail', 'failed already'],
+  ['killed', 'killed'],
+  ['run', 'running'],
+  ['ok', 'passed'],
+  ['flaky', 'passed on retry'],
+  ['skip', 'skipped'],
+  ['unknown', 'other'],
+  ['pend', 'waiting'],
+];
 
 const StepBar = memo(function StepBar({ p, counts }: { p: PipelineSummary; counts: Counts }) {
-  const label = SEGMENTS.filter(([k]) => counts[k])
+  const running = counts.run + counts.pend > 0 && !p.finished_at;
+  const segments = running ? SEGMENTS_RUNNING : SEGMENTS;
+  const label = segments
+    .filter(([k]) => counts[k])
     .map(([k, w]) => `${counts[k]} ${w}`)
     .join(', ');
+  const done = counts.total - counts.run - counts.pend;
+  const wfRunning = p.workflows.filter((w) => workflowKind(w) === 'run').length;
   return (
     <div className="sum">
       <div className="bar" role="img" aria-label={`${counts.total} steps: ${label}`}>
-        {SEGMENTS.map(([k]) =>
+        {segments.map(([k]) =>
           counts[k] ? (
             <i
               key={k}
               className={k}
-              style={{ flex: `${counts[k]} 0 ${k === 'ok' ? 0 : Math.max(10, counts[k] * 5)}px` }}
+              style={{ flex: `${counts[k]} 0 ${k === 'ok' || k === 'pend' ? 0 : Math.max(10, counts[k] * 5)}px` }}
             />
           ) : null,
         )}
       </div>
       <div className="chips">
-        {SEGMENTS.map(([k, w]) =>
+        {segments.map(([k, w]) =>
           counts[k] ? (
             <span key={k} className={'chip' + (k === 'fail' ? ' on' : '')}>
               <Glyph kind={k as 'ok'} size={12} />
@@ -314,30 +265,60 @@ const StepBar = memo(function StepBar({ p, counts }: { p: PipelineSummary; count
           ) : null,
         )}
         <span className="r">
-          {counts.total} steps in {p.workflows.length} workflows
+          {running ? (
+            <>
+              <b>
+                {done} of {counts.total}
+              </b>{' '}
+              done · {Math.floor((done / Math.max(1, counts.total)) * 100)}% · {wfRunning} of {p.workflows.length}{' '}
+              workflows running
+            </>
+          ) : (
+            `${counts.total} steps in ${p.workflows.length} workflows`
+          )}
         </span>
       </div>
     </div>
   );
 });
 
+/** The runs of the pull request, else of the branch: read after the content, kept current by the event stream. */
+function useRuns(p: PipelineSummary): { runs: Pipeline[]; loaded: boolean; scope: 'pr' | 'branch' | undefined } {
+  const ready = useAfterPaint();
+  const scope = p.pull_request ? 'pr' : p.branch ? 'branch' : undefined;
+  const query =
+    scope === 'pr'
+      ? { repo: [p.repo], pull_request: p.pull_request, limit: RUNS }
+      : { repo: [p.repo], branch: p.branch, limit: RUNS };
+  const { data, isSuccess } = useInfiniteQuery({ ...q.pipelines(query), enabled: ready && scope !== undefined });
+  const runs = useMemo(() => data?.pages.flatMap((pg) => pg.items) ?? [], [data]);
+  return { runs, loaded: isSuccess, scope };
+}
+
 function Overview({
   p,
   groups,
+  causes,
   onOpen,
   now,
+  highlight,
 }: {
   p: PipelineSummary;
   groups: AttentionGroup[];
+  causes: Map<number, Cause>;
   onOpen: (s: Step, at?: number) => void;
   now: number;
+  highlight?: number;
 }) {
   const first = groups[0]?.first ? groups[0] : undefined;
   const rest = groups.filter((g) => g !== first);
+  const { runs, loaded, scope } = useRuns(p);
+  const passed = first ? lastPassed(runs, p) : undefined;
   return (
     <div className="cols">
       <div className="colL">
-        <CauseCard group={first} onOpen={onOpen} />
+        <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
+        <RunningNow p={p} onOpen={onOpen} now={now} />
         {rest.length > 0 && (
           <section className="sec">
             <h2>
@@ -360,29 +341,55 @@ function Overview({
           </h2>
           <div className="rows">
             {p.workflows.map((w) => (
-              <WorkflowRow key={w.id} w={w} onOpen={onOpen} now={now} />
+              <WorkflowRow
+                key={w.id}
+                w={w}
+                onOpen={onOpen}
+                now={w.status === 'running' ? now : 0}
+                sel={w.id === highlight}
+              />
             ))}
           </div>
         </section>
         <RunDetails p={p} now={now} />
+        {scope && loaded && runs.length > 0 && <Runs p={p} runs={runs} scope={scope} now={now} />}
       </div>
     </div>
   );
 }
 
-function CauseCard({ group, onOpen }: { group?: AttentionGroup; onOpen: (s: Step, at?: number) => void }) {
-  if (!group) {
+function CauseCard({
+  p,
+  group,
+  groups,
+  causes,
+  passed,
+  onOpen,
+}: {
+  p: PipelineSummary;
+  group?: AttentionGroup;
+  groups: AttentionGroup[];
+  causes: Map<number, Cause>;
+  passed?: Pipeline;
+  onOpen: (s: Step, at?: number) => void;
+}) {
+  const { copy, state } = useCopy();
+  const step = group?.steps[0];
+  const cause = group?.cause;
+  useShortcuts({ l: () => step && onOpen(step, cause?.line) });
+  if (!group || !step) {
+    const k = kindOf(p.status);
     return (
       <section className="cause none">
         <div className="lab">
-          <Glyph kind="ok" size={14} />
-          <span>No step failed.</span>
+          <Glyph kind={k === 'run' || k === 'pend' ? k : 'ok'} size={14} />
+          <span>{k === 'run' || k === 'pend' ? 'No step has failed so far.' : 'No step failed.'}</span>
         </div>
       </section>
     );
   }
-  const step = group.steps[0]!;
-  const cause = group.cause;
+  const brief = () => buildBrief(p, groups, causes, location.href.replace(/\?.*$/, ''));
+  const copied = state('brief');
   return (
     <section className="cause" data-testid="first-cause">
       <div className="lab">
@@ -405,13 +412,28 @@ function CauseCard({ group, onOpen }: { group?: AttentionGroup; onOpen: (s: Step
             In <span className="mono">{step.name}</span> on {step.workflow}, exit {step.exit_code ?? '?'}.
           </>
         )}
+        {passed && (
+          <>
+            {' '}
+            Last passed in{' '}
+            <Link
+              to="/r/$owner/$repo/p/$number"
+              params={{ ...repoParams(passed.repo), number: String(passed.number) }}
+              className="lnk"
+              data-testid="last-passed"
+            >
+              #{passed.number}
+            </Link>
+            .
+          </>
+        )}
       </p>
       <div className="ex">
         {cause?.excerpt?.map((l) => (
           <div key={l.n} className={l.n === cause.line ? 'hit' : undefined}>
             <span className="n">{l.n}</span>
             <span className={l.n > (cause.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
-              {paint(l.text, '')}
+              {paint(l.text)}
             </span>
           </div>
         ))}
@@ -420,13 +442,14 @@ function CauseCard({ group, onOpen }: { group?: AttentionGroup; onOpen: (s: Step
         <button className="btn pri" onClick={() => onOpen(step, cause?.line)} data-testid="open-log-at-cause">
           Open log at cause<kbd>l</kbd>
         </button>
-        <button className="btn" title="Not in the spike">
-          <Icon name="compare" />
-          Compare with last passing
-        </button>
-        <button className="btn" title="Not in the spike">
-          <Icon name="brief" />
-          Brief for an agent
+        <button
+          className={'btn' + (copied === 'copied' ? ' done' : '')}
+          onClick={() => void copy('brief', brief)}
+          title="Copy a Markdown brief of this failure for a coding agent"
+          data-testid="brief"
+        >
+          <Icon name={copied === 'copied' ? 'check' : 'brief'} />
+          {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Could not copy' : 'Brief for an agent'}
         </button>
       </div>
     </section>
@@ -470,30 +493,44 @@ const WorkflowRow = memo(function WorkflowRow({
   w,
   onOpen,
   now,
+  sel,
 }: {
   w: Workflow;
   onOpen: (s: Step) => void;
   now: number;
+  sel: boolean;
 }) {
   const kind = workflowKind(w);
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (sel) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [sel]);
   const max = Math.max(60, ...w.steps.map((s) => s.duration_s ?? 0));
   const target =
     w.steps.find((s) => stepKind(s) === 'fail') ?? w.steps.find((s) => stepKind(s) === 'run') ?? w.steps[0];
   return (
-    <button className="row" onClick={() => target && onOpen(target)}>
+    <button
+      ref={ref}
+      className={'row' + (sel ? ' sel' : '')}
+      onClick={() => target && onOpen(target)}
+      aria-current={sel ? 'true' : undefined}
+      data-testid={'workflow-' + w.id}
+    >
       <Glyph kind={kind} size={16} />
       <span className="nm">{w.name}</span>
       <span className="st" aria-hidden="true">
         {w.steps.map((s) => {
           const k = stepKind(s);
+          const secs =
+            s.duration_s ?? (k === 'run' && s.started_at ? spanSeconds(s.started_at, undefined, now) : undefined);
           const h =
-            k === 'skip' || k === 'pend' ? 3 : Math.max(4, Math.round(20 * Math.sqrt((s.duration_s ?? 30) / max)));
+            k === 'skip' || k === 'pend' ? 3 : Math.max(4, Math.round(20 * Math.sqrt(Math.min(max, secs ?? 30) / max)));
           return (
             <i key={s.id} className={k} style={{ height: k === 'fail' || k === 'killed' ? Math.max(h, 15) : h }} />
           );
         })}
       </span>
-      <span className="d">{clock(spanSeconds(w.started_at, w.finished_at, now))}</span>
+      <span className="d">{clock(spanSeconds(w.started_at, w.finished_at, now || undefined))}</span>
       <span className="chev">
         <Icon name="chev-r" />
       </span>
@@ -501,19 +538,95 @@ const WorkflowRow = memo(function WorkflowRow({
   );
 });
 
+/** The steps running now, with their live durations: what a running pipeline is busy with. */
+function RunningNow({ p, onOpen, now }: { p: PipelineSummary; onOpen: (s: Step) => void; now: number }) {
+  const running = p.workflows.flatMap((w) => w.steps).filter((s) => stepKind(s) === 'run');
+  if (!running.length) return null;
+  return (
+    <section className="sec" data-testid="running-now">
+      <h2>
+        Running now <span className="c">{running.length}</span>
+        <span className="r">open a row to follow its log</span>
+      </h2>
+      <div className="rows">
+        {running.map((s) => (
+          <button key={s.id} className="row" onClick={() => onOpen(s)}>
+            <Glyph kind="run" size={16} />
+            <div className="t">
+              <div className="a">{s.name}</div>
+              <div className="s">{s.workflow}</div>
+            </div>
+            <span className="d">{clock(stepSeconds(s, now))}</span>
+            <span className="chev">
+              <Icon name="chev-r" />
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const TRIGGER_WORD: Record<string, string> = {
+  push: 'Push',
+  pull_request: 'Pull request',
+  pull_request_closed: 'Pull request closed',
+  pull_request_metadata: 'Pull request edited',
+  tag: 'Tag',
+  release: 'Release',
+  deployment: 'Deployment',
+  cron: 'Cron',
+  manual: 'Manual',
+};
+
+/** What the API tells of the run: rows without data are left out. */
 function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
+  const c = countSteps(p);
   const wait = spanSeconds(p.created_at, p.started_at, now);
-  const rows: [string, string][] = [
-    ['Attempts', '1 · attempts are not in API v2 yet'],
+  const ran = spanSeconds(p.started_at, p.finished_at, now);
+  const timing = [
+    ran !== undefined && (p.finished_at ? `ran ${human(ran)}` : `running ${human(ran)}`),
+    !p.finished_at && p.eta_s !== undefined && `about ${human(p.eta_s)} to go`,
+    wait !== undefined && `waited ${human(wait)} for agents`,
+    !p.started_at && p.created_at && `queued ${ago(p.created_at, now)}`,
+  ].filter(Boolean);
+  const trigger = TRIGGER_WORD[p.trigger] ?? p.trigger;
+  const rows: [string, React.ReactNode][] = [];
+  if (timing.length) rows.push(['Timing', timing.join(' · ')]);
+  rows.push([
+    'Changes',
+    <>
+      {p.commit_url ? (
+        <a className="mono lnk" href={p.commit_url} target="_blank" rel="noopener noreferrer">
+          {p.commit.slice(0, 7)}
+        </a>
+      ) : (
+        <span className="mono">{p.commit.slice(0, 7)}</span>
+      )}
+      {p.author && ` by ${p.author}`}
+      {p.title && ` · ${p.title}`}
+    </>,
+  ]);
+  rows.push([
+    'Trigger',
+    p.pull_request
+      ? `${trigger} #${p.pull_request}${p.target_branch ? ` into ${p.target_branch}` : ''}`
+      : `${trigger}${p.branch ? ` on ${p.branch}` : ''}`,
+  ]);
+  rows.push([
+    'Steps',
     [
-      'Timing',
-      `${human(spanSeconds(p.started_at, p.finished_at, now))}${wait !== undefined ? ` · waited ${human(wait)} for agents` : ''}`,
-    ],
-    ['Changes', `${p.commit.slice(0, 7)} by ${p.author ?? '?'}`],
-    ['Steps', `${p.steps_ok} of ${p.steps_total} passed · ${p.steps_failed} failed`],
-    ['Artifacts', 'not in API v2 yet'],
-    ['Tests', 'not in API v2 yet'],
-  ];
+      `${c.ok + c.flaky} of ${c.total - c.skip} passed`,
+      c.fail && `${c.fail} failed`,
+      c.killed && `${c.killed} killed`,
+      c.flaky && `${c.flaky} on retry`,
+      c.run && `${c.run} running`,
+      c.pend && `${c.pend} waiting`,
+      c.skip && `${c.skip} skipped`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  ]);
   return (
     <section className="sec det">
       <h2>Run details</h2>
@@ -524,6 +637,49 @@ function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
             <span className="v">{v}</span>
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+function Runs({ p, runs, scope, now }: { p: PipelineSummary; runs: Pipeline[]; scope: 'pr' | 'branch'; now: number }) {
+  return (
+    <section className="sec runs" data-testid="runs">
+      <h2>
+        {scope === 'pr' ? (
+          'Runs of this pull request'
+        ) : (
+          <>
+            Recent runs on <span className="mono">{p.branch}</span>
+          </>
+        )}{' '}
+        <span className="c">{runs.length}</span>
+      </h2>
+      <div className="rows">
+        {runs.map((r) => {
+          const cur = r.id === p.id;
+          return (
+            <Link
+              key={r.id}
+              to="/r/$owner/$repo/p/$number"
+              params={{ ...repoParams(r.repo), number: String(r.number) }}
+              className={'row' + (cur ? ' sel' : '')}
+              aria-current={cur ? 'page' : undefined}
+              data-testid={'run-' + r.number}
+            >
+              <Glyph kind={kindOf(r.status)} size={14} label={r.status} />
+              <span className="num">#{r.number}</span>
+              <span className="t">
+                <span className="mono i3">{r.commit.slice(0, 7)}</span> · {runPhrase(r, now)}
+                {cur && <span className="i3"> · this run</span>}
+              </span>
+              <span className="when">{ago(r.finished_at ?? r.started_at ?? r.created_at, now)}</span>
+              <span className="chev">
+                <Icon name="chev-r" />
+              </span>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );
