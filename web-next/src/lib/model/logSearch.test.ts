@@ -14,15 +14,24 @@
 
 import { describe, expect, it } from 'vitest';
 import type { LogWindow } from '../api/types';
-import { ERROR_REGEX, findMatch, matcher, UP_CHUNK, windowFilter, type FetchWindow } from './logSearch';
+import {
+  ERROR_REGEX,
+  findMatch,
+  matcher,
+  MAX_SEARCH_LINES,
+  UP_CHUNK,
+  windowFilter,
+  type FetchWindow,
+} from './logSearch';
+import { WINDOW_MAX_BYTES, WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/client';
 
 /** A log of `count` lines; `hits` match. The server scans at most `scan` lines an ask (then: timeout). */
 function fakeLog(count: number, hits: number[], scan = 1_000_000) {
-  const asks: { from: number; lines: number }[] = [];
+  const asks: { from: number; lines: number; max_bytes?: number }[] = [];
   const fetch: FetchWindow = async (_id, q) => {
     const from = q.from ?? 1;
     const want = q.lines ?? 100;
-    asks.push({ from, lines: want });
+    asks.push({ from, lines: want, max_bytes: q.max_bytes });
     const out: LogWindow = { step_id: 1, step_status: 'success', lines: [], eof: false, untrusted: true };
     let n = from;
     for (let scanned = 0; n <= count && out.lines.length < want; n++, scanned++) {
@@ -71,8 +80,60 @@ describe('findMatch', () => {
     const up = fakeLog(10_000_000, [1]);
     expect(await findMatch(up.fetch, 1, q, 9_000_000, -1)).toEqual({
       gaveUp: true,
-      reached: 9_000_000 - 40 * UP_CHUNK,
+      reached: 9_000_000 - MAX_SEARCH_LINES.up,
     });
+  });
+
+  it('goes through MAX_SEARCH_LINES lines at most, down or up, then goes on from there', async () => {
+    // the server reads 250 000 lines an ask: 20 asks reach the cap down
+    const down = fakeLog(10_000_000, [9_000_000], 250_000);
+    const first = await findMatch(down.fetch, 1, q, 100, 1);
+    expect(first).toEqual({ gaveUp: true, reached: 100 + MAX_SEARCH_LINES.down });
+    expect(down.asks).toHaveLength(MAX_SEARCH_LINES.down / 250_000);
+    // a search again goes on from where it stopped, and finds it
+    expect(await findMatch(down.fetch, 1, q, first.reached!, 1)).toEqual({ line: 9_000_000 });
+    expect(down.asks[20]!.from).toBe(first.reached! + 1);
+
+    const up = fakeLog(10_000_000, [1]);
+    expect(await findMatch(up.fetch, 1, q, 5_000_000, -1)).toEqual({
+      gaveUp: true,
+      reached: 5_000_000 - MAX_SEARCH_LINES.up,
+    });
+    expect(up.asks).toHaveLength(MAX_SEARCH_LINES.up / UP_CHUNK);
+    expect(Math.min(...up.asks.map((a) => a.from))).toBe(5_000_000 - MAX_SEARCH_LINES.up);
+  });
+
+  it('asks within the bounds of the server', async () => {
+    const log = fakeLog(1_000_000, [3, 999_000], 30_000);
+    await findMatch(log.fetch, 1, q, 10, 1);
+    await findMatch(log.fetch, 1, q, 900_000, -1);
+    expect(log.asks.length).toBeGreaterThan(0);
+    for (const a of log.asks) {
+      expect(a.lines).toBeLessThanOrEqual(WINDOW_MAX_LINES);
+      expect(a.max_bytes).toBeGreaterThanOrEqual(WINDOW_MIN_BYTES);
+      expect(a.max_bytes).toBeLessThanOrEqual(WINDOW_MAX_BYTES);
+    }
+  });
+
+  it('stops when its signal is aborted: no ask after it, and the one under way is told', async () => {
+    const ctl = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    let asks = 0;
+    const slow: FetchWindow = async (_id, q, signal) => {
+      asks++;
+      signals.push(signal);
+      if (asks === 2) ctl.abort();
+      return { step_id: 1, step_status: 'success', lines: [], eof: false, untrusted: true, next_from: q.from! + 1000 };
+    };
+    await expect(findMatch(slow, 1, q, 1, 1, ctl.signal)).rejects.toThrow();
+    expect(asks).toBe(2);
+    expect(signals.every((s) => s === ctl.signal)).toBe(true);
+
+    asks = 0;
+    const gone = new AbortController();
+    gone.abort();
+    await expect(findMatch(slow, 1, q, 5_000, -1, gone.signal)).rejects.toThrow();
+    expect(asks).toBe(0);
   });
 
   it('passes the server errors on (an invalid regex is a 400)', async () => {

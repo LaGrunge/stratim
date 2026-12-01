@@ -23,6 +23,9 @@ describe('header actions', () => {
       expect(restartOffer(s, 0)).toBeUndefined();
     }
     expect(canCancel('failure')).toBe(false);
+    // the server cancels only running, pending and blocked pipelines
+    expect(canCancel('created')).toBe(false);
+    expect(restartOffer('created', 0)).toBeUndefined();
     expect(restartOffer('failure', 3)).toBe('failed');
     expect(restartOffer('killed', 0)).toBe('failed');
     expect(restartOffer('success', 0)).toBe('all');

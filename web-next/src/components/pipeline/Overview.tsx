@@ -1,0 +1,207 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The overview of a pipeline (the page without an open step): the first
+// cause, the steps running now, what else needs attention, the workflows, run
+// details and the runs of its pull request or branch.
+import { memo, useEffect, useRef } from 'react';
+import type { Cause, PipelineSummary, Step, Workflow } from '../../lib/api/types';
+import {
+  clock,
+  lastPassed,
+  spanSeconds,
+  stepKind,
+  stepSeconds,
+  workflowKind,
+  type AttentionGroup,
+} from '../../lib/model/pipeline';
+import { useRuns } from '../../lib/pipelineHooks';
+import { Glyph, Icon } from '../glyphs';
+import { CauseCard } from './CauseCard';
+import { RunDetails, Runs } from './RunDetails';
+import './Overview.css';
+
+export function Overview({
+  p,
+  groups,
+  causes,
+  onOpen,
+  now,
+  highlight,
+}: {
+  p: PipelineSummary;
+  groups: AttentionGroup[];
+  causes: Map<number, Cause>;
+  onOpen: (s: Step, at?: number) => void;
+  now: number;
+  highlight?: number;
+}) {
+  const first = groups[0]?.first ? groups[0] : undefined;
+  const rest = groups.filter((g) => g !== first);
+  const { runs, loaded, scope } = useRuns(p);
+  const passed = first ? lastPassed(runs, p) : undefined;
+  return (
+    <div className="cols">
+      <div className="colL">
+        <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
+        <RunningNow p={p} onOpen={onOpen} now={now} />
+        {rest.length > 0 && (
+          <section className="sec">
+            <h2>
+              Also needs attention <span className="c">{rest.length}</span>
+              <span className="r">open a row for its log</span>
+            </h2>
+            <div className="rows">
+              {rest.map((g) => (
+                <AttentionRow key={g.key} g={g} onOpen={onOpen} now={now} />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+      <div className="colR">
+        <section className="sec wf">
+          <h2>
+            Workflows <span className="c">{p.workflows.length}</span>
+            <span className="r">one bar per step · height is duration</span>
+          </h2>
+          <div className="rows">
+            {p.workflows.map((w) => (
+              <WorkflowRow
+                key={w.id}
+                w={w}
+                onOpen={onOpen}
+                now={w.status === 'running' ? now : 0}
+                sel={w.id === highlight}
+              />
+            ))}
+          </div>
+        </section>
+        <RunDetails p={p} now={now} />
+        {scope && loaded && runs.length > 0 && <Runs p={p} runs={runs} scope={scope} now={now} />}
+      </div>
+    </div>
+  );
+}
+
+function AttentionRow({ g, onOpen, now }: { g: AttentionGroup; onOpen: (s: Step) => void; now: number }) {
+  const s = g.steps[0]!;
+  const kind = g.kind === 'cause' ? 'fail' : g.kind;
+  return (
+    <button className="row" onClick={() => onOpen(s)}>
+      <Glyph kind={kind} size={16} />
+      <div className="t">
+        <div className="a">
+          {g.kind === 'fail' && g.cause && !g.title.startsWith(g.cause.kind) && (
+            <span className="kind">{g.cause.kind} · </span>
+          )}
+          {g.kind === 'killed' || g.kind === 'flaky' ? (
+            <>
+              <span className="kind">{g.title} · </span>
+              {g.note}
+            </>
+          ) : (
+            g.title
+          )}
+        </div>
+        <div className="s">
+          {g.steps.map((x) => `${x.workflow} › ${x.name}`).join(', ')}
+          {s.exit_code !== undefined && s.exit_code !== 0 && ` · exit ${s.exit_code}`}
+        </div>
+      </div>
+      <span className="d">{clock(s.duration_s ?? spanSeconds(s.started_at, undefined, now))}</span>
+      <span className="chev">
+        <Icon name="chev-r" />
+      </span>
+    </button>
+  );
+}
+
+const WorkflowRow = memo(function WorkflowRow({
+  w,
+  onOpen,
+  now,
+  sel,
+}: {
+  w: Workflow;
+  onOpen: (s: Step) => void;
+  now: number;
+  sel: boolean;
+}) {
+  const kind = workflowKind(w);
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (sel) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [sel]);
+  const max = Math.max(60, ...w.steps.map((s) => s.duration_s ?? 0));
+  const target =
+    w.steps.find((s) => stepKind(s) === 'fail') ?? w.steps.find((s) => stepKind(s) === 'run') ?? w.steps[0];
+  return (
+    <button
+      ref={ref}
+      className={'row' + (sel ? ' sel' : '')}
+      onClick={() => target && onOpen(target)}
+      aria-current={sel ? 'true' : undefined}
+      data-testid={'workflow-' + w.id}
+    >
+      <Glyph kind={kind} size={16} />
+      <span className="nm">{w.name}</span>
+      <span className="st" aria-hidden="true">
+        {w.steps.map((s) => {
+          const k = stepKind(s);
+          const secs =
+            s.duration_s ?? (k === 'run' && s.started_at ? spanSeconds(s.started_at, undefined, now) : undefined);
+          const h =
+            k === 'skip' || k === 'pend' ? 3 : Math.max(4, Math.round(20 * Math.sqrt(Math.min(max, secs ?? 30) / max)));
+          return (
+            <i key={s.id} className={k} style={{ height: k === 'fail' || k === 'killed' ? Math.max(h, 15) : h }} />
+          );
+        })}
+      </span>
+      <span className="d">{clock(spanSeconds(w.started_at, w.finished_at, now || undefined))}</span>
+      <span className="chev">
+        <Icon name="chev-r" />
+      </span>
+    </button>
+  );
+});
+
+/** The steps running now, with their live durations: what a running pipeline is busy with. */
+function RunningNow({ p, onOpen, now }: { p: PipelineSummary; onOpen: (s: Step) => void; now: number }) {
+  const running = p.workflows.flatMap((w) => w.steps).filter((s) => stepKind(s) === 'run');
+  if (!running.length) return null;
+  return (
+    <section className="sec" data-testid="running-now">
+      <h2>
+        Running now <span className="c">{running.length}</span>
+        <span className="r">open a row to follow its log</span>
+      </h2>
+      <div className="rows">
+        {running.map((s) => (
+          <button key={s.id} className="row" onClick={() => onOpen(s)}>
+            <Glyph kind="run" size={16} />
+            <div className="t">
+              <div className="a">{s.name}</div>
+              <div className="s">{s.workflow}</div>
+            </div>
+            <span className="d">{clock(stepSeconds(s, now))}</span>
+            <span className="chev">
+              <Icon name="chev-r" />
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}

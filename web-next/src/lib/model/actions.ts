@@ -20,17 +20,20 @@ import { kindOf } from './pipeline';
 
 export type Action = 'restart' | 'cancel';
 
-/** A pipeline that has not ended can be canceled; one that has, restarted. */
+/**
+ * What the server cancels: a running, pending or blocked pipeline. One that
+ * is only created has not started yet, and cannot be canceled.
+ */
 export function canCancel(status: Status): boolean {
-  return status === 'pending' || status === 'running' || status === 'blocked' || status === 'created';
+  return status === 'pending' || status === 'running' || status === 'blocked';
 }
 
 /**
  * The restart a finished pipeline offers: of the failed steps when some
- * failed or were killed, else of all; none while it runs.
+ * failed or were killed, else of all; none before it has ended.
  */
 export function restartOffer(status: Status, failedOrKilled: number): 'failed' | 'all' | undefined {
-  if (canCancel(status)) return undefined;
+  if (canCancel(status) || status === 'created') return undefined;
   const k = kindOf(status);
   return failedOrKilled > 0 || k === 'fail' || k === 'killed' ? 'failed' : 'all';
 }

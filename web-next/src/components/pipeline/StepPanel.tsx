@@ -220,7 +220,7 @@ function LogTab({
     '/': () => grepRef.current?.focus(),
   });
 
-  // one search at a time: a new one (or leaving the step) cancels the last
+  // one search at a time: a new one, another query or mode, or leaving the step cancels the last
   const search = useRef<AbortController | null>(null);
   const lastHit = useRef<number | undefined>(undefined);
   useEffect(() => () => search.current?.abort(), []);
@@ -264,7 +264,10 @@ function LogTab({
     const query = active?.kind === 'errors' && !text.trim() ? active : queryOf();
     if (query) void step_(query, dir);
   };
+  // a new query or mode: the search under way is for the old one
   const resetSearch = () => {
+    search.current?.abort();
+    search.current = null;
     lastHit.current = undefined;
     setNote(undefined);
   };

@@ -14,75 +14,8 @@
  * limitations under the License.
  */
 
-/* The pipeline page: step bar, first cause, sections (the header: Header.css). */
+/* The overview: its columns, sections and rows (Overview.tsx, RunDetails.tsx). */
 @layer components {
-  /* step summary bar */
-  .sum {
-    margin-top: 18px;
-    padding: 16px 0 18px;
-    border-top: 1px solid var(--line);
-  }
-  .bar {
-    display: flex;
-    gap: 3px;
-    height: 8px;
-  }
-  .bar i {
-    display: block;
-    border-radius: 2px;
-    background: var(--ok-q);
-    transition: flex-grow 0.3s;
-  }
-  .bar i.fail {
-    background: var(--fail);
-  }
-  .bar i.killed {
-    background: var(--ink);
-  }
-  .bar i.flaky {
-    background: var(--flaky);
-  }
-  .bar i.skip {
-    background: var(--ink3);
-    opacity: 0.5;
-  }
-  .bar i.run {
-    background: var(--run);
-  }
-  .bar i.pend,
-  .bar i.unknown {
-    background: var(--line2);
-  }
-  .chips {
-    display: flex;
-    gap: 6px;
-    margin-top: 12px;
-    align-items: center;
-  }
-  .chip {
-    height: 30px;
-    padding: 0 11px 0 9px;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ink2);
-    border: 1px solid transparent;
-  }
-  .chip b {
-    color: var(--ink);
-    font-weight: 650;
-  }
-  .chip.on {
-    background: var(--fail-t);
-    border-color: var(--fail-l);
-  }
-  .chips .r {
-    margin-left: auto;
-    color: var(--ink3);
-    font-size: 13.5px;
-  }
-
   .cols {
     display: grid;
     grid-template-columns: minmax(0, 1.5fr) minmax(440px, 1fr);
@@ -98,99 +31,6 @@
     flex-direction: column;
     gap: 20px;
     min-width: 0;
-  }
-
-  /* first cause card */
-  .cause {
-    border: 1px solid var(--gold-l);
-    background: color-mix(in srgb, var(--gold) var(--tint), var(--s1));
-    border-radius: 12px;
-    padding: 20px 24px;
-  }
-  .cause .lab {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 13.5px;
-    color: var(--ink2);
-  }
-  .cause .lab b {
-    color: var(--gold-ink);
-    font-weight: 650;
-  }
-  .cause .lab .r {
-    margin-left: auto;
-    color: var(--ink3);
-  }
-  .cause .ch {
-    font: 650 19px/26px var(--sans);
-    letter-spacing: -0.01em;
-    margin-top: 10px;
-    overflow-wrap: anywhere;
-  }
-  .cause p {
-    color: var(--ink2);
-    margin-top: 6px;
-    max-width: 80ch;
-    line-height: 22px;
-  }
-  .cause p b {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .ex {
-    margin-top: 16px;
-    background: var(--inset);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 8px 0;
-    min-height: 60px;
-  }
-  .ex div {
-    display: grid;
-    grid-template-columns: 8ch 1fr;
-    font: 450 14px/24px var(--mono);
-    white-space: pre;
-    padding: 0 14px 0 6px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .ex .n {
-    color: var(--ink3);
-    text-align: right;
-    padding-right: 2ch;
-  }
-  .ex .hit {
-    background: var(--gold-t);
-    box-shadow:
-      inset 0 1px var(--gold-l),
-      inset 0 -1px var(--gold-l);
-  }
-  .ex .hit .n {
-    color: var(--gold-ink);
-  }
-  .ex .f,
-  .ex .rm {
-    color: var(--fail);
-  }
-  .ex .f {
-    font-weight: 700;
-  }
-  .ex .ad,
-  .ex .p {
-    color: var(--ok);
-  }
-  .ex .hk {
-    color: var(--accent);
-  }
-  .cause .acts {
-    display: flex;
-    gap: 8px;
-    margin-top: 16px;
-  }
-  .cause.none {
-    border-color: var(--line);
-    background: var(--s1);
   }
 
   /* lists */
@@ -344,10 +184,6 @@
   }
   .lnk:hover {
     text-decoration-color: currentColor;
-  }
-  .btn.done {
-    border-color: color-mix(in srgb, var(--ok) 60%, transparent);
-    color: var(--ok-ink);
   }
   .det .row .v .lnk {
     color: var(--ink);
