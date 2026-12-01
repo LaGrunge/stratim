@@ -1,0 +1,45 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import { HttpError } from '../api/client';
+import { actionError, canCancel, restartOffer } from './actions';
+
+describe('header actions', () => {
+  it('offers cancel while a pipeline has not ended, restart once it has', () => {
+    for (const s of ['pending', 'running', 'blocked']) {
+      expect(canCancel(s)).toBe(true);
+      expect(restartOffer(s, 0)).toBeUndefined();
+    }
+    expect(canCancel('failure')).toBe(false);
+    expect(restartOffer('failure', 3)).toBe('failed');
+    expect(restartOffer('killed', 0)).toBe('failed');
+    expect(restartOffer('success', 0)).toBe('all');
+    expect(restartOffer('canceled', 0)).toBe('all');
+  });
+
+  it('says why an action failed, in a line', () => {
+    expect(actionError('restart', 'o/r', new HttpError(403, 'forbidden', 'x'))).toBe(
+      'To restart it you need push access to o/r.',
+    );
+    expect(actionError('cancel', 'o/r', new HttpError(409, 'conflict', 'x'))).toBe(
+      'It has already finished: nothing to cancel.',
+    );
+    expect(actionError('restart', 'o/r', new HttpError(409, 'conflict', 'no workflows'))).toBe(
+      'It cannot be restarted: no workflows.',
+    );
+    expect(actionError('cancel', 'o/r', new HttpError(404, 'http_404', 'Not Found'))).toMatch(/cannot cancel/);
+    expect(actionError('cancel', 'o/r', new TypeError('Failed to fetch'))).toMatch(/Could not reach the server/);
+  });
+});

@@ -65,11 +65,22 @@ export type Step = Req<Omit<G.StepView, 'cause' | 'status'>, 'id' | 'name' | 'wo
    * The fixture sets it to model "passed on retry".
    */
   attempts?: number;
+  /**
+   * The step's place in its pipeline, as the config declares it (the store's pid).
+   * TODO(U2): from generated after merge, if the server half adds it; until then
+   * the order the server sends the steps in, which is by pid, stands for it.
+   */
+  pid?: number;
 };
 
 export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status'>, 'id' | 'name'> & {
   status: Status;
   steps: Step[];
+  /**
+   * The workflow's pid: what the forge's commit statuses link to (?workflow=).
+   * TODO(U2): from generated after merge; until then its place in the summary from 1.
+   */
+  pid?: number;
 };
 
 type PipelineRequired = 'id' | 'repo_id' | 'repo' | 'number' | 'trigger' | 'commit' | 'url';
@@ -102,6 +113,8 @@ export interface PipelinesQuery {
   event?: string[];
   author?: string;
   number?: number;
+  /** the pull request's number, as the forge numbers it */
+  pull_request?: string;
   cursor?: string;
   limit?: number;
 }
@@ -142,7 +155,17 @@ export interface ApiError {
 }
 
 /** G.Whoami: GET /api/v2/whoami */
-export type Whoami = Omit<G.Whoami, 'user'> & { user?: Req<G.WhoamiUser, 'id' | 'login'> };
+export type Whoami = Omit<G.Whoami, 'user'> & {
+  user?: Req<G.WhoamiUser, 'id' | 'login'>;
+  /**
+   * The CSRF token of a session cookie, sent back as X-CSRF-TOKEN on a POST;
+   * none for a token. TODO(U2): from generated after merge.
+   */
+  csrf?: string;
+};
+
+/** G.RestartRequest: POST /api/v2/pipelines/{pipeline_id}/restart */
+export type RestartRequest = G.RestartRequest;
 
 /** The types of events /api/v2/events names; the server may add more. */
 export const EVENT_TYPES = [
