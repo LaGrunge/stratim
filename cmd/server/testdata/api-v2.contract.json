@@ -1858,6 +1858,9 @@
         "repo_id": {
           "type": "integer"
         },
+        "source_branch": {
+          "type": "string"
+        },
         "started_at": {
           "type": "string"
         },
@@ -1937,6 +1940,9 @@
         },
         "repo_id": {
           "type": "integer"
+        },
+        "source_branch": {
+          "type": "string"
         },
         "started_at": {
           "type": "string"

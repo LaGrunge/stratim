@@ -47,8 +47,11 @@ type PipelineView struct {
 	Number int64  `json:"number"`
 	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
 	Trigger string `json:"trigger"`
-	Branch  string `json:"branch,omitempty"`
-	Commit  string `json:"commit"`
+	// Branch is the branch of a push, or the one a pull request goes into;
+	// SourceBranch the one a pull request is from, if known.
+	Branch       string `json:"branch,omitempty"`
+	SourceBranch string `json:"source_branch,omitempty"`
+	Commit       string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
@@ -141,7 +144,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 	total, ok, failed := summary.StepCounts(p)
 	v := PipelineView{
 		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
-		Trigger: string(p.Event), Branch: p.Branch, Commit: p.Commit, PullRequest: p.PullRequest,
+		Trigger: string(p.Event), Branch: p.Branch, SourceBranch: p.SourceBranch, Commit: p.Commit, PullRequest: p.PullRequest,
 		Title: cut(firstLine(titleOf(p)), MaxText), Author: p.Author,
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),

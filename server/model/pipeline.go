@@ -18,6 +18,7 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
@@ -25,7 +26,7 @@ import (
 
 type Pipeline struct {
 	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) 'repo_id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) 'repo_id'"`
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
 	Author               string                  `json:"author"                     xorm:"INDEX 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
@@ -63,7 +64,12 @@ type Pipeline struct {
 	// event, as the forge numbers it ("" for other events): the number
 	// CI_COMMIT_PULL_REQUEST has, see PullRequestOf. Pipelines created
 	// before the column have none.
-	PullRequest      string `json:"pull_request,omitempty"      xorm:"INDEX(pipelines_repo_pull_request) 'pull_request'"`
+	PullRequest string `json:"pull_request,omitempty" xorm:"INDEX(pipelines_repo_pull_request) 'pull_request'"`
+	// SourceBranch is the branch a pull request pipeline is from ("" for
+	// other events), Branch being the one it goes into: see SourceBranchOf.
+	// Pipelines created before the column have none.
+	SourceBranch string `json:"source_branch,omitempty" xorm:"notnull default '' INDEX(pipelines_repo_source_branch) 'source_branch'"`
+
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`
 
@@ -195,8 +201,11 @@ type PipelineFilter struct {
 // start of one), of the pull request PullRequest, in one of Statuses; at
 // most Limit of them. A field left zero selects any.
 type PipelineQuery struct {
-	Before      int64
-	Branch      string
+	Before int64
+	Branch string
+	// HeadBranch selects the pipelines of the work on a branch: the pushes
+	// to it and the pull requests from it, not those into it.
+	HeadBranch  string
 	Commit      string
 	PullRequest string
 	Statuses    []StatusValue
@@ -241,6 +250,17 @@ type CancelInfo struct {
 // pipeline, as every forge writes it (refs/pull/7/head,
 // refs/merge-requests/7/head, refs/pull-requests/7/from): its first digits.
 var pullRequestNumber = regexp.MustCompile(`\d+`)
+
+// SourceBranchOf is the branch a pipeline of the event and refspec is
+// from: of a pull request, the first branch of its refspec, which every
+// forge writes as source:target; "" for other events.
+func SourceBranchOf(event WebhookEvent, refspec string) string {
+	if !metadata.Event(event).IsPull() {
+		return ""
+	}
+	source, _, _ := strings.Cut(refspec, ":")
+	return source
+}
 
 // PullRequestOf is the number of the pull request of a pipeline of the
 // event and ref; "" if the event is not of a pull request.

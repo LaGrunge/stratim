@@ -7555,6 +7555,10 @@ const docTemplate = `{
                     "description": "uses reported user for webhooks and name of cron for cron pipelines",
                     "type": "string"
                 },
+                "source_branch": {
+                    "description": "SourceBranch is the branch a pull request pipeline is from (\"\" for\nother events), Branch being the one it goes into: see SourceBranchOf.\nPipelines created before the column have none.",
+                    "type": "string"
+                },
                 "started": {
                     "type": "integer"
                 },
@@ -7636,6 +7640,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "branch": {
+                    "description": "Branch is the branch of a push, or the one a pull request goes into;\nSourceBranch the one a pull request is from, if known.",
                     "type": "string"
                 },
                 "commit": {
@@ -7684,6 +7689,9 @@ const docTemplate = `{
                 "repo_id": {
                     "type": "integer"
                 },
+                "source_branch": {
+                    "type": "string"
+                },
                 "started_at": {
                     "type": "string"
                 },
@@ -7727,6 +7735,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "branch": {
+                    "description": "Branch is the branch of a push, or the one a pull request goes into;\nSourceBranch the one a pull request is from, if known.",
                     "type": "string"
                 },
                 "commit": {
@@ -7771,6 +7780,9 @@ const docTemplate = `{
                 },
                 "repo_id": {
                     "type": "integer"
+                },
+                "source_branch": {
+                    "type": "string"
                 },
                 "started_at": {
                     "type": "string"

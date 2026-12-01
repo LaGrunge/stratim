@@ -74,6 +74,12 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if q.Branch != "" {
 		cond = cond.And(builder.Eq{"branch": q.Branch})
 	}
+	if q.HeadBranch != "" {
+		// pull requests from it, pushes to it: not those into it
+		noSource := builder.Eq{"source_branch": ""}.Or(builder.IsNull{"source_branch"})
+		cond = cond.And(builder.Eq{"source_branch": q.HeadBranch}.
+			Or(builder.Eq{"branch": q.HeadBranch}.And(noSource)))
+	}
 	if q.Commit != "" {
 		// the start of a sha, hex digits: a range of the index
 		cond = cond.And(builder.Like{s.engine.Dialect().Quoter().Quote("commit"), q.Commit + "%"})
@@ -195,6 +201,9 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 
 		if pipeline.PullRequest == "" {
 			pipeline.PullRequest = model.PullRequestOf(pipeline.Event, pipeline.Ref)
+		}
+		if pipeline.SourceBranch == "" {
+			pipeline.SourceBranch = model.SourceBranchOf(pipeline.Event, pipeline.Refspec)
 		}
 
 		// calc pipeline number

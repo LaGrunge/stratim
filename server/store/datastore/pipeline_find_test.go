@@ -39,14 +39,17 @@ func TestPipelineFind(t *testing.T) {
 		return p
 	}
 	push1 := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "aaaa1111", Ref: "refs/heads/main", Status: model.StatusSuccess})
-	pr7 := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb2222", Ref: "refs/pull/7/head", Status: model.StatusFailure})
+	pr7 := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb2222", Ref: "refs/pull/7/head", Refspec: "dev:main", Status: model.StatusFailure})
 	push2 := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "dev", Commit: "aaaa3333", Ref: "refs/heads/dev", Status: model.StatusRunning})
 	pr7again := create(repo, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "bbbb4444", Ref: "refs/pull/7/head", Status: model.StatusSuccess})
-	pr8 := create(repo, &model.Pipeline{Event: model.EventPullMetadata, Branch: "main", Commit: "cccc5555", Ref: "refs/pull/8/head", Status: model.StatusTimeout})
+	pr8 := create(repo, &model.Pipeline{Event: model.EventPullMetadata, Branch: "main", Commit: "cccc5555", Ref: "refs/pull/8/head", Refspec: "feat/x:main", Status: model.StatusTimeout})
 	create(other, &model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "aaaa1111", Ref: "refs/pull/7/head", Status: model.StatusFailure})
 
 	assert.Equal(t, "7", pr7.PullRequest, "filled in on create")
 	assert.Empty(t, push1.PullRequest)
+	assert.Equal(t, "dev", pr7.SourceBranch, "filled in on create")
+	assert.Empty(t, pr7again.SourceBranch, "of no refspec")
+	assert.Empty(t, push1.SourceBranch)
 
 	ids := func(q model.PipelineQuery) []int64 {
 		if q.Limit == 0 {
@@ -73,6 +76,9 @@ func TestPipelineFind(t *testing.T) {
 	assert.Equal(t, []int64{push1.ID}, ids(model.PipelineQuery{Commit: "aaaa1111"}), "a whole commit")
 	assert.Equal(t, []int64{pr8.ID, pr7.ID}, ids(model.PipelineQuery{Statuses: []model.StatusValue{model.StatusFailure, model.StatusTimeout}}), "statuses")
 	assert.Equal(t, []int64{pr7again.ID}, ids(model.PipelineQuery{Branch: "main", PullRequest: "7", Statuses: []model.StatusValue{model.StatusSuccess}}), "filters together")
+	assert.Equal(t, []int64{push2.ID, pr7.ID}, ids(model.PipelineQuery{HeadBranch: "dev"}), "the work on a branch: pushes to it, pull requests from it")
+	assert.Equal(t, []int64{pr8.ID}, ids(model.PipelineQuery{HeadBranch: "feat/x"}))
+	assert.Equal(t, []int64{pr7again.ID, push1.ID}, ids(model.PipelineQuery{HeadBranch: "main"}), "not the pull requests into it, but those of no source")
 }
 
 // TestWorkflowTrees: the trees of several pipelines in one call, each step

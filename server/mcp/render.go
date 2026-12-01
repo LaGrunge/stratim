@@ -164,7 +164,8 @@ func short(sha string) string {
 func what(p *view.PipelineView) string {
 	switch {
 	case p.PullRequest != "":
-		return strings.TrimSpace("PR " + p.PullRequest + " " + oneLine(p.Branch))
+		// from the branch it is from, if known, into the other
+		return strings.Join(strings.Fields("PR "+p.PullRequest+" "+oneLine(p.SourceBranch)+" → "+oneLine(p.Branch)), " ")
 	case p.Branch != "":
 		return p.Trigger + " " + oneLine(p.Branch)
 	default:

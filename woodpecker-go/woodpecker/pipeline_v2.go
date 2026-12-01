@@ -37,8 +37,11 @@ type PipelineView struct {
 	Number int64  `json:"number"`
 	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
 	Trigger string `json:"trigger"`
-	Branch  string `json:"branch,omitempty"`
-	Commit  string `json:"commit"`
+	// Branch is the branch of a push, or the one a pull request goes into;
+	// SourceBranch the one a pull request is from, if known.
+	Branch       string `json:"branch,omitempty"`
+	SourceBranch string `json:"source_branch,omitempty"`
+	Commit       string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`

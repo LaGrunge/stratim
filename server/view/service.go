@@ -75,6 +75,9 @@ type PipelineQuery struct {
 	Commit      string
 	PullRequest string
 	Statuses    []string
+	// HeadBranch selects the work on a branch: the pushes to it and the
+	// pull requests from it.
+	HeadBranch string
 	// Cursor is the NextCursor of the page before; "" for the first page.
 	Cursor string
 	// Limit is how many pipelines a page has at most: DefaultLimit when 0.
@@ -135,7 +138,7 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 	// a sha as a forge shows it, or as it was copied
 	q.Commit = strings.ToLower(q.Commit)
-	find := &model.PipelineQuery{Branch: q.Branch, Commit: q.Commit, PullRequest: q.PullRequest, Limit: q.Limit}
+	find := &model.PipelineQuery{Branch: q.Branch, HeadBranch: q.HeadBranch, Commit: q.Commit, PullRequest: q.PullRequest, Limit: q.Limit}
 	if q.Commit != "" && !commitPattern.MatchString(q.Commit) {
 		return nil, InvalidError("commit: want a sha or its start, 4 to 64 hex digits")
 	}
