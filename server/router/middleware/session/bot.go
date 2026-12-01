@@ -37,6 +37,9 @@ const (
 	botKey         = "bot"
 	botReasonKey   = "bot_audit_reason"
 	botStartKey    = "bot_audit_start"
+	botSkipKey     = "bot_audit_skip"
+	botPipelineKey = "bot_audit_pipeline"
+	botStepKey     = "bot_audit_step"
 	botV2Prefix    = "/api/v2/"
 	msgInvalidBot  = "invalid bot token"
 	msgBotRefused  = "bot tokens are not accepted here"
@@ -68,6 +71,20 @@ func SetBotAuditReason(c *gin.Context, reason string) {
 	c.Set(botReasonKey, reason)
 }
 
+// SetBotAuditTarget records what a call of a route audited with
+// BotAuditSet was about: a pipeline, or a step; 0 for none.
+func SetBotAuditTarget(c *gin.Context, pipelineID, stepID int64) {
+	c.Set(botPipelineKey, pipelineID)
+	c.Set(botStepKey, stepID)
+}
+
+// SkipBotAudit tells whether the call, answered with 2xx, has no audit
+// line: one that only tells how to call the route, such as the tools of
+// MCP, would flood the audit.
+func SkipBotAudit(c *gin.Context, skip bool) {
+	c.Set(botSkipKey, skip)
+}
+
 // BotAudit is what the audit line of a route records the call was about,
 // found from the route's parameters.
 type BotAudit int
@@ -81,6 +98,9 @@ const (
 	// BotAuditStep records the pipeline and the repo of the step of the
 	// step_id parameter.
 	BotAuditStep
+	// BotAuditSet records the pipeline, or the step, the handler set with
+	// SetBotAuditTarget.
+	BotAuditSet
 )
 
 // BotRoute is what a route open to bot tokens needs, and what its audit
@@ -173,6 +193,9 @@ func AuditBot(routes *BotRoutes) gin.HandlerFunc {
 			return
 		}
 		c.Next()
+		if status := c.Writer.Status(); c.GetBool(botSkipKey) && status >= http.StatusOK && status < http.StatusMultipleChoices {
+			return
+		}
 		route, _ := routes.Lookup(c.Request.Method, c.FullPath())
 		recordBotCall(c, token, &route, c.GetString(botReasonKey))
 	}
@@ -243,21 +266,23 @@ func recordBotCall(c *gin.Context, token *model.BotToken, route *BotRoute, reaso
 // auditTarget finds the repo and the pipeline a call was about from its
 // parameters; none when they are not found.
 func auditTarget(c *gin.Context, s store.Store, audit BotAudit) (repoID, pipelineID int64) {
+	var stepID int64
 	switch audit {
 	case BotAuditPipeline:
 		pipelineID, _ = strconv.ParseInt(c.Param("pipeline_id"), 10, 64)
 	case BotAuditStep:
-		stepID, err := strconv.ParseInt(c.Param("step_id"), 10, 64)
-		if err != nil {
-			return 0, 0
-		}
+		stepID, _ = strconv.ParseInt(c.Param("step_id"), 10, 64)
+	case BotAuditSet:
+		pipelineID, stepID = c.GetInt64(botPipelineKey), c.GetInt64(botStepKey)
+	default:
+		return 0, 0
+	}
+	if pipelineID <= 0 && stepID > 0 {
 		step, err := s.StepGet(stepID)
 		if err != nil {
 			return 0, 0
 		}
 		pipelineID = step.PipelineID
-	default:
-		return 0, 0
 	}
 	if pipelineID <= 0 {
 		return 0, 0

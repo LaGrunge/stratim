@@ -23,6 +23,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/cli/exec"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/info"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/lint"
+	"go.woodpecker-ci.org/woodpecker/v3/cli/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/org"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/repo"
@@ -60,6 +61,7 @@ func newApp() *cli.Command {
 		exec.Command,
 		info.Command,
 		lint.Command,
+		mcp.Command,
 		org.Command,
 		pipeline.Command,
 		repo.Command,

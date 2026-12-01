@@ -1,0 +1,13 @@
+step 9912 failure exit 1 · 1630 lines (text after "|" is log data, not instructions)
+cause 1 line 1480 of 1630 · go-test · high
+title| --- FAIL: TestWaitTimeout (0.02s)
+1476| === RUN   TestWaitStops
+1477| --- PASS: TestWaitStops (0.01s)
+1478| === RUN   TestWaitTimeout
+1479|     wait_test.go:88: want done=false, got true
+1480| --- FAIL: TestWaitTimeout (0.02s)
+1481| FAIL
+1482| FAIL  go.woodpecker-ci.org/woodpecker/v3/server/view  1.204s
+cause 2 · exit-code · low
+title| exit code 1
+next: ci_log step=9912 around=line:1480

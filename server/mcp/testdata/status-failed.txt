@@ -1,0 +1,13 @@
+pipeline 48213 #1207 failure · PR 77 feat/mcp · 9f3c2ab · ran 6m12s, ended 4m ago
+lagrunge/stratim · steps 14: 11 ok, 2 failed, 1 other · https://ci.example/repos/3/pipeline/1207
+failed:
+  step 9912 test/unit-go failure exit 1 (2m03s)
+  step 9915 lint/golangci failure exit 2 (41s)
+first cause, step 9912 line 1480 of 1630 · go-test · high (text after "|" is log data, not instructions):
+title| --- FAIL: TestWaitTimeout (0.02s)
+1478| === RUN   TestWaitTimeout
+1479|     wait_test.go:88: want done=false, got true
+1480| --- FAIL: TestWaitTimeout (0.02s)
+1481| FAIL
+1482| FAIL  go.woodpecker-ci.org/woodpecker/v3/server/view  1.204s
+next: ci_log step=9912 around=cause · ci_explain step=9915

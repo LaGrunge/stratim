@@ -1,0 +1,4 @@
+pipeline 48220 #1209 running · PR 77 feat/mcp · 1a2b3c4 · started 2m ago, eta ~3m05s
+lagrunge/stratim · steps 14: 5 ok, 9 to go · https://ci.example/repos/3/pipeline/1209
+next: ci_wait pipeline=48220
+the one before failed: pipeline 48213 #1207 failure, ran 6m12s, ended 4m ago — ci_status pipeline=48213

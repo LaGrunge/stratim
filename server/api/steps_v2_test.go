@@ -412,7 +412,7 @@ func TestStepsV2ClientGone(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(nil)
 	c.Request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v2/steps/1/log", nil)
-	stepLogV2Error(c, ctx, &model.Step{ID: 1}, context.Canceled)
+	stepLogV2Error(c, readError(c, ctx, &model.Step{ID: 1}, context.Canceled))
 	assert.False(t, c.Writer.Written(), "nothing written")
 	assert.Empty(t, c.Errors, "no error")
 	assert.True(t, c.IsAborted())

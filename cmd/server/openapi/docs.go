@@ -5262,6 +5262,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/mcp": {
+            "post": {
+                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "MCP server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "202": {
+                        "description": "Accepted"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/mcp/readonly": {
+            "post": {
+                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MCP"
+                ],
+                "summary": "MCP server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "202": {
+                        "description": "Accepted"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/meta": {
             "get": {
                 "description": "The stability of API v2, the server, what it offers, the values of the enums of the API, which are\nopen, and its limits. A client reads it at start, and again at most every minute.",

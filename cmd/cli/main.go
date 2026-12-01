@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"os"
+	"slices"
 
 	"github.com/rs/zerolog/log"
 
@@ -25,7 +26,11 @@ import (
 )
 
 func main() {
-	dot_env.Load()
+	// the bridge of MCP runs in the checkout of an agent, whose .env is not
+	// the user's
+	if !slices.Contains(os.Args[1:], "mcp") {
+		dot_env.Load()
+	}
 
 	ctx := utils.WithContextSigtermCallback(context.Background(), func() {
 		log.Info().Msg("termination signal is received, terminate cli")

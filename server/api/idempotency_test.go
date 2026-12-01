@@ -113,3 +113,31 @@ func TestIdempotencyKeysOfAPrincipalAreBounded(t *testing.T) {
 	_, _, err = keys.Do(t.Context(), "other", "k", "p", create)
 	assert.NoError(t, err, "another user is not bounded by it")
 }
+
+// A key kept for less than the default is made again once that passed,
+// counted from when its request succeeded, not from any clock's edge.
+func TestIdempotencyKeyWithin(t *testing.T) {
+	now := time.Unix(1_000_119, 0) // a second before a whole 2 minutes
+	keys := newIdempotencyKeys(func() time.Time { return now })
+	made := int64(0)
+	create := func() (int64, error) { made++; return made, nil }
+
+	id, replayed, err := keys.DoWithin(t.Context(), "1/0", "k", "f", 2*time.Minute, create)
+	require.NoError(t, err)
+	assert.False(t, replayed)
+	now = now.Add(time.Second)
+	again, replayed, err := keys.DoWithin(t.Context(), "1/0", "k", "f", 2*time.Minute, create)
+	require.NoError(t, err)
+	assert.True(t, replayed, "a second later, across the edge of a minute")
+	assert.Equal(t, id, again)
+
+	now = now.Add(2*time.Minute + time.Second)
+	later, replayed, err := keys.DoWithin(t.Context(), "1/0", "k", "f", 2*time.Minute, create)
+	require.NoError(t, err)
+	assert.False(t, replayed, "made again once its time passed")
+	assert.NotEqual(t, id, later)
+
+	_, replayed, err = keys.DoWithin(t.Context(), "1/0", "k", "f", 2*time.Hour, create)
+	require.NoError(t, err)
+	assert.True(t, replayed, "kept an hour at most, and at least as asked")
+}
