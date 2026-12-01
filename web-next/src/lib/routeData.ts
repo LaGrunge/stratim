@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What the home page and Main read, and how they read it fast: the user's
-// login and the views are seeded from the last answer kept in the browser
-// (snapshot.ts), so a reload paints at once; the server is asked behind it.
-// No repositories chosen: no repo parameter, the server takes the user's own.
+// How the pages read their data fast: the user's login and the views are
+// seeded from the last answer kept in this tab (snapshot.ts), so a reload
+// paints at once; the server is asked behind it. No repositories chosen: no
+// repo parameter, the server takes the user's own.
 import { useEffect } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { q } from './api/client';
@@ -65,17 +65,4 @@ export function useKeep(key: readonly unknown[], data: unknown, at: number): voi
   useEffect(() => {
     if (data !== undefined && at > 0) saveSnapshot(name, data, at);
   }, [name, data, at]);
-}
-
-/** Actions' loader: the login, then the user's pull requests and the heads, both at once. */
-export async function loadActions(qc: QueryClient): Promise<{ me: string }> {
-  const repo = askedRepos();
-  const me = await loadMe(qc);
-  await Promise.all([loadKept(qc, q.pulls({ repo, author: me })), loadKept(qc, q.heads(repo))]);
-  return { me };
-}
-
-/** Main's loader: the heads. */
-export async function loadMain(qc: QueryClient): Promise<void> {
-  await loadKept(qc, q.heads(askedRepos()));
 }

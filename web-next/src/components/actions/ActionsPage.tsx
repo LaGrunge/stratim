@@ -21,7 +21,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { keys, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
-import { askedRepos, checkKeptLogin, useKeep } from '../../lib/actionsData';
+import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useMe, useShortcuts } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import { groupByBucket, myMoves } from '../../lib/model/pulls';
@@ -34,6 +34,7 @@ import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
 import { nextMove } from '../../lib/model/pulls';
 import { repoParams } from '../../lib/model/pipelines';
+import { apiPath } from '../../lib/base';
 import { Side } from './Side';
 import './ActionsPage.css';
 
@@ -51,7 +52,8 @@ export function ActionsPage() {
     saveSnapshot('me', whoami);
   }, [whoami, loaded.me]);
   const repo = useChosenScope() ?? askedRepos();
-  const pullsQ = useQuery(q.pulls({ repo, author: me }));
+  // no login, no pull requests to ask for: an empty author would be every author's
+  const pullsQ = useQuery({ ...q.pulls({ repo, author: me }), enabled: me !== '' });
   useKeep(q.pulls({ repo, author: me }).queryKey, pullsQ.data, pullsQ.dataUpdatedAt);
   const live = useLive();
   const now = useClock(30_000);
@@ -84,8 +86,7 @@ export function ActionsPage() {
   const open = () => {
     const p = flat[at];
     if (!p) return;
-    const [owner, name] = p.repo.split('/') as [string, string];
-    void navigate({ to: '/r/$owner/$repo/pull/$number', params: { owner, repo: name, number: String(p.number) } });
+    void navigate({ to: '/r/$owner/$repo/pull/$number', params: { ...repoParams(p.repo), number: String(p.number) } });
   };
   const qc = useQueryClient();
   const [acts, setActs] = useState<Record<string, RowAction>>({});
@@ -171,7 +172,11 @@ export function ActionsPage() {
       </p>
       <div className="cols2 act-cols">
         <div className="act-l" data-testid="actions-list">
-          {pullsQ.isError && !hasData ? (
+          {!me ? (
+            <div className="act-empty" data-testid="actions-no-login">
+              <b>Your login is not known.</b> <a href={apiPath('login')}>Sign in again</a> to see your pull requests.
+            </div>
+          ) : pullsQ.isError && !hasData ? (
             <div className="act-empty">
               <b>Your pull requests could not be read.</b> {pullsQ.error.message}
             </div>

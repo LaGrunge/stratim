@@ -20,13 +20,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
-import { askedRepos, useKeep } from '../../lib/actionsData';
+import { askedRepos, useKeep } from '../../lib/routeData';
 import { useClock, useShortcuts } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
 import { clock, repoTag } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
-import { shortAge } from '../../lib/model/pulls';
+import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph, Icon } from '../glyphs';
@@ -180,7 +180,7 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
           <span className="i3">{h.kind === 'cron' ? 'cron' : 'default branch'}</span>
         </div>
         <div className="s">
-          {h.repo.split('/')[1]} · {h.kind === 'cron' ? (h.schedule ?? h.branch) : 'push'}
+          {h.repo.slice(h.repo.lastIndexOf('/') + 1)} · {h.kind === 'cron' ? (h.schedule ?? h.branch) : 'push'}
         </div>
       </div>
       <div className={'st t-' + w.tone}>

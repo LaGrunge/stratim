@@ -153,6 +153,20 @@ test.describe('Actions', () => {
   });
 });
 
+test.describe('Actions without a login', () => {
+  test('asks for no pull requests and says the login is not known', async ({ page }) => {
+    await page.route('**/api/v2/whoami', (r) => r.fulfill({ json: { user: { id: 1 } } }));
+    const pulls: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/api/v2/pulls')) pulls.push(r.url());
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('actions-no-login')).toBeVisible();
+    await expect(page.getByTestId('pull-3312')).toHaveCount(0);
+    expect(pulls, 'an empty author would be every author').toEqual([]);
+  });
+});
+
 test.describe('pull request page', () => {
   test('the matrix of a pull request with 30 attempts', async ({ page }) => {
     await page.goto(`${REPO}/pull/3240`);

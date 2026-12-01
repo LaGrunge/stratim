@@ -78,7 +78,7 @@ describe('snapshots', () => {
   const checkOf = async () => {
     vi.stubGlobal('document', { documentElement: { dataset: {} } });
     vi.stubGlobal('localStorage', memoryStorage());
-    return (await import('./actionsData')).checkKeptLogin;
+    return (await import('./routeData')).checkKeptLogin;
   };
 
   it('drops the snapshots and loads again when another user is signed in now', async () => {

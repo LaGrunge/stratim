@@ -18,7 +18,8 @@
 import { Link } from '@tanstack/react-router';
 import type { WorkflowCell } from '../../lib/api/types';
 import { clock, kindOf, STATUS_WORD, type Kind } from '../../lib/model/pipeline';
-import { shortAge, type Matrix as M, type MatrixColumn } from '../../lib/model/pulls';
+import { type Matrix as M, type MatrixColumn } from '../../lib/model/pulls';
+import { shortAge } from '../../lib/time';
 import { Glyph } from '../glyphs';
 
 export function Matrix({ m, owner, repo, now }: { m: M; owner: string; repo: string; now: number }) {

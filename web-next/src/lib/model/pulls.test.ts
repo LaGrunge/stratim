@@ -14,7 +14,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullAttempt, PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { blockerLine, buildMatrix, groupByBucket, myMoves, nextMove, shortAge } from './pulls';
+import { blockerLine, buildMatrix, groupByBucket, myMoves, nextMove } from './pulls';
+import { shortAge } from '../time';
 
 function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
   return {

@@ -412,7 +412,8 @@ export function moveSelection(rows: readonly ListRow[], id: number | undefined, 
 
 /** "owner/name" → its route params. */
 export function repoParams(full: string): { owner: string; repo: string } {
-  const i = full.indexOf('/');
+  // the owner may hold slashes, as GitLab's groups do: the name is the last part
+  const i = full.lastIndexOf('/');
   return { owner: full.slice(0, i), repo: full.slice(i + 1) };
 }
 

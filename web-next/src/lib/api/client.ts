@@ -162,7 +162,7 @@ export const api = {
   pulls: (query: PullsQuery, signal?: AbortSignal) => get<PullList>('api/v2/pulls' + qs({ ...query }), signal),
   /** One pull request: its commits, their attempts and the checks of each. */
   pull: (repo: string, number: number, signal?: AbortSignal) =>
-    get<PullDetail>(`api/v2/pulls/${repo}/${number}`, signal),
+    get<PullDetail>(`api/v2/pulls/${repo.split('/').map(encodeURIComponent).join('/')}/${number}`, signal),
   /** The default branches and the crons of the repositories, with their last runs. */
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** 201: the new pipeline's summary. */

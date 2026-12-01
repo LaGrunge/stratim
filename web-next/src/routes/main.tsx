@@ -11,13 +11,13 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-
 import { createFileRoute } from '@tanstack/react-router';
-import { loadMain } from '../lib/actionsData';
+import { q } from '../lib/api/client';
+import { askedRepos, loadKept } from '../lib/routeData';
 import { MainPage } from '../components/main/MainPage';
 
 // The default branches and the crons with their last runs (Main v0).
 export const Route = createFileRoute('/main')({
-  loader: ({ context }) => loadMain(context.queryClient),
+  loader: ({ context }) => loadKept(context.queryClient, q.heads(askedRepos())),
   component: MainPage,
 });

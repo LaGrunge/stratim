@@ -65,16 +65,6 @@ export function myMoves(items: readonly PullView[]): number {
   return items.filter((p) => BUCKET_META[p.bucket as Bucket]?.mine).length;
 }
 
-/** 8m, 2h, 1d: how long a row has waited, as the mockup writes it. */
-export function shortAge(iso: string | undefined, now: number): string {
-  if (!iso) return '';
-  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return 'now';
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
-
 /** The next move of a row: what its button says, or the text in its place. */
 export type NextMove =
   | { t: 'cause'; label: 'Open cause' }
