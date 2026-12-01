@@ -154,14 +154,32 @@ export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
   }
 }
 
-export async function restartPipeline(qc: QueryClient, id: number, failedOnly: boolean): Promise<PipelineSummary> {
+/**
+ * Sends a POST with the CSRF token. A 401 is what the server answers a stale
+ * token with (the session was renewed since whoami was read): whoami is then
+ * read again, and the POST sent once more if that gives another token.
+ */
+async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
   const csrf = await csrfOf(qc);
-  return api.restart(id, { failed_only: failedOnly }, csrf, idempotencyKey());
+  try {
+    return await send(csrf);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 401) throw e;
+    await qc.invalidateQueries({ queryKey: keys.whoami, refetchType: 'none' });
+    const fresh = await csrfOf(qc);
+    if (fresh === csrf) throw e;
+    return send(fresh);
+  }
+}
+
+export async function restartPipeline(qc: QueryClient, id: number, failedOnly: boolean): Promise<PipelineSummary> {
+  // the same key for the second try: the server restarts once if both reach it
+  const key = idempotencyKey();
+  return withCsrf(qc, (csrf) => api.restart(id, { failed_only: failedOnly }, csrf, key));
 }
 
 export async function cancelPipeline(qc: QueryClient, id: number): Promise<PipelineSummary> {
-  const csrf = await csrfOf(qc);
-  return api.cancel(id, csrf);
+  return withCsrf(qc, (csrf) => api.cancel(id, csrf));
 }
 
 /** The query keys: every cache read and write goes through these. */
