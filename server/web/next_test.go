@@ -19,6 +19,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -143,7 +144,6 @@ func TestOldNextLinksLeadToTheRoot(t *testing.T) {
 				root + "/next/":                              root + "/",
 				root + "/next/r/o/n/p/4?workflow=2":          root + "/r/o/n/p/4?workflow=2",
 				root + "/next//evil.example/x":               root + "/evil.example/x",
-				root + `/next/\evil.example`:                 root + "/evil.example",
 				root + "/next/r/o%2Fx/n/p/1":                 root + "/r/o/x/n/p/1",
 				root + "/next/pipelines?repo=o%2Fn&status=x": root + "/pipelines?repo=o%2Fn&status=x",
 			} {
@@ -152,6 +152,63 @@ func TestOldNextLinksLeadToTheRoot(t *testing.T) {
 				assert.Equal(t, want, w.Header().Get("Location"), target)
 			}
 		})
+	}
+}
+
+// TestRedirectsKeepToThisServer checks every redirect leads to a path of this
+// server: one leading slash, never //host or /\host.
+func TestRedirectsKeepToThisServer(t *testing.T) {
+	for _, root := range []string{"", "/ci"} {
+		t.Run("root "+root, func(t *testing.T) {
+			e := engine(t, nextBuild, root)
+			for _, tt := range []struct {
+				target, want string
+				code         int
+			}{
+				{root + "/next//evil.com", root + "/evil.com", http.StatusMovedPermanently},
+				{root + "/next///evil.com/a", root + "/evil.com/a", http.StatusMovedPermanently},
+				{root + "/next/%2F%2Fevil.com", root + "/evil.com", http.StatusMovedPermanently},
+				{root + "/next/%2F%2Fevil.com?x=1", root + "/evil.com?x=1", http.StatusMovedPermanently},
+				{root + "/next/../../evil.com", root + "/evil.com", http.StatusMovedPermanently},
+				{root + "/repos//evil.com", root + "/legacy/repos/evil.com", http.StatusFound},
+				{root + "/repos/%2F%2Fevil.com", root + "/legacy/repos/evil.com", http.StatusFound},
+				{root + `/next/\evil.com`, "", http.StatusBadRequest},
+				{root + "/next/%5Cevil.com", "", http.StatusBadRequest},
+				{root + "/next/%5C%5Cevil.com", "", http.StatusBadRequest},
+				{root + "/repos/%5Cevil.com", "", http.StatusBadRequest},
+				{root + "/next/a%09b", "", http.StatusBadRequest},
+				{root + "/next/a%0Ab", "", http.StatusBadRequest},
+				{root + "/next/a%0D%0ALocation:%20x", "", http.StatusBadRequest},
+				{root + "/next/a%7Fb", "", http.StatusBadRequest},
+			} {
+				w := get(e, tt.target)
+				assert.Equal(t, tt.code, w.Code, tt.target)
+				location := w.Header().Get("Location")
+				assert.Equal(t, tt.want, location, tt.target)
+				if location != "" {
+					assert.True(t, strings.HasPrefix(location, "/"), tt.target)
+					assert.False(t, strings.HasPrefix(location, "//") || strings.HasPrefix(location, `/\`), tt.target)
+				}
+			}
+		})
+	}
+}
+
+func TestRedirectLocation(t *testing.T) {
+	for _, tt := range []struct{ to, rest, query, want string }{
+		{"", "", "", "/"},
+		{"", "/", "", "/"},
+		{"", "//evil.com", "", "/evil.com"},
+		{"", "///evil.com/", "", "/evil.com/"},
+		{"", "/a/../../evil.com", "", "/evil.com"},
+		{"", "/r/o/n/p/1", "workflow=2", "/r/o/n/p/1?workflow=2"},
+		{"/legacy", "//evil.com", "", "/legacy/evil.com"},
+		{"/ci/legacy", "/repos/5/", "", "/ci/legacy/repos/5/"},
+		{"/ci", "/../../evil.com", "", "/ci/evil.com"},
+		{"/ci", "", "a=b", "/ci/?a=b"},
+	} {
+		got := redirectLocation(tt.to, tt.rest, tt.query)
+		assert.Equal(t, tt.want, got, "%q %q", tt.to, tt.rest)
 	}
 }
 

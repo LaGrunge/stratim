@@ -21,6 +21,8 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -194,14 +196,29 @@ func under(p, prefix string) bool {
 // same path under another, with its query.
 func redirectUnder(from, to string, status int) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// one slash: //host or /\host would lead to another site
-		rest := "/" + strings.TrimLeft(strings.TrimPrefix(c.Request.URL.Path, from), "/\\")
-		location := to + rest
-		if c.Request.URL.RawQuery != "" {
-			location += "?" + c.Request.URL.RawQuery
+		p := c.Request.URL.Path
+		if strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
+			c.Status(http.StatusBadRequest)
+			return
 		}
-		http.Redirect(c.Writer, c.Request, location, status)
+		// redirects keep to this server's paths: one leading slash, cleaned
+		location := redirectLocation(to, strings.TrimPrefix(p, from), c.Request.URL.RawQuery)
+		c.Header("Location", location)
+		c.Status(status)
 	}
+}
+
+// redirectLocation is the path rest under the prefix to, cleaned, with the
+// query: always a path of this server, starting with one slash.
+func redirectLocation(to, rest, query string) string {
+	// cleaned on its own, rest cannot climb out of the prefix
+	tail := path.Clean("/" + rest)
+	if (rest == "" || strings.HasSuffix(rest, "/")) && tail != "/" {
+		tail += "/"
+	}
+	// one leading slash: a second would name a host
+	clean := "/" + strings.TrimLeft(to+tail, "/")
+	return (&url.URL{Path: clean, RawQuery: query}).String()
 }
 
 // redirect return gin helper to redirect a request.
