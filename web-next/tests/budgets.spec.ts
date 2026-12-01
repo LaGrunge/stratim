@@ -282,7 +282,9 @@ test.describe('pipelines list', () => {
     expect(api.length).toBeLessThanOrEqual(2);
     // none chosen: the user's repositories, then their pipelines
     expect(api[0]).toBe('/api/v2/repos');
-    expect(api[1]).toContain('repo=LaGrunge%2Fstratim&repo=mariadb-corporation%2Fmariadb-columnstore-engine');
+    expect(api[1]).toContain(
+      `repo=${encodeURIComponent('LaGrunge/stratim')}&repo=${encodeURIComponent('mariadb-corporation/mariadb-columnstore-engine')}`,
+    );
     await expect(page.getByTestId('pipeline-4518')).toBeVisible();
   });
 
@@ -301,7 +303,9 @@ test.describe('pipelines list', () => {
       commit,
     );
     report('list-chosen-scope-requests-before-content', api.length, 1, '');
-    expect(api).toEqual(['/api/v2/pipelines?limit=40&repo=mariadb-corporation%2Fmariadb-columnstore-engine']);
+    expect(api).toEqual([
+      `/api/v2/pipelines?limit=40&repo=${encodeURIComponent('mariadb-corporation/mariadb-columnstore-engine')}`,
+    ]);
     await expect(page.getByTestId('pipeline-4518')).toBeVisible();
   });
 

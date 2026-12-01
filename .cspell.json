@@ -9,6 +9,8 @@
     "node"
   ],
   "words": [
+    "menuitemcheckbox",
+    "menuitemradio",
     "abool",
     "addgroup",
     "adduser",
