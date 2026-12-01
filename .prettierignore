@@ -11,3 +11,6 @@ cmd/server/testdata/api-v2.contract.json
 # to prevent conflicts with different prettier version
 web/
 docs/
+
+# written by pnpm
+web-next/pnpm-lock.yaml
