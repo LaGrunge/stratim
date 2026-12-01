@@ -4,6 +4,8 @@ CHANGELOG.md
 
 # generated golden files of tests
 **/testdata/**/golden/
+# written by TestAPIV2Contract, compared byte for byte
+cmd/server/testdata/api-v2.contract.json
 
 # web/ and docs/ must be directly formatted from there
 # to prevent conflicts with different prettier version
