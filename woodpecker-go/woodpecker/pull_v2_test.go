@@ -32,7 +32,7 @@ func TestPulls(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items":[{"repo":"o/r","repo_id":1,"number":7,"title":"T","draft":false,"bucket":"fix_ci",` +
 				`"attempt":2,"head":{"id":9,"number":4,"status":"failure"},"workflows":[{"name":"lint","status":"failure"}]}],` +
 				`"counts":{"fix_ci":1,"rerun_ci":0,"approve":0,"running":0,"green":0,"total":1},"event_id":5}`))
-		case "/api/v2/pulls/o/r x/7":
+		case "/api/v2/pulls/o/r x/7", "/api/v2/pulls/grp/sub/proj/7":
 			_, _ = w.Write([]byte(`{"pull":{"repo":"o/r x","number":7,"bucket":"green","state":"open"},"commits":[{"sha":"c1","is_head":true,` +
 				`"attempts":[{"pipeline":{"id":9},"attempt":1,"superseded":false,"workflows":[{"name":"b","pid":1,"status":"success",` +
 				`"failed_step":null,"flaky":true}]}]}],"rows":["b"],"event_id":6}`))
@@ -62,6 +62,10 @@ func TestPulls(t *testing.T) {
 	assert.Equal(t, "/api/v2/pulls/o/r%20x/7", path)
 	assert.Equal(t, "open", d.Pull.State)
 	assert.True(t, d.Commits[0].Attempts[0].Workflows[0].Flaky)
+
+	_, err = c.Pull("grp/sub", "proj", 7)
+	require.NoError(t, err)
+	assert.Equal(t, "/api/v2/pulls/grp/sub/proj/7", path, "an owner with slashes, as GitLab's groups")
 
 	heads, err := c.Heads(HeadsOptions{Repos: []string{"o/r"}})
 	require.NoError(t, err)

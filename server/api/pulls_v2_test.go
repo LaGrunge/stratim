@@ -137,6 +137,51 @@ func TestPullsV2(t *testing.T) {
 	assert.Equal(t, view.TimeAt(400), rerun.Since, "since it was updated")
 }
 
+// TestPullsV2BusyPull: a pull request with many newer pipelines does not
+// leave out the head pipeline of another, whether the forge tells the heads
+// or not; a pipeline of one pull request on another's head commit (stacked
+// branches) is not the other's.
+func TestPullsV2BusyPull(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		headOf func(sha string) string
+	}{
+		{"heads told", func(sha string) string { return sha }},
+		{"heads not told", func(string) string { return "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newEventsV2Env(t)
+			ok := model.StatusSuccess
+			quiet := env.makePipeline(t, env.mine, pullPipeline("20", "q1", ok), wf{"build", ok})
+			// 21 stacks on 20's head; its newer pipeline there is not 20's
+			env.makePipeline(t, env.mine, pullPipeline("21", "q1", model.StatusFailure), wf{"build", model.StatusFailure})
+			for range 120 {
+				env.makePipeline(t, env.mine, pullPipeline("21", "b1", model.StatusFailure), wf{"build", model.StatusFailure})
+			}
+			env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) {
+				return []*model.PullRequest{
+					{Index: "20", Author: "me", HeadSHA: tc.headOf("q1")},
+					{Index: "21", Author: "me", HeadSHA: tc.headOf("b1")},
+				}, nil
+			}
+			list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+			require.Len(t, list.Items, 2)
+			byNumber := make(map[int64]view.PullView)
+			for _, p := range list.Items {
+				byNumber[p.Number] = p
+			}
+			q := byNumber[20]
+			assert.Equal(t, view.BucketGreen, q.Bucket, "its head pipeline is found")
+			require.NotNil(t, q.Head)
+			assert.Equal(t, quiet.ID, q.Head.ID)
+			assert.Equal(t, 1, q.Attempt, "21's pipeline on the same commit is not 20's")
+			busy := byNumber[21]
+			assert.Equal(t, view.BucketFixCI, busy.Bucket)
+			assert.Equal(t, 120, busy.Attempt, "all its pipelines on its head")
+		})
+	}
+}
+
 func TestPullsV2ForgeDown(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
@@ -230,6 +275,33 @@ func TestPullV2NotOpen(t *testing.T) {
 	}
 }
 
+// TestPullV2NestedOwner: the owner of a repo may hold slashes, as GitLab's
+// groups do.
+func TestPullV2NestedOwner(t *testing.T) {
+	env := newEventsV2Env(t)
+	nested := &model.Repo{
+		UserID: env.user.ID, ForgeRemoteID: "r-nested", Owner: "grp/sub", Name: "proj",
+		FullName: "grp/sub/proj", IsActive: true, Visibility: model.VisibilityPrivate,
+	}
+	require.NoError(t, env.store.CreateRepo(nested))
+	env.perm(t, nested, true)
+	ok := model.StatusSuccess
+	p := env.makePipeline(t, nested, pullPipeline("5", "n1", ok), wf{"build", ok})
+	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) {
+		return []*model.PullRequest{{Index: "5", Author: "me", HeadSHA: "n1"}}, nil
+	}
+	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/grp/sub/proj/5")
+	assert.Equal(t, "grp/sub/proj", d.Pull.Repo)
+	require.NotNil(t, d.Pull.Head)
+	assert.Equal(t, p.ID, d.Pull.Head.ID)
+
+	for _, path := range []string{"/api/v2/pulls/proj/5", "/api/v2/pulls/5", "/api/v2/pulls/grp//proj/5"} {
+		resp := env.fetch(t, path)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, path)
+	}
+}
+
 func TestHeadsV2(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.mine.Branch = "main"
@@ -287,6 +359,47 @@ func TestHeadsV2(t *testing.T) {
 
 // A cron's schedule and next run are told to those who may push, as its
 // settings are; its row and runs to every reader.
+// TestHeadsV2LongRedStreak: a red streak longer than the runs a row reads
+// starts where it started, after the newest green run.
+func TestHeadsV2LongRedStreak(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	push := func(status model.StatusValue) model.Pipeline {
+		return model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "c", Status: status}
+	}
+	env.makePipeline(t, env.mine, push(model.StatusFailure))
+	green := env.makePipeline(t, env.mine, push(model.StatusSuccess))
+	env.makePipeline(t, env.mine, push(model.StatusKilled))
+	first := env.makePipeline(t, env.mine, push(model.StatusFailure))
+	for range 70 {
+		env.makePipeline(t, env.mine, push(model.StatusFailure))
+	}
+	list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
+	require.Len(t, list.Items, 1)
+	row := list.Items[0]
+	assert.Equal(t, view.HeadRed, row.State)
+	assert.Len(t, row.Runs, view.HeadRuns)
+	require.NotNil(t, row.RedSince)
+	assert.Equal(t, first.ID, row.RedSince.ID, "the first red after the newest green, beyond the runs read")
+	require.NotNil(t, row.LastGreen)
+	assert.Equal(t, green.ID, row.LastGreen.ID)
+
+	// never green: the first red ever
+	env2 := newEventsV2Env(t)
+	env2.mine.Branch = "main"
+	require.NoError(t, env2.store.UpdateRepo(env2.mine))
+	oldest := env2.makePipeline(t, env2.mine, push(model.StatusError))
+	for range 60 {
+		env2.makePipeline(t, env2.mine, push(model.StatusFailure))
+	}
+	list = fetchJSON[view.HeadList](t, env2, "/api/v2/heads?repo=me/mine")
+	require.Len(t, list.Items, 1)
+	require.NotNil(t, list.Items[0].RedSince)
+	assert.Equal(t, oldest.ID, list.Items[0].RedSince.ID)
+	assert.Nil(t, list.Items[0].LastGreen)
+}
+
 func TestHeadsV2CronScheduleForPushers(t *testing.T) {
 	env := newEventsV2Env(t)
 	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}))

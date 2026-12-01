@@ -70,7 +70,7 @@ func TestPipelinePageURL(t *testing.T) {
 func TestPipelineURLMatchesTheRoute(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
-	webNext := filepath.Join(filepath.Dir(file), "..", "..", "..", "web-next", "src")
+	webNext := filepath.Join(filepath.Dir(file), "..", "..", "web-next", "src")
 
 	// the route r.$owner.$repo.p.$number is /r/$owner/$repo/p/$number
 	route, err := os.ReadFile(filepath.Join(webNext, "routes", "r.$owner.$repo.p.$number.tsx"))

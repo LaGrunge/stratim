@@ -62,14 +62,15 @@ type Service struct {
 	// Host is the address of this server with its root path, for the links to
 	// its pages.
 	Host string
-	// PullsOf reads the open pull requests of a repo on its forge; none are
-	// told without it.
-	PullsOf PullsOf
+	// OldUI tells whether the links to pages lead to the old UI, as when
+	// the new one is not served; to the new one if nil.
+	OldUI func() bool
+	// PullSource gives the open pull requests of a repo; none are told
+	// without it.
+	PullSource *PullSource
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group
-	// the open pull requests read of the forges
-	pulls pullCache
 }
 
 // PipelineQuery asks for a page of the pipelines of a repo, or of several
@@ -355,7 +356,7 @@ func (s *Service) head() int64 {
 
 // links are the links of the pipelines of a repo.
 func (s *Service) links(repo *model.Repo) repoLinks {
-	l := repoLinks{host: s.Host}
+	l := repoLinks{host: s.Host, old: s.OldUI != nil && s.OldUI()}
 	if s.ForgeOf == nil {
 		return l
 	}

@@ -19,6 +19,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -28,7 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 )
 
 // nextBuild is a build of web-next as Vite makes it with base /BASE_PATH/.
@@ -314,4 +318,54 @@ func TestNewServesTheBuilds(t *testing.T) {
 	}
 	t.Cleanup(func() { links.SetNextServed(true) })
 	assert.Equal(t, http.StatusOK, get(e, "/legacy/").Code, "the old UI")
+}
+
+// TestLegacyPagesMatchTheOldRouter: every top-level page of the old UI's
+// router is sent on to it under /legacy, so its bookmarks keep working.
+func TestLegacyPagesMatchTheOldRouter(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	src, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "web", "src", "router.ts"))
+	require.NoError(t, err, "the router of the old UI")
+	// the top-level routes, as indented in its routes array
+	top := regexp.MustCompile(`(?m)^ {4}path: '(/[^'/:]+)`)
+	var pages []string
+	for _, m := range top.FindAllStringSubmatch(string(src), -1) {
+		pages = append(pages, m[1])
+	}
+	require.NotEmpty(t, pages, "the routes are found")
+	for _, page := range pages {
+		assert.Contains(t, legacyPages, page, "a top-level page of the old UI that legacyPages does not send on")
+	}
+}
+
+// TestNextUIServesCustomFiles: the operator's own CSS and JS are served at
+// the root as well, and the new UI's index loads those that are set.
+func TestNextUIServesCustomFiles(t *testing.T) {
+	dir := t.TempDir()
+	css := filepath.Join(dir, "custom.css")
+	require.NoError(t, os.WriteFile(css, []byte("body{color:red}"), 0o600))
+	wasCSS, wasJS := server.Config.Server.CustomCSSFile, server.Config.Server.CustomJsFile
+	t.Cleanup(func() { server.Config.Server.CustomCSSFile, server.Config.Server.CustomJsFile = wasCSS, wasJS })
+	server.Config.Server.CustomCSSFile, server.Config.Server.CustomJsFile = css, ""
+
+	for _, root := range []string{"", "/ci"} {
+		t.Run("root "+root, func(t *testing.T) {
+			e := engine(t, nextBuild, root)
+			w := get(e, root+"/assets/custom.css")
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, "body{color:red}", w.Body.String())
+			js := get(e, root+"/assets/custom.js")
+			assert.Equal(t, http.StatusOK, js.Code, "none set: empty, not a 404")
+			assert.Empty(t, js.Body.String())
+
+			index := get(e, root+"/").Body.String()
+			assert.Contains(t, index, `<link rel="stylesheet" href="`+root+`/assets/custom.css">`)
+			assert.NotContains(t, index, "custom.js", "only the files that are set")
+		})
+	}
+
+	server.Config.Server.CustomCSSFile = ""
+	e := engine(t, nextBuild, "")
+	assert.NotContains(t, get(e, "/").Body.String(), "custom", "none set: the index as it was built")
 }

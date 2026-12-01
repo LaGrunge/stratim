@@ -68,8 +68,14 @@ func OldPipelineURL(host string, repoID, number int64, workflowPID int) string {
 // commit statuses, API v2 and badges: in the new UI when it is served, else
 // in the old one.
 func PipelinePageURL(host string, repoID int64, owner, name string, number int64, workflowPID int) string {
-	if NextServed() {
-		return PipelineURL(host, owner, name, number, workflowPID)
+	return PageURL(!NextServed(), host, repoID, owner, name, number, workflowPID)
+}
+
+// PageURL is the link of a pipeline's page: in the old UI if old, else in
+// the new one.
+func PageURL(old bool, host string, repoID int64, owner, name string, number int64, workflowPID int) string {
+	if old {
+		return OldPipelineURL(host, repoID, number, workflowPID)
 	}
-	return OldPipelineURL(host, repoID, number, workflowPID)
+	return PipelineURL(host, owner, name, number, workflowPID)
 }

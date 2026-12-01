@@ -5836,6 +5836,74 @@ func (_c *MockStore_PipelineFinish_Call) RunAndReturn(run func(pipeline *model.P
 	return _c
 }
 
+// PipelineGroups provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineGroups(repoID int64, q *model.PipelineQuery) ([]*model.PipelineGroup, error) {
+	ret := _mock.Called(repoID, q)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineGroups")
+	}
+
+	var r0 []*model.PipelineGroup
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.PipelineQuery) ([]*model.PipelineGroup, error)); ok {
+		return returnFunc(repoID, q)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.PipelineQuery) []*model.PipelineGroup); ok {
+		r0 = returnFunc(repoID, q)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.PipelineGroup)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, *model.PipelineQuery) error); ok {
+		r1 = returnFunc(repoID, q)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineGroups_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineGroups'
+type MockStore_PipelineGroups_Call struct {
+	*mock.Call
+}
+
+// PipelineGroups is a helper method to define mock.On call
+//   - repoID int64
+//   - q *model.PipelineQuery
+func (_e *MockStore_Expecter) PipelineGroups(repoID any, q any) *MockStore_PipelineGroups_Call {
+	return &MockStore_PipelineGroups_Call{Call: _e.mock.On("PipelineGroups", repoID, q)}
+}
+
+func (_c *MockStore_PipelineGroups_Call) Run(run func(repoID int64, q *model.PipelineQuery)) *MockStore_PipelineGroups_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 *model.PipelineQuery
+		if args[1] != nil {
+			arg1 = args[1].(*model.PipelineQuery)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineGroups_Call) Return(pipelineGroups []*model.PipelineGroup, err error) *MockStore_PipelineGroups_Call {
+	_c.Call.Return(pipelineGroups, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineGroups_Call) RunAndReturn(run func(repoID int64, q *model.PipelineQuery) ([]*model.PipelineGroup, error)) *MockStore_PipelineGroups_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineStart provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineStart(pipeline *model.Pipeline) (bool, error) {
 	ret := _mock.Called(pipeline)

@@ -291,6 +291,6 @@ func (w *waiter) stopping(p *model.Pipeline) (*WaitOutcome, error) {
 	}
 	typical, _ := w.s.Durations.Cached(w.repo, p)
 	// without the links of the forge: finding the forge may read the store
-	l := repoLinks{host: w.s.Host}
+	l := repoLinks{host: w.s.Host, old: w.s.OldUI != nil && w.s.OldUI()}
 	return &WaitOutcome{Result: w.result(p, events.Outcome{Reason: WaitStopping}, typical, l)}, nil
 }

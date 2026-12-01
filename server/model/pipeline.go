@@ -25,7 +25,7 @@ import (
 
 type Pipeline struct {
 	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) INDEX(pipelines_repo_author) INDEX(pipelines_repo_event) 'repo_id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) INDEX(pipelines_repo_author) INDEX(pipelines_repo_event) INDEX(pipelines_repo_cron) 'repo_id'"`
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
 	Author               string                  `json:"author"                     xorm:"INDEX INDEX(pipelines_repo_author) 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
@@ -57,7 +57,7 @@ type Pipeline struct {
 	PullRequestLabels    []string                `json:"pr_labels,omitempty"        xorm:"json 'pr_labels'"`
 	PullRequestMilestone string                  `json:"pr_milestone,omitempty"     xorm:"pr_milestone"`
 	PullRequestDraft     bool                    `json:"pr_draft,omitempty"         xorm:"pr_draft"`
-	Cron                 string                  `json:"cron,omitempty"             xorm:"cron"` // name of the cron job
+	Cron                 string                  `json:"cron,omitempty"             xorm:"INDEX(pipelines_repo_cron) 'cron'"` // name of the cron job
 	FromFork             bool                    `json:"from_fork,omitempty"        xorm:"from_fork"`
 	// PullRequest is the number of the pull request of a pull request
 	// event, as the forge numbers it ("" for other events): the number
@@ -218,7 +218,21 @@ type PipelineQuery struct {
 	PullRequests []string
 	Commits      []string
 	Cron         string
-	Limit        int
+	// IDs selects the pipelines with one of the ids; After those with an id
+	// above it. Oldest gives them oldest first.
+	IDs    []int64
+	After  int64
+	Oldest bool
+	Limit  int
+}
+
+// PipelineGroup counts the pipelines of a pull request on a commit, with
+// the id of the newest of them.
+type PipelineGroup struct {
+	PullRequest string `xorm:"pull_request"`
+	Commit      string `xorm:"commit"`
+	Newest      int64  `xorm:"newest"`
+	Count       int    `xorm:"n"`
 }
 
 // IsMultiPipeline checks if step list contain more than one parent step.

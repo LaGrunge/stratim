@@ -25,6 +25,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
@@ -281,16 +282,19 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		v2 := apiBase.Group("/v2")
 		v2.Use(middleware.ServerTiming(time.Now))
+		forgeOf := func(repo *model.Repo) (forge.Forge, error) {
+			if server.Config.Services.Manager == nil {
+				return nil, session.ErrNoForge
+			}
+			return server.Config.Services.Manager.ForgeFromRepo(repo)
+		}
 		views := &view.Service{
-			Hub:       server.Config.Services.Events,
-			Durations: server.Config.Services.Durations,
-			ForgeOf: func(repo *model.Repo) (forge.Forge, error) {
-				if server.Config.Services.Manager == nil {
-					return nil, session.ErrNoForge
-				}
-				return server.Config.Services.Manager.ForgeFromRepo(repo)
-			},
-			Host: server.Config.Server.Host,
+			Hub:        server.Config.Services.Events,
+			Durations:  server.Config.Services.Durations,
+			ForgeOf:    forgeOf,
+			Host:       server.Config.Server.Host,
+			PullSource: view.NewPullSource(view.ForgePages(forgeOf), view.PullsTTL),
+			OldUI:      func() bool { return !links.NextServed() },
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
@@ -319,7 +323,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
 			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PullsV2(views))
-			bots.Handle(v2, http.MethodGet, "/pulls/:owner/:name/:number", read(session.BotAuditNone),
+			bots.Handle(v2, http.MethodGet, "/pulls/*path", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PullV2(views))
 			bots.Handle(v2, http.MethodGet, "/heads", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.HeadsV2(views))

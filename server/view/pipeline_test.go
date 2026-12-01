@@ -52,6 +52,11 @@ func TestPipelineViewFailed(t *testing.T) {
 	assert.Equal(t, 2, *v.FailedSteps[0].ExitCode)
 	assert.Equal(t, int64(60), *v.FailedSteps[0].DurationS)
 	assert.Equal(t, "https://ci/r/o/r/p/3", v.URL)
+	old := newPipelineView(repo, failingPipeline(1, "test"), pipelineInputs{links: repoLinks{host: "https://ci", old: true}, now: time.Now()})
+	assert.Equal(t, "https://ci/legacy/repos/7/pipeline/3", old.URL, "the old UI's page when the new one is not served")
+	nested := &model.Repo{ID: 8, FullName: "grp/sub/r"}
+	assert.Equal(t, "https://ci/r/grp%2Fsub/r/p/3", newPipelineView(nested, failingPipeline(1, "test"), pipelineInputs{links: repoLinks{host: "https://ci"}, now: time.Now()}).URL,
+		"an owner with slashes")
 	assert.Empty(t, v.CommitURL, "a forge that tells no links")
 	assert.Empty(t, v.PullRequestURL, "not a pull request")
 

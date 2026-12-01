@@ -17,6 +17,7 @@ package woodpecker
 import (
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 const (
@@ -190,10 +191,20 @@ func (c *client) Pulls(opt PullsOptions) (*PullList, error) {
 	return out, c.get(withQuery(fmt.Sprintf(pathPullsV2, c.addr), query), out)
 }
 
-// Pull returns a pull request with its pipelines across its commits.
+// Pull returns a pull request with its pipelines across its commits. The
+// owner may hold slashes, as GitLab's groups do.
 func (c *client) Pull(owner, name string, number int64) (*PullDetail, error) {
 	out := new(PullDetail)
-	return out, c.get(fmt.Sprintf(pathPullV2, c.addr, url.PathEscape(owner), url.PathEscape(name), number), out)
+	return out, c.get(fmt.Sprintf(pathPullV2, c.addr, escapeSegments(owner), url.PathEscape(name), number), out)
+}
+
+// escapeSegments escapes each segment of a path, keeping its slashes.
+func escapeSegments(path string) string {
+	segments := strings.Split(path, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	return strings.Join(segments, "/")
 }
 
 // Heads lists the default branches and crons of repos with their last runs.

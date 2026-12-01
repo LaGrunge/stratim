@@ -291,7 +291,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 ## Pull requests
 
-`GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. The forge is asked at most once a minute per repository, for 300 pull requests at most; until the server keeps pull requests of its own, there are no reviews or merge states here, only CI.
+`GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. The forge is asked at most once a minute per repository, for 300 pull requests at most, and a forge that did not answer is not asked again for 10 seconds; until the server keeps pull requests of its own, there are no reviews or merge states here, only CI.
 
 | Parameter | Meaning                                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------- |
@@ -336,7 +336,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. A repository whose forge did not answer is named in `errors` (`{"repo": "owner/name", "code": "forge_unavailable"}`); the others are still listed.
 
-`GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit:
+`GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
 
 ```json
 {
@@ -394,7 +394,7 @@ The commits are those with pipelines, the oldest first, and the head commit last
 }
 ```
 
-The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs, `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
 
 The three answers have an `ETag` and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
 

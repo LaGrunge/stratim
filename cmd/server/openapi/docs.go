@@ -5228,7 +5228,7 @@ const docTemplate = `{
         },
         "/v2/heads": {
             "get": {
-                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs. The red rows come first, then the running.\nWith If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs or waits. The red rows come first, then the running.\nWith If-None-Match and the ETag of a list that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -5930,7 +5930,7 @@ const docTemplate = `{
         },
         "/v2/pulls/{owner}/{name}/{number}": {
             "get": {
-                "description": "A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head\nlast, each pipeline with its workflows. state is open when the forge lists it open, unknown when only\nits pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that\ndid not change, 304.",
+                "description": "A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head\nlast, each pipeline with its workflows. state is open when the forge lists it open, unknown when only\nits pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that\ndid not change, 304. The owner may hold slashes, as GitLab's groups do.",
                 "produces": [
                     "application/json"
                 ],
@@ -7248,7 +7248,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "red_since": {
-                    "description": "RedSince is the first red run of the red runs up to now; LastGreen the\nnewest green run, told when the row is red.",
+                    "description": "RedSince is the first red run of the red runs up to now, however far\nback; LastGreen the newest green run, told when the row is red.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/PipelineRef"
@@ -7273,7 +7273,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "state": {
-                    "description": "State is that of the newest run that ended green or red, or running\nwhile the newest run runs; none without one.",
+                    "description": "State is that of the newest run that ended green or red, or running\nwhile the newest run runs or waits (to start, or for an approval);\nnone without one.",
                     "type": "string"
                 }
             }

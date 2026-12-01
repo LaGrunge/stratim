@@ -16,6 +16,7 @@ package api
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -59,7 +60,7 @@ func PullsV2(views *view.Service) gin.HandlerFunc {
 //	@Description	A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head
 //	@Description	last, each pipeline with its workflows. state is open when the forge lists it open, unknown when only
 //	@Description	its pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that
-//	@Description	did not change, 304.
+//	@Description	did not change, 304. The owner may hold slashes, as GitLab's groups do.
 //	@Router			/v2/pulls/{owner}/{name}/{number} [get]
 //	@Produce		json
 //	@Success		200	{object}	view.PullDetail
@@ -74,7 +75,12 @@ func PullsV2(views *view.Service) gin.HandlerFunc {
 //	@Param			number			path	int		true	"the number of the pull request"
 func PullV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		detail, err := views.Pull(c, v2Access(c), c.Param("owner")+"/"+c.Param("name"), c.Param("number"))
+		repo, number, ok := splitPullPath(c.Param("path"))
+		if !ok {
+			writeV2Error(c, view.Errorf(view.NotFound, "no pull request at this path: give the owner, the name and the number"))
+			return
+		}
+		detail, err := views.Pull(c, v2Access(c), repo, number)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -90,7 +96,7 @@ func PullV2(views *view.Service) gin.HandlerFunc {
 //	@Description	One row for the default branch of each repo given, or of the user's repos (20 at most), and one for
 //	@Description	each of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or
 //	@Description	the runs of the cron, without those a newer push stopped. state is that of the newest run that
-//	@Description	ended green or red, running while the newest runs. The red rows come first, then the running.
+//	@Description	ended green or red, running while the newest runs or waits. The red rows come first, then the running.
 //	@Description	With If-None-Match and the ETag of a list that did not change, 304.
 //	@Router			/v2/heads [get]
 //	@Produce		json
@@ -112,4 +118,19 @@ func HeadsV2(views *view.Service) gin.HandlerFunc {
 		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
 		writeTagged(c, list, list.ETag())
 	}
+}
+
+// splitPullPath splits {owner}/{name}/{number}, the owner perhaps with
+// slashes of its own, into the repo's full name and the number.
+func splitPullPath(path string) (repo, number string, ok bool) {
+	path = strings.Trim(path, "/")
+	i := strings.LastIndexByte(path, '/')
+	if i < 0 {
+		return "", "", false
+	}
+	repo, number = path[:i], path[i+1:]
+	if !strings.Contains(repo, "/") || strings.HasPrefix(repo, "/") || strings.Contains(repo, "//") {
+		return "", "", false
+	}
+	return repo, number, true
 }

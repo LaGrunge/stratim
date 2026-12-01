@@ -260,3 +260,66 @@ func TestWorkflowTrees(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, empty)
 }
+
+// TestPipelineFindByIDsAfterOldest: ids and a lower bound select, and the
+// pipelines may come oldest first.
+func TestPipelineFindByIDsAfterOldest(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	repo := &model.Repo{UserID: 1, FullName: "octocat/hello", Owner: "octocat", Name: "hello", ForgeRemoteID: "1"}
+	require.NoError(t, store.CreateRepo(repo))
+	var ps []*model.Pipeline
+	for i := range 4 {
+		p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main", Commit: fmt.Sprintf("c%d", i), Status: model.StatusSuccess}
+		require.NoError(t, store.CreatePipeline(p))
+		ps = append(ps, p)
+	}
+	ids := func(q model.PipelineQuery) []int64 {
+		q.Limit = 50
+		got, err := store.PipelineFind(repo.ID, &q)
+		require.NoError(t, err)
+		out := make([]int64, 0, len(got))
+		for _, p := range got {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []int64{ps[3].ID, ps[1].ID}, ids(model.PipelineQuery{IDs: []int64{ps[1].ID, ps[3].ID, 999}}), "by ids")
+	assert.Equal(t, []int64{ps[3].ID, ps[2].ID}, ids(model.PipelineQuery{After: ps[1].ID}), "after an id")
+	assert.Equal(t, []int64{ps[2].ID, ps[3].ID}, ids(model.PipelineQuery{After: ps[1].ID, Oldest: true}), "oldest first")
+}
+
+// TestPipelineGroups: the pipelines a query selects, counted by pull
+// request and commit with the newest of each.
+func TestPipelineGroups(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	repo := &model.Repo{UserID: 1, FullName: "octocat/hello", Owner: "octocat", Name: "hello", ForgeRemoteID: "1"}
+	require.NoError(t, store.CreateRepo(repo))
+	create := func(pr, commit string) *model.Pipeline {
+		p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Branch: "main", Commit: commit, Ref: "refs/pull/" + pr + "/head", Status: model.StatusSuccess}
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	create("7", "aaa")
+	a2 := create("7", "aaa")
+	b := create("7", "bbb")
+	c := create("8", "ccc")
+	create("9", "aaa")
+
+	groups, err := store.PipelineGroups(repo.ID, &model.PipelineQuery{
+		PullRequests: []string{"7", "8"}, Events: []model.WebhookEvent{model.EventPull},
+	})
+	require.NoError(t, err)
+	got := make(map[string]model.PipelineGroup)
+	for _, g := range groups {
+		got[g.PullRequest+"/"+g.Commit] = *g
+	}
+	assert.Equal(t, map[string]model.PipelineGroup{
+		"7/aaa": {PullRequest: "7", Commit: "aaa", Newest: a2.ID, Count: 2},
+		"7/bbb": {PullRequest: "7", Commit: "bbb", Newest: b.ID, Count: 1},
+		"8/ccc": {PullRequest: "8", Commit: "ccc", Newest: c.ID, Count: 1},
+	}, got)
+}

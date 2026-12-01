@@ -134,17 +134,15 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	read := session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditPipeline}
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
-	views.PullsOf = func(_ context.Context, repo *model.Repo, page, _ int) ([]*model.PullRequest, error) {
+	// the forge is asked each time
+	views.PullSource = view.NewPullSource(func(_ context.Context, _ store.Store, repo *model.Repo, page, _ int) ([]*model.PullRequest, error) {
 		if env.forgePulls == nil || page > 1 {
 			return nil, nil
 		}
 		return env.forgePulls(repo)
-	}
-	pullsTTL := view.PullsTTL
-	view.PullsTTL = 0 // the forge is asked each time
-	t.Cleanup(func() { view.PullsTTL = pullsTTL })
+	}, 0)
 	bots.Handle(v2, http.MethodGet, "/pulls", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullsV2(views))
-	bots.Handle(v2, http.MethodGet, "/pulls/:owner/:name/:number", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
+	bots.Handle(v2, http.MethodGet, "/pulls/*path", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
 	bots.Handle(v2, http.MethodGet, "/heads", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), HeadsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PipelinesV2(views))
 	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views))

@@ -22,9 +22,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
-	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 const (
@@ -165,7 +165,9 @@ type PipelinePage struct {
 
 // links are the links of a pipeline: the server's own, and the forge's.
 type repoLinks struct {
-	host      string
+	host string
+	// old leads to the pages of the old UI: the new one is not served
+	old       bool
 	commitURL func(repo *model.Repo, sha string) string // nil when the forge tells none
 }
 
@@ -212,7 +214,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),
 		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
-		URL: pipelineURL(l.host, repo, p.Number),
+		URL: pipelineURL(l, repo, p.Number),
 	}
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
 	if left, known := summary.ETA(p, in.typical, in.now); known {
@@ -338,10 +340,13 @@ func cut(s string) string {
 }
 
 // pipelineURL is the link of the page of a pipeline of the repo.
-func pipelineURL(host string, repo *model.Repo, number int64) string {
+func pipelineURL(l repoLinks, repo *model.Repo, number int64) string {
 	owner, name := repo.Owner, repo.Name
 	if owner == "" || name == "" {
-		owner, name, _ = strings.Cut(repo.FullName, "/")
+		// the owner may hold slashes, as GitLab's groups do
+		if i := strings.LastIndexByte(repo.FullName, '/'); i >= 0 {
+			owner, name = repo.FullName[:i], repo.FullName[i+1:]
+		}
 	}
-	return links.PipelinePageURL(host, repo.ID, owner, name, number, 0)
+	return links.PageURL(l.old, l.host, repo.ID, owner, name, number, 0)
 }

@@ -60,10 +60,11 @@ type HeadView struct {
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
 	// State is that of the newest run that ended green or red, or running
-	// while the newest run runs; none without one.
+	// while the newest run runs or waits (to start, or for an approval);
+	// none without one.
 	State string `json:"state"`
-	// RedSince is the first red run of the red runs up to now; LastGreen the
-	// newest green run, told when the row is red.
+	// RedSince is the first red run of the red runs up to now, however far
+	// back; LastGreen the newest green run, told when the row is red.
 	RedSince  *PipelineRef `json:"red_since"`
 	LastGreen *PipelineRef `json:"last_green"`
 	// Runs are the last HeadRuns runs, the oldest first.
@@ -119,17 +120,20 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 		repo *model.Repo
 		view HeadView
 		runs []*model.Pipeline // newest first
+		// of selects the runs of the row
+		of model.PipelineQuery
 	}
 	var rows []row
 	for _, repo := range repos {
 		if repo.Branch != "" {
-			runs, err := a.Store().PipelineFind(repo.ID, &model.PipelineQuery{
-				Branch: repo.Branch, Events: []model.WebhookEvent{model.EventPush}, Limit: headReads,
-			})
+			of := model.PipelineQuery{Branch: repo.Branch, Events: []model.WebhookEvent{model.EventPush}}
+			q := of
+			q.Limit = headReads
+			runs, err := a.Store().PipelineFind(repo.ID, &q)
 			if err != nil {
 				return nil, err
 			}
-			rows = append(rows, row{repo: repo, runs: runs, view: HeadView{
+			rows = append(rows, row{repo: repo, runs: runs, of: of, view: HeadView{
 				Repo: repo.FullName, RepoID: repo.ID, Kind: HeadBranch, Name: repo.Branch, Branch: repo.Branch,
 			}})
 		}
@@ -143,9 +147,10 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 			if !cron.Enabled {
 				continue
 			}
-			runs, err := a.Store().PipelineFind(repo.ID, &model.PipelineQuery{
-				Cron: cron.Name, Events: []model.WebhookEvent{model.EventCron}, Limit: headReads,
-			})
+			of := model.PipelineQuery{Cron: cron.Name, Events: []model.WebhookEvent{model.EventCron}}
+			q := of
+			q.Limit = headReads
+			runs, err := a.Store().PipelineFind(repo.ID, &q)
 			if err != nil {
 				return nil, err
 			}
@@ -157,7 +162,7 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 			if mayPush {
 				v.Schedule, v.NextAt = cron.Schedule, TimeAt(cron.NextExec)
 			}
-			rows = append(rows, row{repo: repo, runs: runs, view: v})
+			rows = append(rows, row{repo: repo, runs: runs, of: of, view: v})
 		}
 	}
 	// the workflows and causes of every run, in one read
@@ -178,10 +183,46 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 		for _, p := range r.runs {
 			p.Workflows = trees[p.ID]
 		}
-		list.Items = append(list.Items, newHeadView(r.view, r.runs, causes))
+		v := newHeadView(r.view, r.runs, causes)
+		if v.RedSince != nil && v.LastGreen == nil {
+			// red as far back as the runs read: the streak is found in the store
+			if err := redStreak(a.Store(), r.repo.ID, r.of, &v); err != nil {
+				return nil, err
+			}
+		}
+		list.Items = append(list.Items, v)
 	}
 	sortHeads(list.Items)
 	return list, nil
+}
+
+// failedStatuses are those of a run that ended red.
+var failedStatuses = []model.StatusValue{model.StatusFailure, model.StatusTimeout, model.StatusError}
+
+// redStreak finds the start of a red streak longer than the runs read: the
+// newest green run of the row, and the first red one after it, or the first
+// red one ever when none was green.
+func redStreak(st StorePipelines, repoID int64, of model.PipelineQuery, v *HeadView) error {
+	q := of
+	q.Statuses, q.Limit = []model.StatusValue{model.StatusSuccess}, 1
+	green, err := st.PipelineFind(repoID, &q)
+	if err != nil {
+		return err
+	}
+	q = of
+	q.Statuses, q.Limit, q.Oldest = failedStatuses, 1, true
+	if len(green) > 0 {
+		v.LastGreen = refOf(green[0])
+		q.After = green[0].ID
+	}
+	first, err := st.PipelineFind(repoID, &q)
+	if err != nil {
+		return err
+	}
+	if len(first) > 0 {
+		v.RedSince = refOf(first[0])
+	}
+	return nil
 }
 
 // dropSuperseded leaves out the runs a newer push stopped, n of the others
@@ -208,7 +249,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 	for _, p := range slices.Backward(runs) {
 		v.Runs = append(v.Runs, runCell(p, causes))
 	}
-	if len(runs) > 0 && (runs[0].Status == model.StatusRunning || runs[0].Status == model.StatusPending) {
+	if len(runs) > 0 && waits(runs[0].Status) {
 		v.State = HeadRunning
 	}
 	// the newest run that ended green or red tells the state; killed,
@@ -240,6 +281,15 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 		v.FailedSteps = failedStepsOf(newestRed, causes)
 	}
 	return v
+}
+
+// waits is a run that runs, or waits to: to start, or for an approval.
+func waits(s model.StatusValue) bool {
+	switch s {
+	case model.StatusCreated, model.StatusPending, model.StatusRunning, model.StatusBlocked:
+		return true
+	}
+	return false
 }
 
 func refOf(p *model.Pipeline) *PipelineRef {

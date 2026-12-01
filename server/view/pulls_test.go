@@ -28,6 +28,7 @@ import (
 
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 func TestBucketOf(t *testing.T) {
@@ -89,68 +90,141 @@ func TestReadAllPulls(t *testing.T) {
 		return out
 	}
 	var asked []int
-	all, err := readAllPulls(t.Context(), func(_ context.Context, _ *model.Repo, p, perPage int) ([]*model.PullRequest, error) {
+	all, err := readAllPulls(t.Context(), nil, func(_ context.Context, _ store.Store, _ *model.Repo, p, perPage int) ([]*model.PullRequest, error) {
 		asked = append(asked, p)
 		assert.Equal(t, pullsPerPage, perPage)
 		if p < 3 {
 			return page(pullsPerPage), nil
 		}
-		return page(5), nil
+		if p == 3 {
+			return page(5), nil
+		}
+		return nil, nil
 	}, repo)
 	require.NoError(t, err)
 	assert.Len(t, all, 2*pullsPerPage+5)
-	assert.Equal(t, []int{1, 2, 3}, asked, "until a page is not full")
+	assert.Equal(t, []int{1, 2, 3, 4}, asked, "until a page is empty")
 
-	all, err = readAllPulls(t.Context(), func(context.Context, *model.Repo, int, int) ([]*model.PullRequest, error) {
+	// a forge whose pages hold 50 at most: 120 in three pages
+	asked = nil
+	all, err = readAllPulls(t.Context(), nil, func(_ context.Context, _ store.Store, _ *model.Repo, p, _ int) ([]*model.PullRequest, error) {
+		asked = append(asked, p)
+		return page(max(0, min(50, 120-50*(p-1)))), nil
+	}, repo)
+	require.NoError(t, err)
+	assert.Len(t, all, 120, "a short page is not the last")
+	assert.Equal(t, []int{1, 2, 3, 4}, asked)
+
+	all, err = readAllPulls(t.Context(), nil, func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
 		return page(pullsPerPage), nil
 	}, repo)
 	require.NoError(t, err)
 	assert.Len(t, all, MaxPullsPerRepo, "at most")
 
-	all, err = readAllPulls(t.Context(), func(context.Context, *model.Repo, int, int) ([]*model.PullRequest, error) {
+	all, err = readAllPulls(t.Context(), nil, func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
 		return nil, forge_types.ErrNotImplemented
 	}, repo)
 	require.NoError(t, err, "a forge that cannot list them lists none")
 	assert.Empty(t, all)
 
-	_, err = readAllPulls(t.Context(), func(context.Context, *model.Repo, int, int) ([]*model.PullRequest, error) {
+	_, err = readAllPulls(t.Context(), nil, func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
 		return nil, errors.New("down")
 	}, repo)
 	assert.Error(t, err)
 }
 
-func TestPullCacheKeepsAMinute(t *testing.T) {
+func onePage(read func() ([]*model.PullRequest, error)) PageReader {
+	return func(_ context.Context, _ store.Store, _ *model.Repo, page, _ int) ([]*model.PullRequest, error) {
+		if page > 1 {
+			return nil, nil
+		}
+		return read()
+	}
+}
+
+func TestPullSourceKeeps(t *testing.T) {
 	var reads atomic.Int32
-	read := func(context.Context, *model.Repo, int, int) ([]*model.PullRequest, error) {
+	read := onePage(func() ([]*model.PullRequest, error) {
 		reads.Add(1)
 		return []*model.PullRequest{{Index: "1"}}, nil
-	}
-	var c pullCache
+	})
+	src := NewPullSource(read, time.Minute)
 	repo := &model.Repo{ID: 7}
 	for range 3 {
-		got, err := c.open(t.Context(), read, repo)
+		got, err := src.Open(t.Context(), nil, repo)
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
 	}
 	assert.EqualValues(t, 1, reads.Load(), "kept")
 
-	ttl := PullsTTL
-	t.Cleanup(func() { PullsTTL = ttl })
-	PullsTTL = time.Nanosecond
+	src.ttl = time.Nanosecond
 	time.Sleep(time.Millisecond)
-	_, err := c.open(t.Context(), read, repo)
+	_, err := src.Open(t.Context(), nil, repo)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, reads.Load(), "read again once old")
 
-	_, err = c.open(t.Context(), read, &model.Repo{ID: 8})
+	_, err = src.Open(t.Context(), nil, &model.Repo{ID: 8})
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, reads.Load(), "by repo")
+}
 
-	failing := func(context.Context, *model.Repo, int, int) ([]*model.PullRequest, error) {
+func TestPullSourceKeepsAFailureAWhile(t *testing.T) {
+	var reads atomic.Int32
+	src := NewPullSource(onePage(func() ([]*model.PullRequest, error) {
+		reads.Add(1)
 		return nil, errors.New("down")
+	}), time.Minute)
+	assert.Equal(t, pullsFailTTL, src.failTTL, "shorter than what was read")
+	repo := &model.Repo{ID: 9}
+	for range 3 {
+		_, err := src.Open(t.Context(), nil, repo)
+		assert.Error(t, err)
 	}
-	_, err = c.open(t.Context(), failing, &model.Repo{ID: 9})
-	assert.Error(t, err, "an error is not kept")
+	assert.EqualValues(t, 1, reads.Load(), "a forge that did not answer is not asked again at once")
+
+	src.failTTL = time.Nanosecond
+	time.Sleep(time.Millisecond)
+	_, err := src.Open(t.Context(), nil, repo)
+	assert.Error(t, err)
+	assert.EqualValues(t, 2, reads.Load(), "asked again later")
+
+	assert.Zero(t, NewPullSource(nil, 0).failTTL, "no longer than what was read")
+}
+
+// TestPullSourceReaderLeaves: the read is not the first reader's: when it
+// leaves, the others waiting on the read still get the pull requests.
+func TestPullSourceReaderLeaves(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	src := NewPullSource(func(ctx context.Context, _ store.Store, _ *model.Repo, page, _ int) ([]*model.PullRequest, error) {
+		if page > 1 {
+			return nil, nil
+		}
+		close(started)
+		<-release
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return []*model.PullRequest{{Index: "1"}}, nil
+	}, time.Minute)
+	repo := &model.Repo{ID: 3}
+	first, leave := context.WithCancelCause(t.Context())
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := src.Open(first, nil, repo)
+		firstDone <- err
+	}()
+	<-started
+	second := make(chan []*model.PullRequest, 1)
+	go func() {
+		got, err := src.Open(t.Context(), nil, repo)
+		assert.NoError(t, err)
+		second <- got
+	}()
+	leave(nil)
+	time.Sleep(10 * time.Millisecond) // the second waits on the read
+	close(release)
+	assert.NoError(t, <-firstDone, "the read goes on")
+	assert.Len(t, <-second, 1)
 }
 
 func TestMarkFlaky(t *testing.T) {
@@ -197,6 +271,8 @@ func TestNewHeadViewStates(t *testing.T) {
 		{"running on red", []*model.Pipeline{run(3, model.StatusRunning), run(2, model.StatusFailure), run(1, model.StatusSuccess)}, HeadRunning, 2, 1},
 		{"running on green", []*model.Pipeline{run(2, model.StatusPending), run(1, model.StatusSuccess)}, HeadRunning, 0, 0},
 		{"only killed", []*model.Pipeline{run(1, model.StatusKilled)}, HeadNone, 0, 0},
+		{"created on green", []*model.Pipeline{run(2, model.StatusCreated), run(1, model.StatusSuccess)}, HeadRunning, 0, 0},
+		{"waiting for an approval on red", []*model.Pipeline{run(2, model.StatusBlocked), run(1, model.StatusFailure)}, HeadRunning, 1, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			v := newHeadView(HeadView{}, tt.runs, nil)

@@ -26,11 +26,13 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 )
 
 // basePathPlaceholder is what the build of web-next has where the root path
@@ -88,14 +90,58 @@ func newNextUI(httpFS http.FileSystem, rootPath string) *nextUI {
 		log.Warn().Err(err).Msgf("web-next is not built: the old UI is served at %s%s/", rootPath, links.LegacyPath)
 		return n
 	}
-	n.index = index
+	n.index = withCustomFiles(index, rootPath)
 	return n
+}
+
+// The operator's own CSS and JS, which both UIs load when they are set.
+const (
+	customCSS = "/assets/custom.css"
+	customJS  = "/assets/custom.js"
+)
+
+// withCustomFiles is index.html loading the operator's own CSS and JS, those
+// of them that are set; as it is when none is.
+func withCustomFiles(index *nextFile, rootPath string) *nextFile {
+	data := index.data
+	if server.Config.Server.CustomCSSFile != "" {
+		data = insertBefore(data, "</head>", `<link rel="stylesheet" href="`+rootPath+customCSS+`">`)
+	}
+	if server.Config.Server.CustomJsFile != "" {
+		data = insertBefore(data, "</body>", `<script src="`+rootPath+customJS+`"></script>`)
+	}
+	if bytes.Equal(data, index.data) {
+		return index
+	}
+	sum := sha256.Sum256(data)
+	return &nextFile{data: data, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, contentType: index.contentType}
+}
+
+// insertBefore puts the tag before the first end tag, or at the end without
+// one.
+func insertBefore(data []byte, end, tag string) []byte {
+	i := bytes.Index(data, []byte(end))
+	if i < 0 {
+		return append(bytes.Clone(data), tag...)
+	}
+	out := make([]byte, 0, len(data)+len(tag))
+	out = append(out, data[:i]...)
+	out = append(out, tag...)
+	return append(out, data[i:]...)
 }
 
 // serve answers the file or route of web-next with the name, its path under
 // the root path.
 func (n *nextUI) serve(c *gin.Context, name string) {
 	name = path.Clean("/" + name)
+	switch name {
+	case customCSS:
+		serveCustom(c, server.Config.Server.CustomCSSFile, "custom.css")
+		return
+	case customJS:
+		serveCustom(c, server.Config.Server.CustomJsFile, "custom.js")
+		return
+	}
 	if name == "/assets" || strings.HasPrefix(name, "/assets/") {
 		f, err := n.file(name)
 		if err != nil {
@@ -198,4 +244,15 @@ func matches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+// serveCustom answers the operator's own file, or nothing when none is set,
+// as the old UI does.
+func serveCustom(c *gin.Context, file, name string) {
+	c.Header("Cache-Control", "no-cache")
+	if file != "" {
+		http.ServeFile(c.Writer, c.Request, file)
+		return
+	}
+	http.ServeContent(c.Writer, c.Request, name, time.Time{}, bytes.NewReader(nil))
 }
