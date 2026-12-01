@@ -26,7 +26,11 @@ type Step struct {
 	Pull     bool     `json:"pull,omitempty"`
 	Detached bool     `json:"detach,omitempty"`
 	// Timeout ends a step that is not detached when it runs longer, if set.
-	Timeout        time.Duration     `json:"timeout,omitempty"`
+	Timeout time.Duration `json:"timeout,omitempty"`
+	// StallAfter is how long a step that is not detached may write nothing
+	// to its log before the server tells it stalled, if set; the server's
+	// default otherwise. The server watches it, the agent does not.
+	StallAfter     time.Duration     `json:"stall_after,omitempty"`
 	Privileged     bool              `json:"privileged,omitempty"`
 	WorkingDir     string            `json:"working_dir,omitempty"`
 	WorkspaceBase  string            `json:"workspace_base,omitempty"`

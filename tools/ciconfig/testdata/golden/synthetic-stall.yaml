@@ -1,0 +1,23 @@
+depends_on:
+- synthetic-parallel-a
+- synthetic-parallel-b
+skip_clone: true
+steps:
+- commands:
+  - echo going quiet
+  - sleep 100
+  - echo back again
+  image: docker.io/alpine:3.24
+  name: quiet
+  stall_after: 30s
+when:
+- cron: synthetic-check/nightly
+  event: cron
+  status:
+  - success
+  - failure
+- evaluate: TASK == "synthetic"
+  event: manual
+  status:
+  - success
+  - failure

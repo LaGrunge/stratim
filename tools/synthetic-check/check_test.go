@@ -84,6 +84,7 @@ func TestCheckSavedResponses(t *testing.T) {
 			"synthetic-logs":       "not finished: running",
 			"synthetic-tests":      "did not run: pending",
 			"synthetic-parallel-b": "missing",
+			"synthetic-stall":      "missing",
 			"overlap [synthetic-parallel-a synthetic-parallel-b]": "synthetic-parallel-b did not run",
 			"synthetic-timeout":                  "missing",
 			"synthetic-timeout/hang state":       "missing",
@@ -195,7 +196,7 @@ func TestRunReplaysSavedResponse(t *testing.T) {
 	assert.True(t, failed)
 	assert.Contains(t, out.String(), "pipeline #100")
 	assert.Regexp(t, `synthetic-logs time\s+900s\s+600s\s+OVER`, out.String())
-	assert.Contains(t, out.String(), "logs and objectives not checked: no API")
+	assert.Contains(t, out.String(), "logs, objectives and stalls not checked: no API")
 }
 
 func TestExitCode(t *testing.T) {
@@ -248,7 +249,7 @@ func TestAPISource(t *testing.T) {
 	p, err := get("secret", 100)
 	require.NoError(t, err)
 	assert.Equal(t, int64(100), p.Number)
-	assert.Len(t, p.Workflows, 6)
+	assert.Len(t, p.Workflows, 7)
 	assert.False(t, Failed(Check(p, budgets(t))), "the saved passing run passes through the API too")
 
 	for number, want := range map[int64]string{101: "invalid character", 102: "boom", 104: "404"} {

@@ -44,7 +44,8 @@ var waitDefaultTimeout = 50 * time.Second
 // WaitPipelineV2 waits until a condition of a pipeline is met.
 //
 //	@Summary		Wait for a condition of a pipeline
-//	@Description	Long-polls until the pipeline finished, failed, or one of its steps finished, at most the timeout.
+//	@Description	Long-polls until the pipeline finished, failed, one of its steps finished, or one stalled (wrote
+//	@Description	nothing to its log for longer than its stall_after), at most the timeout.
 //	@Description	200 tells the condition is met, or that it can no longer be (met false, e.g. a pipeline that finished
 //	@Description	without failing); 204 that the timeout passed first or the server stops, with the summary of the
 //	@Description	pipeline in the X-Stratim-Summary header. See the documentation of /api/v2/events.
@@ -55,7 +56,7 @@ var waitDefaultTimeout = 50 * time.Second
 //	@Tags			Events
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			pipeline_id		path	int		true	"the id of the pipeline"
-//	@Param			until			query	string	false	"finished, failed, or step:<name> (or step:<workflow>/<step>)"						default(finished)
+//	@Param			until			query	string	false	"finished, failed, stalled, or step:<name> (or step:<workflow>/<step>)"				default(finished)
 //	@Param			timeout			query	string	false	"how long to wait at most: seconds or a duration such as 90s or 10m, at most 25m"	default(50s)
 func WaitPipelineV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {

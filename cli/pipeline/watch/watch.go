@@ -48,12 +48,13 @@ Exit codes: 0 the pipeline succeeded, or ended without failing with --exit-on fa
 1 it failed or timed out, or with --exit-on failed a step or workflow failed before its end;
 2 it ended killed, canceled, declined or in an error; 3 a wrong usage, a server that
 cannot be reached, does not serve /api/v2 or refuses the login; 4 --timeout passed;
+5 with --exit-on stalled a step wrote nothing to its log for longer than its stall_after;
 130 interrupted.`,
 	Action: run,
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "exit-on",
-			Usage: "exit when the pipeline finished, or on the first failure that is not ignored (finished|failed)",
+			Usage: "exit when the pipeline finished, on the first failure that is not ignored, or on a step that stalled (finished|failed|stalled)",
 			Value: ExitOnFinished,
 		},
 		&cli.StringFlag{
@@ -148,8 +149,8 @@ func parseOptions(c *cli.Command) (Options, error) {
 		Timeout:   c.Duration("timeout"),
 		CauseWait: c.Duration("cause-wait"),
 	}
-	if opt.ExitOn != ExitOnFinished && opt.ExitOn != ExitOnFailed {
-		return opt, fmt.Errorf("--exit-on: want %s or %s, not %q", ExitOnFinished, ExitOnFailed, opt.ExitOn)
+	if opt.ExitOn != ExitOnFinished && opt.ExitOn != ExitOnFailed && opt.ExitOn != ExitOnStalled {
+		return opt, fmt.Errorf("--exit-on: want %s, %s or %s, not %q", ExitOnFinished, ExitOnFailed, ExitOnStalled, opt.ExitOn)
 	}
 	if opt.Level != LevelLine && opt.Level != LevelSummary {
 		return opt, fmt.Errorf("--level: want %s or %s, not %q", LevelLine, LevelSummary, opt.Level)

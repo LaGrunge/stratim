@@ -123,3 +123,37 @@ func TestExplained(t *testing.T) {
 	assert.Equal(t, StepFailed, failed.Type, "the failure stays as it is")
 	assert.Nil(t, failed.Cause)
 }
+
+func TestStalledAndResumed(t *testing.T) {
+	code, duration := 3, int64(5)
+	started := Event{
+		V: 1, ID: 9, Type: StepStarted, Severity: Debug, TS: "2026-12-01T03:00:00Z",
+		RepoID: 1, Repo: "o/r", PipelineID: 7, Number: 42, Branch: "main",
+		Workflow: "test", WorkflowID: 70, Step: "mtr", StepID: 700, Status: "running",
+		ExitCode: &code, DurationS: &duration, Ignored: true, Cause: &Cause{Kind: "oom"},
+	}
+	at := time.Date(2026, 12, 1, 3, 10, 0, 0, time.FixedZone("x", 3600))
+
+	stalled := Stalled(&started, 10*time.Minute+999*time.Millisecond, at)
+	silent := int64(600)
+	assert.Equal(t, Event{
+		Type: StepStalled, Severity: Warning, TS: "2026-12-01T02:10:00Z",
+		RepoID: 1, Repo: "o/r", PipelineID: 7, Number: 42, Branch: "main",
+		Workflow: "test", WorkflowID: 70, Step: "mtr", StepID: 700, Status: "running",
+		SilentS: &silent, Summary: "#42 test/mtr no output for 10m0s",
+	}, stalled, "the step of the event, without its id, end or cause")
+
+	resumed := Resumed(&started, 90*time.Second, at)
+	assert.Equal(t, StepResumed, resumed.Type)
+	assert.Equal(t, Notice, resumed.Severity)
+	assert.Equal(t, int64(90), *resumed.SilentS)
+	assert.Equal(t, "#42 test/mtr output again after 1m30s", resumed.Summary)
+	assert.Equal(t, StepStarted, started.Type, "the event given stays as it was")
+
+	for _, typ := range []Type{StepStalled, StepResumed} {
+		parsed, err := ParseType(string(typ))
+		require.NoError(t, err)
+		assert.Equal(t, typ, parsed)
+		assert.Equal(t, MaxEventBytes, MaxBytes(typ))
+	}
+}

@@ -132,7 +132,7 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 		if err != nil {
 			return nil, err
 		}
-		outcome := o.Until.Check(snapshot)
+		outcome := w.check(snapshot, trigger)
 		if outcome.Done {
 			return w.outcome(snapshot, outcome, trigger)
 		}
@@ -152,7 +152,7 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 				if snapshot, err = w.load(seen); err != nil {
 					return nil, err
 				}
-				return w.outcome(snapshot, o.Until.Check(snapshot), nil)
+				return w.outcome(snapshot, w.check(snapshot, nil), nil)
 			case <-sub.Wake():
 			}
 			var batch *events.Record
@@ -180,6 +180,17 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 			}
 		}
 	}
+}
+
+// check tells the condition in the pipeline read after the event given, if
+// any, with what the pipeline does not show of itself.
+func (w *waiter) check(p *model.Pipeline, trigger *events.Record) events.Outcome {
+	var signals events.Signals
+	if w.until.Kind == events.UntilStalled {
+		signals.Stalled = trigger != nil && trigger.Event.Type == events.StepStalled ||
+			w.s.Stalls != nil && w.s.Stalls.Stalled(w.id)
+	}
+	return w.until.Check(p, signals)
 }
 
 // load reads the pipeline with its workflows and their steps, once for the

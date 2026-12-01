@@ -67,7 +67,9 @@ func runMain(budgetsPath, pipelinePath string, getenv func(string) string, out i
 		if err != nil {
 			return false, err
 		}
-		src, logs = apiSource(cfg), &logSources{count: apiLogSource(cfg), status: apiStatusSource(cfg), slo: apiSLOSource(cfg)}
+		src, logs = apiSource(cfg), &logSources{
+			count: apiLogSource(cfg), status: apiStatusSource(cfg), slo: apiSLOSource(cfg), stalls: apiStallSource(cfg),
+		}
 	}
 	return run(budgets, src, logs, out)
 }
@@ -101,11 +103,13 @@ func fileSource(path string) source {
 	}
 }
 
-// logSources read the logs of steps, and the server's objectives.
+// logSources read the logs of steps, the server's objectives and the
+// events of the steps that stalled.
 type logSources struct {
 	count  logSource
 	status statusSource
 	slo    sloSource
+	stalls stallSource
 }
 
 // run checks the pipeline from src, and the logs from logs unless it is nil.
@@ -118,23 +122,27 @@ func run(budgets Budgets, src source, logs *logSources, out io.Writer) (bool, er
 		return false, errors.New("no pipeline")
 	}
 	results := Check(p, budgets)
-	var countErr, statusErr, sloErr error
+	var countErr, statusErr, sloErr, stallErr error
 	if logs != nil {
-		var counted, seen []Result
+		var counted, seen, stalls []Result
 		counted, countErr = CheckLogs(p, budgets.Logs, logs.count)
 		seen, statusErr = CheckFinalizerLogs(p, budgets.Timeouts, logs.status)
 		results = append(append(results, counted...), seen...)
+		if logs.stalls != nil {
+			stalls, stallErr = CheckStalls(p, budgets.Stalls, logs.stalls)
+			results = append(results, stalls...)
+		}
 		if len(budgets.Objectives) > 0 && logs.slo != nil {
 			var r *sli.Report
 			if r, sloErr = logs.slo(); sloErr == nil {
 				results = append(results, CheckObjectives(r, budgets.Objectives)...)
 			}
 		}
-	} else if len(budgets.Logs) > 0 || len(budgets.Timeouts) > 0 || len(budgets.Objectives) > 0 {
-		fmt.Fprintln(out, "logs and objectives not checked: no API")
+	} else if len(budgets.Logs) > 0 || len(budgets.Timeouts) > 0 || len(budgets.Objectives) > 0 || len(budgets.Stalls) > 0 {
+		fmt.Fprintln(out, "logs, objectives and stalls not checked: no API")
 	}
 	// report what was checked even when a log could not be read
-	return Failed(results), errors.Join(report(out, p.Number, results), countErr, statusErr, sloErr)
+	return Failed(results), errors.Join(report(out, p.Number, results), countErr, statusErr, sloErr, stallErr)
 }
 
 func report(out io.Writer, number int64, results []Result) error {
