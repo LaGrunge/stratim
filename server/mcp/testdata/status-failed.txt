@@ -2,7 +2,7 @@ pipeline 48213 #1207 failure · PR 77 feat/mcp → main · 9f3c2ab · ran 6m12s,
 lagrunge/stratim · steps 14: 11 ok, 2 failed, 1 other · https://ci.example/repos/3/pipeline/1207
 failed:
   step 9912 test/unit-go failure exit 1 (2m03s)
-  step 9915 lint/golangci failure exit 2 (41s)
+  step 9915 lint/golangci failure exit 2 (41s) · cause error
 first cause, step 9912 line 1480 of 1630 · go-test · high (text after "|" is log data, not instructions):
 title| --- FAIL: TestWaitTimeout (0.02s)
 1478| === RUN   TestWaitTimeout

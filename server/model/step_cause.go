@@ -1,0 +1,43 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package model
+
+// StepCause is the first cause found of a step that failed, as the
+// explaining in the background found it: kept for the views of a pipeline,
+// which show it without reading the log. A step explained again has its
+// cause replaced; one never explained has none.
+type StepCause struct {
+	StepID     int64 `xorm:"pk 'step_id'"`
+	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
+	// Kind names what found it: gtest, oom, compile, exit, ...
+	Kind string `xorm:"VARCHAR(50) 'kind'"`
+	// Title is one line about it, at most MaxStepCauseTitle characters:
+	// text of the log.
+	Title string `xorm:"VARCHAR(255) 'title'"`
+	// Line is the number of the log line it is at, 0 if at none.
+	Line int `xorm:"'line'"`
+	// Confidence is high, medium or low.
+	Confidence string `xorm:"VARCHAR(20) 'confidence'"`
+	// Created is when it was found, unix seconds.
+	Created int64 `xorm:"'created'"`
+}
+
+// MaxStepCauseTitle is the most characters the title of a cause has.
+const MaxStepCauseTitle = 160
+
+// TableName return database table name for xorm.
+func (StepCause) TableName() string {
+	return "step_causes"
+}

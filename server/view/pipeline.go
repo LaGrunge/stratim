@@ -77,7 +77,7 @@ type PipelineView struct {
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
 	// FailedSteps are the steps that failed, their failure not ignored, the
-	// first 5 of them, without their errors.
+	// first 5 of them, without their errors, each with its cause once found.
 	FailedSteps []StepView `json:"failed_steps,omitempty"`
 	// URL is the page of the pipeline on this server; CommitURL the page of
 	// its commit on the forge, if the forge tells it; PullRequestURL the page of its
@@ -104,7 +104,29 @@ type StepView struct {
 	DurationS *int64 `json:"duration_s,omitempty"`
 	// Error is why it could not run or ended, cut to 200 characters.
 	Error string `json:"error,omitempty"`
+	// Cause is the first cause found in the log of a step that failed, once
+	// the server found it in the background: none before, nor for a step
+	// it found none of, nor in the result of a wait, which is small.
+	// /api/v2/steps/{id}/explain tells all, with the lines of the log.
+	Cause *CauseView `json:"cause,omitempty"`
 } //	@name	StepView
+
+// CauseView is the short first cause of a failed step, as a step.explained
+// event tells it, without the lines of the log.
+type CauseView struct {
+	// Kind names what found it: oom, timeout, error, mtr, panic, gtest,
+	// crash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.
+	Kind string `json:"kind"`
+	// Title is one line about it, at most 160 characters: text of the log.
+	Title string `json:"title"`
+	// Line is the number of the log line it is at, as the UI shows it, if
+	// it is at one.
+	Line int `json:"line,omitempty"`
+	// Confidence is high, medium or low.
+	Confidence string `json:"confidence"`
+	// Untrusted is always true: the title is text of the log.
+	Untrusted bool `json:"untrusted"`
+} //	@name	StepCause
 
 // WorkflowView is a workflow of a PipelineSummary, with its steps.
 type WorkflowView struct {
@@ -141,9 +163,26 @@ type links struct {
 	commitURL func(repo *model.Repo, sha string) string // nil when the forge tells none
 }
 
+// Causes are the causes found of failed steps, by step id.
+type Causes map[int64]*model.StepCause
+
+// of is the cause of the step as a view tells it: nil unless the step
+// failed and has one.
+func (c Causes) of(s *model.Step) *CauseView {
+	cause := c[s.ID]
+	if cause == nil || !summary.Failed(s.State) {
+		return nil
+	}
+	return &CauseView{
+		Kind: cause.Kind, Title: cut(cause.Title, model.MaxStepCauseTitle), Line: cause.Line,
+		Confidence: cause.Confidence, Untrusted: true,
+	}
+}
+
 // newPipelineView is the view of a pipeline with its workflows and their
-// steps, which is not changed. Its ETA is from typical, unknown when 0.
-func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time) PipelineView {
+// steps, which is not changed, and the causes of its failed steps. Its ETA
+// is from typical, unknown when 0.
+func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time, causes Causes) PipelineView {
 	total, ok, failed := summary.StepCounts(p)
 	v := PipelineView{
 		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
@@ -169,7 +208,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 	for _, w := range p.Workflows {
 		for _, s := range w.Children {
 			if len(v.FailedSteps) < MaxFailedSteps && summary.StepFailed(s) {
-				step := newStepView(w, s)
+				step := newStepView(w, s, causes)
 				step.Error = ""
 				v.FailedSteps = append(v.FailedSteps, step)
 			}
@@ -178,11 +217,12 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 	return v
 }
 
-func newStepView(w *model.Workflow, s *model.Step) StepView {
+func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 	v := StepView{
 		ID: s.ID, Name: s.Name, WorkflowID: w.ID, Workflow: w.Name, Status: string(s.State),
 		Ignored:   summary.Failed(s.State) && s.Failure == model.FailureIgnore,
 		StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error, MaxText),
+		Cause: causes.of(s),
 	}
 	if s.State.IsDone() && s.Started > 0 {
 		code := s.ExitCode
@@ -195,9 +235,9 @@ func newStepView(w *model.Workflow, s *model.Step) StepView {
 	return v
 }
 
-func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time, eventID int64) *PipelineSummary {
+func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time, eventID int64, causes Causes) *PipelineSummary {
 	sum := &PipelineSummary{
-		PipelineView: newPipelineView(repo, p, l, typical, now),
+		PipelineView: newPipelineView(repo, p, l, typical, now, causes),
 		EventID:      eventID,
 		Workflows:    make([]WorkflowView, 0, len(p.Workflows)),
 	}
@@ -207,7 +247,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Durat
 			Error: cut(w.Error, MaxText), Steps: make([]StepView, 0, len(w.Children)),
 		}
 		for _, s := range w.Children {
-			wv.Steps = append(wv.Steps, newStepView(w, s))
+			wv.Steps = append(wv.Steps, newStepView(w, s, causes))
 		}
 		sum.Workflows = append(sum.Workflows, wv)
 	}

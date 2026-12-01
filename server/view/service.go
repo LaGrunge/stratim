@@ -90,8 +90,8 @@ var (
 )
 
 // Pipelines is a page of the pipelines of a repo the user may read. Its
-// reads are five at most: the repo, the user's permission, the pipelines,
-// their workflows and their steps.
+// reads are six at most: the repo, the user's permission, the pipelines,
+// their workflows, their steps and the causes of their failed steps.
 func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	find, err := q.find()
 	if err != nil {
@@ -124,12 +124,13 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	if err != nil {
 		return nil, err
 	}
+	causes := s.causes(a, trees, ids)
 	l, now := s.links(repo), time.Now()
 	for _, p := range pipelines {
 		p.Workflows = trees[p.ID]
 		// the ETA of a page is what is known without a read
 		typical, _ := s.Durations.Cached(repo, p)
-		page.Items = append(page.Items, newPipelineView(repo, p, l, typical, now))
+		page.Items = append(page.Items, newPipelineView(repo, p, l, typical, now, causes))
 	}
 	return page, nil
 }
@@ -169,9 +170,9 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 }
 
 // Pipeline is the summary of a pipeline the user may read. Its reads are
-// five at most: the pipeline, its repo, the user's permission, its
-// workflows and their steps; and the pipeline before it, for the ETA of
-// one that runs, once in a while.
+// six at most: the pipeline, its repo, the user's permission, its
+// workflows, their steps and the causes of the failed ones; and the
+// pipeline before it, for the ETA of one that runs, once in a while.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
 	p, err := a.Store().GetPipeline(id)
@@ -186,9 +187,42 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	causes := s.causes(a, trees, []int64{p.ID})
 	p.Workflows = trees[p.ID]
 	typical := s.Durations.Typical(a.Store(), repo, p)
-	return newSummary(repo, p, s.links(repo), typical, time.Now(), eventID), nil
+	return newSummary(repo, p, s.links(repo), typical, time.Now(), eventID, causes), nil
+}
+
+// causes are the causes found of the failed steps of the pipelines, in one
+// read, none if no step of them failed. A view that cannot read them is
+// told without them: the cause is a hint, /explain tells it as well.
+func (s *Service) causes(a *Access, trees map[int64][]*model.Workflow, ids []int64) Causes {
+	var failed []int64
+	for _, id := range ids {
+		if anyStepFailed(trees[id]) {
+			failed = append(failed, id)
+		}
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	causes, err := a.Store().StepCausesFind(failed...)
+	if err != nil {
+		log.Warn().Err(err).Msg("view: cannot read the causes of failed steps")
+		return nil
+	}
+	return causes
+}
+
+func anyStepFailed(workflows []*model.Workflow) bool {
+	for _, w := range workflows {
+		for _, step := range w.Children {
+			if summary.Failed(step.State) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // head is the id of the newest event, read before the store: what is read
