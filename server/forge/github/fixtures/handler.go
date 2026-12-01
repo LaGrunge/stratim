@@ -27,12 +27,37 @@ func Handler() http.Handler {
 
 	e := gin.New()
 	e.GET("/api/v3/repos/:owner/:name", getRepo)
+	e.GET("/api/v3/repos/:owner/:name/pulls", getPulls)
 	e.GET("/api/v3/repositories/:id", getRepoByID)
 	e.GET("/api/v3/orgs/:org/memberships/:user", getMembership)
 	e.GET("/api/v3/user/memberships/orgs/:org", getMembership)
 
 	return e
 }
+
+func getPulls(c *gin.Context) {
+	c.String(http.StatusOK, pullsPayload)
+}
+
+var pullsPayload = `
+[
+	{
+		"number": 412,
+		"title": "Fix join pushdown",
+		"draft": true,
+		"html_url": "https://github.com/octocat/Hello-World/pull/412",
+		"created_at": "2026-11-29T10:00:00Z",
+		"updated_at": "2026-12-01T09:30:00Z",
+		"user": {"login": "leonid"},
+		"head": {"ref": "feat/join", "sha": "3f2a1c9aaaabbbbccccddddeeeeffff000011112"},
+		"base": {"ref": "main", "sha": "0000"}
+	},
+	{
+		"number": 7,
+		"title": "Bare"
+	}
+]
+`
 
 func getRepo(c *gin.Context) {
 	switch c.Param("name") {

@@ -96,6 +96,18 @@ func TestGithub(t *testing.T) {
 		assert.Equal(t, fakeRepo.Clone, repo.Clone)
 		assert.Equal(t, fakeRepo.ForgeURL, repo.ForgeURL)
 	})
+	t.Run("open pull requests with their fields", func(t *testing.T) {
+		prs, err := c.PullRequests(ctx, fakeUser, fakeRepo, &model.ListOptions{Page: 1, PerPage: 100})
+		require.NoError(t, err)
+		require.Len(t, prs, 2)
+		assert.Equal(t, &model.PullRequest{
+			Index: "412", Title: "Fix join pushdown", Author: "leonid", Draft: true,
+			HeadSHA: "3f2a1c9aaaabbbbccccddddeeeeffff000011112", SourceBranch: "feat/join", TargetBranch: "main",
+			URL:       "https://github.com/octocat/Hello-World/pull/412",
+			CreatedAt: 1795946400, UpdatedAt: 1796117400,
+		}, prs[0])
+		assert.Equal(t, &model.PullRequest{Index: "7", Title: "Bare"}, prs[1], "no times told: 0, not the zero time")
+	})
 	t.Run("repo not found error", func(t *testing.T) {
 		_, err := c.Repo(ctx, fakeUser, "0", fakeRepoNotFound.Owner, fakeRepoNotFound.Name)
 		assert.Error(t, err)

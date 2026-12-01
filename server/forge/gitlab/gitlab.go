@@ -376,9 +376,24 @@ func (g *GitLab) PullRequests(ctx context.Context, u *model.User, r *model.Repo,
 
 	result := make([]*model.PullRequest, len(pullRequests))
 	for i := range pullRequests {
+		mr := pullRequests[i]
 		result[i] = &model.PullRequest{
-			Index: model.ForgeRemoteID(strconv.Itoa(int(pullRequests[i].IID))),
-			Title: pullRequests[i].Title,
+			Index:        model.ForgeRemoteID(strconv.Itoa(int(mr.IID))),
+			Title:        mr.Title,
+			Draft:        mr.Draft,
+			HeadSHA:      mr.SHA,
+			SourceBranch: mr.SourceBranch,
+			TargetBranch: mr.TargetBranch,
+			URL:          mr.WebURL,
+		}
+		if mr.Author != nil {
+			result[i].Author = mr.Author.Username
+		}
+		if mr.CreatedAt != nil {
+			result[i].CreatedAt = mr.CreatedAt.Unix()
+		}
+		if mr.UpdatedAt != nil {
+			result[i].UpdatedAt = mr.UpdatedAt.Unix()
 		}
 	}
 	return result, err
