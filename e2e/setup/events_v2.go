@@ -78,6 +78,7 @@ func (env *ServerEnv) eventsV2URL(t *testing.T) string {
 		e.GET("/api/v2/pipelines/:pipeline_id/wait", session.MustUser(), api.WaitPipelineV2(views))
 		e.GET("/api/v2/steps/:step_id/explain", session.MustUser(), api.StepExplainV2(env.Explain))
 		e.GET("/api/v2/steps/:step_id/log", session.MustUser(), api.StepLogV2(env.LogWindows))
+		e.GET("/api/v2/steps/:step_id/log/meta", session.MustUser(), api.StepLogMetaV2(env.LogWindows))
 		srv := httptest.NewServer(e)
 		t.Cleanup(srv.Close)
 		env.eventsV2Base = srv.URL

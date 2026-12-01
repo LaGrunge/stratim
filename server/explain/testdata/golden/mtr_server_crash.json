@@ -106,5 +106,6 @@
   ],
   "lines": 51,
   "from": 1,
+  "whole": true,
   "untrusted": true
 }

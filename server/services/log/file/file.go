@@ -138,6 +138,21 @@ func (l logStore) LogLastLine(_ context.Context, step *model.Step) (int, error) 
 	return lastLine(file, size)
 }
 
+// LogMeta tells the lines of a step's log from its last record, and the
+// size of its file, without reading the rest.
+func (l logStore) LogMeta(_ context.Context, step *model.Step) (service_log.Meta, error) {
+	file, size, err := l.open(step)
+	if file == nil || err != nil {
+		return service_log.Meta{}, err
+	}
+	defer file.Close()
+	rec, err := lastRecord(file, size)
+	if err != nil {
+		return service_log.Meta{}, err
+	}
+	return service_log.Meta{Lines: rec.Line + 1, Bytes: size, Time: rec.Time}, nil
+}
+
 // open opens the step's log file and gives its size now; no file when the
 // step has none.
 func (l logStore) open(step *model.Step) (*os.File, int64, error) {
@@ -156,9 +171,10 @@ func (l logStore) open(step *model.Step) (*os.File, int64, error) {
 	return file, info.Size(), nil
 }
 
-// recordLine is the line of a record.
+// recordLine is the line of a record, and its time.
 type recordLine struct {
-	Line int `json:"line"`
+	Line int   `json:"line"`
+	Time int64 `json:"time"`
 }
 
 // recordChunk is how much of a record is read at a time from where a search
@@ -173,6 +189,14 @@ var errRecordTooLong = fmt.Errorf("a record of the log is longer than %d bytes",
 // lastLine reads back from the end of a file of records to its last whole
 // one: the part after the last newline is still being written.
 func lastLine(r io.ReaderAt, size int64) (int, error) {
+	rec, err := lastRecord(r, size)
+	return rec.Line, err
+}
+
+// lastRecord is the line and the time of the last whole record of a file
+// of records, line -1 when it has none.
+func lastRecord(r io.ReaderAt, size int64) (recordLine, error) {
+	none := recordLine{Line: -1}
 	var tail []byte // the end of the file read so far
 	pos := size
 	end := -1 // in tail, the newline the last record ends with
@@ -186,29 +210,29 @@ func lastLine(r io.ReaderAt, size int64) (int, error) {
 				record := tail[start+1 : end]
 				if len(bytes.TrimSpace(record)) == 0 { // a blank one: the one before
 					if start < 0 {
-						return -1, nil
+						return none, nil
 					}
 					end = start
 					continue
 				}
 				var rec recordLine
 				if err := json.Unmarshal(record, &rec); err != nil {
-					return 0, err
+					return recordLine{}, err
 				}
-				return rec.Line, nil
+				return rec, nil
 			}
 		}
 		if pos == 0 {
-			return -1, nil
+			return none, nil
 		}
 		if len(tail) > maxLineLength+tailChunk {
-			return 0, errRecordTooLong
+			return recordLine{}, errRecordTooLong
 		}
 		n := min(int64(tailChunk), pos)
 		pos -= n
 		chunk := make([]byte, n, int(n)+len(tail))
 		if _, err := r.ReadAt(chunk, pos); err != nil {
-			return 0, err
+			return recordLine{}, err
 		}
 		if end >= 0 {
 			end += int(n)

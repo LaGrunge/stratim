@@ -15,15 +15,14 @@
 package explain
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"errors"
-	"unicode"
-	"unicode/utf8"
+	"fmt"
+	"regexp"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
-	"go.woodpecker-ci.org/woodpecker/v3/shared/ansi"
 )
 
 const (
@@ -34,21 +33,63 @@ const (
 	// MaxWindowLineBytes is the most bytes a line of a log window has; the
 	// rest is cut.
 	MaxWindowLineBytes = 4096
-	// MaxGrepBytes is the longest text a log window can be grepped for.
+	// MaxGrepBytes is the longest text or regular expression a log window
+	// can be filtered by.
 	MaxGrepBytes = 256
+	// DefaultWindowBytes, MinWindowBytes and MaxWindowBytes bound the bytes
+	// of a window: the bytes of its lines' text, and WindowLineBytes more
+	// for each line.
+	DefaultWindowBytes = 8 << 10
+	MinWindowBytes     = 256
+	MaxWindowBytes     = 1 << 20
+	// WindowLineBytes is what a line of a window counts for besides its
+	// text, about what its number and time take in the answer.
+	WindowLineBytes = 32
+	// MaxWindowContext are the most lines of context before and after each
+	// line a window is filtered for.
+	MaxWindowContext = 20
+)
+
+// What stopped a window before the end of the log.
+const (
+	// StoppedByLines is a window that has as many lines as asked.
+	StoppedByLines = "lines"
+	// StoppedByBytes is a window that has as many bytes as asked.
+	StoppedByBytes = "max_bytes"
+	// StoppedByTime is a window the log could not be read for in time.
+	StoppedByTime = "timeout"
 )
 
 // Window is a window of a step's log.
 type Window struct {
 	StepID int64 `json:"step_id"`
 	// Lines are the lines of the window, without escape sequences.
-	Lines []Line `json:"lines"`
+	Lines []WindowLine `json:"lines"`
 	// Next is the line to go on from for the next window; none at the end
 	// of the log.
 	Next int `json:"next,omitempty"`
+	// StoppedBy tells what ended the window before the end of the log:
+	// lines, max_bytes or timeout.
+	StoppedBy string `json:"stopped_by,omitempty"`
+	// Around is the line the window is around, of a window asked around a
+	// line or the first cause; none of one around a cause asked of a step
+	// with no cause at a line, which is the end of the log instead.
+	Around int `json:"around,omitempty"`
 	// Untrusted is always true: the lines are text of the log.
 	Untrusted bool `json:"untrusted"`
 } //	@name	LogWindow
+
+// WindowLine is a line of a log window.
+type WindowLine struct {
+	// N is its number as the UI shows it, from 1.
+	N int `json:"n"`
+	// T is its time, in seconds since the step started.
+	T    int64  `json:"t"`
+	Text string `json:"text"`
+	// Match marks, of a window filtered by grep or regex, the lines that
+	// match, as opposed to the lines of context around them.
+	Match bool `json:"match,omitempty"`
+} //	@name	LogWindowLine
 
 // WindowQuery is what a window is asked for.
 type WindowQuery struct {
@@ -56,19 +97,44 @@ type WindowQuery struct {
 	From int
 	// Lines are the most lines, at most MaxWindowLines.
 	Lines int
+	// MaxBytes are the most bytes, DefaultWindowBytes if 0.
+	MaxBytes int
 	// Grep, if set, keeps only the lines that contain it.
-	Grep       string
+	Grep string
+	// Regex, if set, keeps only the lines that match it.
+	Regex      *regexp.Regexp
 	IgnoreCase bool
+	// Context are the lines kept before and after each line kept by Grep
+	// or Regex.
+	Context int
+	// AroundLine, if set, is the line the window is around instead of
+	// starting at From; AroundCause is a window around the first cause the
+	// explainer finds at a line.
+	AroundLine  int
+	AroundCause bool
+}
+
+// CompileRegex compiles a regular expression a window is filtered by.
+func CompileRegex(expr string, ignoreCase bool) (*regexp.Regexp, error) {
+	if len(expr) > MaxGrepBytes {
+		return nil, fmt.Errorf("at most %d bytes", MaxGrepBytes)
+	}
+	if ignoreCase {
+		expr = "(?i)" + expr
+	}
+	return regexp.Compile(expr)
 }
 
 // Windows gives windows of the steps' logs.
 type Windows struct {
-	logs Logs
+	logs      Logs
+	explainer *Explainer
 }
 
-// NewWindows gives windows of the logs.
-func NewWindows(logs Logs) *Windows {
-	return &Windows{logs: logs}
+// NewWindows gives windows of the logs; the explainer finds the causes the
+// windows around a cause are around.
+func NewWindows(logs Logs, x *Explainer) *Windows {
+	return &Windows{logs: logs, explainer: x}
 }
 
 // errWindowFull stops reading a log once the window is.
@@ -79,16 +145,32 @@ var errWindowFull = errors.New("the window is full")
 // context ends gives what it has, with the line to go on from; one that got
 // to none of its lines gives the context's error.
 func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (*Window, error) {
+	q.Lines = min(cmp.Or(max(q.Lines, 0), DefaultWindowLines), MaxWindowLines)
+	q.MaxBytes = min(max(cmp.Or(q.MaxBytes, DefaultWindowBytes), MinWindowBytes), MaxWindowBytes)
+	q.Context = min(max(q.Context, 0), MaxWindowContext)
+	switch {
+	case q.AroundLine > 0:
+		return w.around(ctx, step, q, q.AroundLine)
+	case q.AroundCause:
+		line, err := w.causeLine(ctx, step)
+		if err != nil {
+			return nil, err
+		}
+		if line > 0 {
+			return w.around(ctx, step, q, line)
+		}
+		q.From = -q.Lines // no cause at a line: the end of the log
+	}
 	if q.From < 0 && log.ReadsWhole(w.logs) {
 		return w.windowFromEnd(ctx, step, q)
 	}
-	from := q.From // from 1
-	if from < 0 {
+	from := max(q.From, 1) // from 1
+	if q.From < 0 {
 		last, err := w.logs.LogLastLine(ctx, step)
 		if err != nil {
 			return nil, err
 		}
-		from = max(last+1+from+1, 1)
+		from = max(last+1+q.From+1, 1)
 	}
 	f := newWindowFiller(step, q)
 	scanned := 0 // the last line looked at
@@ -97,7 +179,7 @@ func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (
 			return err
 		}
 		n := entry.Line + 1
-		if !f.add(n, entry.Data) {
+		if !f.add(n, entry.Time, entry.Data) {
 			return errWindowFull
 		}
 		scanned = n
@@ -109,7 +191,7 @@ func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (
 		return window, nil
 	case ctx.Err() != nil && scanned > 0:
 		// what was found in time, and where to go on from
-		window.Next = scanned + 1
+		window.Next, window.StoppedBy = scanned+1, StoppedByTime
 		return window, nil
 	}
 	return nil, err
@@ -137,95 +219,9 @@ func (w *Windows) windowFromEnd(ctx context.Context, step *model.Step, q WindowQ
 	}
 	f := newWindowFiller(step, q)
 	for _, entry := range ring {
-		if !f.add(entry.Line+1, entry.Data) {
+		if !f.add(entry.Line+1, entry.Time, entry.Data) {
 			break
 		}
 	}
 	return f.window, nil
-}
-
-// windowFiller fills a window with the lines it is given.
-type windowFiller struct {
-	window     *Window
-	limit      int
-	grep       []byte
-	ignoreCase bool
-	buf, lower []byte
-}
-
-func newWindowFiller(step *model.Step, q WindowQuery) *windowFiller {
-	limit := q.Lines
-	if limit <= 0 {
-		limit = DefaultWindowLines
-	}
-	f := &windowFiller{
-		window:     &Window{StepID: step.ID, Lines: []Line{}, Untrusted: true},
-		limit:      min(limit, MaxWindowLines),
-		grep:       []byte(q.Grep),
-		ignoreCase: q.IgnoreCase,
-	}
-	if q.IgnoreCase {
-		f.grep = appendLower(nil, f.grep)
-	}
-	return f
-}
-
-// add adds the line n to the window if it is not full and the line matches;
-// false, with the window's next line set, when it was full.
-func (f *windowFiller) add(n int, data []byte) bool {
-	if len(f.window.Lines) == f.limit {
-		f.window.Next = n
-		return false
-	}
-	f.buf = ansi.StripLine(f.buf[:0], data)
-	if len(f.grep) > 0 {
-		text := f.buf
-		if f.ignoreCase {
-			f.lower = appendLower(f.lower[:0], f.buf)
-			text = f.lower
-		}
-		if !bytes.Contains(text, f.grep) {
-			return true
-		}
-	}
-	f.window.Lines = append(f.window.Lines, Line{N: n, Text: truncateBytes(string(f.buf), MaxWindowLineBytes)})
-	return true
-}
-
-// appendLower appends s in lower case to dst, rune by rune; an invalid byte
-// is kept as it is.
-func appendLower(dst, s []byte) []byte {
-	for len(s) > 0 {
-		r, size := utf8.DecodeRune(s)
-		if r == utf8.RuneError && size <= 1 {
-			dst = append(dst, s[0])
-			s = s[1:]
-			continue
-		}
-		dst = utf8.AppendRune(dst, unicode.ToLower(r))
-		s = s[size:]
-	}
-	return dst
-}
-
-// ForgetDeleted wraps a log store so that deleting the log of a step drops
-// what the explainer keeps of it.
-func ForgetDeleted(logs log.Service, x *Explainer) log.Service {
-	return forgetting{Service: logs, explainer: x}
-}
-
-type forgetting struct {
-	log.Service
-	explainer *Explainer
-}
-
-// ReadsWhole is that of the store it wraps.
-func (f forgetting) ReadsWhole() bool {
-	return log.ReadsWhole(f.Service)
-}
-
-func (f forgetting) LogDelete(ctx context.Context, step *model.Step) error {
-	err := f.Service.LogDelete(ctx, step)
-	f.explainer.Forget(step.ID)
-	return err
 }
