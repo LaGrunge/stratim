@@ -32,6 +32,7 @@ const (
 	pathBotToken        = "%s/api/v2/bot-tokens/%d"
 	pathBotTokenCalls   = "%s/api/v2/bot-tokens/%d/calls"
 	pathPipelineRestart = "%s/api/v2/pipelines/%d/restart"
+	pathPipelineCancel  = "%s/api/v2/pipelines/%d/cancel"
 )
 
 // BotTokenHeader carries a bot token.
@@ -157,6 +158,10 @@ type Whoami struct {
 	} `json:"user"`
 	// Bot is the bot token of the client, if any.
 	Bot *BotToken `json:"bot,omitempty"`
+	// Csrf is the token the web UI sends with its requests; only of a
+	// request made with the session of a web browser, never of a client
+	// with a token.
+	Csrf string `json:"csrf,omitempty"`
 }
 
 // PipelineRestartOptions are how to restart a pipeline over /api/v2.
@@ -170,6 +175,12 @@ type PipelineRestartOptions struct {
 	// an hour, the same key answers with the pipeline the first restart
 	// made.
 	IdempotencyKey string `json:"-"`
+}
+
+// PipelineCancelOptions are how to cancel a pipeline over /api/v2.
+type PipelineCancelOptions struct {
+	// Reason is recorded in the audit of a bot token.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Whoami tells who the requests of the client are made by.
@@ -245,6 +256,13 @@ func (c *client) PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (
 	}
 	out := new(PipelineSummary)
 	return out, json.NewDecoder(resp.Body).Decode(out)
+}
+
+// PipelineCancel cancels the pipeline with the id over /api/v2, and returns
+// it canceled.
+func (c *client) PipelineCancel(pipelineID int64, opt PipelineCancelOptions) (*PipelineSummary, error) {
+	out := new(PipelineSummary)
+	return out, c.post(fmt.Sprintf(pathPipelineCancel, c.addr, pipelineID), opt, out)
 }
 
 // withQuery is the uri with the query, if any.

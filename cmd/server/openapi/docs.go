@@ -5577,6 +5577,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/cancel": {
+            "post": {
+                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops\nthose too.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Cancel a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "why",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/CancelRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PipelineSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
                 "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409.",
@@ -6058,7 +6133,7 @@ const docTemplate = `{
         },
         "/v2/whoami": {
             "get": {
-                "description": "The user of the request; with a bot token, its owner and the token, scopes and expiry included.",
+                "description": "The user of the request; with a bot token, its owner and the token, scopes and expiry included. Of a\nrequest made with the session of a web browser, the csrf token the web UI sends with its other\nrequests; never stored by a cache.",
                 "produces": [
                     "application/json"
                 ],
@@ -6388,6 +6463,15 @@ const docTemplate = `{
                 },
                 "superseded_by": {
                     "type": "integer"
+                }
+            }
+        },
+        "CancelRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "description": "Reason is recorded in the audit of a call made with a bot token.",
+                    "type": "string"
                 }
             }
         },
@@ -8944,6 +9028,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/BotToken"
                         }
                     ]
+                },
+                "csrf": {
+                    "description": "Csrf is the token the web UI sends in X-CSRF-TOKEN with every request\nbut a GET; only of a request made with the session of a web browser.",
+                    "type": "string"
                 },
                 "user": {
                     "$ref": "#/definitions/WhoamiUser"

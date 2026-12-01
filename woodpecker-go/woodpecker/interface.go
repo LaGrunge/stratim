@@ -129,6 +129,11 @@ type Client interface {
 	// it made.
 	PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*PipelineSummary, error)
 
+	// PipelineCancel cancels the pending, running or blocked pipeline with
+	// the id over /api/v2, which a bot token with the restart scope may
+	// call; it returns the pipeline. A finished one answers 409.
+	PipelineCancel(pipelineID int64, opt PipelineCancelOptions) (*PipelineSummary, error)
+
 	// Meta tells what to expect of API v2: its stability, the values of its
 	// enums, which are open, and its limits.
 	Meta() (*Meta, error)
