@@ -8828,6 +8828,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "pid": {
+                    "description": "PID is the step's number in its pipeline, in the order it was planned\nto run: stable from one run of the pipeline to the next.",
+                    "type": "integer"
+                },
                 "started_at": {
                     "type": "string"
                 },
@@ -9077,6 +9081,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "pid": {
+                    "description": "PID is the workflow's number in its pipeline, as the links of the\ncommit statuses carry it (?workflow=).",
+                    "type": "integer"
                 },
                 "started_at": {
                     "type": "string"

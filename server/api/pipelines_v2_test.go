@@ -152,7 +152,7 @@ func TestPipelinesV2Pages(t *testing.T) {
 		Commit: "bbbb2222", PullRequest: "7", Title: "Fix it", Status: "failure", CreatedAt: view.TimeAt(ps[1].Created),
 		StepsTotal: 2, StepsOK: 1, StepsFailed: 1,
 		FailedSteps: []view.StepView{{
-			ID: failed.FailedSteps[0].ID, Name: "test", WorkflowID: failed.FailedSteps[0].WorkflowID, Workflow: "build",
+			ID: failed.FailedSteps[0].ID, PID: 2, Name: "test", WorkflowID: failed.FailedSteps[0].WorkflowID, Workflow: "build",
 			Status: "failure", ExitCode: new(1), StartedAt: "1970-01-01T00:01:40Z", FinishedAt: "1970-01-01T00:02:40Z",
 			DurationS: new(int64(60)),
 		}},

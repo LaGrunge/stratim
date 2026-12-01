@@ -136,7 +136,7 @@ export const api = {
   /** 201: the new pipeline's summary. */
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
-  /** 200: the pipeline's summary, canceled. TODO(U2): the server half adds this route. */
+  /** 200: the pipeline's summary, canceled; 409 once it has finished. */
   cancel: (id: number, csrf: string | undefined) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/cancel`, {}, postHeaders(csrf)),
 };
