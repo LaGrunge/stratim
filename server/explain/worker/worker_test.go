@@ -17,10 +17,13 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -71,6 +74,47 @@ func (s steps) StepLoad(pipelineID, stepID int64) (*model.Step, error) {
 		return step, nil
 	}
 	return nil, types.ErrRecordNotExist
+}
+
+func (steps) StepCauseSave(context.Context, *model.StepCause) error { return nil }
+
+// keeping is a store that keeps the causes, or fails to with err, noting
+// the newest event of the hub at each save. One that blocks waits for the
+// context of the save.
+type keeping struct {
+	steps
+	hub    *events.Hub
+	err    error
+	blocks bool
+	mu     sync.Mutex
+	saved  []*model.StepCause
+	heads  []int64
+}
+
+func (k *keeping) StepCauseSave(ctx context.Context, c *model.StepCause) error {
+	if k.blocks {
+		<-ctx.Done()
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.saved = append(k.saved, c)
+	k.heads = append(k.heads, k.hub.Head())
+	if k.blocks {
+		return ctx.Err()
+	}
+	return k.err
+}
+
+func (k *keeping) headsAtSave() []int64 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]int64(nil), k.heads...)
+}
+
+func (k *keeping) causes() []*model.StepCause {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]*model.StepCause(nil), k.saved...)
 }
 
 const gtestLog = "[ RUN      ] A.B\n/src/t.cc:12: Failure\nExpected equality\n[  FAILED  ] A.B (1 ms)"
@@ -140,6 +184,63 @@ func TestPoolExplainsAFailedStep(t *testing.T) {
 	r, err := x.Explain(t.Context(), &model.Step{ID: 9, PipelineID: 3, State: model.StatusFailure, ExitCode: 1})
 	require.NoError(t, err)
 	assert.Equal(t, got.Event.Cause.Title, r.Causes[0].Title, "/explain serves the same")
+}
+
+func TestPoolKeepsTheCause(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	hub := events.NewHub(events.Options{})
+	x := explain.New(logs{9: gtestLog}, explain.Options{})
+	store := &keeping{steps: failedSteps([2]int64{3, 9}), hub: hub}
+	pool := New(hub, x, store, Options{Now: func() time.Time { return at }})
+	pool.Start(t.Context())
+	next := explained(t, hub)
+
+	hub.Append(failure(3, 9))
+	failedID := hub.Head()
+	got := next(1)[0]
+	assert.Equal(t, []*model.StepCause{{
+		StepID: 9, PipelineID: 3, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
+		Confidence: "high", Created: at.Unix(),
+	}}, store.causes())
+	assert.Equal(t, []int64{failedID}, store.headsAtSave(), "kept before its step.explained was in the hub")
+	assert.Greater(t, got.Event.ID, failedID)
+}
+
+// A cause the store does not keep is told all the same.
+func TestPoolTellsACauseNotKept(t *testing.T) {
+	hub := events.NewHub(events.Options{})
+	x := explain.New(logs{9: gtestLog}, explain.Options{})
+	store := &keeping{steps: failedSteps([2]int64{3, 9}), hub: hub, err: errors.New("database is down")}
+	pool := New(hub, x, store, Options{})
+	pool.Start(t.Context())
+	next := explained(t, hub)
+
+	before := testutil.ToFloat64(causeSaveFailures)
+	hub.Append(failure(3, 9))
+	got := next(1)[0]
+	require.NotNil(t, got.Event.Cause)
+	assert.Equal(t, "gtest", got.Event.Cause.Kind)
+	assert.Len(t, store.causes(), 1)
+	assert.InDelta(t, before+1, testutil.ToFloat64(causeSaveFailures), 0, "counted")
+}
+
+// A store that waits for a lock holds up a step for CauseSaveTimeout at
+// most, its explaining not: the event goes out after it.
+func TestPoolKeepsTheCauseInTime(t *testing.T) {
+	timeout := CauseSaveTimeout
+	CauseSaveTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { CauseSaveTimeout = timeout })
+	hub := events.NewHub(events.Options{})
+	x := explain.New(logs{9: gtestLog}, explain.Options{})
+	store := &keeping{steps: failedSteps([2]int64{3, 9}), hub: hub, blocks: true}
+	pool := New(hub, x, store, Options{})
+	pool.Start(t.Context())
+	next := explained(t, hub)
+
+	before := testutil.ToFloat64(causeSaveFailures)
+	hub.Append(failure(3, 9))
+	require.NotNil(t, next(1)[0].Event.Cause)
+	assert.InDelta(t, before+1, testutil.ToFloat64(causeSaveFailures), 0)
 }
 
 // The step.explained events of a pipeline follow each other as its failures

@@ -16,6 +16,7 @@ package view
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func failingPipeline(steps int, name string) *model.Pipeline {
 
 func TestPipelineViewFailed(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r", ForgeURL: "https://forge.example.test/o/r"}
-	v := newPipelineView(repo, failingPipeline(8, "test"), links{host: "https://ci"}, 0, time.Now())
+	v := newPipelineView(repo, failingPipeline(8, "test"), pipelineInputs{links: links{host: "https://ci"}, now: time.Now()})
 	assert.Equal(t, 8, v.StepsFailed, "every failure counted")
 	require.Len(t, v.FailedSteps, MaxFailedSteps, "the first of them told")
 	assert.Equal(t, int64(100), v.FailedSteps[0].ID)
@@ -54,7 +55,7 @@ func TestPipelineViewFailed(t *testing.T) {
 	assert.Empty(t, v.CommitURL, "a forge that tells no links")
 	assert.Empty(t, v.PullRequestURL, "not a pull request")
 
-	sum := newSummary(repo, failingPipeline(1, "test"), links{}, 0, time.Now(), 42)
+	sum := newSummary(repo, failingPipeline(1, "test"), pipelineInputs{now: time.Now()}, 42)
 	assert.Equal(t, int64(42), sum.EventID)
 	steps := sum.Workflows[0].Steps
 	require.Len(t, steps, 2)
@@ -71,7 +72,7 @@ func TestPipelineViewLinks(t *testing.T) {
 	l := links{host: "https://ci", commitURL: func(r *model.Repo, sha string) string {
 		return fmt.Sprintf("https://forge.example.test/%s/commit/%s", r.FullName, sha)
 	}}
-	v := newPipelineView(repo, p, l, 0, time.Now())
+	v := newPipelineView(repo, p, pipelineInputs{links: l, now: time.Now()})
 	assert.Equal(t, "https://forge.example.test/o/r/commit/abc", v.CommitURL)
 	assert.Equal(t, "https://forge.example.test/o/r/pull/12", v.PullRequestURL)
 	assert.Equal(t, "a title", v.Title)
@@ -82,15 +83,15 @@ func TestETagIgnoresTheEventAndTheETA(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r"}
 	p := failingPipeline(1, "test")
 	p.Status, p.Started = model.StatusRunning, time.Now().Add(-time.Minute).Unix()
-	a := newSummary(repo, p, links{}, 10*time.Minute, time.Now(), 1)
-	b := newSummary(repo, p, links{}, 10*time.Minute, time.Now().Add(30*time.Second), 2)
+	a := newSummary(repo, p, pipelineInputs{typical: 10 * time.Minute, now: time.Now()}, 1)
+	b := newSummary(repo, p, pipelineInputs{typical: 10 * time.Minute, now: time.Now().Add(30 * time.Second)}, 2)
 	require.NotNil(t, a.ETAS)
 	assert.NotEqual(t, *a.ETAS, *b.ETAS)
 	assert.Equal(t, a.ETag(), b.ETag(), "another event, another ETA: the same pipeline")
 	assert.Equal(t, int64(1), a.EventID, "the summary itself keeps them")
 
 	p.Status = model.StatusKilled
-	c := newSummary(repo, p, links{}, 0, time.Now(), 1)
+	c := newSummary(repo, p, pipelineInputs{now: time.Now()}, 1)
 	assert.NotEqual(t, a.ETag(), c.ETag(), "a change of the pipeline")
 
 	pageA := &PipelinePage{Items: []PipelineView{a.PipelineView}, EventID: 1}
@@ -108,7 +109,7 @@ func TestWaitResultIsSmall(t *testing.T) {
 	p.ID, p.Number, p.Branch, p.Title, p.Started, p.Finished = 1<<62, 1<<62, long, long, 1<<40, 1<<41
 	p.Event, p.PullRequest, p.ForgeURL, p.Commit, p.Author = model.EventPull, "123456789", "https://forge.example.test/"+strings.Repeat("p", 200), strings.Repeat("f", 64), long
 	l := links{host: "https://ci.example.test", commitURL: func(r *model.Repo, sha string) string { return r.ForgeURL + "/commit/" + sha }}
-	v := newPipelineView(repo, p, l, 0, time.Now())
+	v := newPipelineView(repo, p, pipelineInputs{links: l, now: time.Now()})
 	assert.Equal(t, long, v.Repo, "a view does not cut names")
 
 	data, err := events.Encode(events.Event{
@@ -135,10 +136,75 @@ func TestPullRequestBranches(t *testing.T) {
 		"github": {Event: model.EventPull, Branch: "main", Refspec: "feat/x:main", PullRequest: "7"},
 		"gitlab": {Event: model.EventPull, Branch: "feat/x", Refspec: "feat/x:main", PullRequest: "7"},
 	} {
-		v := newPipelineView(repo, p, links{}, 0, time.Now())
+		v := newPipelineView(repo, p, pipelineInputs{now: time.Now()})
 		assert.Equal(t, "feat/x", v.SourceBranch, name)
 		assert.Equal(t, "main", v.TargetBranch, name)
 	}
-	push := newPipelineView(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Refspec: "a:b"}, links{}, 0, time.Now())
+	push := newPipelineView(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Refspec: "a:b"}, pipelineInputs{now: time.Now()})
 	assert.Empty(t, push.SourceBranch+push.TargetBranch, "of a pull request only")
+}
+
+func TestStepViewCause(t *testing.T) {
+	repo := &model.Repo{ID: 7, FullName: "o/r"}
+	p := failingPipeline(2, "test")
+	p.Workflows[0].Children = append(p.Workflows[0].Children, &model.Step{ID: 50, Name: "lint", State: model.StatusSuccess})
+	gtest := &model.StepCause{StepID: 100, Kind: "gtest", Title: "gtest: A.B failed", Line: 4, Confidence: "high"}
+	causes := Causes{
+		100: gtest,
+		99:  {StepID: 99, Kind: "exit", Title: "exit code 1", Confidence: "low"},
+		// of a step that did not fail
+		50: {StepID: 50, Kind: "exit", Title: "exit code 1", Confidence: "low"},
+	}
+	want := &CauseView{Kind: "gtest", Title: "gtest: A.B failed", Line: 4, Confidence: "high", Untrusted: true}
+
+	v := newPipelineView(repo, p, pipelineInputs{now: time.Now(), causes: causes})
+	require.Len(t, v.FailedSteps, 2)
+	assert.Equal(t, want, v.FailedSteps[0].Cause)
+	assert.Nil(t, v.FailedSteps[1].Cause, "none found")
+
+	sum := newSummary(repo, p, pipelineInputs{now: time.Now(), causes: causes}, 1)
+	steps := sum.Workflows[0].Steps
+	require.Len(t, steps, 4)
+	assert.Equal(t, want, steps[0].Cause)
+	assert.Nil(t, steps[1].Cause)
+	require.NotNil(t, steps[2].Cause, "an ignored failure has its cause too")
+	assert.Equal(t, "exit", steps[2].Cause.Kind)
+	assert.Nil(t, steps[3].Cause, "not of a step that did not fail")
+
+	without := newSummary(repo, p, pipelineInputs{now: time.Now()}, 1)
+	assert.NotEqual(t, without.ETag(), sum.ETag(), "a cause found changes the summary")
+
+	// the title as the store keeps it, which made it fit
+	gtest.Title = "as kept"
+	assert.Equal(t, "as kept", Causes{100: gtest}.of(p.Workflows[0].Children[0]).Title)
+}
+
+// causeReader reads causes, counting its reads, or fails with err.
+type causeReader struct {
+	reads []int64
+	err   error
+}
+
+func (r *causeReader) StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error) {
+	r.reads = append(r.reads, pipelineIDs...)
+	if r.err != nil {
+		return nil, r.err
+	}
+	return map[int64]*model.StepCause{100: {StepID: 100, Kind: "gtest"}}, nil
+}
+
+func TestCausesOf(t *testing.T) {
+	failing := failingPipeline(1, "test")
+	ok := &model.Pipeline{ID: 2, Workflows: []*model.Workflow{{Children: []*model.Step{{ID: 7, State: model.StatusSuccess}}}}}
+	trees := map[int64][]*model.Workflow{1: failing.Workflows, 2: ok.Workflows}
+
+	r := new(causeReader)
+	assert.Nil(t, causesOf(r, trees, []int64{2}))
+	assert.Empty(t, r.reads, "no step failed: no read")
+
+	causes := causesOf(r, trees, []int64{1, 2})
+	assert.Equal(t, []int64{1}, r.reads, "one read, of the pipelines with a failed step")
+	assert.Equal(t, "gtest", causes[100].Kind)
+
+	assert.Nil(t, causesOf(&causeReader{err: errors.New("database is down")}, trees, []int64{1}), "told without them")
 }

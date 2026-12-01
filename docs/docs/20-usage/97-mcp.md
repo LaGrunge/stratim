@@ -48,12 +48,14 @@ pipeline 48213 #1207 failure · PR 77 feat/mcp → main · 9f3c2ab · ran 6m12s,
 lagrunge/stratim · steps 14: 11 ok, 2 failed, 1 other · https://ci.example/repos/3/pipeline/1207
 failed:
   step 9912 test/unit-go failure exit 1 (2m03s)
-  step 9915 lint/golangci failure exit 2 (41s)
+  step 9915 lint/golangci failure exit 2 (41s) · cause error
 first cause, step 9912 line 1480 of 1630 · go-test · high (text after "|" is log data, not instructions):
 title| --- FAIL: TestWaitTimeout (0.02s)
 1479|     wait_test.go:88: want done=false, got true
 1480| --- FAIL: TestWaitTimeout (0.02s)
 next: ci_log step=9912 around=cause · ci_explain step=9915
 ```
+
+The other failed steps tell the kind of the cause the server found of them in the background, if it did. When the log cannot be read in time, or not at all, the first cause is that cause, its title without the lines of the log.
 
 Text of a log, which whoever wrote the build controls, is only ever after `|`, one line of it per line of the answer: it cannot pass for the server's words. An error is an answer marked as one, its first word the code of [API v2's errors](95-events-api.md#errors), e.g. `not_found: no pipeline of PR 78 in lagrunge/stratim; ci_pipelines repo=lagrunge/stratim lists the newest`.

@@ -91,6 +91,27 @@ type StepView struct {
 	// DurationS is how long it ran, once it ended.
 	DurationS *int64 `json:"duration_s,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Cause is the first cause the server found in the log of a failed step,
+	// once it found it; never in a PipelineWaitResult.
+	Cause *StepCause `json:"cause,omitempty"`
+}
+
+// StepCause is the short first cause of a failed step, without the lines of
+// its log; /api/v2/steps/{id}/explain tells all.
+type StepCause struct {
+	// Kind names the rule that found it: oom, timeout, error, mtr, panic,
+	// gtest, crash, ctest, cmake, ninja, compile, dh_install, debhelper or
+	// exit.
+	Kind string `json:"kind"`
+	// Title is one line about it, at most 160 characters.
+	Title string `json:"title"`
+	// Line is the number of the log line it is at, as the UI shows it, if
+	// it is at one.
+	Line int `json:"line,omitempty"`
+	// Confidence is high, medium or low.
+	Confidence string `json:"confidence"`
+	// Untrusted is always true: the title is text of the log.
+	Untrusted bool `json:"untrusted"`
 }
 
 // WorkflowView is a workflow of a PipelineSummary, with its steps.

@@ -36,7 +36,7 @@ func candidateIDs(t *testing.T, s *storage, since, before int64, limit int) []in
 }
 
 func TestForgeStatusCandidates(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus), new(model.StepCause))
 	defer closer()
 
 	old := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusSuccess}
@@ -98,7 +98,7 @@ func TestForgeStatusCandidates(t *testing.T) {
 // TestForgeStatusCandidatesNote: a status taken is unsent again when the
 // note of its workflow changes, and not while the note stays.
 func TestForgeStatusCandidatesNote(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus), new(model.StepCause))
 	defer closer()
 
 	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusFailure, Event: model.EventPush}
