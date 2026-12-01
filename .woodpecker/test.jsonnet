@@ -29,7 +29,12 @@ local afterVendor = { depends_on: ['vendor'] };
       when: [s.when.pull_request() + { path: ['.woodpecker/**'] }],
     }),
 
-    'dummy-web': goStep(['mkdir -p web/dist/', 'echo "test" > web/dist/index.html'], { when: onChange }),
+    // the Go build embeds web/dist and web-next/dist; the tests need no UI
+    'dummy-web': goStep([
+      'mkdir -p web/dist/ web-next/dist/',
+      'echo "test" > web/dist/index.html',
+      'echo "test" > web-next/dist/index.html',
+    ], { when: onChange }),
 
     lint: afterVendor { image: ci.images.golangciLint, commands: ['make lint'], when: onPullRequest },
 

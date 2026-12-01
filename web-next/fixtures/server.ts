@@ -12,32 +12,39 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A tiny fixture server of API v2 for web-next: pipelines, summaries,
-// explain, log windows and meta, and /api/v2/events with a scripted live
-// pipeline. Lets the budgets be measured without a Stratim server.
+// A tiny fixture server of API v2 for web-next: the user's repositories,
+// pipelines, summaries, explain, log windows and meta, and /api/v2/events
+// with a scripted live pipeline. Lets the budgets be measured without a
+// Stratim server.
 //
 //   node fixtures/server.ts                 # API on :8787 (pnpm dev proxies to it)
-//   node fixtures/server.ts --static dist   # also serves the built app (budget tests)
+//   node fixtures/server.ts --static dist-fixtures   # also serves the fixture build (budget tests)
 //
 // Options in the environment: PORT, LIVE_TICK_MS (how often the live pipeline
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
+// POST /__fixture/reset starts again; POST /__fixture/create?repo= adds a
+// pipeline (pipeline.created, then pipeline.started a second later).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/api/types.ts';
-import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, REPO, REPO_ID, SHAPES } from './data.ts';
+import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/lib/api/types.ts';
+import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, SHAPES } from './data.ts';
+import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TICK = Number(process.env.LIVE_TICK_MS ?? 400);
 const NO_CAUSE = process.env.NO_CAUSE === '1';
+/** With --static: the root path a production build is served under, as the Go server would ("" or e.g. /ci). */
+const ROOT_PATH = process.env.ROOT_PATH;
 const staticIdx = process.argv.indexOf('--static');
 const STATIC = staticIdx > 0 ? resolve(process.argv[staticIdx + 1] ?? 'dist') : undefined;
 
 const EPOCH = 1_793_934_000_000_000;
 let nextId = EPOCH + 1;
 const events: { ev: PipelineEvent; data: string }[] = [];
-const clients = new Set<ServerResponse>();
+/** The open event streams, each with the filter of its query. */
+const clients = new Map<ServerResponse, (ev: PipelineEvent) => boolean>();
 const pipelines = new Map<number, PipelineSummary>();
 const LIVE_ID = 9119;
 
@@ -46,6 +53,8 @@ function init() {
   logs.clear();
   pipelines.clear();
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
+  for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
+  created = 0;
   startLive(now);
 }
 
@@ -97,8 +106,8 @@ function emit(p: PipelineSummary, type: string, severity: string, extra: Partial
     type,
     severity,
     ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    repo_id: REPO_ID,
-    repo: REPO,
+    repo_id: p.repo_id,
+    repo: p.repo,
     pipeline_id: p.id,
     pipeline_number: p.number,
     branch: p.branch,
@@ -111,7 +120,7 @@ function emit(p: PipelineSummary, type: string, severity: string, extra: Partial
   events.push({ ev, data });
   if (events.length > 10_000) events.shift();
   const frame = `id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`;
-  for (const c of clients) c.write(frame);
+  for (const [c, f] of clients) if (f(ev)) c.write(frame);
 }
 
 function stepEvent(p: PipelineSummary, s: Step, type: string, severity: string, extra: Partial<PipelineEvent> = {}) {
@@ -245,7 +254,8 @@ function view(p: PipelineSummary) {
     steps_total: all.filter((s) => s.status !== 'skipped').length,
     steps_ok: all.filter((s) => s.status === 'success').length,
     steps_failed: failed.length,
-    failed_steps: failed.slice(0, 5).map(({ cause: _c, ...s }) => s),
+    // G2: each failed step with its first cause
+    failed_steps: failed.slice(0, 5).map(({ cause, ...s }) => (cause && !NO_CAUSE ? { ...s, cause } : s)),
   };
 }
 
@@ -297,9 +307,24 @@ function logWindow(step: Step, u: URL): LogWindow {
   return out;
 }
 
+const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'];
+
+/** A repository by full name or id, as the server takes it. */
+function repoOf(v: string): string | undefined {
+  for (const [name, id] of Object.entries(REPOS)) if (v === name || v === String(id)) return name;
+  return undefined;
+}
+
 function events_(req: IncomingMessage, res: ServerResponse, u: URL) {
-  const repo = u.searchParams.get('repo');
-  if (repo && repo !== REPO && repo !== String(REPO_ID)) return notFound(req, res);
+  const repoParam = u.searchParams.get('repo');
+  const repo = repoParam ? repoOf(repoParam) : undefined;
+  if (repoParam && !repo) return notFound(req, res);
+  const min = SEVERITIES.indexOf(u.searchParams.get('min_severity') ?? 'notice');
+  if (min < 0) return send(req, res, 400, { error: { code: 'invalid_param', message: 'min_severity' } });
+  // focus_pipeline: that pipeline's events at debug, the others at min_severity
+  const focus = Number(u.searchParams.get('focus_pipeline') ?? 0);
+  const wanted = (ev: PipelineEvent) =>
+    (!repo || ev.repo === repo) && (ev.pipeline_id === focus || SEVERITIES.indexOf(ev.severity) >= min);
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-store',
@@ -323,9 +348,9 @@ function events_(req: IncomingMessage, res: ServerResponse, u: URL) {
     res.write(`event: reset\ndata: ${JSON.stringify({ v: 1, reason: 'expired', epoch: EPOCH, head, oldest })}\n\n`);
   } else if (cursor !== undefined) {
     for (const { ev, data } of events)
-      if (ev.id > cursor) res.write(`id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`);
+      if (ev.id > cursor && wanted(ev)) res.write(`id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`);
   }
-  clients.add(res);
+  clients.set(res, wanted);
   // no id: a ping leaves the cursor at the last event written
   const ping = setInterval(() => res.write(': ping\n\n'), 15_000);
   req.on('close', () => {
@@ -334,16 +359,131 @@ function events_(req: IncomingMessage, res: ServerResponse, u: URL) {
   });
 }
 
+const TRIGGERS = [
+  'push',
+  'pull_request',
+  'pull_request_closed',
+  'pull_request_metadata',
+  'tag',
+  'release',
+  'deployment',
+  'cron',
+  'manual',
+];
+
+/** GET /api/v2/pipelines: repo, status and event repeat; number with one repo is that pipeline only. */
+function list(req: IncomingMessage, res: ServerResponse, u: URL) {
+  const q = u.searchParams;
+  const bad = (param: string) =>
+    send(req, res, 400, { error: { code: 'invalid_param', message: `invalid ${param}`, param } });
+  const all_ = (k: string) =>
+    q
+      .getAll(k)
+      .flatMap((v) => v.split(','))
+      .filter(Boolean);
+  const repoParams = all_('repo');
+  if (!repoParams.length) return bad('repo');
+  const repos = new Set<string>();
+  for (const r of repoParams) {
+    const name = repoOf(r);
+    if (!name) return notFound(req, res);
+    repos.add(name);
+  }
+  const statuses = new Set(all_('status'));
+  const triggers = new Set(all_('event'));
+  for (const t of triggers) if (!TRIGGERS.includes(t)) return bad('event');
+  const branch = q.get('branch') ?? '';
+  const author = q.get('author') ?? '';
+  const number = q.get('number');
+  if (number !== null && (repos.size !== 1 || !/^\d+$/.test(number))) return bad('number');
+  const limit = Math.min(100, Math.max(1, Number(q.get('limit') ?? 20) || 20));
+  const offset = Number(q.get('cursor') ?? 0) || 0;
+  const all = [...pipelines.values()]
+    .filter(
+      (p) =>
+        repos.has(p.repo) &&
+        (number === null || p.number === Number(number)) &&
+        (!statuses.size || statuses.has(p.status)) &&
+        (!triggers.size || triggers.has(p.trigger)) &&
+        (!branch || p.branch === branch || p.source_branch === branch) &&
+        (!author || p.author === author),
+    )
+    .sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? '') || b.id - a.id);
+  const items = all.slice(offset, offset + limit).map(view);
+  const next = offset + limit < all.length ? String(offset + limit) : undefined;
+  return send(req, res, 200, { items, next_cursor: next, event_id: nextId - 1 });
+}
+
+/** The default branch of each fixture repository. */
+const DEFAULT_BRANCHES: Record<string, string> = { [STR_REPO]: 'main' };
+
+/** GET /api/v2/repos: the user's repositories, the one of the newest pipeline first. */
+function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
+  const limitRaw = u.searchParams.get('limit');
+  const limit = limitRaw === null ? 50 : Number(limitRaw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+    return send(req, res, 400, { error: { code: 'invalid_request', message: 'limit: want 1 to 200', param: 'limit' } });
+  const newest = new Map<string, number>();
+  for (const p of pipelines.values()) newest.set(p.repo, Math.max(newest.get(p.repo) ?? 0, p.id));
+  const items = Object.entries(REPOS)
+    .sort(([a], [b]) => (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || a.localeCompare(b))
+    .slice(0, limit)
+    .map(([full_name, id]) => {
+      const [owner, name] = full_name.split('/') as [string, string];
+      return {
+        id,
+        full_name,
+        owner,
+        name,
+        default_branch: DEFAULT_BRANCHES[full_name] ?? 'stable-23.10',
+        forge_url: 'https://github.com/' + full_name,
+        private: false,
+      };
+    });
+  return send(req, res, 200, { items });
+}
+
+/** POST /__fixture/create?repo=: a new pipeline, queued, then running a second later. */
+let created = 0;
+function create(u: URL): PipelineSummary {
+  const repo = repoOf(u.searchParams.get('repo') ?? STR_REPO) ?? STR_REPO;
+  const top = Math.max(...[...pipelines.values()].filter((p) => p.repo === repo).map((p) => p.number));
+  const l: Light = {
+    id: 30_000 + created++,
+    number: top + 1,
+    repo,
+    title: 'feat(web-next): the pipelines list, live (U1)',
+    author: ME,
+    trigger: 'push',
+    branch: 'main',
+    status: 'pending',
+    ago: 0,
+    dur: 12 * 60,
+    workflows: ['ci'],
+    steps: ['clone', 'deps', 'lint', 'build', 'test', 'publish'],
+  };
+  const p = buildLight(l, Date.now());
+  pipelines.set(p.id, p);
+  emit(p, 'pipeline.created', 'notice', { status: p.status }, `#${p.number} created`);
+  setTimeout(() => {
+    p.status = 'running';
+    p.started_at = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const w = p.workflows[0]!;
+    w.status = 'running';
+    w.steps[0]!.status = 'running';
+    w.steps[0]!.started_at = p.started_at;
+    emit(p, 'pipeline.started', 'notice', { status: p.status }, `#${p.number} started`);
+  }, 1000);
+  return p;
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
   if (path === '/api/v2/events') return events_(req, res, u);
-  if (path === '/api/v2/pipelines') {
-    const repo = u.searchParams.get('repo');
-    if (repo !== REPO && repo !== String(REPO_ID)) return notFound(req, res);
-    const items = [...pipelines.values()].sort((a, b) => b.number - a.number).map(view);
-    return send(req, res, 200, { items, event_id: nextId - 1 });
-  }
+  if (path === '/api/v2/pipelines') return list(req, res, u);
+  if (path === '/api/v2/repos') return repos(req, res, u);
+  if (path === '/api/v2/whoami') return send(req, res, 200, { user: { id: 1, login: ME } });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
@@ -378,7 +518,15 @@ const TYPES: Record<string, string> = {
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse, u: URL) {
   const root = STATIC!;
-  let file = normalize(join(root, decodeURIComponent(u.pathname)));
+  // ROOT_PATH set: serve a production build (base /BASE_PATH/next/) as the Go
+  // server does, at {ROOT_PATH}/next/ with /BASE_PATH replaced in text files
+  let path = decodeURIComponent(u.pathname);
+  if (ROOT_PATH !== undefined) {
+    const prefix = ROOT_PATH + '/next';
+    if (path !== prefix && !path.startsWith(prefix + '/')) return notFound(req, res);
+    path = path.slice(prefix.length) || '/';
+  }
+  let file = normalize(join(root, path));
   if (file !== root && !file.startsWith(root + sep)) return notFound(req, res);
   try {
     if (!(await stat(file)).isFile()) throw new Error('dir');
@@ -387,6 +535,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   const ext = extname(file);
   let body = await readFile(file);
+  if (ROOT_PATH !== undefined && ['.html', '.js', '.css', '.json', '.map', '.svg'].includes(ext))
+    body = Buffer.from(body.toString('utf8').replaceAll('/BASE_PATH', ROOT_PATH));
   const h: Record<string, string> = {
     'Content-Type': TYPES[ext] ?? 'application/octet-stream',
     'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
@@ -407,6 +557,12 @@ createServer((req, res) => {
     res.writeHead(204).end();
     return;
   }
+  if (u.pathname === '/__fixture/create' && req.method === 'POST') {
+    const p = create(u);
+    send(req, res, 201, { id: p.id, number: p.number });
+    return;
+  }
+  if (ROOT_PATH && u.pathname.startsWith(ROOT_PATH + '/api/')) u.pathname = u.pathname.slice(ROOT_PATH.length);
   if (u.pathname.startsWith('/api/')) {
     api(req, res, u).catch((e: unknown) => send(req, res, 500, { error: { code: 'internal', message: String(e) } }));
     return;

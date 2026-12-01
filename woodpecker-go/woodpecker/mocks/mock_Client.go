@@ -6033,6 +6033,68 @@ func (_c *MockClient_UserPost_Call) RunAndReturn(run func(user *woodpecker.User)
 	return _c
 }
 
+// UserRepos provides a mock function for the type MockClient
+func (_mock *MockClient) UserRepos(opt woodpecker.UserReposOptions) (*woodpecker.RepoViewList, error) {
+	ret := _mock.Called(opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UserRepos")
+	}
+
+	var r0 *woodpecker.RepoViewList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.UserReposOptions) (*woodpecker.RepoViewList, error)); ok {
+		return returnFunc(opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.UserReposOptions) *woodpecker.RepoViewList); ok {
+		r0 = returnFunc(opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.RepoViewList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(woodpecker.UserReposOptions) error); ok {
+		r1 = returnFunc(opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_UserRepos_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UserRepos'
+type MockClient_UserRepos_Call struct {
+	*mock.Call
+}
+
+// UserRepos is a helper method to define mock.On call
+//   - opt woodpecker.UserReposOptions
+func (_e *MockClient_Expecter) UserRepos(opt any) *MockClient_UserRepos_Call {
+	return &MockClient_UserRepos_Call{Call: _e.mock.On("UserRepos", opt)}
+}
+
+func (_c *MockClient_UserRepos_Call) Run(run func(opt woodpecker.UserReposOptions)) *MockClient_UserRepos_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 woodpecker.UserReposOptions
+		if args[0] != nil {
+			arg0 = args[0].(woodpecker.UserReposOptions)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_UserRepos_Call) Return(repoViewList *woodpecker.RepoViewList, err error) *MockClient_UserRepos_Call {
+	_c.Call.Return(repoViewList, err)
+	return _c
+}
+
+func (_c *MockClient_UserRepos_Call) RunAndReturn(run func(opt woodpecker.UserReposOptions) (*woodpecker.RepoViewList, error)) *MockClient_UserRepos_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Version provides a mock function for the type MockClient
 func (_mock *MockClient) Version() (*woodpecker.Version, error) {
 	ret := _mock.Called()

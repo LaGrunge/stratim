@@ -132,6 +132,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/pipelines",
 		"GET /api/v2/pipelines/:pipeline_id",
 		"GET /api/v2/pipelines/:pipeline_id/wait",
+		"GET /api/v2/repos",
 		"GET /api/v2/steps/:step_id/explain",
 		"GET /api/v2/steps/:step_id/log",
 		"GET /api/v2/steps/:step_id/log/meta",
@@ -196,6 +197,9 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		if strings.Contains(key, "/api/v2/mcp") {
 			continue // the tools answer of each repo, see TestMCPRestrictedToken
 		}
+		if key == "GET /api/v2/repos" {
+			continue // lists its repos alone, below
+		}
 		path, ok := foreign[key]
 		if !assert.True(t, ok, "%s is tried with a repo the token is restricted away from", key) {
 			continue
@@ -207,9 +211,14 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		})
 	}
 
+	w := env.do(http.MethodGet, "/api/v2/repos", header)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"full_name":"owner/mine"`)
+	assert.NotContains(t, w.Body.String(), "owner/other", "the repos of the token alone")
+
 	// the owner's own token, unrestricted, reads the other repo's step
 	unrestricted := env.token(t, allScopes)
-	w := env.do(http.MethodGet, fmt.Sprintf("/api/v2/steps/%d/log", step.ID), http.Header{bottoken.Header: {unrestricted}})
+	w = env.do(http.MethodGet, fmt.Sprintf("/api/v2/steps/%d/log", step.ID), http.Header{bottoken.Header: {unrestricted}})
 	assert.NotEqual(t, http.StatusNotFound, w.Code, "the fixture: the owner may read the other repo")
 	w = env.do(http.MethodGet, fmt.Sprintf("/api/v2/steps/%d/log", env.steps[env.mine.ID].ID), header)
 	assert.NotEqual(t, http.StatusNotFound, w.Code, "the fixture: the token may read its repo")

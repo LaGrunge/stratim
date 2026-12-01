@@ -141,31 +141,51 @@ type PipelinePage struct {
 	EventID    int64          `json:"event_id"`
 }
 
-// PipelineFindOptions select the pipelines of a repo: of a branch, a commit
-// (a sha or its start), a pull request (its number), in one of the
-// statuses; a page of Limit at most (20 if 0), after Cursor.
+// PipelineFindOptions select the pipelines of a repo, or of several: of a
+// branch, a commit (a sha or its start), a pull request (its number), in
+// one of the statuses, of one of the events, of an author, or the one with
+// a number; a page of Limit at most (20 if 0), after Cursor.
 type PipelineFindOptions struct {
 	// Repo is the id or the full name of the repo.
-	Repo        string
+	Repo string
+	// Repos are more repos, by id or full name: the page is of Repo and
+	// these, newest first across them; 20 at most, Repo counted.
+	Repos       []string
 	Branch      string
 	Commit      string
 	PullRequest string
 	Statuses    []string
-	Cursor      string
-	Limit       int
+	// Events are the events of the pipelines: push, pull_request, tag,
+	// deployment, cron, manual, ...
+	Events []string
+	// Author is the login of the author.
+	Author string
+	// Number selects the pipeline with the number, of the one repo given:
+	// a page with it alone, or an empty one.
+	Number int64
+	Cursor string
+	Limit  int
 }
 
-// PipelineFind returns a page of the pipelines of a repo, newest first.
+// PipelineFind returns a page of the pipelines of a repo, or of several,
+// newest first.
 func (c *client) PipelineFind(opt PipelineFindOptions) (*PipelinePage, error) {
 	query := url.Values{}
-	query.Set("repo", opt.Repo)
+	for _, repo := range append([]string{opt.Repo}, opt.Repos...) {
+		if repo != "" {
+			query.Add("repo", repo)
+		}
+	}
 	for key, value := range map[string]string{
 		"branch": opt.Branch, "commit": opt.Commit, "pull_request": opt.PullRequest, "cursor": opt.Cursor,
-		"status": strings.Join(opt.Statuses, ","),
+		"status": strings.Join(opt.Statuses, ","), "event": strings.Join(opt.Events, ","), "author": opt.Author,
 	} {
 		if value != "" {
 			query.Set(key, value)
 		}
+	}
+	if opt.Number > 0 {
+		query.Set("number", strconv.FormatInt(opt.Number, 10))
 	}
 	if opt.Limit > 0 {
 		query.Set("limit", strconv.Itoa(opt.Limit))

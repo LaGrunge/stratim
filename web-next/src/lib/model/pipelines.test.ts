@@ -1,0 +1,283 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import type { Pipeline } from '../api/types';
+import { parseSearch, stringifySearch } from '../search';
+import {
+  dayLabel,
+  firstCause,
+  listCounts,
+  listQuery,
+  listRows,
+  MAX_REPOS,
+  matchesQuery,
+  moveSelection,
+  REPO_RE,
+  scopeFilter,
+  uniqueItems,
+  validateListSearch,
+  type ListRow,
+} from './pipelines';
+
+// local times, so that the days do not depend on the time zone of the run (day 0 is 30 November)
+const NOW = new Date(2026, 11, 1, 17, 10).getTime();
+const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).toISOString();
+
+let nextId = 1;
+function pipe(extra: Partial<Pipeline> = {}): Pipeline {
+  const id = nextId++;
+  return {
+    id,
+    repo_id: 1,
+    repo: 'o/r',
+    number: id,
+    trigger: 'push',
+    branch: 'main',
+    commit: 'abcdef0123',
+    status: 'success',
+    created_at: at(1, 16),
+    started_at: at(1, 16),
+    finished_at: at(1, 16, 30),
+    steps_total: 10,
+    steps_ok: 10,
+    steps_failed: 0,
+    url: '',
+    ...extra,
+  };
+}
+
+describe('filters ↔ URL', () => {
+  it('reads what it understands from the URL and drops the rest', () => {
+    const s = validateListSearch(
+      parseSearch('?repo=b/c,a/b,nope,a/b&status=failure,bogus&event=cron&event=push&branch=main&scope=mine&x=1'),
+    );
+    expect(s).toEqual({
+      repo: ['a/b', 'b/c'],
+      status: ['failure'],
+      event: ['cron', 'push'],
+      branch: 'main',
+      scope: 'mine',
+    });
+    expect(validateListSearch(parseSearch('?scope=everything&author=' + 'x'.repeat(201)))).toEqual({});
+  });
+
+  it('takes any full name the API takes: two segments or more, none empty, no white space', () => {
+    for (const ok of ['o/r', 'group/sub/proj', 'a/b/c/d', 'ünï/cødé', 'o/r.js', 'O_1/r-2', '1/2'])
+      expect(REPO_RE.test(ok), ok).toBe(true);
+    for (const bad of ['', 'o', '/r', 'o/', 'o//r', 'o /r', 'o/r\t', 'o/r\u0000', 'o/a,b', ' o/r'])
+      expect(REPO_RE.test(bad), JSON.stringify(bad)).toBe(false);
+  });
+
+  it('keeps the valid repositories of a mixed list, a nested one too', () => {
+    expect(validateListSearch(parseSearch('?repo=group/sub/proj,nope,o/r,o//r&repo=x/y/z,/a'))).toEqual({
+      repo: ['group/sub/proj', 'o/r', 'x/y/z'],
+    });
+    expect(validateListSearch(parseSearch('?repo=nope,/a'))).toEqual({});
+  });
+
+  it('asks for MAX_REPOS repositories at most', () => {
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `o/r${String(i).padStart(2, '0')}`);
+    expect(validateListSearch({ repo: names(MAX_REPOS).join(',') }).repo).toEqual(names(MAX_REPOS));
+    expect(validateListSearch({ repo: names(MAX_REPOS + 1).join(',') }).repo).toEqual(names(MAX_REPOS));
+    expect(validateListSearch({ repo: names(MAX_REPOS + 1) }).repo).toHaveLength(MAX_REPOS);
+  });
+
+  it('takes the first of a repeated scalar param', () => {
+    expect(validateListSearch(parseSearch('?branch=a&branch=b&author=x&author=y&scope=mine&scope=crons'))).toEqual({
+      branch: 'a',
+      author: 'x',
+      scope: 'mine',
+    });
+    expect(validateListSearch(parseSearch('?branch=feat,x'))).toEqual({ branch: 'feat,x' });
+  });
+
+  it('writes lists comma-separated and round-trips', () => {
+    const s = { repo: ['a/b', 'c/d'], status: ['failure', 'error'], author: 'anna', scope: 'failed-today' as const };
+    const str = stringifySearch(s);
+    expect(str).toBe('?repo=a/b,c/d&status=failure,error&author=anna&scope=failed-today');
+    expect(validateListSearch(parseSearch(str))).toEqual({ ...s, status: ['error', 'failure'] });
+    expect(stringifySearch({ repo: [], branch: '' })).toBe('');
+  });
+
+  it('folds the scope into the API query; Mine waits for the user', () => {
+    const scope = ['z/z', 'a/a'];
+    expect(listQuery({}, scope)).toEqual({ repo: ['a/a', 'z/z'] });
+    expect(listQuery({}, [])).toBeUndefined();
+    expect(listQuery({ scope: 'mine' }, scope)).toBeUndefined();
+    expect(listQuery({ scope: 'mine', author: 'x' }, scope, 'me')).toEqual({ repo: ['a/a', 'z/z'], author: 'me' });
+    expect(listQuery({ scope: 'failed-today', repo: ['o/r'] }, scope)).toEqual({
+      repo: ['o/r'],
+      status: ['error', 'failure'],
+    });
+    expect(listQuery({ scope: 'crons', event: ['push'] }, scope)?.event).toEqual(['cron']);
+    expect(listQuery({ scope: 'default' }, scope)?.event).toEqual(['cron', 'push']);
+  });
+
+  it('keeps what a scope asks beyond the API', () => {
+    const today = pipe({ status: 'failure', created_at: at(1, 9) });
+    const before = pipe({ status: 'failure', created_at: at(0, 9) });
+    expect([today, before].filter(scopeFilter({ scope: 'failed-today' }, NOW)!)).toEqual([today]);
+    const feature = pipe({ branch: 'feat/x' });
+    const stable = pipe({ branch: 'stable-23.10' });
+    expect([feature, stable].filter(scopeFilter({ scope: 'default' }, NOW)!)).toEqual([stable]);
+    // the default branch the API tells, else the usual names
+    const develop = pipe({ repo: 'o/d', branch: 'develop' });
+    const trunk = pipe({ repo: 'o/d', branch: 'trunk' });
+    const defaults = new Map([['o/d', 'trunk']]);
+    expect([develop, trunk, stable].filter(scopeFilter({ scope: 'default' }, NOW, defaults)!)).toEqual([trunk, stable]);
+    expect(scopeFilter({}, NOW)).toBeUndefined();
+  });
+
+  it('tells whether a pipeline belongs in a list', () => {
+    const p = pipe({ trigger: 'pull_request', branch: 'main', source_branch: 'feat/x', author: 'anna' });
+    expect(matchesQuery(p, { repo: ['o/r'] })).toBe(true);
+    expect(matchesQuery(p, { repo: ['o/x'] })).toBe(false);
+    expect(matchesQuery(p, { repo: ['o/r'], branch: 'feat/x' })).toBe(true);
+    expect(matchesQuery(p, { repo: ['o/r'], event: ['push'] })).toBe(false);
+    expect(matchesQuery(p, { repo: ['o/r'], status: ['failure'] })).toBe(false);
+    expect(matchesQuery(p, { repo: ['o/r'], author: 'denis' })).toBe(false);
+  });
+});
+
+describe('sections', () => {
+  const shape = (rows: ListRow[]) =>
+    rows.map((r) =>
+      r.t === 'head' ? `[${r.label}${r.first ? '' : ' (same card)'}]` : r.t === 'pipe' ? r.p.number : r.state,
+    );
+
+  it('puts Running and Queued in the first card, then a card a day, newest first', () => {
+    const run = pipe({ status: 'running', number: 50 });
+    const q1 = pipe({ status: 'pending', number: 52, created_at: at(1, 17, 5) });
+    const q2 = pipe({ status: 'pending', number: 51, created_at: at(1, 17, 1) });
+    const today = pipe({ status: 'failure', number: 40 });
+    const yesterday = pipe({ number: 30, created_at: at(0, 12) });
+    const older = pipe({ number: 20, created_at: at(-3, 12) });
+    const rows = listRows([q1, q2, run, today, yesterday, older], NOW, { hasMore: true, loading: false });
+    expect(shape(rows)).toEqual([
+      '[Running]',
+      50,
+      '[Queued (same card)]',
+      52,
+      51,
+      '[Today]',
+      40,
+      '[Yesterday]',
+      30,
+      '[Friday]',
+      20,
+      'more',
+    ]);
+    const queued = rows.filter((r) => r.t === 'pipe' && r.section === 'queued');
+    // the oldest in the queue goes first
+    expect(queued.map((r) => r.t === 'pipe' && [r.p.number, r.inLine])).toEqual([
+      [52, 2],
+      [51, 1],
+    ]);
+    // the last row of a card closes it
+    const lasts = rows.filter((r) => r.t === 'pipe' && r.last).map((r) => r.t === 'pipe' && r.p.number);
+    expect(lasts).toEqual([51, 40, 30, 20]);
+  });
+
+  it('says why it is empty, and when it has all', () => {
+    expect(shape(listRows([], NOW, { hasMore: false, loading: true }))).toEqual(['loading']);
+    expect(shape(listRows([], NOW, { hasMore: false, loading: false }))).toEqual(['empty']);
+    expect(shape(listRows([pipe({ number: 9 })], NOW, { hasMore: false, loading: false }))).toEqual([
+      '[Today]',
+      9,
+      'end',
+    ]);
+  });
+
+  it('names the days', () => {
+    const day = (d: number) => new Date(2026, 11, d).getTime();
+    expect(dayLabel(new Date(2026, 11, 1).getTime(), NOW)).toBe('Today');
+    expect(dayLabel(new Date(2026, 10, 30).getTime(), NOW)).toBe('Yesterday');
+    expect(dayLabel(new Date(2026, 10, 28).getTime(), NOW)).toBe('Saturday');
+    expect(dayLabel(new Date(2026, 10, 20).getTime(), NOW)).toBe('20 November');
+    expect(day(1)).toBeLessThan(NOW);
+  });
+
+  it('keeps each pipeline once across pages that shifted', () => {
+    const a = pipe();
+    const b = pipe();
+    expect(uniqueItems([{ items: [a, b] }, { items: [b] }])).toEqual([a, b]);
+  });
+
+  it('counts what the header says', () => {
+    const c = listCounts(
+      [
+        pipe({ status: 'running' }),
+        pipe({ status: 'pending' }),
+        pipe({ status: 'failure', author: 'me' }),
+        pipe({ status: 'success', author: 'me' }),
+        pipe({ status: 'failure', created_at: at(0, 9), finished_at: at(0, 10) }),
+      ],
+      NOW,
+      'me',
+    );
+    expect(c).toEqual({ running: 1, queued: 1, finishedToday: 2, redToday: 1, mine: 2, failedToday: 1 });
+  });
+
+  it('leads with the first failed step that has a cause, and counts the other causes', () => {
+    const cause = (title: string) => ({ kind: 'mtr', title, confidence: 'high' });
+    const step = (id: number, extra = {}) => ({
+      id,
+      name: 's' + id,
+      workflow_id: 1,
+      workflow: 'w',
+      status: 'failure',
+      ...extra,
+    });
+    const p = pipe({
+      failed_steps: [
+        step(1),
+        step(2, { cause: cause('A') }),
+        step(3, { cause: cause('A') }),
+        step(4, { cause: cause('B') }),
+      ],
+    });
+    const fc = firstCause(p)!;
+    expect(fc.step.id).toBe(2);
+    expect(fc.cause?.title).toBe('A');
+    expect(fc.more).toBe(2); // B, and step 1 whose cause is not known
+    expect(firstCause(pipe())).toBeUndefined();
+  });
+});
+
+describe('keyboard selection', () => {
+  const rows = listRows(
+    [pipe({ status: 'running', number: 3 }), pipe({ number: 2 }), pipe({ number: 1, created_at: at(0, 9) })],
+    NOW,
+    { hasMore: false, loading: false },
+  );
+  const ids = rows.flatMap((r) => (r.t === 'pipe' ? [r.p.id] : []));
+
+  it('j starts at the top and moves over the section heads; k moves back; both stop at the ends', () => {
+    let sel = moveSelection(rows, undefined, 1);
+    expect(sel).toBe(ids[0]);
+    sel = moveSelection(rows, sel, 1);
+    expect(sel).toBe(ids[1]);
+    sel = moveSelection(rows, sel, 1);
+    expect(sel).toBe(ids[2]);
+    expect(moveSelection(rows, sel, 1)).toBe(ids[2]);
+    expect(moveSelection(rows, ids[1], -1)).toBe(ids[0]);
+    expect(moveSelection(rows, ids[0], -1)).toBe(ids[0]);
+  });
+
+  it('a selection whose pipeline left the list starts again at the top', () => {
+    expect(moveSelection(rows, 99999, 1)).toBe(ids[0]);
+    expect(moveSelection([], undefined, 1)).toBeUndefined();
+  });
+});

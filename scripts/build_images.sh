@@ -30,7 +30,7 @@ Usage: ${0##*/} [options]
 
   -n, --no-push     build the images locally (linux/amd64 only), push nothing
       --prefix NAME image name prefix (default: $REPO_PREFIX)
-      --skip-ui     reuse the UI already built in web/dist
+      --skip-ui     reuse the UIs already built in web/dist and web-next/dist
   -h, --help        this help
 EOF
   exit "${1:-0}"
@@ -56,13 +56,26 @@ STAGE="$(mktemp -d)"
 SMOKE_TAG="$REPO_PREFIX-server:smoke-$SHA"
 trap 'rm -rf "$STAGE"; docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true' EXIT
 
+# the old UI, and web-next, which the server serves under /next/
 if (( SKIP_UI )); then
-  [[ -f web/dist/index.html && "$(cat web/dist/index.html)" != "test" ]] || die "no built UI in web/dist"
+  for ui in web web-next; do
+    [[ -f $ui/dist/index.html && "$(cat $ui/dist/index.html)" != "test" ]] || die "no built UI in $ui/dist"
+  done
+  # a production build has the base the server replaces; a fixture build
+  # (base /) would load nothing under /next/
+  grep -q '/BASE_PATH/next/' web-next/dist/index.html ||
+    die "web-next/dist is not a production build (no /BASE_PATH/next/ in its index.html): pnpm build"
 else
-  log "building the UI ($VERSION)"
-  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COREPACK_HOME=/tmp/corepack \
-    -v "$SRC/web:/web" -w /web docker.io/node:24 \
-    sh -c 'corepack pnpm install --frozen-lockfile && corepack pnpm build'
+  # the node image of CI, so that the UIs are built as CI builds them
+  NODE_IMAGE="$(sed -n "s/^ *node: '\([^']*\)',\$/\1/p" .woodpecker/ci.libsonnet)"
+  [[ -n $NODE_IMAGE ]] || die "no node image in .woodpecker/ci.libsonnet"
+  for ui in web web-next; do
+    log "building $ui ($VERSION) in $NODE_IMAGE"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+      -v "$SRC/$ui:/$ui" -w "/$ui" "$NODE_IMAGE" \
+      sh -c 'npx --yes get-pnpm && export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm/bin:$PATH" &&
+        pnpm install --frozen-lockfile && pnpm build'
+  done
 fi
 
 build() { # build <binary> <package> <ldflags> <arch>...

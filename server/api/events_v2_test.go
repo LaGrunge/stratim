@@ -130,6 +130,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
 	bots.Handle(v2, http.MethodGet, "/pipelines", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PipelinesV2(views))
+	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
@@ -316,6 +317,8 @@ func TestEventsV2BadRequests(t *testing.T) {
 		{query: fmt.Sprintf("pipeline_id=%d&pipeline_number=1&repo=%d", p.ID, env.mine.ID), status: http.StatusBadRequest},
 		{query: "pipeline_number=1", status: http.StatusBadRequest},
 		{query: "pipeline_id=abc", status: http.StatusBadRequest},
+		{query: "focus_pipeline=abc", status: http.StatusBadRequest},
+		{query: "focus_pipeline=0", status: http.StatusBadRequest},
 		{query: fmt.Sprintf("pipeline=%d", p.ID), status: http.StatusBadRequest},
 		{query: "number=1", status: http.StatusBadRequest},
 		{query: "types=step.failed", status: http.StatusBadRequest},
@@ -331,6 +334,8 @@ func TestEventsV2BadRequests(t *testing.T) {
 		{query: fmt.Sprintf("repo=%d&pipeline_number=99", env.mine.ID), status: http.StatusNotFound},
 		{query: "pipeline_id=99999", status: http.StatusNotFound},
 		{query: fmt.Sprintf("pipeline_id=%d", env.pipeline(t, env.theirs, 1).ID), status: http.StatusNotFound},
+		{query: "focus_pipeline=99999", status: http.StatusNotFound},
+		{query: fmt.Sprintf("focus_pipeline=%d", env.pipeline(t, env.theirs, 2).ID), status: http.StatusNotFound},
 	} {
 		t.Run(tt.query+fmt.Sprint(tt.header), func(t *testing.T) {
 			header := loggedIn.Clone()
@@ -437,6 +442,52 @@ func TestEventsV2Filters(t *testing.T) {
 	assert.Equal(t, []int64{first.ID, first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed,pipeline.started&min_severity=debug", first.ID)))
 	assert.Equal(t, []int64{first.ID, first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed&type=+pipeline.started&min_severity=debug", first.ID)))
 	assert.Equal(t, []int64{first.ID, second.ID}, pipelines(fmt.Sprintf("repo=%d,%s&type=pipeline.started&min_severity=debug", env.mine.ID, url.QueryEscape(env.mine.FullName))))
+
+	// the focused pipeline down to debug, the others by min_severity, in one stream
+	count := func(ids []int64, id int64) int {
+		n := 0
+		for _, got := range ids {
+			if got == id {
+				n++
+			}
+		}
+		return n
+	}
+	everyOfFirst := pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=debug", first.ID))
+	errorsOfSecond := pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=error", second.ID))
+	require.Greater(t, len(everyOfFirst), len(pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=error", first.ID))))
+	focused := pipelines(fmt.Sprintf("repo=%d&min_severity=error&focus_pipeline=%d", env.mine.ID, first.ID))
+	assert.Equal(t, len(everyOfFirst), count(focused, first.ID), "every event of the focused pipeline")
+	assert.Equal(t, len(errorsOfSecond), count(focused, second.ID), "the errors of the other")
+	assert.Len(t, focused, len(everyOfFirst)+len(errorsOfSecond), "of the repo given only")
+	assert.Equal(t, errorsOfSecond, pipelines(fmt.Sprintf("pipeline_id=%d&min_severity=error&focus_pipeline=%d", second.ID, first.ID)),
+		"the other filters still apply to the focused pipeline")
+}
+
+// TestEventsV2FocusOutsideFilters: focus_pipeline lowers the severity of
+// its pipeline only within the other filters: a repo filter that leaves its
+// repo out leaves its events out, and a bot token restricted away from its
+// repo cannot focus it.
+func TestEventsV2FocusOutsideFilters(t *testing.T) {
+	env := newEventsV2Env(t)
+	mine := env.pipeline(t, env.mine, 1)
+	open := env.pipeline(t, env.open, 1)
+	env.fail(env.mine, mine)
+	env.fail(env.open, open)
+
+	c := env.connect(t, fmt.Sprintf("since=oldest&repo=%d&min_severity=error&focus_pipeline=%d", env.mine.ID, open.ID), loggedIn)
+	require.Equal(t, "hello", c.next(t).event)
+	got := c.quiet(t)
+	require.NotEmpty(t, got, "the errors of the repo given")
+	for _, e := range got {
+		assert.Equal(t, mine.ID, e.PipelineID, "no event of the focused pipeline of another repo: %+v", e)
+	}
+
+	bot := env.createBot(t, BotTokenRequest{Name: "watcher", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.mine.ID}})
+	resp := env.get(t, fmt.Sprintf("repo=%d&focus_pipeline=%d", env.mine.ID, open.ID), botAuth(bot.Token))
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "a pipeline of a repo the token is restricted away from")
+	assert.Equal(t, "not_found", decodeV2Error(t, resp).Code)
 }
 
 func TestEventsV2Reset(t *testing.T) {

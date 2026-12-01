@@ -313,6 +313,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
 			bots.Handle(v2, http.MethodGet, "/events", read(session.BotAuditNone),
 				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
+			bots.Handle(v2, http.MethodGet, "/repos", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.ReposV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),

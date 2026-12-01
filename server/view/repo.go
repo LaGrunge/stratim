@@ -1,0 +1,136 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+import (
+	"cmp"
+	"slices"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+const (
+	// A list of repos has DefaultRepoLimit of them unless asked for another
+	// number, MaxRepoLimit at most.
+	DefaultRepoLimit = 50
+	MaxRepoLimit     = 200
+)
+
+// RepoView is a repo as API v2 tells of it.
+type RepoView struct {
+	ID       int64  `json:"id"`
+	FullName string `json:"full_name"`
+	Owner    string `json:"owner"`
+	Name     string `json:"name"`
+	// DefaultBranch is the branch the forge tells is the default one; ""
+	// when it told none.
+	DefaultBranch string `json:"default_branch"`
+	// ForgeURL is the page of the repo on its forge, if known.
+	ForgeURL string `json:"forge_url,omitempty"`
+	// Private tells whether the repo is private on its forge.
+	Private bool `json:"private"`
+} //	@name	RepoView
+
+// RepoList are the repos of a user, the one of the newest pipeline first.
+type RepoList struct {
+	Items []RepoView `json:"items"`
+} //	@name	RepoList
+
+// ETag tells whether the list changed.
+func (l *RepoList) ETag() string { return ETagOf(l) }
+
+func newRepoView(repo *model.Repo) RepoView {
+	return RepoView{
+		ID: repo.ID, FullName: repo.FullName, Owner: repo.Owner, Name: repo.Name,
+		DefaultBranch: repo.Branch, ForgeURL: repo.ForgeURL, Private: repo.IsSCMPrivate,
+	}
+}
+
+// Repos are the active repos of the user, those they have a permission on
+// as their forge told it, that they may read; with a bot token, only those
+// it is restricted to. The repo of the newest pipeline comes first, the
+// repos without one last, by name; limit of them at most, DefaultRepoLimit
+// when 0. Its reads are three, one more for each latestChunk repos past the
+// first ones, and one more for each repo that is not public before the limit
+// is reached: its permission.
+func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
+	switch {
+	case limit == 0:
+		limit = DefaultRepoLimit
+	case limit < 0 || limit > MaxRepoLimit:
+		return nil, InvalidError("limit: want 1 to %d", MaxRepoLimit)
+	}
+	if err := a.Refresh(); err != nil {
+		return nil, err
+	}
+	p := a.Principal()
+	stored, err := a.Store().RepoList(p.User, false, true, nil)
+	if err != nil {
+		return nil, err
+	}
+	repos := make([]*model.Repo, 0, len(stored))
+	ids := make([]int64, 0, len(stored))
+	for _, repo := range stored {
+		if p.Bot == nil || p.Bot.AllowsRepo(repo.ID) {
+			repos = append(repos, repo)
+			ids = append(ids, repo.ID)
+		}
+	}
+	list := &RepoList{Items: []RepoView{}}
+	if len(repos) == 0 {
+		return list, nil
+	}
+	// the order needs the newest pipeline of every repo, so all are read
+	newest, err := newestPipelines(ids, a.Store().GetRepoLatestPipelines)
+	if err != nil {
+		return nil, err
+	}
+	// pipeline ids grow across repos: the larger, the newer
+	slices.SortStableFunc(repos, func(x, y *model.Repo) int {
+		if c := cmp.Compare(newest[y.ID], newest[x.ID]); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.FullName, y.FullName)
+	})
+	for _, repo := range repos {
+		if len(list.Items) == limit {
+			break
+		}
+		if a.canRead(repo) {
+			list.Items = append(list.Items, newRepoView(repo))
+		}
+	}
+	return list, nil
+}
+
+// latestChunk is how many repos one read of their latest pipelines asks for
+// at most, so that its query stays small.
+const latestChunk = 100
+
+// newestPipelines are the ids of the newest pipeline of each repo that has
+// one, by repo id: read latestChunk repos at a time.
+func newestPipelines(repoIDs []int64, read func(repoIDs []int64) ([]*model.Pipeline, error)) (map[int64]int64, error) {
+	newest := make(map[int64]int64, len(repoIDs))
+	for chunk := range slices.Chunk(repoIDs, latestChunk) {
+		latest, err := read(chunk)
+		if err != nil {
+			return nil, err
+		}
+		for _, pipeline := range latest {
+			newest[pipeline.RepoID] = max(newest[pipeline.RepoID], pipeline.ID)
+		}
+	}
+	return newest, nil
+}

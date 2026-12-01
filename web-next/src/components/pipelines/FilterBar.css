@@ -1,0 +1,138 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The filter bar of the pipelines list (mockup H, pipelines). */
+@layer components {
+  .fb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+    min-width: 0;
+  }
+  .fl {
+    height: 34px;
+    padding: 0 10px 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--s1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink2);
+    font: 400 13.5px/20px var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+    max-width: 320px;
+  }
+  .fl b {
+    color: var(--ink);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .fl .ic:last-child {
+    color: var(--ink3);
+  }
+  .fl:hover,
+  .fl[aria-expanded='true'] {
+    border-color: var(--line2);
+  }
+  /* a filter that is set: the calm move look, 14% tint and a 38–45% line */
+  .fl.set {
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) var(--move-tint), var(--s1));
+  }
+  .fl.set b {
+    color: var(--run-ink);
+  }
+  .fb-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--line);
+    margin: 0 6px;
+    flex: none;
+  }
+  .fb-seg {
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    height: 34px;
+    padding: 2px;
+    gap: 2px;
+    flex: none;
+  }
+  .fb-seg button {
+    padding: 0 10px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink2);
+    font: 500 13.5px/20px var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .fb-seg button:hover {
+    color: var(--ink);
+  }
+  .fb-seg button.on {
+    background: var(--s3);
+    color: var(--ink);
+  }
+  .fb-seg .c {
+    font: 500 12.5px/18px var(--mono);
+    color: var(--ink3);
+  }
+  .fb-url {
+    margin-left: auto;
+    font: 450 13px/18px var(--mono);
+    color: var(--ink3);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .fb-url .u {
+    color: var(--ink2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    max-width: 360px;
+  }
+  .fb-url .h {
+    flex: none;
+  }
+  @media (max-width: 1700px) {
+    .fb-url .h {
+      display: none;
+    }
+  }
+  @media (max-width: 1450px) {
+    .fb-url {
+      display: none;
+    }
+  }
+  .fb-pop .pop-add:first-child {
+    border-top: 0;
+    margin-top: 0;
+  }
+}

@@ -9,6 +9,9 @@
     "node"
   ],
   "words": [
+    "menuitemcheckbox",
+    "menuitemradio",
+    "prefs",
     "abool",
     "addgroup",
     "adduser",
@@ -313,6 +316,7 @@
     "Warnf",
     "webhookd",
     "Weblate",
+    "webnext",
     "Werror",
     "windi",
     "windicss",

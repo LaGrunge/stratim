@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite';
@@ -39,6 +39,24 @@ function woodpeckerInfoPlugin(): Plugin {
           `\n  🚀 Access the UI at http://localhost:8000/`,
         ].join('\n'),
       );
+    },
+  };
+}
+
+// dist/.gitkeep is committed, so that the Go server compiles before the UI is
+// built (it embeds dist/); the build empties dist/, this puts it back.
+function keepGitkeepPlugin(): Plugin {
+  let outDir = '';
+  return {
+    name: 'keep-gitkeep',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      if (path.basename(outDir) === 'dist') {
+        writeFileSync(path.join(outDir, '.gitkeep'), '');
+      }
     },
   };
 }
@@ -92,6 +110,7 @@ export default defineConfig({
     })(),
     svgLoader(),
     externalCSSPlugin(),
+    keepGitkeepPlugin(),
     woodpeckerInfoPlugin(),
     prismjs({
       languages: ['yaml'],

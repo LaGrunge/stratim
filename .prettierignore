@@ -14,3 +14,6 @@ docs/
 
 # written by pnpm
 web-next/pnpm-lock.yaml
+
+# written by the TanStack Router plugin
+web-next/src/routeTree.gen.ts

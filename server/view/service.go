@@ -15,7 +15,10 @@
 package view
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,17 +67,25 @@ type Service struct {
 	loads singleflight.Group
 }
 
-// PipelineQuery asks for a page of the pipelines of a repo, newest first.
+// PipelineQuery asks for a page of the pipelines of a repo, or of several
+// repos, newest first.
 type PipelineQuery struct {
-	// Repo is the id or the full name of the repo.
-	Repo string
+	// Repos are the repos, by id or full name: the page is of them, merged
+	// newest first. One at least, MaxRepos at most.
+	Repos []string
 	// Branch, Commit (a whole sha or its start, 4 hex digits at least),
-	// PullRequest (its number) and Statuses select the pipelines with
-	// those; an empty one selects any.
+	// PullRequest (its number), Statuses, Events (the events of the model,
+	// e.g. push, cron) and Author (a login) select the pipelines with those;
+	// an empty one selects any.
 	Branch      string
 	Commit      string
 	PullRequest string
 	Statuses    []string
+	Events      []string
+	Author      string
+	// Number selects the pipeline with the number, of the one repo given:
+	// a page with it alone, or an empty one.
+	Number string
 	// HeadBranch selects the work on a branch: the pushes to it and the
 	// pull requests from it.
 	HeadBranch string
@@ -84,30 +95,55 @@ type PipelineQuery struct {
 	Limit int
 }
 
+// MaxRepos is how many repos a page of pipelines is of at most.
+const MaxRepos = 20
+
+// repos are the repos asked for, each once, in the order given.
+func (q PipelineQuery) repos() []string {
+	refs := make([]string, 0, len(q.Repos))
+	for _, ref := range q.Repos {
+		if ref != "" && !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
 var (
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
 	numberPattern = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
 )
 
-// Pipelines is a page of the pipelines of a repo the user may read. Its
-// reads are six at most: the repo, the user's permission, the pipelines,
-// their workflows, their steps and the causes of their failed steps.
+// Pipelines is a page of the pipelines of the repos the user may read.
+// Its reads are six at most for one repo: the repo, the user's permission,
+// the pipelines, their workflows, their steps and the causes of their
+// failed steps; each more repo adds three: the repo, the permission and its
+// pipelines. Pipeline ids grow across repos, so the page and its cursor are
+// newest first across them.
 func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	find, err := q.find()
 	if err != nil {
 		return nil, err
 	}
-	if q.Repo == "" {
+	refs := q.repos()
+	switch {
+	case len(refs) == 0:
 		return nil, InvalidError("repo: give the id or the full name of a repo")
+	case len(refs) > MaxRepos:
+		return nil, InvalidError("repo: want %d repos at most", MaxRepos)
+	case find.Number != 0 && len(refs) != 1:
+		return nil, InvalidError("number: give exactly one repo with it")
 	}
 	eventID := s.head()
-	repo, err := a.FindRepo(q.Repo)
+	repos, order, err := resolveRepos(refs, a.FindRepo)
 	if err != nil {
 		return nil, err
 	}
 	// one more, to tell whether there is a next page
 	find.Limit++
-	pipelines, err := a.Store().PipelineFind(repo.ID, find)
+	pipelines, err := newestAcross(order, find.Limit, func(repoID int64) ([]*model.Pipeline, error) {
+		return a.Store().PipelineFind(repoID, find)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -124,9 +160,15 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
+	linksOf := make(map[int64]links, len(order))
+	for _, repoID := range order {
+		linksOf[repoID] = s.links(repos[repoID])
+	}
+	in := pipelineInputs{now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
 	for _, p := range pipelines {
+		repo := repos[p.RepoID]
 		p.Workflows = trees[p.ID]
+		in.links = linksOf[p.RepoID]
 		// the ETA of a page is what is known without a read
 		in.typical, _ = s.Durations.Cached(repo, p)
 		page.Items = append(page.Items, newPipelineView(repo, p, in))
@@ -134,11 +176,63 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	return page, nil
 }
 
+// resolveRepos finds the repos of refs: by id, in the order first given,
+// each once (an id and a full name may name the same repo). Of several refs,
+// one not found is told by its ref.
+func resolveRepos(refs []string, find func(ref string) (*model.Repo, error)) (map[int64]*model.Repo, []int64, error) {
+	repos := make(map[int64]*model.Repo, len(refs))
+	order := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		repo, err := find(ref)
+		if len(refs) > 1 && errors.Is(err, ErrNotFound) {
+			return nil, nil, &Error{Kind: NotFound, Msg: fmt.Sprintf("repo: %s not found", ref), Param: "repo"}
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, seen := repos[repo.ID]; !seen {
+			repos[repo.ID] = repo
+			order = append(order, repo.ID)
+		}
+	}
+	return repos, order, nil
+}
+
+// newestAcross reads the pipelines of each repo, newest first, and merges
+// them into one list newest first, of limit at most.
+func newestAcross(repoIDs []int64, limit int, read func(repoID int64) ([]*model.Pipeline, error)) ([]*model.Pipeline, error) {
+	var pipelines []*model.Pipeline
+	for _, repoID := range repoIDs {
+		found, err := read(repoID)
+		if err != nil {
+			return nil, err
+		}
+		pipelines = newestOf(pipelines, found, limit)
+	}
+	return pipelines, nil
+}
+
+// newestOf merges two lists of pipelines, each newest first, into one
+// newest first, of limit at most.
+func newestOf(a, b []*model.Pipeline, limit int) []*model.Pipeline {
+	merged := make([]*model.Pipeline, 0, min(len(a)+len(b), limit))
+	for len(merged) < limit && (len(a) > 0 || len(b) > 0) {
+		if len(b) == 0 || len(a) > 0 && a[0].ID > b[0].ID {
+			merged, a = append(merged, a[0]), a[1:]
+		} else {
+			merged, b = append(merged, b[0]), b[1:]
+		}
+	}
+	return merged
+}
+
 // find checks the query and makes the query of the store of it.
 func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 	// a sha as a forge shows it, or as it was copied
 	q.Commit = strings.ToLower(q.Commit)
-	find := &model.PipelineQuery{Branch: q.Branch, HeadBranch: q.HeadBranch, Commit: q.Commit, PullRequest: q.PullRequest, Limit: q.Limit}
+	find := &model.PipelineQuery{
+		Branch: q.Branch, HeadBranch: q.HeadBranch, Commit: q.Commit, PullRequest: q.PullRequest, Author: q.Author, Limit: q.Limit,
+	}
 	if q.Commit != "" && !commitPattern.MatchString(q.Commit) {
 		return nil, InvalidError("commit: want a sha or its start, 4 to 64 hex digits")
 	}
@@ -151,6 +245,22 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 			return nil, InvalidError("status: unknown status %q", status)
 		}
 		find.Statuses = append(find.Statuses, value)
+	}
+	for _, event := range q.Events {
+		value := model.WebhookEvent(event)
+		if value.Validate() != nil {
+			return nil, InvalidError("event: unknown event %q", event)
+		}
+		if !slices.Contains(find.Events, value) {
+			find.Events = append(find.Events, value)
+		}
+	}
+	if q.Number != "" {
+		number, err := strconv.ParseInt(q.Number, 10, 64)
+		if err != nil || !numberPattern.MatchString(q.Number) {
+			return nil, InvalidError("number: want the number of a pipeline")
+		}
+		find.Number = number
 	}
 	switch {
 	case find.Limit == 0:

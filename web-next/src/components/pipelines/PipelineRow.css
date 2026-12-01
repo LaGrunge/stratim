@@ -1,0 +1,206 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* A row of the pipelines list (mockup H): roomy, one line of what ran, one of why it failed. */
+@layer components {
+  .prow {
+    display: grid;
+    grid-template-columns: 18px 70px minmax(0, 1fr) 210px 104px 118px 16px;
+    column-gap: 16px;
+    align-items: center;
+    padding: 10px 14px 10px 18px;
+    min-height: 60px;
+    border-top: 1px solid var(--line);
+    color: var(--ink);
+  }
+  .prow:hover {
+    background: color-mix(in srgb, var(--s2) 55%, transparent);
+  }
+  .prow .num {
+    font: 500 14px/20px var(--mono);
+    color: var(--ink2);
+  }
+  .prow .m {
+    min-width: 0;
+  }
+  .prow .a {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .prow .a .k {
+    color: var(--ink3);
+    font-weight: 500;
+  }
+  .prow .a .tt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prow .s {
+    color: var(--ink2);
+    font-size: 13.5px;
+    margin-top: 3px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .prow .s .ic {
+    color: var(--ink3);
+  }
+  .prow .s b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .prow .s .mono {
+    font-size: 13.5px;
+    color: var(--ink2);
+  }
+  .prow .s .d {
+    color: var(--ink3);
+    opacity: 0.7;
+  }
+  /* the first cause: a gold diamond for attention; gold is never a status */
+  .prow .cz {
+    font-size: 13.5px;
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    color: var(--ink2);
+  }
+  .prow .cz .cl {
+    color: var(--gold-ink);
+    font-weight: 600;
+    flex: none;
+  }
+  .prow .cz .path {
+    font-size: 13.5px;
+    color: var(--ink);
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prow .cz .why {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .prow .cz .more {
+    color: var(--ink3);
+    flex: none;
+  }
+  .prow .cz.early .cl {
+    color: var(--fail-ink);
+  }
+  .prow .stp {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .prow .stp .t {
+    font-size: 13px;
+    color: var(--ink3);
+    white-space: nowrap;
+  }
+  .prow .stp .t b {
+    color: var(--fail);
+    font-weight: 600;
+  }
+  .prow .stp .t .rn {
+    color: var(--run);
+  }
+  .prow .stp.wait {
+    font-size: 13.5px;
+    color: var(--ink3);
+  }
+  .pbar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--s3);
+    overflow: hidden;
+    display: flex;
+    gap: 2px;
+  }
+  .pbar i {
+    display: block;
+    height: 100%;
+  }
+  .pbar i.ok {
+    background: var(--ok-q);
+  }
+  .pbar i.fail {
+    background: var(--fail);
+  }
+  .pbar i.run {
+    background: var(--run);
+  }
+  .prow .du {
+    font: 450 14px/20px var(--mono);
+    color: var(--ink2);
+    text-align: right;
+  }
+  .prow .du small,
+  .prow .wh small {
+    display: block;
+    font: 400 13px/18px var(--sans);
+    color: var(--ink3);
+  }
+  .prow .du.live {
+    color: var(--run);
+  }
+  .prow .wh {
+    text-align: right;
+    color: var(--ink2);
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .prow .chev {
+    color: var(--ink3);
+    display: flex;
+  }
+  .prow.q {
+    min-height: 56px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .prow.q .a {
+    font-weight: 500;
+    color: var(--ink2);
+  }
+  .prow.red {
+    background: var(--fail-t);
+  }
+  /* the selected row: a 1px accent outline all round, a faint tint, radius 10 */
+  .prow.sel {
+    background: var(--sel-bg);
+    outline: 1px solid var(--sel-line);
+    outline-offset: -1px;
+    border-radius: 10px;
+    border-top-color: transparent;
+  }
+  .prow.asel {
+    border-top-color: transparent;
+  }
+}

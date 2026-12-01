@@ -1,0 +1,182 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Thin aliases over the generated types of API v2 (generated.ts, from the
+// server's contract). The contract marks no property required, so each alias
+// says which ones the server always sends (the Go fields without omitempty),
+// and narrows the open string enums to the values the UI knows.
+import type * as G from './generated';
+
+/** T with the properties K always present. */
+type Req<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: Exclude<T[P], undefined> };
+
+/** Statuses of pipelines, workflows and steps; the API may add new ones. */
+export type Status =
+  | 'created'
+  | 'pending'
+  | 'running'
+  | 'success'
+  | 'failure'
+  | 'timeout'
+  | 'killed'
+  | 'canceled'
+  | 'error'
+  | 'blocked'
+  | 'declined'
+  | 'skipped'
+  | (string & {});
+
+export type Confidence = 'high' | 'medium' | 'low' | (string & {});
+
+/** A log line quoted by a cause: text of the log, untrusted. */
+export type CauseLine = Req<G.LogLine, 'n' | 'text'>;
+
+/**
+ * The first cause of a failed step: G.StepCause on steps (no excerpt), G.ExplainCause
+ * from explain and G.EventCause on step.explained events (with one).
+ */
+export interface Cause {
+  kind: string;
+  title: string;
+  line?: number;
+  confidence: Confidence;
+  excerpt?: CauseLine[];
+  /** Always true: the title and excerpt quote the log. */
+  untrusted?: boolean;
+}
+
+export type Step = Req<Omit<G.StepView, 'cause' | 'status'>, 'id' | 'name' | 'workflow_id' | 'workflow'> & {
+  status: Status;
+  /** G2: the first cause of a failed step, without its excerpt. */
+  cause?: Cause;
+  /**
+   * Not in API v2 yet: how many times the step ran when it was retried.
+   * The fixture sets it to model "passed on retry".
+   */
+  attempts?: number;
+};
+
+export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status'>, 'id' | 'name'> & {
+  status: Status;
+  steps: Step[];
+};
+
+type PipelineRequired = 'id' | 'repo_id' | 'repo' | 'number' | 'trigger' | 'commit' | 'url';
+type PipelineCounts = 'steps_total' | 'steps_ok' | 'steps_failed';
+
+/** G.PipelineView: a pipeline in a list. */
+export type Pipeline = Req<Omit<G.PipelineView, 'failed_steps' | 'status' | PipelineCounts>, PipelineRequired> & {
+  status: Status;
+  steps_total: number;
+  steps_ok: number;
+  steps_failed: number;
+  failed_steps?: Step[];
+};
+
+/** G.PipelineSummary: GET /api/v2/pipelines/{pipeline_id} */
+export type PipelineSummary = Pipeline & { event_id: number; workflows: Workflow[] };
+
+/** G.PipelinePage: GET /api/v2/pipelines */
+export interface PipelinePage {
+  items: Pipeline[];
+  next_cursor?: string;
+  event_id: number;
+}
+
+/** The query of GET /api/v2/pipelines, as the UI asks it (repeatable parameters as arrays). */
+export interface PipelinesQuery {
+  repo: string[];
+  branch?: string;
+  status?: string[];
+  event?: string[];
+  author?: string;
+  number?: number;
+  cursor?: string;
+  limit?: number;
+}
+
+/** G.StepExplanation: GET /api/v2/steps/{step_id}/explain */
+export type ExplainResult = Req<Omit<G.StepExplanation, 'causes' | 'step_status'>, 'step_id' | 'line_count'> & {
+  step_status: Status;
+  causes: Cause[];
+  whole: boolean;
+  untrusted: boolean;
+};
+
+/** G.LogWindowLine */
+export type LogLine = Req<G.LogWindowLine, 'n' | 't_s' | 'text'>;
+
+/** G.LogWindow: GET /api/v2/steps/{step_id}/log */
+export type LogWindow = Req<Omit<G.LogWindow, 'lines' | 'step_status' | 'stopped_by'>, 'step_id' | 'eof'> & {
+  step_status: Status;
+  lines: LogLine[];
+  stopped_by?: 'lines' | 'max_bytes' | 'timeout' | (string & {});
+  untrusted: boolean;
+};
+
+/** G.LogMeta: GET /api/v2/steps/{step_id}/log/meta */
+export type LogMeta = Req<G.LogMeta, 'step_id' | 'line_count' | 'bytes' | 'last_line_t_s'> & { step_status: Status };
+
+/** G.RepoView: a repository of the user. */
+export type Repo = Req<G.RepoView, 'id' | 'full_name' | 'owner' | 'name' | 'default_branch' | 'private'>;
+
+/** G.RepoList: GET /api/v2/repos, the repository of the newest pipeline first. */
+export interface RepoList {
+  items: Repo[];
+}
+
+/** G.Error */
+export interface ApiError {
+  error: Req<G.ErrorBody, 'code' | 'message'>;
+}
+
+/** G.Whoami: GET /api/v2/whoami */
+export type Whoami = Omit<G.Whoami, 'user'> & { user?: Req<G.WhoamiUser, 'id' | 'login'> };
+
+/** The types of events /api/v2/events names; the server may add more. */
+export const EVENT_TYPES = [
+  'pipeline.created',
+  'pipeline.blocked',
+  'pipeline.started',
+  'pipeline.finished',
+  'workflow.started',
+  'workflow.finished',
+  'step.started',
+  'step.finished',
+  'step.failed',
+  'step.explained',
+  'step.stalled',
+  'step.resumed',
+] as const;
+
+export type EventType = (typeof EVENT_TYPES)[number] | (string & {});
+
+/** Severities of events, least first (events.severityNames). */
+export const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+/** G.Event: the data of a frame of /api/v2/events whose name has a dot. */
+export type PipelineEvent = Req<
+  Omit<G.Event, 'cause' | 'status' | 'type'>,
+  'v' | 'id' | 'severity' | 'ts' | 'repo_id' | 'repo' | 'pipeline_id' | 'pipeline_number' | 'summary'
+> & {
+  type: EventType;
+  status: Status;
+  cause?: Cause;
+};
+
+/** The hello and reset frames. */
+export type StreamHello = Req<G.EventsHello, 'v' | 'server' | 'epoch' | 'head' | 'oldest'>;
+export type StreamReset = StreamHello & { reason: 'restart' | 'expired' | 'invalid' | (string & {}) };
+export type StreamEnd = Req<G.EventsEnd, 'v' | 'code' | 'retryable'>;

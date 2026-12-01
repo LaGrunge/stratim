@@ -71,11 +71,14 @@ type Filter struct {
 	PipelineID  int64
 	MinSeverity Severity
 	Types       []Type
+	// FocusPipelineID is a pipeline whose events are selected whatever
+	// their severity; the other fields select them as any other.
+	FocusPipelineID int64
 }
 
 // Match tells whether the filter selects the event.
 func (f *Filter) Match(e *Event) bool {
-	return e.Severity >= f.MinSeverity &&
+	return (e.Severity >= f.MinSeverity || f.FocusPipelineID != 0 && f.FocusPipelineID == e.PipelineID) &&
 		(len(f.RepoIDs) == 0 || slices.Contains(f.RepoIDs, e.RepoID)) &&
 		(f.Branch == "" || f.Branch == e.Branch) &&
 		(f.PipelineID == 0 || f.PipelineID == e.PipelineID) &&

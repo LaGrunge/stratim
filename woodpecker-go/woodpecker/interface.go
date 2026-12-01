@@ -101,9 +101,13 @@ type Client interface {
 	// the workflows depending on them.
 	PipelineRestartFailed(repoID, num int64, opt PipelineStartOptions) (*Pipeline, error)
 
-	// PipelineFind returns a page of the pipelines of a repo, newest first,
-	// from API v2.
+	// PipelineFind returns a page of the pipelines of a repo, or of several,
+	// newest first, from API v2.
 	PipelineFind(opt PipelineFindOptions) (*PipelinePage, error)
+
+	// UserRepos lists the active repos of the user that they may read, the
+	// one of the newest pipeline first, from API v2.
+	UserRepos(opt UserReposOptions) (*RepoViewList, error)
 
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.

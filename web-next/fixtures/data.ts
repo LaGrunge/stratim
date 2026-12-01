@@ -17,7 +17,7 @@
 // 1 killed, 1 passed on retry, 4 skipped, and logs made up line by line on
 // request, the longest "300 MB" (4.2M lines) without storing any of it.
 // Runs under plain Node (type stripping): erasable TypeScript only.
-import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Workflow } from '../src/api/types.ts';
+import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Workflow } from '../src/lib/api/types.ts';
 
 export const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 export const REPO_ID = 2;
