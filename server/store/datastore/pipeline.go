@@ -65,7 +65,8 @@ func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int6
 }
 
 // PipelineFind finds the pipelines of a repo a query selects, newest first:
-// each filter has an index of (repo_id, field), the id of a row in it too.
+// each filter has an index of (repo_id, field), the id of a row in it too;
+// HeadBranch two, see pipelinesOfHeadBranch.
 func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
 	cond := builder.NewCond().And(builder.Eq{"repo_id": repoID})
 	if q.Before > 0 {
@@ -74,6 +75,7 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if q.Branch != "" {
 		cond = cond.And(builder.Eq{"branch": q.Branch})
 	}
+
 	if q.Commit != "" {
 		// the start of a sha, hex digits: a range of the index
 		cond = cond.And(builder.Like{s.engine.Dialect().Quoter().Quote("commit"), q.Commit + "%"})
@@ -84,8 +86,41 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if len(q.Statuses) > 0 {
 		cond = cond.And(builder.In("status", q.Statuses))
 	}
+	if q.HeadBranch != "" {
+		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)
+	}
 	pipelines := make([]*model.Pipeline, 0, q.Limit)
 	return pipelines, s.engine.Where(cond).Desc("id").Limit(q.Limit).Find(&pipelines)
+}
+
+// pullEvents are the events of pull requests.
+var pullEvents = []model.WebhookEvent{model.EventPull, model.EventPullClosed, model.EventPullMetadata}
+
+// pipelinesOfHeadBranch are the pipelines cond selects of the work on a
+// branch, newest first: the pull requests from it, not from a fork, and the
+// pipelines of it that are not of a pull request, whose branch is the
+// source on some forges and the target on others. Two queries, each a
+// range of an index of (repo_id, branch) or (repo_id, source_branch).
+func (s storage) pipelinesOfHeadBranch(cond builder.Cond, branch string, limit int) ([]*model.Pipeline, error) {
+	prs := make([]*model.Pipeline, 0, limit)
+	if err := s.engine.Where(cond.And(builder.Eq{"source_branch": branch, "from_fork": false})).
+		Desc("id").Limit(limit).Find(&prs); err != nil {
+		return nil, err
+	}
+	others := make([]*model.Pipeline, 0, limit)
+	if err := s.engine.Where(cond.And(builder.Eq{"branch": branch}, builder.NotIn("event", pullEvents))).
+		Desc("id").Limit(limit).Find(&others); err != nil {
+		return nil, err
+	}
+	pipelines := make([]*model.Pipeline, 0, min(len(prs)+len(others), limit))
+	for len(pipelines) < limit && (len(prs) > 0 || len(others) > 0) {
+		if len(others) == 0 || len(prs) > 0 && prs[0].ID > others[0].ID {
+			pipelines, prs = append(pipelines, prs[0]), prs[1:]
+		} else {
+			pipelines, others = append(pipelines, others[0]), others[1:]
+		}
+	}
+	return pipelines, nil
 }
 
 func (s storage) GetPipelineList(repo *model.Repo, p *model.ListOptionsWithAll, f *model.PipelineFilter) ([]*model.Pipeline, error) {
@@ -195,6 +230,9 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 
 		if pipeline.PullRequest == "" {
 			pipeline.PullRequest = model.PullRequestOf(pipeline.Event, pipeline.Ref)
+		}
+		if pipeline.SourceBranch == "" {
+			pipeline.SourceBranch = model.SourceBranchOf(pipeline.Event, pipeline.Refspec)
 		}
 
 		// calc pipeline number

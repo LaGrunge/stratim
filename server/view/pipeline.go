@@ -47,8 +47,14 @@ type PipelineView struct {
 	Number int64  `json:"number"`
 	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
 	Trigger string `json:"trigger"`
-	Branch  string `json:"branch,omitempty"`
-	Commit  string `json:"commit"`
+	// Branch is the branch the forge tells of the pipeline: of a pull
+	// request, the one it goes into on GitHub, Gitea and Forgejo, the one it
+	// is from on GitLab and Bitbucket. SourceBranch and TargetBranch are
+	// those of a pull request, whatever the forge.
+	Branch       string `json:"branch,omitempty"`
+	SourceBranch string `json:"source_branch,omitempty"`
+	TargetBranch string `json:"target_branch,omitempty"`
+	Commit       string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
@@ -148,6 +154,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
 		URL: fmt.Sprintf("%s/repos/%d/pipeline/%d", l.host, repo.ID, p.Number),
 	}
+	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
 	if left, known := summary.ETA(p, typical, now); known {
 		seconds := int64((left + time.Second - 1) / time.Second)
 		v.ETAS = &seconds
