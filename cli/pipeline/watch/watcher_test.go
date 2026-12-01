@@ -195,6 +195,36 @@ func TestWatchFailed(t *testing.T) {
 	assert.NotContains(t, got.out, "\x1b", "no escape sequence of the log")
 }
 
+// A watch for a stalled step exits on the first step.stalled with code 5; a
+// step that resumed does not end it.
+func TestWatchStalled(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"stalled.sse"}, hold: true}, Options{ExitOn: ExitOnStalled})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitStalled, got.code)
+	golden(t, "stalled", got.out)
+}
+
+// A step stalled already when the watch starts: the check tells it.
+func TestWatchStalledAlready(t *testing.T) {
+	body := `{"v":1,"met":true,"reason":"step_stalled","until":"stalled","pipeline":{"id":812,"number":345,"status":"running"},"summary":"#345 running · 3/9 ok"}`
+	got, srv := runWatch(t.Context(), t, &fakeServer{streams: []string{"hold.sse"}, waits: []waitAnswer{{status: http.StatusOK, body: body}}},
+		Options{ExitOn: ExitOnStalled})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitStalled, got.code)
+	assert.Contains(t, got.out, "exit 5: #345 running · 3/9 ok")
+	_, _, waits := srv.got()
+	require.Len(t, waits, 1)
+	assert.Contains(t, waits[0], "until=stalled")
+}
+
+// A watch for a stalled step of a pipeline that ended exits with the code
+// of its status.
+func TestWatchStalledFinished(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"success.sse"}, hold: true}, Options{ExitOn: ExitOnStalled})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitSuccess, got.code)
+}
+
 func TestWatchFailedWithoutCause(t *testing.T) {
 	got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"failed.sse"}, hold: true}, Options{ExitOn: ExitOnFailed, Level: LevelSummary})
 	require.NoError(t, got.err)

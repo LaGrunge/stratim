@@ -36,6 +36,12 @@ const (
 	MaxLimit     = 100
 )
 
+// Stalls tell whether a step of a pipeline stalled: the watchdog of the
+// steps.
+type Stalls interface {
+	Stalled(pipelineID int64) bool
+}
+
 // Service answers the operations of API v2. Its store and principal are
 // those of the Access of each call.
 type Service struct {
@@ -44,6 +50,9 @@ type Service struct {
 	Hub *events.Hub
 	// Durations give the ETA of a pipeline that runs; none without them.
 	Durations *summary.Durations
+	// Stalls tell whether a step of a pipeline stalled now, for a wait for
+	// one; without them only a step.stalled ends it.
+	Stalls Stalls
 	// ForgeOf is the forge of a repo, which may tell the links of its
 	// commits (forge.Linker); none if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)

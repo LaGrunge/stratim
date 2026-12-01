@@ -39,6 +39,9 @@ const PipelineWaitSummaryHeader = "X-Stratim-Summary"
 const (
 	PipelineWaitFinished = "finished"
 	PipelineWaitFailed   = "failed"
+	// PipelineWaitStalled waits for a step that runs and wrote nothing to
+	// its log for longer than its stall_after.
+	PipelineWaitStalled = "stalled"
 )
 
 // The reasons a wait ends with.
@@ -60,11 +63,14 @@ const (
 	PipelineWaitReasonStepFinished = "step_finished"
 	// PipelineWaitReasonNoSuchStep is a pipeline without the step waited for.
 	PipelineWaitReasonNoSuchStep = "no_such_step"
+	// PipelineWaitReasonStepStalled is a step that runs and wrote nothing to
+	// its log for longer than its stall_after.
+	PipelineWaitReasonStepStalled = "step_stalled"
 )
 
 // PipelineWaitOptions are the condition and the timeout of a wait.
 type PipelineWaitOptions struct {
-	// Until is finished (the default), failed, or step:<name>.
+	// Until is finished (the default), failed, stalled, or step:<name>.
 	Until string
 	// TimeoutS is how many seconds to wait at most, up to 1500; 0 is the
 	// server's default, 50. A proxy in front of the server has to let a

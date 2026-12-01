@@ -17,6 +17,7 @@ package pipeline
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -291,4 +292,28 @@ func TestParsePipelineRecoversPanic(t *testing.T) {
 	assert.True(t, pipeline_errors.HasBlockingErrors(err))
 	assert.ErrorContains(t, err, "injected test panic")
 	assert.ErrorContains(t, err, "please report it at https://github.com/woodpecker-ci/woodpecker/issues")
+}
+
+// TestStallAfterOfSteps: the stall_after of a step reaches its model in
+// seconds, at least one; a detached step or service is never told stalled.
+func TestStallAfterOfSteps(t *testing.T) {
+	item := &builder.Item{
+		Workflow: &builder.Workflow{PID: 1, Name: "test"},
+		Config: &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{
+			{Name: "own", StallAfter: 90 * time.Second},
+			{Name: "short", StallAfter: 10 * time.Millisecond},
+			{Name: "default"},
+			{Name: "detached", Detached: true, StallAfter: time.Minute},
+			{Name: "service", Type: backend_types.StepTypeService, Detached: true},
+		}}}},
+	}
+	workflows := workflowsFromPipelineBuilder(&model.Pipeline{ID: 1}, []*builder.Item{item})
+	require.Len(t, workflows, 1)
+	got := make(map[string]int64)
+	for _, s := range workflows[0].Children {
+		got[s.Name] = s.StallAfter
+	}
+	assert.Equal(t, map[string]int64{
+		"own": 90, "short": 1, "default": 0, "detached": model.StallNever, "service": model.StallNever,
+	}, got)
 }

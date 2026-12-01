@@ -5,6 +5,7 @@ depends_on:
 - synthetic-logs
 - synthetic-parallel-a
 - synthetic-parallel-b
+- synthetic-stall
 - synthetic-tests
 - synthetic-timeout
 steps:

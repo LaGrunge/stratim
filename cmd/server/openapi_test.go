@@ -15,9 +15,11 @@
 package main
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cmd/server/openapi"
 )
@@ -25,4 +27,19 @@ import (
 func TestSetupOpenApiStaticConfig(t *testing.T) {
 	setupOpenAPIStaticConfig()
 	assert.Equal(t, "/api", openapi.SwaggerInfo.BasePath)
+}
+
+// TestOpenAPIStep: a step is "Step" in the spec, with its stall_after, and
+// the steps of a workflow refer to it.
+func TestOpenAPIStep(t *testing.T) {
+	var spec struct {
+		Definitions map[string]struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		} `json:"definitions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(openapi.SwaggerInfo.ReadDoc()), &spec))
+	require.Contains(t, spec.Definitions, "Step")
+	assert.NotContains(t, spec.Definitions, "model.Step")
+	assert.Contains(t, spec.Definitions["Step"].Properties, "stall_after")
+	assert.Contains(t, string(spec.Definitions["model.Workflow"].Properties["children"]), "#/definitions/Step")
 }

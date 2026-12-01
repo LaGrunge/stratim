@@ -210,3 +210,27 @@ func TestStepLoad(t *testing.T) {
 	assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	assert.Empty(t, step)
 }
+
+// TestStepStallAfter: the stall_after of steps comes back as stored, the
+// never of a detached one too.
+func TestStepStallAfter(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step))
+	defer closer()
+
+	want := map[string]int64{"default": 0, "never": model.StallNever, "own": 90}
+	var steps []*model.Step
+	pid := 0
+	for name, after := range want {
+		pid++
+		steps = append(steps, &model.Step{UUID: name, PipelineID: 1, PID: pid, Name: name, State: "running", StallAfter: after})
+	}
+	sess := store.engine.NewSession()
+	assert.NoError(t, store.stepCreate(sess, steps))
+	assert.NoError(t, sess.Commit())
+
+	for _, s := range steps {
+		loaded, err := store.StepLoad(1, s.ID)
+		assert.NoError(t, err)
+		assert.Equal(t, want[s.Name], loaded.StallAfter, s.Name)
+	}
+}

@@ -186,6 +186,7 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		Pull:           container.Pull,
 		Detached:       detached,
 		Timeout:        time.Duration(container.Timeout),
+		StallAfter:     time.Duration(container.StallAfter),
 		Privileged:     privileged,
 		WorkingDir:     workingDir,
 		WorkspaceBase:  workspaceBase,

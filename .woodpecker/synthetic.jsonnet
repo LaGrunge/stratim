@@ -57,6 +57,17 @@ local workflows = {
     depends_on: ['synthetic-parallel-a', 'synthetic-parallel-b'],
     labels: { backend: 'docker' },
   },
+
+  // a step that goes quiet for longer than its stall_after, as a hung test
+  // does, and then writes again: the server tells it stalled, and resumed.
+  // It waits for the parallel pair, whatever their outcome, as the timeout
+  // workflow does, not to take an agent from them.
+  'synthetic-stall': load([
+    s.step('quiet', ci.images.alpine, ['echo going quiet', 'sleep 100', 'echo back again'], { stall_after: '30s' }),
+  ]) + {
+    when: [w + s.when.status(['success', 'failure']) for w in ci.synthetic],
+    depends_on: ['synthetic-parallel-a', 'synthetic-parallel-b'],
+  },
 };
 
 workflows {

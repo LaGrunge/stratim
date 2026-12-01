@@ -48,6 +48,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
@@ -91,6 +92,9 @@ type ServerEnv struct {
 	Explain *explain.Explainer
 	// LogWindows gives windows of the steps' logs for /api/v2; see GetV2.
 	LogWindows *explain.Windows
+	// Stalls tell the steps that set stall_after and wrote nothing for
+	// longer, as the server does; it watches no step by default.
+	Stalls *stall.Watchdog
 	// WorkflowEnd is the server's end of workflows, what a cancel takes.
 	WorkflowEnd pipeline.WorkflowEnd
 
@@ -206,7 +210,10 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Events = hub
 	durations := summary.NewDurations(0)
 	server.Config.Services.Durations = durations
-	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, hub, durations) //nolint:contextcheck
+	stalls := stall.New(hub, memStore, stall.Options{Tick: StallTick})
+	stalls.Start(t.Context()) //nolint:contextcheck
+	server.Config.Services.Stalls = stalls
+	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, hub, durations, stalls) //nolint:contextcheck
 	server.Config.Services.Explain = explainer
 	server.Config.Services.Membership = cache.NewMembershipService(memStore)
 	server.Config.Services.Manager = mgr
@@ -260,6 +267,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		Durations:  durations,
 		Explain:    explainer,
 		LogWindows: server.Config.Services.LogWindows,
+		Stalls:     stalls,
 
 		WorkflowEnd: end,
 
@@ -304,8 +312,13 @@ func (env *ServerEnv) startInbox(ctx context.Context, t *testing.T) {
 	t.Cleanup(env.stopInbox)
 }
 
-func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.PubSub, hub *events.Hub, durations *summary.Durations) scheduler.Scheduler {
-	return scheduler.NewScheduler(ctx, s, q, ps, scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations))
+// StallTick is how often the watchdog of the test server looks at the
+// steps.
+const StallTick = 100 * time.Millisecond
+
+func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.PubSub, hub *events.Hub, durations *summary.Durations, stalls *stall.Watchdog) scheduler.Scheduler {
+	return scheduler.NewScheduler(ctx, s, q, ps, scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations),
+		scheduler.WithPipelineObserver(stalls))
 }
 
 // RestartServer restarts the server's queue and its gRPC service on the
@@ -340,7 +353,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	t.Cleanup(func() { stopQueue(nil) })
 	restarted, err := queue.New(queueCtx, queue.Config{Backend: queue.TypeMemory, Store: env.Store})
 	require.NoError(t, err, "create queue")
-	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, env.Events, env.Durations)
+	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, env.Events, env.Durations, env.Stalls)
 	server.Config.Services.Scheduler = sched
 	env.WorkflowEnd.Publisher = sched
 	env.Queue = restarted

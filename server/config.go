@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -53,6 +54,9 @@ var Config = struct {
 		// SLO tells how the server's objectives fared, for
 		// /api/v2/health/slo.
 		SLO *sli.Tracker
+		// Stalls tell the steps that wrote nothing to their log for long,
+		// with step.stalled events.
+		Stalls *stall.Watchdog
 	}
 	Server struct {
 		JWTSecret             string

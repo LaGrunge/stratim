@@ -290,6 +290,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			},
 			Host: server.Config.Server.Host,
 		}
+		if stalls := server.Config.Services.Stalls; stalls != nil {
+			views.Stalls = stalls
+		}
 		{
 			// the only routes open to bot tokens, with the scope each needs
 			read := func(audit session.BotAudit) session.BotRoute {

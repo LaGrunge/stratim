@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 // The events and the frames of a stream have the JSON of their twins in
@@ -51,6 +53,11 @@ const (
 	// StepExplained follows a step.failed with the cause of the failure,
 	// once it was found in the step's log.
 	StepExplained Type = "step.explained"
+	// StepStalled is a running step that wrote nothing to its log for
+	// longer than its stall_after.
+	StepStalled Type = "step.stalled"
+	// StepResumed is a stalled step that wrote to its log again.
+	StepResumed Type = "step.resumed"
 )
 
 // Types are all event types, in the order they are documented.
@@ -58,6 +65,7 @@ var Types = []Type{
 	PipelineCreated, PipelineBlocked, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished,
 	StepStarted, StepFinished, StepFailed, StepExplained,
+	StepStalled, StepResumed,
 }
 
 // ParseType parses the name of an event type.
@@ -156,6 +164,9 @@ type Event struct {
 	Ignored bool `json:"ignored,omitempty"`
 	// DurationS is how long it ran, on the end of what started.
 	DurationS *int64 `json:"duration_s,omitempty"`
+	// SilentS is how long the step wrote nothing to its log, in seconds:
+	// so far on step.stalled, in all on step.resumed.
+	SilentS *int64 `json:"silent_s,omitempty"`
 
 	// Summary is one line for a human, made from the fields above and never
 	// from a log.
@@ -264,6 +275,33 @@ func Explained(failed *Event, cause Cause, at time.Time) Event {
 	e.Cause = &cause
 	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s failed: %s", e.Number, short(e.Workflow), short(e.Step), cause.Kind),
 		maxSummaryRunes)
+	return e
+}
+
+// Stalled is the step.stalled event of the running step of a step.started
+// event, silent for the time given, at the time given. It gets its id when
+// it is appended.
+func Stalled(started *Event, silent time.Duration, at time.Time) Event {
+	return silence(started, StepStalled, Warning, silent, at, "no output for %s")
+}
+
+// Resumed is the step.resumed event of a stalled step, that wrote to its log
+// again after being silent for the time given.
+func Resumed(started *Event, silent time.Duration, at time.Time) Event {
+	return silence(started, StepResumed, Notice, silent, at, "output again after %s")
+}
+
+func silence(started *Event, t Type, severity Severity, silent time.Duration, at time.Time, what string) Event {
+	e := *started
+	e.ID, e.V = 0, 0
+	e.Type, e.Severity = t, severity
+	e.TS = at.UTC().Format(time.RFC3339)
+	e.Status = string(model.StatusRunning)
+	e.ExitCode, e.DurationS, e.Ignored, e.Cause = nil, nil, false, nil
+	seconds := int64(silent / time.Second)
+	e.SilentS = &seconds
+	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s "+what, e.Number, short(e.Workflow), short(e.Step),
+		time.Duration(seconds)*time.Second), maxSummaryRunes)
 	return e
 }
 

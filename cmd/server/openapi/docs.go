@@ -5298,7 +5298,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/wait": {
             "get": {
-                "description": "Long-polls until the pipeline finished, failed, or one of its steps finished, at most the timeout.\n200 tells the condition is met, or that it can no longer be (met false, e.g. a pipeline that finished\nwithout failing); 204 that the timeout passed first or the server stops, with the summary of the\npipeline in the X-Stratim-Summary header. See the documentation of /api/v2/events.",
+                "description": "Long-polls until the pipeline finished, failed, one of its steps finished, or one stalled (wrote\nnothing to its log for longer than its stall_after), at most the timeout.\n200 tells the condition is met, or that it can no longer be (met false, e.g. a pipeline that finished\nwithout failing); 204 that the timeout passed first or the server stops, with the summary of the\npipeline in the X-Stratim-Summary header. See the documentation of /api/v2/events.",
                 "produces": [
                     "application/json"
                 ],
@@ -5325,7 +5325,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "default": "finished",
-                        "description": "finished, failed, or step:\u003cname\u003e (or step:\u003cworkflow\u003e/\u003cstep\u003e)",
+                        "description": "finished, failed, stalled, or step:\u003cname\u003e (or step:\u003cworkflow\u003e/\u003cstep\u003e)",
                         "name": "until",
                         "in": "query"
                     },
@@ -7096,6 +7096,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "ppid": {
+                    "type": "integer"
+                },
+                "stall_after": {
+                    "description": "StallAfter is how many seconds the step may write nothing to its log\nbefore the server tells it stalled: 0 is the server's default, and\nStallNever is a detached step or service, never told stalled.",
                     "type": "integer"
                 },
                 "started": {

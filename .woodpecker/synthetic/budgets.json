@@ -2,14 +2,39 @@
   "max_queue_wait_seconds": 600,
   "max_pipeline_seconds": 1800,
   "workflows": {
-    "synthetic-logs": { "state": "success", "max_seconds": 600 },
-    "synthetic-tests": { "state": "success", "max_seconds": 300 },
-    "synthetic-parallel-a": { "state": "success", "max_seconds": 300 },
-    "synthetic-parallel-b": { "state": "success", "max_seconds": 300 },
-    "synthetic-timeout": { "state": "success", "max_seconds": 300 }
+    "synthetic-logs": {
+      "state": "success",
+      "max_seconds": 600
+    },
+    "synthetic-tests": {
+      "state": "success",
+      "max_seconds": 300
+    },
+    "synthetic-parallel-a": {
+      "state": "success",
+      "max_seconds": 300
+    },
+    "synthetic-parallel-b": {
+      "state": "success",
+      "max_seconds": 300
+    },
+    "synthetic-timeout": {
+      "state": "success",
+      "max_seconds": 300
+    },
+    "synthetic-stall": {
+      "state": "success",
+      "max_seconds": 300
+    }
   },
   "overlapping": [["synthetic-parallel-a", "synthetic-parallel-b"]],
-  "logs": [{ "workflow": "synthetic-logs", "step": "big-log", "lines": 3000000 }],
+  "logs": [
+    {
+      "workflow": "synthetic-logs",
+      "step": "big-log",
+      "lines": 3000000
+    }
+  ],
   "objectives": ["pipeline_start_warm", "pipeline_start_cold"],
   "timeouts": [
     {
@@ -21,6 +46,15 @@
       "finalizer": "report",
       "pipeline_status": "success",
       "note": "max_kill_seconds: Started is stamped before the image pull, the hang ignores SIGTERM so the docker backend kills it after its stop grace (WOODPECKER_BACKEND_DOCKER_STOP_TIMEOUT, 20s by default), then the kill and the report"
+    }
+  ],
+  "stalls": [
+    {
+      "workflow": "synthetic-stall",
+      "step": "quiet",
+      "stall_after_seconds": 30,
+      "max_late_seconds": 60,
+      "note": "max_late_seconds: by the silence step.stalled tells; the server looks at the silent steps every 5s and the agent sends output every half second"
     }
   ]
 }

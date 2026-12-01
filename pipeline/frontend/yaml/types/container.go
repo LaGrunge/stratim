@@ -38,6 +38,9 @@ type Container struct {
 	Detached  bool                 `yaml:"detach,omitempty"`
 	// Timeout ends the step when it runs longer, if set.
 	Timeout base.Timeout `yaml:"timeout,omitempty"`
+	// StallAfter is how long the step may write nothing to its log before
+	// the server tells it stalled, in place of the server's default.
+	StallAfter base.Timeout `yaml:"stall_after,omitempty"`
 	// OnFinish makes a step a finalizer, run after all other steps whatever
 	// their outcome.
 	OnFinish bool `yaml:"on_finish,omitempty"`
