@@ -88,9 +88,10 @@ func ReadMeta(ctx context.Context, s FromStreamer, step *model.Step) (Meta, erro
 	}
 	var meta Meta
 	err := s.LogStreamFrom(ctx, step, 0, func(entry *model.LogEntry) error {
-		meta.Lines = max(meta.Lines, entry.Line+1)
+		if entry.Line+1 >= meta.Lines {
+			meta.Lines, meta.Time = entry.Line+1, entry.Time
+		}
 		meta.Bytes += int64(len(entry.Data))
-		meta.Time = max(meta.Time, entry.Time)
 		return nil
 	})
 	return meta, err

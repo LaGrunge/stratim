@@ -16,9 +16,11 @@ package explain
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -259,4 +261,87 @@ func TestForgetDeletedTellsTheMetaOfItsStore(t *testing.T) {
 	m, err := service_log.ReadMeta(t.Context(), ForgetDeleted(&metaLogs{}, New(newFakeLogs(nil), Options{})), &model.Step{ID: 1})
 	require.NoError(t, err)
 	assert.Equal(t, service_log.Meta{Lines: 3, Bytes: 42, Time: 5}, m)
+}
+
+// A match whose context does not fit the bytes left starts the next window
+// with that context; the first match is cut to fit.
+func TestWindowRegexContextByBytes(t *testing.T) {
+	log := numbered(20)
+	for _, e := range log {
+		e.Data = append(e.Data, strings.Repeat(" ", 60)...)
+	}
+	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: log}), nil)
+	re, err := CompileRegex(`^line (5|15) `, false)
+	require.NoError(t, err)
+	// each line costs about 100 bytes: a match with 2 lines around it is 500
+	got, err := w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, Regex: re, Context: 2, MaxBytes: 700, Lines: 100})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 4, 5, 6, 7}, numbers(got))
+	assert.Equal(t, 13, got.Next, "the context of the next match")
+	assert.Equal(t, StoppedByBytes, got.StoppedBy)
+
+	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, Regex: re, Context: 2, MaxBytes: MinWindowBytes, Lines: 100})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 4}, numbers(got), "the context of the first match, as much as fits")
+	assert.Equal(t, 5, got.Next)
+}
+
+func TestWindowAroundALongLine(t *testing.T) {
+	log := numbered(10)
+	log[4].Data = []byte(strings.Repeat("y", 5000))
+	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: log}), nil)
+	got, err := w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{AroundLine: 5, Lines: 5, MaxBytes: MinWindowBytes})
+	require.NoError(t, err)
+	require.Equal(t, []int{5}, numbers(got))
+	assert.Len(t, got.Lines[0].Text, MinWindowBytes-WindowLineBytes)
+	assert.Equal(t, 6, got.Next)
+	assert.Equal(t, StoppedByBytes, got.StoppedBy)
+
+	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{AroundLine: 500, Lines: 5})
+	require.NoError(t, err)
+	assert.Empty(t, got.Lines)
+	assert.Equal(t, 500, got.Around)
+	assert.Zero(t, got.Next)
+	assert.Empty(t, got.StoppedBy)
+}
+
+// A window around a line whose log cannot be read in time gives what was
+// read, and where to go on from.
+func TestWindowAroundInTime(t *testing.T) {
+	logs := newFakeLogs(map[int64][]*model.LogEntry{1: numbered(100)})
+	logs.delay = 20 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	got, err := NewWindows(logs, nil).Window(ctx, &model.Step{ID: 1}, WindowQuery{AroundLine: 50, Lines: 41})
+	require.NoError(t, err)
+	require.NotEmpty(t, got.Lines)
+	assert.Less(t, len(got.Lines), 41)
+	assert.Equal(t, StoppedByTime, got.StoppedBy)
+	assert.Equal(t, got.Lines[len(got.Lines)-1].N+1, got.Next)
+}
+
+// errLogs fails to read a log after its first line.
+type errLogs struct{ *fakeLogs }
+
+func (errLogs) LogStreamFrom(_ context.Context, _ *model.Step, _ int, fn func(*model.LogEntry) error) error {
+	if err := fn(&model.LogEntry{Line: 0, Data: []byte("a")}); err != nil {
+		return err
+	}
+	return errors.New("broken")
+}
+
+// The meta read from a log's lines is its last line's: lines, and time,
+// whatever the times before; an error is no meta.
+func TestWindowMetaReadFromTheLines(t *testing.T) {
+	log := []*model.LogEntry{
+		{StepID: 1, Line: 0, Time: 9, Data: []byte("a")},
+		{StepID: 1, Line: 3, Time: 4, Data: nil},
+	}
+	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: log}), nil)
+	m, err := w.Meta(t.Context(), &model.Step{ID: 1})
+	require.NoError(t, err)
+	assert.Equal(t, &LogMeta{StepID: 1, Lines: 4, Bytes: 1, Time: 4}, m)
+
+	_, err = NewWindows(errLogs{}, nil).Meta(t.Context(), &model.Step{ID: 1})
+	require.Error(t, err)
 }

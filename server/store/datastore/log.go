@@ -22,6 +22,7 @@ import (
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 )
 
 // Maximum number of records to store in one PostgreSQL statement.
@@ -79,6 +80,29 @@ func (s storage) LogLastLine(ctx context.Context, step *model.Step) (int, error)
 		return -1, err
 	}
 	return top.Line, nil
+}
+
+// logTotals are the last line of a step's log and the size of its data.
+type logTotals struct {
+	Last int   `xorm:"'last_line'"`
+	Size int64 `xorm:"'data_size'"`
+}
+
+// LogMeta tells the lines of the step's log, the size of their data and
+// the time of the last of them, without loading the data.
+func (s storage) LogMeta(ctx context.Context, step *model.Step) (service_log.Meta, error) {
+	var totals logTotals
+	has, err := s.engine.Context(ctx).Table(new(model.LogEntry)).
+		Select("COALESCE(MAX(line), -1) AS last_line, COALESCE(SUM(LENGTH(data)), 0) AS data_size").
+		Where("step_id = ?", step.ID).Get(&totals)
+	if err != nil || !has || totals.Last < 0 {
+		return service_log.Meta{}, err
+	}
+	last := new(model.LogEntry)
+	if _, err := s.engine.Context(ctx).Cols("time").Where("step_id = ? AND line = ?", step.ID, totals.Last).Get(last); err != nil {
+		return service_log.Meta{}, err
+	}
+	return service_log.Meta{Lines: totals.Last + 1, Bytes: totals.Size, Time: last.Time}, nil
 }
 
 // logStream is LogStreamFrom with its page and batch sizes: pages of

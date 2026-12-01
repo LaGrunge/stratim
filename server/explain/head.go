@@ -15,6 +15,7 @@
 package explain
 
 import (
+	"bytes"
 	"strings"
 )
 
@@ -31,10 +32,10 @@ const (
 	headAfter  = 30
 )
 
-// headMarks are what the rules look for, and what tells them a failure is
-// none: of the lines before the end of a log, those with one of them are
+// headMarkList are what the rules look for, and what tells them a failure
+// is none: of the lines before the end of a log, those with one of them are
 // kept.
-var headMarks = containsAny(append(append(append([]string{
+var headMarkList = append(append(append([]string{
 	// MTR
 	"[ fail ]", "[ retry-pass ]", "[ retry-fail ]", "Failing test(s):", "Completed: All ", "mysql-test-run",
 	"mariadb-test-run", "mysqltest: ",
@@ -45,7 +46,29 @@ var headMarks = containsAny(append(append(append([]string{
 	"CMake Error", "FAILED: ", "ninja: error: ", "ninja: build stopped", "error: ", "Assertion `",
 	// debhelper
 	"missing files, aborting", dhCannotFind,
-}, crashMarks...), linkerMarks...), oomMarks...)...)
+}, crashMarks...), linkerMarks...), oomMarks...)
+
+var headMarks = containsAny(headMarkList...)
+
+// headHints are bytes one of which a line has if it may be a mark: what
+// headMark looks for, checked before the line is made a string.
+var headHints = func() [][]byte {
+	hints := [][]byte{[]byte("panic: "), []byte("fatal error: "), []byte(" Killed ")}
+	for _, m := range headMarkList {
+		hints = append(hints, []byte(m))
+	}
+	return hints
+}()
+
+// mayBeHeadMark tells, without allocating, a line headMark may tell.
+func mayBeHeadMark(text []byte) bool {
+	for _, h := range headHints {
+		if bytes.Contains(text, h) {
+			return true
+		}
+	}
+	return false
+}
 
 // headMark tells a line the rules may look for.
 func headMark(s string) bool {
@@ -56,43 +79,61 @@ func headMark(s string) bool {
 
 // head keeps, of the lines before the end of a log, those that look like
 // causes and the lines around them, the first ones first, up to HeadLines
-// lines and HeadBytes bytes.
+// lines and HeadBytes bytes. A line is made a string only when it is kept.
 type head struct {
 	lines []Line
 	size  int
-	// before holds the last lines not kept, after counts the lines still
-	// kept after the last mark.
-	before []Line
-	after  int
-	full   bool
+	// before holds the last lines not kept, as a ring from start, and after
+	// counts the lines still kept after the last mark.
+	before      [headBefore]headLine
+	start, held int
+	after       int
+	full        bool
 }
 
-// add looks at the next line of the log.
-func (h *head) add(l Line) {
+// headLine is a line of the ring of a head, its text reused.
+type headLine struct {
+	n    int
+	text []byte
+}
+
+// add looks at the next line of the log, n, without its escape sequences;
+// text is not kept.
+func (h *head) add(n int, text []byte) {
 	if h.full {
 		return
 	}
 	switch {
-	case headMark(l.Text):
-		for _, b := range h.before {
-			h.keep(b)
+	case mayBeHeadMark(text) && headMark(string(text)):
+		for i := range h.held {
+			b := &h.before[(h.start+i)%headBefore]
+			h.keep(b.n, b.text)
 		}
-		h.before = h.before[:0]
-		h.keep(l)
+		h.start, h.held = 0, 0
+		h.keep(n, text)
 		h.after = headAfter
 	case h.after > 0:
 		h.after--
-		h.keep(l)
+		h.keep(n, text)
 	default:
-		if len(h.before) == headBefore {
-			h.before = append(h.before[:0], h.before[1:]...)
+		i := (h.start + h.held) % headBefore
+		if h.held == headBefore {
+			h.start = (h.start + 1) % headBefore
+		} else {
+			h.held++
 		}
-		h.before = append(h.before, l)
+		h.before[i].n = n
+		// enough to be cut as keep cuts it
+		h.before[i].text = append(h.before[i].text[:0], text[:min(len(text), MaxLineBytes+1)]...)
 	}
 }
 
-func (h *head) keep(l Line) {
-	if h.full || len(h.lines) == HeadLines || h.size+len(l.Text) > HeadBytes {
+func (h *head) keep(n int, text []byte) {
+	if h.full {
+		return
+	}
+	l := Line{N: n, Text: truncateBytes(string(text), MaxLineBytes)}
+	if len(h.lines) == HeadLines || h.size+len(l.Text) > HeadBytes {
 		h.full = true
 		return
 	}

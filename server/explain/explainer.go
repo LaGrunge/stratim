@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"golang.org/x/sync/singleflight"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
@@ -41,6 +42,10 @@ const (
 
 	// DefaultCacheSize is how many steps' results are kept.
 	DefaultCacheSize = 1024
+
+	// PartialTTL is how long the result of a log not looked through whole
+	// in time is kept: asked again within it, it is not read again.
+	PartialTTL = time.Minute
 
 	// Of a store that reads a log only whole, a result is kept as final
 	// once it was found wholeLogGrace after the step finished: the lines an
@@ -82,10 +87,11 @@ type Result struct {
 // Explainer explains steps from their logs and keeps the results of the
 // steps that failed and ended.
 type Explainer struct {
-	logs  Logs
-	whole bool
-	cache *cache
-	now   func() time.Time
+	flight singleflight.Group
+	logs   Logs
+	whole  bool
+	cache  *cache
+	now    func() time.Time
 }
 
 // Options configure an explainer; zero fields take the defaults.
@@ -115,7 +121,8 @@ var errPanicked = errors.New("explaining the step failed")
 // late were stored, and after a restart of the server. Of a store that reads
 // a log only whole, the last line is not asked: a result found
 // wholeLogGrace after the step finished is final, an earlier one is found
-// again.
+// again. A result of a log too long to look through whole in time is kept
+// PartialTTL. A step asked for at once by several is explained once.
 func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -125,14 +132,32 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 		}
 	}()
 
+	// the explanations of a step asked at once are found once, with the
+	// context of the first that asked
+	key := fmt.Sprintf("%d/%s/%d", step.ID, step.State, step.Finished)
+	v, err, _ := x.flight.Do(key, func() (any, error) { return x.explain(ctx, step) })
+	if err != nil {
+		return nil, err
+	}
+	r, _ = v.(*Result) // it is
+	return r, nil
+}
+
+// explain is Explain without its guards.
+func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, error) {
 	final := !step.Running() && step.Failing()
 	if final {
-		if cached, last, at, ok := x.cache.get(step.ID); ok {
-			if x.whole {
+		if cached, last, at, whole, ok := x.cache.get(step.ID); ok {
+			switch {
+			case !whole:
+				if x.now().Before(at.Add(PartialTTL)) {
+					return cached, nil
+				}
+			case x.whole:
 				if at.Unix() >= step.Finished+int64(wholeLogGrace/time.Second) {
 					return cached, nil
 				}
-			} else {
+			default:
 				current, err := x.logs.LogLastLine(ctx, step)
 				if err != nil {
 					return nil, err
@@ -154,7 +179,7 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 	if err != nil {
 		return nil, err
 	}
-	r = &Result{
+	r := &Result{
 		StepID:    step.ID,
 		Status:    string(step.State),
 		ExitCode:  step.ExitCode,
@@ -164,11 +189,10 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 		Whole:     whole,
 		Untrusted: true,
 	}
-	// a result of a log not looked through whole is not kept: it is found
-	// again, given the time
-	final = final && whole
 	if final {
-		x.cache.put(step.ID, r, last, found)
+		// a result of a log not looked through whole is kept PartialTTL, then
+		// found again
+		x.cache.put(step.ID, r, last, found, whole)
 	}
 	return r, nil
 }
@@ -245,7 +269,7 @@ func readHead(ctx context.Context, logs Logs, step *model.Step, end int, h *head
 			return errHeadRead
 		}
 		buf = ansi.StripLine(buf[:0], entry.Data)
-		h.add(Line{N: entry.Line + 1, Text: truncateBytes(string(buf), MaxLineBytes)})
+		h.add(entry.Line+1, buf)
 		return nil
 	})
 	switch {
@@ -298,7 +322,7 @@ func readTail(ctx context.Context, logs Logs, step *model.Step, h *head) ([]Line
 		for len(tail) > TailLines || size > TailBytes {
 			size -= len(tail[0].Text)
 			if h != nil {
-				h.add(tail[0])
+				h.add(tail[0].N, []byte(tail[0].Text))
 			}
 			tail[0] = Line{}
 			tail = tail[1:]
@@ -330,34 +354,36 @@ type cacheEntry struct {
 	// it was found.
 	last int
 	at   time.Time
+	// whole is that of the result
+	whole bool
 }
 
 func newCache(size int) *cache {
 	return &cache{size: size, order: list.New(), byID: make(map[int64]*list.Element)}
 }
 
-func (c *cache) get(stepID int64) (*Result, int, time.Time, bool) {
+func (c *cache) get(stepID int64) (*Result, int, time.Time, bool, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	el, ok := c.byID[stepID]
 	if !ok {
-		return nil, 0, time.Time{}, false
+		return nil, 0, time.Time{}, false, false
 	}
 	c.order.MoveToFront(el)
 	entry := entryOf(el)
-	return entry.result, entry.last, entry.at, true
+	return entry.result, entry.last, entry.at, entry.whole, true
 }
 
-func (c *cache) put(stepID int64, r *Result, last int, at time.Time) {
+func (c *cache) put(stepID int64, r *Result, last int, at time.Time, whole bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.byID[stepID]; ok {
 		entry := entryOf(el)
-		entry.result, entry.last, entry.at = r, last, at
+		entry.result, entry.last, entry.at, entry.whole = r, last, at, whole
 		c.order.MoveToFront(el)
 		return
 	}
-	c.byID[stepID] = c.order.PushFront(&cacheEntry{stepID: stepID, result: r, last: last, at: at})
+	c.byID[stepID] = c.order.PushFront(&cacheEntry{stepID: stepID, result: r, last: last, at: at, whole: whole})
 	for c.order.Len() > c.size {
 		oldest := c.order.Back()
 		c.order.Remove(oldest)

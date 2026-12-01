@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,20 +112,101 @@ func (s slowHead) LogStreamFrom(ctx context.Context, step *model.Step, from int,
 }
 
 // A log whose start cannot be read in time is explained from its end, and
-// the result is not kept: it is found again when asked again.
+// the result is kept PartialTTL: then it is found again.
 func TestExplainOfAHeadTooSlow(t *testing.T) {
 	logs := slowHead{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, earlyFailureLog())})}
-	x := New(logs, Options{})
-	for range 2 {
+	now := time.Unix(1000, 0)
+	x := New(logs, Options{Now: func() time.Time { return now }})
+	explain := func() *Result {
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
 		r, err := x.Explain(ctx, failedStep(1))
-		cancel()
 		require.NoError(t, err)
-		assert.False(t, r.Whole)
-		require.NotEmpty(t, r.Causes)
-		assert.Equal(t, GenericKind, r.Causes[0].Kind, "the end says only that ninja stopped")
+		return r
 	}
-	assert.EqualValues(t, 2, logs.streams.Load(), "the tail read twice: the result is not kept")
+	r := explain()
+	assert.False(t, r.Whole)
+	require.NotEmpty(t, r.Causes)
+	assert.Equal(t, GenericKind, r.Causes[0].Kind, "the end says only that ninja stopped")
+	assert.EqualValues(t, 1, logs.streams.Load())
+
+	now = now.Add(PartialTTL - time.Second)
+	assert.Same(t, r, explain(), "kept a while")
+	assert.EqualValues(t, 1, logs.streams.Load())
+
+	now = now.Add(time.Second)
+	assert.NotSame(t, r, explain(), "then found again")
+	assert.EqualValues(t, 2, logs.streams.Load())
+}
+
+// headThenSlow serves the lines of a log before line stall at once, then
+// waits for its context.
+type headThenSlow struct {
+	*fakeLogs
+	stall int
+}
+
+func (s headThenSlow) LogStreamFrom(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error) error {
+	if from > 0 {
+		return s.fakeLogs.LogStreamFrom(ctx, step, from, fn)
+	}
+	for _, e := range s.entriesOf(step.ID) {
+		if e.Line == s.stall {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		if err := fn(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Of a start read in part by the time, what was read is looked at.
+func TestExplainOfAHeadReadInPart(t *testing.T) {
+	logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, earlyFailureLog())}), 100}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	r, err := New(logs, Options{}).Explain(ctx, failedStep(1))
+	require.NoError(t, err)
+	assert.False(t, r.Whole)
+	require.NotEmpty(t, r.Causes)
+	assert.Equal(t, "ninja", r.Causes[0].Kind)
+	assert.Equal(t, 4, r.Causes[0].Line)
+}
+
+// A log one line longer than its tail has its first line read before it.
+func TestExplainOfAHeadOfOneLine(t *testing.T) {
+	var log strings.Builder
+	log.WriteString("a.cc:1:2: error: boom\n")
+	for i := range TailLines {
+		fmt.Fprintf(&log, "line %d\n", i)
+	}
+	logs := newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log.String())})
+	r, err := New(logs, Options{}).Explain(t.Context(), failedStep(1))
+	require.NoError(t, err)
+	assert.Equal(t, 2, r.From)
+	assert.True(t, r.Whole)
+	assert.Equal(t, "compile", r.Causes[0].Kind)
+	assert.Equal(t, 1, r.Causes[0].Line)
+	assert.EqualValues(t, TailLines+2, logs.read.Load(), "the tail, the line before it and the first of the tail again, which ends the start")
+}
+
+// Asked at once, a step is explained once.
+func TestExplainAtOnceReadsOnce(t *testing.T) {
+	logs := newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, "a.cc:1:2: error: boom\n")})
+	logs.delay = 50 * time.Millisecond
+	x := New(logs, Options{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			r, err := x.Explain(t.Context(), &model.Step{ID: 1, State: model.StatusRunning, ExitCode: 1})
+			assert.NoError(t, err)
+			assert.Equal(t, "compile", r.Causes[0].Kind)
+		})
+	}
+	wg.Wait()
+	assert.Less(t, logs.streams.Load(), int32(4), "running: not kept, but shared")
 }
 
 // Of the start of a log, the first lines that look like causes are kept,
@@ -134,7 +216,7 @@ func TestHeadKeepsTheFirstMarks(t *testing.T) {
 	n := 0
 	add := func(text string) {
 		n++
-		h.add(Line{N: n, Text: text})
+		h.add(n, []byte(text))
 	}
 	for range 10 {
 		add("noise")
@@ -154,6 +236,13 @@ func TestHeadKeepsTheFirstMarks(t *testing.T) {
 	assert.Equal(t, 6, h.lines[0].N, "the first ones kept")
 	add("c.cc:1:2: error: last")
 	assert.Len(t, h.lines, HeadLines)
+
+	big := &head{}
+	for i := 1; !big.full; i++ {
+		big.add(i, []byte("x.cc:1:2: error: "+strings.Repeat("y", 1000)))
+	}
+	assert.Less(t, len(big.lines), HeadLines, "full by its bytes first")
+	assert.LessOrEqual(t, big.size, HeadBytes)
 
 	for _, s := range []string{"panic: boom", "3: [  FAILED  ] A.B (1 ms)", "Segmentation fault", "CMake Error at x:1"} {
 		assert.True(t, headMark(s), s)

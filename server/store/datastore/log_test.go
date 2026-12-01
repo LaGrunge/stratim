@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -372,4 +373,26 @@ func TestLogAppendRefusesTheLinesItHas(t *testing.T) {
 		return nil
 	}))
 	assert.Equal(t, []int{0, 1, 2, 3, 4, 5}, got)
+}
+
+// The meta of a log is told from its lines' index and sizes, the time of
+// its last line whatever the times before.
+func TestLogMeta(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.LogEntry))
+	defer closer()
+
+	m, err := store.LogMeta(t.Context(), &model.Step{ID: 2})
+	require.NoError(t, err)
+	assert.Equal(t, service_log.Meta{}, m, "no log")
+
+	step := &model.Step{ID: 1}
+	require.NoError(t, store.LogAppend(t.Context(), step, []*model.LogEntry{
+		{StepID: 1, Line: 0, Time: 9, Data: []byte("abc")},
+		{StepID: 1, Line: 1, Time: 3},
+		{StepID: 1, Line: 4, Time: 5, Data: []byte("de")},
+	}))
+	m, err = store.LogMeta(t.Context(), step)
+	require.NoError(t, err)
+	assert.Equal(t, service_log.Meta{Lines: 5, Bytes: 5, Time: 5}, m)
+	var _ service_log.MetaReader = store
 }
