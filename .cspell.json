@@ -11,6 +11,7 @@
   "words": [
     "menuitemcheckbox",
     "menuitemradio",
+    "prefs",
     "abool",
     "addgroup",
     "adduser",
