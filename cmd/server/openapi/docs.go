@@ -7252,7 +7252,7 @@ const docTemplate = `{
                     }
                 },
                 "schedule": {
-                    "description": "Schedule and NextAt are a cron's.",
+                    "description": "Schedule and NextAt are a cron's, told to those who may push.",
                     "type": "string"
                 },
                 "state": {

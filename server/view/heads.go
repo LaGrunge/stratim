@@ -56,7 +56,7 @@ type HeadView struct {
 	// Name is the branch's or the cron's.
 	Name   string `json:"name"`
 	Branch string `json:"branch"`
-	// Schedule and NextAt are a cron's.
+	// Schedule and NextAt are a cron's, told to those who may push.
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
 	// State is that of the newest run that ended green or red, or running
@@ -137,6 +137,8 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 		if err != nil {
 			return nil, err
 		}
+		// a cron's schedule is told to those who may push, as its settings are
+		mayPush := len(crons) > 0 && a.CanPush(repo)
 		for _, cron := range crons {
 			if !cron.Enabled {
 				continue
@@ -151,10 +153,11 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 			if branch == "" {
 				branch = repo.Branch
 			}
-			rows = append(rows, row{repo: repo, runs: runs, view: HeadView{
-				Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch,
-				Schedule: cron.Schedule, NextAt: TimeAt(cron.NextExec),
-			}})
+			v := HeadView{Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch}
+			if mayPush {
+				v.Schedule, v.NextAt = cron.Schedule, TimeAt(cron.NextExec)
+			}
+			rows = append(rows, row{repo: repo, runs: runs, view: v})
 		}
 	}
 	// the workflows and causes of every run, in one read

@@ -394,7 +394,7 @@ The commits are those with pipelines, the oldest first, and the head commit last
 }
 ```
 
-The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs, `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`. The red rows come first, then the running ones, then by repository, the branch before its crons.
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs, `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
 
 The three answers have an `ETag` and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
 

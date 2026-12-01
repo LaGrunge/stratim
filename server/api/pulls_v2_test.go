@@ -17,10 +17,12 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -274,11 +276,44 @@ func TestHeadsV2(t *testing.T) {
 	assert.Equal(t, view.HeadCron, cron.Kind)
 	assert.Equal(t, "nightly", cron.Name)
 	assert.Equal(t, "main", cron.Branch, "the repo's default branch")
-	assert.Equal(t, "@daily", cron.Schedule)
-	assert.Equal(t, view.TimeAt(2000), cron.NextAt)
+	assert.Empty(t, cron.Schedule, "the user may only read: no schedule")
+	assert.Empty(t, cron.NextAt)
 	assert.Equal(t, view.HeadGreen, cron.State)
 	assert.Nil(t, cron.RedSince)
 	require.Len(t, cron.Runs, 1)
 	assert.Equal(t, nightly.ID, cron.Runs[0].ID)
 	assert.Equal(t, []view.StepView{}, cron.FailedSteps)
+}
+
+// A cron's schedule and next run are told to those who may push, as its
+// settings are; its row and runs to every reader.
+func TestHeadsV2CronScheduleForPushers(t *testing.T) {
+	env := newEventsV2Env(t)
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}))
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Commit: "a1", Status: model.StatusSuccess}, wf{"build", model.StatusSuccess})
+
+	cronOf := func(header http.Header) view.HeadView {
+		t.Helper()
+		status, body := env.call(t, http.MethodGet, "/api/v2/heads?repo=me/mine", header, nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		var list view.HeadList
+		require.NoError(t, json.Unmarshal(body, &list))
+		require.Len(t, list.Items, 1)
+		require.Len(t, list.Items[0].Runs, 1, "the runs to every reader")
+		return list.Items[0]
+	}
+	reader := cronOf(userAuth(t, env.user))
+	assert.Equal(t, "nightly", reader.Name)
+	assert.Empty(t, reader.Schedule, "a reader")
+	assert.Empty(t, reader.NextAt)
+
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+	pusher := cronOf(userAuth(t, env.user))
+	assert.Equal(t, "@daily", pusher.Schedule, "one who may push")
+	assert.Equal(t, view.TimeAt(2000), pusher.NextAt)
+
+	readBot := env.createBot(t, BotTokenRequest{Name: "reader", Scopes: []model.BotScope{model.BotScopeRead}})
+	assert.Empty(t, cronOf(botAuth(readBot.Token)).Schedule, "a bot token without the restart scope")
+	restartBot := env.createBot(t, BotTokenRequest{Name: "restarter", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeRestart}})
+	assert.Equal(t, "@daily", cronOf(botAuth(restartBot.Token)).Schedule, "a bot token that may restart, of one who may push")
 }
