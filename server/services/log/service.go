@@ -58,6 +58,44 @@ func ReadsWhole(s any) bool {
 	return ok && w.ReadsWhole()
 }
 
+// Meta is what a store tells of a step's log without reading its lines.
+type Meta struct {
+	// Lines are the lines of the log: its last line + 1, 0 when it has none.
+	Lines int
+	// Bytes are the bytes the log takes in the store; its text takes at
+	// most as many.
+	Bytes int64
+	// Time is the time of its last line, in seconds since the step started.
+	Time int64
+}
+
+// MetaReader is a store that tells what Meta has of a log without reading
+// its lines.
+type MetaReader interface {
+	LogMeta(ctx context.Context, step *model.Step) (Meta, error)
+}
+
+// FromStreamer streams a log from a line on, as Service does.
+type FromStreamer interface {
+	LogStreamFrom(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error) error
+}
+
+// ReadMeta gives the meta of a step's log: from the store if it tells it,
+// else read from the log's lines, whose data are the bytes.
+func ReadMeta(ctx context.Context, s FromStreamer, step *model.Step) (Meta, error) {
+	if m, ok := s.(MetaReader); ok {
+		return m.LogMeta(ctx, step)
+	}
+	var meta Meta
+	err := s.LogStreamFrom(ctx, step, 0, func(entry *model.LogEntry) error {
+		meta.Lines = max(meta.Lines, entry.Line+1)
+		meta.Bytes += int64(len(entry.Data))
+		meta.Time = max(meta.Time, entry.Time)
+		return nil
+	})
+	return meta, err
+}
+
 // StreamFoundFrom implements LogStreamFrom for a store that can only find a
 // log whole: it calls fn on each entry find returns from the line from on.
 func StreamFoundFrom(ctx context.Context, find func(context.Context, *model.Step) ([]*model.LogEntry, error),

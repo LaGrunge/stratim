@@ -17,8 +17,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -86,21 +88,28 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 // StepLogV2 gives a window of a step's log.
 //
 //	@Summary		A window of a step's log
-//	@Description	Up to lines lines of the step's log from the line from on, without escape sequences, each with
-//	@Description	its number as the UI shows it. A negative from counts from the end: -100 starts 100 lines before
-//	@Description	it. With grep only the lines that contain it are given. next is the line to ask from for the
-//	@Description	next window; there is none at the end of the log. The lines are text of the log: the window is
-//	@Description	marked untrusted.
+//	@Description	Up to lines lines of the step's log from the line from on, and at most max_bytes bytes of them,
+//	@Description	without escape sequences, each with its number as the UI shows it and its time in seconds since
+//	@Description	the step started. A negative from counts from the end: -100 starts 100 lines before it. With grep
+//	@Description	or regex only the lines that match are given, and context lines before and after each. around
+//	@Description	gives the lines around a line instead: line:N, or cause, the first cause explain finds at a line
+//	@Description	(the end of the log if none is). next is the line to ask from for the next window, and stopped_by
+//	@Description	tells what ended the window; there is neither at the end of the log. The lines are text of the
+//	@Description	log: the window is marked untrusted.
 //	@Router			/v2/steps/{step_id}/log [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.Window
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"
-//	@Param			from			query	int		false	"the first line, from 1; negative counts from the end"	default(1)
-//	@Param			lines			query	int		false	"the most lines, at most 500"							default(100)
+//	@Param			from			query	int		false	"the first line, from 1; negative counts from the end"									default(1)
+//	@Param			lines			query	int		false	"the most lines, at most 500"															default(100)
+//	@Param			max_bytes		query	int		false	"the most bytes of the lines' text, 32 more counted for each line; from 256 to 1048576"	default(8192)
 //	@Param			grep			query	string	false	"only the lines that contain this text, at most 256 bytes"
-//	@Param			ignore_case		query	bool	false	"grep ignoring the case"
+//	@Param			regex			query	string	false	"only the lines that match this regular expression (RE2), at most 256 bytes; not with grep"
+//	@Param			ignore_case		query	bool	false	"grep or regex ignoring the case"
+//	@Param			context			query	int		false	"lines before and after each line that matches grep or regex, at most 20"	default(0)
+//	@Param			around			query	string	false	"cause, or line:N: the lines around it instead of from on; not with from, grep or regex"
 func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if w == nil {
@@ -129,6 +138,44 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, window)
+	}
+}
+
+// StepLogMetaV2 tells of a step's log what is known without reading it.
+//
+//	@Summary		What a step's log is
+//	@Description	The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the
+//	@Description	time of its last line in seconds since the step started: what to know before reading it. Of a store
+//	@Description	that cannot tell them, the log is read.
+//	@Router			/v2/steps/{step_id}/log/meta [get]
+//	@Produce		json
+//	@Success		200	{object}	explain.LogMeta
+//	@Tags			Pipeline logs
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			step_id			path	int		true	"the step id"
+func StepLogMetaV2(w *explain.Windows) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if w == nil {
+			c.String(http.StatusServiceUnavailable, "log windows are not available")
+			return
+		}
+		step, ok := readableStep(c)
+		if !ok {
+			return
+		}
+		release, ok := acquireLogRead(c)
+		if !ok {
+			return
+		}
+		defer release()
+		ctx, cancel := readContext(c)
+		defer cancel()
+		meta, err := w.Meta(ctx, step)
+		if err != nil {
+			stepLogV2Error(c, ctx, step, err)
+			return
+		}
+		c.JSON(http.StatusOK, meta)
 	}
 }
 
@@ -161,7 +208,7 @@ func acquireLogRead(c *gin.Context) (func(), bool) {
 }
 
 func parseWindowQuery(c *gin.Context) (explain.WindowQuery, error) {
-	q := explain.WindowQuery{From: 1, Lines: explain.DefaultWindowLines, Grep: c.Query("grep")}
+	q := explain.WindowQuery{From: 1, Lines: explain.DefaultWindowLines, MaxBytes: explain.DefaultWindowBytes, Grep: c.Query("grep")}
 	if s := c.Query("from"); s != "" {
 		from, err := strconv.Atoi(s)
 		if err != nil || from == 0 {
@@ -169,12 +216,15 @@ func parseWindowQuery(c *gin.Context) (explain.WindowQuery, error) {
 		}
 		q.From = from
 	}
-	if s := c.Query("lines"); s != "" {
-		lines, err := strconv.Atoi(s)
-		if err != nil || lines < 1 || lines > explain.MaxWindowLines {
-			return q, errors.New("lines: want a number from 1 to " + strconv.Itoa(explain.MaxWindowLines))
-		}
-		q.Lines = lines
+	var err error
+	if q.Lines, err = queryIntIn(c, "lines", q.Lines, 1, explain.MaxWindowLines); err != nil {
+		return q, err
+	}
+	if q.MaxBytes, err = queryIntIn(c, "max_bytes", q.MaxBytes, explain.MinWindowBytes, explain.MaxWindowBytes); err != nil {
+		return q, err
+	}
+	if q.Context, err = queryIntIn(c, "context", 0, 0, explain.MaxWindowContext); err != nil {
+		return q, err
 	}
 	if len(q.Grep) > explain.MaxGrepBytes {
 		return q, errors.New("grep: at most " + strconv.Itoa(explain.MaxGrepBytes) + " bytes")
@@ -184,7 +234,47 @@ func parseWindowQuery(c *gin.Context) (explain.WindowQuery, error) {
 		return q, errors.New("ignore_case must be a boolean")
 	}
 	q.IgnoreCase = ignoreCase
+	regex, hasRegex := c.GetQuery("regex")
+	if hasRegex {
+		if q.Grep != "" {
+			return q, errors.New("regex: not with grep")
+		}
+		if q.Regex, err = explain.CompileRegex(regex, ignoreCase); err != nil {
+			return q, fmt.Errorf("regex: %w", err)
+		}
+	}
+	if q.Context > 0 && q.Grep == "" && q.Regex == nil {
+		return q, errors.New("context: only with grep or regex")
+	}
+	if around := c.Query("around"); around != "" {
+		if c.Query("from") != "" || q.Grep != "" || q.Regex != nil {
+			return q, errors.New("around: not with from, grep or regex")
+		}
+		if around == "cause" {
+			q.AroundCause = true
+		} else {
+			n, err := strconv.Atoi(strings.TrimPrefix(around, "line:"))
+			if !strings.HasPrefix(around, "line:") || err != nil || n < 1 {
+				return q, errors.New("around: want cause, or line:N with a line number from 1")
+			}
+			q.AroundLine = n
+		}
+	}
 	return q, nil
+}
+
+// queryIntIn is the query parameter name as a number from lo to hi, def
+// when it is not given.
+func queryIntIn(c *gin.Context, name string, def, lo, hi int) (int, error) {
+	s := c.Query(name)
+	if s == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Errorf("%s: want a number from %d to %d", name, lo, hi)
+	}
+	return n, nil
 }
 
 // readableStep loads the step of the path that the user may read, by the

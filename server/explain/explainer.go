@@ -65,10 +65,15 @@ type Result struct {
 	// Causes are the causes found, the first cause first; none when the
 	// step did not fail.
 	Causes []Cause `json:"causes"`
-	// Lines are the lines of the log; From is the first of them the rules
-	// looked at.
+	// Lines are the lines of the log; From is the first of its end the
+	// rules looked at all of.
 	Lines int `json:"lines"`
 	From  int `json:"from,omitempty"`
+	// Whole tells that the rules looked through the whole log: of the lines
+	// before From, at those that look like causes and the lines around
+	// them, up to HeadLines lines. A log too long to read through in time
+	// is not, and its result is found again when asked again.
+	Whole bool `json:"whole"`
 	// Untrusted is always true: the titles and excerpts are text of the
 	// log.
 	Untrusted bool `json:"untrusted"`
@@ -140,11 +145,11 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 	}
 
 	found := x.now()
-	tail, last, err := ReadTail(ctx, x.logs, step)
+	lines, from, last, whole, err := x.read(ctx, step)
 	if err != nil {
 		return nil, err
 	}
-	in := &Input{Lines: tail, ExitCode: step.ExitCode, State: step.State, Error: step.Error}
+	in := &Input{Lines: lines, ExitCode: step.ExitCode, State: step.State, Error: step.Error}
 	causes, err := Analyze(ctx, in)
 	if err != nil {
 		return nil, err
@@ -155,11 +160,13 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 		ExitCode:  step.ExitCode,
 		Causes:    causes,
 		Lines:     last + 1,
+		From:      from,
+		Whole:     whole,
 		Untrusted: true,
 	}
-	if len(tail) > 0 {
-		r.From = tail[0].N
-	}
+	// a result of a log not looked through whole is not kept: it is found
+	// again, given the time
+	final = final && whole
 	if final {
 		x.cache.put(step.ID, r, last, found)
 	}
@@ -174,12 +181,96 @@ func (x *Explainer) Forget(stepID int64) {
 // errLogTooSlow ends reading a log whose context is done.
 var errLogTooSlow = errors.New("reading the log took too long")
 
+// errHeadRead ends reading the start of a log once it was read up to its end
+// or as far as lines are kept of it.
+var errHeadRead = errors.New("the start of the log is read")
+
+// headShare is the share of the time left that reading the start of a log
+// takes at most; the rest is for the rules.
+const headShare = 0.75
+
+// read reads what the rules look at of a step's log: its end, as ReadTail
+// reads it, and of a step that failed the lines before it that look like
+// causes, the first ones first, as head keeps them. It gives the lines, the
+// first line of the end, the line of the log's last entry (-1 when it has
+// none), and whether the start was read through in time. Of a store that
+// reads a log only whole, the log is read once.
+func (x *Explainer) read(ctx context.Context, step *model.Step) (lines []Line, from, last int, whole bool, err error) {
+	failing := failed(&Input{ExitCode: step.ExitCode, State: step.State})
+	var h *head
+	if failing {
+		h = &head{}
+	}
+	// of a store that reads a log only whole, the lines before the end are
+	// those the tail lets go; of another, they are read after it
+	evicted := h
+	if !x.whole {
+		evicted = nil
+	}
+	tail, last, err := readTail(ctx, x.logs, step, evicted)
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	if len(tail) > 0 {
+		from = tail[0].N
+	}
+	whole = true
+	if failing && !x.whole && from > 1 {
+		whole, err = readHead(ctx, x.logs, step, from-1, h)
+		if err != nil {
+			return nil, 0, 0, false, err
+		}
+	}
+	if h == nil || len(h.lines) == 0 {
+		return tail, from, last, whole, nil
+	}
+	return append(h.lines, tail...), from, last, whole, nil
+}
+
+// readHead reads the lines of a log before the line end into h, for at most
+// headShare of the time left: false when that is not enough.
+func readHead(ctx context.Context, logs Logs, step *model.Step, end int, h *head) (bool, error) {
+	headCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		headCtx, cancel = context.WithDeadline(ctx, time.Now().Add(time.Duration(float64(time.Until(deadline))*headShare)))
+		defer cancel()
+	}
+	var buf []byte
+	err := logs.LogStreamFrom(headCtx, step, 0, func(entry *model.LogEntry) error {
+		if headCtx.Err() != nil {
+			return errLogTooSlow
+		}
+		if entry.Line >= end || h.full {
+			return errHeadRead
+		}
+		buf = ansi.StripLine(buf[:0], entry.Data)
+		h.add(Line{N: entry.Line + 1, Text: truncateBytes(string(buf), MaxLineBytes)})
+		return nil
+	})
+	switch {
+	case err == nil, errors.Is(err, errHeadRead):
+		return true, nil
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	case headCtx.Err() != nil:
+		return false, nil
+	}
+	return false, err
+}
+
 // ReadTail reads the end of a step's log, its last TailLines lines and at
 // most TailBytes bytes of them, without their escape sequences and each cut
 // to MaxLineBytes. Only those lines are read; of a store that reads a log
 // only whole, the log is read once. It also gives the line of the log's last
 // entry, -1 when it has none.
 func ReadTail(ctx context.Context, logs Logs, step *model.Step) ([]Line, int, error) {
+	return readTail(ctx, logs, step, nil)
+}
+
+// readTail is ReadTail that, of a store that reads a log only whole, gives
+// h, if set, the lines before the end as they are read.
+func readTail(ctx context.Context, logs Logs, step *model.Step, h *head) ([]Line, int, error) {
 	from, last := 0, math.MaxInt
 	if !service_log.ReadsWhole(logs) {
 		var err error
@@ -206,6 +297,9 @@ func ReadTail(ctx context.Context, logs Logs, step *model.Step) ([]Line, int, er
 		size += len(text)
 		for len(tail) > TailLines || size > TailBytes {
 			size -= len(tail[0].Text)
+			if h != nil {
+				h.add(tail[0])
+			}
 			tail[0] = Line{}
 			tail = tail[1:]
 		}

@@ -72,7 +72,7 @@ func TestWholeLogsAreReadOnce(t *testing.T) {
 	assert.EqualValues(t, 3, logs.streams.Load(), "final once found a while after")
 	assert.Zero(t, logs.lastLines)
 
-	windows := NewWindows(logs)
+	windows := NewWindows(logs, x)
 	got, err := windows.Window(t.Context(), step, WindowQuery{From: -2, Lines: 1})
 	require.NoError(t, err)
 	assert.Equal(t, []int{2}, numbers(got))

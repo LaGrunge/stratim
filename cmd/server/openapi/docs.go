@@ -5389,7 +5389,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/log": {
             "get": {
-                "description": "Up to lines lines of the step's log from the line from on, without escape sequences, each with\nits number as the UI shows it. A negative from counts from the end: -100 starts 100 lines before\nit. With grep only the lines that contain it are given. next is the line to ask from for the\nnext window; there is none at the end of the log. The lines are text of the log: the window is\nmarked untrusted.",
+                "description": "Up to lines lines of the step's log from the line from on, and at most max_bytes bytes of them,\nwithout escape sequences, each with its number as the UI shows it and its time in seconds since\nthe step started. A negative from counts from the end: -100 starts 100 lines before it. With grep\nor regex only the lines that match are given, and context lines before and after each. around\ngives the lines around a line instead: line:N, or cause, the first cause explain finds at a line\n(the end of the log if none is). next is the line to ask from for the next window, and stopped_by\ntells what ended the window; there is neither at the end of the log. The lines are text of the\nlog: the window is marked untrusted.",
                 "produces": [
                     "application/json"
                 ],
@@ -5428,15 +5428,41 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "integer",
+                        "default": 8192,
+                        "description": "the most bytes of the lines' text, 32 more counted for each line; from 256 to 1048576",
+                        "name": "max_bytes",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "only the lines that contain this text, at most 256 bytes",
                         "name": "grep",
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "only the lines that match this regular expression (RE2), at most 256 bytes; not with grep",
+                        "name": "regex",
+                        "in": "query"
+                    },
+                    {
                         "type": "boolean",
-                        "description": "grep ignoring the case",
+                        "description": "grep or regex ignoring the case",
                         "name": "ignore_case",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "description": "lines before and after each line that matches grep or regex, at most 20",
+                        "name": "context",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "cause, or line:N: the lines around it instead of from on; not with from, grep or regex",
+                        "name": "around",
                         "in": "query"
                     }
                 ],
@@ -5445,6 +5471,43 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/LogWindow"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/steps/{step_id}/log/meta": {
+            "get": {
+                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipeline logs"
+                ],
+                "summary": "What a step's log is",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the step id",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/LogMeta"
                         }
                     }
                 }
@@ -6033,14 +6096,42 @@ const docTemplate = `{
                 "LogEntryProgress"
             ]
         },
+        "LogMeta": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "description": "Bytes are the bytes the log takes in the store; its text takes at\nmost as many.",
+                    "type": "integer"
+                },
+                "lines": {
+                    "description": "Lines are the lines of the log, 0 of none.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is the step's.",
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "time": {
+                    "description": "Time is the time of its last line, in seconds since the step started.",
+                    "type": "integer"
+                }
+            }
+        },
         "LogWindow": {
             "type": "object",
             "properties": {
+                "around": {
+                    "description": "Around is the line the window is around, of a window asked around a\nline or the first cause; none of one around a cause asked of a step\nwith no cause at a line, which is the end of the log instead.",
+                    "type": "integer"
+                },
                 "lines": {
                     "description": "Lines are the lines of the window, without escape sequences.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/explain.Line"
+                        "$ref": "#/definitions/LogWindowLine"
                     }
                 },
                 "next": {
@@ -6050,9 +6141,33 @@ const docTemplate = `{
                 "step_id": {
                     "type": "integer"
                 },
+                "stopped_by": {
+                    "description": "StoppedBy tells what ended the window before the end of the log:\nlines, max_bytes or timeout.",
+                    "type": "string"
+                },
                 "untrusted": {
                     "description": "Untrusted is always true: the lines are text of the log.",
                     "type": "boolean"
+                }
+            }
+        },
+        "LogWindowLine": {
+            "type": "object",
+            "properties": {
+                "match": {
+                    "description": "Match marks, of a window filtered by grep or regex, the lines that\nmatch, as opposed to the lines of context around them.",
+                    "type": "boolean"
+                },
+                "n": {
+                    "description": "N is its number as the UI shows it, from 1.",
+                    "type": "integer"
+                },
+                "t": {
+                    "description": "T is its time, in seconds since the step started.",
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
                 }
             }
         },
@@ -7014,7 +7129,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "lines": {
-                    "description": "Lines are the lines of the log; From is the first of them the rules\nlooked at.",
+                    "description": "Lines are the lines of the log; From is the first of its end the\nrules looked at all of.",
                     "type": "integer"
                 },
                 "status": {
@@ -7025,6 +7140,10 @@ const docTemplate = `{
                 },
                 "untrusted": {
                     "description": "Untrusted is always true: the titles and excerpts are text of the\nlog.",
+                    "type": "boolean"
+                },
+                "whole": {
+                    "description": "Whole tells that the rules looked through the whole log: of the lines\nbefore From, at those that look like causes and the lines around\nthem, up to HeadLines lines. A log too long to read through in time\nis not, and its result is found again when asked again.",
                     "type": "boolean"
                 }
             }
