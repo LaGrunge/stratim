@@ -63,6 +63,28 @@ func TestPipelineViewFailed(t *testing.T) {
 	assert.True(t, steps[1].Ignored)
 }
 
+func TestSummaryPIDs(t *testing.T) {
+	repo := &model.Repo{ID: 7, FullName: "o/r"}
+	// the pids of a pipeline whose workflow 2 was not selected
+	p := &model.Pipeline{ID: 1, Number: 3, Status: model.StatusSuccess, Workflows: []*model.Workflow{
+		{ID: 10, PID: 1, Name: "build", Children: []*model.Step{{ID: 100, PID: 2, PPID: 1, Name: "compile"}}},
+		{ID: 11, PID: 3, Name: "test", Children: []*model.Step{
+			{ID: 101, PID: 5, PPID: 3, Name: "unit"}, {ID: 102, PID: 4, PPID: 3, Name: "clone"},
+		}},
+	}}
+	sum := newSummary(repo, p, pipelineInputs{now: time.Now()}, 1)
+	require.Len(t, sum.Workflows, 2)
+	assert.Equal(t, []int{1, 3}, []int{sum.Workflows[0].PID, sum.Workflows[1].PID})
+	require.Len(t, sum.Workflows[1].Steps, 2)
+	assert.Equal(t, 2, sum.Workflows[0].Steps[0].PID)
+	assert.Equal(t, []int{5, 4}, []int{sum.Workflows[1].Steps[0].PID, sum.Workflows[1].Steps[1].PID}, "as the workflow lists them")
+
+	body, err := json.Marshal(sum.Workflows[1])
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `"pid":3`)
+	assert.Contains(t, string(body), `"pid":5`)
+}
+
 func TestPipelineViewLinks(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r"}
 	p := &model.Pipeline{
