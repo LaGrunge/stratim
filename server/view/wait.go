@@ -41,11 +41,27 @@ var (
 	WaitResubscribed = func() {}
 )
 
-// WaitResult is the answer of a wait that ended: the condition is met, or
-// can no longer be.
+// The reasons of a wait that is not done.
+const (
+	// WaitTimeout is a wait whose timeout passed first.
+	WaitTimeout = "timeout"
+	// WaitStopping is a wait the server stopped: ask again, of another
+	// server or of this one once it is back.
+	WaitStopping = "server_stopping"
+)
+
+// WaitResult is the answer of a wait: done when the condition is met, or
+// can no longer be; else the timeout passed first or the server stops.
 type WaitResult struct {
-	V      int    `json:"v"`
-	Met    bool   `json:"met"`
+	V int `json:"v"`
+	// Done tells the wait is over: the condition is met, or can no longer
+	// be. A wait not done may be asked again.
+	Done bool `json:"done"`
+	// Met tells the condition is met.
+	Met bool `json:"met"`
+	// Reason is why the wait ended: of one done, what met the condition or
+	// made it impossible, such as pipeline_finished or step_failed; of one not
+	// done, timeout or server_stopping. See /api/v2/meta.
 	Reason string `json:"reason"`
 	// Until is the condition waited for.
 	Until string `json:"until"`
@@ -58,8 +74,8 @@ type WaitResult struct {
 	Summary    string       `json:"summary"`
 	// Event is the event after which the wait ended, as the event stream
 	// has it; none when the condition was so already.
-	Event json.RawMessage `json:"event,omitempty" swaggertype:"object"`
-}
+	Event *events.Event `json:"event,omitempty"`
+} //	@name	WaitResult
 
 // WaitOptions are what a wait waits for, and how long.
 type WaitOptions struct {
@@ -72,12 +88,8 @@ type WaitOptions struct {
 
 // WaitOutcome is how a wait ended.
 type WaitOutcome struct {
-	// Result is set when the condition is met, or can no longer be.
+	// Result is the answer, unless the client is gone.
 	Result *WaitResult
-	// Summary is the line of the pipeline of a wait that timed out, or that
-	// the server stopped; "" for one the server stopped whose access to the
-	// repo is not known any more.
-	Summary string
 	// Trigger is the event after which the pipeline was read last, if any:
 	// delivered once the result is.
 	Trigger *events.Record
@@ -147,12 +159,16 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 				return &WaitOutcome{ClientGone: true}, nil
 			case <-o.Stopping:
 				// no more reads of the store: it is closed after the requests
-				return w.stopping(snapshot), nil
+				return w.stopping(snapshot)
 			case <-deadline.C:
 				if snapshot, err = w.load(seen); err != nil {
 					return nil, err
 				}
-				return w.outcome(snapshot, w.check(snapshot, nil), nil)
+				outcome := w.check(snapshot, nil)
+				if !outcome.Done {
+					outcome.Reason = WaitTimeout
+				}
+				return w.outcome(snapshot, outcome, nil)
 			case <-sub.Wake():
 			}
 			var batch *events.Record
@@ -225,8 +241,8 @@ func (w *waiter) load(seen int64) (*model.Pipeline, error) {
 	return pipeline, nil
 }
 
-// outcome is the result of the wait if it is done, else the summary of the
-// pipeline; ErrNotFound if the user may not read the repo any more.
+// outcome is the result of the wait, done or not; ErrNotFound if the user
+// may not read the repo any more.
 func (w *waiter) outcome(p *model.Pipeline, outcome events.Outcome, trigger *events.Record) (*WaitOutcome, error) {
 	allowed, err := w.access.Allowed(w.repo.ID)
 	if err != nil {
@@ -236,33 +252,43 @@ func (w *waiter) outcome(p *model.Pipeline, outcome events.Outcome, trigger *eve
 		return nil, ErrNotFound
 	}
 
-	typical, now := w.s.Durations.Typical(w.access.Store(), w.repo, p), time.Now()
-	line := summary.Line(p, typical, now)
-	if !outcome.Done {
-		return &WaitOutcome{Summary: line}, nil
+	typical := w.s.Durations.Typical(w.access.Store(), w.repo, p)
+	result := w.result(p, outcome, typical)
+	if trigger != nil && outcome.Done {
+		var e events.Event
+		if err := json.Unmarshal(trigger.Data, &e); err != nil {
+			return nil, fmt.Errorf("decode the event of a wait: %w", err)
+		}
+		result.Event = &e
 	}
-	result := &WaitResult{
+	if !outcome.Done {
+		trigger = nil
+	}
+	return &WaitOutcome{Result: result, Trigger: trigger}, nil
+}
+
+// result is the answer of the wait of the pipeline.
+func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.Duration) *WaitResult {
+	now := time.Now()
+	return &WaitResult{
 		V:          events.SchemaVersion,
+		Done:       outcome.Done,
 		Met:        outcome.Met,
 		Reason:     outcome.Reason,
 		Until:      w.until.String(),
 		StepStatus: string(outcome.StepStatus),
 		Pipeline:   newPipelineView(w.repo, p, w.s.links(w.repo), typical, now),
-		Summary:    line,
+		Summary:    summary.Line(p, typical, now),
 	}
-	if trigger != nil {
-		result.Event = json.RawMessage(trigger.Data)
-	}
-	return &WaitOutcome{Result: result, Trigger: trigger}, nil
 }
 
 // stopping is the outcome of a wait the server stops, from the pipeline as
-// it was last read, without reading the store: with its summary if the
-// user may still read the repo as last looked up.
-func (w *waiter) stopping(p *model.Pipeline) *WaitOutcome {
+// it was last read, without reading the store, if the user may still read
+// the repo as last looked up; else a Stopping error.
+func (w *waiter) stopping(p *model.Pipeline) (*WaitOutcome, error) {
 	if !w.access.CachedAllowed(w.repo.ID) {
-		return &WaitOutcome{}
+		return nil, Errorf(Stopping, "the server stops")
 	}
 	typical, _ := w.s.Durations.Cached(w.repo, p)
-	return &WaitOutcome{Summary: summary.Line(p, typical, time.Now())}
+	return &WaitOutcome{Result: w.result(p, events.Outcome{Reason: WaitStopping}, typical)}, nil
 }

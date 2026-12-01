@@ -53,11 +53,11 @@ The calls are kept 30 days; `STRATIM_BOT_TOKEN_AUDIT_RETENTION` (at least `1h`) 
 
 ## API
 
-| Request                                   | Does                                                                                                                                                                               |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/v2/bot-tokens`                 | creates a token: `name`, `scopes`, `repo_ids` (optional), `expires_in_days` (1 to 365, 30 if left out). The answer carries the token in `token`, the only time the server tells it |
-| `GET /api/v2/bot-tokens`                  | lists your tokens, newest first, with their `status`: `active`, `expired` or `revoked`; `?all=true` lists those of all users, for an admin                                         |
-| `DELETE /api/v2/bot-tokens/{token_id}`    | revokes a token; it stays listed                                                                                                                                                   |
-| `GET /api/v2/bot-tokens/{token_id}/calls` | the latest calls of a token, `?limit=` up to 1000                                                                                                                                  |
+| Request                                   | Does                                                                                                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/v2/bot-tokens`                 | creates a token: `name`, `scopes`, `repo_ids` (optional), `expires_in_days` (1 to 365, 30 if left out). The answer carries the token in `token`, the only time the server tells it         |
+| `GET /api/v2/bot-tokens`                  | lists your tokens, newest first, a page at a time (`limit` up to 100, `cursor`), with their `status`: `active`, `expired` or `revoked`; `?all=true` lists those of all users, for an admin |
+| `DELETE /api/v2/bot-tokens/{token_id}`    | revokes a token; it stays listed                                                                                                                                                           |
+| `GET /api/v2/bot-tokens/{token_id}/calls` | the latest calls of a token, newest first, a page at a time: `limit` up to 1000, `cursor`; each with the `http_status` it was answered with                                                |
 
-These need your login or personal access token. The server keeps only a hash of each token.
+These need your login or personal access token. The server keeps only a hash of each token. Times are RFC 3339 in UTC (`created_at`, `expires_at`, `last_used_at`, `revoked_at`, the last two left out until it is so), and errors are those of [API v2](95-events-api.md#errors).

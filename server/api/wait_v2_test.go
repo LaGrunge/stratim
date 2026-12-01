@@ -179,6 +179,17 @@ func result(t *testing.T, resp *http.Response) view.WaitResult {
 	return r
 }
 
+// decodeV2Error reads the error of an answer of API v2.
+func decodeV2Error(t *testing.T, resp *http.Response) ErrorBodyV2 {
+	t.Helper()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "application/json; charset=utf-8", resp.Header.Get("Content-Type"), "%s", body)
+	var e ErrorV2
+	require.NoError(t, json.Unmarshal(body, &e), "%s", body)
+	return e.Error
+}
+
 func received(t *testing.T, done <-chan *http.Response) *http.Response {
 	t.Helper()
 	select {
@@ -210,11 +221,11 @@ func TestWaitV2BadRequests(t *testing.T) {
 	}{
 		{id: p.ID, query: "until=done", status: http.StatusBadRequest},
 		{id: p.ID, query: "until=step:", status: http.StatusBadRequest},
-		{id: p.ID, query: "timeout=abc", status: http.StatusBadRequest},
-		{id: p.ID, query: "timeout=0", status: http.StatusBadRequest},
-		{id: p.ID, query: "timeout=-5s", status: http.StatusBadRequest},
-		{id: p.ID, query: "timeout=26m", status: http.StatusBadRequest},
-		{id: p.ID, query: "timeout=1501", status: http.StatusBadRequest},
+		{id: p.ID, query: "timeout_s=abc", status: http.StatusBadRequest},
+		{id: p.ID, query: "timeout_s=0", status: http.StatusBadRequest},
+		{id: p.ID, query: "timeout_s=-5", status: http.StatusBadRequest},
+		{id: p.ID, query: "timeout_s=90s", status: http.StatusBadRequest},
+		{id: p.ID, query: "timeout_s=1501", status: http.StatusBadRequest},
 		{id: 0, status: http.StatusBadRequest},
 		{id: theirs.ID, status: http.StatusNotFound},
 		{id: 99999, status: http.StatusNotFound},
@@ -270,7 +281,7 @@ func TestWaitV2MetByAnEvent(t *testing.T) {
 	p := env.running(t, env.mine, 1)
 	delivered, _ := sli.Totals(sli.StateToEvent)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "until=failed&timeout=10s")
+	done := env.waitAsync(t.Context(), t, p.ID, "until=failed&timeout_s=10")
 	env.failStep(t, p)
 	env.observe(t, env.mine, p.ID)
 
@@ -285,8 +296,7 @@ func TestWaitV2MetByAnEvent(t *testing.T) {
 	assert.Equal(t, 1, r.Pipeline.StepsFailed)
 	assert.Equal(t, "#1 running · 0/1 ok · 1 failed", r.Summary)
 	require.NotNil(t, r.Event)
-	var e events.Event
-	require.NoError(t, json.Unmarshal(r.Event, &e))
+	e := *r.Event
 	assert.Equal(t, events.StepFailed, e.Type)
 	assert.Equal(t, "test", e.Step)
 	assert.Equal(t, p.ID, e.PipelineID)
@@ -297,7 +307,7 @@ func TestWaitV2NotMetByOtherEvents(t *testing.T) {
 	p := env.running(t, env.mine, 1)
 	other := env.running(t, env.mine, 2)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "until=finished&timeout=10s")
+	done := env.waitAsync(t.Context(), t, p.ID, "until=finished&timeout_s=10")
 	// another pipeline ends, and a step of this one fails: not the end of it
 	env.finish(t, other, model.StatusSuccess)
 	env.observe(t, env.mine, other.ID)
@@ -315,9 +325,8 @@ func TestWaitV2NotMetByOtherEvents(t *testing.T) {
 	r := result(t, received(t, done)) //nolint:bodyclose // result closes it
 	assert.True(t, r.Met)
 	assert.Equal(t, events.ReasonPipelineFinished, r.Reason)
-	var e events.Event
-	require.NoError(t, json.Unmarshal(r.Event, &e))
-	assert.Equal(t, events.PipelineFinished, e.Type)
+	require.NotNil(t, r.Event)
+	assert.Equal(t, events.PipelineFinished, r.Event.Type)
 }
 
 func TestWaitV2Timeout(t *testing.T) {
@@ -329,41 +338,49 @@ func TestWaitV2Timeout(t *testing.T) {
 	p := env.running(t, env.mine, 2)
 
 	started := time.Now()
-	resp := env.wait(t.Context(), t, p.ID, "timeout=200ms", loggedIn)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
-	assert.GreaterOrEqual(t, time.Since(started), 200*time.Millisecond)
-	assert.Equal(t, "#2 running · 0/1 ok · ETA 25m", resp.Header.Get(WaitSummaryHeader))
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	assert.Empty(t, body)
+	r := result(t, env.wait(t.Context(), t, p.ID, "timeout_s=1", loggedIn)) //nolint:bodyclose // result closes it
+	assert.GreaterOrEqual(t, time.Since(started), time.Second)
+	assert.False(t, r.Done)
+	assert.False(t, r.Met)
+	assert.Equal(t, view.WaitTimeout, r.Reason)
+	assert.Equal(t, "finished", r.Until)
+	assert.Equal(t, "#2 running · 0/1 ok · ETA 25m", r.Summary)
+	assert.Equal(t, p.ID, r.Pipeline.ID)
+	assert.Nil(t, r.Event)
+}
+
+// shortWaits makes the default timeout of a wait short, for the test.
+func shortWaits(t *testing.T, d time.Duration) {
+	t.Helper()
+	defaultTimeout := WaitDefaultTimeout
+	WaitDefaultTimeout = d
+	t.Cleanup(func() { WaitDefaultTimeout = defaultTimeout })
 }
 
 func TestWaitV2TimeoutTellsThePipelineAsItIsThen(t *testing.T) {
 	env := newEventsV2Env(t)
 	p := env.running(t, env.mine, 1)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "until=finished&timeout=300ms")
+	shortWaits(t, 300*time.Millisecond)
+	done := env.waitAsync(t.Context(), t, p.ID, "until=finished")
 	// a step that succeeds does not end the wait
 	env.endStep(t, p, model.StatusSuccess, 0)
 	env.observe(t, env.mine, p.ID)
-	resp := received(t, done)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
-	assert.Equal(t, "#1 running · 1/1 ok", resp.Header.Get(WaitSummaryHeader))
+	r := result(t, received(t, done)) //nolint:bodyclose // result closes it
+	assert.False(t, r.Done)
+	assert.Equal(t, view.WaitTimeout, r.Reason)
+	assert.Equal(t, "#1 running · 1/1 ok", r.Summary)
 }
 
 func TestWaitV2DefaultTimeout(t *testing.T) {
 	env := newEventsV2Env(t)
-	defaultTimeout := waitDefaultTimeout
-	waitDefaultTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { waitDefaultTimeout = defaultTimeout })
+	shortWaits(t, 100*time.Millisecond)
 	p := env.running(t, env.mine, 1)
 
-	resp := env.wait(t.Context(), t, p.ID, "", loggedIn)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
-	assert.Equal(t, "#1 running · 0/1 ok", resp.Header.Get(WaitSummaryHeader))
+	r := result(t, env.wait(t.Context(), t, p.ID, "", loggedIn)) //nolint:bodyclose // result closes it
+	assert.False(t, r.Done)
+	assert.Equal(t, view.WaitTimeout, r.Reason)
+	assert.Equal(t, "#1 running · 0/1 ok", r.Summary)
 }
 
 func TestWaitV2ClientGone(t *testing.T) {
@@ -371,7 +388,7 @@ func TestWaitV2ClientGone(t *testing.T) {
 	p := env.running(t, env.mine, 1)
 
 	ctx, cancel := context.WithCancelCause(t.Context())
-	done := env.waitAsync(ctx, t, p.ID, "timeout=10m") //nolint:bodyclose // closed below
+	done := env.waitAsync(ctx, t, p.ID, "timeout_s=600") //nolint:bodyclose // closed below
 	cancel(nil)
 	require.Eventually(t, func() bool { return env.hub.Subscribers() == 0 }, 5*time.Second, 5*time.Millisecond,
 		"the wait of a client that is gone ends")
@@ -384,12 +401,12 @@ func TestWaitV2ServerStops(t *testing.T) {
 	env := newEventsV2Env(t)
 	p := env.running(t, env.mine, 1)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10m")
+	done := env.waitAsync(t.Context(), t, p.ID, "timeout_s=600")
 	env.stop()
-	resp := received(t, done)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
-	assert.Equal(t, "#1 running · 0/1 ok", resp.Header.Get(WaitSummaryHeader))
+	r := result(t, received(t, done)) //nolint:bodyclose // result closes it
+	assert.False(t, r.Done)
+	assert.Equal(t, view.WaitStopping, r.Reason)
+	assert.Equal(t, "#1 running · 0/1 ok", r.Summary)
 }
 
 func TestWaitV2ServerStopsWithoutTrustedAccess(t *testing.T) {
@@ -397,13 +414,14 @@ func TestWaitV2ServerStopsWithoutTrustedAccess(t *testing.T) {
 	view.AccessTTL = 0 // nothing looked up is trusted
 	p := env.running(t, env.mine, 1)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10m")
+	done := env.waitAsync(t.Context(), t, p.ID, "timeout_s=600")
 	env.stop()
 	resp := received(t, done)
 	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
-	_, ok := resp.Header[WaitSummaryHeader]
-	assert.False(t, ok, "no summary without an access that is still trusted")
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode, "no pipeline without an access that is still trusted")
+	e := decodeV2Error(t, resp)
+	assert.Equal(t, "server_stopping", e.Code)
+	assert.True(t, e.Retryable)
 }
 
 // blockingStore holds the first read of the workflows of a pipeline until
@@ -450,7 +468,7 @@ func TestWaitV2NoStaleSharedRead(t *testing.T) {
 		done := make(chan *http.Response, 1)
 		go func() {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-				fmt.Sprintf("%s/api/v2/pipelines/%d/wait?timeout=10s", srv.URL, p.ID), nil)
+				fmt.Sprintf("%s/api/v2/pipelines/%d/wait?timeout_s=10", srv.URL, p.ID), nil)
 			if err != nil {
 				close(done)
 				return
@@ -503,12 +521,12 @@ func TestWaitV2TimeoutBounds(t *testing.T) {
 	env := newEventsV2Env(t)
 	p := env.running(t, env.mine, 1)
 	env.finish(t, p, model.StatusSuccess)
-	for _, ok := range []string{"1", "1500", "25m", "1500s", "250ms"} {
-		r := env.waitResult(t, p.ID, "timeout="+ok)
+	for _, ok := range []string{"1", "1500"} {
+		r := env.waitResult(t, p.ID, "timeout_s="+ok)
 		assert.True(t, r.Met, ok)
 	}
-	for _, bad := range []string{"0", "-1", "1501", "25m1s", "9223372036854775807", "99999999999999999999", "1e3", "abc"} {
-		resp := env.wait(t.Context(), t, p.ID, "timeout="+bad, loggedIn)
+	for _, bad := range []string{"0", "-1", "1501", "25m", "250ms", "9223372036854775807", "99999999999999999999", "1e3", "abc"} {
+		resp := env.wait(t.Context(), t, p.ID, "timeout_s="+bad, loggedIn)
 		resp.Body.Close()
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, bad)
 	}
@@ -531,10 +549,9 @@ func TestWaitV2ETAOfTheSameBranchAndEvent(t *testing.T) {
 	require.NoError(t, env.store.UpdatePipeline(dev))
 	p := env.running(t, env.mine, 3)
 
-	resp := env.wait(t.Context(), t, p.ID, "timeout=50ms", loggedIn)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
-	assert.Equal(t, "#3 running · 0/1 ok", resp.Header.Get(WaitSummaryHeader), "no ETA")
+	shortWaits(t, 50*time.Millisecond)
+	r := result(t, env.wait(t.Context(), t, p.ID, "", loggedIn)) //nolint:bodyclose // result closes it
+	assert.Equal(t, "#3 running · 0/1 ok", r.Summary, "no ETA")
 }
 
 func TestWaitV2FallsBehindTheEvents(t *testing.T) {
@@ -549,7 +566,7 @@ func TestWaitV2FallsBehindTheEvents(t *testing.T) {
 	t.Cleanup(func() { view.WaitResubscribed = func() {} })
 	p := env.running(t, env.mine, 1)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10s")
+	done := env.waitAsync(t.Context(), t, p.ID, "timeout_s=10")
 	// more events than the wait's queue at once, none of them its end
 	flood := make([]events.Event, 1000)
 	for i := range flood {
@@ -587,7 +604,7 @@ func TestWaitV2AccessLostWhileWaiting(t *testing.T) {
 	view.AccessTTL = 0 // the access is looked up again before the answer
 	p := env.running(t, env.mine, 1)
 
-	done := env.waitAsync(t.Context(), t, p.ID, "timeout=10s")
+	done := env.waitAsync(t.Context(), t, p.ID, "timeout_s=10")
 	env.perm(t, env.mine, false)
 	env.finish(t, p, model.StatusSuccess)
 	env.observe(t, env.mine, p.ID)

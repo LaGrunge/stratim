@@ -22,34 +22,105 @@ package view
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// ErrorKind is what went wrong with a request, as a client is told.
-type ErrorKind int
+// ErrorKind is what went wrong with a request, as a client is told: the
+// code of the error. The kinds are open: a client takes one it does not know
+// as the class of its HTTP status.
+type ErrorKind string
 
 const (
 	// Invalid is a request that cannot be answered as it is.
-	Invalid ErrorKind = iota + 1
-	// NotFound is what is not there, or what the user may not read.
-	NotFound
+	Invalid ErrorKind = "invalid_request"
 	// Unauthorized is a user that is gone, whose tokens were reset, or
 	// whose bot token is not active any more.
-	Unauthorized
+	Unauthorized ErrorKind = "unauthorized"
+	// Forbidden is what the user may not do.
+	Forbidden ErrorKind = "forbidden"
+	// MissingScope is what a bot token may not do: it lacks the scope.
+	MissingScope ErrorKind = "missing_scope"
+	// NotFound is what is not there, or what the user may not read.
+	NotFound ErrorKind = "not_found"
+	// Conflict is a request that the state of what it is about refuses.
+	Conflict ErrorKind = "conflict"
+	// Overloaded is a server too busy for the request now.
+	Overloaded ErrorKind = "overloaded"
+	// Timeout is a request that could not be answered in time.
+	Timeout ErrorKind = "timeout"
+	// Unavailable is what the server does not offer, as it is configured.
+	Unavailable ErrorKind = "unavailable"
+	// Stopping is a server that stops: another one, or this one once it is
+	// back, answers.
+	Stopping ErrorKind = "server_stopping"
+	// Internal is a failure of the server.
+	Internal ErrorKind = "internal"
 )
+
+// ErrorKinds are all kinds, in the order they are documented.
+var ErrorKinds = []ErrorKind{
+	Invalid, Unauthorized, Forbidden, MissingScope, NotFound, Conflict,
+	Overloaded, Timeout, Unavailable, Stopping, Internal,
+}
+
+// Retryable tells whether the same request may succeed when it is sent
+// again, later.
+func (k ErrorKind) Retryable() bool {
+	switch k {
+	case Overloaded, Timeout, Stopping, Internal:
+		return true
+	default:
+		return false
+	}
+}
 
 // Error is an error a client is told of.
 type Error struct {
 	Kind ErrorKind
 	Msg  string
+	// Param is the parameter of the request that is wrong, if one is.
+	Param string
+	// Scope is the scope a bot token lacks, of MissingScope.
+	Scope string
+	// RetryAfter is how long to wait before asking again, if known.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string { return e.Msg }
 
-// InvalidError is an Invalid error with the message.
+// InvalidError is an Invalid error with the message. A message that starts
+// with the name of a parameter and a colon is about that parameter.
 func InvalidError(format string, args ...any) error {
-	return &Error{Kind: Invalid, Msg: fmt.Sprintf(format, args...)}
+	return Invalidf(format, args...)
+}
+
+// Invalidf is InvalidError as an *Error.
+func Invalidf(format string, args ...any) *Error {
+	msg := fmt.Sprintf(format, args...)
+	return &Error{Kind: Invalid, Msg: msg, Param: paramOf(msg)}
+}
+
+// Errorf is an error of the kind with the message.
+func Errorf(kind ErrorKind, format string, args ...any) *Error {
+	return &Error{Kind: kind, Msg: fmt.Sprintf(format, args...)}
+}
+
+// paramOf is the parameter a message starts with, as in "limit: want 1 to
+// 100", or "".
+func paramOf(msg string) string {
+	name, _, ok := strings.Cut(msg, ": ")
+	if !ok || name == "" {
+		return ""
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+			return ""
+		}
+	}
+	return name
 }
 
 var (

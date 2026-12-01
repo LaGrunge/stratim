@@ -18,9 +18,11 @@ package scenarios
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
+	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -94,7 +97,7 @@ func TestEventsV2SyntheticPipeline(t *testing.T) {
 	snapshots := env.RecordEvents(t)
 	watching := env.StreamEventsV2(t, fmt.Sprintf("repo=%d", repo.ID), "")
 	everything := env.StreamEventsV2(t, fmt.Sprintf("repo=%d&min_severity=debug", repo.ID), "")
-	explained := env.StreamEventsV2(t, fmt.Sprintf("repo=%d&min_severity=debug&types=step.explained", repo.ID), "")
+	explained := env.StreamEventsV2(t, fmt.Sprintf("repo=%d&min_severity=debug&type=step.explained", repo.ID), "")
 
 	created, err := pipeline.Create(t.Context(), env.Store, repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
@@ -180,8 +183,16 @@ func TestEventsV2WireTypes(t *testing.T) {
 		{events.Event{}, woodpecker.PipelineEvent{}},
 		{events.Hello{}, woodpecker.EventsHello{}},
 		{events.Reset{}, woodpecker.EventsReset{}},
-		{events.ErrorFrame{}, woodpecker.EventsError{}},
+		{events.End{}, woodpecker.EventsEnd{}},
 		{events.Cause{}, woodpecker.StepFailureCause{}},
+		{events.Line{}, woodpecker.LogLine{}},
+		{api.BotTokenInfo{}, woodpecker.BotToken{}},
+		{api.BotTokenCallInfo{}, woodpecker.BotTokenCall{}},
+		{api.BotTokenPage{}, woodpecker.BotTokenPage{}},
+		{api.BotTokenCallPage{}, woodpecker.BotTokenCallPage{}},
+		{api.Meta{}, woodpecker.Meta{}},
+		{api.MetaStatus{}, woodpecker.MetaStatus{}},
+		{api.MetaRange{}, woodpecker.MetaRange{}},
 	} {
 		assert.Equal(t, jsonFields(reflect.TypeOf(pair.server)), jsonFields(reflect.TypeOf(pair.client)),
 			"%T and %T", pair.server, pair.client)
@@ -196,12 +207,13 @@ func TestEventsV2WireTypes(t *testing.T) {
 		clientTypes = append(clientTypes, string(ty))
 	}
 	assert.Equal(t, serverTypes, clientTypes)
-	for s := events.Debug; s <= events.Error; s++ {
-		assert.Equal(t, s.String(), woodpecker.EventSeverity(s).String())
+	var clientSeverities []string
+	for _, s := range woodpecker.EventSeverities {
+		clientSeverities = append(clientSeverities, string(s))
 	}
-	for _, reason := range []string{events.ErrorTooSlow, events.ErrorUnauthorized} {
-		assert.Contains(t, []string{woodpecker.EventsErrorTooSlow, woodpecker.EventsErrorUnauthorized}, reason)
-	}
+	assert.Equal(t, events.SeverityNames(), clientSeverities)
+	assert.Equal(t, events.EndCodes, []string{woodpecker.EventsEndTooSlow, woodpecker.EventsEndUnauthorized})
+	assert.Equal(t, events.Frames, []string{woodpecker.EventsFrameHello, woodpecker.EventsFrameReset, woodpecker.EventsFrameEnd})
 	for _, pair := range [][2]string{
 		{string(events.ResetRestart), string(woodpecker.EventsResetRestart)},
 		{string(events.ResetExpired), string(woodpecker.EventsResetExpired)},
@@ -216,11 +228,25 @@ func TestEventsV2WireTypes(t *testing.T) {
 func jsonFields(ty reflect.Type) []string {
 	var out []string
 	for f := range ty.Fields() {
-		kind := f.Type.Kind()
-		if kind == reflect.Pointer {
-			kind = f.Type.Elem().Kind()
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
 		}
-		out = append(out, f.Tag.Get("json")+":"+kind.String())
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Anonymous && name == "" {
+			out = append(out, jsonFields(ft)...)
+			continue
+		}
+		kind := ft.Kind().String()
+		if ft.Implements(textMarshaler) || reflect.PointerTo(ft).Implements(textMarshaler) {
+			kind = "string" // a time, a severity
+		}
+		out = append(out, name+":"+kind)
 	}
 	return out
 }
+
+var textMarshaler = reflect.TypeFor[encoding.TextMarshaler]()

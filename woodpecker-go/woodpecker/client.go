@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker/httputil"
 )
@@ -36,13 +37,49 @@ const (
 	// pathFeed           = "%s/api/user/feed"
 )
 
+// ClientError is an answer of the server that is not a success. Of API v2,
+// the error the body tells: Code names it (the codes are open), Retryable
+// tells whether the same request may succeed when sent again, after
+// RetryAfter if that is known.
 type ClientError struct {
 	StatusCode int
 	Message    string
+	Code       string
+	Param      string
+	Scope      string
+	Retryable  bool
+	RetryAfter time.Duration
 }
 
 func (e *ClientError) Error() string {
+	if e.Code != "" {
+		return fmt.Sprintf("client error %d %s: %s", e.StatusCode, e.Code, e.Message)
+	}
 	return fmt.Sprintf("client error %d: %s", e.StatusCode, e.Message)
+}
+
+// apiError is the body of an error of API v2.
+type apiError struct {
+	Error struct {
+		Code        string `json:"code"`
+		Message     string `json:"message"`
+		Param       string `json:"param"`
+		Scope       string `json:"scope"`
+		Retryable   bool   `json:"retryable"`
+		RetryAfterS int64  `json:"retry_after_s"`
+	} `json:"error"`
+}
+
+// newClientError is the error of an answer with the status and the body:
+// of API v2 the error the body tells, else the body as the message.
+func newClientError(status int, body []byte) *ClientError {
+	e := &ClientError{StatusCode: status, Message: string(body)}
+	var v2 apiError
+	if json.Unmarshal(body, &v2) == nil && v2.Error.Code != "" {
+		e.Code, e.Message, e.Param, e.Scope = v2.Error.Code, v2.Error.Message, v2.Error.Param, v2.Error.Scope
+		e.Retryable, e.RetryAfter = v2.Error.Retryable, time.Duration(v2.Error.RetryAfterS)*time.Second
+	}
+	return e
 }
 
 type client struct {
@@ -161,10 +198,7 @@ func (c *client) open(rawURL, method string, in any) (io.ReadCloser, error) {
 	if resp.StatusCode > http.StatusPartialContent {
 		defer resp.Body.Close()
 		out, _ := io.ReadAll(resp.Body)
-		return nil, &ClientError{
-			StatusCode: resp.StatusCode,
-			Message:    string(out),
-		}
+		return nil, newClientError(resp.StatusCode, out)
 	}
 	return resp.Body, nil
 }

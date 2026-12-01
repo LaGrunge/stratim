@@ -63,11 +63,16 @@ const (
 // Window is a window of a step's log.
 type Window struct {
 	StepID int64 `json:"step_id"`
+	// StepStatus is the step's: of one that runs, more lines may come after
+	// the end of the log.
+	StepStatus string `json:"step_status"`
 	// Lines are the lines of the window, without escape sequences.
 	Lines []WindowLine `json:"lines"`
-	// Next is the line to go on from for the next window; none at the end
-	// of the log.
-	Next int `json:"next,omitempty"`
+	// NextFrom is the line to go on from for the next window; none at the
+	// end of the log.
+	NextFrom int `json:"next_from,omitempty"`
+	// EOF tells the window ends at the end of the log, as it is now.
+	EOF bool `json:"eof"`
 	// StoppedBy tells what ended the window before the end of the log:
 	// lines, max_bytes or timeout.
 	StoppedBy string `json:"stopped_by,omitempty"`
@@ -83,8 +88,8 @@ type Window struct {
 type WindowLine struct {
 	// N is its number as the UI shows it, from 1.
 	N int `json:"n"`
-	// T is its time, in seconds since the step started.
-	T    int64  `json:"t"`
+	// TS is its time, in seconds since the step started.
+	TS   int64  `json:"t_s"`
 	Text string `json:"text"`
 	// Match marks, of a window filtered by grep or regex, the lines that
 	// match, as opposed to the lines of context around them.
@@ -145,6 +150,15 @@ var errWindowFull = errors.New("the window is full")
 // context ends gives what it has, with the line to go on from; one that got
 // to none of its lines gives the context's error.
 func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (*Window, error) {
+	window, err := w.window(ctx, step, q)
+	if err != nil {
+		return nil, err
+	}
+	window.StepStatus, window.EOF = string(step.State), window.StoppedBy == ""
+	return window, nil
+}
+
+func (w *Windows) window(ctx context.Context, step *model.Step, q WindowQuery) (*Window, error) {
 	q.Lines = min(cmp.Or(max(q.Lines, 0), DefaultWindowLines), MaxWindowLines)
 	q.MaxBytes = min(max(cmp.Or(q.MaxBytes, DefaultWindowBytes), MinWindowBytes), MaxWindowBytes)
 	q.Context = min(max(q.Context, 0), MaxWindowContext)
@@ -191,7 +205,7 @@ func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (
 		return window, nil
 	case ctx.Err() != nil && scanned > 0:
 		// what was found in time, and where to go on from
-		window.Next, window.StoppedBy = scanned+1, StoppedByTime
+		window.NextFrom, window.StoppedBy = scanned+1, StoppedByTime
 		return window, nil
 	}
 	return nil, err

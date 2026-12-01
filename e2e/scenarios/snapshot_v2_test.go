@@ -115,7 +115,7 @@ func snapshotThenDeltas(t *testing.T, env *setup.ServerEnv, id int64, then func(
 	env.GetV2(t, fmt.Sprintf("pipelines/%d", id), &snapshot)
 	got := statusesOf(&snapshot)
 
-	stream := env.StreamEventsV2(t, fmt.Sprintf("pipeline=%d&min_severity=debug", id), strconv.FormatInt(snapshot.EventID, 10))
+	stream := env.StreamEventsV2(t, fmt.Sprintf("pipeline_id=%d&min_severity=debug", id), strconv.FormatInt(snapshot.EventID, 10))
 	then()
 	deltas, _ := stream.Until(t, time.Minute, setup.PipelineFinishedEvent(id))
 	for _, e := range deltas {

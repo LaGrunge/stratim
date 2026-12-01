@@ -23,62 +23,65 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
 const (
-	// A view tells of at most maxFailed of the steps that failed; StepsFailed
-	// counts them all.
-	maxFailed = 5
-	// The title of a pipeline and the error of a step are cut to maxText
+	// A view tells of at most MaxFailedSteps of the steps that failed;
+	// StepsFailed counts them all.
+	MaxFailedSteps = 5
+	// The title of a pipeline and the error of a step are cut to MaxText
 	// characters.
-	maxText = 200
+	MaxText = 200
+	// MinCommitPrefix is the shortest start of a sha pipelines are found by.
+	MinCommitPrefix = 4
 )
 
-// PipelineView is a pipeline as API v2 tells of it. Its repo and branch are
-// cut as the events cut them, and its fields are named as theirs.
+// PipelineView is a pipeline as API v2 tells of it, its fields named as the
+// events name theirs. Its names are whole: the events may cut theirs.
 type PipelineView struct {
 	ID     int64  `json:"id"`
 	RepoID int64  `json:"repo_id"`
 	Repo   string `json:"repo"`
 	Number int64  `json:"number"`
-	Event  string `json:"event"`
-	Branch string `json:"branch,omitempty"`
-	Commit string `json:"commit"`
+	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
+	Trigger string `json:"trigger"`
+	Branch  string `json:"branch,omitempty"`
+	Commit  string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
 	// Title is the first line of the commit message or the pull request's
 	// title, cut to 200 characters: text of whoever wrote it.
-	Title    string `json:"title,omitempty"`
-	Author   string `json:"author,omitempty"`
-	Status   string `json:"status"`
-	Created  int64  `json:"created"`
-	Started  int64  `json:"started,omitempty"`
-	Finished int64  `json:"finished,omitempty"`
-	// Steps are the steps that are not skipped, StepsOK the ones that
+	Title  string `json:"title,omitempty"`
+	Author string `json:"author,omitempty"`
+	Status string `json:"status"`
+	// CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each
+	// left out until it is so.
+	CreatedAt  string `json:"created_at,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	// StepsTotal are the steps that are not skipped, StepsOK the ones that
 	// succeeded and StepsFailed the ones that failed, their failure not
 	// ignored.
-	Steps       int `json:"steps"`
+	StepsTotal  int `json:"steps_total"`
 	StepsOK     int `json:"steps_ok"`
 	StepsFailed int `json:"steps_failed"`
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
-	// Failed are the steps that failed, their failure not ignored, the first
-	// 5 of them, without their errors.
-	Failed []StepView `json:"failed,omitempty"`
+	// FailedSteps are the steps that failed, their failure not ignored, the
+	// first 5 of them, without their errors.
+	FailedSteps []StepView `json:"failed_steps,omitempty"`
 	// URL is the page of the pipeline on this server; CommitURL the page of
 	// its commit on the forge, if the forge tells it; PullRequestURL the page of its
 	// pull request on the forge.
 	URL            string `json:"url"`
 	CommitURL      string `json:"commit_url,omitempty"`
-	PullRequestURL string `json:"pr_url,omitempty"`
-}
+	PullRequestURL string `json:"pull_request_url,omitempty"`
+} //	@name	PipelineView
 
-// StepView is a step as API v2 tells of it, named as the events name it,
-// its name and its workflow's cut as theirs.
+// StepView is a step as API v2 tells of it, named as the events name it.
 type StepView struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
@@ -88,25 +91,25 @@ type StepView struct {
 	// ExitCode is set once a step that started ended.
 	ExitCode *int `json:"exit_code,omitempty"`
 	// Ignored marks a failed step whose failure does not fail its workflow.
-	Ignored  bool  `json:"ignored,omitempty"`
-	Started  int64 `json:"started,omitempty"`
-	Finished int64 `json:"finished,omitempty"`
+	Ignored    bool   `json:"ignored,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
 	// DurationS is how long it ran, once it ended.
 	DurationS *int64 `json:"duration_s,omitempty"`
 	// Error is why it could not run or ended, cut to 200 characters.
 	Error string `json:"error,omitempty"`
-}
+} //	@name	StepView
 
 // WorkflowView is a workflow of a PipelineSummary, with its steps.
 type WorkflowView struct {
-	ID       int64      `json:"id"`
-	Name     string     `json:"name"`
-	Status   string     `json:"status"`
-	Started  int64      `json:"started,omitempty"`
-	Finished int64      `json:"finished,omitempty"`
-	Error    string     `json:"error,omitempty"`
-	Steps    []StepView `json:"steps"`
-}
+	ID         int64      `json:"id"`
+	Name       string     `json:"name"`
+	Status     string     `json:"status"`
+	StartedAt  string     `json:"started_at,omitempty"`
+	FinishedAt string     `json:"finished_at,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	Steps      []StepView `json:"steps"`
+} //	@name	WorkflowView
 
 // PipelineSummary is a pipeline with its workflows and their steps, as it
 // was after the event EventID: the events after it, from /api/v2/events
@@ -115,7 +118,7 @@ type PipelineSummary struct {
 	PipelineView
 	EventID   int64          `json:"event_id"`
 	Workflows []WorkflowView `json:"workflows"`
-}
+} //	@name	PipelineSummary
 
 // PipelinePage is a page of the pipelines of a repo, newest first, as they
 // were after the event EventID. NextCursor asks for the next page; none
@@ -124,7 +127,7 @@ type PipelinePage struct {
 	Items      []PipelineView `json:"items"`
 	NextCursor string         `json:"next_cursor,omitempty"`
 	EventID    int64          `json:"event_id"`
-}
+} //	@name	PipelinePage
 
 // links are the links of a pipeline: the server's own, and the forge's.
 type links struct {
@@ -137,11 +140,12 @@ type links struct {
 func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.Duration, now time.Time) PipelineView {
 	total, ok, failed := summary.StepCounts(p)
 	v := PipelineView{
-		ID: p.ID, RepoID: repo.ID, Repo: events.CutName(repo.FullName), Number: p.Number,
-		Event: string(p.Event), Branch: events.CutName(p.Branch), Commit: p.Commit, PullRequest: p.PullRequest,
-		Title: cut(firstLine(titleOf(p)), maxText), Author: events.CutName(p.Author),
-		Status: string(p.Status), Created: p.Created, Started: p.Started, Finished: p.Finished,
-		Steps: total, StepsOK: ok, StepsFailed: failed,
+		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
+		Trigger: string(p.Event), Branch: p.Branch, Commit: p.Commit, PullRequest: p.PullRequest,
+		Title: cut(firstLine(titleOf(p)), MaxText), Author: p.Author,
+		Status:    string(p.Status),
+		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),
+		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
 		URL: fmt.Sprintf("%s/repos/%d/pipeline/%d", l.host, repo.ID, p.Number),
 	}
 	if left, known := summary.ETA(p, typical, now); known {
@@ -157,10 +161,10 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 	}
 	for _, w := range p.Workflows {
 		for _, s := range w.Children {
-			if len(v.Failed) < maxFailed && summary.StepFailed(s) {
+			if len(v.FailedSteps) < MaxFailedSteps && summary.StepFailed(s) {
 				step := newStepView(w, s)
 				step.Error = ""
-				v.Failed = append(v.Failed, step)
+				v.FailedSteps = append(v.FailedSteps, step)
 			}
 		}
 	}
@@ -169,9 +173,9 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, l links, typical time.
 
 func newStepView(w *model.Workflow, s *model.Step) StepView {
 	v := StepView{
-		ID: s.ID, Name: events.CutName(s.Name), WorkflowID: w.ID, Workflow: events.CutName(w.Name), Status: string(s.State),
-		Ignored: summary.Failed(s.State) && s.Failure == model.FailureIgnore,
-		Started: s.Started, Finished: s.Finished, Error: cut(s.Error, maxText),
+		ID: s.ID, Name: s.Name, WorkflowID: w.ID, Workflow: w.Name, Status: string(s.State),
+		Ignored:   summary.Failed(s.State) && s.Failure == model.FailureIgnore,
+		StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error, MaxText),
 	}
 	if s.State.IsDone() && s.Started > 0 {
 		code := s.ExitCode
@@ -192,8 +196,8 @@ func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Durat
 	}
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
-			ID: w.ID, Name: w.Name, Status: string(w.State), Started: w.Started, Finished: w.Finished,
-			Error: cut(w.Error, maxText), Steps: make([]StepView, 0, len(w.Children)),
+			ID: w.ID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
+			Error: cut(w.Error, MaxText), Steps: make([]StepView, 0, len(w.Children)),
 		}
 		for _, s := range w.Children {
 			wv.Steps = append(wv.Steps, newStepView(w, s))
@@ -208,7 +212,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, l links, typical time.Durat
 func (s *PipelineSummary) ETag() string {
 	c := *s
 	c.EventID, c.ETAS = 0, nil
-	return etagOf(c)
+	return ETagOf(c)
 }
 
 // ETag tells whether the page changed, as PipelineSummary.ETag.
@@ -220,10 +224,11 @@ func (p *PipelinePage) ETag() string {
 		v.ETAS = nil
 		c.Items[i] = v
 	}
-	return etagOf(c)
+	return ETagOf(c)
 }
 
-func etagOf(v any) string {
+// ETagOf is the weak ETag of the JSON of v; "" if it has none.
+func ETagOf(v any) string {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return ""
@@ -231,6 +236,15 @@ func etagOf(v any) string {
 	sum := sha256.Sum256(data)
 	// weak: the same answer, compressed or not
 	return `W/"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// TimeAt is a time of the store, in unix seconds, as API v2 tells it: RFC
+// 3339 in UTC, "" for 0, a time not yet so.
+func TimeAt(unix int64) string {
+	if unix <= 0 {
+		return ""
+	}
+	return time.Unix(unix, 0).UTC().Format(time.RFC3339)
 }
 
 // titleOf is the title of a pipeline: of its pull request, or the message

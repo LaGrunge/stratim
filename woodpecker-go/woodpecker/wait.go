@@ -26,13 +26,9 @@ import (
 
 const pathPipelineWait = "%s/api/v2/pipelines/%d/wait"
 
-// waitMaxErrorBody bounds the body of an answer other than 200 and 204 read
-// into a ClientError.
+// waitMaxErrorBody bounds the body of an answer other than 200 read into a
+// ClientError.
 const waitMaxErrorBody = 4096
-
-// PipelineWaitSummaryHeader carries the summary of the pipeline when a wait
-// timed out.
-const PipelineWaitSummaryHeader = "X-Stratim-Summary"
 
 // The conditions to wait for; a step is waited for with "step:<name>" or
 // "step:<workflow>/<step>".
@@ -66,6 +62,12 @@ const (
 	// PipelineWaitReasonStepStalled is a step that runs and wrote nothing to
 	// its log for longer than its stall_after.
 	PipelineWaitReasonStepStalled = "step_stalled"
+	// PipelineWaitReasonTimeout is a wait whose timeout passed first: ask
+	// again to go on waiting.
+	PipelineWaitReasonTimeout = "timeout"
+	// PipelineWaitReasonServerStopping is a wait the server stopped: ask
+	// again, after a backoff.
+	PipelineWaitReasonServerStopping = "server_stopping"
 )
 
 // PipelineWaitOptions are the condition and the timeout of a wait.
@@ -81,9 +83,14 @@ type PipelineWaitOptions struct {
 // PipelineWaitResult is the answer of a wait.
 type PipelineWaitResult struct {
 	V int `json:"v"`
+	// Done tells the wait is over: the condition is met, or can no longer
+	// be. A wait not done, whose Reason is timeout or server_stopping (or
+	// one the client does not know), is asked again to go on waiting.
+	Done bool `json:"done"`
 	// Met is a condition met; false with Reason pipeline_finished when it
 	// can no longer be.
-	Met    bool   `json:"met"`
+	Met bool `json:"met"`
+	// Reason is why the wait ended; the reasons are open.
 	Reason string `json:"reason"`
 	// Until is the condition waited for.
 	Until string `json:"until"`
@@ -97,10 +104,6 @@ type PipelineWaitResult struct {
 	// Event is the event after which the wait ended; none when the condition
 	// was so already.
 	Event *PipelineEvent `json:"event,omitempty"`
-
-	// TimedOut is a wait whose timeout passed first: only Summary is set.
-	// Ask again to go on waiting.
-	TimedOut bool `json:"-"`
 }
 
 // PipelineWaitInfo is the pipeline of a PipelineWaitResult.
@@ -108,9 +111,8 @@ type PipelineWaitInfo = PipelineView
 
 // PipelineWait waits until a condition of the pipeline with the id is met,
 // at most the timeout. A wait whose timeout passed first, or that the server
-// stopped, gives a result with TimedOut set and the summary of the pipeline:
-// ask again. While the server is deployed, a wait may fail with 502 or 503:
-// ask again after a backoff.
+// stopped, gives a result not Done: ask again. While the server is deployed,
+// a wait may fail with 502 or 503: ask again after a backoff.
 func (c *client) PipelineWait(pipelineID int64, opt PipelineWaitOptions) (*PipelineWaitResult, error) {
 	return c.PipelineWaitContext(context.Background(), pipelineID, opt)
 }
@@ -122,7 +124,7 @@ func (c *client) PipelineWaitContext(ctx context.Context, pipelineID int64, opt 
 		query.Set("until", opt.Until)
 	}
 	if opt.TimeoutS > 0 {
-		query.Set("timeout", strconv.Itoa(opt.TimeoutS))
+		query.Set("timeout_s", strconv.Itoa(opt.TimeoutS))
 	}
 	uri := fmt.Sprintf(pathPipelineWait, c.addr, pipelineID)
 	if len(query) > 0 {
@@ -138,14 +140,10 @@ func (c *client) PipelineWaitContext(ctx context.Context, pipelineID int64, opt 
 		return nil, err
 	}
 	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-		out := new(PipelineWaitResult)
-		return out, json.NewDecoder(resp.Body).Decode(out)
-	case http.StatusNoContent:
-		return &PipelineWaitResult{TimedOut: true, Summary: resp.Header.Get(PipelineWaitSummaryHeader)}, nil
-	default:
+	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, waitMaxErrorBody))
-		return nil, &ClientError{StatusCode: resp.StatusCode, Message: string(body)}
+		return nil, newClientError(resp.StatusCode, body)
 	}
+	out := new(PipelineWaitResult)
+	return out, json.NewDecoder(resp.Body).Decode(out)
 }

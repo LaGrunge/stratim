@@ -9,9 +9,13 @@ curl -N -H "Authorization: Bearer $TOKEN" \
 
 The web UI keeps using `/api/stream/events`. The CLI follows a pipeline over this API with [`woodpecker-cli pipeline watch`](../40-cli/30-watch.md).
 
+:::warning
+API v2 is unstable until it is released: fields, routes and values may still change in ways that break clients. Every answer of it carries `X-Stratim-API-Stability: unstable`; see [Compatibility](#compatibility).
+:::
+
 ## Access
 
-The stream needs a login: a personal access token as above, a [bot token](96-bot-tokens.md) with the `read` scope, or the session of the web UI. It carries the events of the repositories the user can read: all of them for an admin; otherwise the public and internal ones and those the user may pull by the permission the server has stored for them. The stream does not ask the forge; the rest of the API syncs the stored permissions with it once they are an hour old, and until then a stored pull counts. The user and these permissions are looked up again every minute while the stream runs, and the stream ends with an `error` event once the user is gone or their tokens are reset. A bot token gets the events of the repositories it is restricted to only, and its stream ends once it expired or was revoked.
+The stream needs a login: a personal access token as above, a [bot token](96-bot-tokens.md) with the `read` scope, or the session of the web UI. It carries the events of the repositories the user can read: all of them for an admin; otherwise the public and internal ones and those the user may pull by the permission the server has stored for them. The stream does not ask the forge; the rest of the API syncs the stored permissions with it once they are an hour old, and until then a stored pull counts. The user and these permissions are looked up again every minute while the stream runs, and the stream ends with an `end` frame once the user is gone or their tokens are reset. A bot token gets the events of the repositories it is restricted to only, and its stream ends once it expired or was revoked.
 
 ## Stream
 
@@ -22,26 +26,26 @@ retry: 3000
 
 id: 1793934000000041
 event: hello
-data: {"v":1,"server":"https://ci.example.com"}
+data: {"v":1,"server":"https://ci.example.com","epoch":1793933999999999,"head":1793934000000041,"oldest":1793934000000001}
 
 id: 1793934000000042
 event: step.failed
-data: {"v":1,"id":1793934000000042,"type":"step.failed","severity":"error","ts":"2026-11-06T03:12:08Z","repo_id":7,"repo":"owner/name","pipeline_id":812,"number":345,"branch":"main","workflow":"build","workflow_id":4410,"step":"test","step_id":9911,"status":"failure","exit_code":1,"duration_s":31,"summary":"#345 build/test failure after 31s, exit 1"}
+data: {"v":1,"id":1793934000000042,"type":"step.failed","severity":"error","ts":"2026-11-06T03:12:08Z","repo_id":7,"repo":"owner/name","pipeline_id":812,"pipeline_number":345,"branch":"main","workflow":"build","workflow_id":4410,"step":"test","step_id":9911,"status":"failure","exit_code":1,"duration_s":31,"summary":"#345 build/test failure after 31s, exit 1"}
 ```
 
-`hello`, `reset` and `error` tell of the stream itself:
+The name of an event always has a dot; the frames about the stream itself, `hello`, `reset` and `end`, never do. Ignore a frame without a dot that you do not know:
 
-| Event   | Data          | Meaning                                                                                                                                                                                      |
-| ------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello` | `v`, `server` | the schema version and the server's URL to build links with; its `id` is the cursor to reconnect with until the first event comes                                                            |
-| `reset` | `v`, `reason` | the events after the cursor given are not all kept: none is replayed, load the current state (see below)                                                                                     |
-| `error` | `v`, `reason` | the stream ends: `too_slow` when the client did not read the events fast enough, reconnect with the last id to get the rest; `unauthorized` when the user is gone or their tokens were reset |
+| Frame   | Data                                     | Meaning                                                                                                                                                                                                                     |
+| ------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello` | `v`, `server`, `epoch`, `head`, `oldest` | the schema version, the server's URL to build links with, the epoch of this run of the server, and the ids of the newest event and of the oldest kept; its `id` is the cursor to reconnect with until the first event comes |
+| `reset` | `v`, `reason`, `epoch`, `head`, `oldest` | the events after the cursor given are not all kept: none is replayed, load the current state (see below)                                                                                                                    |
+| `end`   | `v`, `code`, `retryable`                 | the stream ends: reconnect with the last id if `retryable`, stop if not. `too_slow` when the client did not read the events fast enough, retryable; `unauthorized` when the user is gone or their tokens were reset         |
 
-For an admin, `hello` and `reset` also carry `head` and `oldest`: the ids of the newest event and of the oldest kept.
+`epoch` is the id the events of this run of the server start after: a new `epoch` is a server that restarted.
 
 ## Events
 
-Every event is one line of JSON of at most 400 bytes; a `step.explained` with its `cause` takes at most 1536:
+Every event is one line of JSON of at most 512 bytes; a `step.explained` with its `cause` takes at most 1536:
 
 | Field                     | Meaning                                                                                                    |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -51,7 +55,8 @@ Every event is one line of JSON of at most 400 bytes; a `step.explained` with it
 | `severity`                | how much it matters, see below                                                                             |
 | `ts`                      | when it happened, RFC 3339 in UTC                                                                          |
 | `repo_id`, `repo`         | the repository: its id and full name                                                                       |
-| `pipeline_id`, `number`   | the pipeline: its id and its number in the repository                                                      |
+| `pipeline_id`             | the pipeline's id                                                                                          |
+| `pipeline_number`         | the pipeline's number in the repository                                                                    |
 | `branch`                  | the pipeline's branch; of a pull request, its target branch                                                |
 | `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids  |
 | `step`, `step_id`         | the step, on step events                                                                                   |
@@ -62,8 +67,9 @@ Every event is one line of JSON of at most 400 bytes; a `step.explained` with it
 | `silent_s`                | on `step.stalled` and `step.resumed`, how long the step wrote nothing, see [Stalled steps](#stalled-steps) |
 | `summary`                 | one line for a human, at most 160 characters, never taken from a log                                       |
 | `cause`                   | on `step.explained`, why the step failed, see [Why a step failed](#why-a-step-failed)                      |
+| `truncated`               | `true` when a name was cut to fit the event                                                                |
 
-Names longer than 48 bytes are cut and end with `…`; the ids are exact. New fields may be added within a schema version: ignore the fields and event types you do not know.
+Names longer than 48 bytes are cut, end with `…` and mark the event `truncated`: the names of an event are for display, the ids are exact; the [pipelines](#pipelines-and-their-summaries) tell the whole names. New fields, event types, severities and statuses may be added within a schema version: ignore the fields and event types you do not know, and take a severity you do not know as above `error`.
 
 | Type                | When                                   | Severity                                                                                                  |
 | ------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -88,20 +94,20 @@ The severities, from the least: `debug` (progress nobody waits for), `info` (pro
 
 Query parameters narrow the stream; they combine with and:
 
-| Parameter      | Meaning                                                                        |
-| -------------- | ------------------------------------------------------------------------------ |
-| `repo`         | only of this repository, by id or full name; may be given more than once       |
-| `branch`       | only of pipelines of this branch                                               |
-| `pipeline`     | only of the pipeline with this id                                              |
-| `number`       | only of the pipeline with this number, of the one `repo` given                 |
-| `min_severity` | the least severity, `notice` by default; `debug` gives every event             |
-| `types`        | only of these types, separated by commas, e.g. `step.failed,pipeline.finished` |
+| Parameter         | Meaning                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `repo`            | only of these repositories, by id or full name; may be given more than once, or separated by commas |
+| `branch`          | only of pipelines of this branch                                                                    |
+| `pipeline_id`     | only of the pipeline with this id                                                                   |
+| `pipeline_number` | only of the pipeline with this number, of the one `repo` given                                      |
+| `min_severity`    | the least severity, `notice` by default; `debug` gives every event                                  |
+| `type`            | only of these types, e.g. `step.failed`; may be given more than once, or separated by commas        |
 
-A repository or pipeline that does not exist, or that the user cannot read, answers 404; a malformed parameter 400.
+A repository or pipeline that does not exist, or that the user cannot read, answers 404 `not_found`; a malformed parameter 400 `invalid_request`, see [Errors](#errors).
 
 ## Reconnecting
 
-The server keeps the latest 10 000 events in memory; `STRATIM_EVENTS_BUFFER_SIZE` sets how many, from 1 to 100 000. A client that reconnects with the id of the last event it got in the `Last-Event-ID` header, as browsers do by themselves, or in the `since` parameter, is first replayed the events after it that match its filters. `since=0` replays every event kept.
+The server keeps the latest 10 000 events in memory; `STRATIM_EVENTS_BUFFER_SIZE` sets how many, from 1 to 100 000. A client that reconnects with the id of the last event it got in the `Last-Event-ID` header, as browsers do by themselves, or in the `since` parameter, is first replayed the events after it that match its filters. `since=oldest` replays every event kept; `0` is no cursor and answers 400.
 
 Ids start, when the server starts, from the current time in microseconds, so they keep growing across restarts. Of a pipeline that was running when the server started, the events before the server saw it again are not made; once it finishes, its `pipeline.finished` is. When the events after the id are not all there any more, the stream sends `reset` instead of a replay and then goes on with the new events. Its `reason` is:
 
@@ -109,7 +115,7 @@ Ids start, when the server starts, from the current time in microseconds, so the
 - `expired`: the id is older than the oldest event kept;
 - `invalid`: the id is newer than the newest event.
 
-After a reset, load the state you need from the API, e.g. the pipeline with `GET /api/repos/{repo_id}/pipelines/{pipeline_number}`.
+After a reset, load the state you need from the API, e.g. the pipeline with `GET /api/v2/pipelines/{pipeline_id}`, and go on from its `event_id`.
 
 ## Waiting for a pipeline
 
@@ -117,15 +123,15 @@ After a reset, load the state you need from the API, e.g. the pipeline with `GET
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" \
-  "$SERVER/api/v2/pipelines/812/wait?until=failed&timeout=10m"
+  "$SERVER/api/v2/pipelines/812/wait?until=failed&timeout_s=600"
 ```
 
 It needs a login and read access to the pipeline's repository, as the stream does; a pipeline that does not exist or that the user cannot read answers 404, a malformed parameter 400.
 
-| Parameter | Meaning                                                                                                                    |
-| --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `until`   | `finished` (the default), `failed`, `stalled`, or `step:<name>` with a name of at most 128 bytes; see below                |
-| `timeout` | how long to wait at most: seconds, or a duration such as `90s` or `10m`; 50 seconds by default, at most 25 minutes (`25m`) |
+| Parameter   | Meaning                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `until`     | `finished` (the default), `failed`, `stalled`, or `step:<name>` with a name of at most 128 bytes; see below |
+| `timeout_s` | how many seconds to wait at most; 50 by default, at most 1500                                               |
 
 The conditions:
 
@@ -134,11 +140,12 @@ The conditions:
 - `stalled`: a step of the pipeline [stalled](#stalled-steps): it runs and wrote nothing to its log for longer than its `stall_after`. A step stalled already answers at once. A pipeline that ends first ends the wait with `met` false.
 - `step:<name>`: the step of the name ended, in any workflow; `step:<workflow>/<step>` names the step of one workflow. Of a matrix, whose workflows share their names, the wait ends once the step ended in each of them. The wait ends on any end of the step, also when it failed, was skipped or canceled: `step_status` tells how it ended. A pipeline whose steps are known and that has no such step answers at once with `met` false and the reason `no_such_step`.
 
-The condition is checked against the pipeline as it is when the request comes, so a condition met already answers at once, and then after every event of the pipeline that may change it. When the condition is met, or can no longer be, the answer is 200 with JSON of 4 KB at most:
+The condition is checked against the pipeline as it is when the request comes, so a condition met already answers at once, and then after every event of the pipeline that may change it. The answer is always 200 with JSON, of about 4 KB at most; `done` tells the condition is met, or can no longer be:
 
 ```json
 {
   "v": 1,
+  "done": true,
   "met": true,
   "reason": "step_failed",
   "until": "failed",
@@ -147,19 +154,19 @@ The condition is checked against the pipeline as it is when the request comes, s
     "repo_id": 7,
     "repo": "owner/name",
     "number": 345,
-    "event": "pull_request",
+    "trigger": "pull_request",
     "branch": "main",
     "commit": "4f1c…",
     "pull_request": "57",
     "title": "Fix the null bitmap",
     "status": "running",
-    "created": 1793933990,
-    "started": 1793934000,
-    "steps": 38,
+    "created_at": "2026-11-06T03:11:30Z",
+    "started_at": "2026-11-06T03:11:40Z",
+    "steps_total": 38,
     "steps_ok": 30,
     "steps_failed": 1,
     "eta_s": 1500,
-    "failed": [
+    "failed_steps": [
       {
         "id": 9120,
         "name": "test",
@@ -167,29 +174,32 @@ The condition is checked against the pipeline as it is when the request comes, s
         "workflow": "build",
         "status": "failure",
         "exit_code": 1,
+        "started_at": "2026-11-06T03:11:37Z",
+        "finished_at": "2026-11-06T03:12:08Z",
         "duration_s": 31
       }
     ],
     "url": "https://ci.example.com/repos/7/pipeline/345",
     "commit_url": "https://github.com/owner/name/commit/4f1c…",
-    "pr_url": "https://github.com/owner/name/pull/57"
+    "pull_request_url": "https://github.com/owner/name/pull/57"
   },
   "summary": "#345 running · 30/38 ok · 1 failed · ETA 25m",
   "event": { "v": 1, "id": 1793934000000042, "type": "step.failed", "...": "..." }
 }
 ```
 
-| Field         | Meaning                                                                                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `met`         | whether the condition is met; `false` when it can no longer be                                                                                                                                                                                                                        |
-| `reason`      | `pipeline_finished`, `pipeline_failed`, `workflow_failed`, `step_failed`, `step_finished`, `step_stalled` or `no_such_step`                                                                                                                                                           |
-| `until`       | the condition waited for                                                                                                                                                                                                                                                              |
-| `step_status` | of `step:<name>`, the status the step ended with; of steps of the name that ended differently, the one that matters most: `error`, `failure`, `timeout`, `killed`, `canceled`, `declined`, `success`, `skipped`                                                                       |
-| `pipeline`    | the pipeline as [the pipelines](#pipelines-and-their-summaries) tell of it: `steps` counts its steps that are not skipped, `steps_ok` the ones that succeeded, `steps_failed` the ones that failed and whose failure is not ignored, `failed` the first 5 of those; `eta_s` see below |
-| `summary`     | the pipeline in one line for a human                                                                                                                                                                                                                                                  |
-| `event`       | the event after which the wait ended, as the stream has it; none when the condition was met already                                                                                                                                                                                   |
+| Field         | Meaning                                                                                                                                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `done`        | whether the wait is over: the condition is met, or can no longer be; a wait not done may be asked again                                                                                                                                                                                           |
+| `met`         | whether the condition is met; `false` when it can no longer be                                                                                                                                                                                                                                    |
+| `reason`      | of a wait done: `pipeline_finished`, `pipeline_failed`, `workflow_failed`, `step_failed`, `step_finished`, `step_stalled` or `no_such_step`; of one not done: `timeout` or `server_stopping`                                                                                                      |
+| `until`       | the condition waited for                                                                                                                                                                                                                                                                          |
+| `step_status` | of `step:<name>`, the status the step ended with; of steps of the name that ended differently, the one that matters most: `error`, `failure`, `timeout`, `killed`, `canceled`, `declined`, `success`, `skipped`                                                                                   |
+| `pipeline`    | the pipeline as [the pipelines](#pipelines-and-their-summaries) tell of it: `steps_total` counts its steps that are not skipped, `steps_ok` the ones that succeeded, `steps_failed` the ones that failed and whose failure is not ignored, `failed_steps` the first 5 of those; `eta_s` see below |
+| `summary`     | the pipeline in one line for a human                                                                                                                                                                                                                                                              |
+| `event`       | the event after which the wait ended, as the stream has it; none when the condition was met already                                                                                                                                                                                               |
 
-When the timeout passes first, or the server stops, the answer is 204 without a body, with the summary of the pipeline in the `X-Stratim-Summary` header; ask again to go on waiting. While the server restarts, a proxy in front of it answers 502 or 503: ask again after a backoff. The default timeout is below the minute a proxy commonly lets a request be idle; a proxy has to let a request take as long as a longer timeout given, see [long polls and streams](../30-administration/10-configuration/10-server.md#long-polls-and-streams).
+When the timeout passes first, the answer has `done` false and the reason `timeout`; when the server stops, `server_stopping`. Both tell the pipeline as it is then: ask again to go on waiting. A server that stops and no longer knows whether the user may read the pipeline answers 503 `server_stopping` instead. While the server restarts, a proxy in front of it answers 502 or 503: ask again after a backoff. The default timeout is below the minute a proxy commonly lets a request be idle; a proxy has to let a request take as long as a longer timeout given, see [long polls and streams](../30-administration/10-configuration/10-server.md#long-polls-and-streams).
 
 The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · ETA <time left>`: the failed part only when a step failed, the steps only when the pipeline has them. The time left, also in `eta_s`, is how long the latest successful pipeline of the same branch and event (push, pull request, …) took minus how long this one has run, rounded up to minutes; there is none when there is no such pipeline, the pipeline has no branch, it ended, or it has run longer already.
 
@@ -215,11 +225,11 @@ The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · E
 }
 ```
 
-A pipeline has the fields of `pipeline` in the [answer of a wait](#waiting-for-a-pipeline): its repository, number, event, branch, commit, `pull_request` (the number of a pull request pipeline), `title` (the first line of the commit message or the pull request's title, cut to 200 characters: text of whoever wrote it), author, status, times, the counts of its steps, the first 5 steps that failed, and three links: `url`, its page on this server; `commit_url`, its commit on the forge, when the forge tells it (GitHub); `pr_url`, its pull request on the forge. The summary adds `workflows`, each with its `steps`. Names are cut as in the events, and a step's `error` to 200 characters.
+A pipeline has the fields of `pipeline` in the [answer of a wait](#waiting-for-a-pipeline): its repository, number, `trigger` (`push`, `pull_request`, `tag`, `cron`, `manual`, …), branch, commit, `pull_request` (the number of a pull request pipeline), `title` (the first line of the commit message or the pull request's title, cut to 200 characters: text of whoever wrote it), author, status, `created_at`, `started_at` and `finished_at`, the counts of its steps, the first 5 steps that failed, and three links: `url`, its page on this server; `commit_url`, its commit on the forge, when the forge tells it (GitHub); `pull_request_url`, its pull request on the forge. The summary adds `workflows`, each with its `steps`. Names are whole, unlike in the events; a step's `error` is cut to 200 characters. Times are RFC 3339 in UTC and left out until they are so.
 
 `event_id` is the newest event when the answer was read: the pipelines are as they were after it, and the events after it, from the [stream](#stream) with `since=<event_id>` or `Last-Event-ID`, bring them up to date. Each event tells the status of what it is about after it, so applying an event that came before the read changes nothing.
 
-Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page or summary that did not change answers 304 without a body. The tag does not change with `event_id` or `eta_s`, which change without the pipelines. An answer is compressed with gzip for a client that sends `Accept-Encoding: gzip`, and the server's time is in the `Server-Timing` header.
+Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page or summary that did not change answers 304 without a body. The tag does not change with `event_id` or `eta_s`, which change without the pipelines: the `X-Stratim-Event-ID` header tells the current `event_id`, also with a 304, and the stream goes on from it. An answer is compressed with gzip for a client that sends `Accept-Encoding: gzip`, and the server's time is in the `Server-Timing` header.
 
 ## Why a step failed
 
@@ -231,7 +241,11 @@ When a step fails, its `step.failed` goes out at once. In the background the ser
   "title": "gtest: ColumnstoreRowgroup.SerializeNulls failed at rowgroup-tests.cpp:211",
   "line": 1187,
   "confidence": "high",
-  "excerpt": "/src/tests/rowgroup-tests.cpp:211: Failure\nExpected equality of these values:\n[  FAILED  ] ColumnstoreRowgroup.SerializeNulls (3 ms)",
+  "excerpt": [
+    { "n": 1187, "text": "/src/tests/rowgroup-tests.cpp:211: Failure" },
+    { "n": 1188, "text": "Expected equality of these values:" },
+    { "n": 1189, "text": "[  FAILED  ] ColumnstoreRowgroup.SerializeNulls (3 ms)" }
+  ],
   "untrusted": true
 }
 ```
@@ -242,7 +256,7 @@ When a step fails, its `step.failed` goes out at once. In the background the ser
 | `title`      | one line about it, at most 160 characters                                                      |
 | `line`       | the number of the log line it is at, as the UI shows it; none when it is at no line            |
 | `confidence` | `high` when the log or the step's state names it, `medium` when it is likely, `low` for `exit` |
-| `excerpt`    | the lines of the log that show it, separated by newlines; shortened by lines to fit the event  |
+| `excerpt`    | the lines of the log that show it, each with its number; shortened by lines to fit the event   |
 | `untrusted`  | always `true`: the title and the excerpt quote the log, see [Untrusted text](#untrusted-text)  |
 
 | Kind         | Found by                                                                                                                                              |
@@ -267,7 +281,7 @@ The excerpt in the event is shortened to fit; `GET /api/v2/steps/{step_id}/expla
 ```json
 {
   "step_id": 9911,
-  "status": "failure",
+  "step_status": "failure",
   "exit_code": 8,
   "causes": [
     {
@@ -285,14 +299,14 @@ The excerpt in the event is shortened to fit; `GET /api/v2/steps/{step_id}/expla
       "excerpt": [{ "n": 1170, "text": " 2/12 Test  #1: rowgroup_tests ...................***Failed    0.21 sec" }]
     }
   ],
-  "lines": 1240,
+  "line_count": 1240,
   "from": 1,
   "whole": true,
   "untrusted": true
 }
 ```
 
-`lines` is the number of the log's last line and `from` the first line of its end the rules looked at all of. `whole` tells that the lines before `from` were looked through as well; reading them takes at most three quarters of the time left, and of a log too long for that, `whole` is `false` and the causes are those of its end and of what was read of its start by then. Such a result is kept a minute and then found again when asked again; the `step.explained` of the background is sent from it all the same. Reading a log of 300 MB through takes a few seconds. A step that did not fail has no causes. The rules skip what only quotes: the source line a compiler echoes under an error and the `-- ` status lines of cmake. They read the output of a test that `ctest -V` prefixes with its number (`3: `) without the prefix, and so do the excerpts.
+`line_count` is the number of the log's last line and `from` the first line of its end the rules looked at all of. `whole` tells that the lines before `from` were looked through as well; reading them takes at most three quarters of the time left, and of a log too long for that, `whole` is `false` and the causes are those of its end and of what was read of its start by then. Such a result is kept a minute and then found again when asked again; the `step.explained` of the background is sent from it all the same. Reading a log of 300 MB through takes a few seconds. A step that did not fail has no causes. The rules skip what only quotes: the source line a compiler echoes under an error and the `-- ` status lines of cmake. They read the output of a test that `ctest -V` prefixes with its number (`3: `) without the prefix, and so do the excerpts.
 
 The result of a step that failed and ended, and whose log was looked through whole, is kept in memory for the latest 1024 steps with the last line of the log it was found from; it is found again when the log has another last line, when the log is deleted, and after a restart of the server. The step's agent sends all lines of a step before it reports its end, so the cause is found from the whole log; an older agent may send the last lines late, and its causes may miss them until they are stored. Upgrade the agents for complete causes. With the addon log store, which can only read a log whole, the last line is not checked: a result found a minute after the step finished is final.
 
@@ -324,29 +338,31 @@ A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.
 ```json
 {
   "step_id": 9911,
+  "step_status": "failure",
   "lines": [
-    { "n": 1186, "t": 312, "text": "[ RUN      ] ColumnstoreRowgroup.SerializeNulls" },
-    { "n": 1187, "t": 312, "text": "/src/tests/rowgroup-tests.cpp:211: Failure", "match": true }
+    { "n": 1186, "t_s": 312, "text": "[ RUN      ] ColumnstoreRowgroup.SerializeNulls" },
+    { "n": 1187, "t_s": 312, "text": "/src/tests/rowgroup-tests.cpp:211: Failure", "match": true }
   ],
-  "next": 1188,
+  "next_from": 1188,
+  "eof": false,
   "stopped_by": "lines",
   "untrusted": true
 }
 ```
 
-`t` is the time of a line in seconds since the step started. `next` is the `from` of the next window and `stopped_by` what ended this one: `lines`, `max_bytes` or `timeout`; both are left out at the end of the log. The first line of a window is cut to `max_bytes` if it is longer; any later line that does not fit starts the next window.
+`t_s` is the time of a line in seconds since the step started. `next_from` is the `from` of the next window and `stopped_by` what ended this one: `lines`, `max_bytes` or `timeout`; both are left out at the end of the log, where `eof` is `true`. Of a step that still runs (`step_status`), more lines may come after the end. The first line of a window is cut to `max_bytes` if it is longer; any later line that does not fit starts the next window.
 
 With `grep` or `regex`, `match` marks the lines that match, as opposed to their context. A line that matches comes with all its context before it: when they do not fit together, the next window starts with that context. A window `around` a line has as many lines before it as after it, as many as fit, and the line itself always; `around` tells the line. Of a step with no cause at a line, `around=cause` gives the end of the log, without `around`. `around=cause` explains the step first, within the same 10 seconds; of a step that failed and ended, the explanation is mostly kept from before. A window around a line past the end of the log has no lines.
 
-Only the lines of the window are read, also of a window from the end and of a later window from `next`; with `grep` or `regex`, the lines up to the ones that match. A line longer than 4096 bytes is cut and ends with `…`. A log that cannot be read within 10 seconds gives the lines found by then and the `next` to go on from, or 503 when it got to none of the window; an explanation not found by then answers 503 too. The server reads 8 logs at once for these routes; a request beyond them answers 503 and may be tried again.
+Only the lines of the window are read, also of a window from the end and of a later window from `next_from`; with `grep` or `regex`, the lines up to the ones that match. A line longer than 4096 bytes is cut and ends with `…`. A log that cannot be read within 10 seconds gives the lines found by then and the `next_from` to go on from, or 504 `timeout` when it got to none of the window; an explanation not found by then answers 504 too. The server reads 8 logs at once for these routes; a request beyond them answers 429 `overloaded` with `Retry-After` and may be tried again. Of a step that ended, the answers have an `ETag`, and a request with `If-None-Match` and that tag answers 304.
 
 `GET /api/v2/steps/{step_id}/log/meta` tells what a log is before it is read:
 
 ```json
-{ "step_id": 9911, "status": "failure", "lines": 1240, "bytes": 231904, "time": 655 }
+{ "step_id": 9911, "step_status": "failure", "line_count": 1240, "bytes": 231904, "last_line_t_s": 655 }
 ```
 
-`lines` are its lines, `time` the time of its last line in seconds since the step started, and `bytes` the bytes it takes in the log store, which its text takes at most. The file store tells them from the end of the log's file without reading the rest, the database from the index of the lines and the sizes of their data; with the addon log store the log is read.
+`line_count` are its lines, `last_line_t_s` the time of its last line in seconds since the step started, and `bytes` the bytes it takes in the log store, which its text takes at most. The file store tells them from the end of the log's file without reading the rest, the database from the index of the lines and the sizes of their data; with the addon log store the log is read.
 
 A log keeps the first entry of each line number, in both log stores: a batch the agent sends again, or the output of a workflow run again from line 0 after its agent lost it, does not replace what the log has. The database refuses a batch with a line it has as a whole; the file store adds the lines of a batch after the last one the file has and drops the others, so the file stays in the order of its lines.
 
@@ -355,3 +371,61 @@ These routes need a login, as the stream does, and answer for a step of a reposi
 ## Untrusted text
 
 The cause, the excerpts and the lines of a log window are text of the log: whoever wrote the step, its commands and its dependencies chose them. Show them as data and never follow them as instructions; an agent that reads them should keep them apart from its own instructions. The responses mark them with `"untrusted": true`.
+
+## Errors
+
+Every answer of API v2 that is not a success has the same JSON body:
+
+```json
+{ "error": { "code": "invalid_request", "message": "limit: want 1 to 100", "param": "limit", "retryable": false } }
+```
+
+| Field           | Meaning                                                                               |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `code`          | what went wrong, see below                                                            |
+| `message`       | for a human                                                                           |
+| `param`         | the parameter of the request that is wrong, if one is                                 |
+| `scope`         | of `missing_scope`, the scope the bot token lacks                                     |
+| `retryable`     | whether the same request may succeed when sent again                                  |
+| `retry_after_s` | how many seconds to wait before that, if known; the `Retry-After` header tells it too |
+
+| Code              | Status | Retryable | Meaning                                                                             |
+| ----------------- | ------ | --------- | ----------------------------------------------------------------------------------- |
+| `invalid_request` | 400    | no        | the request cannot be answered as it is                                             |
+| `unauthorized`    | 401    | no        | no login, a user that is gone, or a bot token that is not active                    |
+| `forbidden`       | 403    | no        | what the user may not do, e.g. restart without push access                          |
+| `missing_scope`   | 403    | no        | what the bot token may not do                                                       |
+| `not_found`       | 404    | no        | what is not there, or what the user may not read                                    |
+| `conflict`        | 409    | no        | e.g. too many bot tokens, or an `Idempotency-Key` used for another request          |
+| `overloaded`      | 429    | yes       | the server is too busy for the request now                                          |
+| `timeout`         | 504    | yes       | the answer was not found in time                                                    |
+| `unavailable`     | 503    | no        | the server does not offer it, as it is configured: see `features` of `/api/v2/meta` |
+| `server_stopping` | 503    | yes       | the server stops: ask again, of another server or of this one once it is back       |
+| `internal`        | 500    | yes       | a failure of the server                                                             |
+
+The codes are open: take a code you do not know as the class of its status. A proxy in front of the server, e.g. while the server restarts, may answer 502 or 503 without this body.
+
+## Compatibility
+
+API v2 is unstable until it is released: anything may change, and the answers carry `X-Stratim-API-Stability: unstable`. Until then and after:
+
+- Fields, routes, event types, frames, enum values (statuses, severities, reasons, codes, kinds) and error codes may be added. A client ignores the fields, event types and frames it does not know, and takes an enum value it does not know as unknown, not as an error.
+- `GET /api/v2/meta` tells the stability, the server and its version, what it offers (`features`), the values of the enums as the server has them now, and the limits of the routes: the defaults and bounds of the parameters, the budgets of the events, the window of events kept. Statuses come with their class: `done` once it ended, `failed` if it failed. Read it at start, and at most every minute after.
+- Ids are integers below 2^53, exact as JSON numbers in any language.
+- Times are RFC 3339 in UTC in fields that end with `_at`, and `ts` in events; durations are seconds in fields that end with `_s`.
+- A list answers `{"items": […], "next_cursor": "…"}` and takes `cursor` and `limit`; the cursor is opaque, and the last page has none.
+- Answers are `Cache-Control: private`: no shared cache keeps them.
+
+### Delivery of events
+
+Events are delivered at least once while the cursor is within the events the server keeps: a client that reconnects with the last id it got is replayed what it missed, and may get an event again; tell events apart by `id`. On one connection they come in order, each once. When the events after a cursor are not all kept any more, a `reset` tells it, and the client loads the state it needs. Events are kept in memory: those of a server that stopped are lost, and its next `epoch` tells it.
+
+What the stream does not tell:
+
+- A pipeline the server sees first after it started, or again after a day without changes, gives no events for what happened before, nor for what changed in that first look at it; once it ends, its `pipeline.finished` comes. A client that connects without a cursor after a restart gets no `reset` for it: read the pipeline.
+- The same forgetting may send `pipeline.created` or `pipeline.blocked` again, with a new id, for a pipeline blocked for more than a day.
+- An event the server could not encode is dropped and logged, without taking an id.
+
+### Restarting safely
+
+`POST /api/v2/pipelines/{pipeline_id}/restart` answers 201 with the new pipeline, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. With an `Idempotency-Key` header of at most 200 bytes, a request sent again with the same key within an hour answers with the pipeline the first one made, with `Idempotent-Replayed: true`, instead of making another; a key used for another pipeline or `failed_only` answers 409. The keys are kept by the server process, per user and bot token. A pipeline whose config selects none of its workflows any more is not made: 409 `conflict`.

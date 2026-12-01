@@ -768,13 +768,25 @@ type restartFunc func(ctx context.Context, store store.Store, lastPipeline *mode
 // restartPipeline restarts the pipeline pl of the repo as req says, with
 // the forge access of the repo's owner, and answers with the new pipeline.
 func restartPipeline(c *gin.Context, repo *model.Repo, pl *model.Pipeline, req restartRequest, restart restartFunc) {
-	_store := store.FromContext(c)
-
-	user, err := _store.GetUser(repo.UserID)
+	user, err := store.FromContext(c).GetUser(repo.UserID)
 	if err != nil {
 		handleDBError(c, err)
 		return
 	}
+	newPipeline, err := restartPipelineAs(c, user, repo, pl, req, restart)
+	if err != nil {
+		handlePipelineErr(c, err)
+	} else {
+		c.JSON(http.StatusOK, newPipeline.ToAPIModel())
+	}
+}
+
+// restartPipelineAs restarts a pipeline with the forge access of the user,
+// the owner of the repo.
+func restartPipelineAs(c *gin.Context, user *model.User, repo *model.Repo, pl *model.Pipeline, req restartRequest,
+	restart restartFunc,
+) (*model.Pipeline, error) {
+	_store := store.FromContext(c)
 
 	// refresh the token to make sure, pipeline.Restart can still obtain the pipeline config if necessary again
 	refreshUserToken(c, user)
@@ -795,12 +807,7 @@ func restartPipeline(c *gin.Context, repo *model.Repo, pl *model.Pipeline, req r
 		pl.SelectedWorkflow = ""
 	}
 
-	newPipeline, err := restart(c, _store, pl, user, repo, req.envs)
-	if err != nil {
-		handlePipelineErr(c, err)
-	} else {
-		c.JSON(http.StatusOK, newPipeline.ToAPIModel())
-	}
+	return restart(c, _store, pl, user, repo, req.envs)
 }
 
 // DeletePipelineLogs

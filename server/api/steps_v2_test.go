@@ -120,6 +120,7 @@ func (env *stepsV2Env) serve(t *testing.T) {
 	if env.stopping != nil {
 		e.Use(middleware.Stopping(env.stopping))
 	}
+	e.Use(V2("/api/v2/"))
 	e.Use(func(c *gin.Context) {
 		c.Set("store", env.store)
 		if c.GetHeader("X-Test-User") != "" {
@@ -227,8 +228,8 @@ func TestStepsV2Explain(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &r))
 	assert.True(t, r.Untrusted)
 	assert.Equal(t, env.mine.ID, r.StepID)
-	assert.Equal(t, "failure", r.Status)
-	assert.Equal(t, len(stepsV2MineLog), r.Lines)
+	assert.Equal(t, "failure", r.StepStatus)
+	assert.Equal(t, len(stepsV2MineLog), r.LineCount)
 	require.NotEmpty(t, r.Causes)
 	assert.Equal(t, "gtest", r.Causes[0].Kind)
 	assert.Equal(t, 2, r.Causes[0].Line)
@@ -256,8 +257,10 @@ func TestStepsV2LogReadsAreBounded(t *testing.T) {
 		}
 	})
 	for _, route := range []string{"explain", "log", "log/meta"} {
-		status, _ := env.get(t, fmt.Sprintf("steps/%d/%s", env.mine.ID, route), true)
-		assert.Equal(t, http.StatusServiceUnavailable, status, route)
+		status, body := env.get(t, fmt.Sprintf("steps/%d/%s", env.mine.ID, route), true)
+		assert.Equal(t, http.StatusTooManyRequests, status, route)
+		assert.Contains(t, body, `"code":"overloaded"`, route)
+		assert.Contains(t, body, `"retryable":true,"retry_after_s":1`, route)
 	}
 }
 
@@ -267,27 +270,27 @@ func TestStepsV2LogWindows(t *testing.T) {
 
 	w := env.window(t, env.mine, "")
 	assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7}, lineNumbers(w), "all, from the first")
-	assert.Zero(t, w.Next, "the end of the log")
+	assert.Zero(t, w.NextFrom, "the end of the log")
 	assert.Equal(t, "Expected equality", w.Lines[2].Text, "without escape sequences")
 	assert.Len(t, w.Lines[4].Text, explain.MaxWindowLineBytes, "a long line is cut")
 	assert.True(t, strings.HasSuffix(w.Lines[4].Text, "…"))
 
 	w = env.window(t, env.mine, "from=2&lines=3")
 	assert.Equal(t, []int{2, 3, 4}, lineNumbers(w))
-	assert.Equal(t, 5, w.Next)
+	assert.Equal(t, 5, w.NextFrom)
 	w = env.window(t, env.mine, "from=5&lines=3")
 	assert.Equal(t, []int{5, 6, 7}, lineNumbers(w))
-	assert.Zero(t, w.Next, "the window ends with the log")
+	assert.Zero(t, w.NextFrom, "the window ends with the log")
 
 	w = env.window(t, env.mine, fmt.Sprintf("from=%d", all+1))
 	assert.Empty(t, lineNumbers(w), "after the end")
-	assert.Zero(t, w.Next)
+	assert.Zero(t, w.NextFrom)
 
 	w = env.window(t, env.mine, "from=-2")
 	assert.Equal(t, []int{6, 7}, lineNumbers(w), "the last lines")
 	w = env.window(t, env.mine, "from=-100&lines=2")
 	assert.Equal(t, []int{1, 2}, lineNumbers(w), "from the end, at most to the start")
-	assert.Equal(t, 3, w.Next)
+	assert.Equal(t, 3, w.NextFrom)
 
 	w = env.window(t, env.mine, "grep=FAILED")
 	assert.Equal(t, []int{4, 6, 7}, lineNumbers(w))
@@ -295,7 +298,7 @@ func TestStepsV2LogWindows(t *testing.T) {
 	assert.Empty(t, lineNumbers(w), "case matters")
 	w = env.window(t, env.mine, "grep=failed&ignore_case=true&lines=2")
 	assert.Equal(t, []int{4, 6}, lineNumbers(w))
-	assert.Equal(t, 7, w.Next)
+	assert.Equal(t, 7, w.NextFrom)
 	w = env.window(t, env.mine, "grep=failed&ignore_case=true&from=7")
 	assert.Equal(t, []int{7}, lineNumbers(w))
 	w = env.window(t, env.mine, "grep=.*")
@@ -328,12 +331,12 @@ func TestStepsV2LogWindowsV2(t *testing.T) {
 
 	w := env.window(t, env.mine, "max_bytes=256")
 	assert.Equal(t, []int{1, 2, 3, 4}, lineNumbers(w), "as many lines as fit")
-	assert.Equal(t, 5, w.Next)
+	assert.Equal(t, 5, w.NextFrom)
 	assert.Equal(t, explain.StoppedByBytes, w.StoppedBy)
 	w = env.window(t, env.mine, "from=5&max_bytes=256")
 	assert.Equal(t, []int{5}, lineNumbers(w), "a line longer than the window is cut to it")
 	assert.Len(t, w.Lines[0].Text, 256-explain.WindowLineBytes)
-	assert.Equal(t, 6, w.Next)
+	assert.Equal(t, 6, w.NextFrom)
 
 	w = env.window(t, env.mine, "regex="+url.QueryEscape(`^\[\s+FAILED\s+\]\s+\d+ test`)+"&context=1")
 	assert.Equal(t, []int{5, 6, 7}, lineNumbers(w))
@@ -347,7 +350,7 @@ func TestStepsV2LogWindowsV2(t *testing.T) {
 	w = env.window(t, env.mine, "around=cause&lines=3")
 	assert.Equal(t, []int{1, 2, 3}, lineNumbers(w), "around the first cause, at line 2")
 	assert.Equal(t, 2, w.Around)
-	assert.Equal(t, 4, w.Next)
+	assert.Equal(t, 4, w.NextFrom)
 	assert.Equal(t, explain.StoppedByLines, w.StoppedBy)
 }
 
@@ -361,7 +364,7 @@ func TestStepsV2LogMeta(t *testing.T) {
 	for _, l := range stepsV2MineLog {
 		size += len(l)
 	}
-	assert.Equal(t, explain.LogMeta{StepID: env.mine.ID, Status: "failure", Lines: len(stepsV2MineLog), Bytes: int64(size)}, m)
+	assert.Equal(t, explain.LogMeta{StepID: env.mine.ID, StepStatus: "failure", LineCount: len(stepsV2MineLog), Bytes: int64(size)}, m)
 }
 
 // slowLogs hands out the first line, then waits for its context.
@@ -423,12 +426,13 @@ func TestStepsV2LogInTime(t *testing.T) {
 
 	w := env.window(t, env.mine, "")
 	assert.Equal(t, []int{1}, lineNumbers(w), "what was found in time")
-	assert.Equal(t, 2, w.Next, "and where to go on from")
+	assert.Equal(t, 2, w.NextFrom, "and where to go on from")
 
-	status, _ := env.get(t, fmt.Sprintf("steps/%d/log?from=5", env.mine.ID), true)
-	assert.Equal(t, http.StatusServiceUnavailable, status, "nothing of the window in time")
+	status, body := env.get(t, fmt.Sprintf("steps/%d/log?from=5", env.mine.ID), true)
+	assert.Equal(t, http.StatusGatewayTimeout, status, "nothing of the window in time")
+	assert.Contains(t, body, `"code":"timeout"`)
 	status, _ = env.get(t, fmt.Sprintf("steps/%d/log?from=-1", env.mine.ID), true)
-	assert.Equal(t, http.StatusServiceUnavailable, status, "the end not found in time")
+	assert.Equal(t, http.StatusGatewayTimeout, status, "the end not found in time")
 	status, _ = env.get(t, fmt.Sprintf("steps/%d/explain", env.mine.ID), true)
-	assert.Equal(t, http.StatusServiceUnavailable, status, "no explanation in time")
+	assert.Equal(t, http.StatusGatewayTimeout, status, "no explanation in time")
 }

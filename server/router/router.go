@@ -64,6 +64,8 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 	e.Use(header.Options)
 	e.Use(header.Secure)
 	e.Use(middlewares...)
+	// the errors of API v2, also of the login and of the guard of bot tokens
+	e.Use(api.V2(server.Config.Server.RootPath + "/api/v2/"))
 	e.Use(session.SetUser())
 	// the routes open to bot tokens, as apiRoutes registers them
 	bots := session.NewBotRoutes(server.Config.Server.RootPath)

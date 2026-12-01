@@ -506,8 +506,8 @@ func (_c *MockStore_BotTokenCallAppend_Call) RunAndReturn(run func(botTokenCall 
 }
 
 // BotTokenCallList provides a mock function for the type MockStore
-func (_mock *MockStore) BotTokenCallList(tokenID int64, limit int) ([]*model.BotTokenCall, error) {
-	ret := _mock.Called(tokenID, limit)
+func (_mock *MockStore) BotTokenCallList(tokenID int64, before model.BotTokenCallCursor, limit int) ([]*model.BotTokenCall, error) {
+	ret := _mock.Called(tokenID, before, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BotTokenCallList")
@@ -515,18 +515,18 @@ func (_mock *MockStore) BotTokenCallList(tokenID int64, limit int) ([]*model.Bot
 
 	var r0 []*model.BotTokenCall
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int) ([]*model.BotTokenCall, error)); ok {
-		return returnFunc(tokenID, limit)
+	if returnFunc, ok := ret.Get(0).(func(int64, model.BotTokenCallCursor, int) ([]*model.BotTokenCall, error)); ok {
+		return returnFunc(tokenID, before, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int) []*model.BotTokenCall); ok {
-		r0 = returnFunc(tokenID, limit)
+	if returnFunc, ok := ret.Get(0).(func(int64, model.BotTokenCallCursor, int) []*model.BotTokenCall); ok {
+		r0 = returnFunc(tokenID, before, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.BotTokenCall)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int) error); ok {
-		r1 = returnFunc(tokenID, limit)
+	if returnFunc, ok := ret.Get(1).(func(int64, model.BotTokenCallCursor, int) error); ok {
+		r1 = returnFunc(tokenID, before, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -540,24 +540,30 @@ type MockStore_BotTokenCallList_Call struct {
 
 // BotTokenCallList is a helper method to define mock.On call
 //   - tokenID int64
+//   - before model.BotTokenCallCursor
 //   - limit int
-func (_e *MockStore_Expecter) BotTokenCallList(tokenID any, limit any) *MockStore_BotTokenCallList_Call {
-	return &MockStore_BotTokenCallList_Call{Call: _e.mock.On("BotTokenCallList", tokenID, limit)}
+func (_e *MockStore_Expecter) BotTokenCallList(tokenID any, before any, limit any) *MockStore_BotTokenCallList_Call {
+	return &MockStore_BotTokenCallList_Call{Call: _e.mock.On("BotTokenCallList", tokenID, before, limit)}
 }
 
-func (_c *MockStore_BotTokenCallList_Call) Run(run func(tokenID int64, limit int)) *MockStore_BotTokenCallList_Call {
+func (_c *MockStore_BotTokenCallList_Call) Run(run func(tokenID int64, before model.BotTokenCallCursor, limit int)) *MockStore_BotTokenCallList_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
-		var arg1 int
+		var arg1 model.BotTokenCallCursor
 		if args[1] != nil {
-			arg1 = args[1].(int)
+			arg1 = args[1].(model.BotTokenCallCursor)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -568,7 +574,7 @@ func (_c *MockStore_BotTokenCallList_Call) Return(botTokenCalls []*model.BotToke
 	return _c
 }
 
-func (_c *MockStore_BotTokenCallList_Call) RunAndReturn(run func(tokenID int64, limit int) ([]*model.BotTokenCall, error)) *MockStore_BotTokenCallList_Call {
+func (_c *MockStore_BotTokenCallList_Call) RunAndReturn(run func(tokenID int64, before model.BotTokenCallCursor, limit int) ([]*model.BotTokenCall, error)) *MockStore_BotTokenCallList_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -821,8 +827,8 @@ func (_c *MockStore_BotTokenGet_Call) RunAndReturn(run func(n int64) (*model.Bot
 }
 
 // BotTokenList provides a mock function for the type MockStore
-func (_mock *MockStore) BotTokenList(ownerID int64, p *model.ListOptionsWithAll) ([]*model.BotToken, error) {
-	ret := _mock.Called(ownerID, p)
+func (_mock *MockStore) BotTokenList(ownerID int64, beforeID int64, limit int) ([]*model.BotToken, error) {
+	ret := _mock.Called(ownerID, beforeID, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BotTokenList")
@@ -830,18 +836,18 @@ func (_mock *MockStore) BotTokenList(ownerID int64, p *model.ListOptionsWithAll)
 
 	var r0 []*model.BotToken
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.ListOptionsWithAll) ([]*model.BotToken, error)); ok {
-		return returnFunc(ownerID, p)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int) ([]*model.BotToken, error)); ok {
+		return returnFunc(ownerID, beforeID, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.ListOptionsWithAll) []*model.BotToken); ok {
-		r0 = returnFunc(ownerID, p)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int) []*model.BotToken); ok {
+		r0 = returnFunc(ownerID, beforeID, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.BotToken)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, *model.ListOptionsWithAll) error); ok {
-		r1 = returnFunc(ownerID, p)
+	if returnFunc, ok := ret.Get(1).(func(int64, int64, int) error); ok {
+		r1 = returnFunc(ownerID, beforeID, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -855,24 +861,30 @@ type MockStore_BotTokenList_Call struct {
 
 // BotTokenList is a helper method to define mock.On call
 //   - ownerID int64
-//   - p *model.ListOptionsWithAll
-func (_e *MockStore_Expecter) BotTokenList(ownerID any, p any) *MockStore_BotTokenList_Call {
-	return &MockStore_BotTokenList_Call{Call: _e.mock.On("BotTokenList", ownerID, p)}
+//   - beforeID int64
+//   - limit int
+func (_e *MockStore_Expecter) BotTokenList(ownerID any, beforeID any, limit any) *MockStore_BotTokenList_Call {
+	return &MockStore_BotTokenList_Call{Call: _e.mock.On("BotTokenList", ownerID, beforeID, limit)}
 }
 
-func (_c *MockStore_BotTokenList_Call) Run(run func(ownerID int64, p *model.ListOptionsWithAll)) *MockStore_BotTokenList_Call {
+func (_c *MockStore_BotTokenList_Call) Run(run func(ownerID int64, beforeID int64, limit int)) *MockStore_BotTokenList_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
-		var arg1 *model.ListOptionsWithAll
+		var arg1 int64
 		if args[1] != nil {
-			arg1 = args[1].(*model.ListOptionsWithAll)
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -883,7 +895,7 @@ func (_c *MockStore_BotTokenList_Call) Return(botTokens []*model.BotToken, err e
 	return _c
 }
 
-func (_c *MockStore_BotTokenList_Call) RunAndReturn(run func(ownerID int64, p *model.ListOptionsWithAll) ([]*model.BotToken, error)) *MockStore_BotTokenList_Call {
+func (_c *MockStore_BotTokenList_Call) RunAndReturn(run func(ownerID int64, beforeID int64, limit int) ([]*model.BotToken, error)) *MockStore_BotTokenList_Call {
 	_c.Call.Return(run)
 	return _c
 }

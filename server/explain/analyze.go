@@ -32,8 +32,9 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-// Confidence tells how sure a rule is of a cause.
-type Confidence string
+// Confidence tells how sure a rule is of a cause: high, medium or low. The
+// values are open.
+type Confidence string //	@name	Confidence
 
 const (
 	// High is a cause the log or the state names outright.
@@ -49,20 +50,20 @@ type Line struct {
 	// N is its number as the UI shows it, from 1.
 	N    int    `json:"n"`
 	Text string `json:"text"`
-}
+} //	@name	LogLine
 
 // Cause is a reason a step failed.
 type Cause struct {
 	// Kind names the rule that found it.
 	Kind string `json:"kind"`
-	// Title is one line about it, at most maxTitleRunes.
+	// Title is one line about it, at most MaxTitleRunes.
 	Title string `json:"title"`
 	// Line is the number of the line it is at, 0 if it is at none.
 	Line       int        `json:"line,omitempty"`
-	Confidence Confidence `json:"confidence"`
+	Confidence Confidence `json:"confidence"     swaggertype:"string"`
 	// Excerpt are the lines that show it, at most maxExcerptLines.
 	Excerpt []Line `json:"excerpt"`
-}
+} //	@name	ExplainCause
 
 // Input is what the rules look at.
 type Input struct {
@@ -75,8 +76,8 @@ type Input struct {
 }
 
 const (
-	// A title has at most maxTitleRunes.
-	maxTitleRunes = 160
+	// A title has at most MaxTitleRunes.
+	MaxTitleRunes = 160
 	// An excerpt has at most maxExcerptLines.
 	maxExcerptLines = 12
 	// A line of an excerpt has at most maxExcerptLineBytes.
@@ -139,7 +140,7 @@ func failed(in *Input) bool {
 
 // finish bounds the title and the excerpt of a cause.
 func finish(c *Cause) Cause {
-	c.Title = truncateRunes(oneLine(c.Title), maxTitleRunes)
+	c.Title = truncateRunes(oneLine(c.Title), MaxTitleRunes)
 	if len(c.Excerpt) > maxExcerptLines {
 		c.Excerpt = c.Excerpt[:maxExcerptLines]
 	}

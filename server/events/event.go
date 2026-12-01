@@ -100,6 +100,9 @@ const (
 
 var severityNames = []string{"debug", "info", "notice", "warning", "error"}
 
+// SeverityNames are the names of the severities, the least first.
+func SeverityNames() []string { return append([]string(nil), severityNames...) }
+
 func (s Severity) String() string {
 	if s < Debug || s > Error {
 		return fmt.Sprintf("severity(%d)", int(s))
@@ -139,17 +142,21 @@ type Event struct {
 	V int `json:"v"`
 	// ID is the event's id, the same as the stream's; the ids of one server
 	// grow by one across all repos.
-	ID       int64    `json:"id"`
-	Type     Type     `json:"type"`
-	Severity Severity `json:"severity"`
+	ID int64 `json:"id"`
+	// Type is the type of the event; the types are open, see /api/v2/meta.
+	Type Type `json:"type" swaggertype:"string"`
+	// Severity is debug, info, notice, warning or error; the severities
+	// are open.
+	Severity Severity `json:"severity" swaggertype:"string"`
 	// TS is when it happened, RFC 3339 in UTC.
 	TS string `json:"ts"`
 
 	RepoID     int64  `json:"repo_id"`
 	Repo       string `json:"repo"`
 	PipelineID int64  `json:"pipeline_id"`
-	Number     int64  `json:"number"`
-	Branch     string `json:"branch,omitempty"`
+	// PipelineNumber is the number of the pipeline in its repo.
+	PipelineNumber int64  `json:"pipeline_number"`
+	Branch         string `json:"branch,omitempty"`
 
 	Workflow   string `json:"workflow,omitempty"`
 	WorkflowID int64  `json:"workflow_id,omitempty"`
@@ -171,10 +178,14 @@ type Event struct {
 	// Summary is one line for a human, made from the fields above and never
 	// from a log.
 	Summary string `json:"summary"`
+	// Truncated marks an event whose repo, branch, workflow or step name
+	// was cut to fit it: the names of an event are for display, its ids
+	// are exact.
+	Truncated bool `json:"truncated,omitempty"`
 
 	// Cause is what made a step fail, on step.explained.
 	Cause *Cause `json:"cause,omitempty"`
-}
+} //	@name	Event
 
 // Cause is the first cause a step failed for, as found in its log. Its title
 // and excerpt may quote the log, text of whoever wrote the step, so it is
@@ -190,13 +201,20 @@ type Cause struct {
 	Line int `json:"line,omitempty"`
 	// Confidence is high, medium or low.
 	Confidence string `json:"confidence"`
-	// Excerpt are the lines of the log that show it, separated by newlines,
-	// shortened to fit the event.
-	Excerpt string `json:"excerpt,omitempty"`
+	// Excerpt are the lines of the log that show it, shortened to fit the
+	// event.
+	Excerpt []Line `json:"excerpt,omitempty"`
 	// Untrusted is always true: the title and the excerpt are text of the
 	// log.
 	Untrusted bool `json:"untrusted"`
-}
+} //	@name	EventCause
+
+// Line is a line of a log, without its escape sequences.
+type Line struct {
+	// N is its number as the UI shows it, from 1.
+	N    int    `json:"n"`
+	Text string `json:"text"`
+} //	@name	EventLine
 
 // ResetReason tells why a cursor could not be replayed from.
 type ResetReason string
@@ -210,45 +228,85 @@ const (
 	ResetInvalid ResetReason = "invalid"
 )
 
+// ResetReasons are all reasons of a reset, in the order they are
+// documented.
+var ResetReasons = []ResetReason{ResetRestart, ResetExpired, ResetInvalid}
+
+// EndCodes are all codes of an end frame, in the order they are documented.
+var EndCodes = []string{EndTooSlow, EndUnauthorized}
+
+// MaxNameBytes is how long a name of an event is at most: a longer one is
+// cut, and the event marked truncated.
+const MaxNameBytes = maxNameBytes
+
+// MaxSummaryRunes is how long the summary of an event is at most.
+const MaxSummaryRunes = maxSummaryRunes
+
 // Hello is the data of the "hello" frame a stream starts with. Its SSE
-// id is where the stream goes on from. Head and Oldest, the ids of the newest
-// event and of the oldest kept, are given to admins.
+// id is where the stream goes on from.
 type Hello struct {
 	V      int    `json:"v"`
 	Server string `json:"server"`
-	Head   *int64 `json:"head,omitempty"`
-	Oldest *int64 `json:"oldest,omitempty"`
-}
+	// Epoch is the id the events of this run of the server start after: it
+	// changes when the server restarts.
+	Epoch int64 `json:"epoch"`
+	// Head is the id of the newest event, Oldest of the oldest kept; 0 when
+	// there is none.
+	Head   int64 `json:"head"`
+	Oldest int64 `json:"oldest"`
+} //	@name	EventsHello
 
 // Reset is the data of the "reset" frame: the events after the cursor
 // given are not all kept, none is replayed, and the client loads the state it
-// needs. Head and Oldest are given to admins.
+// needs.
 type Reset struct {
-	V      int         `json:"v"`
-	Reason ResetReason `json:"reason"`
-	Head   *int64      `json:"head,omitempty"`
-	Oldest *int64      `json:"oldest,omitempty"`
-}
+	V int `json:"v"`
+	// Reason is restart, expired or invalid; the reasons are open.
+	Reason ResetReason `json:"reason" swaggertype:"string"`
+	Epoch  int64       `json:"epoch"`
+	Head   int64       `json:"head"`
+	Oldest int64       `json:"oldest"`
+} //	@name	EventsReset
 
-// The reasons of an "error" frame.
+// The codes of an "end" frame.
 const (
-	// ErrorTooSlow ends a stream whose client did not read the events
-	// fast enough; it reconnects with the last id to get the rest.
-	ErrorTooSlow = "too_slow"
-	// ErrorUnauthorized ends a stream whose user is gone.
-	ErrorUnauthorized = "unauthorized"
+	// EndTooSlow ends a stream whose client did not read the events fast
+	// enough; it reconnects with the last id to get the rest.
+	EndTooSlow = "too_slow"
+	// EndUnauthorized ends a stream whose user is gone.
+	EndUnauthorized = "unauthorized"
 )
 
-// ErrorFrame is the data of the "error" frame a stream ends with.
-type ErrorFrame struct {
-	V      int    `json:"v"`
-	Reason string `json:"reason"`
+// End is the data of the "end" frame a stream ends with. A client
+// reconnects with the last id it got if Retryable, and stops if not, whatever
+// the code.
+type End struct {
+	V         int    `json:"v"`
+	Code      string `json:"code"`
+	Retryable bool   `json:"retryable"`
+} //	@name	EventsEnd
+
+// EndOf is the end frame of the code.
+func EndOf(code string) End {
+	return End{V: SchemaVersion, Code: code, Retryable: code == EndTooSlow}
 }
+
+// The names of the frames of a stream that are not events. The name of an
+// event always has a dot, the name of a frame never: a client ignores a
+// frame without a dot that it does not know.
+const (
+	FrameHello = "hello"
+	FrameReset = "reset"
+	FrameEnd   = "end"
+)
+
+// Frames are the names of all frames, in the order they are documented.
+var Frames = []string{FrameHello, FrameReset, FrameEnd}
 
 const (
 	// MaxEventBytes is the most bytes the JSON of one event takes, unless
 	// its type has a budget of its own in maxBytesOfType.
-	MaxEventBytes = 400
+	MaxEventBytes = 512
 	// A repo, branch, workflow or step name longer than maxNameBytes is cut.
 	// The ids stay exact.
 	maxNameBytes = 48
@@ -273,7 +331,7 @@ func Explained(failed *Event, cause Cause, at time.Time) Event {
 	e.Type = StepExplained
 	e.TS = at.UTC().Format(time.RFC3339)
 	e.Cause = &cause
-	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s failed: %s", e.Number, short(e.Workflow), short(e.Step), cause.Kind),
+	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s failed: %s", e.PipelineNumber, short(e.Workflow), short(e.Step), cause.Kind),
 		maxSummaryRunes)
 	return e
 }
@@ -300,7 +358,7 @@ func silence(started *Event, t Type, severity Severity, silent time.Duration, at
 	e.ExitCode, e.DurationS, e.Ignored, e.Cause = nil, nil, false, nil
 	seconds := int64(silent / time.Second)
 	e.SilentS = &seconds
-	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s "+what, e.Number, short(e.Workflow), short(e.Step),
+	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s "+what, e.PipelineNumber, short(e.Workflow), short(e.Step),
 		time.Duration(seconds)*time.Second), maxSummaryRunes)
 	return e
 }
@@ -350,7 +408,9 @@ func Encode(e Event) ([]byte, error) {
 func encodeBase(e *Event) ([]byte, error) {
 	for limit := maxNameBytes; ; limit -= nameCutStep {
 		for _, name := range names(e) {
-			*name = truncateBytes(*name, limit)
+			if cut := truncateBytes(*name, limit); cut != *name {
+				*name, e.Truncated = cut, true
+			}
 		}
 		data, err := json.Marshal(e)
 		if err != nil {
@@ -378,11 +438,14 @@ const minCauseTitleBytes = 40
 // cut anything.
 func cutCause(c *Cause, excess int) bool {
 	switch {
-	case c.Excerpt != "":
-		if i := strings.LastIndexByte(c.Excerpt, '\n'); i >= 0 {
-			c.Excerpt = c.Excerpt[:i]
+	case len(c.Excerpt) > 1:
+		c.Excerpt = c.Excerpt[:len(c.Excerpt)-1]
+		return true
+	case len(c.Excerpt) == 1:
+		if text := c.Excerpt[0].Text; len(text) > excess+len(ellipsis) {
+			c.Excerpt = []Line{{N: c.Excerpt[0].N, Text: truncateBytes(text, len(text)-excess)}}
 		} else {
-			c.Excerpt = truncateBytes(c.Excerpt, len(c.Excerpt)-excess)
+			c.Excerpt = nil
 		}
 		return true
 	case len(c.Title) > minCauseTitleBytes:

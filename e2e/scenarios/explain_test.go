@@ -61,7 +61,7 @@ func TestExplainFailedStep(t *testing.T) {
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 
 	repo := env.Fixtures.Repo
-	stream := env.StreamEventsV2(t, fmt.Sprintf("repo=%d&types=step.failed,step.explained", repo.ID), "")
+	stream := env.StreamEventsV2(t, fmt.Sprintf("repo=%d&type=step.failed,step.explained", repo.ID), "")
 	created, err := pipeline.Create(t.Context(), env.Store, repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
 
@@ -81,12 +81,15 @@ func TestExplainFailedStep(t *testing.T) {
 	assert.Equal(t, "gtest: ColumnstoreRowgroup.SerializeNulls failed at rowgroup-tests.cpp:211", failed.Cause.Title)
 	assert.Equal(t, "high", failed.Cause.Confidence)
 	assert.True(t, failed.Cause.Untrusted)
-	assert.Contains(t, failed.Cause.Excerpt, "rowgroup-tests.cpp:211: Failure")
+	require.NotEmpty(t, failed.Cause.Excerpt)
+	assert.Contains(t, failed.Cause.Excerpt[0].Text, "rowgroup-tests.cpp:211: Failure")
+	assert.Equal(t, failed.Cause.Line, failed.Cause.Excerpt[0].N)
 
 	var result explain.Result
 	env.GetV2(t, fmt.Sprintf("steps/%d/explain", failed.StepID), &result)
 	assert.Equal(t, failed.StepID, result.StepID)
-	assert.Equal(t, 1, result.ExitCode)
+	require.NotNil(t, result.ExitCode)
+	assert.Equal(t, 1, *result.ExitCode)
 	assert.True(t, result.Untrusted)
 	require.NotEmpty(t, result.Causes)
 	assert.Equal(t, failed.Cause.Title, result.Causes[0].Title)
@@ -98,8 +101,8 @@ func TestExplainFailedStep(t *testing.T) {
 	require.Len(t, window.Lines, 1)
 	assert.Equal(t, failed.Cause.Line, window.Lines[0].N)
 	assert.Equal(t, "/src/tests/rowgroup-tests.cpp:211: Failure", window.Lines[0].Text)
-	assert.GreaterOrEqual(t, window.Lines[0].T, int64(0))
-	assert.Equal(t, failed.Cause.Line+1, window.Next)
+	assert.GreaterOrEqual(t, window.Lines[0].TS, int64(0))
+	assert.Equal(t, failed.Cause.Line+1, window.NextFrom)
 
 	window = explain.Window{}
 	env.GetV2(t, fmt.Sprintf("steps/%d/log?around=cause&lines=3", failed.StepID), &window)
@@ -110,16 +113,17 @@ func TestExplainFailedStep(t *testing.T) {
 	var meta explain.LogMeta
 	env.GetV2(t, fmt.Sprintf("steps/%d/log/meta", failed.StepID), &meta)
 	assert.Equal(t, failed.StepID, meta.StepID)
-	assert.Equal(t, result.Lines, meta.Lines)
+	assert.Equal(t, result.LineCount, meta.LineCount)
 	assert.Positive(t, meta.Bytes)
 
 	window = explain.Window{}
 	env.GetV2(t, fmt.Sprintf("steps/%d/log?grep=%s&ignore_case=true", failed.StepID, url.QueryEscape("[  failed  ]")), &window)
 	require.Len(t, window.Lines, 3)
-	assert.Zero(t, window.Next, "to the end of the log")
+	assert.Zero(t, window.NextFrom, "to the end of the log")
+	assert.True(t, window.EOF)
 
 	window = explain.Window{}
 	env.GetV2(t, fmt.Sprintf("steps/%d/log?from=-2", failed.StepID), &window)
 	require.Len(t, window.Lines, 2)
-	assert.Equal(t, result.Lines, window.Lines[1].N, "the last lines")
+	assert.Equal(t, result.LineCount, window.Lines[1].N, "the last lines")
 }

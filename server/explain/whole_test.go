@@ -56,7 +56,7 @@ func TestWholeLogsAreReadOnce(t *testing.T) {
 	r, err := x.Explain(t.Context(), step)
 	require.NoError(t, err)
 	assert.Equal(t, "compile", r.Causes[0].Kind)
-	assert.Equal(t, 3, r.Lines)
+	assert.Equal(t, 3, r.LineCount)
 	assert.EqualValues(t, 1, logs.streams.Load(), "read once")
 	assert.Zero(t, logs.lastLines, "without asking for the last line")
 
@@ -76,7 +76,7 @@ func TestWholeLogsAreReadOnce(t *testing.T) {
 	got, err := windows.Window(t.Context(), step, WindowQuery{From: -2, Lines: 1})
 	require.NoError(t, err)
 	assert.Equal(t, []int{2}, numbers(got))
-	assert.Equal(t, 3, got.Next)
+	assert.Equal(t, 3, got.NextFrom)
 	assert.EqualValues(t, 4, logs.streams.Load(), "a window from the end reads it once")
 	assert.Zero(t, logs.lastLines)
 

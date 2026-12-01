@@ -169,6 +169,17 @@ const (
 	ReasonStepStalled = "step_stalled"
 )
 
+// Reasons are all reasons a wait ends with, in the order they are
+// documented.
+var Reasons = []string{
+	ReasonPipelineFinished, ReasonPipelineFailed, ReasonWorkflowFailed, ReasonStepFailed,
+	ReasonStepFinished, ReasonNoSuchStep, ReasonStepStalled,
+}
+
+// UntilKinds are all kinds of conditions, in the order they are
+// documented; step takes a name, as step:<name>.
+var UntilKinds = []UntilKind{UntilFinished, UntilFailed, UntilStalled, UntilStep}
+
 // Outcome is what a condition is in a pipeline.
 type Outcome struct {
 	// Done is a wait that ends: the condition is met, or can no longer be.
@@ -279,10 +290,4 @@ func (u Until) checkStep(p *model.Pipeline) Outcome {
 	default:
 		return Outcome{}
 	}
-}
-
-// CutName cuts a name as events carry it: to 48 bytes, marked with an
-// ellipsis.
-func CutName(name string) string {
-	return short(name)
 }

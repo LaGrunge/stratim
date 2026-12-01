@@ -56,7 +56,8 @@ type Service struct {
 	// ForgeOf is the forge of a repo, which may tell the links of its
 	// commits (forge.Linker); none if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)
-	// Host is the address of this server, for the links to its pages.
+	// Host is the address of this server with its root path, for the links to
+	// its pages.
 	Host string
 
 	// the waits for one pipeline share their reads of it

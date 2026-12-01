@@ -130,26 +130,29 @@ type Report struct {
 	// WindowSeconds is how far back the report looks: from Window to a
 	// minute more, as the counts are kept each minute; less while the server
 	// has run less long.
-	WindowSeconds float64           `json:"window_seconds"`
+	WindowSeconds float64           `json:"window_s"`
 	Objectives    []ObjectiveReport `json:"objectives"`
 } //	@name	SLOReport
 
 // ObjectiveReport tells how an objective fared in the window.
 type ObjectiveReport struct {
-	Name          string  `json:"name"`
-	Description   string  `json:"description"`
-	Metric        string  `json:"metric"`
-	Selector      string  `json:"selector,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Metric      string `json:"metric"`
+	Selector    string `json:"selector,omitempty"`
+	// Quantile is the share of the observations, a fraction from 0 to 1,
+	// that has to be within the target.
 	Quantile      float64 `json:"quantile"`
-	TargetSeconds float64 `json:"target_seconds"`
+	TargetSeconds float64 `json:"target_s"`
 	// Count is how many observations the window has.
 	Count uint64 `json:"count"`
-	// WithinTarget is the share of them within the target; the objective
+	// WithinTarget is the share of them within the target, a fraction from
+	// 0 to 1; the objective
 	// holds while it is at least the quantile. None without observations.
 	WithinTarget *float64 `json:"within_target,omitempty"`
 	// ValueSeconds is the quantile of the observations, estimated from the
 	// buckets of the histogram; past its last bucket, the bound of that.
-	ValueSeconds *float64 `json:"value_seconds,omitempty"`
+	ValueSeconds *float64 `json:"value_s,omitempty"`
 	Status       string   `json:"status"`
 } //	@name	SLOObjective
 

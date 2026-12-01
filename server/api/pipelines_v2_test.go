@@ -145,12 +145,13 @@ func TestPipelinesV2Pages(t *testing.T) {
 	require.Len(t, page.Items, 2)
 	failed := page.Items[1]
 	assert.Equal(t, view.PipelineView{
-		ID: ps[1].ID, RepoID: env.mine.ID, Repo: "me/mine", Number: ps[1].Number, Event: "pull_request", Branch: "main",
-		Commit: "bbbb2222", PullRequest: "7", Title: "Fix it", Status: "failure", Created: ps[1].Created,
-		Steps: 2, StepsOK: 1, StepsFailed: 1,
-		Failed: []view.StepView{{
-			ID: failed.Failed[0].ID, Name: "test", WorkflowID: failed.Failed[0].WorkflowID, Workflow: "build", Status: "failure",
-			ExitCode: new(1), Started: 100, Finished: 160, DurationS: new(int64(60)),
+		ID: ps[1].ID, RepoID: env.mine.ID, Repo: "me/mine", Number: ps[1].Number, Trigger: "pull_request", Branch: "main",
+		Commit: "bbbb2222", PullRequest: "7", Title: "Fix it", Status: "failure", CreatedAt: view.TimeAt(ps[1].Created),
+		StepsTotal: 2, StepsOK: 1, StepsFailed: 1,
+		FailedSteps: []view.StepView{{
+			ID: failed.FailedSteps[0].ID, Name: "test", WorkflowID: failed.FailedSteps[0].WorkflowID, Workflow: "build",
+			Status: "failure", ExitCode: new(1), StartedAt: "1970-01-01T00:01:40Z", FinishedAt: "1970-01-01T00:02:40Z",
+			DurationS: new(int64(60)),
 		}},
 		URL:            fmt.Sprintf("%s/repos/%d/pipeline/%d", testHost, env.mine.ID, ps[1].Number),
 		PullRequestURL: "https://forge.example.test/me/mine/pull/7",

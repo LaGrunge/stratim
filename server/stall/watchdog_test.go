@@ -362,7 +362,7 @@ func TestAdoptedFromNow(t *testing.T) {
 // The JSON of the events fits the budget of an event.
 func TestEventsFit(t *testing.T) {
 	long := string(make([]byte, 300))
-	started := events.Event{Type: events.StepStarted, Repo: long, Workflow: long, Step: long, Branch: long, Number: 1 << 40}
+	started := events.Event{Type: events.StepStarted, Repo: long, Workflow: long, Step: long, Branch: long, PipelineNumber: 1 << 40}
 	for _, e := range []events.Event{
 		events.Stalled(&started, 1000*time.Hour, time.Now()),
 		events.Resumed(&started, 1000*time.Hour, time.Now()),

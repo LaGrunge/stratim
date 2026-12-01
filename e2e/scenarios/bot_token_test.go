@@ -80,10 +80,14 @@ func TestBotToken(t *testing.T) {
 	assert.Equal(t, "success", waited.Pipeline.Status)
 
 	// a restart, with the reason in the audit
-	restarted, err := bot.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{Reason: "e2e"})
+	restarted, err := bot.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{Reason: "e2e", IdempotencyKey: "e2e-1"})
 	calls++
 	require.NoError(t, err)
-	assert.Equal(t, first.Number, restarted.Parent)
+	assert.Greater(t, restarted.Number, first.Number)
+	again, err := bot.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{Reason: "e2e", IdempotencyKey: "e2e-1"})
+	calls++
+	require.NoError(t, err)
+	assert.Equal(t, restarted.ID, again.ID, "the same key, the same pipeline")
 	done := setup.WaitForPipeline(t, env.Store, restarted.ID)
 	assert.Equal(t, model.StatusSuccess, done.Status)
 
@@ -110,8 +114,9 @@ func TestBotToken(t *testing.T) {
 	stream.Close()
 	var audit []*woodpecker.BotTokenCall
 	for ctx.Err() == nil {
-		audit, err = owner.BotTokenCalls(created.ID, 100)
+		page, err := owner.BotTokenCalls(created.ID, woodpecker.BotTokenCallListOptions{Limit: 100})
 		require.NoError(t, err)
+		audit = page.Items
 		if len(audit) >= calls {
 			break
 		}
@@ -124,15 +129,15 @@ func TestBotToken(t *testing.T) {
 	}
 	restart := byRoute["POST /api/v2/pipelines/:pipeline_id/restart"]
 	require.NotNil(t, restart)
-	assert.Equal(t, http.StatusOK, restart.Status)
+	assert.Equal(t, http.StatusCreated, restart.HTTPStatus)
 	assert.Equal(t, "e2e", restart.Reason)
 	assert.Equal(t, env.Fixtures.Repo.ID, restart.RepoID)
 	assert.Equal(t, first.ID, restart.PipelineID)
-	assert.Equal(t, http.StatusOK, byRoute["GET /api/v2/events"].Status)
-	assert.Equal(t, http.StatusForbidden, byRoute["GET /api/repos/:repo_id"].Status)
+	assert.Equal(t, http.StatusOK, byRoute["GET /api/v2/events"].HTTPStatus)
+	assert.Equal(t, http.StatusForbidden, byRoute["GET /api/repos/:repo_id"].HTTPStatus)
 	refused := 0
 	for _, call := range audit {
-		if call.Status == http.StatusUnauthorized {
+		if call.HTTPStatus == http.StatusUnauthorized {
 			refused++
 			assert.Equal(t, "revoked token", call.Reason)
 			assert.Equal(t, "/api/v2/whoami", call.Route)
@@ -140,11 +145,13 @@ func TestBotToken(t *testing.T) {
 	}
 	assert.Equal(t, 1, refused, "the call after the revocation")
 
-	listed, err := owner.BotTokenList()
+	page, err := owner.BotTokenList(woodpecker.BotTokenListOptions{})
 	require.NoError(t, err)
+	listed := page.Items
 	require.Len(t, listed, 2)
 	assert.Equal(t, "revoked", listed[1].Status)
-	assert.NotZero(t, listed[1].LastUsed)
+	assert.False(t, listed[1].LastUsedAt.IsZero())
+	assert.False(t, listed[1].RevokedAt.IsZero())
 }
 
 func assertStatus(t *testing.T, err error, status int) {

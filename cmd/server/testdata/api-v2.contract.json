@@ -1,0 +1,2055 @@
+{
+  "paths": {
+    "/v2/bot-tokens": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "type": "boolean"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/BotTokenPage"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "request",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/BotTokenRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "schema": {
+              "$ref": "#/definitions/BotTokenCreated"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/bot-tokens/{token_id}": {
+      "delete": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/bot-tokens/{token_id}/calls": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/BotTokenCallPage"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/events": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "type": "string"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "pipeline_number",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "min_severity",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/EventStreamData"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/health/slo": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SLOReport"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/meta": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/Meta"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "commit",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "pull_request",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PipelinePage"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines/{pipeline_id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PipelineSummary"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines/{pipeline_id}/restart": {
+      "post": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "type": "string"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "request",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/RestartRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "schema": {
+              "$ref": "#/definitions/PipelineSummary"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines/{pipeline_id}/wait": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "timeout_s",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/WaitResult"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/steps/{step_id}/explain": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/StepExplanation"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/steps/{step_id}/log": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "max_bytes",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "grep",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "regex",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "ignore_case",
+            "in": "query",
+            "type": "boolean"
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "around",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/LogWindow"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/steps/{step_id}/log/meta": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/LogMeta"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/whoami": {
+      "get": {
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/Whoami"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "BotToken": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "last_used_at": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "integer"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "repo_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "revoked_at": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "BotTokenCall": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "http_status": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "latency_ms": {
+          "type": "integer"
+        },
+        "method": {
+          "type": "string"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "route": {
+          "type": "string"
+        }
+      }
+    },
+    "BotTokenCallPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BotTokenCall"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      }
+    },
+    "BotTokenCreated": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "last_used_at": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "integer"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "repo_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "revoked_at": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
+      }
+    },
+    "BotTokenPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BotToken"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      }
+    },
+    "BotTokenRequest": {
+      "type": "object",
+      "properties": {
+        "expires_in_days": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "repo_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/ErrorBody"
+        }
+      }
+    },
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "param": {
+          "type": "string"
+        },
+        "retry_after_s": {
+          "type": "integer"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "string"
+        }
+      }
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "cause": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/EventCause"
+            }
+          ]
+        },
+        "duration_s": {
+          "type": "integer"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "ignored": {
+          "type": "boolean"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "silent_s": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "ts": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "workflow_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "EventCause": {
+      "type": "object",
+      "properties": {
+        "confidence": {
+          "type": "string"
+        },
+        "excerpt": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EventLine"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "EventLine": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "EventStreamData": {
+      "type": "object",
+      "properties": {
+        "end": {
+          "$ref": "#/definitions/EventsEnd"
+        },
+        "event": {
+          "$ref": "#/definitions/Event"
+        },
+        "hello": {
+          "$ref": "#/definitions/EventsHello"
+        },
+        "reset": {
+          "$ref": "#/definitions/EventsReset"
+        }
+      }
+    },
+    "EventsEnd": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "v": {
+          "type": "integer"
+        }
+      }
+    },
+    "EventsHello": {
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "integer"
+        },
+        "oldest": {
+          "type": "integer"
+        },
+        "server": {
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      }
+    },
+    "EventsReset": {
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "integer"
+        },
+        "oldest": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      }
+    },
+    "ExplainCause": {
+      "type": "object",
+      "properties": {
+        "confidence": {
+          "type": "string"
+        },
+        "excerpt": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LogLine"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "LogLine": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "LogMeta": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "last_line_t_s": {
+          "type": "integer"
+        },
+        "line_count": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "step_status": {
+          "type": "string"
+        }
+      }
+    },
+    "LogWindow": {
+      "type": "object",
+      "properties": {
+        "around": {
+          "type": "integer"
+        },
+        "eof": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LogWindowLine"
+          }
+        },
+        "next_from": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "step_status": {
+          "type": "string"
+        },
+        "stopped_by": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "LogWindowLine": {
+      "type": "object",
+      "properties": {
+        "match": {
+          "type": "boolean"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "t_s": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "Meta": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "$ref": "#/definitions/MetaAPI"
+        },
+        "bot_tokens": {
+          "$ref": "#/definitions/MetaBotTokens"
+        },
+        "errors": {
+          "$ref": "#/definitions/MetaErrorCodes"
+        },
+        "events": {
+          "$ref": "#/definitions/MetaEvents"
+        },
+        "explain": {
+          "$ref": "#/definitions/MetaExplain"
+        },
+        "features": {
+          "$ref": "#/definitions/MetaFeatures"
+        },
+        "log": {
+          "$ref": "#/definitions/MetaLog"
+        },
+        "pipelines": {
+          "$ref": "#/definitions/MetaPipelines"
+        },
+        "restart": {
+          "$ref": "#/definitions/MetaRestart"
+        },
+        "server": {
+          "$ref": "#/definitions/MetaServer"
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MetaStatus"
+          }
+        },
+        "wait": {
+          "$ref": "#/definitions/MetaWait"
+        }
+      }
+    },
+    "MetaAPI": {
+      "type": "object",
+      "properties": {
+        "compat": {
+          "type": "string"
+        },
+        "schema_v": {
+          "type": "integer"
+        },
+        "stability": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "MetaBotTokens": {
+      "type": "object",
+      "properties": {
+        "calls_limit": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "expires_in_days": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "limit": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "name_max_chars": {
+          "type": "integer"
+        },
+        "per_user": {
+          "type": "integer"
+        },
+        "repos_max": {
+          "type": "integer"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "MetaEndCode": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MetaErrorCode": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "http_status": {
+          "type": "integer"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MetaErrorCodes": {
+      "type": "object",
+      "properties": {
+        "codes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MetaErrorCode"
+          }
+        }
+      }
+    },
+    "MetaEvents": {
+      "type": "object",
+      "properties": {
+        "dedup_by": {
+          "type": "string"
+        },
+        "default_min_severity": {
+          "type": "string"
+        },
+        "delivery": {
+          "type": "string"
+        },
+        "end_codes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MetaEndCode"
+          }
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kept": {
+          "type": "integer"
+        },
+        "max_bytes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "name_max_bytes": {
+          "type": "integer"
+        },
+        "ping_s": {
+          "type": "integer"
+        },
+        "queue_limit": {
+          "type": "integer"
+        },
+        "reset_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "retry_ms": {
+          "type": "integer"
+        },
+        "severities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary_max_chars": {
+          "type": "integer"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "MetaExplain": {
+      "type": "object",
+      "properties": {
+        "cause_kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "confidences": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tail_lines": {
+          "type": "integer"
+        },
+        "title_max_chars": {
+          "type": "integer"
+        }
+      }
+    },
+    "MetaFeatures": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "boolean"
+        },
+        "explain": {
+          "type": "boolean"
+        },
+        "log_windows": {
+          "type": "boolean"
+        },
+        "slo": {
+          "type": "boolean"
+        },
+        "stalls": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MetaLog": {
+      "type": "object",
+      "properties": {
+        "concurrent_reads": {
+          "type": "integer"
+        },
+        "context_max": {
+          "type": "integer"
+        },
+        "grep_max_bytes": {
+          "type": "integer"
+        },
+        "line_max_bytes": {
+          "type": "integer"
+        },
+        "line_overhead_bytes": {
+          "type": "integer"
+        },
+        "lines": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "max_bytes": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "read_timeout_s": {
+          "type": "integer"
+        },
+        "stopped_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "MetaPipelines": {
+      "type": "object",
+      "properties": {
+        "commit_prefix_min": {
+          "type": "integer"
+        },
+        "failed_steps_max": {
+          "type": "integer"
+        },
+        "limit": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "text_max_chars": {
+          "type": "integer"
+        }
+      }
+    },
+    "MetaRange": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "integer"
+        },
+        "max": {
+          "type": "integer"
+        },
+        "min": {
+          "type": "integer"
+        }
+      }
+    },
+    "MetaRestart": {
+      "type": "object",
+      "properties": {
+        "idempotency_key_max_bytes": {
+          "type": "integer"
+        },
+        "idempotency_key_ttl_s": {
+          "type": "integer"
+        },
+        "reason_max_bytes": {
+          "type": "integer"
+        }
+      }
+    },
+    "MetaServer": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "MetaStatus": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "MetaWait": {
+      "type": "object",
+      "properties": {
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "step_name_max_bytes": {
+          "type": "integer"
+        },
+        "timeout_s": {
+          "$ref": "#/definitions/MetaRange"
+        },
+        "until": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PipelinePage": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PipelineView"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      }
+    },
+    "PipelineSummary": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "commit_url": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "eta_s": {
+          "type": "integer"
+        },
+        "event_id": {
+          "type": "integer"
+        },
+        "failed_steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepView"
+          }
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "pull_request": {
+          "type": "string"
+        },
+        "pull_request_url": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "steps_failed": {
+          "type": "integer"
+        },
+        "steps_ok": {
+          "type": "integer"
+        },
+        "steps_total": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WorkflowView"
+          }
+        }
+      }
+    },
+    "PipelineView": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "commit_url": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "eta_s": {
+          "type": "integer"
+        },
+        "failed_steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepView"
+          }
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "pull_request": {
+          "type": "string"
+        },
+        "pull_request_url": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "steps_failed": {
+          "type": "integer"
+        },
+        "steps_ok": {
+          "type": "integer"
+        },
+        "steps_total": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "RestartRequest": {
+      "type": "object",
+      "properties": {
+        "failed_only": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "SLOObjective": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "quantile": {
+          "type": "number"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "target_s": {
+          "type": "number"
+        },
+        "value_s": {
+          "type": "number"
+        },
+        "within_target": {
+          "type": "number"
+        }
+      }
+    },
+    "SLOReport": {
+      "type": "object",
+      "properties": {
+        "objectives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SLOObjective"
+          }
+        },
+        "status": {
+          "type": "string"
+        },
+        "window_s": {
+          "type": "number"
+        }
+      }
+    },
+    "StepExplanation": {
+      "type": "object",
+      "properties": {
+        "causes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExplainCause"
+          }
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "from": {
+          "type": "integer"
+        },
+        "line_count": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "step_status": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
+        },
+        "whole": {
+          "type": "boolean"
+        }
+      }
+    },
+    "StepView": {
+      "type": "object",
+      "properties": {
+        "duration_s": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "ignored": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "workflow_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "WaitResult": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "event": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Event"
+            }
+          ]
+        },
+        "met": {
+          "type": "boolean"
+        },
+        "pipeline": {
+          "$ref": "#/definitions/PipelineView"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "step_status": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
+        }
+      }
+    },
+    "Whoami": {
+      "type": "object",
+      "properties": {
+        "bot": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BotToken"
+            }
+          ]
+        },
+        "user": {
+          "$ref": "#/definitions/WhoamiUser"
+        }
+      }
+    },
+    "WhoamiUser": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "login": {
+          "type": "string"
+        }
+      }
+    },
+    "WorkflowView": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepView"
+          }
+        }
+      }
+    }
+  }
+}

@@ -131,13 +131,17 @@ func TestBotTokenListRevokeTouch(t *testing.T) {
 	second, _ := newBotToken(t, s, one.ID, "second")
 	other, _ := newBotToken(t, s, two.ID, "other")
 
-	mine, err := s.BotTokenList(one.ID, &model.ListOptionsWithAll{All: true})
+	mine, err := s.BotTokenList(one.ID, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, mine, 2)
 	assert.Equal(t, second.ID, mine[0].ID, "newest first")
-	all, err := s.BotTokenList(0, &model.ListOptionsWithAll{All: true})
+	all, err := s.BotTokenList(0, 0, 10)
 	require.NoError(t, err)
 	assert.Len(t, all, 3)
+	page, err := s.BotTokenList(0, other.ID, 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, second.ID, page[0].ID, "the page after other")
 
 	revoked, err := s.BotTokenRevoke(first.ID, botNow+5)
 	require.NoError(t, err)
@@ -168,19 +172,23 @@ func TestBotTokenCalls(t *testing.T) {
 	}
 	require.NoError(t, s.BotTokenCallAppend(&model.BotTokenCall{TokenID: 2, Created: botNow, Status: 401, Reason: "revoked token"}))
 
-	calls, err := s.BotTokenCallList(1, 2)
+	calls, err := s.BotTokenCallList(1, model.BotTokenCallCursor{}, 2)
 	require.NoError(t, err)
 	require.Len(t, calls, 2)
 	assert.Equal(t, botNow, calls[0].Created, "the newest first")
 	assert.Equal(t, botNow-10, calls[1].Created)
+	next, err := s.BotTokenCallList(1, model.BotTokenCallCursor{Created: calls[1].Created, ID: calls[1].ID}, 2)
+	require.NoError(t, err)
+	require.Len(t, next, 1)
+	assert.Equal(t, botNow-100, next[0].Created, "the page after the cursor")
 
 	purged, err := s.BotTokenCallPurge(botNow - 10)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), purged)
-	calls, err = s.BotTokenCallList(1, 10)
+	calls, err = s.BotTokenCallList(1, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
 	assert.Len(t, calls, 2)
-	calls, err = s.BotTokenCallList(2, 10)
+	calls, err = s.BotTokenCallList(2, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
 	assert.Equal(t, "revoked token", calls[0].Reason)
@@ -199,7 +207,7 @@ func TestBotTokenCallText(t *testing.T) {
 		IP:     strings.Repeat("1", 80),
 	}
 	require.NoError(t, s.BotTokenCallAppend(call))
-	calls, err := s.BotTokenCallList(1, 1)
+	calls, err := s.BotTokenCallList(1, model.BotTokenCallCursor{}, 1)
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
 	got := calls[0]
@@ -227,7 +235,7 @@ func TestBotTokenCallPurgeBatches(t *testing.T) {
 	purged, err := s.BotTokenCallPurge(botNow)
 	require.NoError(t, err)
 	assert.Equal(t, int64(botCallPurgeBatch*2+5), purged, "every batch")
-	left, err := s.BotTokenCallList(1, 10)
+	left, err := s.BotTokenCallList(1, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
 	assert.Len(t, left, 1)
 }

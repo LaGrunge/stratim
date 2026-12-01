@@ -3,6 +3,7 @@ import type {
   Agent,
   BotToken,
   BotTokenCreated,
+  BotTokenPage,
   BotTokenRequest,
   Cron,
   ExtensionSettings,
@@ -437,8 +438,17 @@ export default class WoodpeckerClient extends ApiClient {
     return this._delete('/api/user/token') as Promise<string>;
   }
 
+  // all the bot tokens of the user, a page at a time
   async getBotTokens(): Promise<BotToken[]> {
-    return this._get('/api/v2/bot-tokens') as Promise<BotToken[]>;
+    const tokens: BotToken[] = [];
+    let cursor: string | undefined;
+    do {
+      const query = cursor !== undefined ? `?limit=100&cursor=${encodeURIComponent(cursor)}` : '?limit=100';
+      const page = (await this._get(`/api/v2/bot-tokens${query}`)) as BotTokenPage;
+      tokens.push(...page.items);
+      cursor = page.next_cursor !== undefined && page.next_cursor !== '' ? page.next_cursor : undefined;
+    } while (cursor !== undefined);
+    return tokens;
   }
 
   async createBotToken(request: BotTokenRequest): Promise<BotTokenCreated> {

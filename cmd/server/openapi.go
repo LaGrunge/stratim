@@ -30,6 +30,8 @@ import (
 //	@description	Woodpecker is a simple, yet powerful CI/CD engine with great extensibility.
 //	@description	To get a personal access token (PAT) for authentication, please log in your Woodpecker server,
 //	@description	and go to you personal profile page, by clicking the user icon at the top right.
+//	@description	API v2 (/api/v2) is unstable until it is released: GET /api/v2/meta tells its stability, the values
+//	@description	of its enums, which are open, and its limits; every error of it is an Error.
 //	@BasePath		/api
 //	@contact.name	Woodpecker CI
 //	@contact.url	https://woodpecker-ci.org/

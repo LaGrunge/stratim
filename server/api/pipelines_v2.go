@@ -38,6 +38,9 @@ import (
 //	@Produce		json
 //	@Success		200	{object}	view.PipelinePage
 //	@Success		304
+//	@Failure		400	{object}	ErrorV2
+//	@Failure		401	{object}	ErrorV2
+//	@Failure		404	{object}	ErrorV2
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo			query	string	true	"the id or the full name of the repo"
@@ -63,7 +66,7 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 		if s := c.Query("limit"); s != "" {
 			limit, err := strconv.Atoi(s)
 			if err != nil || limit <= 0 {
-				c.String(http.StatusBadRequest, "limit: want 1 to %d", view.MaxLimit)
+				abortV2f(c, view.Invalid, "limit: want 1 to %d", view.MaxLimit)
 				return
 			}
 			q.Limit = limit
@@ -73,6 +76,7 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, err)
 			return
 		}
+		c.Header(EventIDHeader, strconv.FormatInt(page.EventID, 10))
 		writeTagged(c, page, page.ETag())
 	}
 }
@@ -87,6 +91,9 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 //	@Produce		json
 //	@Success		200	{object}	view.PipelineSummary
 //	@Success		304
+//	@Failure		400	{object}	ErrorV2
+//	@Failure		401	{object}	ErrorV2
+//	@Failure		404	{object}	ErrorV2
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			pipeline_id		path	int		true	"the id of the pipeline"
@@ -94,7 +101,7 @@ func PipelineV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.Param("pipeline_id"), 10, 64)
 		if err != nil || id <= 0 {
-			c.String(http.StatusBadRequest, "pipeline_id: want a pipeline id")
+			abortV2f(c, view.Invalid, "pipeline_id: want a pipeline id")
 			return
 		}
 		summary, err := views.Pipeline(v2Access(c), id)
@@ -102,24 +109,20 @@ func PipelineV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, err)
 			return
 		}
+		c.Header(EventIDHeader, strconv.FormatInt(summary.EventID, 10))
 		writeTagged(c, summary, summary.ETag())
 	}
 }
 
-// writeV2Error answers an error of a request: as it is told to a client,
-// or 500.
-func writeV2Error(c *gin.Context, err error) {
-	if code, msg, ok := v2Error(err); ok {
-		c.String(code, msg)
-		return
-	}
-	_ = c.AbortWithError(http.StatusInternalServerError, err)
-}
+// EventIDHeader tells the event_id of a page or summary, also with a 304:
+// the client goes on from it, not from the one of what it has, which may be
+// older than the events kept.
+const EventIDHeader = "X-Stratim-Event-ID"
 
 // writeTagged answers v as JSON with its ETag, or 304 to a client that has
 // it already. A client asks again before it uses what it has.
 func writeTagged(c *gin.Context, v any, etag string) {
-	c.Header("Cache-Control", "no-cache")
+	c.Header("Cache-Control", "private, no-cache")
 	if etag != "" {
 		c.Header("ETag", etag)
 		if matches(c.GetHeader("If-None-Match"), etag) {
@@ -129,7 +132,7 @@ func writeTagged(c *gin.Context, v any, etag string) {
 	}
 	data, err := json.Marshal(v)
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, fmt.Errorf("encode an answer: %w", err))
+		writeV2Error(c, fmt.Errorf("encode an answer: %w", err))
 		return
 	}
 	c.Data(http.StatusOK, "application/json; charset=utf-8", data)

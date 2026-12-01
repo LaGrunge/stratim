@@ -413,7 +413,7 @@ func TestAPISLOSource(t *testing.T) {
 		body    string
 		wantErr string
 	}{
-		"read":     {status: http.StatusOK, body: `{"status":"ok","window_seconds":60,"objectives":[{"name":"x","status":"ok"}]}`},
+		"read":     {status: http.StatusOK, body: `{"status":"ok","window_s":60,"objectives":[{"name":"x","status":"ok"}]}`},
 		"refused":  {status: http.StatusUnauthorized, wantErr: "401"},
 		"not JSON": {status: http.StatusOK, body: "<html>", wantErr: "get the objectives"},
 	} {

@@ -34,7 +34,7 @@ func stream(t *testing.T, release <-chan struct{}, frames ...string) *httptest.S
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v2/events", r.URL.Path)
-		assert.Equal(t, "pipeline.created", r.URL.Query().Get("types"))
+		assert.Equal(t, "pipeline.created", r.URL.Query().Get("type"))
 		assert.Equal(t, "info", r.URL.Query().Get("min_severity"), "pipeline.created is told at info, below the default")
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, f := range frames {

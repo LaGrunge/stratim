@@ -113,6 +113,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		}
 	})
 	// a request with a token is authenticated by it, as by the server
+	e.Use(V2("/api/v2/"))
 	e.Use(session.SetUser())
 	bots := session.NewBotRoutes("")
 	e.Use(session.AuditBot(bots))
@@ -125,7 +126,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-		session.MustUser(), RestartPipelineV2)
+		session.MustUser(), RestartPipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
 	e.GET("/api/v2/bot-tokens", session.MustUser(), GetBotTokens)
 	e.POST("/api/v2/bot-tokens", session.MustUser(), PostBotToken)
@@ -304,18 +305,19 @@ func TestEventsV2BadRequests(t *testing.T) {
 		status int
 	}{
 		{query: "min_severity=fatal", status: http.StatusBadRequest},
-		{query: "types=step.exploded", status: http.StatusBadRequest},
-		{query: fmt.Sprintf("pipeline=%d&number=1&repo=%d", p.ID, env.mine.ID), status: http.StatusBadRequest},
-		{query: "number=1", status: http.StatusBadRequest},
-		{query: "pipeline=abc", status: http.StatusBadRequest},
+		{query: "type=step.exploded", status: http.StatusBadRequest},
+		{query: fmt.Sprintf("pipeline_id=%d&pipeline_number=1&repo=%d", p.ID, env.mine.ID), status: http.StatusBadRequest},
+		{query: "pipeline_number=1", status: http.StatusBadRequest},
+		{query: "pipeline_id=abc", status: http.StatusBadRequest},
 		{query: "since=abc", status: http.StatusBadRequest},
+		{query: "since=0", status: http.StatusBadRequest},
 		{header: http.Header{"Last-Event-ID": {"-1"}}, status: http.StatusBadRequest},
 		{query: fmt.Sprintf("repo=%d", env.theirs.ID), status: http.StatusNotFound},
 		{query: "repo=" + url.QueryEscape(env.theirs.FullName), status: http.StatusNotFound},
 		{query: "repo=nobody/nothing", status: http.StatusNotFound},
-		{query: fmt.Sprintf("repo=%d&number=99", env.mine.ID), status: http.StatusNotFound},
-		{query: "pipeline=99999", status: http.StatusNotFound},
-		{query: fmt.Sprintf("pipeline=%d", env.pipeline(t, env.theirs, 1).ID), status: http.StatusNotFound},
+		{query: fmt.Sprintf("repo=%d&pipeline_number=99", env.mine.ID), status: http.StatusNotFound},
+		{query: "pipeline_id=99999", status: http.StatusNotFound},
+		{query: fmt.Sprintf("pipeline_id=%d", env.pipeline(t, env.theirs, 1).ID), status: http.StatusNotFound},
 	} {
 		t.Run(tt.query+fmt.Sprint(tt.header), func(t *testing.T) {
 			header := loggedIn.Clone()
@@ -323,6 +325,14 @@ func TestEventsV2BadRequests(t *testing.T) {
 			resp := env.get(t, tt.query, header)
 			defer resp.Body.Close()
 			assert.Equal(t, tt.status, resp.StatusCode)
+			e := decodeV2Error(t, resp)
+			assert.NotEmpty(t, e.Message)
+			if tt.status == http.StatusBadRequest {
+				assert.Equal(t, "invalid_request", e.Code)
+				assert.NotEmpty(t, e.Param, "the parameter that is wrong")
+			} else {
+				assert.Equal(t, "not_found", e.Code)
+			}
 		})
 	}
 }
@@ -334,14 +344,15 @@ func TestEventsV2Stream(t *testing.T) {
 	}
 
 	delivered, _ := sli.Totals(sli.StateToEvent)
-	c := env.connect(t, "since=0&min_severity=error", loggedIn)
+	c := env.connect(t, "since=oldest&min_severity=error", loggedIn)
 	hello := c.next(t)
 	assert.Equal(t, "hello", hello.event)
 	var helloData events.Hello
 	require.NoError(t, json.Unmarshal([]byte(hello.data), &helloData))
 	assert.Equal(t, events.SchemaVersion, helloData.V)
-	assert.Nil(t, helloData.Head, "the ids of the buffer are told to admins only")
-	assert.Nil(t, helloData.Oldest)
+	assert.Equal(t, env.hub.Head(), helloData.Head, "the ids of the buffer are told to all")
+	assert.LessOrEqual(t, helloData.Oldest, helloData.Head)
+	assert.Equal(t, env.hub.Epoch(), helloData.Epoch)
 
 	// replayed: the failures of mine and open, not of theirs
 	var repos []int64
@@ -397,7 +408,7 @@ func TestEventsV2Filters(t *testing.T) {
 
 	// the pipelines of the events replayed
 	pipelines := func(query string) []int64 {
-		c := env.connect(t, "since=0&"+query, loggedIn)
+		c := env.connect(t, "since=oldest&"+query, loggedIn)
 		require.Equal(t, "hello", c.next(t).event)
 		var got []int64
 		for _, e := range c.quiet(t) {
@@ -406,9 +417,9 @@ func TestEventsV2Filters(t *testing.T) {
 		return got
 	}
 
-	assert.Equal(t, []int64{second.ID, second.ID, second.ID}, pipelines(fmt.Sprintf("repo=%d&number=2&min_severity=error", env.mine.ID)))
-	assert.Equal(t, []int64{first.ID}, pipelines(fmt.Sprintf("pipeline=%d&types=step.failed", first.ID)))
-	assert.Equal(t, []int64{first.ID, second.ID}, pipelines("repo="+url.QueryEscape(env.mine.FullName)+"&types=pipeline.started&min_severity=debug"))
+	assert.Equal(t, []int64{second.ID, second.ID, second.ID}, pipelines(fmt.Sprintf("repo=%d&pipeline_number=2&min_severity=error", env.mine.ID)))
+	assert.Equal(t, []int64{first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed", first.ID)))
+	assert.Equal(t, []int64{first.ID, second.ID}, pipelines("repo="+url.QueryEscape(env.mine.FullName)+"&type=pipeline.started&min_severity=debug"))
 }
 
 func TestEventsV2Reset(t *testing.T) {
@@ -439,10 +450,9 @@ func TestEventsV2HelloOfAnAdmin(t *testing.T) {
 	hello := c.next(t)
 	var data events.Hello
 	require.NoError(t, json.Unmarshal([]byte(hello.data), &data))
-	require.NotNil(t, data.Head)
-	require.NotNil(t, data.Oldest)
-	assert.Equal(t, fmt.Sprint(*data.Head), hello.id, "a live stream goes on from the head")
-	assert.Equal(t, int64(6), *data.Head-*data.Oldest+1, "the six events of the pipeline are kept")
+	assert.Equal(t, fmt.Sprint(data.Head), hello.id, "a live stream goes on from the head")
+	assert.Equal(t, int64(6), data.Head-data.Oldest+1, "the six events of the pipeline are kept")
+	assert.Equal(t, env.hub.Epoch(), data.Epoch)
 }
 
 // TestEventsV2AccessIsOfNow decides from the repo as it is now: a repo
@@ -454,7 +464,7 @@ func TestEventsV2AccessIsOfNow(t *testing.T) {
 	env.open.Visibility = model.VisibilityPrivate
 	require.NoError(t, env.store.UpdateRepo(env.open))
 
-	c := env.connect(t, "since=0&min_severity=debug", loggedIn)
+	c := env.connect(t, "since=oldest&min_severity=debug", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 	assert.Empty(t, c.quiet(t))
 }
@@ -497,8 +507,8 @@ func TestEventsV2EndsWhenTheUserIsGone(t *testing.T) {
 
 	require.NoError(t, env.store.DeleteUser(env.user))
 	f := c.next(t)
-	assert.Equal(t, "error", f.event)
-	assert.Contains(t, f.data, `"reason":"unauthorized"`)
+	assert.Equal(t, "end", f.event)
+	assert.Contains(t, f.data, `"code":"unauthorized"`)
 	_, open := <-c.frames
 	assert.False(t, open, "the stream ends")
 }
@@ -521,7 +531,7 @@ func TestEventsV2NeverAsksTheForge(t *testing.T) {
 
 	env.fail(env.mine, env.pipeline(t, env.mine, 1))
 	env.fail(unknown, env.pipeline(t, unknown, 1))
-	c := env.connect(t, "since=0&min_severity=error", loggedIn)
+	c := env.connect(t, "since=oldest&min_severity=error", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 	assert.Equal(t, []int64{env.mine.ID, env.mine.ID, env.mine.ID}, repoIDs(c.quiet(t)))
 
@@ -545,8 +555,8 @@ func TestEventsV2EndsWhenTheTokensAreReset(t *testing.T) {
 	user.Hash = "h1-reset"
 	require.NoError(t, env.store.UpdateUser(user))
 	f := c.next(t)
-	assert.Equal(t, "error", f.event)
-	assert.Contains(t, f.data, `"reason":"unauthorized"`)
+	assert.Equal(t, "end", f.event)
+	assert.Contains(t, f.data, `"code":"unauthorized"`)
 	_, open := <-c.frames
 	assert.False(t, open, "the stream ends")
 }

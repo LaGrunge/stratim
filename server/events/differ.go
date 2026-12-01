@@ -273,15 +273,15 @@ func (b *builder) base(t Type, severity Severity, at int64) Event {
 		ts = time.Unix(at, 0)
 	}
 	return Event{
-		V:          SchemaVersion,
-		Type:       t,
-		Severity:   severity,
-		TS:         ts.UTC().Format(time.RFC3339),
-		RepoID:     b.repo.ID,
-		Repo:       b.repo.FullName,
-		PipelineID: b.p.ID,
-		Number:     b.p.Number,
-		Branch:     b.p.Branch,
+		V:              SchemaVersion,
+		Type:           t,
+		Severity:       severity,
+		TS:             ts.UTC().Format(time.RFC3339),
+		RepoID:         b.repo.ID,
+		Repo:           b.repo.FullName,
+		PipelineID:     b.p.ID,
+		PipelineNumber: b.p.Number,
+		Branch:         b.p.Branch,
 	}
 }
 
