@@ -75,10 +75,10 @@ type EventStreamV2Data struct {
 //	@Router			/v2/events [get]
 //	@Produce		text/event-stream
 //	@Success		200	{object}	EventStreamV2Data	"the data of each frame, by its name"
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
-//	@Failure		503	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Events
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			Last-Event-ID	header	string	false	"the id of the last event got: replay the ones after it; oldest replays every event kept"
@@ -260,6 +260,14 @@ func writeRecord(rc *http.ResponseController, w io.Writer, access *view.Access, 
 // does not exist or the user cannot read is not found.
 func parseEventsFilter(c *gin.Context, access *view.Access) (events.Filter, error) {
 	filter := events.Filter{MinSeverity: events.Notice, Branch: c.Query("branch")}
+	if err := refuseRenamed(c, map[string]string{"pipeline": "pipeline_id", "number": "pipeline_number", "types": "type"}); err != nil {
+		return filter, err
+	}
+	for _, name := range []string{"repo", "type"} {
+		if _, given := c.GetQuery(name); given && len(queryList(c, name)) == 0 {
+			return filter, badRequest("%s: want at least one", name)
+		}
+	}
 
 	if s := c.Query("min_severity"); s != "" {
 		severity, err := events.ParseSeverity(s)
@@ -346,6 +354,18 @@ func parseEventsCursor(c *gin.Context) (events.Cursor, error) {
 		return events.Cursor{}, badRequest("%s: want an event id, or oldest", name)
 	}
 	return events.Cursor{ID: id, Set: true}, nil
+}
+
+// refuseRenamed refuses a request with a parameter of the names before API
+// v2 was frozen: it would be ignored, and the request answered as if it was
+// not given.
+func refuseRenamed(c *gin.Context, renamed map[string]string) error {
+	for old, name := range renamed {
+		if _, given := c.GetQuery(old); given {
+			return badRequest("%s: renamed %s", old, name)
+		}
+	}
+	return nil
 }
 
 // queryList is the values of a query parameter that may repeat, each a list

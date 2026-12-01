@@ -325,7 +325,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-				session.MustUser(), api.RestartPipelineV2(views))
+				session.MustUser(), api.RestartPipelineV2(views, api.NewIdempotencyKeys()))
 
 			// bot tokens are managed by their owner, never with a bot token
 			botTokens := v2.Group("/bot-tokens")

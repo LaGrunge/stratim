@@ -789,7 +789,9 @@ func restartPipelineAs(c *gin.Context, user *model.User, repo *model.Repo, pl *m
 	_store := store.FromContext(c)
 
 	// refresh the token to make sure, pipeline.Restart can still obtain the pipeline config if necessary again
-	refreshUserToken(c, user)
+	if err := refreshUser(c, user); err != nil {
+		return nil, err
+	}
 
 	if req.deployTask != nil {
 		pl.DeployTask = *req.deployTask

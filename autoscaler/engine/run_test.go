@@ -92,7 +92,8 @@ func TestRunKickAfterATick(t *testing.T) {
 	// the ticks that came meanwhile wait behind the kick's gap: find the
 	// kicked one as the first that is not a tick's
 	gap := all[len(all)-1].Sub(all[0])
-	assert.GreaterOrEqual(t, gap, minKickGap)
+	// the gap is timed from just before the first start is recorded
+	assert.GreaterOrEqual(t, gap, minKickGap-10*time.Millisecond)
 }
 
 func TestRunStopsWhileAKickWaits(t *testing.T) {

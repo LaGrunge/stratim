@@ -72,8 +72,8 @@ type BotTokenInfo struct {
 	Status string `json:"status"`
 	// The times are RFC 3339 in UTC; LastUsedAt and RevokedAt are left out
 	// until it is so.
-	CreatedAt  string `json:"created_at"`
-	ExpiresAt  string `json:"expires_at"`
+	CreatedAt  string `json:"created_at,omitempty"`
+	ExpiresAt  string `json:"expires_at,omitempty"`
 	LastUsedAt string `json:"last_used_at,omitempty"`
 	RevokedAt  string `json:"revoked_at,omitempty"`
 } //	@name	BotToken
@@ -89,7 +89,7 @@ type BotTokenPage struct {
 type BotTokenCallInfo struct {
 	ID int64 `json:"id"`
 	// CreatedAt is when it was made, RFC 3339 in UTC.
-	CreatedAt  string `json:"created_at"`
+	CreatedAt  string `json:"created_at,omitempty"`
 	Method     string `json:"method"`
 	Route      string `json:"route"`
 	RepoID     int64  `json:"repo_id,omitempty"`
@@ -188,7 +188,7 @@ func refuseBot(c *gin.Context) bool {
 //	@Router			/v2/whoami [get]
 //	@Produce		json
 //	@Success		200	{object}	Whoami
-//	@Failure		401	{object}	ErrorV2
+//	@Failure		401	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func WhoamiV2(c *gin.Context) {
@@ -209,9 +209,9 @@ func WhoamiV2(c *gin.Context) {
 //	@Router			/v2/bot-tokens [get]
 //	@Produce		json
 //	@Success		200	{object}	BotTokenPage
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		403	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			all				query	bool	false	"of all users (admins only)"
@@ -268,10 +268,10 @@ func GetBotTokens(c *gin.Context) {
 //	@Router			/v2/bot-tokens [post]
 //	@Produce		json
 //	@Success		201	{object}	BotTokenCreated
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		403	{object}	ErrorV2
-//	@Failure		409	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			request			body	BotTokenRequest	true	"the token to create"
@@ -377,10 +377,10 @@ func botTokenOf(c *gin.Context) *model.BotToken {
 //	@Description	with it end within a minute. A revoked token stays listed; revoking it again changes nothing.
 //	@Router			/v2/bot-tokens/{token_id} [delete]
 //	@Success		204
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		403	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			token_id		path	int		true	"the id of the bot token"
@@ -408,10 +408,10 @@ func DeleteBotToken(c *gin.Context) {
 //	@Router			/v2/bot-tokens/{token_id}/calls [get]
 //	@Produce		json
 //	@Success		200	{object}	BotTokenCallPage
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		403	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Bot tokens
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			token_id		path	int		true	"the id of the bot token"

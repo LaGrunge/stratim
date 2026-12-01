@@ -60,6 +60,9 @@ const (
 	StoppedByTime = "timeout"
 )
 
+// StoppedBy are all that may stop a window.
+var StoppedBy = []string{StoppedByLines, StoppedByBytes, StoppedByTime}
+
 // Window is a window of a step's log.
 type Window struct {
 	StepID int64 `json:"step_id"`

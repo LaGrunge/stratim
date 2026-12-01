@@ -27,13 +27,14 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 func getMeta(t *testing.T, deps MetaDeps, header http.Header) (*httptest.ResponseRecorder, *Meta) {
 	t.Helper()
 	e := gin.New()
-	e.Use(V2("/api/v2/"))
+	e.Use(apiv2.Middleware("/api/v2/"))
 	e.GET("/api/v2/meta", MetaV2(deps))
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v2/meta", nil)
@@ -89,7 +90,7 @@ func TestMetaV2(t *testing.T) {
 	var codes []string
 	for _, c := range m.Errors.Codes {
 		codes = append(codes, c.Code)
-		assert.Equal(t, statusOfKind(view.ErrorKind(c.Code)), c.HTTPStatus, c.Code)
+		assert.Equal(t, apiv2.StatusOf(view.ErrorKind(c.Code)), c.HTTPStatus, c.Code)
 	}
 	assert.True(t, slices.Contains(codes, "server_stopping"))
 	assert.Len(t, codes, len(view.ErrorKinds))

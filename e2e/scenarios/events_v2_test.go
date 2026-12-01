@@ -35,6 +35,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -198,6 +199,20 @@ func TestEventsV2WireTypes(t *testing.T) {
 			"%T and %T", pair.server, pair.client)
 	}
 	assert.Equal(t, events.SchemaVersion, woodpecker.EventsSchemaVersion)
+
+	// what is not so yet is left out, and decodes into the zero time
+	for _, pair := range []struct{ server, client any }{
+		{api.BotTokenInfo{}, new(woodpecker.BotToken)},
+		{api.BotTokenCallInfo{}, new(woodpecker.BotTokenCall)},
+		{view.PipelineView{}, new(woodpecker.PipelineView)},
+		{view.StepView{}, new(woodpecker.StepView)},
+		{view.WorkflowView{}, new(woodpecker.WorkflowView)},
+	} {
+		data, err := json.Marshal(pair.server)
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), `_at"`, "%T", pair.server)
+		require.NoError(t, json.Unmarshal(data, pair.client), "%T", pair.server)
+	}
 
 	var serverTypes, clientTypes []string
 	for _, ty := range events.Types {

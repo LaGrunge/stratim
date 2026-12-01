@@ -101,6 +101,9 @@ const (
 	BotTokenRevoked BotTokenStatus = "revoked"
 )
 
+// BotTokenStatuses are all statuses of a bot token.
+var BotTokenStatuses = []BotTokenStatus{BotTokenActive, BotTokenExpired, BotTokenRevoked}
+
 // Status tells whether the token is active at now.
 func (t *BotToken) Status(now time.Time) BotTokenStatus {
 	switch {

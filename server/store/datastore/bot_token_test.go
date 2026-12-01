@@ -182,6 +182,25 @@ func TestBotTokenCalls(t *testing.T) {
 	require.Len(t, next, 1)
 	assert.Equal(t, botNow-100, next[0].Created, "the page after the cursor")
 
+	// calls made in the same second are paged by their ids
+	for range 3 {
+		require.NoError(t, s.BotTokenCallAppend(&model.BotTokenCall{TokenID: 5, Created: botNow, Method: "GET"}))
+	}
+	var paged []int64
+	cursor := model.BotTokenCallCursor{}
+	for range 4 {
+		page, err := s.BotTokenCallList(5, cursor, 1)
+		require.NoError(t, err)
+		if len(page) == 0 {
+			break
+		}
+		paged = append(paged, page[0].ID)
+		cursor = model.BotTokenCallCursor{Created: page[0].Created, ID: page[0].ID}
+	}
+	require.Len(t, paged, 3, "each once")
+	assert.Greater(t, paged[0], paged[1])
+	assert.Greater(t, paged[1], paged[2])
+
 	purged, err := s.BotTokenCallPurge(botNow - 10)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), purged)

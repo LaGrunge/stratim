@@ -425,3 +425,39 @@ func TestWaitV2EndsWhenTheBotTokenExpires(t *testing.T) {
 	assert.Contains(t, string(body), `"done":false`)
 	assert.Less(t, time.Since(started), 2500*time.Millisecond, "not the 30 s asked")
 }
+
+// TestBotTokensPaged: the tokens come a page at a time, each once.
+func TestBotTokensPaged(t *testing.T) {
+	env := newEventsV2Env(t)
+	me := userAuth(t, env.user)
+	for i := range 3 {
+		env.createBot(t, BotTokenRequest{Name: fmt.Sprint("t", i), Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.mine.ID}})
+	}
+	var ids []int64
+	cursor := ""
+	for range 4 {
+		status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens?limit=1&cursor="+cursor, me, nil)
+		require.Equal(t, http.StatusOK, status, "%s", body)
+		var page BotTokenPage
+		require.NoError(t, json.Unmarshal(body, &page))
+		for _, token := range page.Items {
+			ids = append(ids, token.ID)
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+	require.Len(t, ids, 3)
+	assert.Greater(t, ids[0], ids[1], "newest first")
+	assert.Greater(t, ids[1], ids[2])
+
+	status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens?limit=3", me, nil)
+	require.Equal(t, http.StatusOK, status)
+	assert.NotContains(t, string(body), "next_cursor", "all on the page: no next one")
+
+	for _, query := range []string{"cursor=0", "cursor=-1", "cursor=abc", "limit=0", "limit=101"} {
+		status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens?"+query, me, nil)
+		assert.Equal(t, http.StatusBadRequest, status, query)
+		assert.Contains(t, string(body), `"code":"invalid_request"`, query)
+	}
+}

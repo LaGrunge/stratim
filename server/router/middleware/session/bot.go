@@ -28,7 +28,9 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 const (
@@ -194,8 +196,10 @@ func GuardBot(routes *BotRoutes) gin.HandlerFunc {
 			c.Abort()
 		case route.Scope != "" && !token.HasScope(route.Scope):
 			c.Set(botReasonKey, reasonNoScope+string(route.Scope))
-			c.String(http.StatusForbidden, "missing scope: %s", route.Scope)
-			c.Abort()
+			// only the routes of API v2 are open to bot tokens
+			apiv2.Abort(c, &view.Error{
+				Kind: view.MissingScope, Msg: "missing scope: " + string(route.Scope), Scope: string(route.Scope),
+			})
 		default:
 			c.Next()
 		}

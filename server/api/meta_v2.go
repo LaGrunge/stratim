@@ -25,6 +25,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
@@ -217,14 +218,6 @@ type MetaDeps struct {
 	URL string
 }
 
-// metaStatuses are the statuses /api/v2/meta lists, in the order a
-// pipeline goes through them.
-var metaStatuses = []model.StatusValue{
-	model.StatusCreated, model.StatusBlocked, model.StatusPending, model.StatusRunning,
-	model.StatusSuccess, model.StatusFailure, model.StatusTimeout, model.StatusError,
-	model.StatusKilled, model.StatusCanceled, model.StatusDeclined, model.StatusSkipped,
-}
-
 // metaCacheSeconds is how long a client may keep the meta.
 const metaCacheSeconds = 60
 
@@ -236,7 +229,7 @@ const metaCacheSeconds = 60
 //	@Router			/v2/meta [get]
 //	@Produce		json
 //	@Success		200	{object}	Meta
-//	@Failure		401	{object}	ErrorV2
+//	@Failure		401	{object}	apiv2.Error
 //	@Tags			Meta
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func MetaV2(deps MetaDeps) gin.HandlerFunc {
@@ -256,7 +249,7 @@ func MetaV2(deps MetaDeps) gin.HandlerFunc {
 
 func newMeta(deps MetaDeps, started time.Time) *Meta {
 	m := &Meta{
-		API: MetaAPI{Version: APIVersion, Stability: Stability, SchemaV: events.SchemaVersion, Compat: Compat},
+		API: MetaAPI{Version: APIVersion, Stability: apiv2.Stability, SchemaV: events.SchemaVersion, Compat: Compat},
 		Server: MetaServer{
 			Version: version.String(), URL: deps.URL, StartedAt: started.UTC().Format(time.RFC3339),
 		},
@@ -291,12 +284,11 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 			},
 			LineOverheadBytes: explain.WindowLineBytes, LineMaxBytes: explain.MaxWindowLineBytes,
 			GrepMaxBytes: explain.MaxGrepBytes, ContextMax: explain.MaxWindowContext,
-			StoppedBy:       []string{explain.StoppedByLines, explain.StoppedByBytes, explain.StoppedByTime},
+			StoppedBy:       slices.Clone(explain.StoppedBy),
 			ConcurrentReads: MaxStepLogReadsV2, ReadTimeoutS: int(stepLogV2Timeout / time.Second),
 		},
 		Explain: MetaExplain{
 			CauseKinds:    explain.Kinds(),
-			Confidences:   []string{string(explain.High), string(explain.Medium), string(explain.Low)},
 			TitleMaxChars: explain.MaxTitleRunes, TailLines: explain.TailLines,
 		},
 		Restart: MetaRestart{
@@ -304,7 +296,6 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 			IdempotencyKeyTTLS: int(idempotencyKeyTTL / time.Second),
 		},
 		BotTokens: MetaBotTokens{
-			Statuses:      []string{string(model.BotTokenActive), string(model.BotTokenExpired), string(model.BotTokenRevoked)},
 			ExpiresInDays: MetaRange{Default: botTokenDefaultDays, Min: 1, Max: botTokenMaxDays},
 			PerUser:       botTokensPerUser, NameMaxChars: model.BotTokenNameMaxLen, ReposMax: model.BotTokenMaxRepos,
 			Limit:      MetaRange{Default: botTokensDefault, Min: 1, Max: botTokensMax},
@@ -323,7 +314,13 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 	for _, code := range events.EndCodes {
 		m.Events.EndCodes = append(m.Events.EndCodes, MetaEndCode{Code: code, Retryable: events.EndOf(code).Retryable})
 	}
-	for _, s := range metaStatuses {
+	for _, c := range explain.Confidences {
+		m.Explain.Confidences = append(m.Explain.Confidences, string(c))
+	}
+	for _, s := range model.BotTokenStatuses {
+		m.BotTokens.Statuses = append(m.BotTokens.Statuses, string(s))
+	}
+	for _, s := range model.Statuses {
 		m.Statuses = append(m.Statuses, MetaStatus{Name: string(s), Done: s.IsDone(), Failed: summary.Failed(s)})
 	}
 	for _, k := range events.UntilKinds {
@@ -334,7 +331,7 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 	}
 	for _, kind := range view.ErrorKinds {
 		m.Errors.Codes = append(m.Errors.Codes, MetaErrorCode{
-			Code: string(kind), HTTPStatus: statusOfKind(kind), Retryable: kind.Retryable(),
+			Code: string(kind), HTTPStatus: apiv2.StatusOf(kind), Retryable: kind.Retryable(),
 		})
 	}
 	return m

@@ -253,7 +253,7 @@ func (w *waiter) outcome(p *model.Pipeline, outcome events.Outcome, trigger *eve
 	}
 
 	typical := w.s.Durations.Typical(w.access.Store(), w.repo, p)
-	result := w.result(p, outcome, typical)
+	result := w.result(p, outcome, typical, w.s.links(w.repo))
 	if trigger != nil && outcome.Done {
 		var e events.Event
 		if err := json.Unmarshal(trigger.Data, &e); err != nil {
@@ -267,8 +267,8 @@ func (w *waiter) outcome(p *model.Pipeline, outcome events.Outcome, trigger *eve
 	return &WaitOutcome{Result: result, Trigger: trigger}, nil
 }
 
-// result is the answer of the wait of the pipeline.
-func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.Duration) *WaitResult {
+// result is the answer of the wait of the pipeline, with the links given.
+func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.Duration, l links) *WaitResult {
 	now := time.Now()
 	return &WaitResult{
 		V:          events.SchemaVersion,
@@ -277,7 +277,7 @@ func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.
 		Reason:     outcome.Reason,
 		Until:      w.until.String(),
 		StepStatus: string(outcome.StepStatus),
-		Pipeline:   newPipelineView(w.repo, p, w.s.links(w.repo), typical, now),
+		Pipeline:   newPipelineView(w.repo, p, l, typical, now),
 		Summary:    summary.Line(p, typical, now),
 	}
 }
@@ -290,5 +290,7 @@ func (w *waiter) stopping(p *model.Pipeline) (*WaitOutcome, error) {
 		return nil, Errorf(Stopping, "the server stops")
 	}
 	typical, _ := w.s.Durations.Cached(w.repo, p)
-	return &WaitOutcome{Result: w.result(p, events.Outcome{Reason: WaitStopping}, typical)}, nil
+	// without the links of the forge: finding the forge may read the store
+	l := links{host: w.s.Host}
+	return &WaitOutcome{Result: w.result(p, events.Outcome{Reason: WaitStopping}, typical, l)}, nil
 }

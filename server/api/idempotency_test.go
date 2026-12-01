@@ -33,27 +33,27 @@ func TestIdempotencyKeys(t *testing.T) {
 	var made atomic.Int64
 	create := func() (int64, error) { return made.Add(1), nil }
 
-	id, replayed, err := keys.do("u/k", "p1", create)
+	id, replayed, err := keys.Do(t.Context(), "u/k", "p1", create)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), id)
 	assert.False(t, replayed)
 
-	id, replayed, err = keys.do("u/k", "p1", create)
+	id, replayed, err = keys.Do(t.Context(), "u/k", "p1", create)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), id, "the same key, the same id")
 	assert.True(t, replayed)
 
-	_, _, err = keys.do("u/k", "p2", create)
+	_, _, err = keys.Do(t.Context(), "u/k", "p2", create)
 	e, ok := errors.AsType[*view.Error](err)
 	require.True(t, ok)
 	assert.Equal(t, view.Conflict, e.Kind, "a key used for another request")
 
-	id, _, err = keys.do("other/k", "p1", create)
+	id, _, err = keys.Do(t.Context(), "other/k", "p1", create)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), id, "keys are of their user")
 
 	now = now.Add(idempotencyKeyTTL + time.Second)
-	id, replayed, err = keys.do("u/k", "p1", create)
+	id, replayed, err = keys.Do(t.Context(), "u/k", "p1", create)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), id, "an expired key is new")
 	assert.False(t, replayed)
@@ -61,9 +61,9 @@ func TestIdempotencyKeys(t *testing.T) {
 
 func TestIdempotencyKeyOfAFailure(t *testing.T) {
 	keys := newIdempotencyKeys(time.Now)
-	_, _, err := keys.do("k", "p", func() (int64, error) { return 0, errors.New("broken") })
+	_, _, err := keys.Do(t.Context(), "k", "p", func() (int64, error) { return 0, errors.New("broken") })
 	require.Error(t, err)
-	id, replayed, err := keys.do("k", "p", func() (int64, error) { return 7, nil })
+	id, replayed, err := keys.Do(t.Context(), "k", "p", func() (int64, error) { return 7, nil })
 	require.NoError(t, err)
 	assert.Equal(t, int64(7), id, "a failure is forgotten")
 	assert.False(t, replayed)
@@ -74,7 +74,7 @@ func TestIdempotencyKeyAtOnce(t *testing.T) {
 	keys := newIdempotencyKeys(time.Now)
 	var made atomic.Int64
 	release := make(chan struct{})
-	create := func() (int64, error) {
+	create := func() (int64, error) { //nolint:unparam // the signature Do takes
 		<-release
 		return made.Add(1), nil
 	}
@@ -82,7 +82,7 @@ func TestIdempotencyKeyAtOnce(t *testing.T) {
 	ids := make([]int64, 8)
 	for i := range ids {
 		wg.Go(func() {
-			id, _, err := keys.do("k", "p", create)
+			id, _, err := keys.Do(t.Context(), "k", "p", create)
 			assert.NoError(t, err)
 			ids[i] = id
 		})

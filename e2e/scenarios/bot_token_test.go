@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,12 @@ func TestBotToken(t *testing.T) {
 	calls++
 	require.NoError(t, err)
 	assert.Equal(t, restarted.ID, again.ID, "the same key, the same pipeline")
+	_, err = bot.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{IdempotencyKey: "e2e-1", FailedOnly: true})
+	calls++
+	assertStatus(t, err, http.StatusConflict)
+	_, err = bot.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{IdempotencyKey: strings.Repeat("k", 201)})
+	calls++
+	assertStatus(t, err, http.StatusBadRequest)
 	done := setup.WaitForPipeline(t, env.Store, restarted.ID)
 	assert.Equal(t, model.StatusSuccess, done.Status)
 

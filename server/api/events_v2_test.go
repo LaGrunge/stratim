@@ -39,6 +39,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
@@ -113,7 +114,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		}
 	})
 	// a request with a token is authenticated by it, as by the server
-	e.Use(V2("/api/v2/"))
+	e.Use(apiv2.Middleware("/api/v2/"))
 	e.Use(session.SetUser())
 	bots := session.NewBotRoutes("")
 	e.Use(session.AuditBot(bots))
@@ -126,7 +127,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-		session.MustUser(), RestartPipelineV2(views))
+		session.MustUser(), RestartPipelineV2(views, NewIdempotencyKeys()))
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
 	e.GET("/api/v2/bot-tokens", session.MustUser(), GetBotTokens)
 	e.POST("/api/v2/bot-tokens", session.MustUser(), PostBotToken)
@@ -309,6 +310,12 @@ func TestEventsV2BadRequests(t *testing.T) {
 		{query: fmt.Sprintf("pipeline_id=%d&pipeline_number=1&repo=%d", p.ID, env.mine.ID), status: http.StatusBadRequest},
 		{query: "pipeline_number=1", status: http.StatusBadRequest},
 		{query: "pipeline_id=abc", status: http.StatusBadRequest},
+		{query: fmt.Sprintf("pipeline=%d", p.ID), status: http.StatusBadRequest},
+		{query: "number=1", status: http.StatusBadRequest},
+		{query: "types=step.failed", status: http.StatusBadRequest},
+		{query: "repo=", status: http.StatusBadRequest},
+		{query: "repo=,", status: http.StatusBadRequest},
+		{query: "type=", status: http.StatusBadRequest},
 		{query: "since=abc", status: http.StatusBadRequest},
 		{query: "since=0", status: http.StatusBadRequest},
 		{header: http.Header{"Last-Event-ID": {"-1"}}, status: http.StatusBadRequest},
@@ -420,6 +427,10 @@ func TestEventsV2Filters(t *testing.T) {
 	assert.Equal(t, []int64{second.ID, second.ID, second.ID}, pipelines(fmt.Sprintf("repo=%d&pipeline_number=2&min_severity=error", env.mine.ID)))
 	assert.Equal(t, []int64{first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed", first.ID)))
 	assert.Equal(t, []int64{first.ID, second.ID}, pipelines("repo="+url.QueryEscape(env.mine.FullName)+"&type=pipeline.started&min_severity=debug"))
+	// lists: separated by commas, repeated, or both
+	assert.Equal(t, []int64{first.ID, first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed,pipeline.started&min_severity=debug", first.ID)))
+	assert.Equal(t, []int64{first.ID, first.ID}, pipelines(fmt.Sprintf("pipeline_id=%d&type=step.failed&type=+pipeline.started&min_severity=debug", first.ID)))
+	assert.Equal(t, []int64{first.ID, second.ID}, pipelines(fmt.Sprintf("repo=%d,%s&type=pipeline.started&min_severity=debug", env.mine.ID, url.QueryEscape(env.mine.FullName))))
 }
 
 func TestEventsV2Reset(t *testing.T) {

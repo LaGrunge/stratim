@@ -2,12 +2,16 @@
   "paths": {
     "/v2/bot-tokens": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "all",
@@ -22,7 +26,8 @@
           {
             "name": "limit",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 50
           }
         ],
         "responses": {
@@ -49,12 +54,16 @@
         }
       },
       "post": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "request",
@@ -101,7 +110,8 @@
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "token_id",
@@ -137,12 +147,16 @@
     },
     "/v2/bot-tokens/{token_id}/calls": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "token_id",
@@ -158,7 +172,8 @@
           {
             "name": "limit",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 100
           }
         ],
         "responses": {
@@ -192,12 +207,16 @@
     },
     "/v2/events": {
       "get": {
+        "produces": [
+          "text/event-stream"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "Last-Event-ID",
@@ -232,7 +251,8 @@
           {
             "name": "min_severity",
             "in": "query",
-            "type": "string"
+            "type": "string",
+            "default": "notice"
           },
           {
             "name": "type",
@@ -271,12 +291,16 @@
     },
     "/v2/health/slo": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           }
         ],
         "responses": {
@@ -300,12 +324,16 @@
     },
     "/v2/meta": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           }
         ],
         "responses": {
@@ -324,12 +352,16 @@
     },
     "/v2/pipelines": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "repo",
@@ -365,7 +397,8 @@
           {
             "name": "limit",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 20
           }
         ],
         "responses": {
@@ -395,12 +428,16 @@
     },
     "/v2/pipelines/{pipeline_id}": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "pipeline_id",
@@ -436,12 +473,16 @@
     },
     "/v2/pipelines/{pipeline_id}/restart": {
       "post": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "Idempotency-Key",
@@ -498,12 +539,16 @@
     },
     "/v2/pipelines/{pipeline_id}/wait": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "pipeline_id",
@@ -514,12 +559,14 @@
           {
             "name": "until",
             "in": "query",
-            "type": "string"
+            "type": "string",
+            "default": "finished"
           },
           {
             "name": "timeout_s",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 50
           }
         ],
         "responses": {
@@ -553,12 +600,16 @@
     },
     "/v2/steps/{step_id}/explain": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "step_id",
@@ -608,12 +659,16 @@
     },
     "/v2/steps/{step_id}/log": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "step_id",
@@ -624,17 +679,20 @@
           {
             "name": "from",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 1
           },
           {
             "name": "lines",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 100
           },
           {
             "name": "max_bytes",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 8192
           },
           {
             "name": "grep",
@@ -654,7 +712,8 @@
           {
             "name": "context",
             "in": "query",
-            "type": "integer"
+            "type": "integer",
+            "default": 0
           },
           {
             "name": "around",
@@ -703,12 +762,16 @@
     },
     "/v2/steps/{step_id}/log/meta": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
             "name": "step_id",
@@ -758,12 +821,16 @@
     },
     "/v2/whoami": {
       "get": {
+        "produces": [
+          "application/json"
+        ],
         "parameters": [
           {
             "name": "Authorization",
             "in": "header",
             "type": "string",
-            "required": true
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
           }
         ],
         "responses": {

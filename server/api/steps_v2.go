@@ -57,12 +57,12 @@ var (
 //	@Router			/v2/steps/{step_id}/explain [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.Result
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
-//	@Failure		429	{object}	ErrorV2
-//	@Failure		503	{object}	ErrorV2
-//	@Failure		504	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"
@@ -106,12 +106,12 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 //	@Router			/v2/steps/{step_id}/log [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.Window
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
-//	@Failure		429	{object}	ErrorV2
-//	@Failure		503	{object}	ErrorV2
-//	@Failure		504	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"
@@ -163,12 +163,12 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 //	@Router			/v2/steps/{step_id}/log/meta [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.LogMeta
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
-//	@Failure		429	{object}	ErrorV2
-//	@Failure		503	{object}	ErrorV2
-//	@Failure		504	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the step id"

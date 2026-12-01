@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,6 +39,7 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -120,7 +122,7 @@ func (env *stepsV2Env) serve(t *testing.T) {
 	if env.stopping != nil {
 		e.Use(middleware.Stopping(env.stopping))
 	}
-	e.Use(V2("/api/v2/"))
+	e.Use(apiv2.Middleware("/api/v2/"))
 	e.Use(func(c *gin.Context) {
 		c.Set("store", env.store)
 		if c.GetHeader("X-Test-User") != "" {
@@ -435,4 +437,68 @@ func TestStepsV2LogInTime(t *testing.T) {
 	assert.Equal(t, http.StatusGatewayTimeout, status, "the end not found in time")
 	status, _ = env.get(t, fmt.Sprintf("steps/%d/explain", env.mine.ID), true)
 	assert.Equal(t, http.StatusGatewayTimeout, status, "no explanation in time")
+}
+
+// getWith asks for a path with the headers given.
+func (env *stepsV2Env) getWith(t *testing.T, path string, header http.Header) (int, string, http.Header) {
+	t.Helper()
+	if env.srv == nil {
+		env.serve(t)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.srv.URL+"/api/v2/"+path, nil)
+	require.NoError(t, err)
+	maps.Copy(req.Header, header)
+	req.Header.Set("X-Test-User", "1")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(body), resp.Header
+}
+
+// TestStepsV2ETagOfADoneStep: what is read of the log of a step that ended
+// does not change, and is told with an ETag; a step that runs has none.
+func TestStepsV2ETagOfADoneStep(t *testing.T) {
+	env := newStepsV2Env(t)
+	for _, route := range []string{"log?from=1", "log/meta", "explain"} {
+		path := fmt.Sprintf("steps/%d/%s", env.mine.ID, route)
+		status, _, header := env.getWith(t, path, nil)
+		require.Equal(t, http.StatusOK, status, route)
+		etag := header.Get("ETag")
+		require.NotEmpty(t, etag, route)
+		assert.Equal(t, "private, no-cache", header.Get("Cache-Control"), route)
+		status, body, _ := env.getWith(t, path, http.Header{"If-None-Match": {etag}})
+		assert.Equal(t, http.StatusNotModified, status, route)
+		assert.Empty(t, body, route)
+	}
+	_, _, first := env.getWith(t, fmt.Sprintf("steps/%d/log?from=1", env.mine.ID), nil)
+	_, _, second := env.getWith(t, fmt.Sprintf("steps/%d/log?from=2", env.mine.ID), nil)
+	assert.NotEqual(t, first.Get("ETag"), second.Get("ETag"), "another window, another tag")
+
+	env.mine.State = model.StatusRunning
+	require.NoError(t, env.store.StepUpdate(env.mine))
+	_, _, header := env.getWith(t, fmt.Sprintf("steps/%d/log", env.mine.ID), nil)
+	assert.Empty(t, header.Get("ETag"), "the log of a step that runs grows")
+}
+
+// TestStepsV2WindowEOF: eof tells a window that ends at the end of the log,
+// with the step's status.
+func TestStepsV2WindowEOF(t *testing.T) {
+	env := newStepsV2Env(t)
+	all := len(stepsV2MineLog)
+	for query, eof := range map[string]bool{
+		"":                              true,
+		"from=5&lines=3":                true,
+		"from=2&lines=3":                false,
+		fmt.Sprintf("from=%d", all+1):   true,
+		"max_bytes=256":                 false,
+		"grep=FAILED":                   true,
+		fmt.Sprintf("lines=%d", all+10): true,
+	} {
+		w := env.window(t, env.mine, query)
+		assert.Equal(t, eof, w.EOF, query)
+		assert.Equal(t, eof, w.NextFrom == 0, "%s: no next_from at the end", query)
+		assert.Equal(t, "failure", w.StepStatus, query)
+	}
 }

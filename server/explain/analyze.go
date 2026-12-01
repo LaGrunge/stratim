@@ -45,6 +45,9 @@ const (
 	Low Confidence = "low"
 )
 
+// Confidences are all confidences, the highest first.
+var Confidences = []Confidence{High, Medium, Low}
+
 // Line is a line of a log, without its escape sequences.
 type Line struct {
 	// N is its number as the UI shows it, from 1.

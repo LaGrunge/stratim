@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/metrics"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/header"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/token"
@@ -65,7 +66,7 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 	e.Use(header.Secure)
 	e.Use(middlewares...)
 	// the errors of API v2, also of the login and of the guard of bot tokens
-	e.Use(api.V2(server.Config.Server.RootPath + "/api/v2/"))
+	e.Use(apiv2.Middleware(server.Config.Server.RootPath + "/api/v2/"))
 	e.Use(session.SetUser())
 	// the routes open to bot tokens, as apiRoutes registers them
 	bots := session.NewBotRoutes(server.Config.Server.RootPath)

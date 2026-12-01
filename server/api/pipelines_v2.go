@@ -38,9 +38,9 @@ import (
 //	@Produce		json
 //	@Success		200	{object}	view.PipelinePage
 //	@Success		304
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo			query	string	true	"the id or the full name of the repo"
@@ -91,9 +91,9 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 //	@Produce		json
 //	@Success		200	{object}	view.PipelineSummary
 //	@Success		304
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			pipeline_id		path	int		true	"the id of the pipeline"

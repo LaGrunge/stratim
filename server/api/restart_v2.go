@@ -54,19 +54,19 @@ type RestartRequest struct {
 //	@Router			/v2/pipelines/{pipeline_id}/restart [post]
 //	@Produce		json
 //	@Success		201	{object}	view.PipelineSummary
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		403	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
-//	@Failure		409	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			Idempotency-Key	header	string			false	"makes the request safe to send again, at most 200 bytes"
 //	@Param			pipeline_id		path	int				true	"the id of the pipeline"
 //	@Param			request			body	RestartRequest	false	"what to restart"
-func RestartPipelineV2(views *view.Service) gin.HandlerFunc {
+func RestartPipelineV2(views *view.Service, keys IdempotencyKeys) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		summary, err := restartPipelineV2(c, views)
+		summary, err := restartPipelineV2(c, views, keys)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -79,7 +79,7 @@ func RestartPipelineV2(views *view.Service) gin.HandlerFunc {
 
 // restartPipelineV2 restarts the pipeline of the request; nil, nil when
 // it answered the request already.
-func restartPipelineV2(c *gin.Context, views *view.Service) (*view.PipelineSummary, error) {
+func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*view.PipelineSummary, error) {
 	id, err := strconv.ParseInt(c.Param("pipeline_id"), 10, 64)
 	if err != nil || id <= 0 {
 		return nil, badRequest("pipeline_id: want a pipeline id")
@@ -146,7 +146,7 @@ func restartPipelineV2(c *gin.Context, views *view.Service) (*view.PipelineSumma
 	} else {
 		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
 		var replayed bool
-		newID, replayed, err = restartKeys.do(principalKey(principal, key), fingerprint, restarted)
+		newID, replayed, err = keys.Do(c.Request.Context(), principalKey(principal, key), fingerprint, restarted)
 		if replayed {
 			c.Header("Idempotent-Replayed", "true")
 		}

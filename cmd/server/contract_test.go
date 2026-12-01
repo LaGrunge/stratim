@@ -45,6 +45,7 @@ type contract struct {
 }
 
 type operation struct {
+	Produces   []string           `json:"produces,omitempty"`
 	Parameters []parameter        `json:"parameters,omitempty"`
 	Responses  map[string]respond `json:"responses"`
 }
@@ -53,7 +54,10 @@ type parameter struct {
 	Name     string  `json:"name"`
 	In       string  `json:"in"`
 	Type     string  `json:"type,omitempty"`
+	Format   string  `json:"format,omitempty"`
 	Required bool    `json:"required,omitempty"`
+	Default  any     `json:"default,omitempty"`
+	Enum     []any   `json:"enum,omitempty"`
 	Schema   *schema `json:"schema,omitempty"`
 }
 
@@ -165,6 +169,11 @@ func breaks(was, is *contract) []string {
 				out = append(out, at+": gone")
 				continue
 			}
+			for _, produced := range was.Paths[path][method].Produces {
+				if !slices.Contains(op.Produces, produced) {
+					out = append(out, fmt.Sprintf("%s: no longer produces %s", at, produced))
+				}
+			}
 			out = append(out, parameterBreaks(at, was.Paths[path][method].Parameters, op.Parameters)...)
 			for _, code := range slices.Sorted(maps.Keys(was.Paths[path][method].Responses)) {
 				resp, ok := op.Responses[code]
@@ -203,10 +212,14 @@ func parameterBreaks(at string, was, is []parameter) []string {
 		switch {
 		case !ok:
 			out = append(out, fmt.Sprintf("%s: parameter %s gone", at, key(p)))
-		case q.Type != p.Type || shapeOf(p.Schema) != shapeOf(q.Schema):
+		case q.Type != p.Type || q.Format != p.Format || shapeOf(p.Schema) != shapeOf(q.Schema):
 			out = append(out, fmt.Sprintf("%s: parameter %s changed its type", at, key(p)))
 		case q.Required && !p.Required:
 			out = append(out, fmt.Sprintf("%s: parameter %s is required now", at, key(p)))
+		case fmt.Sprint(q.Default) != fmt.Sprint(p.Default):
+			out = append(out, fmt.Sprintf("%s: parameter %s defaults to %v, was %v", at, key(p), q.Default, p.Default))
+		default:
+			out = append(out, enumBreaks(at+": parameter "+key(p), p.Enum, q.Enum)...)
 		}
 	}
 	for _, p := range is {
@@ -230,8 +243,12 @@ func schemaBreaks(name string, was, is schema) []string {
 		case was.Properties[field].shape() != f.shape():
 			out = append(out, fmt.Sprintf("%s.%s: is %s, was %s", name, field, f.shape(), was.Properties[field].shape()))
 		default:
-			out = append(out, enumBreaks(name+"."+field, was.Properties[field].Enum, f.Enum)...)
+			// an inline object or the items of a list, field by field
+			out = append(out, schemaBreaks(name+"."+field, was.Properties[field], f)...)
 		}
+	}
+	if was.Items != nil && is.Items != nil {
+		out = append(out, schemaBreaks(name+"[]", *was.Items, *is.Items)...)
 	}
 	for _, field := range is.Required {
 		if !slices.Contains(was.Required, field) {
@@ -284,11 +301,13 @@ func TestContractBreaks(t *testing.T) {
 	base := func() *contract {
 		return &contract{
 			Paths: map[string]map[string]operation{"/v2/x": {"get": {
-				Parameters: []parameter{{Name: "limit", In: "query", Type: "integer"}},
+				Produces:   []string{"text/event-stream"},
+				Parameters: []parameter{{Name: "limit", In: "query", Type: "integer", Default: 20}},
 				Responses:  map[string]respond{"200": {Schema: &schema{Ref: "#/definitions/X"}}},
 			}}},
 			Definitions: map[string]schema{"X": {Type: "object", Properties: map[string]schema{
 				"a": str, "list": {Type: "array", Items: &str}, "kind": {Type: "string", Enum: []any{"one", "two"}},
+				"inner": {Type: "object", Properties: map[string]schema{"b": str}},
 			}}},
 		}
 	}
@@ -318,6 +337,35 @@ func TestContractBreaks(t *testing.T) {
 			op := c.Paths["/v2/x"]["get"]
 			op.Parameters = append(slices.Clone(op.Parameters), parameter{Name: "repo", In: "query", Type: "string", Required: true})
 			c.Paths["/v2/x"]["get"] = op
+		},
+		"a parameter gone": func(c *contract) {
+			op := c.Paths["/v2/x"]["get"]
+			op.Parameters = nil
+			c.Paths["/v2/x"]["get"] = op
+		},
+		"a parameter retyped": func(c *contract) {
+			op := c.Paths["/v2/x"]["get"]
+			op.Parameters = []parameter{{Name: "limit", In: "query", Type: "string"}}
+			c.Paths["/v2/x"]["get"] = op
+		},
+		"a default changed": func(c *contract) {
+			op := c.Paths["/v2/x"]["get"]
+			op.Parameters = []parameter{{Name: "limit", In: "query", Type: "integer", Default: 10}}
+			c.Paths["/v2/x"]["get"] = op
+		},
+		"a media type gone": func(c *contract) {
+			op := c.Paths["/v2/x"]["get"]
+			op.Produces = []string{"application/json"}
+			c.Paths["/v2/x"]["get"] = op
+		},
+		"a definition gone": func(c *contract) { delete(c.Definitions, "X") },
+		"a response retyped": func(c *contract) {
+			op := c.Paths["/v2/x"]["get"]
+			op.Responses = map[string]respond{"200": {Schema: &schema{Ref: "#/definitions/Y"}}}
+			c.Paths["/v2/x"]["get"] = op
+		},
+		"a nested field gone": func(c *contract) {
+			c.Definitions["X"].Properties["inner"] = schema{Type: "object", Properties: make(map[string]schema)}
 		},
 		"a required field": func(c *contract) {
 			def := c.Definitions["X"]

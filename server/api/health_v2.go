@@ -30,8 +30,8 @@ import (
 //	@Router			/v2/health/slo [get]
 //	@Produce		json
 //	@Success		200	{object}	sli.Report
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		503	{object}	ErrorV2
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Health
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func SLOReportV2(tracker *sli.Tracker) gin.HandlerFunc {

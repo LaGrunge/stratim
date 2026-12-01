@@ -47,10 +47,10 @@ var WaitDefaultTimeout = 50 * time.Second
 //	@Router			/v2/pipelines/{pipeline_id}/wait [get]
 //	@Produce		json
 //	@Success		200	{object}	view.WaitResult
-//	@Failure		400	{object}	ErrorV2
-//	@Failure		401	{object}	ErrorV2
-//	@Failure		404	{object}	ErrorV2
-//	@Failure		503	{object}	ErrorV2
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Events
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			pipeline_id		path	int		true	"the id of the pipeline"
@@ -76,6 +76,9 @@ func waitPipeline(c *gin.Context, views *view.Service) error {
 	until, err := events.ParseUntil(c.Query("until"))
 	if err != nil {
 		return badRequest("%v", err)
+	}
+	if err := refuseRenamed(c, map[string]string{"timeout": "timeout_s"}); err != nil {
+		return err
 	}
 	timeout, err := parseWaitTimeout(c.Query("timeout_s"))
 	if err != nil {

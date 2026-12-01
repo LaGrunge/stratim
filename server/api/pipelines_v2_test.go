@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -246,7 +247,9 @@ func TestPipelineV2Summary(t *testing.T) {
 
 	resp := env.fetch(t, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID)) //nolint:bodyclose // decodeBody closes it
 	etag := resp.Header.Get("ETag")
+	eventID := resp.Header.Get(EventIDHeader)
 	sum := decodeBody[view.PipelineSummary](t, resp)
+	assert.Equal(t, strconv.FormatInt(sum.EventID, 10), eventID, "the header tells the event_id")
 	assert.NotEmpty(t, etag)
 	assert.Equal(t, env.hub.Head(), sum.EventID, "after the newest event")
 	assert.Equal(t, ps[1].ID, sum.ID)
@@ -264,6 +267,8 @@ func TestPipelineV2Summary(t *testing.T) {
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 	assert.Empty(t, body)
 	assert.Equal(t, etag, resp.Header.Get("ETag"))
+	assert.Equal(t, strconv.FormatInt(env.hub.Head(), 10), resp.Header.Get(EventIDHeader),
+		"the event to go on from, newer than that of the summary the client has")
 
 	// the pipeline changed: a new summary, a new tag
 	env.finish(t, ps[1], model.StatusKilled)

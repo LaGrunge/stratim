@@ -103,7 +103,7 @@ Query parameters narrow the stream; they combine with and:
 | `min_severity`    | the least severity, `notice` by default; `debug` gives every event                                  |
 | `type`            | only of these types, e.g. `step.failed`; may be given more than once, or separated by commas        |
 
-A repository or pipeline that does not exist, or that the user cannot read, answers 404 `not_found`; a malformed parameter 400 `invalid_request`, see [Errors](#errors).
+A repository or pipeline that does not exist, or that the user cannot read, answers 404 `not_found`; a malformed parameter 400 `invalid_request`, see [Errors](#errors). The names these parameters had before, `pipeline`, `number` and `types`, answer 400 too, as does `timeout` of a wait, rather than being ignored.
 
 ## Reconnecting
 

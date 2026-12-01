@@ -35,6 +35,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -180,12 +181,12 @@ func result(t *testing.T, resp *http.Response) view.WaitResult {
 }
 
 // decodeV2Error reads the error of an answer of API v2.
-func decodeV2Error(t *testing.T, resp *http.Response) ErrorBodyV2 {
+func decodeV2Error(t *testing.T, resp *http.Response) apiv2.Body {
 	t.Helper()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.Equal(t, "application/json; charset=utf-8", resp.Header.Get("Content-Type"), "%s", body)
-	var e ErrorV2
+	var e apiv2.Error
 	require.NoError(t, json.Unmarshal(body, &e), "%s", body)
 	return e.Error
 }
@@ -226,6 +227,7 @@ func TestWaitV2BadRequests(t *testing.T) {
 		{id: p.ID, query: "timeout_s=-5", status: http.StatusBadRequest},
 		{id: p.ID, query: "timeout_s=90s", status: http.StatusBadRequest},
 		{id: p.ID, query: "timeout_s=1501", status: http.StatusBadRequest},
+		{id: p.ID, query: "timeout=10", status: http.StatusBadRequest},
 		{id: 0, status: http.StatusBadRequest},
 		{id: theirs.ID, status: http.StatusNotFound},
 		{id: 99999, status: http.StatusNotFound},
