@@ -104,21 +104,24 @@ func TestGetPipelineStatusURL(t *testing.T) {
 	// touches the server.Config global, so must not run in parallel
 	orig := server.Config.Server.Host
 	defer func() { server.Config.Server.Host = orig }()
-	server.Config.Server.Host = "https://ci.example.com"
 
-	repo := &model.Repo{ID: 5}
+	repo := &model.Repo{ID: 5, Owner: "octo cat", Name: "hello/world?"}
 	pipeline := &model.Pipeline{Number: 42}
+	wf := &model.Workflow{PID: 3}
 
-	t.Run("without workflow", func(t *testing.T) {
-		url := common.GetPipelineStatusURL(repo, pipeline, nil)
-		assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42", url)
-	})
-
-	t.Run("with workflow", func(t *testing.T) {
-		wf := &model.Workflow{PID: 3}
-		url := common.GetPipelineStatusURL(repo, pipeline, wf)
-		assert.Equal(t, "https://ci.example.com/repos/5/pipeline/42/3", url)
-	})
+	for _, tt := range []struct {
+		name, host, want string
+		workflow         *model.Workflow
+	}{
+		{"without workflow", "https://ci.example.com", "https://ci.example.com/next/r/octo%20cat/hello%2Fworld%3F/p/42", nil},
+		{"with workflow", "https://ci.example.com", "https://ci.example.com/next/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3", wf},
+		{"under a root path", "https://example.com/ci", "https://example.com/ci/next/r/octo%20cat/hello%2Fworld%3F/p/42?workflow=3", wf},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server.Config.Server.Host = tt.host
+			assert.Equal(t, tt.want, common.GetPipelineStatusURL(repo, pipeline, tt.workflow))
+		})
+	}
 }
 
 func TestUserToken(t *testing.T) {

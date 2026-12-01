@@ -17,6 +17,7 @@ package common
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"text/template"
 
 	"github.com/rs/zerolog/log"
@@ -97,10 +98,14 @@ func GetPipelineStatusDescription(status model.StatusValue) string {
 	}
 }
 
+// GetPipelineStatusURL is the link of a commit status: the pipeline's page in
+// the web UI (web-next), opened on the workflow if one is given. The host
+// of the server includes its root path.
 func GetPipelineStatusURL(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow) string {
+	link := fmt.Sprintf("%s/next/r/%s/%s/p/%d", server.Config.Server.Host,
+		url.PathEscape(repo.Owner), url.PathEscape(repo.Name), pipeline.Number)
 	if workflow == nil {
-		return fmt.Sprintf("%s/repos/%d/pipeline/%d", server.Config.Server.Host, repo.ID, pipeline.Number)
+		return link
 	}
-
-	return fmt.Sprintf("%s/repos/%d/pipeline/%d/%d", server.Config.Server.Host, repo.ID, pipeline.Number, workflow.PID)
+	return fmt.Sprintf("%s?workflow=%d", link, workflow.PID)
 }

@@ -1,7 +1,7 @@
 {
   "key": "ci/woodpecker/push/build",
   "state": "SUCCESSFUL",
-  "url": "/repos/1/pipeline/42/1",
+  "url": "/next/r/test-owner/test-repo/p/42?workflow=1",
   "dateAdded": 1759825800000,
   "description": "Pipeline was successful",
   "duration": 83000,
