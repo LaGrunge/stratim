@@ -439,7 +439,7 @@ function LogTab({
         </span>
       </div>
       {range && (
-        <div className="selbar" data-testid="selection">
+        <div className="sel-bar" data-testid="selection">
           <span>
             {range.from === range.to ? (
               <>
@@ -534,7 +534,7 @@ function Details({ step, kind, cause, now }: { step: Step; kind: Kind; cause?: C
     ]);
   rows.push(['Step id', <span className="mono">{step.id}</span>]);
   return (
-    <dl className="dets" data-testid="details">
+    <dl className="step-details" data-testid="details">
       {rows.map(([k, v]) => (
         <div key={k}>
           <dt>{k}</dt>

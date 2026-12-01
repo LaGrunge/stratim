@@ -82,10 +82,12 @@ function startLive(now: number) {
   p.status = 'running';
   delete p.finished_at;
   p.started_at = new Date(now - 25 * 60_000).toISOString();
+  p.created_at = new Date(now - 26 * 60_000).toISOString();
   p.eta_s = 25 * 60;
   p.workflows.forEach((w, wi) => {
     const done = 8 + ((wi * 5) % 14);
     w.status = 'running';
+    w.started_at = new Date(now - 25 * 60_000 + wi * 7000).toISOString();
     delete w.finished_at;
     w.steps.forEach((s, si) => {
       delete s.cause;

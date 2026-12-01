@@ -195,7 +195,7 @@
   }
 
   /* the selected lines, and what can be done with them */
-  .selbar {
+  .sel-bar {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -203,34 +203,34 @@
     font-size: 13.5px;
     color: var(--ink2);
   }
-  .selbar > span {
+  .sel-bar > span {
     flex: 1;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .selbar b {
+  .sel-bar b {
     color: var(--ink);
     font-weight: 650;
   }
 
   /* the Details tab */
-  .dets {
+  .step-details {
     padding: 8px 20px 20px;
     overflow: auto;
   }
-  .dets > div {
+  .step-details > div {
     display: grid;
     grid-template-columns: 130px minmax(0, 1fr);
     gap: 16px;
     padding: 11px 0;
     border-bottom: 1px solid var(--line);
   }
-  .dets dt {
+  .step-details dt {
     color: var(--ink3);
   }
-  .dets dd {
+  .step-details dd {
     overflow-wrap: anywhere;
   }
 }

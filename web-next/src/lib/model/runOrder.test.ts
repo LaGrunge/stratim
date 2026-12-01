@@ -32,7 +32,7 @@ describe('inRunOrder', () => {
     expect(ids(inRunOrder(steps))).toEqual([1, 2, 3]);
   });
 
-  it('is stable from run to run: the same pids give the same order whatever the statuses', () => {
+  it('is stable from run to run: the same pid values give the same order whatever the statuses', () => {
     const run1 = [step(10, 'success', { pid: 2 }), step(11, 'failure', { pid: 3 }), step(12, 'skipped', { pid: 4 })];
     const run2 = [step(22, 'pending', { pid: 4 }), step(20, 'running', { pid: 2 }), step(21, 'success', { pid: 3 })];
     expect(inRunOrder(run1).map((s) => s.pid)).toEqual(inRunOrder(run2).map((s) => s.pid));
@@ -47,7 +47,7 @@ describe('inRunOrder', () => {
     expect(ids(inRunOrder(steps))).toEqual([1, 4, 5]);
   });
 
-  it('keeps the server order on equal pids', () => {
+  it('keeps the server order on equal pid values', () => {
     const steps = [step(2, 'success', { pid: 3 }), step(1, 'success', { pid: 3 }), step(0, 'success', { pid: 1 })];
     expect(ids(inRunOrder(steps))).toEqual([0, 2, 1]);
   });
@@ -86,7 +86,7 @@ describe('inRunOrder', () => {
 
 describe('deepLink (?workflow=)', () => {
   const mtr: Cause = { kind: 'mtr', title: 'result mismatch', confidence: 'high', line: 120 };
-  const build = (pids: boolean) => {
+  const build = (withPid: boolean) => {
     const w1 = workflow(1, [
       step(1),
       step(2, 'failure', { cause: { kind: 'exit', title: 'exit 1', confidence: 'low' } }),
@@ -94,7 +94,7 @@ describe('deepLink (?workflow=)', () => {
     ]);
     const w2 = workflow(2, [step(4), step(5, 'killed')]);
     const w3 = workflow(3, [step(6), step(7, 'success', { attempts: 2 })]);
-    return pids
+    return withPid
       ? summary([
           { ...w1, pid: 1 },
           { ...w2, pid: 4 },

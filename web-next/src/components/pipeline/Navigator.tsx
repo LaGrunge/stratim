@@ -35,6 +35,8 @@ import {
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const ROW_H = { root: 34, wf: 38, step: 30 } as const;
 
 /** Typing in a field must not move the tree. */
@@ -155,7 +157,11 @@ export function Navigator({
             <Icon name={naOpen ? 'chev-d' : 'chev-r'} size={14} />
             <span className="h">Needs attention</span>
             <span className="c">
-              {groups.reduce((n, g) => n + g.steps.length, 0)} steps · {groups.length} groups
+              {plural(
+                groups.reduce((n, g) => n + g.steps.length, 0),
+                'step',
+              )}{' '}
+              · {plural(groups.length, 'group')}
             </span>
             <span className="pin">pinned</span>
           </button>

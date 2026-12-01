@@ -51,12 +51,13 @@ for (const theme of themes) {
     await page.locator('.ln.hit').waitFor();
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/pipeline-open-${theme}.png` });
-    // the running pipeline, with its running step on rocky9-arm64 open
+    // the running pipeline once a step failed on it (the fixture fails one on rocky9-arm64),
+    // then the running step of rocky9-amd64 open
     await page.goto(base + REPO + '/p/4519');
-    await page.getByTestId('first-cause').or(page.locator('.cause.none')).waitFor();
+    await page.getByTestId('first-cause').locator('.ex .hit').waitFor({ timeout: 60_000 });
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${out}/pipeline-running-${theme}.png` });
-    await page.locator('.wf .row', { hasText: 'rocky9-arm64' }).click();
+    await page.locator('.wf .row', { hasText: 'rocky9-amd64' }).click();
     await page.locator('.ln').first().waitFor();
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${out}/pipeline-running-open-${theme}.png` });

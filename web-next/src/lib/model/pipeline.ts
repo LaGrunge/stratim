@@ -164,7 +164,7 @@ export function num(n: number): string {
  * same from run to run (not by start time: steps of a workflow that run side
  * by side would swap places between runs). Steps not started yet, skipped or
  * retried keep their place. Without a pid on every item, the order the server
- * sent, which it reads by pid; equal pids keep it too. The same array when it
+ * sent, which it reads by pid; equal pid values keep it too. The same array when it
  * is already in order, so that memoised rows keep their props.
  */
 export function inRunOrder<T extends { pid?: number }>(items: readonly T[]): readonly T[] {
