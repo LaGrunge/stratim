@@ -130,6 +130,19 @@ describe('deepLink (?workflow=)', () => {
     expect(workflowPid(p, p.workflows[2]!)).toBe(3);
     expect(deepLink(p, 9, new Map())).toBeUndefined();
   });
+
+  it('goes by the pid, not the place, when they differ (pid 1 and pid 3: a workflow between them was left out)', () => {
+    const p = summary([
+      { ...workflow(1, [step(1)]), pid: 1 },
+      { ...workflow(2, [step(2), step(3, 'failure', { cause: mtr })]), pid: 3 },
+    ]);
+    expect(p.workflows.map((w) => workflowPid(p, w))).toEqual([1, 3]);
+    expect(deepLink(p, 3, new Map())).toMatchObject({ workflow: { id: 2 }, step: { id: 3 }, line: 120 });
+    // 2 is the second workflow's place, not its pid
+    expect(deepLink(p, 2, new Map())).toBeUndefined();
+    expect(deepLink(p, 1, new Map())?.workflow.id).toBe(1);
+    expect(deepLink(p, 1, new Map())?.step).toBeUndefined();
+  });
 });
 
 describe('runPhrase and lastPassed', () => {
