@@ -294,6 +294,50 @@
         }
       }
     },
+    "/v2/heads": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/HeadList"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/health/slo": {
       "get": {
         "produces": [
@@ -742,6 +786,112 @@
             }
           },
           "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pulls": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PullList"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pulls/{owner}/{name}/{number}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "owner",
+            "in": "path",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PullDetail"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -1462,6 +1612,85 @@
         }
       }
     },
+    "FailedStepRef": {
+      "type": "object",
+      "properties": {
+        "cause_title": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "HeadList": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HeadView"
+          }
+        }
+      }
+    },
+    "HeadView": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "failed_steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepView"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "last_green": {
+          "$ref": "#/definitions/PipelineRef"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_at": {
+          "type": "string"
+        },
+        "red_since": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PipelineRef"
+            }
+          ]
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunCell"
+          }
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
     "LogLine": {
       "type": "object",
       "properties": {
@@ -1945,6 +2174,20 @@
         }
       }
     },
+    "PipelineRef": {
+      "type": "object",
+      "properties": {
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        }
+      }
+    },
     "PipelineSummary": {
       "type": "object",
       "properties": {
@@ -2114,6 +2357,192 @@
         }
       }
     },
+    "PullAttempt": {
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer"
+        },
+        "pipeline": {
+          "$ref": "#/definitions/PipelineView"
+        },
+        "superseded": {
+          "type": "boolean"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WorkflowCell"
+          }
+        }
+      }
+    },
+    "PullCommit": {
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PullAttempt"
+          }
+        },
+        "is_head": {
+          "type": "boolean"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "PullCounts": {
+      "type": "object",
+      "properties": {
+        "approve": {
+          "type": "integer"
+        },
+        "fix_ci": {
+          "type": "integer"
+        },
+        "green": {
+          "type": "integer"
+        },
+        "rerun_ci": {
+          "type": "integer"
+        },
+        "running": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      }
+    },
+    "PullDetail": {
+      "type": "object",
+      "properties": {
+        "commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PullCommit"
+          }
+        },
+        "event_id": {
+          "type": "integer"
+        },
+        "pull": {
+          "$ref": "#/definitions/PullView"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PullList": {
+      "type": "object",
+      "properties": {
+        "counts": {
+          "$ref": "#/definitions/PullCounts"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoError"
+          }
+        },
+        "event_id": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PullView"
+          }
+        }
+      }
+    },
+    "PullView": {
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer"
+        },
+        "author": {
+          "type": "string"
+        },
+        "bucket": {
+          "$ref": "#/definitions/view.Bucket"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "head": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PipelineView"
+            }
+          ]
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "since": {
+          "type": "string"
+        },
+        "source_branch": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "target_branch": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WorkflowChip"
+          }
+        }
+      }
+    },
+    "RepoError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        }
+      }
+    },
     "RepoList": {
       "type": "object",
       "properties": {
@@ -2158,6 +2587,32 @@
           "type": "boolean"
         },
         "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "RunCell": {
+      "type": "object",
+      "properties": {
+        "cause_title": {
+          "type": "string"
+        },
+        "duration_s": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "title": {
           "type": "string"
         }
       }
@@ -2379,6 +2834,44 @@
         }
       }
     },
+    "WorkflowCell": {
+      "type": "object",
+      "properties": {
+        "duration_s": {
+          "type": "integer"
+        },
+        "failed_step": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FailedStepRef"
+            }
+          ]
+        },
+        "flaky": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "WorkflowChip": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
     "WorkflowView": {
       "type": "object",
       "properties": {
@@ -2410,6 +2903,16 @@
           }
         }
       }
+    },
+    "view.Bucket": {
+      "type": "string",
+      "enum": [
+        "fix_ci",
+        "rerun_ci",
+        "approve",
+        "running",
+        "green"
+      ]
     }
   }
 }

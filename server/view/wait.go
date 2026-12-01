@@ -268,7 +268,7 @@ func (w *waiter) outcome(p *model.Pipeline, outcome events.Outcome, trigger *eve
 }
 
 // result is the answer of the wait of the pipeline, with the links given.
-func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.Duration, l links) *WaitResult {
+func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.Duration, l repoLinks) *WaitResult {
 	now := time.Now()
 	return &WaitResult{
 		V:          events.SchemaVersion,
@@ -291,6 +291,6 @@ func (w *waiter) stopping(p *model.Pipeline) (*WaitOutcome, error) {
 	}
 	typical, _ := w.s.Durations.Cached(w.repo, p)
 	// without the links of the forge: finding the forge may read the store
-	l := links{host: w.s.Host}
+	l := repoLinks{host: w.s.Host}
 	return &WaitOutcome{Result: w.result(p, events.Outcome{Reason: WaitStopping}, typical, l)}, nil
 }

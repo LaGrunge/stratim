@@ -24,7 +24,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
-	weblinks "go.woodpecker-ci.org/woodpecker/v3/server/web/links"
+	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 const (
@@ -164,7 +164,7 @@ type PipelinePage struct {
 } //	@name	PipelinePage
 
 // links are the links of a pipeline: the server's own, and the forge's.
-type links struct {
+type repoLinks struct {
 	host      string
 	commitURL func(repo *model.Repo, sha string) string // nil when the forge tells none
 }
@@ -191,7 +191,7 @@ func (c Causes) of(s *model.Step) *CauseView {
 // pipelineInputs are what a view of a pipeline is made of besides the
 // pipeline and its repo.
 type pipelineInputs struct {
-	links links
+	links repoLinks
 	// typical is how long such a pipeline takes, for its ETA: unknown when
 	// 0.
 	typical time.Duration
@@ -208,7 +208,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 	v := PipelineView{
 		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
 		Trigger: string(p.Event), Branch: p.Branch, Commit: p.Commit, PullRequest: p.PullRequest,
-		Title: cut(firstLine(titleOf(p)), MaxText), Author: p.Author,
+		Title: cut(firstLine(titleOf(p))), Author: p.Author,
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),
 		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
@@ -242,7 +242,7 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 	v := StepView{
 		ID: s.ID, PID: s.PID, Name: s.Name, WorkflowID: w.ID, Workflow: w.Name, Status: string(s.State),
 		Ignored:   summary.Failed(s.State) && s.Failure == model.FailureIgnore,
-		StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error, MaxText),
+		StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished), Error: cut(s.Error),
 		Cause: causes.of(s),
 	}
 	if s.State.IsDone() && s.Started > 0 {
@@ -265,7 +265,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
 			ID: w.ID, PID: w.PID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
-			Error: cut(w.Error, MaxText), Steps: make([]StepView, 0, len(w.Children)),
+			Error: cut(w.Error), Steps: make([]StepView, 0, len(w.Children)),
 		}
 		for _, s := range w.Children {
 			wv.Steps = append(wv.Steps, newStepView(w, s, in.causes))
@@ -329,12 +329,12 @@ func firstLine(s string) string {
 	return strings.TrimSpace(line)
 }
 
-// cut cuts s to at most n characters, ending with … when it did.
-func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+// cut cuts s to at most MaxText characters, ending with … when it did.
+func cut(s string) string {
+	if utf8.RuneCountInString(s) <= MaxText {
 		return s
 	}
-	return string([]rune(s)[:n-1]) + "…"
+	return string([]rune(s)[:MaxText-1]) + "…"
 }
 
 // pipelineURL is the link of the page of a pipeline of the repo.
@@ -343,5 +343,5 @@ func pipelineURL(host string, repo *model.Repo, number int64) string {
 	if owner == "" || name == "" {
 		owner, name, _ = strings.Cut(repo.FullName, "/")
 	}
-	return weblinks.PipelinePageURL(host, repo.ID, owner, name, number, 0)
+	return links.PipelinePageURL(host, repo.ID, owner, name, number, 0)
 }

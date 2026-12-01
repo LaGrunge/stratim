@@ -1709,6 +1709,68 @@ func (_c *MockClient_GlobalSecretUpdate_Call) RunAndReturn(run func(secret *wood
 	return _c
 }
 
+// Heads provides a mock function for the type MockClient
+func (_mock *MockClient) Heads(opt woodpecker.HeadsOptions) (*woodpecker.HeadList, error) {
+	ret := _mock.Called(opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Heads")
+	}
+
+	var r0 *woodpecker.HeadList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.HeadsOptions) (*woodpecker.HeadList, error)); ok {
+		return returnFunc(opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.HeadsOptions) *woodpecker.HeadList); ok {
+		r0 = returnFunc(opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.HeadList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(woodpecker.HeadsOptions) error); ok {
+		r1 = returnFunc(opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_Heads_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Heads'
+type MockClient_Heads_Call struct {
+	*mock.Call
+}
+
+// Heads is a helper method to define mock.On call
+//   - opt woodpecker.HeadsOptions
+func (_e *MockClient_Expecter) Heads(opt any) *MockClient_Heads_Call {
+	return &MockClient_Heads_Call{Call: _e.mock.On("Heads", opt)}
+}
+
+func (_c *MockClient_Heads_Call) Run(run func(opt woodpecker.HeadsOptions)) *MockClient_Heads_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 woodpecker.HeadsOptions
+		if args[0] != nil {
+			arg0 = args[0].(woodpecker.HeadsOptions)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_Heads_Call) Return(headList *woodpecker.HeadList, err error) *MockClient_Heads_Call {
+	_c.Call.Return(headList, err)
+	return _c
+}
+
+func (_c *MockClient_Heads_Call) RunAndReturn(run func(opt woodpecker.HeadsOptions) (*woodpecker.HeadList, error)) *MockClient_Heads_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LogLevel provides a mock function for the type MockClient
 func (_mock *MockClient) LogLevel() (*woodpecker.LogLevel, error) {
 	ret := _mock.Called()
@@ -4104,6 +4166,142 @@ func (_c *MockClient_PipelineWaitContext_Call) Return(pipelineWaitResult *woodpe
 }
 
 func (_c *MockClient_PipelineWaitContext_Call) RunAndReturn(run func(ctx context.Context, pipelineID int64, opt woodpecker.PipelineWaitOptions) (*woodpecker.PipelineWaitResult, error)) *MockClient_PipelineWaitContext_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Pull provides a mock function for the type MockClient
+func (_mock *MockClient) Pull(owner string, name string, number int64) (*woodpecker.PullDetail, error) {
+	ret := _mock.Called(owner, name, number)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Pull")
+	}
+
+	var r0 *woodpecker.PullDetail
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, int64) (*woodpecker.PullDetail, error)); ok {
+		return returnFunc(owner, name, number)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, int64) *woodpecker.PullDetail); ok {
+		r0 = returnFunc(owner, name, number)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.PullDetail)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, int64) error); ok {
+		r1 = returnFunc(owner, name, number)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_Pull_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Pull'
+type MockClient_Pull_Call struct {
+	*mock.Call
+}
+
+// Pull is a helper method to define mock.On call
+//   - owner string
+//   - name string
+//   - number int64
+func (_e *MockClient_Expecter) Pull(owner any, name any, number any) *MockClient_Pull_Call {
+	return &MockClient_Pull_Call{Call: _e.mock.On("Pull", owner, name, number)}
+}
+
+func (_c *MockClient_Pull_Call) Run(run func(owner string, name string, number int64)) *MockClient_Pull_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_Pull_Call) Return(pullDetail *woodpecker.PullDetail, err error) *MockClient_Pull_Call {
+	_c.Call.Return(pullDetail, err)
+	return _c
+}
+
+func (_c *MockClient_Pull_Call) RunAndReturn(run func(owner string, name string, number int64) (*woodpecker.PullDetail, error)) *MockClient_Pull_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Pulls provides a mock function for the type MockClient
+func (_mock *MockClient) Pulls(opt woodpecker.PullsOptions) (*woodpecker.PullList, error) {
+	ret := _mock.Called(opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Pulls")
+	}
+
+	var r0 *woodpecker.PullList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.PullsOptions) (*woodpecker.PullList, error)); ok {
+		return returnFunc(opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.PullsOptions) *woodpecker.PullList); ok {
+		r0 = returnFunc(opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.PullList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(woodpecker.PullsOptions) error); ok {
+		r1 = returnFunc(opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_Pulls_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Pulls'
+type MockClient_Pulls_Call struct {
+	*mock.Call
+}
+
+// Pulls is a helper method to define mock.On call
+//   - opt woodpecker.PullsOptions
+func (_e *MockClient_Expecter) Pulls(opt any) *MockClient_Pulls_Call {
+	return &MockClient_Pulls_Call{Call: _e.mock.On("Pulls", opt)}
+}
+
+func (_c *MockClient_Pulls_Call) Run(run func(opt woodpecker.PullsOptions)) *MockClient_Pulls_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 woodpecker.PullsOptions
+		if args[0] != nil {
+			arg0 = args[0].(woodpecker.PullsOptions)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_Pulls_Call) Return(pullList *woodpecker.PullList, err error) *MockClient_Pulls_Call {
+	_c.Call.Return(pullList, err)
+	return _c
+}
+
+func (_c *MockClient_Pulls_Call) RunAndReturn(run func(opt woodpecker.PullsOptions) (*woodpecker.PullList, error)) *MockClient_Pulls_Call {
 	_c.Call.Return(run)
 	return _c
 }

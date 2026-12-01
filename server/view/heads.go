@@ -1,0 +1,313 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+// The default branches and the crons of repos with their last runs: is the
+// trunk green, and since when is it not.
+
+import (
+	"cmp"
+	"slices"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+)
+
+const (
+	// HeadRuns are the last runs a row tells of.
+	HeadRuns = 30
+	// MaxHeadFailedSteps are the failed steps of a red row told.
+	MaxHeadFailedSteps = 3
+	// For a row headReads pipelines are read: the superseded ones are left
+	// out of its runs.
+	headReads = 50
+)
+
+// The kinds and states of a row.
+const (
+	HeadBranch = "branch"
+	HeadCron   = "cron"
+
+	HeadGreen   = "green"
+	HeadRed     = "red"
+	HeadRunning = "running"
+	HeadNone    = "none"
+)
+
+// HeadView is the default branch of a repo, or a cron of it, with its last
+// runs.
+type HeadView struct {
+	Repo   string `json:"repo"`
+	RepoID int64  `json:"repo_id"`
+	// Kind is branch or cron.
+	Kind string `json:"kind"`
+	// Name is the branch's or the cron's.
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	// Schedule and NextAt are a cron's.
+	Schedule string `json:"schedule,omitempty"`
+	NextAt   string `json:"next_at,omitempty"`
+	// State is that of the newest run that ended green or red, or running
+	// while the newest run runs; none without one.
+	State string `json:"state"`
+	// RedSince is the first red run of the red runs up to now; LastGreen the
+	// newest green run, told when the row is red.
+	RedSince  *PipelineRef `json:"red_since"`
+	LastGreen *PipelineRef `json:"last_green"`
+	// Runs are the last HeadRuns runs, the oldest first.
+	Runs []RunCell `json:"runs"`
+	// FailedSteps are those of the newest red run when the row is red.
+	FailedSteps []StepView `json:"failed_steps"`
+} //	@name	HeadView
+
+// PipelineRef is a pipeline by its id and number.
+type PipelineRef struct {
+	ID         int64  `json:"id"`
+	Number     int64  `json:"number"`
+	FinishedAt string `json:"finished_at,omitempty"`
+} //	@name	PipelineRef
+
+// RunCell is a run of a row.
+type RunCell struct {
+	ID        int64  `json:"id"`
+	Number    int64  `json:"number"`
+	Status    string `json:"status"`
+	DurationS *int64 `json:"duration_s,omitempty"`
+	StartedAt string `json:"started_at,omitempty"`
+	// Title is the first line of its commit's message: text of who wrote it.
+	Title string `json:"title,omitempty"`
+	// CauseTitle is the cause of its first failed step, once found: text of
+	// the log.
+	CauseTitle string `json:"cause_title,omitempty"`
+} //	@name	RunCell
+
+// HeadList are the rows of repos: the red first, then the running, then by
+// repo, its branch before its crons.
+type HeadList struct {
+	Items   []HeadView `json:"items"`
+	EventID int64      `json:"event_id"`
+} //	@name	HeadList
+
+// ETag tells whether the list changed, not with its event.
+func (l *HeadList) ETag() string {
+	c := *l
+	c.EventID = 0
+	return ETagOf(c)
+}
+
+// Heads are the default branches and the enabled crons of the repos the
+// user may read, with their last runs.
+func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
+	eventID := s.head()
+	repos, err := scopeRepos(a, repoRefs)
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		repo *model.Repo
+		view HeadView
+		runs []*model.Pipeline // newest first
+	}
+	var rows []row
+	for _, repo := range repos {
+		if repo.Branch != "" {
+			runs, err := a.Store().PipelineFind(repo.ID, &model.PipelineQuery{
+				Branch: repo.Branch, Events: []model.WebhookEvent{model.EventPush}, Limit: headReads,
+			})
+			if err != nil {
+				return nil, err
+			}
+			rows = append(rows, row{repo: repo, runs: runs, view: HeadView{
+				Repo: repo.FullName, RepoID: repo.ID, Kind: HeadBranch, Name: repo.Branch, Branch: repo.Branch,
+			}})
+		}
+		crons, err := a.Store().CronList(repo, &model.ListOptionsWithAll{All: true})
+		if err != nil {
+			return nil, err
+		}
+		for _, cron := range crons {
+			if !cron.Enabled {
+				continue
+			}
+			runs, err := a.Store().PipelineFind(repo.ID, &model.PipelineQuery{
+				Cron: cron.Name, Events: []model.WebhookEvent{model.EventCron}, Limit: headReads,
+			})
+			if err != nil {
+				return nil, err
+			}
+			branch := cron.Branch
+			if branch == "" {
+				branch = repo.Branch
+			}
+			rows = append(rows, row{repo: repo, runs: runs, view: HeadView{
+				Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch,
+				Schedule: cron.Schedule, NextAt: TimeAt(cron.NextExec),
+			}})
+		}
+	}
+	// the workflows and causes of every run, in one read
+	var ids []int64
+	for i := range rows {
+		rows[i].runs = dropSuperseded(rows[i].runs, HeadRuns)
+		for _, p := range rows[i].runs {
+			ids = append(ids, p.ID)
+		}
+	}
+	trees, err := a.Store().WorkflowTrees(ids...)
+	if err != nil {
+		return nil, err
+	}
+	causes := causesOf(a.Store(), trees, ids)
+	list := &HeadList{Items: make([]HeadView, 0, len(rows)), EventID: eventID}
+	for _, r := range rows {
+		for _, p := range r.runs {
+			p.Workflows = trees[p.ID]
+		}
+		list.Items = append(list.Items, newHeadView(r.view, r.runs, causes))
+	}
+	sortHeads(list.Items)
+	return list, nil
+}
+
+// dropSuperseded leaves out the runs a newer push stopped, n of the others
+// at most, newest first.
+func dropSuperseded(runs []*model.Pipeline, n int) []*model.Pipeline {
+	kept := make([]*model.Pipeline, 0, min(len(runs), n))
+	for _, p := range runs {
+		if len(kept) == n {
+			break
+		}
+		if p.CancelInfo != nil && p.CancelInfo.SupersededBy != 0 {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return kept
+}
+
+// newHeadView fills a row from its runs, newest first.
+func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
+	v.State = HeadNone
+	v.Runs = make([]RunCell, 0, len(runs))
+	v.FailedSteps = []StepView{}
+	for _, p := range slices.Backward(runs) {
+		v.Runs = append(v.Runs, runCell(p, causes))
+	}
+	if len(runs) > 0 && (runs[0].Status == model.StatusRunning || runs[0].Status == model.StatusPending) {
+		v.State = HeadRunning
+	}
+	// the newest run that ended green or red tells the state; killed,
+	// declined and skipped ones tell nothing
+	var newestRed *model.Pipeline
+	for _, p := range runs {
+		switch {
+		case p.Status == model.StatusSuccess:
+			if newestRed == nil {
+				if v.State == HeadNone {
+					v.State = HeadGreen
+				}
+				return v
+			}
+			v.LastGreen = refOf(p)
+			v.FailedSteps = failedStepsOf(newestRed, causes)
+			return v
+		case summary.Failed(p.Status):
+			if newestRed == nil {
+				newestRed = p
+				if v.State == HeadNone {
+					v.State = HeadRed
+				}
+			}
+			v.RedSince = refOf(p)
+		}
+	}
+	if newestRed != nil {
+		v.FailedSteps = failedStepsOf(newestRed, causes)
+	}
+	return v
+}
+
+func refOf(p *model.Pipeline) *PipelineRef {
+	return &PipelineRef{ID: p.ID, Number: p.Number, FinishedAt: TimeAt(p.Finished)}
+}
+
+func runCell(p *model.Pipeline, causes Causes) RunCell {
+	c := RunCell{
+		ID: p.ID, Number: p.Number, Status: string(p.Status), StartedAt: TimeAt(p.Started),
+		Title: cut(firstLine(titleOf(p))),
+	}
+	if p.Status.IsDone() && p.Started > 0 && p.Finished >= p.Started {
+		d := p.Finished - p.Started
+		c.DurationS = &d
+	}
+	if summary.Failed(p.Status) {
+		if steps := failedStepsOf(p, causes); len(steps) > 0 && steps[0].Cause != nil {
+			c.CauseTitle = steps[0].Cause.Title
+		}
+	}
+	return c
+}
+
+// failedStepsOf are the failed steps of a pipeline, their failure not
+// ignored, MaxHeadFailedSteps at most, with their causes.
+func failedStepsOf(p *model.Pipeline, causes Causes) []StepView {
+	steps := []StepView{}
+	for _, w := range p.Workflows {
+		for _, s := range w.Children {
+			if len(steps) < MaxHeadFailedSteps && summary.StepFailed(s) {
+				step := newStepView(w, s, causes)
+				step.Error = ""
+				steps = append(steps, step)
+			}
+		}
+	}
+	return steps
+}
+
+// headStateRank puts the red rows first, then the running ones.
+func headStateRank(state string) int {
+	switch state {
+	case HeadRed:
+		return 0
+	case HeadRunning:
+		return 1
+	default:
+		return 2 //nolint:mnd // the rest
+	}
+}
+
+func sortHeads(items []HeadView) {
+	slices.SortStableFunc(items, func(x, y HeadView) int {
+		if c := cmp.Compare(headStateRank(x.State), headStateRank(y.State)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(x.Repo, y.Repo); c != 0 {
+			return c
+		}
+		// the branch before the crons
+		if c := cmp.Compare(kindRank(x.Kind), kindRank(y.Kind)); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.Name, y.Name)
+	})
+}
+
+// kindRank puts a repo's branch before its crons.
+func kindRank(kind string) int {
+	if kind == HeadBranch {
+		return 0
+	}
+	return 1
+}

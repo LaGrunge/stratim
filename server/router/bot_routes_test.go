@@ -125,6 +125,7 @@ func TestBotRoutes(t *testing.T) {
 		"DELETE /api/v2/mcp",
 		"DELETE /api/v2/mcp/readonly",
 		"GET /api/v2/events",
+		"GET /api/v2/heads",
 		"GET /api/v2/health/slo",
 		"GET /api/v2/mcp",
 		"GET /api/v2/mcp/readonly",
@@ -132,6 +133,8 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/pipelines",
 		"GET /api/v2/pipelines/:pipeline_id",
 		"GET /api/v2/pipelines/:pipeline_id/wait",
+		"GET /api/v2/pulls",
+		"GET /api/v2/pulls/:owner/:name/:number",
 		"GET /api/v2/repos",
 		"GET /api/v2/steps/:step_id/explain",
 		"GET /api/v2/steps/:step_id/log",
@@ -183,6 +186,9 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 
 	foreign := map[string]string{
 		"GET /api/v2/events":                          fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
+		"GET /api/v2/heads":                           fmt.Sprintf("/api/v2/heads?repo=%d", env.other.ID),
+		"GET /api/v2/pulls":                           fmt.Sprintf("/api/v2/pulls?repo=%d", env.other.ID),
+		"GET /api/v2/pulls/:owner/:name/:number":      "/api/v2/pulls/owner/other/1",
 		"GET /api/v2/pipelines":                       fmt.Sprintf("/api/v2/pipelines?repo=%d", env.other.ID),
 		"GET /api/v2/pipelines/:pipeline_id":          fmt.Sprintf("/api/v2/pipelines/%d", pipeline.ID),
 		"GET /api/v2/pipelines/:pipeline_id/wait":     fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=1", pipeline.ID),

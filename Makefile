@@ -254,7 +254,7 @@ fuzz: ## Run all fuzz targets for FUZZ_TIME (default 30s) each
 
 ##@ Build
 
-build-ui: ## Build UI: the old one, and web-next, served under /next/
+build-ui: ## Build UI: the old one, served under /legacy/, and web-next, at the root
 	(cd web/; pnpm install --frozen-lockfile; pnpm build)
 	(cd web-next/; pnpm install --frozen-lockfile; pnpm build)
 

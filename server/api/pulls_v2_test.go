@@ -1,0 +1,284 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build test
+
+package api
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// wf is a workflow of a pipeline made for a test: its one step has its
+// status.
+type wf struct {
+	name   string
+	status model.StatusValue
+}
+
+// makePipeline stores a pipeline of the repo with its workflows, each with
+// one step named "test".
+func (env *eventsV2Env) makePipeline(t *testing.T, repo *model.Repo, p model.Pipeline, workflows ...wf) *model.Pipeline {
+	t.Helper()
+	p.RepoID = repo.ID
+	if p.Started == 0 {
+		p.Started, p.Finished = 1000, 1600
+	}
+	require.NoError(t, env.store.CreatePipeline(&p))
+	ws := make([]*model.Workflow, 0, len(workflows))
+	for i, w := range workflows {
+		pid := 2*i + 1
+		ws = append(ws, &model.Workflow{
+			PipelineID: p.ID, PID: pid, Name: w.name, State: w.status, Started: 1000, Finished: 1300,
+			Children: []*model.Step{{
+				UUID: fmt.Sprintf("%d-%d", p.ID, pid+1), PipelineID: p.ID, PID: pid + 1, PPID: pid, Name: "test",
+				State: w.status, Started: 1000, Finished: 1300, Failure: model.FailureFail,
+			}},
+		})
+	}
+	if len(ws) > 0 {
+		require.NoError(t, env.store.WorkflowsCreate(ws))
+	}
+	return &p
+}
+
+func pullPipeline(number, commit string, status model.StatusValue) model.Pipeline {
+	return model.Pipeline{
+		Event: model.EventPull, Branch: "main", Commit: commit, Ref: "refs/pull/" + number + "/head",
+		Refspec: "feat/x:main", PullRequest: number, Status: status, Message: "commit " + commit + "\n\nbody",
+		Title: "Pull " + number, Author: "me",
+	}
+}
+
+// seedPulls stores pull request 10 of me/mine with three commits and five
+// pipelines, and pull request 12 running on its head; the forge lists 10, 11
+// (no pipeline on its head) and 12.
+func (env *eventsV2Env) seedPulls(t *testing.T) map[string]*model.Pipeline {
+	t.Helper()
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	ps := map[string]*model.Pipeline{
+		"c1":       env.makePipeline(t, env.mine, pullPipeline("10", "c1", ok), wf{"build", ok}, wf{"mtr", ok}),
+		"c2":       env.makePipeline(t, env.mine, pullPipeline("10", "c2", fail), wf{"build", ok}, wf{"mtr", fail}),
+		"c2 again": env.makePipeline(t, env.mine, pullPipeline("10", "c2", ok), wf{"build", ok}, wf{"mtr", ok}),
+		"c3 old":   env.makePipeline(t, env.mine, pullPipeline("10", "c3", model.StatusKilled), wf{"build", model.StatusKilled}),
+		"c3":       env.makePipeline(t, env.mine, pullPipeline("10", "c3", fail), wf{"build", ok}, wf{"lint", fail}),
+		"d1":       env.makePipeline(t, env.mine, pullPipeline("12", "d1", model.StatusRunning), wf{"build", model.StatusRunning}),
+		"closed":   env.makePipeline(t, env.mine, pullPipeline("99", "e1", ok), wf{"build", ok}),
+	}
+	env.forgePulls = func(repo *model.Repo) ([]*model.PullRequest, error) {
+		if repo.ID != env.mine.ID {
+			return nil, errors.New("forge down")
+		}
+		return []*model.PullRequest{
+			{Index: "10", Title: "Fix the join", Author: "me", HeadSHA: "c3", SourceBranch: "feat/x", TargetBranch: "main", URL: "https://forge.example.test/me/mine/pull/10", UpdatedAt: 500},
+			{Index: "11", Title: "Bump a pin", Author: "anna", HeadSHA: "c9", UpdatedAt: 400},
+			{Index: "12", Title: "Spill", Author: "me", HeadSHA: "d1", UpdatedAt: 300},
+		}, nil
+	}
+	return ps
+}
+
+func TestPullsV2(t *testing.T) {
+	env := newEventsV2Env(t)
+	ps := env.seedPulls(t)
+
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine&author=me")
+	require.Len(t, list.Items, 2, "the author's only")
+	fix, running := list.Items[0], list.Items[1]
+	assert.Equal(t, view.PullCounts{FixCI: 1, RerunCI: 1, Running: 1, Total: 3}, list.Counts, "of every author")
+	assert.Empty(t, list.Errors)
+
+	assert.EqualValues(t, 10, fix.Number)
+	assert.Equal(t, view.BucketFixCI, fix.Bucket)
+	assert.Equal(t, "Fix the join", fix.Title)
+	assert.Equal(t, "me/mine", fix.Repo)
+	assert.Equal(t, 2, fix.Attempt, "two pipelines on the head")
+	require.NotNil(t, fix.Head)
+	assert.Equal(t, ps["c3"].ID, fix.Head.ID, "the newest on the head")
+	assert.Equal(t, []view.WorkflowChip{{Name: "lint", Status: "failure"}, {Name: "build", Status: "success"}}, fix.Workflows, "the worst first")
+	require.Len(t, fix.Head.FailedSteps, 1)
+	assert.Equal(t, "lint", fix.Head.FailedSteps[0].Workflow)
+	assert.Equal(t, view.TimeAt(ps["c3"].Finished), fix.Since)
+
+	assert.EqualValues(t, 12, running.Number)
+	assert.Equal(t, view.BucketRunning, running.Bucket)
+
+	all := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	require.Len(t, all.Items, 3)
+	assert.Equal(t, []view.Bucket{view.BucketFixCI, view.BucketRerunCI, view.BucketRunning},
+		[]view.Bucket{all.Items[0].Bucket, all.Items[1].Bucket, all.Items[2].Bucket}, "in the order of the buckets")
+	rerun := all.Items[1]
+	assert.EqualValues(t, 11, rerun.Number)
+	assert.Nil(t, rerun.Head, "no pipeline on its head")
+	assert.Zero(t, rerun.Attempt)
+	assert.Equal(t, []view.WorkflowChip{}, rerun.Workflows)
+	assert.Equal(t, view.TimeAt(400), rerun.Since, "since it was updated")
+}
+
+func TestPullsV2ForgeDown(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine&repo=other/open")
+	assert.Len(t, list.Items, 3, "the repos that answered")
+	assert.Equal(t, []view.RepoError{{Repo: "other/open", Code: "forge_unavailable"}}, list.Errors)
+}
+
+func TestPullsV2OfTheUsersRepos(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+	// those the user has a permission on: mine
+	assert.Len(t, list.Items, 3)
+	assert.Empty(t, list.Errors)
+
+	resp := env.fetch(t, "/api/v2/pulls?repo=other/theirs")
+	resp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "a repo the user may not read")
+}
+
+func TestPullV2(t *testing.T) {
+	env := newEventsV2Env(t)
+	ps := env.seedPulls(t)
+
+	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/10")
+	assert.Equal(t, "open", d.Pull.State)
+	assert.Equal(t, view.BucketFixCI, d.Pull.Bucket)
+	assert.Equal(t, 2, d.Pull.Attempt)
+	require.Len(t, d.Commits, 3)
+	shas := []string{d.Commits[0].SHA, d.Commits[1].SHA, d.Commits[2].SHA}
+	assert.Equal(t, []string{"c1", "c2", "c3"}, shas, "the oldest first, the head last")
+	assert.True(t, d.Commits[2].IsHead)
+	assert.False(t, d.Commits[1].IsHead)
+	assert.Equal(t, "commit c2", d.Commits[1].Title)
+
+	c2 := d.Commits[1].Attempts
+	require.Len(t, c2, 2)
+	assert.Equal(t, []int{1, 2}, []int{c2[0].Attempt, c2[1].Attempt})
+	assert.Equal(t, ps["c2"].ID, c2[0].Pipeline.ID)
+	mtr := c2[1].Workflows[1]
+	assert.Equal(t, "mtr", mtr.Name)
+	assert.True(t, mtr.Flaky, "failed, then passed on the same commit")
+	assert.False(t, c2[0].Workflows[1].Flaky)
+	require.NotNil(t, c2[0].Workflows[1].FailedStep)
+	assert.Equal(t, "test", c2[0].Workflows[1].FailedStep.Name)
+	require.NotNil(t, c2[0].Workflows[1].DurationS)
+	assert.EqualValues(t, 300, *c2[0].Workflows[1].DurationS)
+
+	c3 := d.Commits[2].Attempts
+	require.Len(t, c3, 2)
+	assert.True(t, c3[0].Superseded, "killed, a newer pipeline came")
+	assert.False(t, c3[1].Superseded)
+
+	assert.Equal(t, []string{"lint", "build", "mtr"}, d.Rows, "what fails on the head first")
+}
+
+func TestPullV2HeadWithoutPipelines(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/11")
+	assert.Equal(t, view.BucketRerunCI, d.Pull.Bucket)
+	require.Len(t, d.Commits, 1)
+	assert.Equal(t, view.PullCommit{SHA: "c9", IsHead: true, Attempts: []view.PullAttempt{}}, d.Commits[0])
+	assert.Equal(t, []string{}, d.Rows)
+}
+
+func TestPullV2NotOpen(t *testing.T) {
+	env := newEventsV2Env(t)
+	ps := env.seedPulls(t)
+	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/99")
+	assert.Equal(t, "unknown", d.Pull.State, "only its pipelines tell of it")
+	assert.Equal(t, "Pull 99", d.Pull.Title)
+	assert.Equal(t, "me", d.Pull.Author)
+	assert.Equal(t, "e1", d.Pull.HeadSHA)
+	assert.Equal(t, "feat/x", d.Pull.SourceBranch)
+	assert.Equal(t, view.BucketGreen, d.Pull.Bucket)
+	require.NotNil(t, d.Pull.Head)
+	assert.Equal(t, ps["closed"].ID, d.Pull.Head.ID)
+
+	for path, code := range map[string]int{
+		"/api/v2/pulls/me/mine/98":      http.StatusNotFound,
+		"/api/v2/pulls/me/mine/x":       http.StatusBadRequest,
+		"/api/v2/pulls/me/mine/0":       http.StatusBadRequest,
+		"/api/v2/pulls/other/theirs/10": http.StatusNotFound,
+		"/api/v2/pulls/me/nothere/10":   http.StatusNotFound,
+	} {
+		resp := env.fetch(t, path)
+		resp.Body.Close()
+		assert.Equal(t, code, resp.StatusCode, path)
+	}
+}
+
+func TestHeadsV2(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	push := func(commit string, status model.StatusValue) model.Pipeline {
+		return model.Pipeline{Event: model.EventPush, Branch: "main", Commit: commit, Status: status, Message: "push " + commit}
+	}
+	green := env.makePipeline(t, env.mine, push("a1", ok), wf{"build", ok})
+	firstRed := env.makePipeline(t, env.mine, push("a2", fail), wf{"build", fail})
+	superseded := push("a3", model.StatusKilled)
+	superseded.CancelInfo = &model.CancelInfo{SupersededBy: 99}
+	env.makePipeline(t, env.mine, superseded, wf{"build", model.StatusKilled})
+	newest := env.makePipeline(t, env.mine, push("a4", fail), wf{"build", ok}, wf{"mtr", fail})
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPush, Branch: "dev", Commit: "b1", Status: fail}, wf{"build", fail})
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "b2", Status: fail, PullRequest: "3"}, wf{"build", fail})
+
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@daily", Enabled: false}))
+	nightly := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main", Commit: "a4", Status: ok}, wf{"build", ok})
+
+	list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
+	require.Len(t, list.Items, 2, "the branch and the enabled cron")
+	branch, cron := list.Items[0], list.Items[1]
+
+	assert.Equal(t, view.HeadBranch, branch.Kind)
+	assert.Equal(t, "main", branch.Name)
+	assert.Equal(t, view.HeadRed, branch.State)
+	ids := make([]int64, 0, len(branch.Runs))
+	for _, r := range branch.Runs {
+		ids = append(ids, r.ID)
+	}
+	assert.Equal(t, []int64{green.ID, firstRed.ID, newest.ID}, ids, "the pushes to main, the oldest first, without the superseded one")
+	require.NotNil(t, branch.RedSince)
+	assert.Equal(t, firstRed.ID, branch.RedSince.ID)
+	require.NotNil(t, branch.LastGreen)
+	assert.Equal(t, green.ID, branch.LastGreen.ID)
+	require.Len(t, branch.FailedSteps, 1)
+	assert.Equal(t, "mtr", branch.FailedSteps[0].Workflow)
+	assert.Equal(t, "push a4", branch.Runs[2].Title)
+	require.NotNil(t, branch.Runs[2].DurationS)
+	assert.EqualValues(t, 600, *branch.Runs[2].DurationS)
+
+	assert.Equal(t, view.HeadCron, cron.Kind)
+	assert.Equal(t, "nightly", cron.Name)
+	assert.Equal(t, "main", cron.Branch, "the repo's default branch")
+	assert.Equal(t, "@daily", cron.Schedule)
+	assert.Equal(t, view.TimeAt(2000), cron.NextAt)
+	assert.Equal(t, view.HeadGreen, cron.State)
+	assert.Nil(t, cron.RedSince)
+	require.Len(t, cron.Runs, 1)
+	assert.Equal(t, nightly.ID, cron.Runs[0].ID)
+	assert.Equal(t, []view.StepView{}, cron.FailedSteps)
+}

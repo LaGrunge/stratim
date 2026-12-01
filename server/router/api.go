@@ -317,6 +317,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				middleware.Gzip, session.MustUser(), api.ReposV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
+			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.PullsV2(views))
+			bots.Handle(v2, http.MethodGet, "/pulls/:owner/:name/:number", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.PullV2(views))
+			bots.Handle(v2, http.MethodGet, "/heads", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.HeadsV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),
 				middleware.Gzip, session.MustUser(), api.PipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),

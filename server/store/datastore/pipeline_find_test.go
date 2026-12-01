@@ -130,6 +130,42 @@ func TestPipelineFindByEventAuthorNumber(t *testing.T) {
 	assert.Empty(t, ids(model.PipelineQuery{Number: 99}), "a number of none")
 }
 
+// TestPipelineFindByPullRequestsCommitsCron: lists of pull requests and of
+// whole shas, and the name of a cron, select too.
+func TestPipelineFindByPullRequestsCommitsCron(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	repo := &model.Repo{UserID: 1, FullName: "octocat/hello", Owner: "octocat", Name: "hello", ForgeRemoteID: "1"}
+	require.NoError(t, store.CreateRepo(repo))
+	create := func(p *model.Pipeline) *model.Pipeline {
+		p.RepoID = repo.ID
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	pr3a := create(&model.Pipeline{Event: model.EventPull, PullRequest: "3", Commit: "aaaa1111"})
+	pr3b := create(&model.Pipeline{Event: model.EventPull, PullRequest: "3", Commit: "bbbb2222"})
+	pr4 := create(&model.Pipeline{Event: model.EventPull, PullRequest: "4", Commit: "cccc3333"})
+	create(&model.Pipeline{Event: model.EventPull, PullRequest: "5", Commit: "aaaa1111"})
+	nightly := create(&model.Pipeline{Event: model.EventCron, Cron: "nightly", Commit: "dddd4444"})
+	create(&model.Pipeline{Event: model.EventCron, Cron: "weekly", Commit: "dddd4444"})
+
+	ids := func(q model.PipelineQuery) []int64 {
+		q.Limit = 50
+		got, err := store.PipelineFind(repo.ID, &q)
+		require.NoError(t, err)
+		out := make([]int64, 0, len(got))
+		for _, p := range got {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []int64{pr4.ID, pr3b.ID, pr3a.ID}, ids(model.PipelineQuery{PullRequests: []string{"3", "4"}}), "pull requests")
+	assert.Equal(t, []int64{pr4.ID, pr3b.ID}, ids(model.PipelineQuery{PullRequests: []string{"3", "4"}, Commits: []string{"bbbb2222", "cccc3333"}}), "and commits")
+	assert.Empty(t, ids(model.PipelineQuery{Commits: []string{"bbbb"}}), "whole shas, not their start")
+	assert.Equal(t, []int64{nightly.ID}, ids(model.PipelineQuery{Cron: "nightly"}), "a cron")
+}
+
 // TestPipelineFindAuthorCase pins the author filter: an exact match of the
 // login, as cased as the collation of the database tells. SQLite (the
 // default of the tests) and Postgres tell Alice from alice; MariaDB and

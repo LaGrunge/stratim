@@ -212,7 +212,13 @@ type PipelineQuery struct {
 	Statuses    []StatusValue
 	Events      []WebhookEvent
 	Author      string
-	Limit       int
+	// PullRequests selects the pipelines of one of the pull requests, by
+	// number; Commits those of one of the whole shas; Cron those the cron
+	// with the name made.
+	PullRequests []string
+	Commits      []string
+	Cron         string
+	Limit        int
 }
 
 // IsMultiPipeline checks if step list contain more than one parent step.

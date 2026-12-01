@@ -1,0 +1,207 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package woodpecker
+
+import (
+	"fmt"
+	"net/url"
+)
+
+const (
+	pathPullsV2 = "%s/api/v2/pulls"
+	pathPullV2  = "%s/api/v2/pulls/%s/%s/%d"
+	pathHeadsV2 = "%s/api/v2/heads"
+)
+
+// PullView is an open pull request with the CI of its head commit: the twin
+// of the server's view.PullView.
+type PullView struct {
+	Repo         string `json:"repo"`
+	RepoID       int64  `json:"repo_id"`
+	Number       int64  `json:"number"`
+	Title        string `json:"title"`
+	Author       string `json:"author,omitempty"`
+	Draft        bool   `json:"draft"`
+	SourceBranch string `json:"source_branch,omitempty"`
+	TargetBranch string `json:"target_branch,omitempty"`
+	HeadSHA      string `json:"head_sha,omitempty"`
+	URL          string `json:"url,omitempty"`
+	CreatedAt    string `json:"created_at,omitempty"`
+	UpdatedAt    string `json:"updated_at,omitempty"`
+	// State is told by Pull only: open, or unknown when only its pipelines
+	// tell of it.
+	State string `json:"state,omitempty"`
+	// Bucket is fix_ci, rerun_ci, approve, running or green.
+	Bucket    string         `json:"bucket"`
+	Since     string         `json:"since,omitempty"`
+	Attempt   int            `json:"attempt"`
+	Head      *PipelineView  `json:"head"`
+	Workflows []WorkflowChip `json:"workflows"`
+}
+
+// WorkflowChip is a workflow by its name and status.
+type WorkflowChip struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// PullCounts count the open pull requests by bucket.
+type PullCounts struct {
+	FixCI   int `json:"fix_ci"`
+	RerunCI int `json:"rerun_ci"`
+	Approve int `json:"approve"`
+	Running int `json:"running"`
+	Green   int `json:"green"`
+	Total   int `json:"total"`
+}
+
+// RepoError tells of a repo whose forge did not list its pull requests.
+type RepoError struct {
+	Repo string `json:"repo"`
+	Code string `json:"code"`
+}
+
+// PullList are the open pull requests of repos.
+type PullList struct {
+	Items   []PullView  `json:"items"`
+	Counts  PullCounts  `json:"counts"`
+	Errors  []RepoError `json:"errors,omitempty"`
+	EventID int64       `json:"event_id"`
+}
+
+// PullDetail is a pull request with its pipelines grouped by commit.
+type PullDetail struct {
+	Pull    PullView     `json:"pull"`
+	Commits []PullCommit `json:"commits"`
+	Rows    []string     `json:"rows"`
+	EventID int64        `json:"event_id"`
+}
+
+// PullCommit is a commit of a pull request with its pipelines.
+type PullCommit struct {
+	SHA      string        `json:"sha"`
+	Title    string        `json:"title,omitempty"`
+	IsHead   bool          `json:"is_head"`
+	Attempts []PullAttempt `json:"attempts"`
+}
+
+// PullAttempt is a pipeline of a commit of a pull request.
+type PullAttempt struct {
+	Pipeline   PipelineView   `json:"pipeline"`
+	Attempt    int            `json:"attempt"`
+	Superseded bool           `json:"superseded"`
+	Workflows  []WorkflowCell `json:"workflows"`
+}
+
+// WorkflowCell is a workflow of an attempt.
+type WorkflowCell struct {
+	Name       string         `json:"name"`
+	PID        int            `json:"pid"`
+	Status     string         `json:"status"`
+	DurationS  *int64         `json:"duration_s,omitempty"`
+	FailedStep *FailedStepRef `json:"failed_step"`
+	Flaky      bool           `json:"flaky"`
+}
+
+// FailedStepRef is a failed step, with the title of its cause once found.
+type FailedStepRef struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	CauseTitle string `json:"cause_title,omitempty"`
+}
+
+// HeadView is the default branch of a repo, or a cron of it, with its last
+// runs.
+type HeadView struct {
+	Repo   string `json:"repo"`
+	RepoID int64  `json:"repo_id"`
+	// Kind is branch or cron.
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Branch   string `json:"branch"`
+	Schedule string `json:"schedule,omitempty"`
+	NextAt   string `json:"next_at,omitempty"`
+	// State is green, red, running or none.
+	State       string       `json:"state"`
+	RedSince    *PipelineRef `json:"red_since"`
+	LastGreen   *PipelineRef `json:"last_green"`
+	Runs        []RunCell    `json:"runs"`
+	FailedSteps []StepView   `json:"failed_steps"`
+}
+
+// PipelineRef is a pipeline by its id and number.
+type PipelineRef struct {
+	ID         int64  `json:"id"`
+	Number     int64  `json:"number"`
+	FinishedAt string `json:"finished_at,omitempty"`
+}
+
+// RunCell is a run of a HeadView.
+type RunCell struct {
+	ID         int64  `json:"id"`
+	Number     int64  `json:"number"`
+	Status     string `json:"status"`
+	DurationS  *int64 `json:"duration_s,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
+	Title      string `json:"title,omitempty"`
+	CauseTitle string `json:"cause_title,omitempty"`
+}
+
+// HeadList are the default branches and crons of repos.
+type HeadList struct {
+	Items   []HeadView `json:"items"`
+	EventID int64      `json:"event_id"`
+}
+
+// PullsOptions select the pull requests listed: of Repos (the user's own
+// when none), of Author (a forge login) when set.
+type PullsOptions struct {
+	Repos  []string
+	Author string
+}
+
+// HeadsOptions select the repos of the rows: the user's own when none.
+type HeadsOptions struct {
+	Repos []string
+}
+
+// Pulls lists the open pull requests of repos with the CI of their heads.
+func (c *client) Pulls(opt PullsOptions) (*PullList, error) {
+	query := url.Values{}
+	for _, repo := range opt.Repos {
+		query.Add("repo", repo)
+	}
+	if opt.Author != "" {
+		query.Set("author", opt.Author)
+	}
+	out := new(PullList)
+	return out, c.get(withQuery(fmt.Sprintf(pathPullsV2, c.addr), query), out)
+}
+
+// Pull returns a pull request with its pipelines across its commits.
+func (c *client) Pull(owner, name string, number int64) (*PullDetail, error) {
+	out := new(PullDetail)
+	return out, c.get(fmt.Sprintf(pathPullV2, c.addr, url.PathEscape(owner), url.PathEscape(name), number), out)
+}
+
+// Heads lists the default branches and crons of repos with their last runs.
+func (c *client) Heads(opt HeadsOptions) (*HeadList, error) {
+	query := url.Values{}
+	for _, repo := range opt.Repos {
+		query.Add("repo", repo)
+	}
+	out := new(HeadList)
+	return out, c.get(withQuery(fmt.Sprintf(pathHeadsV2, c.addr), query), out)
+}

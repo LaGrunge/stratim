@@ -99,6 +99,15 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if q.Author != "" {
 		cond = cond.And(builder.Eq{"author": q.Author})
 	}
+	if len(q.PullRequests) > 0 {
+		cond = cond.And(builder.In("pull_request", q.PullRequests))
+	}
+	if len(q.Commits) > 0 {
+		cond = cond.And(builder.In(s.engine.Dialect().Quoter().Quote("commit"), q.Commits))
+	}
+	if q.Cron != "" {
+		cond = cond.And(builder.Eq{"cron": q.Cron})
+	}
 	if q.HeadBranch != "" {
 		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)
 	}

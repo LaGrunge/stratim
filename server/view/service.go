@@ -62,9 +62,14 @@ type Service struct {
 	// Host is the address of this server with its root path, for the links to
 	// its pages.
 	Host string
+	// PullsOf reads the open pull requests of a repo on its forge; none are
+	// told without it.
+	PullsOf PullsOf
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group
+	// the open pull requests read of the forges
+	pulls pullCache
 }
 
 // PipelineQuery asks for a page of the pipelines of a repo, or of several
@@ -160,7 +165,7 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	linksOf := make(map[int64]links, len(order))
+	linksOf := make(map[int64]repoLinks, len(order))
 	for _, repoID := range order {
 		linksOf[repoID] = s.links(repos[repoID])
 	}
@@ -349,8 +354,8 @@ func (s *Service) head() int64 {
 }
 
 // links are the links of the pipelines of a repo.
-func (s *Service) links(repo *model.Repo) links {
-	l := links{host: s.Host}
+func (s *Service) links(repo *model.Repo) repoLinks {
+	l := repoLinks{host: s.Host}
 	if s.ForgeOf == nil {
 		return l
 	}
