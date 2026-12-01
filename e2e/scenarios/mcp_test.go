@@ -31,6 +31,8 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
+	"go.woodpecker-ci.org/woodpecker/v3/server/api"
+	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -189,4 +191,14 @@ func TestMCPFailedPR(t *testing.T) {
 	assert.NotContains(t, ro.toolNames(), "ci_restart")
 	rw := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")})
 	assert.Contains(t, rw.toolNames(), "ci_restart")
+}
+
+// The headers of MCP and of bot tokens are those of the SDK, which the
+// bridge sends.
+func TestMCPWire(t *testing.T) {
+	assert.Equal(t, woodpecker.MCPRepoHeader, api.MCPRepoHeader)
+	assert.Equal(t, woodpecker.MCPBranchHeader, api.MCPBranchHeader)
+	assert.Equal(t, woodpecker.MCPCommitHeader, api.MCPCommitHeader)
+	assert.Equal(t, woodpecker.BotTokenHeader, bottoken.Header)
+	assert.Equal(t, woodpecker.BotTokenPrefix, model.BotTokenPrefix)
 }

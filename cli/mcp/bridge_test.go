@@ -230,3 +230,63 @@ func TestRepoOf(t *testing.T) {
 		assert.Equal(t, want, RepoOf(remote), remote)
 	}
 }
+
+// A message too long is refused, and the next one taken.
+func TestBridgeTooLong(t *testing.T) {
+	long := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("x", maxMessage) + `"}}`
+	answers := runBridge(t, &Bridge{Git: fakeGit(nil, "", "")}, long, "", "   ", `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+	require.Len(t, answers, 2)
+	assert.Contains(t, answers[0], `"code":-32600`)
+	assert.JSONEq(t, `{"jsonrpc":"2.0","id":2,"result":{}}`, answers[1])
+}
+
+// A server that redirects gets no token sent on: the answer says where it
+// redirects to.
+func TestBridgeRedirect(t *testing.T) {
+	var elsewhere []string
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		elsewhere = append(elsewhere, r.Header.Get("X-Stratim-Token"))
+	}))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.RedirectHandler(other.URL+"/api/v2/mcp", http.StatusMovedPermanently))
+	t.Cleanup(srv.Close)
+	b := &Bridge{Server: srv.URL, Token: "stb_x", Client: newClientTLS(false), Git: fakeGit(nil, "", "")}
+	answers := runBridge(t, b, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_status"}}`)
+	require.Len(t, answers, 1)
+	assert.Contains(t, answers[0], "redirects to "+other.URL+"/api/v2/mcp")
+	assert.Empty(t, elsewhere)
+}
+
+// The agent leaving, or a signal, ends the bridge and the requests it runs.
+func TestBridgeEnds(t *testing.T) {
+	ended := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		<-r.Context().Done()
+		close(ended)
+	}))
+	t.Cleanup(srv.Close)
+
+	// stdin closed while a wait runs
+	drain := drainTimeout
+	drainTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { drainTimeout = drain })
+	b := &Bridge{Server: srv.URL, Token: "stb_x", Git: fakeGit(nil, "", "")}
+	var out bytes.Buffer
+	require.NoError(t, b.Run(t.Context(), strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_wait"}}`+"\n"), &out))
+	<-ended
+
+	// a signal while stdin stays open
+	in, feed := io.Pipe()
+	t.Cleanup(func() { feed.Close() })
+	ctx, cancel := context.WithCancelCause(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- b.Run(ctx, in, &out) }()
+	cancel(errors.New("SIGTERM"))
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the bridge did not end")
+	}
+}

@@ -30,9 +30,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // The protocol versions the server speaks, the newest first.
@@ -90,13 +93,21 @@ type Server struct {
 
 // Call is one request to the server.
 type Call struct {
-	Backend  Backend
-	Defaults Defaults
+	Backend Backend
+	// Defaults finds the defaults of the call; called when first needed, at
+	// most once. None if nil.
+	Defaults func() Defaults
 	// ReadOnly offers only the tools that change nothing.
 	ReadOnly bool
-	// Started is called once a tool is called, with its name, before it
+	// Started is called once a tool is asked for, with its name, whether it
+	// is offered or not, before it runs; Done once it succeeded, with what it
+	// was about: a pipeline, or a step, 0 for none. nil for none.
 	// runs; nil for none.
 	Started func(tool string)
+	Done    func(pipelineID, stepID int64)
+
+	defaultsOnce sync.Once
+	defaults     Defaults
 }
 
 // ServeHTTP answers an MCP request, as the stateless Streamable HTTP
@@ -175,6 +186,9 @@ func (s *Server) handle(ctx context.Context, call *Call, req request) response {
 		if err := json.Unmarshal(req.Params, &params); err != nil || params.Name == "" {
 			return errorResponse(req.ID, codeInvalidParams, `want {"name":<tool>,"arguments":{...}}`)
 		}
+		if call.Started != nil {
+			call.Started(params.Name)
+		}
 		tool := s.tool(call, params.Name)
 		if tool == nil {
 			return errorResponse(req.ID, codeInvalidParams, "unknown tool "+params.Name+": see tools/list")
@@ -206,20 +220,20 @@ func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params ca
 	defer func() {
 		if p := recover(); p != nil {
 			log.Error().Str("tool", tool.Name).Str("recovered", fmt.Sprint(p)).Msg("mcp: a tool broke")
-			res = errorResult(errors.New("the tool broke"))
+			res = errorResult(view.Errorf(view.Internal, "the tool broke"))
 		}
 	}()
-	if call.Started != nil {
-		call.Started(tool.Name)
-	}
 	args := params.Arguments
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	env := &Env{Backend: call.Backend, Defaults: call.Defaults, Now: s.now()}
+	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
 	text, err := tool.Call(ctx, env, args)
 	if err != nil {
 		return errorResult(err)
+	}
+	if call.Done != nil {
+		call.Done(env.pipeline, env.step)
 	}
 	return toolResult{Content: []textContent{{Type: "text", Text: text}}}
 }
@@ -296,6 +310,16 @@ func acceptsStream(r *http.Request) bool {
 	return false
 }
 
+// defaultsOf are the defaults of the call, found once.
+func (call *Call) defaultsOf() Defaults {
+	call.defaultsOnce.Do(func() {
+		if call.Defaults != nil {
+			call.defaults = call.Defaults()
+		}
+	})
+	return call.defaults
+}
+
 // tool is the tool of the name the call offers, nil if none.
 func (s *Server) tool(call *Call, name string) *Tool {
 	for _, t := range s.Tools {
@@ -320,7 +344,7 @@ func (s *Server) listed(call *Call) []map[string]any {
 	tools := make([]map[string]any, 0, len(s.Tools))
 	for _, t := range s.Tools {
 		if s.offers(call, t) {
-			tools = append(tools, t.listing(call.Defaults))
+			tools = append(tools, t.listing(call.defaultsOf()))
 		}
 	}
 	return tools

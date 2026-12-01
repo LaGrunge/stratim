@@ -17,6 +17,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -84,18 +85,25 @@ func MCPV2(srv *mcp.Server, deps MCPDeps, readOnly bool) gin.HandlerFunc {
 			srv.ServeHTTP(c.Writer, c.Request, nil) // refused before the call is needed
 			return
 		}
-		session.SkipBotAudit(c, true) // until a tool is called
+		session.SkipBotAudit(c, true) // until a tool is asked for
 		access := v2Access(c)
+		backend := &mcpBackend{c: c, deps: deps, access: access}
 		call := &mcp.Call{
-			Backend:  &mcpBackend{c: c, deps: deps, access: access},
-			Defaults: mcpDefaults(c, access),
+			Backend:  backend,
+			Defaults: func() mcp.Defaults { return mcpDefaults(c, access) },
 			ReadOnly: readOnly,
 			Started: func(tool string) {
+				// refused or not: a call of a tool is audited
 				session.SkipBotAudit(c, false)
 				session.SetBotAuditReason(c, tool)
 			},
+			Done: func(pipelineID, stepID int64) { session.SetBotAuditTarget(c, pipelineID, stepID) },
 		}
 		srv.ServeHTTP(c.Writer, c.Request, call)
+		if backend.trigger != nil {
+			// the event after which a wait ended is delivered with the answer
+			backend.trigger.Delivered(time.Now())
+		}
 	}
 }
 
@@ -104,7 +112,7 @@ const (
 	mcpMaxRepos = 4
 	// The longest header of the checkout taken.
 	mcpMaxHeader = 1024
-	// The longest branch name taken.
+	// The longest branch or repo name taken.
 	mcpMaxName = 255
 )
 
@@ -124,15 +132,19 @@ func mcpDefaults(c *gin.Context, access *view.Access) mcp.Defaults {
 	if header == "" || len(header) > mcpMaxHeader {
 		return d
 	}
-	for i, name := range strings.Split(header, ",") {
+	for name := range strings.SplitSeq(header, ",") {
 		name = strings.TrimSpace(name)
-		if i == mcpMaxRepos || !mcpRepoPattern.MatchString(name) {
+		if !mcpRepoPattern.MatchString(name) || len(name) > mcpMaxName {
+			continue
+		}
+		if d.Candidates = append(d.Candidates, name); len(d.Candidates) == mcpMaxRepos {
 			break
 		}
-		d.Candidates = append(d.Candidates, name)
-		repo, err := access.FindRepo(name)
-		if err == nil && repo.IsActive && d.Repo == "" {
+	}
+	for _, name := range d.Candidates {
+		if repo, err := access.FindRepo(name); err == nil && repo.IsActive {
 			d.Repo = repo.FullName
+			break
 		}
 	}
 	return d
@@ -144,6 +156,9 @@ type mcpBackend struct {
 	c      *gin.Context
 	deps   MCPDeps
 	access *view.Access
+	// trigger is the event after which a wait ended, delivered once the
+	// answer is written
+	trigger *events.Record
 }
 
 func (b *mcpBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error) {
@@ -166,9 +181,7 @@ func (b *mcpBackend) Wait(ctx context.Context, id int64, until events.Until, tim
 	case out.ClientGone:
 		return nil, context.Canceled
 	}
-	if out.Trigger != nil {
-		out.Trigger.Delivered(time.Now())
-	}
+	b.trigger = out.Trigger
 	return out.Result, nil
 }
 
@@ -195,20 +208,19 @@ func mcpReadError(err error) error {
 	return err
 }
 
-func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, reason, key string) (*view.PipelineSummary, bool, error) {
+func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (*view.PipelineSummary, bool, error) {
 	if !b.CanRestart() {
 		return nil, false, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
-	}
-	if len(reason) > restartReasonMaxLen {
-		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
 	}
 	audit := "ci_restart"
 	if reason != "" {
 		audit += ": " + reason
 	}
 	session.SetBotAuditReason(b.c, audit)
+	// a client that sends a restart again gets the pipeline the first made
+	key := fmt.Sprintf("mcp-restart/%d/%t", id, failedOnly)
 	//nolint:contextcheck // the restart is of the request, as over API v2
-	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, key)
+	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, key, dedup)
 }
 
 func (b *mcpBackend) Health() (*sli.Report, error) {
@@ -222,8 +234,4 @@ func (b *mcpBackend) Health() (*sli.Report, error) {
 func (b *mcpBackend) CanRestart() bool {
 	bot := session.Bot(b.c)
 	return bot == nil || bot.HasScope(model.BotScopeRestart)
-}
-
-func (b *mcpBackend) Audit(pipelineID, stepID int64) {
-	session.SetBotAuditTarget(b.c, pipelineID, stepID)
 }

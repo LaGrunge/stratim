@@ -88,15 +88,8 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return nil, badRequest("body: %s", err)
 	}
-	if len(req.Reason) > restartReasonMaxLen {
-		return nil, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
-	}
-	key := c.GetHeader(IdempotencyKeyHeader)
-	if len(key) > idempotencyKeyMaxLen {
-		return nil, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
-	}
 	session.SetBotAuditReason(c, req.Reason)
-	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, key)
+	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, c.GetHeader(IdempotencyKeyHeader), idempotencyKeyTTL)
 	if replayed {
 		c.Header("Idempotent-Replayed", "true")
 	}
@@ -104,11 +97,18 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 }
 
 // restartPipelineV2Core restarts the pipeline with the id as the user of the
-// request, at most once for the idempotency key if one is given: replayed
-// tells the pipeline is the one an earlier request with the key made.
-func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest, key string) (
+// request, at most once for the idempotency key if one is given, which is
+// kept for ttl: replayed tells the pipeline is the one an earlier request
+// with the key made.
+func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest, key string, ttl time.Duration) (
 	summary *view.PipelineSummary, replayed bool, err error,
 ) {
+	if len(req.Reason) > restartReasonMaxLen {
+		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
+	}
+	if len(key) > idempotencyKeyMaxLen {
+		return nil, false, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
+	}
 	_store := store.FromContext(c)
 	pl, err := _store.GetPipeline(id)
 	if err != nil {
@@ -157,7 +157,7 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 		newID, err = restarted()
 	} else {
 		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
-		newID, replayed, err = keys.Do(c.Request.Context(), principalOf(principal), key, fingerprint, restarted)
+		newID, replayed, err = keys.DoWithin(c.Request.Context(), principalOf(principal), key, fingerprint, ttl, restarted)
 	}
 	if err != nil {
 		return nil, replayed, err

@@ -146,6 +146,29 @@ func TestMCPAudit(t *testing.T) {
 	assert.Equal(t, "ci_explain", calls[0].Reason)
 	assert.Equal(t, step.PipelineID, calls[0].PipelineID)
 	assert.Equal(t, env.mine.ID, calls[0].RepoID)
+
+	// a call that fails, or of a tool not offered, is audited too, about
+	// nothing
+	other := env.steps[env.other.ID]
+	restricted := env.token(t, []model.BotScope{model.BotScopeRead}, env.mine.ID)
+	env.mcpTool(t, "/api/v2/mcp", restricted, "ci_explain", fmt.Sprintf(`{"step":%d}`, other.ID))
+	env.mcpTool(t, "/api/v2/mcp", restricted, "ci_restart", fmt.Sprintf(`{"pipeline":%d}`, other.PipelineID))
+	tokens, err = env.store.BotTokenList(env.owner.ID, 0, 10)
+	require.NoError(t, err)
+	var restrictedID int64
+	for _, tok := range tokens {
+		if tok.ID != tokenID {
+			restrictedID = tok.ID
+		}
+	}
+	calls, err = env.store.BotTokenCallList(restrictedID, model.BotTokenCallCursor{}, 10)
+	require.NoError(t, err)
+	require.Len(t, calls, 2)
+	for _, call := range calls {
+		assert.Zero(t, call.PipelineID, call.Reason)
+		assert.Zero(t, call.RepoID, call.Reason)
+	}
+	assert.ElementsMatch(t, []string{"ci_explain", "ci_restart"}, []string{calls[0].Reason, calls[1].Reason})
 }
 
 // The checkout the bridge tells is what the tools take when not told.
@@ -164,6 +187,13 @@ func TestMCPDefaults(t *testing.T) {
 	assert.True(t, isError)
 	assert.Equal(t, "invalid_request: repo: the checkout's repos (owner/mine) are not on this server, or not yours to read; give owner/name", text)
 
+	// a name that is not one is passed over
+	text, isError = env.mcpTool(t, "/api/v2/mcp", secret, "ci_status", `{}`, "X-Stratim-Repo", "not a repo,owner/mine")
+	assert.False(t, isError, text)
+	// a commit that is not a sha is none: the newest of the repo
+	text, isError = env.mcpTool(t, "/api/v2/mcp", secret, "ci_status", `{}`, "X-Stratim-Repo", "owner/mine", "X-Stratim-Commit", "HEAD")
+	assert.False(t, isError, text)
+
 	text, isError = env.mcpTool(t, "/api/v2/mcp", secret, "ci_status", `{}`, "X-Stratim-Repo", "not a repo")
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "invalid_request: repo: give owner/name"), text)
@@ -181,4 +211,14 @@ func TestMCPNeedsAUser(t *testing.T) {
 	w = httptest.NewRecorder()
 	env.engine.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+}
+
+// A restart's reason is as long as over API v2 at most.
+func TestMCPRestartReason(t *testing.T) {
+	env := newBotRouterEnv(t)
+	secret := env.token(t, allScopes)
+	text, isError := env.mcpTool(t, "/api/v2/mcp", secret, "ci_restart",
+		fmt.Sprintf(`{"pipeline":%d,"reason":"%s"}`, env.pipelines[env.mine.ID].ID, strings.Repeat("x", 201)))
+	assert.True(t, isError)
+	assert.Equal(t, "invalid_request: reason: want at most 200 bytes", text)
 }

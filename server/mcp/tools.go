@@ -87,11 +87,11 @@ var statusTool = &Tool{
 }
 
 type selector struct {
-	Pipeline Int `json:"pipeline"`
-	Repo     Str `json:"repo"`
-	PR       Str `json:"pr"`
-	Branch   Str `json:"branch"`
-	Commit   Str `json:"commit"`
+	Pipeline *Int   `json:"pipeline"`
+	Repo     Str    `json:"repo"`
+	PR       Number `json:"pr"`
+	Branch   Str    `json:"branch"`
+	Commit   Str    `json:"commit"`
 }
 
 func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, error) {
@@ -100,12 +100,18 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 		return "", err
 	}
 	var o out
-	if a.Pipeline > 0 {
-		sum, err := env.Backend.Pipeline(int64(a.Pipeline))
+	if a.Pipeline != nil {
+		switch {
+		case *a.Pipeline <= 0:
+			return "", view.InvalidError("pipeline: want a pipeline id")
+		case a.Repo != "" || a.PR != "" || a.Branch != "" || a.Commit != "":
+			return "", view.InvalidError("pipeline: not with repo, pr, branch or commit")
+		}
+		sum, err := env.Backend.Pipeline(int64(*a.Pipeline))
 		if err != nil {
 			return "", err
 		}
-		env.Backend.Audit(sum.ID, 0)
+		env.Target(sum.ID, 0)
 		env.status(ctx, &o, &sum.PipelineView, true)
 		return o.text(), nil
 	}
@@ -122,8 +128,8 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 		// HEAD may not be pushed yet: the newest of its branch, or of the repo
 		o.linef("no pipeline for HEAD %s (not pushed?)", short(q.Commit))
 		q.Commit, desc = "", "the repo"
-		if env.Defaults.Branch != "" {
-			q.Branch, desc = env.Defaults.Branch, "branch "+env.Defaults.Branch
+		if env.Defaults().Branch != "" {
+			q.Branch, desc = env.Defaults().Branch, "branch "+env.Defaults().Branch
 		}
 		if page, err = env.Backend.Pipelines(q); err != nil {
 			return "", err
@@ -133,7 +139,7 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 		return "", view.Errorf(view.NotFound, "no pipeline of %s in %s; ci_pipelines repo=%s lists the newest", desc, q.Repo, q.Repo)
 	}
 	p := &page.Items[0]
-	env.Backend.Audit(p.ID, 0)
+	env.Target(p.ID, 0)
 	env.status(ctx, &o, p, true)
 	if len(page.Items) > 1 && running(p) {
 		before := &page.Items[1]
@@ -150,10 +156,10 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 func (env *Env) query(a selector) (view.PipelineQuery, string, error) {
 	q := view.PipelineQuery{Repo: string(a.Repo)}
 	if q.Repo == "" {
-		q.Repo = env.Defaults.Repo
+		q.Repo = env.Defaults().Repo
 	}
 	if q.Repo == "" {
-		return q, "", noRepo(env.Defaults)
+		return q, "", noRepo(env.Defaults())
 	}
 	switch {
 	case a.PR != "":
@@ -165,11 +171,11 @@ func (env *Env) query(a selector) (view.PipelineQuery, string, error) {
 	case a.Branch != "":
 		q.Branch = string(a.Branch)
 		return q, "branch " + q.Branch, nil
-	case env.Defaults.Commit != "" && a.Repo == "":
-		q.Commit = env.Defaults.Commit
+	case env.Defaults().Commit != "" && a.Repo == "":
+		q.Commit = env.Defaults().Commit
 		return q, "HEAD " + short(q.Commit), nil
-	case env.Defaults.Branch != "" && a.Repo == "":
-		q.Branch = env.Defaults.Branch
+	case env.Defaults().Branch != "" && a.Repo == "":
+		q.Branch = env.Defaults().Branch
 		return q, "branch " + q.Branch, nil
 	}
 	return q, "the repo", nil
@@ -285,13 +291,13 @@ var pipelinesTool = &Tool{
 
 func callPipelines(_ context.Context, env *Env, args json.RawMessage) (string, error) {
 	var a struct {
-		Repo   Str `json:"repo"`
-		PR     Str `json:"pr"`
-		Branch Str `json:"branch"`
-		Commit Str `json:"commit"`
-		Status Str `json:"status"`
-		Limit  Int `json:"limit"`
-		Cursor Str `json:"cursor"`
+		Repo   Str    `json:"repo"`
+		PR     Number `json:"pr"`
+		Branch Str    `json:"branch"`
+		Commit Str    `json:"commit"`
+		Status Str    `json:"status"`
+		Limit  Int    `json:"limit"`
+		Cursor Str    `json:"cursor"`
 	}
 	if err := decode(args, &a); err != nil {
 		return "", err
@@ -301,10 +307,10 @@ func callPipelines(_ context.Context, env *Env, args json.RawMessage) (string, e
 		Cursor: string(a.Cursor), Limit: int(a.Limit),
 	}
 	if q.Repo == "" {
-		q.Repo = env.Defaults.Repo
+		q.Repo = env.Defaults().Repo
 	}
 	if q.Repo == "" {
-		return "", noRepo(env.Defaults)
+		return "", noRepo(env.Defaults())
 	}
 	if a.Status != "" {
 		q.Statuses = strings.Split(string(a.Status), ",")
@@ -352,7 +358,7 @@ var waitTool = &Tool{
 	ReadOnly: true,
 	Lasts: func(args json.RawMessage) time.Duration {
 		var a waitArgs
-		if decode(args, &a) != nil || time.Duration(a.TimeoutS)*time.Second > WaitMax {
+		if decode(args, &a) != nil || a.TimeoutS > Int(WaitMax/time.Second) {
 			return 0 // refused at once
 		}
 		return a.timeout()
@@ -367,10 +373,10 @@ type waitArgs struct {
 }
 
 func (a waitArgs) timeout() time.Duration {
-	if a.TimeoutS <= 0 {
+	if a.TimeoutS <= 0 || a.TimeoutS > Int(WaitMax/time.Second) {
 		return WaitDefault
 	}
-	return min(time.Duration(a.TimeoutS)*time.Second, WaitMax)
+	return time.Duration(a.TimeoutS) * time.Second
 }
 
 func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, error) {
@@ -381,14 +387,14 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 	if a.Pipeline <= 0 {
 		return "", view.InvalidError("pipeline: give a pipeline id, e.g. from ci_status")
 	}
-	if a.TimeoutS < 0 || time.Duration(a.TimeoutS)*time.Second > WaitMax {
+	if a.TimeoutS < 0 || a.TimeoutS > Int(WaitMax/time.Second) {
 		return "", view.InvalidError("timeout_s: want 1 to %d", int(WaitMax/time.Second))
 	}
 	until, err := events.ParseUntil(string(a.Until))
 	if err != nil {
 		return "", view.InvalidError("until: %v", err)
 	}
-	env.Backend.Audit(int64(a.Pipeline), 0)
+	env.Target(int64(a.Pipeline), 0)
 	r, err := env.Backend.Wait(ctx, int64(a.Pipeline), until, a.timeout())
 	if err != nil {
 		return "", err
@@ -431,7 +437,7 @@ func callExplain(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	if a.Step <= 0 {
 		return "", view.InvalidError("step: give a step id, e.g. from ci_status")
 	}
-	env.Backend.Audit(0, int64(a.Step))
+	env.Target(0, int64(a.Step))
 	r, err := env.Backend.Explain(ctx, int64(a.Step))
 	if err != nil {
 		return "", err
@@ -563,7 +569,7 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 	if err != nil {
 		return "", err
 	}
-	env.Backend.Audit(0, int64(a.Step))
+	env.Target(0, int64(a.Step))
 	meta, err := env.Backend.LogMeta(ctx, int64(a.Step))
 	if err != nil {
 		return "", err
@@ -649,11 +655,10 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 		return "", view.InvalidError("pipeline: give a pipeline id, e.g. from ci_status")
 	}
 	failedOnly := a.FailedOnly == nil || *a.FailedOnly
-	env.Backend.Audit(int64(a.Pipeline), 0)
+	env.Target(int64(a.Pipeline), 0)
 	// the same restart asked again soon, as a client that retries does, is
 	// made once
-	key := fmt.Sprintf("mcp/%d/%t/%d", a.Pipeline, failedOnly, env.Now.Unix()/int64(RestartDedup/time.Second))
-	sum, replayed, err := env.Backend.Restart(ctx, int64(a.Pipeline), failedOnly, string(a.Reason), key)
+	sum, replayed, err := env.Backend.Restart(ctx, int64(a.Pipeline), failedOnly, string(a.Reason), RestartDedup)
 	if err != nil {
 		return "", err
 	}

@@ -35,16 +35,11 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
-// The headers the server takes the checkout from, and the bot token: the
-// server knows a bot token by its prefix.
 const (
-	repoHeader   = "X-Stratim-Repo"
-	branchHeader = "X-Stratim-Branch"
-	commitHeader = "X-Stratim-Commit"
-	botHeader    = "X-Stratim-Token"
-	botPrefix    = "stb_"
 	// The longest message read from the agent.
 	maxMessage = 1 << 20
 	// The longest answer read from the server, and refusal.
@@ -52,9 +47,16 @@ const (
 	maxRefusal = 4 << 10
 	// How long finding the checkout may take.
 	gitTimeout = 2 * time.Second
-	// The JSON-RPC error of a request that failed.
-	codeInternal = -32603
+	// The JSON-RPC errors of a message that is not one, or too long, and of a
+	// request that failed.
+	codeParseError     = -32700
+	codeInvalidRequest = -32600
+	codeInternal       = -32603
 )
+
+// drainTimeout is how long the requests still running may take once the
+// agent left.
+var drainTimeout = 5 * time.Second
 
 // Bridge passes the messages of an agent to the MCP server of Stratim.
 type Bridge struct {
@@ -88,7 +90,8 @@ type message struct {
 }
 
 // Run passes the messages read from in, one per line, and writes the
-// answers to out, until in ends or the context does.
+// answers to out, until in ends or the context does; then it cancels the
+// requests still running.
 func (b *Bridge) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	b.out, b.inFlight = out, make(map[string]context.CancelCauseFunc)
 	if b.Client == nil {
@@ -98,48 +101,114 @@ func (b *Bridge) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 		b.Git = runGit
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
 	var wg sync.WaitGroup
-	defer wg.Wait()
+	defer func() {
+		// the requests still running get a moment to answer, as a script
+		// that pipes them in and then reads; a long one nobody would read
+		drained := make(chan struct{})
+		go func() { wg.Wait(); close(drained) }()
+		select {
+		case <-drained:
+		case <-ctx.Done():
+		case <-time.After(drainTimeout):
+		}
+		cancel(errors.New("the agent left"))
+		wg.Wait()
+	}()
 
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64<<10), maxMessage)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
+	// a read of the agent's messages does not end with the context
+	lines := make(chan []byte)
+	readErr := make(chan error, 1)
+	go func() {
+		readErr <- readLines(in, func(line []byte) bool {
+			select {
+			case lines <- line:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+		close(lines)
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case line, ok := <-lines:
+			if !ok {
+				return <-readErr
+			}
+			b.take(ctx, &wg, line)
+		}
+	}
+}
+
+// take takes a message of the agent.
+func (b *Bridge) take(ctx context.Context, wg *sync.WaitGroup, line []byte) {
+	if line == nil {
+		b.write(rpcError(nil, codeInvalidRequest, fmt.Sprintf("a message may have %d bytes at most", maxMessage)))
+		return
+	}
+	var msg message
+	if err := json.Unmarshal(line, &msg); err != nil {
+		b.write(rpcError(nil, codeParseError, "not a JSON-RPC message: "+err.Error()))
+		return
+	}
+	switch {
+	case msg.Method == "notifications/cancelled": //nolint:misspell // the name of the method
+		b.cancel(msg.Params)
+	case len(msg.ID) == 0 || msg.Method == "":
+		// a notification, or an answer: the server keeps no state to tell
+	default:
+		reqCtx, reqCancel := context.WithCancelCause(ctx)
+		b.mu.Lock()
+		b.inFlight[string(msg.ID)] = reqCancel
+		b.mu.Unlock()
+		wg.Go(func() {
+			defer func() {
+				b.mu.Lock()
+				delete(b.inFlight, string(msg.ID))
+				b.mu.Unlock()
+				reqCancel(nil)
+			}()
+			b.handle(reqCtx, msg, line)
+		})
+	}
+}
+
+// readLines calls take with each line of in that is not empty, trimmed, or
+// nil for one longer than maxMessage, until in ends or take returns false.
+func readLines(in io.Reader, take func([]byte) bool) error {
+	r := bufio.NewReader(in)
+	var line []byte
+	tooLong := false
+	for {
+		part, isPrefix, err := r.ReadLine()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("read the messages of the agent: %w", err)
+		}
+		if !tooLong {
+			line = append(line, part...)
+			tooLong = len(line) > maxMessage
+		}
+		if isPrefix {
 			continue
 		}
-		var msg message
-		if err := json.Unmarshal(line, &msg); err != nil {
-			b.write(rpcError(nil, -32700, "not a JSON-RPC message: "+err.Error()))
-			continue
-		}
+		next, skip := bytes.Clone(bytes.TrimSpace(line)), false
 		switch {
-		case msg.Method == "notifications/cancelled": //nolint:misspell // the name of the method
-			b.cancel(msg.Params)
-		case len(msg.ID) == 0 || msg.Method == "":
-			// a notification, or an answer: the server keeps no state to tell
-		default:
-			body := bytes.Clone(line)
-			reqCtx, reqCancel := context.WithCancelCause(ctx)
-			b.mu.Lock()
-			b.inFlight[string(msg.ID)] = reqCancel
-			b.mu.Unlock()
-			wg.Go(func() {
-				defer func() {
-					b.mu.Lock()
-					delete(b.inFlight, string(msg.ID))
-					b.mu.Unlock()
-					reqCancel(nil)
-				}()
-				b.handle(reqCtx, msg, body)
-			})
+		case tooLong:
+			next = nil
+		case len(next) == 0:
+			skip = true
+		}
+		line, tooLong = line[:0], false
+		if !skip && !take(next) {
+			return nil
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("read the messages of the agent: %w", err)
-	}
-	return nil
 }
 
 // cancel cancels the request the agent canceled.
@@ -185,16 +254,16 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if strings.HasPrefix(b.Token, botPrefix) {
-		req.Header.Set(botHeader, b.Token)
+	if woodpecker.IsBotToken(b.Token) {
+		req.Header.Set(woodpecker.BotTokenHeader, b.Token)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+b.Token)
 	}
 	if msg.Method == "tools/call" || msg.Method == "tools/list" || msg.Method == "initialize" {
 		repos, branch, commit := b.checkout(ctx)
-		setHeader(req.Header, repoHeader, strings.Join(repos, ","))
-		setHeader(req.Header, branchHeader, branch)
-		setHeader(req.Header, commitHeader, commit)
+		setHeader(req.Header, woodpecker.MCPRepoHeader, strings.Join(repos, ","))
+		setHeader(req.Header, woodpecker.MCPBranchHeader, branch)
+		setHeader(req.Header, woodpecker.MCPCommitHeader, commit)
 	}
 	resp, err := b.Client.Do(req)
 	if err != nil {
@@ -204,6 +273,10 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 	switch {
 	case resp.StatusCode == http.StatusAccepted:
 		return nil, nil
+	case resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest:
+		// the token goes to the server, not to where it sends it
+		return nil, fmt.Errorf("unavailable: %s redirects to %s; set the server to the address it redirects to",
+			b.Server, resp.Header.Get("Location"))
 	case resp.StatusCode != http.StatusOK:
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxRefusal))
 		return nil, &statusError{status: resp.StatusCode, body: data}
@@ -230,9 +303,9 @@ func setHeader(h http.Header, name, value string) {
 
 // endpoint is the address of the MCP server.
 func (b *Bridge) endpoint() string {
-	path := "/api/v2/mcp"
+	path := woodpecker.MCPPath
 	if b.ReadOnly {
-		path += "/readonly"
+		path = woodpecker.MCPReadOnlyPath
 	}
 	return strings.TrimRight(b.Server, "/") + path
 }
@@ -240,7 +313,7 @@ func (b *Bridge) endpoint() string {
 // readEvent reads the first message of a stream of server-sent events.
 func readEvent(r io.Reader) ([]byte, error) {
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64<<10), maxAnswer)
+	scanner.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxAnswer)
 	var data [][]byte
 	event := ""
 	for scanner.Scan() {

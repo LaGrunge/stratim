@@ -49,6 +49,9 @@ type IdempotencyKeys interface {
 	// is a conflict. A create that failed is forgotten: the next request with
 	// the key runs create again.
 	Do(ctx context.Context, principal, key, fingerprint string, create func() (int64, error)) (id int64, replayed bool, err error)
+	// DoWithin is Do with a key that is kept for ttl, at most
+	// idempotencyKeyTTL, after its request succeeded instead.
+	DoWithin(ctx context.Context, principal, key, fingerprint string, ttl time.Duration, create func() (int64, error)) (id int64, replayed bool, err error)
 }
 
 // NewIdempotencyKeys keeps the keys in memory, for idempotencyKeyTTL.
@@ -80,11 +83,16 @@ func newIdempotencyKeys(now func() time.Time) *idempotencyKeys {
 }
 
 func (k *idempotencyKeys) Do(ctx context.Context, principal, key, fingerprint string, create func() (int64, error)) (int64, bool, error) {
+	return k.DoWithin(ctx, principal, key, fingerprint, idempotencyKeyTTL, create)
+}
+
+func (k *idempotencyKeys) DoWithin(ctx context.Context, principal, key, fingerprint string, ttl time.Duration, create func() (int64, error)) (int64, bool, error) {
+	ttl = min(ttl, idempotencyKeyTTL)
 	key = principal + "\x00" + key
 	for {
 		k.mu.Lock()
 		e, ok := k.byKey[key]
-		if ok && e.ok && k.now().Sub(e.at) > idempotencyKeyTTL {
+		if ok && e.ok && k.now().Sub(e.at) > ttl {
 			k.forget(key, e)
 			ok = false
 		}

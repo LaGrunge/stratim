@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,7 +49,6 @@ type fakeBackend struct {
 	report    *sli.Report
 
 	queries []view.PipelineQuery
-	audits  [][2]int64
 }
 
 func newFake() *fakeBackend {
@@ -220,7 +220,8 @@ func (b *fakeBackend) LogMeta(_ context.Context, stepID int64) (*explain.LogMeta
 	return &explain.LogMeta{StepID: stepID, StepStatus: b.statuses[stepID], LineCount: len(lines)}, nil
 }
 
-func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _, key string) (*view.PipelineSummary, bool, error) {
+func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _ string, _ time.Duration) (*view.PipelineSummary, bool, error) {
+	key := fmt.Sprintf("%d/%t", id, failedOnly)
 	if _, err := b.Pipeline(id); err != nil {
 		return nil, false, err
 	}
@@ -233,7 +234,6 @@ func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _, k
 		newID = b.nextID
 		b.restarts[key] = newID
 	}
-	_ = failedOnly
 	sum := &view.PipelineSummary{}
 	sum.ID, sum.Number, sum.Status = newID, 1300+newID-48300, "pending"
 	sum.URL = "https://ci.example/repos/3/pipeline/" + strconv.FormatInt(sum.Number, 10)
@@ -248,9 +248,3 @@ func (b *fakeBackend) Health() (*sli.Report, error) {
 }
 
 func (b *fakeBackend) CanRestart() bool { return b.canWrite }
-
-func (b *fakeBackend) Audit(pipelineID, stepID int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.audits = append(b.audits, [2]int64{pipelineID, stepID})
-}

@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
@@ -63,11 +64,16 @@ var Command = &cli.Command{
 }
 
 func run(ctx context.Context, c *cli.Command) error {
+	// stdout is the agent's: every log goes to stderr
+	log.Logger = log.Logger.Output(os.Stderr)
+	// the server and the token come from one place, never one from here and
+	// the other from there
 	server, token := os.Getenv("STRATIM_SERVER"), os.Getenv("STRATIM_TOKEN")
 	if server == "" || token == "" {
 		server, token = c.String("server"), c.String("token")
 	}
 	if server == "" || token == "" {
+		server, token = "", ""
 		// the context of setup; none is fine: the tools tell how to set it up
 		if conf, err := config.GetCurrentContext(ctx, c); err == nil {
 			server, token = conf.ServerURL, conf.Token
@@ -115,5 +121,6 @@ func newClientTLS(skipVerify bool) *http.Client {
 	if skipVerify {
 		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // asked for with --skip-verify
 	}
-	return &http.Client{Transport: t}
+	// a redirect is not followed: the token is only for the server
+	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

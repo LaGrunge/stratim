@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
@@ -42,15 +44,13 @@ type Backend interface {
 	Explain(ctx context.Context, stepID int64) (*explain.Result, error)
 	Window(ctx context.Context, stepID int64, q explain.WindowQuery) (*explain.Window, error)
 	LogMeta(ctx context.Context, stepID int64) (*explain.LogMeta, error)
-	// Restart restarts a pipeline, at most once for the key: replayed tells
-	// it was restarted already, by an earlier call with the key.
-	Restart(ctx context.Context, id int64, failedOnly bool, reason, key string) (sum *view.PipelineSummary, replayed bool, err error)
+	// Restart restarts a pipeline, the same restart once within dedup:
+	// replayed tells it was restarted already, by an earlier call.
+	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)
 	Health() (*sli.Report, error)
 	// CanRestart tells whether the user may restart pipelines at all: a bot
 	// token needs its scope.
 	CanRestart() bool
-	// Audit tells the audit of the call what it was about; 0 for unknown.
-	Audit(pipelineID, stepID int64)
 }
 
 // Defaults are what an argument not given stands for: the repo, branch and
@@ -67,9 +67,26 @@ type Defaults struct {
 
 // Env is what a tool call has.
 type Env struct {
-	Backend  Backend
-	Defaults Defaults
-	Now      time.Time
+	Backend Backend
+	Now     time.Time
+
+	defaults func() Defaults
+	// pipeline and step are what the call is about, once it is told
+	pipeline, step int64
+}
+
+// Defaults are the defaults of the call, found when first asked for.
+func (env *Env) Defaults() Defaults {
+	if env.defaults == nil {
+		return Defaults{}
+	}
+	return env.defaults()
+}
+
+// Target tells what the call is about, for its audit: a pipeline, or a
+// step; only of a call that succeeds.
+func (env *Env) Target(pipelineID, stepID int64) {
+	env.pipeline, env.step = pipelineID, stepID
 }
 
 // Tool is a tool of the server.
@@ -155,16 +172,16 @@ func decode(args json.RawMessage, v any) error {
 	return nil
 }
 
-// Int is an integer argument, which an agent may also give as a string.
+// Int is an integer argument, which an agent may also give as a string,
+// with a # before it.
 type Int int64
 
 func (n *Int) UnmarshalJSON(data []byte) error {
-	s := strings.Trim(string(data), `"`)
-	s = strings.TrimPrefix(s, "#")
-	if s == "" || s == "null" {
+	if string(data) == "null" {
 		*n = 0
 		return nil
 	}
+	s := strings.TrimPrefix(strings.TrimSpace(strings.Trim(string(data), `"`)), "#")
 	v, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		return fmt.Errorf("want an integer, not %s", data)
@@ -173,24 +190,38 @@ func (n *Int) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Str is a string argument, which an agent may also give as a number.
+// Str is a string argument, as given; an agent may give a number as one.
 type Str string
 
 func (s *Str) UnmarshalJSON(data []byte) error {
-	if len(data) > 0 && data[0] == '"' {
+	v, err := scalar(data)
+	*s = Str(v)
+	return err
+}
+
+// Number is the number of something, such as a pull request, which an
+// agent may give as a number or a string, with a # before it.
+type Number string
+
+func (n *Number) UnmarshalJSON(data []byte) error {
+	v, err := scalar(data)
+	*n = Number(strings.TrimPrefix(strings.TrimSpace(v), "#"))
+	return err
+}
+
+// scalar is a JSON string or number as a string, "" of null.
+func scalar(data []byte) (string, error) {
+	switch {
+	case string(data) == "null":
+		return "", nil
+	case len(data) > 0 && data[0] == '"':
 		var v string
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*s = Str(strings.TrimPrefix(strings.TrimSpace(v), "#"))
-		return nil
+		err := json.Unmarshal(data, &v)
+		return v, err
+	case json.Valid(data) && len(data) > 0 && (data[0] == '-' || data[0] >= '0' && data[0] <= '9'):
+		return string(data), nil
 	}
-	if string(data) == "null" {
-		*s = ""
-		return nil
-	}
-	*s = Str(data)
-	return nil
+	return "", fmt.Errorf("want a string, not %s", data)
 }
 
 // ErrorText is an error as a tool tells it: its code, what went wrong and
@@ -212,7 +243,9 @@ func ErrorText(err error) string {
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	}
-	return string(view.Internal) + ": " + err.Error()
+	// the cause is logged, not told
+	log.Error().Err(err).Msg("mcp: internal error")
+	return string(view.Internal) + ": internal error"
 }
 
 // instructions are what initialize tells a client to put before the model:
