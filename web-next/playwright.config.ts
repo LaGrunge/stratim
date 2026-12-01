@@ -1,0 +1,39 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { defineConfig } from '@playwright/test';
+
+// The budget tests run the production build against the fixture server.
+// Build first: pnpm build && pnpm test:budgets
+const PORT = 8788;
+
+export default defineConfig({
+  testDir: 'tests',
+  testMatch: '*.spec.ts',
+  workers: 1,
+  retries: 0,
+  timeout: 60_000,
+  reporter: [['list']],
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    viewport: { width: 1920, height: 1080 },
+    browserName: 'chromium',
+  },
+  webServer: {
+    command: `node fixtures/server.ts --static dist`,
+    url: `http://127.0.0.1:${PORT}/api/v2/pipelines?repo=2`,
+    env: { PORT: String(PORT), LIVE_TICK_MS: '150' },
+    reuseExistingServer: false,
+  },
+});

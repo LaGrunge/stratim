@@ -1,0 +1,417 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// A tiny fixture server of API v2 for web-next: pipelines, summaries,
+// explain, log windows and meta, and /api/v2/events with a scripted live
+// pipeline. Lets the budgets be measured without a Stratim server.
+//
+//   node fixtures/server.ts                 # API on :8787 (pnpm dev proxies to it)
+//   node fixtures/server.ts --static dist   # also serves the built app (budget tests)
+//
+// Options in the environment: PORT, LIVE_TICK_MS (how often the live pipeline
+// moves on), NO_CAUSE=1 (summaries without the G2 step causes).
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/api/types.ts';
+import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, REPO, REPO_ID, SHAPES } from './data.ts';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const TICK = Number(process.env.LIVE_TICK_MS ?? 400);
+const NO_CAUSE = process.env.NO_CAUSE === '1';
+const staticIdx = process.argv.indexOf('--static');
+const STATIC = staticIdx > 0 ? resolve(process.argv[staticIdx + 1] ?? 'dist') : undefined;
+
+const EPOCH = 1_793_934_000_000_000;
+let nextId = EPOCH + 1;
+const events: { ev: PipelineEvent; data: string }[] = [];
+const clients = new Set<ServerResponse>();
+const pipelines = new Map<number, PipelineSummary>();
+const LIVE_ID = 9119;
+
+function init() {
+  const now = Date.now();
+  logs.clear();
+  pipelines.clear();
+  for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
+  startLive(now);
+}
+
+// ---------- the live pipeline: every TICK one workflow's step ends and the next starts ----------
+let liveTimer: ReturnType<typeof setInterval> | undefined;
+let tickN = 0;
+/** The tick on which rocky9-arm64's running step fails; its cause comes 700 ms later. */
+const FAIL_TICK = 3;
+
+function startLive(now: number) {
+  clearInterval(liveTimer);
+  tickN = 0;
+  const p = pipelines.get(LIVE_ID)!;
+  p.status = 'running';
+  delete p.finished_at;
+  p.started_at = new Date(now - 25 * 60_000).toISOString();
+  p.eta_s = 25 * 60;
+  p.workflows.forEach((w, wi) => {
+    const done = 8 + ((wi * 5) % 14);
+    w.status = 'running';
+    delete w.finished_at;
+    w.steps.forEach((s, si) => {
+      delete s.cause;
+      delete s.attempts;
+      s.exit_code = si < done ? 0 : undefined;
+      if (si < done) {
+        s.status = 'success';
+      } else if (si === done) {
+        s.status = 'running';
+        s.started_at = new Date(now - (20 + si) * 1000).toISOString();
+        delete s.finished_at;
+        delete s.duration_s;
+      } else {
+        s.status = 'pending';
+        delete s.started_at;
+        delete s.finished_at;
+        delete s.duration_s;
+      }
+    });
+  });
+  p.event_id = nextId - 1;
+  liveTimer = setInterval(tick, TICK);
+}
+
+function emit(p: PipelineSummary, type: string, severity: string, extra: Partial<PipelineEvent>, summary: string) {
+  const ev: PipelineEvent = {
+    v: 1,
+    id: nextId++,
+    type,
+    severity,
+    ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    repo_id: REPO_ID,
+    repo: REPO,
+    pipeline_id: p.id,
+    pipeline_number: p.number,
+    branch: p.branch,
+    status: p.status,
+    summary,
+    ...extra,
+  };
+  p.event_id = ev.id;
+  const data = JSON.stringify(ev);
+  events.push({ ev, data });
+  if (events.length > 10_000) events.shift();
+  const frame = `id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`;
+  for (const c of clients) c.write(frame);
+}
+
+function stepEvent(p: PipelineSummary, s: Step, type: string, severity: string, extra: Partial<PipelineEvent> = {}) {
+  emit(
+    p,
+    type,
+    severity,
+    {
+      workflow: s.workflow,
+      workflow_id: s.workflow_id,
+      step: s.name,
+      step_id: s.id,
+      status: s.status,
+      ...extra,
+    },
+    `#${p.number} ${s.workflow}/${s.name} ${s.status}`,
+  );
+}
+
+function tick() {
+  const p = pipelines.get(LIVE_ID)!;
+  const wi = tickN % p.workflows.length;
+  tickN++;
+  const w = p.workflows[wi]!;
+  const i = w.steps.findIndex((s) => s.status === 'running');
+  if (i < 0) {
+    if (p.workflows.every((x) => !x.steps.some((s) => s.status === 'running' || s.status === 'pending'))) {
+      clearInterval(liveTimer);
+      p.status = p.workflows.some((x) => x.status === 'failure') ? 'failure' : 'success';
+      p.finished_at = new Date().toISOString();
+      emit(
+        p,
+        'pipeline.finished',
+        p.status === 'success' ? 'notice' : 'error',
+        { status: p.status },
+        `#${p.number} ${p.status}`,
+      );
+    }
+    return;
+  }
+  const s = w.steps[i]!;
+  const now = Date.now();
+  const d = Math.max(1, Math.round((now - Date.parse(s.started_at ?? new Date(now).toISOString())) / 1000));
+  s.finished_at = new Date(now).toISOString();
+  s.duration_s = d;
+  if (tickN === FAIL_TICK * p.workflows.length + 2 && w.name === 'rocky9-arm64') {
+    // the scripted failure: the step fails at once, its cause follows
+    s.status = 'failure';
+    s.exit_code = 1;
+    logs.set(s.id, {
+      ...logSpec('mtr: columnstore/bugfixes', d),
+      lines: 21_950,
+      causeLine: 18_402,
+      cause: { kind: 'mtr', title: MTR_CAUSE_TITLE, line: 18_402, confidence: 'high', untrusted: true },
+    });
+    stepEvent(p, s, 'step.failed', 'error', { exit_code: 1, duration_s: d });
+    const failed = s;
+    setTimeout(() => {
+      const cause = explainOf(failed).causes[0];
+      if (!NO_CAUSE) failed.cause = { ...cause!, excerpt: undefined };
+      stepEvent(p, failed, 'step.explained', 'error', { cause });
+    }, 700);
+  } else {
+    s.status = 'success';
+    s.exit_code = 0;
+    stepEvent(p, s, 'step.finished', 'info', { exit_code: 0, duration_s: d });
+  }
+  const n = w.steps[i + 1];
+  if (n) {
+    n.status = 'running';
+    n.started_at = new Date(now).toISOString();
+    stepEvent(p, n, 'step.started', 'debug');
+  } else {
+    w.status = w.steps.some((x) => x.status === 'failure') ? 'failure' : 'success';
+    w.finished_at = new Date(now).toISOString();
+    emit(
+      p,
+      'workflow.finished',
+      'notice',
+      { workflow: w.name, workflow_id: w.id, status: w.status },
+      `${w.name} ${w.status}`,
+    );
+  }
+}
+
+// ---------- HTTP ----------
+function send(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
+  let data: Buffer = Buffer.from(JSON.stringify(body));
+  const h: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'private, no-cache',
+    'X-Stratim-API-Stability': 'unstable',
+    ...headers,
+  };
+  if ((req.headers['accept-encoding'] ?? '').includes('gzip') && data.length > 1024) {
+    data = gzipSync(data, { level: 1 });
+    h['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(status, h);
+  res.end(data);
+}
+
+const notFound = (req: IncomingMessage, res: ServerResponse) =>
+  send(req, res, 404, { error: { code: 'not_found', message: 'not found' } });
+
+function stepById(id: number): Step | undefined {
+  for (const p of pipelines.values()) for (const w of p.workflows) for (const s of w.steps) if (s.id === id) return s;
+  return undefined;
+}
+
+function summary(p: PipelineSummary): PipelineSummary {
+  if (!NO_CAUSE) return p;
+  return {
+    ...p,
+    workflows: p.workflows.map((w) => ({ ...w, steps: w.steps.map(({ cause: _c, ...s }) => s) })),
+  };
+}
+
+function view(p: PipelineSummary) {
+  const { workflows: _w, event_id: _e, ...rest } = p;
+  const all = p.workflows.flatMap((w) => w.steps);
+  const failed = all.filter((s) => s.status === 'failure');
+  return {
+    ...rest,
+    steps_total: all.filter((s) => s.status !== 'skipped').length,
+    steps_ok: all.filter((s) => s.status === 'success').length,
+    steps_failed: failed.length,
+    failed_steps: failed.slice(0, 5).map(({ cause: _c, ...s }) => s),
+  };
+}
+
+const MAX_GREP_SCAN = 400_000;
+
+function logWindow(step: Step, u: URL): LogWindow {
+  const spec = logs.get(step.id)!;
+  const lines = Math.min(500, Math.max(1, Number(u.searchParams.get('lines') ?? 100)));
+  const maxBytes = Math.min(1_048_576, Math.max(256, Number(u.searchParams.get('max_bytes') ?? 8192)));
+  const around = u.searchParams.get('around');
+  const grep = u.searchParams.get('grep');
+  let from = Number(u.searchParams.get('from') ?? 1);
+  if (from < 0) from = Math.max(1, spec.lines + from + 1);
+  let center: number | undefined;
+  if (around) {
+    center = around === 'cause' ? (spec.causeLine ?? spec.lines) : Number(around.replace('line:', ''));
+    from = Math.max(1, center - Math.floor(lines / 2));
+  }
+  const out: LogWindow = { step_id: step.id, step_status: step.status, lines: [], eof: false, untrusted: true };
+  if (center) out.around = center;
+  let bytes = 0;
+  let n = Math.max(1, from);
+  const ic = u.searchParams.get('ignore_case') === 'true';
+  const needle = grep ? (ic ? grep.toLowerCase() : grep) : '';
+  let scanned = 0;
+  for (; n <= spec.lines && out.lines.length < lines; n++) {
+    const l = lineOf(spec, n);
+    if (needle) {
+      if (++scanned > MAX_GREP_SCAN) {
+        out.stopped_by = 'timeout';
+        out.next_from = n;
+        return out;
+      }
+      if (!(ic ? l.text.toLowerCase() : l.text).includes(needle)) continue;
+      l.match = true;
+    }
+    bytes += l.text.length + 32;
+    if (bytes > maxBytes) {
+      out.stopped_by = 'max_bytes';
+      break;
+    }
+    out.lines.push(l);
+  }
+  if (n > spec.lines) out.eof = true;
+  else {
+    out.next_from = n;
+    out.stopped_by ??= 'lines';
+  }
+  return out;
+}
+
+function events_(req: IncomingMessage, res: ServerResponse, u: URL) {
+  const repo = u.searchParams.get('repo');
+  if (repo && repo !== REPO && repo !== String(REPO_ID)) return notFound(req, res);
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const cursorRaw = (req.headers['last-event-id'] as string | undefined) ?? u.searchParams.get('since') ?? '';
+  const head = nextId - 1;
+  const oldest = events[0]?.ev.id ?? head;
+  res.write('retry: 3000\n\n');
+  res.write(
+    `id: ${head}\nevent: hello\ndata: ${JSON.stringify({ v: 1, server: 'fixture', epoch: EPOCH, head, oldest })}\n\n`,
+  );
+  if (cursorRaw) {
+    const cursor = cursorRaw === 'oldest' ? oldest - 1 : Number(cursorRaw);
+    if (cursor < oldest - 1 && events.length) {
+      res.write(`event: reset\ndata: ${JSON.stringify({ v: 1, reason: 'expired', epoch: EPOCH, head, oldest })}\n\n`);
+    } else {
+      for (const { ev, data } of events)
+        if (ev.id > cursor) res.write(`id: ${ev.id}\nevent: ${ev.type}\ndata: ${data}\n\n`);
+    }
+  }
+  clients.add(res);
+  const ping = setInterval(() => res.write(`id: ${nextId - 1}\n: ping\n\n`), 15_000);
+  req.on('close', () => {
+    clearInterval(ping);
+    clients.delete(res);
+  });
+}
+
+async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
+  const path = u.pathname;
+  let m: RegExpExecArray | null;
+  if (path === '/api/v2/events') return events_(req, res, u);
+  if (path === '/api/v2/pipelines') {
+    const repo = u.searchParams.get('repo');
+    if (repo !== REPO && repo !== String(REPO_ID)) return notFound(req, res);
+    const items = [...pipelines.values()].sort((a, b) => b.number - a.number).map(view);
+    return send(req, res, 200, { items, event_id: nextId - 1 });
+  }
+  if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
+    const p = pipelines.get(Number(m[1]));
+    if (!p) return notFound(req, res);
+    return send(req, res, 200, { ...summary(p), event_id: nextId - 1 }, { 'X-Stratim-Event-ID': String(nextId - 1) });
+  }
+  if ((m = /^\/api\/v2\/steps\/(\d+)\/(explain|log|log\/meta)$/.exec(path))) {
+    const step = stepById(Number(m[1]));
+    if (!step || !logs.has(step.id)) return notFound(req, res);
+    const spec = logs.get(step.id)!;
+    if (m[2] === 'explain') return send(req, res, 200, explainOf(step));
+    if (m[2] === 'log/meta')
+      return send(req, res, 200, {
+        step_id: step.id,
+        step_status: step.status,
+        line_count: spec.lines,
+        bytes: spec.lines * 72,
+        last_line_t_s: spec.seconds,
+      });
+    return send(req, res, 200, logWindow(step, u));
+  }
+  return notFound(req, res);
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.map': 'application/json',
+};
+
+async function serveStatic(req: IncomingMessage, res: ServerResponse, u: URL) {
+  const root = STATIC!;
+  let file = normalize(join(root, decodeURIComponent(u.pathname)));
+  if (!file.startsWith(root)) return notFound(req, res);
+  try {
+    if (!(await stat(file)).isFile()) throw new Error('dir');
+  } catch {
+    file = join(root, 'index.html'); // the app routes itself
+  }
+  const ext = extname(file);
+  let body = await readFile(file);
+  const h: Record<string, string> = {
+    'Content-Type': TYPES[ext] ?? 'application/octet-stream',
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+  };
+  if (ext !== '.woff2' && (req.headers['accept-encoding'] ?? '').includes('gzip')) {
+    body = gzipSync(body);
+    h['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(200, h);
+  res.end(body);
+}
+
+init();
+createServer((req, res) => {
+  const u = new URL(req.url ?? '/', 'http://fixture');
+  if (u.pathname === '/__fixture/reset' && req.method === 'POST') {
+    init();
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname.startsWith('/api/')) {
+    api(req, res, u).catch((e: unknown) => send(req, res, 500, { error: { code: 'internal', message: String(e) } }));
+    return;
+  }
+  if (STATIC) {
+    serveStatic(req, res, u).catch(() => notFound(req, res));
+    return;
+  }
+  notFound(req, res);
+}).listen(PORT, '127.0.0.1', () => {
+  console.log(`fixture API on http://127.0.0.1:${PORT}${STATIC ? ` serving ${STATIC}` : ''}`);
+});

@@ -1,0 +1,21 @@
+[
+  {
+    "name": "JS of the first screen (gzip)",
+    "path": "dist/assets/*.js",
+    "gzip": true,
+    "limit": "200 KB"
+  },
+  {
+    "name": "CSS (gzip)",
+    "path": "dist/assets/*.css",
+    "gzip": true,
+    "limit": "15 KB"
+  },
+  {
+    "name": "Fonts (woff2, latin subsets)",
+    "path": "dist/fonts/*.woff2",
+    "brotli": false,
+    "gzip": false,
+    "limit": "64 KB"
+  }
+]
