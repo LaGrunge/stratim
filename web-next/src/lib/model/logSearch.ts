@@ -15,6 +15,7 @@
 // Search in a step's log through the log window API: the server filters a
 // window by grep (plain text) or regex (RE2) and says where it stopped; the
 // client steps from match to match, down or up, never reading the whole log.
+import { WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/client';
 import type { LogWindow } from '../api/types';
 
 export type LogQuery = { kind: 'text'; text: string } | { kind: 'regex'; text: string } | { kind: 'errors' };
@@ -46,8 +47,20 @@ export function windowFilter(q: LogQuery): { grep?: string; regex?: string; igno
 
 /** Asks of one search, each going on from where the server stopped the last. */
 export const MAX_SEARCH_ASKS = 40;
+/**
+ * Lines of the log one search goes through at most; then it stops, and a
+ * search again goes on from there. Down, each ask goes on where the server
+ * stopped the last, so the lines are what the server reads. Up, each ask
+ * reads from the start of its chunk on, and the server reads on past the
+ * chunk while it has not found the lines asked for: the range is kept small.
+ */
+export const MAX_SEARCH_LINES = { down: 5_000_000, up: 200_000 } as const;
 /** Lines a search upwards reads back at a time. */
 export const UP_CHUNK = 20_000;
+/** A search down asks for its next match alone, in the fewest bytes the server takes. */
+const DOWN_ASK = { lines: 1, max_bytes: Math.max(WINDOW_MIN_BYTES, 4096) };
+/** A search up asks for all the matches of its chunk, as many as the server gives at once. */
+const UP_ASK = { lines: WINDOW_MAX_LINES, max_bytes: 65_536 };
 
 const isMatch = (l: { match?: boolean }) => l.match !== false;
 
@@ -62,8 +75,10 @@ export interface Found {
 }
 
 /**
- * The first match after line `at` (dir 1) or the last before it (dir -1).
- * Errors of the server (an invalid regex: 400) are thrown as they come.
+ * The first match after line `at` (dir 1) or the last before it (dir -1),
+ * going through MAX_SEARCH_LINES lines of the log at most. Errors of the
+ * server (an invalid regex: 400) are thrown as they come; an aborted signal
+ * stops the search between asks and in the one under way.
  */
 export async function findMatch(
   fetchWindow: FetchWindow,
@@ -75,10 +90,15 @@ export async function findMatch(
 ): Promise<Found> {
   const filter = windowFilter(q);
   let asks = 0;
+  const ask = (from: number, size: typeof DOWN_ASK) => {
+    signal?.throwIfAborted();
+    return fetchWindow(stepId, { ...filter, from, ...size }, signal);
+  };
   if (dir === 1) {
     let from = at + 1;
-    while (asks++ < MAX_SEARCH_ASKS) {
-      const w = await fetchWindow(stepId, { ...filter, from, lines: 1, max_bytes: 4096 }, signal);
+    const stop = at + MAX_SEARCH_LINES.down; // the last line this search goes through
+    while (asks++ < MAX_SEARCH_ASKS && from <= stop) {
+      const w = await ask(from, DOWN_ASK);
       const hit = w.lines.find(isMatch);
       if (hit) return { line: hit.n };
       if (w.eof || !w.next_from || w.next_from <= from) return {};
@@ -88,13 +108,14 @@ export async function findMatch(
   }
   // up: read the chunk above, keep its last match; else the chunk above that
   let end = at - 1;
-  while (end >= 1 && asks < MAX_SEARCH_ASKS) {
-    const start = Math.max(1, end - UP_CHUNK + 1);
+  const stop = at - MAX_SEARCH_LINES.up; // the first line this search goes through
+  while (end >= 1 && end >= stop && asks < MAX_SEARCH_ASKS) {
+    const start = Math.max(1, stop, end - UP_CHUNK + 1);
     let from = start;
     let last: number | undefined;
     for (;;) {
       if (asks++ >= MAX_SEARCH_ASKS) return last === undefined ? { gaveUp: true, reached: end + 1 } : { line: last };
-      const w = await fetchWindow(stepId, { ...filter, from, lines: 500, max_bytes: 65_536 }, signal);
+      const w = await ask(from, UP_ASK);
       let past = false;
       for (const l of w.lines) {
         if (l.n > end) past = true;

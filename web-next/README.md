@@ -84,8 +84,11 @@ The API calls: `GET /api/v2/pipelines?repo=&number=` (number → id, unless a ca
 and `GET /api/v2/pipelines/{id}` before the content; after it, `explain` of the leading failed step,
 `GET /api/v2/pipelines?repo=&pull_request=` (or `&branch=`) for the runs, and the event stream.
 An open step reads `log/meta` (every 3 s while it runs), log windows of 200 lines as they come into
-view, `explain` when it failed, and the log with `grep`/`regex` to search. Restart and cancel are
-`POST /api/v2/pipelines/{id}/restart` (with an `Idempotency-Key`) and `/cancel`; right before the
+view, `explain` when it failed, and the log with `grep`/`regex` to search: one search goes
+through 5 000 000 lines at most down, 200 000 up (and 40 asks), then says so, and searching again
+goes on from there; a new search, another query or mode, or closing the step aborts the one under
+way. Restart and
+cancel are `POST /api/v2/pipelines/{id}/restart` (with an `Idempotency-Key`) and `/cancel`; right before the
 first POST the page reads `GET /api/v2/whoami` once, and sends its `csrf` as `X-CSRF-TOKEN` (a
 session cookie has one, a token none). A 401, how the server refuses a stale token, reads whoami
 again and sends the POST once more if the token changed (a restart with the same

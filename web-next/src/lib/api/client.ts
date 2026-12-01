@@ -199,6 +199,14 @@ export const keys = {
   logPage: (stepId: number, page: number) => ['log', stepId, page] as const,
 };
 
+/**
+ * The server's bounds of a log window (server/explain/window.go): at most
+ * 500 lines, and max_bytes from 256 to 1 MiB. Larger asks are cut to them.
+ */
+export const WINDOW_MAX_LINES = 500;
+export const WINDOW_MIN_BYTES = 256;
+export const WINDOW_MAX_BYTES = 1 << 20;
+
 export const LOG_PAGE = 200;
 const PAGE_BYTES = 262_144;
 /** A page cut short by max_bytes or the server's time limit is completed in at most this many asks. */
