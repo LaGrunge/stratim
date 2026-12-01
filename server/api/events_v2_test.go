@@ -114,7 +114,8 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		} else {
 			c.Set("store", s)
 		}
-		c.Set(pipeline.WorkflowEndKey, pipeline.WorkflowEnd{Store: s})
+		// as the server has it, with the scheduler of the test
+		c.Set(pipeline.WorkflowEndKey, pipeline.WorkflowEnd{Store: s, Publisher: server.Config.Services.Scheduler})
 		if c.GetHeader("X-Test-User") != "" {
 			if user, err := s.GetUser(env.user.ID); err == nil {
 				c.Set("user", user)

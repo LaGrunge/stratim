@@ -19,7 +19,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -80,47 +79,55 @@ func cancelPipelineV2(c *gin.Context, views *view.Service) (*view.PipelineSummar
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return nil, badRequest("body: %s", err)
 	}
-	session.SetBotAuditReason(c, req.Reason)
+	// a refused reason is not recorded
 	if len(req.Reason) > cancelReasonMaxLen {
 		return nil, badRequest("reason: want at most %d bytes", cancelReasonMaxLen)
 	}
+	session.SetBotAuditReason(c, req.Reason)
 
-	_store := store.FromContext(c)
-	pl, err := _store.GetPipeline(id)
-	if err != nil {
-		return nil, notFoundOr(err)
-	}
-	repo, err := _store.GetRepo(pl.RepoID)
-	if err != nil {
-		return nil, notFoundOr(err)
-	}
-	principal := session.PrincipalOf(c)
-	perm, err := principal.Perm(c, _store, session.RepoForge(repo), repo, time.Now())
+	pl, repo, err := pipelineForPush(c, id, "canceling")
 	if err != nil {
 		return nil, err
 	}
-	if !perm.Pull {
-		return nil, errNotFound
-	}
-	if !perm.Push {
-		return nil, view.Errorf(view.Forbidden, "canceling needs push access to the repo")
-	}
-
 	end, ok := pipeline.WorkflowEndFromContext(c)
 	if !ok {
 		return nil, errors.New("api: no workflow end to cancel with")
 	}
+	_store := store.FromContext(c)
+	user := session.PrincipalOf(c).User
 	// the cancel does not ask the forge: none is looked up for it
-	err = pipeline.Cancel(c, nil, _store, end, repo, principal.User, pl, &model.CancelInfo{
-		CanceledByUser: principal.User.Login,
-	})
+	err = pipeline.Cancel(c, nil, _store, end, repo, user, pl, &model.CancelInfo{CanceledByUser: user.Login})
 	switch {
 	case errors.Is(err, &pipeline.ErrBadRequest{}):
-		return nil, view.Errorf(view.Conflict, "the pipeline is %s: only a pending, running or blocked pipeline can be canceled", pl.Status)
+		return nil, notCancelable(pl.Status)
 	case errors.Is(err, &pipeline.ErrNotFound{}):
 		return nil, view.Errorf(view.NotFound, "%s", err)
 	case err != nil:
 		return nil, err
 	}
+	// the pipeline may have ended between its read and the cancel's claim
+	// of it: the cancel then changed nothing
+	fresh, err := _store.GetPipeline(pl.ID)
+	if err != nil {
+		return nil, notFoundOr(err)
+	}
+	if err := canceledOrConflict(fresh); err != nil {
+		return nil, err
+	}
 	return views.Pipeline(v2Access(c), pl.ID)
+}
+
+// canceledOrConflict is nil when the pipeline, read after a cancel, is
+// canceled as pipeline.Cancel writes it (canceled, or killed), else the
+// conflict that tells the status it ended in.
+func canceledOrConflict(p *model.Pipeline) error {
+	if p.Status == model.StatusKilled || p.Status == model.StatusCanceled {
+		return nil
+	}
+	return notCancelable(p.Status)
+}
+
+// notCancelable is the conflict of a cancel of a pipeline in the status.
+func notCancelable(status model.StatusValue) error {
+	return view.Errorf(view.Conflict, "the pipeline is %s: only a pending, running or blocked pipeline can be canceled", status)
 }

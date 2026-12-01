@@ -24,6 +24,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -88,6 +89,10 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return nil, badRequest("body: %s", err)
 	}
+	// a refused reason is not recorded
+	if len(req.Reason) > restartReasonMaxLen {
+		return nil, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
+	}
 	session.SetBotAuditReason(c, req.Reason)
 	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, c.GetHeader(IdempotencyKeyHeader), idempotencyKeyTTL)
 	if replayed {
@@ -109,26 +114,12 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	if len(key) > idempotencyKeyMaxLen {
 		return nil, false, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
 	}
-	_store := store.FromContext(c)
-	pl, err := _store.GetPipeline(id)
-	if err != nil {
-		return nil, false, notFoundOr(err)
-	}
-	repo, err := _store.GetRepo(pl.RepoID)
-	if err != nil {
-		return nil, false, notFoundOr(err)
-	}
-	principal := session.PrincipalOf(c)
-	perm, err := principal.Perm(c, _store, session.RepoForge(repo), repo, time.Now())
+	pl, repo, err := pipelineForPush(c, id, "restarting")
 	if err != nil {
 		return nil, false, err
 	}
-	if !perm.Pull {
-		return nil, false, errNotFound
-	}
-	if !perm.Push {
-		return nil, false, view.Errorf(view.Forbidden, "restarting needs push access to the repo")
-	}
+	_store := store.FromContext(c)
+	principal := session.PrincipalOf(c)
 
 	restarted := func() (int64, error) {
 		owner, err := _store.GetUser(repo.UserID)
@@ -164,6 +155,33 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	}
 	summary, err = views.Pipeline(v2Access(c), newID)
 	return summary, replayed, err
+}
+
+// pipelineForPush reads the pipeline with the id and its repo for a write
+// that needs push access to the repo, such as a restart or a cancel, named
+// by doing ("restarting"): not found when the user of the request may not
+// pull from the repo, forbidden when they may not push to it.
+func pipelineForPush(c *gin.Context, id int64, doing string) (*model.Pipeline, *model.Repo, error) {
+	_store := store.FromContext(c)
+	pl, err := _store.GetPipeline(id)
+	if err != nil {
+		return nil, nil, notFoundOr(err)
+	}
+	repo, err := _store.GetRepo(pl.RepoID)
+	if err != nil {
+		return nil, nil, notFoundOr(err)
+	}
+	perm, err := session.PrincipalOf(c).Perm(c, _store, session.RepoForge(repo), repo, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	if !perm.Pull {
+		return nil, nil, errNotFound
+	}
+	if !perm.Push {
+		return nil, nil, view.Errorf(view.Forbidden, "%s needs push access to the repo", doing)
+	}
+	return pl, repo, nil
 }
 
 // principalOf names the user and bot token of a request, whose idempotency
