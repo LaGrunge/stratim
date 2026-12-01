@@ -14,17 +14,23 @@
 
 package model
 
+import (
+	"strings"
+	"unicode/utf8"
+)
+
 // StepCause is the first cause found of a step that failed, as the
 // explaining in the background found it: kept for the views of a pipeline,
 // which show it without reading the log. A step explained again has its
-// cause replaced; one never explained has none.
+// cause replaced; one never explained has none. NewStepCause makes one fit
+// to keep.
 type StepCause struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
 	// Kind names what found it: gtest, oom, compile, exit, ...
 	Kind string `xorm:"VARCHAR(50) 'kind'"`
-	// Title is one line about it, at most MaxStepCauseTitle characters:
-	// text of the log.
+	// Title is one line about it, at most MaxStepCauseTitle characters,
+	// without control characters: text of the log.
 	Title string `xorm:"VARCHAR(255) 'title'"`
 	// Line is the number of the log line it is at, 0 if at none.
 	Line int `xorm:"'line'"`
@@ -40,4 +46,31 @@ const MaxStepCauseTitle = 160
 // TableName return database table name for xorm.
 func (StepCause) TableName() string {
 	return "step_causes"
+}
+
+// NewStepCause is the cause of the step found at (unix seconds), as it is
+// kept: its title one line of valid UTF-8 without control characters, which
+// not every database takes, cut to MaxStepCauseTitle characters.
+func NewStepCause(step *Step, kind, title string, line int, confidence string, at int64) *StepCause {
+	return &StepCause{
+		StepID: step.ID, PipelineID: step.PipelineID, Kind: kind, Title: causeTitle(title), Line: line,
+		Confidence: confidence, Created: at,
+	}
+}
+
+// causeTitle is the title as a cause keeps it.
+func causeTitle(title string) string {
+	title = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return ' '
+		case r < ' ' || r == '\x7f': // C0 controls, NUL among them, and DEL
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(title, string(utf8.RuneError)))
+	if utf8.RuneCountInString(title) > MaxStepCauseTitle {
+		title = string([]rune(title)[:MaxStepCauseTitle])
+	}
+	return title
 }

@@ -15,6 +15,8 @@
 package datastore
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,19 +46,19 @@ func TestStepCauses(t *testing.T) {
 		StepID: 11, PipelineID: 1, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
 		Confidence: "high", Created: 100,
 	}
-	require.NoError(t, store.StepCauseSave(gtest))
-	require.NoError(t, store.StepCauseSave(&model.StepCause{
+	require.NoError(t, store.StepCauseSave(t.Context(), gtest))
+	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{
 		StepID: 12, PipelineID: 1, Kind: "exit", Title: "exit code 1", Confidence: "low", Created: 100,
 	}))
-	require.NoError(t, store.StepCauseSave(&model.StepCause{
+	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{
 		StepID: 21, PipelineID: 2, Kind: "oom", Title: "killed: out of memory", Confidence: "high", Created: 100,
 	}))
-	require.NoError(t, store.StepCauseSave(&model.StepCause{
+	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{
 		StepID: 31, PipelineID: 3, Kind: "panic", Title: "panic: boom", Confidence: "high", Created: 100,
 	}))
 
 	// not for a step that is not there
-	require.NoError(t, store.StepCauseSave(&model.StepCause{StepID: 999, PipelineID: 1, Kind: "exit", Created: 100}))
+	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{StepID: 999, PipelineID: 1, Kind: "exit", Created: 100}))
 
 	causes, err := store.StepCausesFind(1, 2)
 	require.NoError(t, err)
@@ -66,12 +68,12 @@ func TestStepCauses(t *testing.T) {
 	assert.Equal(t, "oom", causes[21].Kind)
 
 	// explained again: replaced, also when nothing changed
-	require.NoError(t, store.StepCauseSave(gtest))
+	require.NoError(t, store.StepCauseSave(t.Context(), gtest))
 	again := &model.StepCause{
 		StepID: 11, PipelineID: 1, Kind: "compile", Title: "a.cc:1:2: error: boom", Line: 7,
 		Confidence: "medium", Created: 200,
 	}
-	require.NoError(t, store.StepCauseSave(again))
+	require.NoError(t, store.StepCauseSave(t.Context(), again))
 	causes, err = store.StepCausesFind(1)
 	require.NoError(t, err)
 	require.Len(t, causes, 2)
@@ -90,16 +92,24 @@ func TestStepCauseTitleFits(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Step), new(model.StepCause))
 	defer closer()
 
-	_, err := store.engine.Insert(&model.Step{ID: 5, PipelineID: 1, UUID: "s5", Name: "test"})
+	step := &model.Step{ID: 5, PipelineID: 1, UUID: "s5", Name: "test"}
+	_, err := store.engine.Insert(step)
 	require.NoError(t, err)
-	// the longest title, of characters of four bytes in UTF-8
-	title := ""
-	for range model.MaxStepCauseTitle {
-		title += "😀"
-	}
-	cause := &model.StepCause{StepID: 5, PipelineID: 1, Kind: "error", Title: title, Confidence: "low", Created: 1}
-	require.NoError(t, store.StepCauseSave(cause))
+	// the longest title, of characters of four bytes in UTF-8, with what
+	// not every database takes: NUL, other controls, bytes not UTF-8
+	title := strings.Repeat("😀", model.MaxStepCauseTitle)
+	cause := model.NewStepCause(step, "error", "\x00\x1b\xff"+title, 0, "low", 1)
+	require.NoError(t, store.StepCauseSave(t.Context(), cause))
 	causes, err := store.StepCausesFind(1)
 	require.NoError(t, err)
-	assert.Equal(t, title, causes[5].Title)
+	assert.Equal(t, "\uFFFD"+strings.Repeat("😀", model.MaxStepCauseTitle-1), causes[5].Title)
+}
+
+func TestStepCauseSaveEndsWithItsContext(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.StepCause))
+	defer closer()
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(nil)
+	assert.Error(t, store.StepCauseSave(ctx, &model.StepCause{StepID: 5, PipelineID: 1, Kind: "exit"}))
 }

@@ -277,7 +277,7 @@ func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.
 		Reason:     outcome.Reason,
 		Until:      w.until.String(),
 		StepStatus: string(outcome.StepStatus),
-		Pipeline:   newPipelineView(w.repo, p, l, typical, now, nil),
+		Pipeline:   newPipelineView(w.repo, p, pipelineInputs{links: l, typical: typical, now: now, causes: noCauses}),
 		Summary:    summary.Line(p, typical, now),
 	}
 }

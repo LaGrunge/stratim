@@ -329,7 +329,7 @@ type Store interface {
 	// StepCause
 	// StepCauseSave keeps the cause of a failed step, replacing the one it
 	// had; nothing for a step that is gone.
-	StepCauseSave(*model.StepCause) error
+	StepCauseSave(context.Context, *model.StepCause) error
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)

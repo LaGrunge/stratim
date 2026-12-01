@@ -204,6 +204,24 @@ func TestStatusCauseFoundBefore(t *testing.T) {
 		"title| --- FAIL: TestWaitTimeout (0.02s)\nnext: ci_log step=9912 around=cause · ci_explain step=9915")
 }
 
+// A log the server cannot find: the cause found before, at no line, else
+// why there is none.
+func TestStatusCauseNotFound(t *testing.T) {
+	h := newHarness(t)
+	delete(h.backend.causes, 9912)
+	delete(h.backend.statuses, 9912)
+	h.backend.pipelines[0].FailedSteps[0].Cause.Line = 0
+	text := h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77})
+	assert.Contains(t, text, "  step 9912 test/unit-go failure exit 1 (2m03s)\n")
+	assert.True(t, strings.HasSuffix(text, "first cause, step 9912 · go-test · high ("+DataNote+"):\n"+
+		"title| --- FAIL: TestWaitTimeout (0.02s)\nnext: ci_log step=9912 around=cause · ci_explain step=9915"), text)
+
+	h.backend.pipelines[0].FailedSteps[0].Cause = nil
+	text = h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77})
+	assert.True(t, strings.HasSuffix(text, "  step 9915 lint/golangci failure exit 2 (41s) · cause error\n"+
+		"first cause: not found now (not_found)\nnext: ci_explain step=9912 · ci_explain step=9915"), text)
+}
+
 // A PR pipeline with no refspec tells the branch its forge tells.
 func TestStatusOfOldPR(t *testing.T) {
 	h := newHarness(t)

@@ -17,6 +17,7 @@ package api
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,6 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -326,7 +328,7 @@ func TestPipelinesV2Causes(t *testing.T) {
 	assert.Nil(t, before.Workflows[0].Steps[0].Cause, "none found yet")
 
 	for _, s := range []*model.Step{byName["test"], byName["lint"]} {
-		require.NoError(t, env.store.StepCauseSave(&model.StepCause{
+		require.NoError(t, env.store.StepCauseSave(t.Context(), &model.StepCause{
 			StepID: s.ID, PipelineID: ps[1].ID, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
 			Confidence: "high", Created: 100,
 		}))
@@ -358,6 +360,38 @@ func TestPipelinesV2Causes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(body),
 		`"cause":{"kind":"gtest","title":"gtest: A.B failed at t.cc:12","line":2,"confidence":"high","untrusted":true}`)
+}
+
+// causesDown is a store whose causes cannot be read.
+type causesDown struct{ store.Store }
+
+func (causesDown) StepCausesFind(...int64) (map[int64]*model.StepCause, error) {
+	return nil, errors.New("database is down")
+}
+
+// TestPipelinesV2CausesDown: causes that cannot be read leave them out, the
+// pipelines and their failed steps are told all the same.
+func TestPipelinesV2CausesDown(t *testing.T) {
+	env := newEventsV2Env(t)
+	ps := env.seed(t, env.mine)
+	steps, err := env.store.StepList(ps[1].ID)
+	require.NoError(t, err)
+	for _, s := range steps {
+		require.NoError(t, env.store.StepCauseSave(t.Context(), &model.StepCause{StepID: s.ID, PipelineID: ps[1].ID, Kind: "gtest"}))
+	}
+	env.wrap = func(s store.Store) store.Store { return causesDown{s} }
+
+	sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
+	require.Len(t, sum.FailedSteps, 1)
+	assert.Equal(t, "test", sum.FailedSteps[0].Name)
+	assert.Nil(t, sum.FailedSteps[0].Cause)
+	assert.Nil(t, sum.Workflows[0].Steps[0].Cause)
+
+	page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&pull_request=7")
+	require.Len(t, page.Items, 2)
+	require.Len(t, page.Items[1].FailedSteps, 1)
+	assert.Equal(t, "test", page.Items[1].FailedSteps[0].Name)
+	assert.Nil(t, page.Items[1].FailedSteps[0].Cause)
 }
 
 func TestPipelinesV2Gzip(t *testing.T) {

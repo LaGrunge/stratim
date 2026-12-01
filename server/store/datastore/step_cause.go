@@ -15,17 +15,21 @@
 package datastore
 
 import (
+	"context"
+
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-// StepCauseSave keeps the cause of a failed step, replacing the one it had.
-// Nothing is kept for a step deleted already, which would leave the row
-// behind.
-func (s storage) StepCauseSave(cause *model.StepCause) error {
-	return retryWrite(func() error {
-		sess := s.engine.NewSession()
+// StepCauseSave keeps the cause of a failed step, replacing the one it had,
+// until ctx is done. On MariaDB and SQLite the INSERT ... SELECT keeps no
+// row for a step deleted already. On Postgres a deletion of the step at the
+// same time may leave its row behind, which is harmless: a view shows the
+// causes of the steps it reads, by their ids, and the step is gone.
+func (s storage) StepCauseSave(ctx context.Context, cause *model.StepCause) error {
+	return retryWriteCtx(ctx, func() error {
+		sess := s.engine.NewSession().Context(ctx)
 		defer sess.Close()
 		if err := sess.Begin(); err != nil {
 			return lockErr(err)
