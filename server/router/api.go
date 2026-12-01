@@ -288,7 +288,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				}
 				return server.Config.Services.Manager.ForgeFromRepo(repo)
 			},
-			Host: server.Config.Server.Host,
+			Host: server.Config.Server.Host + server.Config.Server.RootPath,
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
@@ -299,6 +299,14 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				return session.BotRoute{Scope: model.BotScopeRead, Audit: audit}
 			}
 			bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), api.WhoamiV2)
+			bots.Handle(v2, http.MethodGet, "/meta", session.BotRoute{}, session.MustUser(), api.MetaV2(api.MetaDeps{
+				Hub:     server.Config.Services.Events,
+				Explain: server.Config.Services.Explain != nil,
+				Windows: server.Config.Services.LogWindows != nil,
+				SLO:     server.Config.Services.SLO != nil,
+				Stalls:  server.Config.Services.Stalls != nil,
+				URL:     server.Config.Server.Host + server.Config.Server.RootPath,
+			}))
 			bots.Handle(v2, http.MethodGet, "/health/slo", read(session.BotAuditNone),
 				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
 			bots.Handle(v2, http.MethodGet, "/events", read(session.BotAuditNone),
@@ -317,7 +325,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-				session.MustUser(), api.RestartPipelineV2)
+				session.MustUser(), api.RestartPipelineV2(views, api.NewIdempotencyKeys()))
 
 			// bot tokens are managed by their owner, never with a bot token
 			botTokens := v2.Group("/bot-tokens")

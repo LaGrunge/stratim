@@ -123,9 +123,9 @@ func TestReadStalls(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, woodpecker.StepStalled, got[0].Type)
 	assert.Equal(t, woodpecker.StepResumed, got[1].Type)
-	assert.Equal(t, "0", lastEventID, "all the events kept")
-	assert.Contains(t, query, "pipeline=44")
-	assert.Contains(t, query, "types=pipeline.started%2Cstep.stalled%2Cstep.resumed")
+	assert.Equal(t, woodpecker.EventsCursorOldest, lastEventID, "all the events kept")
+	assert.Contains(t, query, "pipeline_id=44")
+	assert.Contains(t, query, "type=pipeline.started%2Cstep.stalled%2Cstep.resumed")
 }
 
 // Without the pipeline.started of the pipeline, the server no longer keeps

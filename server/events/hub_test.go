@@ -64,7 +64,7 @@ func TestHubIDsStartAtTheMicrosecondOfStart(t *testing.T) {
 	h := newTestHub(10)
 	first := hubStart.UnixMicro()
 	publishPipelines(h, 3)
-	_, start := h.Subscribe(Filter{}, Cursor{ID: 0, Set: true})
+	_, start := h.Subscribe(Filter{}, Cursor{Set: true, Oldest: true})
 	assert.Equal(t, idRange(first, first+2), ids(start.Replay))
 	assert.Equal(t, first+2, start.Head)
 	assert.Equal(t, first, start.Oldest)
@@ -91,7 +91,7 @@ func TestHubReplay(t *testing.T) {
 		reset  ResetReason
 	}{
 		{"no cursor is live only", Cursor{}, nil, ""},
-		{"zero is every event kept", Cursor{ID: 0, Set: true}, idRange(first+3, first+7), ""},
+		{"oldest is every event kept", Cursor{Set: true, Oldest: true}, idRange(first+3, first+7), ""},
 		{"after a kept one", Cursor{ID: first + 5, Set: true}, idRange(first+6, first+7), ""},
 		{"right before the oldest", Cursor{ID: first + 2, Set: true}, idRange(first+3, first+7), ""},
 		{"at the head", Cursor{ID: first + 7, Set: true}, nil, ""},
@@ -134,7 +134,7 @@ func TestHubFilters(t *testing.T) {
 	}
 
 	types := func(f Filter) []Type {
-		sub, start := h.Subscribe(f, Cursor{ID: 0, Set: true})
+		sub, start := h.Subscribe(f, Cursor{Set: true, Oldest: true})
 		sub.Close()
 		var out []Type
 		for _, r := range start.Replay {
@@ -161,7 +161,7 @@ func TestHubSubscribeWhilePublishing(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() { publishPipelines(h, n) })
 
-	sub, start := h.Subscribe(Filter{}, Cursor{ID: 0, Set: true})
+	sub, start := h.Subscribe(Filter{}, Cursor{Set: true, Oldest: true})
 	defer sub.Close()
 	got := ids(start.Replay)
 	wg.Wait()
@@ -190,7 +190,7 @@ func TestHubDropsTheTooSlow(t *testing.T) {
 	assert.ErrorIs(t, err, ErrTooSlow)
 
 	// it subscribes again from where it was and misses nothing
-	again, start := h.Subscribe(Filter{}, Cursor{ID: 0, Set: true})
+	again, start := h.Subscribe(Filter{}, Cursor{Set: true, Oldest: true})
 	defer again.Close()
 	assert.Len(t, start.Replay, 4)
 }
@@ -235,7 +235,7 @@ func TestHubResume(t *testing.T) {
 	}{
 		{"live goes on from the head", Cursor{}, first + 7},
 		{"a replay from its cursor", Cursor{ID: first + 5, Set: true}, first + 5},
-		{"every event kept from before the oldest", Cursor{ID: 0, Set: true}, first + 2},
+		{"every event kept from before the oldest", Cursor{Set: true, Oldest: true}, first + 2},
 		{"a reset from the head", Cursor{ID: first + 1, Set: true}, first + 7},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -254,7 +254,7 @@ func TestHubEnrichesBeforeTheID(t *testing.T) {
 	}})
 	publishPipelines(h, 2)
 
-	sub, start := h.Subscribe(Filter{}, Cursor{ID: 0, Set: true})
+	sub, start := h.Subscribe(Filter{}, Cursor{Set: true, Oldest: true})
 	defer sub.Close()
 	require.Len(t, start.Replay, 2)
 	assert.Equal(t, []int64{0, 0}, seen, "an event is enriched before it has an id")

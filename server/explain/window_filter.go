@@ -87,7 +87,7 @@ func newWindowFiller(step *model.Step, q WindowQuery) *windowFiller {
 
 // windowLine is the line n at time t of a window, its text cut.
 func windowLine(n int, t int64, text []byte, match bool) WindowLine {
-	return WindowLine{N: n, T: t, Text: truncateBytes(string(text), MaxWindowLineBytes), Match: match}
+	return WindowLine{N: n, TS: t, Text: truncateBytes(string(text), MaxWindowLineBytes), Match: match}
 }
 
 // add adds the line n at time t to the window if it is kept; false, with
@@ -169,7 +169,7 @@ func (f *windowFiller) put(l WindowLine) bool {
 }
 
 func (f *windowFiller) stop(next int, by string) bool {
-	f.window.Next, f.window.StoppedBy, f.full = next, by, true
+	f.window.NextFrom, f.window.StoppedBy, f.full = next, by, true
 	return false
 }
 

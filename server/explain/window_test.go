@@ -49,14 +49,14 @@ func TestWindowReadsOnlyItsLines(t *testing.T) {
 	got, err := w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 5000, Lines: 10})
 	require.NoError(t, err)
 	assert.Equal(t, []int{5000, 5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 5009}, numbers(got))
-	assert.Equal(t, 5010, got.Next)
+	assert.Equal(t, 5010, got.NextFrom)
 	assert.EqualValues(t, 11, logs.read.Load(), "the window and the line after it")
 
 	logs.read.Store(0)
 	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: -3, Lines: 10})
 	require.NoError(t, err)
 	assert.Equal(t, []int{9998, 9999, 10000}, numbers(got))
-	assert.Zero(t, got.Next)
+	assert.Zero(t, got.NextFrom)
 	assert.EqualValues(t, 3, logs.read.Load(), "from the end, only the end")
 }
 
@@ -130,27 +130,27 @@ func TestWindowMaxBytes(t *testing.T) {
 	got, err := w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, MaxBytes: 1000})
 	require.NoError(t, err)
 	assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7}, numbers(got), "7 × (100 + %d) bytes fit 1000", WindowLineBytes)
-	assert.Equal(t, 8, got.Next)
+	assert.Equal(t, 8, got.NextFrom)
 	assert.Equal(t, StoppedByBytes, got.StoppedBy)
 
 	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1})
 	require.NoError(t, err)
 	assert.Len(t, got.Lines, 20, "the default of %d bytes", DefaultWindowBytes)
-	assert.Zero(t, got.Next)
+	assert.Zero(t, got.NextFrom)
 	assert.Empty(t, got.StoppedBy, "the end of the log")
 
 	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, MaxBytes: 1})
 	require.NoError(t, err)
 	require.Equal(t, []int{1}, numbers(got), "at least %d bytes: the first line, cut", MinWindowBytes)
 	assert.LessOrEqual(t, len(got.Lines[0].Text), MinWindowBytes-WindowLineBytes)
-	assert.Equal(t, 2, got.Next)
+	assert.Equal(t, 2, got.NextFrom)
 }
 
 func TestWindowLinesHaveTheirTime(t *testing.T) {
 	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: numbered(5)}), nil)
 	got, err := w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 2, Lines: 2})
 	require.NoError(t, err)
-	assert.Equal(t, []WindowLine{{N: 2, T: 2, Text: "line 2"}, {N: 3, T: 3, Text: "line 3"}}, got.Lines)
+	assert.Equal(t, []WindowLine{{N: 2, TS: 2, Text: "line 2"}, {N: 3, TS: 3, Text: "line 3"}}, got.Lines)
 	assert.Equal(t, StoppedByLines, got.StoppedBy)
 }
 
@@ -174,9 +174,9 @@ func TestWindowRegexWithContext(t *testing.T) {
 	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, Regex: re, Context: 2, Lines: 8})
 	require.NoError(t, err)
 	assert.Equal(t, []int{3, 4, 5, 6, 7, 8, 9}, numbers(got))
-	assert.Equal(t, 13, got.Next)
+	assert.Equal(t, 13, got.NextFrom)
 	assert.Equal(t, StoppedByLines, got.StoppedBy)
-	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: got.Next, Regex: re, Context: 2})
+	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: got.NextFrom, Regex: re, Context: 2})
 	require.NoError(t, err)
 	assert.Equal(t, []int{13, 14, 15, 16, 17}, numbers(got))
 
@@ -198,7 +198,7 @@ func TestWindowAroundALine(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int{45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55}, numbers(got))
 	assert.Equal(t, 50, got.Around)
-	assert.Equal(t, 56, got.Next)
+	assert.Equal(t, 56, got.NextFrom)
 	assert.Equal(t, StoppedByLines, got.StoppedBy)
 
 	got, err = w.Window(t.Context(), step, WindowQuery{AroundLine: 50, Lines: 11, MaxBytes: MinWindowBytes})
@@ -207,7 +207,7 @@ func TestWindowAroundALine(t *testing.T) {
 	assert.Less(t, len(got.Lines), 11)
 	first, last := got.Lines[0].N, got.Lines[len(got.Lines)-1].N
 	assert.LessOrEqual(t, (last-50)-(50-first), 1, "about as many lines after it as before")
-	assert.Equal(t, last+1, got.Next)
+	assert.Equal(t, last+1, got.NextFrom)
 	assert.Equal(t, StoppedByBytes, got.StoppedBy)
 
 	got, err = w.Window(t.Context(), step, WindowQuery{AroundLine: 2, Lines: 11})
@@ -216,7 +216,7 @@ func TestWindowAroundALine(t *testing.T) {
 	got, err = w.Window(t.Context(), step, WindowQuery{AroundLine: 99, Lines: 11})
 	require.NoError(t, err)
 	assert.Equal(t, []int{94, 95, 96, 97, 98, 99, 100}, numbers(got), "to the end")
-	assert.Zero(t, got.Next)
+	assert.Zero(t, got.NextFrom)
 	got, err = w.Window(t.Context(), step, WindowQuery{AroundLine: 500, Lines: 11})
 	require.NoError(t, err)
 	assert.Empty(t, got.Lines, "past the end of the log")
@@ -243,11 +243,11 @@ func TestWindowMeta(t *testing.T) {
 	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: numbered(12)}), nil)
 	m, err := w.Meta(t.Context(), &model.Step{ID: 1, State: model.StatusRunning})
 	require.NoError(t, err)
-	assert.Equal(t, &LogMeta{StepID: 1, Status: "running", Lines: 12, Bytes: 9*6 + 3*7, Time: 12}, m)
+	assert.Equal(t, &LogMeta{StepID: 1, StepStatus: "running", LineCount: 12, Bytes: 9*6 + 3*7, LastLineTS: 12}, m)
 
 	m, err = w.Meta(t.Context(), &model.Step{ID: 2, State: model.StatusPending})
 	require.NoError(t, err)
-	assert.Equal(t, &LogMeta{StepID: 2, Status: "pending"}, m, "no log")
+	assert.Equal(t, &LogMeta{StepID: 2, StepStatus: "pending"}, m, "no log")
 }
 
 // metaLogs is a log store that tells the meta of a log.
@@ -277,13 +277,13 @@ func TestWindowRegexContextByBytes(t *testing.T) {
 	got, err := w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, Regex: re, Context: 2, MaxBytes: 700, Lines: 100})
 	require.NoError(t, err)
 	assert.Equal(t, []int{3, 4, 5, 6, 7}, numbers(got))
-	assert.Equal(t, 13, got.Next, "the context of the next match")
+	assert.Equal(t, 13, got.NextFrom, "the context of the next match")
 	assert.Equal(t, StoppedByBytes, got.StoppedBy)
 
 	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{From: 1, Regex: re, Context: 2, MaxBytes: MinWindowBytes, Lines: 100})
 	require.NoError(t, err)
 	assert.Equal(t, []int{3, 4}, numbers(got), "the context of the first match, as much as fits")
-	assert.Equal(t, 5, got.Next)
+	assert.Equal(t, 5, got.NextFrom)
 }
 
 func TestWindowAroundALongLine(t *testing.T) {
@@ -294,14 +294,14 @@ func TestWindowAroundALongLine(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []int{5}, numbers(got))
 	assert.Len(t, got.Lines[0].Text, MinWindowBytes-WindowLineBytes)
-	assert.Equal(t, 6, got.Next)
+	assert.Equal(t, 6, got.NextFrom)
 	assert.Equal(t, StoppedByBytes, got.StoppedBy)
 
 	got, err = w.Window(t.Context(), &model.Step{ID: 1}, WindowQuery{AroundLine: 500, Lines: 5})
 	require.NoError(t, err)
 	assert.Empty(t, got.Lines)
 	assert.Equal(t, 500, got.Around)
-	assert.Zero(t, got.Next)
+	assert.Zero(t, got.NextFrom)
 	assert.Empty(t, got.StoppedBy)
 }
 
@@ -317,7 +317,7 @@ func TestWindowAroundInTime(t *testing.T) {
 	require.NotEmpty(t, got.Lines)
 	assert.Less(t, len(got.Lines), 41)
 	assert.Equal(t, StoppedByTime, got.StoppedBy)
-	assert.Equal(t, got.Lines[len(got.Lines)-1].N+1, got.Next)
+	assert.Equal(t, got.Lines[len(got.Lines)-1].N+1, got.NextFrom)
 }
 
 // errLogs fails to read a log after its first line.
@@ -340,7 +340,7 @@ func TestWindowMetaReadFromTheLines(t *testing.T) {
 	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: log}), nil)
 	m, err := w.Meta(t.Context(), &model.Step{ID: 1})
 	require.NoError(t, err)
-	assert.Equal(t, &LogMeta{StepID: 1, Lines: 4, Bytes: 1, Time: 4}, m)
+	assert.Equal(t, &LogMeta{StepID: 1, LineCount: 4, Bytes: 1, LastLineTS: 4}, m)
 
 	_, err = NewWindows(errLogs{}, nil).Meta(t.Context(), &model.Step{ID: 1})
 	require.Error(t, err)

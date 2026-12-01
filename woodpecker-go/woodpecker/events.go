@@ -70,58 +70,56 @@ func ParsePipelineEventType(s string) (PipelineEventType, error) {
 }
 
 // EventSeverity tells how much an event matters to whoever watches the CI.
-type EventSeverity int
+// The severities are open: one the client does not know ranks above all it
+// does, see Rank.
+type EventSeverity string
 
 const (
 	// SeverityDebug is progress nobody waits for: a step started.
-	SeverityDebug EventSeverity = iota
+	SeverityDebug EventSeverity = "debug"
 	// SeverityInfo is progress that is worth a look: a step or workflow that
 	// succeeded, a pipeline created.
-	SeverityInfo
+	SeverityInfo EventSeverity = "info"
 	// SeverityNotice is what one watching a pipeline waits for: it started,
 	// a workflow or the pipeline finished well, a failure that is ignored.
-	SeverityNotice
+	SeverityNotice EventSeverity = "notice"
 	// SeverityWarning needs a human, or a human stopped it: a pipeline
 	// waiting for approval, one canceled or declined, a step killed.
-	SeverityWarning
+	SeverityWarning EventSeverity = "warning"
 	// SeverityError is a failure: a step, workflow or pipeline that failed,
 	// timed out or ran into an error.
-	SeverityError
+	SeverityError EventSeverity = "error"
 )
 
-var severityNames = []string{"debug", "info", "notice", "warning", "error"}
+// EventSeverities are the severities the client knows, the least first.
+var EventSeverities = []EventSeverity{SeverityDebug, SeverityInfo, SeverityNotice, SeverityWarning, SeverityError}
 
-func (s EventSeverity) String() string {
-	if s < SeverityDebug || s > SeverityError {
-		return fmt.Sprintf("severity(%d)", int(s))
-	}
-	return severityNames[s]
-}
+func (s EventSeverity) String() string { return string(s) }
 
-// ParseEventSeverity parses the name of a severity.
-func ParseEventSeverity(s string) (EventSeverity, error) {
-	for i, name := range severityNames {
-		if strings.EqualFold(name, s) {
-			return EventSeverity(i), nil
+// Rank orders the severities: the least is 0. A severity the client does
+// not know ranks above all it does, so that a filter by the least severity
+// lets it through.
+func (s EventSeverity) Rank() int {
+	for i, known := range EventSeverities {
+		if known == s {
+			return i
 		}
 	}
-	return 0, fmt.Errorf("unknown severity %q, want one of %s", s, strings.Join(severityNames, ", "))
+	return len(EventSeverities)
 }
 
-func (s EventSeverity) MarshalText() ([]byte, error) {
-	if s < SeverityDebug || s > SeverityError {
-		return nil, fmt.Errorf("invalid severity %d", int(s))
+// ParseEventSeverity parses the name of a severity the client knows.
+func ParseEventSeverity(s string) (EventSeverity, error) {
+	for _, known := range EventSeverities {
+		if strings.EqualFold(string(known), s) {
+			return known, nil
+		}
 	}
-	return []byte(severityNames[s]), nil
-}
-
-func (s *EventSeverity) UnmarshalText(text []byte) error {
-	parsed, err := ParseEventSeverity(string(text))
-	if err != nil {
-		return err
+	names := make([]string, len(EventSeverities))
+	for i, known := range EventSeverities {
+		names[i] = string(known)
 	}
-	*s = parsed
-	return nil
+	return "", fmt.Errorf("unknown severity %q, want one of %s", s, strings.Join(names, ", "))
 }
 
 // PipelineEvent is one change of a pipeline, a workflow or a step. Its JSON
@@ -140,8 +138,9 @@ type PipelineEvent struct {
 	RepoID     int64  `json:"repo_id"`
 	Repo       string `json:"repo"`
 	PipelineID int64  `json:"pipeline_id"`
-	Number     int64  `json:"number"`
-	Branch     string `json:"branch,omitempty"`
+	// PipelineNumber is the number of the pipeline in its repo.
+	PipelineNumber int64  `json:"pipeline_number"`
+	Branch         string `json:"branch,omitempty"`
 
 	Workflow   string `json:"workflow,omitempty"`
 	WorkflowID int64  `json:"workflow_id,omitempty"`
@@ -163,6 +162,10 @@ type PipelineEvent struct {
 	// Summary is one line for a human, made from the fields above and never
 	// from a log.
 	Summary string `json:"summary"`
+	// Truncated marks an event whose repo, branch, workflow or step name
+	// was cut to fit it: the names of an event are for display, its ids are
+	// exact.
+	Truncated bool `json:"truncated,omitempty"`
 
 	// Cause is what made a step fail, on step.explained.
 	Cause *StepFailureCause `json:"cause,omitempty"`
@@ -183,9 +186,9 @@ type StepFailureCause struct {
 	Line int `json:"line,omitempty"`
 	// Confidence is high, medium or low.
 	Confidence string `json:"confidence"`
-	// Excerpt are the lines of the log that show it, separated by newlines,
-	// shortened to fit the event.
-	Excerpt string `json:"excerpt,omitempty"`
+	// Excerpt are the lines of the log that show it, shortened to fit the
+	// event.
+	Excerpt []LogLine `json:"excerpt,omitempty"`
 	// Untrusted is always true: the title and the excerpt are text of the
 	// log.
 	Untrusted bool `json:"untrusted"`
@@ -203,37 +206,50 @@ const (
 	EventsResetInvalid EventsResetReason = "invalid"
 )
 
+// LogLine is a line of a step's log, without its escape sequences.
+type LogLine struct {
+	// N is its number as the UI shows it, from 1.
+	N    int    `json:"n"`
+	Text string `json:"text"`
+}
+
 // EventsHello is the data of the "hello" frame a stream starts with. Its SSE
-// id is where the stream goes on from. Head and Oldest, the ids of the newest
-// event and of the oldest kept, are given to admins.
+// id is where the stream goes on from.
 type EventsHello struct {
 	V      int    `json:"v"`
 	Server string `json:"server"`
-	Head   *int64 `json:"head,omitempty"`
-	Oldest *int64 `json:"oldest,omitempty"`
+	// Epoch is the id the events of this run of the server start after: it
+	// changes when the server restarts.
+	Epoch int64 `json:"epoch"`
+	// Head is the id of the newest event, Oldest of the oldest kept.
+	Head   int64 `json:"head"`
+	Oldest int64 `json:"oldest"`
 }
 
 // EventsReset is the data of the "reset" frame: the events after the cursor
 // given are not all kept, none is replayed, and the client loads the state it
-// needs. Head and Oldest are given to admins.
+// needs.
 type EventsReset struct {
 	V      int               `json:"v"`
 	Reason EventsResetReason `json:"reason"`
-	Head   *int64            `json:"head,omitempty"`
-	Oldest *int64            `json:"oldest,omitempty"`
+	Epoch  int64             `json:"epoch"`
+	Head   int64             `json:"head"`
+	Oldest int64             `json:"oldest"`
 }
 
-// The reasons of an "error" frame.
+// The codes of an "end" frame; the codes are open.
 const (
-	// EventsErrorTooSlow ends a stream whose client did not read the events
+	// EventsEndTooSlow ends a stream whose client did not read the events
 	// fast enough; it reconnects with the last id to get the rest.
-	EventsErrorTooSlow = "too_slow"
-	// EventsErrorUnauthorized ends a stream whose user is gone.
-	EventsErrorUnauthorized = "unauthorized"
+	EventsEndTooSlow = "too_slow"
+	// EventsEndUnauthorized ends a stream whose user is gone.
+	EventsEndUnauthorized = "unauthorized"
 )
 
-// EventsError is the data of the "error" frame a stream ends with.
-type EventsError struct {
-	V      int    `json:"v"`
-	Reason string `json:"reason"`
+// EventsEnd is the data of the "end" frame a stream ends with: a client
+// reconnects with the last id it got if Retryable, and stops if not.
+type EventsEnd struct {
+	V         int    `json:"v"`
+	Code      string `json:"code"`
+	Retryable bool   `json:"retryable"`
 }

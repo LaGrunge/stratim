@@ -280,8 +280,8 @@ type Store interface {
 	// BotTokenFindByHash gets the bot token whose secret has the hash.
 	BotTokenFindByHash(hash string) (*model.BotToken, error)
 	// BotTokenList lists the bot tokens of a user, of all users when
-	// ownerID is 0, newest first.
-	BotTokenList(ownerID int64, p *model.ListOptionsWithAll) ([]*model.BotToken, error)
+	// ownerID is 0, newest first: at most limit, below beforeID if not 0.
+	BotTokenList(ownerID, beforeID int64, limit int) ([]*model.BotToken, error)
 	// BotTokenRevoke revokes a bot token at (unix seconds) unless it is
 	// already, and reports whether it did.
 	BotTokenRevoke(id, at int64) (bool, error)
@@ -290,8 +290,8 @@ type Store interface {
 	BotTokenTouch(id, at int64) error
 	BotTokenCallAppend(*model.BotTokenCall) error
 	// BotTokenCallList lists the latest calls of a bot token, newest
-	// first.
-	BotTokenCallList(tokenID int64, limit int) ([]*model.BotTokenCall, error)
+	// first: at most limit, before the cursor if set.
+	BotTokenCallList(tokenID int64, before model.BotTokenCallCursor, limit int) ([]*model.BotTokenCall, error)
 	// BotTokenCallPurge deletes the calls made before (unix seconds), a
 	// batch at a time.
 	BotTokenCallPurge(before int64) (int64, error)

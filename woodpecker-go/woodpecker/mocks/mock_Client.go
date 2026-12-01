@@ -466,27 +466,27 @@ func (_c *MockClient_AgentUpdate_Call) RunAndReturn(run func(agent *woodpecker.A
 }
 
 // BotTokenCalls provides a mock function for the type MockClient
-func (_mock *MockClient) BotTokenCalls(id int64, limit int) ([]*woodpecker.BotTokenCall, error) {
-	ret := _mock.Called(id, limit)
+func (_mock *MockClient) BotTokenCalls(id int64, opt woodpecker.BotTokenCallListOptions) (*woodpecker.BotTokenCallPage, error) {
+	ret := _mock.Called(id, opt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BotTokenCalls")
 	}
 
-	var r0 []*woodpecker.BotTokenCall
+	var r0 *woodpecker.BotTokenCallPage
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int) ([]*woodpecker.BotTokenCall, error)); ok {
-		return returnFunc(id, limit)
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.BotTokenCallListOptions) (*woodpecker.BotTokenCallPage, error)); ok {
+		return returnFunc(id, opt)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int) []*woodpecker.BotTokenCall); ok {
-		r0 = returnFunc(id, limit)
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.BotTokenCallListOptions) *woodpecker.BotTokenCallPage); ok {
+		r0 = returnFunc(id, opt)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*woodpecker.BotTokenCall)
+			r0 = ret.Get(0).(*woodpecker.BotTokenCallPage)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int) error); ok {
-		r1 = returnFunc(id, limit)
+	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.BotTokenCallListOptions) error); ok {
+		r1 = returnFunc(id, opt)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -500,20 +500,20 @@ type MockClient_BotTokenCalls_Call struct {
 
 // BotTokenCalls is a helper method to define mock.On call
 //   - id int64
-//   - limit int
-func (_e *MockClient_Expecter) BotTokenCalls(id any, limit any) *MockClient_BotTokenCalls_Call {
-	return &MockClient_BotTokenCalls_Call{Call: _e.mock.On("BotTokenCalls", id, limit)}
+//   - opt woodpecker.BotTokenCallListOptions
+func (_e *MockClient_Expecter) BotTokenCalls(id any, opt any) *MockClient_BotTokenCalls_Call {
+	return &MockClient_BotTokenCalls_Call{Call: _e.mock.On("BotTokenCalls", id, opt)}
 }
 
-func (_c *MockClient_BotTokenCalls_Call) Run(run func(id int64, limit int)) *MockClient_BotTokenCalls_Call {
+func (_c *MockClient_BotTokenCalls_Call) Run(run func(id int64, opt woodpecker.BotTokenCallListOptions)) *MockClient_BotTokenCalls_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
-		var arg1 int
+		var arg1 woodpecker.BotTokenCallListOptions
 		if args[1] != nil {
-			arg1 = args[1].(int)
+			arg1 = args[1].(woodpecker.BotTokenCallListOptions)
 		}
 		run(
 			arg0,
@@ -523,12 +523,12 @@ func (_c *MockClient_BotTokenCalls_Call) Run(run func(id int64, limit int)) *Moc
 	return _c
 }
 
-func (_c *MockClient_BotTokenCalls_Call) Return(botTokenCalls []*woodpecker.BotTokenCall, err error) *MockClient_BotTokenCalls_Call {
-	_c.Call.Return(botTokenCalls, err)
+func (_c *MockClient_BotTokenCalls_Call) Return(botTokenCallPage *woodpecker.BotTokenCallPage, err error) *MockClient_BotTokenCalls_Call {
+	_c.Call.Return(botTokenCallPage, err)
 	return _c
 }
 
-func (_c *MockClient_BotTokenCalls_Call) RunAndReturn(run func(id int64, limit int) ([]*woodpecker.BotTokenCall, error)) *MockClient_BotTokenCalls_Call {
+func (_c *MockClient_BotTokenCalls_Call) RunAndReturn(run func(id int64, opt woodpecker.BotTokenCallListOptions) (*woodpecker.BotTokenCallPage, error)) *MockClient_BotTokenCalls_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -596,27 +596,27 @@ func (_c *MockClient_BotTokenCreate_Call) RunAndReturn(run func(opt woodpecker.B
 }
 
 // BotTokenList provides a mock function for the type MockClient
-func (_mock *MockClient) BotTokenList() ([]*woodpecker.BotToken, error) {
-	ret := _mock.Called()
+func (_mock *MockClient) BotTokenList(opt woodpecker.BotTokenListOptions) (*woodpecker.BotTokenPage, error) {
+	ret := _mock.Called(opt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BotTokenList")
 	}
 
-	var r0 []*woodpecker.BotToken
+	var r0 *woodpecker.BotTokenPage
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func() ([]*woodpecker.BotToken, error)); ok {
-		return returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.BotTokenListOptions) (*woodpecker.BotTokenPage, error)); ok {
+		return returnFunc(opt)
 	}
-	if returnFunc, ok := ret.Get(0).(func() []*woodpecker.BotToken); ok {
-		r0 = returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.BotTokenListOptions) *woodpecker.BotTokenPage); ok {
+		r0 = returnFunc(opt)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*woodpecker.BotToken)
+			r0 = ret.Get(0).(*woodpecker.BotTokenPage)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func() error); ok {
-		r1 = returnFunc()
+	if returnFunc, ok := ret.Get(1).(func(woodpecker.BotTokenListOptions) error); ok {
+		r1 = returnFunc(opt)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -629,23 +629,30 @@ type MockClient_BotTokenList_Call struct {
 }
 
 // BotTokenList is a helper method to define mock.On call
-func (_e *MockClient_Expecter) BotTokenList() *MockClient_BotTokenList_Call {
-	return &MockClient_BotTokenList_Call{Call: _e.mock.On("BotTokenList")}
+//   - opt woodpecker.BotTokenListOptions
+func (_e *MockClient_Expecter) BotTokenList(opt any) *MockClient_BotTokenList_Call {
+	return &MockClient_BotTokenList_Call{Call: _e.mock.On("BotTokenList", opt)}
 }
 
-func (_c *MockClient_BotTokenList_Call) Run(run func()) *MockClient_BotTokenList_Call {
+func (_c *MockClient_BotTokenList_Call) Run(run func(opt woodpecker.BotTokenListOptions)) *MockClient_BotTokenList_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run()
+		var arg0 woodpecker.BotTokenListOptions
+		if args[0] != nil {
+			arg0 = args[0].(woodpecker.BotTokenListOptions)
+		}
+		run(
+			arg0,
+		)
 	})
 	return _c
 }
 
-func (_c *MockClient_BotTokenList_Call) Return(botTokens []*woodpecker.BotToken, err error) *MockClient_BotTokenList_Call {
-	_c.Call.Return(botTokens, err)
+func (_c *MockClient_BotTokenList_Call) Return(botTokenPage *woodpecker.BotTokenPage, err error) *MockClient_BotTokenList_Call {
+	_c.Call.Return(botTokenPage, err)
 	return _c
 }
 
-func (_c *MockClient_BotTokenList_Call) RunAndReturn(run func() ([]*woodpecker.BotToken, error)) *MockClient_BotTokenList_Call {
+func (_c *MockClient_BotTokenList_Call) RunAndReturn(run func(opt woodpecker.BotTokenListOptions) (*woodpecker.BotTokenPage, error)) *MockClient_BotTokenList_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1810,6 +1817,61 @@ func (_c *MockClient_LogsPurge_Call) Return(err error) *MockClient_LogsPurge_Cal
 }
 
 func (_c *MockClient_LogsPurge_Call) RunAndReturn(run func(repoID int64, pipeline int64) error) *MockClient_LogsPurge_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Meta provides a mock function for the type MockClient
+func (_mock *MockClient) Meta() (*woodpecker.Meta, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Meta")
+	}
+
+	var r0 *woodpecker.Meta
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (*woodpecker.Meta, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() *woodpecker.Meta); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.Meta)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_Meta_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Meta'
+type MockClient_Meta_Call struct {
+	*mock.Call
+}
+
+// Meta is a helper method to define mock.On call
+func (_e *MockClient_Expecter) Meta() *MockClient_Meta_Call {
+	return &MockClient_Meta_Call{Call: _e.mock.On("Meta")}
+}
+
+func (_c *MockClient_Meta_Call) Run(run func()) *MockClient_Meta_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockClient_Meta_Call) Return(meta *woodpecker.Meta, err error) *MockClient_Meta_Call {
+	_c.Call.Return(meta, err)
+	return _c
+}
+
+func (_c *MockClient_Meta_Call) RunAndReturn(run func() (*woodpecker.Meta, error)) *MockClient_Meta_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3502,23 +3564,23 @@ func (_c *MockClient_PipelineQueue_Call) RunAndReturn(run func() ([]*woodpecker.
 }
 
 // PipelineRestart provides a mock function for the type MockClient
-func (_mock *MockClient) PipelineRestart(pipelineID int64, opt woodpecker.PipelineRestartOptions) (*woodpecker.Pipeline, error) {
+func (_mock *MockClient) PipelineRestart(pipelineID int64, opt woodpecker.PipelineRestartOptions) (*woodpecker.PipelineSummary, error) {
 	ret := _mock.Called(pipelineID, opt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PipelineRestart")
 	}
 
-	var r0 *woodpecker.Pipeline
+	var r0 *woodpecker.PipelineSummary
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.PipelineRestartOptions) (*woodpecker.Pipeline, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.PipelineRestartOptions) (*woodpecker.PipelineSummary, error)); ok {
 		return returnFunc(pipelineID, opt)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.PipelineRestartOptions) *woodpecker.Pipeline); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.PipelineRestartOptions) *woodpecker.PipelineSummary); ok {
 		r0 = returnFunc(pipelineID, opt)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*woodpecker.Pipeline)
+			r0 = ret.Get(0).(*woodpecker.PipelineSummary)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.PipelineRestartOptions) error); ok {
@@ -3559,12 +3621,12 @@ func (_c *MockClient_PipelineRestart_Call) Run(run func(pipelineID int64, opt wo
 	return _c
 }
 
-func (_c *MockClient_PipelineRestart_Call) Return(pipeline *woodpecker.Pipeline, err error) *MockClient_PipelineRestart_Call {
-	_c.Call.Return(pipeline, err)
+func (_c *MockClient_PipelineRestart_Call) Return(pipelineSummary *woodpecker.PipelineSummary, err error) *MockClient_PipelineRestart_Call {
+	_c.Call.Return(pipelineSummary, err)
 	return _c
 }
 
-func (_c *MockClient_PipelineRestart_Call) RunAndReturn(run func(pipelineID int64, opt woodpecker.PipelineRestartOptions) (*woodpecker.Pipeline, error)) *MockClient_PipelineRestart_Call {
+func (_c *MockClient_PipelineRestart_Call) RunAndReturn(run func(pipelineID int64, opt woodpecker.PipelineRestartOptions) (*woodpecker.PipelineSummary, error)) *MockClient_PipelineRestart_Call {
 	_c.Call.Return(run)
 	return _c
 }

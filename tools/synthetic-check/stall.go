@@ -147,7 +147,7 @@ func readStalls(ctx context.Context, client woodpecker.Client, pipelineID int64)
 	stream, err := client.PipelineEvents(ctx, woodpecker.PipelineEventsOptions{
 		PipelineID:  pipelineID,
 		Types:       []woodpecker.PipelineEventType{woodpecker.PipelineStarted, woodpecker.StepStalled, woodpecker.StepResumed},
-		LastEventID: "0", // all the server keeps
+		LastEventID: woodpecker.EventsCursorOldest, // all the server keeps
 	})
 	if err != nil {
 		return nil, err

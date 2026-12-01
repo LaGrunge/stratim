@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export type BotScope = 'read' | 'restart';
+// the scopes and statuses are open: a newer server may tell others
+export type BotScope = 'read' | 'restart' | (string & {});
 
-export type BotTokenStatus = 'active' | 'expired' | 'revoked';
+export type BotTokenStatus = 'active' | 'expired' | 'revoked' | (string & {});
 
 // A bot token as the API shows it: never its secret.
 export interface BotToken {
@@ -26,12 +27,18 @@ export interface BotToken {
   scopes: BotScope[];
   // the repos it is restricted to; none is all those of its owner
   repo_ids: number[];
-  // unix seconds; 0 is never
-  created: number;
-  expires: number;
-  last_used: number;
-  revoked: number;
+  // RFC 3339; last_used_at and revoked_at are left out until it is so
+  created_at: string;
+  expires_at: string;
+  last_used_at?: string;
+  revoked_at?: string;
   status: BotTokenStatus;
+}
+
+// A page of bot tokens, newest first; next_cursor asks for the next one.
+export interface BotTokenPage {
+  items: BotToken[];
+  next_cursor?: string;
 }
 
 // A bot token just created, with its secret: the only time it is told.

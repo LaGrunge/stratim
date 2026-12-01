@@ -4,6 +4,6 @@ id: 1793934000000040
 event: hello
 data: {"v":1,"server":"https://ci.example.test"}
 
-event: error
-data: {"v":1,"reason":"unauthorized"}
+event: end
+data: {"v":1,"code":"unauthorized","retryable":false}
 

@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -27,43 +28,45 @@ const (
 )
 
 // PipelineView is a pipeline as API v2 tells of it: the twin of the
-// server's view.PipelineView. Its repo and branch are cut as the events cut
-// them, and its fields are named as theirs.
+// server's view.PipelineView, its fields named as the events name theirs.
+// The times are left zero until they are so.
 type PipelineView struct {
 	ID     int64  `json:"id"`
 	RepoID int64  `json:"repo_id"`
 	Repo   string `json:"repo"`
 	Number int64  `json:"number"`
-	Event  string `json:"event"`
-	Branch string `json:"branch,omitempty"`
-	Commit string `json:"commit"`
+	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
+	Trigger string `json:"trigger"`
+	Branch  string `json:"branch,omitempty"`
+	Commit  string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
 	// Title is the first line of the commit message or the pull request's
 	// title, cut to 200 characters: text of whoever wrote it.
-	Title    string `json:"title,omitempty"`
-	Author   string `json:"author,omitempty"`
-	Status   string `json:"status"`
-	Created  int64  `json:"created"`
-	Started  int64  `json:"started,omitempty"`
-	Finished int64  `json:"finished,omitempty"`
-	// Steps are the steps that are not skipped, StepsOK the ones that
+	Title      string    `json:"title,omitempty"`
+	Author     string    `json:"author,omitempty"`
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at,omitzero"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	// StepsTotal are the steps that are not skipped, StepsOK the ones that
 	// succeeded and StepsFailed the ones that failed, their failure not
 	// ignored.
-	Steps       int `json:"steps"`
+	StepsTotal  int `json:"steps_total"`
 	StepsOK     int `json:"steps_ok"`
 	StepsFailed int `json:"steps_failed"`
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
-	// Failed are the first 5 steps that failed, their failure not ignored.
-	Failed []StepView `json:"failed,omitempty"`
+	// FailedSteps are the first 5 steps that failed, their failure not
+	// ignored.
+	FailedSteps []StepView `json:"failed_steps,omitempty"`
 	// URL is the page of the pipeline on the server; CommitURL the page of
-	// its commit on the forge, if the forge tells it; PullRequestURL the page of its
-	// pull request on the forge.
+	// its commit on the forge, if the forge tells it; PullRequestURL the
+	// page of its pull request on the forge.
 	URL            string `json:"url"`
 	CommitURL      string `json:"commit_url,omitempty"`
-	PullRequestURL string `json:"pr_url,omitempty"`
+	PullRequestURL string `json:"pull_request_url,omitempty"`
 }
 
 // StepView is a step as API v2 tells of it.
@@ -76,9 +79,9 @@ type StepView struct {
 	// ExitCode is set once a step that started ended.
 	ExitCode *int `json:"exit_code,omitempty"`
 	// Ignored marks a failed step whose failure does not fail its workflow.
-	Ignored  bool  `json:"ignored,omitempty"`
-	Started  int64 `json:"started,omitempty"`
-	Finished int64 `json:"finished,omitempty"`
+	Ignored    bool      `json:"ignored,omitempty"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
 	// DurationS is how long it ran, once it ended.
 	DurationS *int64 `json:"duration_s,omitempty"`
 	Error     string `json:"error,omitempty"`
@@ -86,13 +89,13 @@ type StepView struct {
 
 // WorkflowView is a workflow of a PipelineSummary, with its steps.
 type WorkflowView struct {
-	ID       int64      `json:"id"`
-	Name     string     `json:"name"`
-	Status   string     `json:"status"`
-	Started  int64      `json:"started,omitempty"`
-	Finished int64      `json:"finished,omitempty"`
-	Error    string     `json:"error,omitempty"`
-	Steps    []StepView `json:"steps"`
+	ID         int64      `json:"id"`
+	Name       string     `json:"name"`
+	Status     string     `json:"status"`
+	StartedAt  time.Time  `json:"started_at,omitzero"`
+	FinishedAt time.Time  `json:"finished_at,omitzero"`
+	Error      string     `json:"error,omitempty"`
+	Steps      []StepView `json:"steps"`
 }
 
 // PipelineSummary is a pipeline with its workflows and their steps, as it

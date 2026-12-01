@@ -108,13 +108,13 @@ type FollowedFrame struct {
 }
 
 // EventsEndedError is a stream the server ended for good, e.g. with the
-// reason unauthorized.
+// code unauthorized.
 type EventsEndedError struct {
-	Reason string
+	Code string
 }
 
 func (e *EventsEndedError) Error() string {
-	return "the server ended the event stream: " + e.Reason
+	return "the server ended the event stream: " + e.Code
 }
 
 // EventsGaveUpError is a follower that gave up reconnecting.
@@ -130,15 +130,20 @@ func (e *EventsGaveUpError) Error() string {
 func (e *EventsGaveUpError) Unwrap() error { return e.Err }
 
 // IsRetryableEventsError tells whether an error to connect to a stream, or
-// to wait, may go away on its own: an error of the connection, a timeout,
-// 408, 429 or a 5xx. A 4xx such as 401 or 404 does not.
+// to wait, may go away on its own: an error of the connection, or an error
+// of API v2 the server tells retryable; without one, a timeout, 408, 429 or
+// a 5xx other than 501. A 4xx such as 401 or 404 does not, nor a feature
+// the server does not offer.
 func IsRetryableEventsError(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrEventsFrameTooLarge) {
 		return false
 	}
 	if clientErr, ok := errors.AsType[*ClientError](err); ok {
+		if clientErr.Code != "" {
+			return clientErr.Retryable
+		}
 		return clientErr.StatusCode == http.StatusRequestTimeout || clientErr.StatusCode == http.StatusTooManyRequests ||
-			clientErr.StatusCode >= http.StatusInternalServerError
+			clientErr.StatusCode >= http.StatusInternalServerError && clientErr.StatusCode != http.StatusNotImplemented
 	}
 	if _, ok := errors.AsType[*EventsEndedError](err); ok {
 		return false
@@ -305,15 +310,15 @@ func (f *EventsFollower) take(raw *EventsFrame) (*FollowedFrame, error) {
 			frame.Reset.Reason = eventsUnknownReason
 		}
 		return frame, nil
-	case EventsFrameError:
-		var e EventsError
-		if raw.Decode(&e) != nil || e.Reason == "" {
-			e.Reason = eventsUnknownReason
+	case EventsFrameEnd:
+		var e EventsEnd
+		if raw.Decode(&e) != nil || e.Code == "" {
+			e.Code = eventsUnknownReason
 		}
-		if e.Reason == EventsErrorTooSlow {
+		if e.Code == EventsEndTooSlow || e.Retryable {
 			f.tooSlow++
 			f.drop()
-			f.cause = errors.New("the server dropped the stream as too slow")
+			f.cause = errors.New("the server ended the stream: " + e.Code)
 			f.wait = 0
 			if f.tooSlow > 1 {
 				f.wait = f.opt.Jitter(EventsBackoff(f.retry, f.tooSlow-1, f.opt.MaxBackoff))
@@ -321,10 +326,10 @@ func (f *EventsFollower) take(raw *EventsFrame) (*FollowedFrame, error) {
 			return nil, nil
 		}
 		f.Close()
-		return nil, &EventsEndedError{Reason: e.Reason}
+		return nil, &EventsEndedError{Code: e.Code}
 	}
-	if len(raw.Data) == 0 {
-		return nil, nil
+	if !raw.IsPipelineEvent() {
+		return nil, nil // a frame it does not know, or a ping
 	}
 	frame.Kind, frame.Event = FollowedEvent, new(PipelineEvent)
 	if err := decodePipelineEvent(raw.Data, frame.Event); err != nil {
@@ -429,25 +434,10 @@ func (f *EventsFollower) Close() {
 	f.drop()
 }
 
-// decodePipelineEvent decodes an event of the stream. A severity it does not
-// know, of a newer server, reads as the highest known one, error, so that
-// the event is neither lost nor hidden below a least severity.
+// decodePipelineEvent decodes an event of the stream.
 func decodePipelineEvent(data []byte, e *PipelineEvent) error {
-	err := json.Unmarshal(data, e)
-	if err == nil {
-		return nil
-	}
-	var lenient struct {
-		PipelineEvent
-		Severity string `json:"severity"`
-	}
-	if json.Unmarshal(data, &lenient) != nil {
+	if err := json.Unmarshal(data, e); err != nil {
 		return fmt.Errorf("decode event: %w", err)
-	}
-	*e = lenient.PipelineEvent
-	e.Severity = SeverityError
-	if severity, err := ParseEventSeverity(lenient.Severity); err == nil {
-		e.Severity = severity
 	}
 	return nil
 }

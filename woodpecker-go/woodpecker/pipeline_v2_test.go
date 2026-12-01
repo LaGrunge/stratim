@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,8 +30,9 @@ func TestPipelineFind(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v2/pipelines", r.URL.Path)
 		got = r.URL.Query()
-		_, _ = w.Write([]byte(`{"items":[{"id":812,"number":345,"status":"failure","pr_url":"https://forge/pull/7",` +
-			`"failed":[{"id":9,"name":"test","workflow":"build","status":"failure","exit_code":0,"duration_s":31}],"eta_s":60}],` +
+		_, _ = w.Write([]byte(`{"items":[{"id":812,"number":345,"status":"failure","pull_request_url":"https://forge/pull/7",` +
+			`"created_at":"2026-12-01T10:00:00Z",` +
+			`"failed_steps":[{"id":9,"name":"test","workflow":"build","status":"failure","exit_code":0,"duration_s":31}],"eta_s":60}],` +
 			`"next_cursor":"811","event_id":42}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -45,10 +47,12 @@ func TestPipelineFind(t *testing.T) {
 	require.Len(t, page.Items, 1)
 	item := page.Items[0]
 	assert.Equal(t, "https://forge/pull/7", item.PullRequestURL)
-	require.Len(t, item.Failed, 1)
-	require.NotNil(t, item.Failed[0].ExitCode)
-	assert.Equal(t, 0, *item.Failed[0].ExitCode, "an exit code of 0 kept")
-	assert.Equal(t, int64(31), *item.Failed[0].DurationS)
+	assert.Equal(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), item.CreatedAt.UTC())
+	assert.True(t, item.FinishedAt.IsZero(), "a time left out")
+	require.Len(t, item.FailedSteps, 1)
+	require.NotNil(t, item.FailedSteps[0].ExitCode)
+	assert.Equal(t, 0, *item.FailedSteps[0].ExitCode, "an exit code of 0 kept")
+	assert.Equal(t, int64(31), *item.FailedSteps[0].DurationS)
 	assert.Equal(t, int64(60), *item.ETAS)
 	assert.Equal(t, "811", page.NextCursor)
 	assert.Equal(t, int64(42), page.EventID)

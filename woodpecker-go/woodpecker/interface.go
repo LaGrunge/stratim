@@ -121,15 +121,20 @@ type Client interface {
 	PipelineEvents(ctx context.Context, opt PipelineEventsOptions) (EventsFrameReader, error)
 
 	// PipelineRestart restarts the pipeline with the id over /api/v2, which
-	// a bot token with the restart scope may call.
-	PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*Pipeline, error)
+	// a bot token with the restart scope may call; it returns the pipeline
+	// it made.
+	PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*PipelineSummary, error)
+
+	// Meta tells what to expect of API v2: its stability, the values of its
+	// enums, which are open, and its limits.
+	Meta() (*Meta, error)
 
 	// Whoami tells who the requests of the client are made by: the user, and
 	// the bot token if any.
 	Whoami() (*Whoami, error)
 
-	// BotTokenList lists the bot tokens of the user.
-	BotTokenList() ([]*BotToken, error)
+	// BotTokenList lists a page of the bot tokens of the user.
+	BotTokenList(opt BotTokenListOptions) (*BotTokenPage, error)
 
 	// BotTokenCreate creates a bot token of the user; the result carries its
 	// secret, which the server never tells again.
@@ -138,8 +143,8 @@ type Client interface {
 	// BotTokenRevoke revokes a bot token.
 	BotTokenRevoke(id int64) error
 
-	// BotTokenCalls lists the latest calls made with a bot token.
-	BotTokenCalls(id int64, limit int) ([]*BotTokenCall, error)
+	// BotTokenCalls lists a page of the latest calls made with a bot token.
+	BotTokenCalls(id int64, opt BotTokenCallListOptions) (*BotTokenCallPage, error)
 
 	// PipelineStop stops the given pipeline.
 	PipelineStop(repoID, pipeline int64) error

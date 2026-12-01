@@ -85,7 +85,7 @@ type BotToken struct {
 	Expires  int64 `json:"expires"   xorm:"'expires'"`
 	LastUsed int64 `json:"last_used" xorm:"'last_used'"`
 	Revoked  int64 `json:"revoked"   xorm:"'revoked'"`
-} //	@name	BotToken
+}
 
 // TableName return database table name for xorm.
 func (BotToken) TableName() string {
@@ -100,6 +100,9 @@ const (
 	BotTokenExpired BotTokenStatus = "expired"
 	BotTokenRevoked BotTokenStatus = "revoked"
 )
+
+// BotTokenStatuses are all statuses of a bot token.
+var BotTokenStatuses = []BotTokenStatus{BotTokenActive, BotTokenExpired, BotTokenRevoked}
 
 // Status tells whether the token is active at now.
 func (t *BotToken) Status(now time.Time) BotTokenStatus {
@@ -191,7 +194,13 @@ type BotTokenCall struct {
 	// Reason is the reason of a write the caller gave, or why the call was
 	// refused.
 	Reason string `json:"reason" xorm:"varchar(255) 'reason'"`
-} //	@name	BotTokenCall
+}
+
+// BotTokenCallCursor is where a list of calls goes on: after the call with
+// ID, made at Created; none when ID is 0.
+type BotTokenCallCursor struct {
+	Created, ID int64
+}
 
 // TableName return database table name for xorm.
 func (BotTokenCall) TableName() string {

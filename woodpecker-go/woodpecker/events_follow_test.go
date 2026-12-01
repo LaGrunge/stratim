@@ -155,11 +155,11 @@ func TestEventsFollowerFatal(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, http.StatusNotFound, clientErr.StatusCode)
 		}},
-		{"unauthorized", scriptedStream{body: testHello + "event: error\ndata: {\"v\":1,\"reason\":\"unauthorized\"}\n\n"}, func(t *testing.T, err error) {
-			assert.Equal(t, &EventsEndedError{Reason: EventsErrorUnauthorized}, err)
+		{"unauthorized", scriptedStream{body: testHello + "event: end\ndata: {\"v\":1,\"code\":\"unauthorized\"}\n\n"}, func(t *testing.T, err error) {
+			assert.Equal(t, &EventsEndedError{Code: EventsEndUnauthorized}, err)
 		}},
-		{"malformed error", scriptedStream{body: testHello + "event: error\ndata: {\n\n"}, func(t *testing.T, err error) {
-			assert.Equal(t, &EventsEndedError{Reason: "unknown"}, err)
+		{"malformed error", scriptedStream{body: testHello + "event: end\ndata: {\n\n"}, func(t *testing.T, err error) {
+			assert.Equal(t, &EventsEndedError{Code: "unknown"}, err)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -211,7 +211,7 @@ func TestEventsFollowerQuietAfterHello(t *testing.T) {
 }
 
 func TestEventsFollowerTooSlow(t *testing.T) {
-	tooSlow := testHello + testEvent + "event: error\ndata: {\"v\":1,\"reason\":\"too_slow\"}\n\n"
+	tooSlow := testHello + testEvent + "event: end\ndata: {\"v\":1,\"code\":\"too_slow\",\"retryable\":true}\n\n"
 	srv := &streamServer{script: []scriptedStream{{body: tooSlow}, {body: tooSlow}, {body: tooSlow}, {body: testHello, hold: true}}}
 	f, delays := follow(t, srv, EventsFollowOptions{})
 	for range 3 {
@@ -238,7 +238,8 @@ func TestEventsFollowerFrames(t *testing.T) {
 	require.Error(t, frame.Err)
 	frame = nextKind(t, f)
 	assert.Equal(t, FollowedEvent, frame.Kind)
-	assert.Equal(t, SeverityError, frame.Event.Severity, "a severity of a newer server reads as the highest")
+	assert.Equal(t, EventSeverity("critical"), frame.Event.Severity, "a severity of a newer server is kept")
+	assert.Greater(t, frame.Event.Severity.Rank(), SeverityError.Rank(), "and ranks as the highest")
 	assert.Equal(t, StatusSuccess, frame.Event.Status)
 	assert.Equal(t, PipelineFinished, frame.Event.Type)
 	assert.Equal(t, "43", f.Cursor())

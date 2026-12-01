@@ -139,7 +139,7 @@ func TestRecordAndPurge(t *testing.T) {
 	})
 	Record(s, &model.BotTokenCall{TokenID: 1, Created: now.Unix()})
 
-	calls, err := s.BotTokenCallList(1, 10)
+	calls, err := s.BotTokenCallList(1, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
 	require.Len(t, calls, 2)
 	old := calls[1]
@@ -149,12 +149,12 @@ func TestRecordAndPurge(t *testing.T) {
 
 	// a call with a token that is not known has no row
 	RecordUnknown(&model.BotTokenCall{Created: now.Unix(), Reason: ReasonUnknown})
-	calls, err = s.BotTokenCallList(0, 10)
+	calls, err = s.BotTokenCallList(0, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
 	assert.Empty(t, calls)
 
 	Purge(s, 24*time.Hour, now)
-	calls, err = s.BotTokenCallList(1, 10)
+	calls, err = s.BotTokenCallList(1, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
 	assert.Len(t, calls, 1)
 }

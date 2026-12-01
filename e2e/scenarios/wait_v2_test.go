@@ -30,7 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
-	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -58,11 +57,17 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 
 	// blocked: the wait times out
 	started := time.Now()
-	resp := env.WaitV2(t, created.ID, "timeout=1")
+	resp := env.WaitV2(t, created.ID, "timeout_s=1")
+	timedOut, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.GreaterOrEqual(t, time.Since(started), time.Second)
-	assert.Equal(t, "#1 blocked · 0/3 ok", resp.Header.Get(api.WaitSummaryHeader), "golden summary")
+	var waited view.WaitResult
+	require.NoError(t, json.Unmarshal(timedOut, &waited))
+	assert.False(t, waited.Done)
+	assert.Equal(t, view.WaitTimeout, waited.Reason)
+	assert.Equal(t, "#1 blocked · 0/3 ok", waited.Summary, "golden summary")
 
 	// a wait that runs while the pipeline does
 	subscribers := env.Events.Subscribers()
@@ -72,7 +77,7 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		resp := env.WaitV2(t, created.ID, "until=finished&timeout=60")
+		resp := env.WaitV2(t, created.ID, "until=finished&timeout_s=60")
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
 		done <- answer{resp.StatusCode, string(body)}
@@ -94,19 +99,21 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 
 	var result view.WaitResult
 	require.NoError(t, json.Unmarshal([]byte(got.body), &result))
+	assert.True(t, result.Done)
 	assert.True(t, result.Met)
 	assert.Equal(t, events.ReasonPipelineFinished, result.Reason)
 	assert.Equal(t, "#1 success · 3/3 ok", result.Summary, "golden summary")
 	assert.Equal(t, view.PipelineView{
 		ID: created.ID, RepoID: env.Fixtures.Repo.ID, Repo: env.Fixtures.Repo.FullName, Number: 1,
-		Event: string(created.Event), Branch: created.Branch, Commit: created.Commit, Title: result.Pipeline.Title,
+		Trigger: string(created.Event), Branch: created.Branch, Commit: created.Commit, Title: result.Pipeline.Title,
 		Author: created.Author, Status: "success",
-		Created: created.Created, Started: result.Pipeline.Started, Finished: result.Pipeline.Finished,
-		Steps: 3, StepsOK: 3, URL: result.Pipeline.URL,
+		CreatedAt: view.TimeAt(created.Created), StartedAt: result.Pipeline.StartedAt, FinishedAt: result.Pipeline.FinishedAt,
+		StepsTotal: 3, StepsOK: 3, URL: result.Pipeline.URL,
 	}, result.Pipeline)
+	assert.NotEmpty(t, result.Pipeline.FinishedAt)
 	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/repos/%d/pipeline/1", env.Fixtures.Repo.ID))
-	var e events.Event
-	require.NoError(t, json.Unmarshal(result.Event, &e))
+	require.NotNil(t, result.Event)
+	e := *result.Event
 	assert.Equal(t, events.PipelineFinished, e.Type)
 	assert.Equal(t, created.ID, e.PipelineID)
 
@@ -134,7 +141,7 @@ func TestWaitV2SyntheticPipeline(t *testing.T) {
 
 	got, err := env.WaitV2Client(t).PipelineWait(created.ID, woodpecker.PipelineWaitOptions{Until: woodpecker.PipelineWaitFailed, TimeoutS: 60})
 	require.NoError(t, err)
-	require.False(t, got.TimedOut)
+	require.True(t, got.Done)
 	assert.False(t, got.Met, "the timeout's failure is ignored")
 	assert.Equal(t, woodpecker.PipelineWaitReasonPipelineFinished, got.Reason)
 	assert.Equal(t, "failed", got.Until)
@@ -155,8 +162,7 @@ func TestWaitV2WireTypes(t *testing.T) {
 		assert.Equal(t, jsonFields(pair[0]), jsonFields(pair[1]), "%s", pair[0])
 	}
 
-	// the event is the stream's JSON on the server, decoded on the client;
-	// the client's TimedOut is not on the wire
+	// the event is the stream's JSON on the server, decoded on the client
 	names := func(ty reflect.Type) []string {
 		var out []string
 		for f := range ty.Fields() {
@@ -168,7 +174,6 @@ func TestWaitV2WireTypes(t *testing.T) {
 	}
 	assert.Equal(t, names(reflect.TypeFor[view.WaitResult]()), names(reflect.TypeFor[woodpecker.PipelineWaitResult]()))
 
-	assert.Equal(t, api.WaitSummaryHeader, woodpecker.PipelineWaitSummaryHeader)
 	for _, pair := range [][2]string{
 		{events.ReasonPipelineFinished, woodpecker.PipelineWaitReasonPipelineFinished},
 		{events.ReasonPipelineFailed, woodpecker.PipelineWaitReasonPipelineFailed},
@@ -176,6 +181,9 @@ func TestWaitV2WireTypes(t *testing.T) {
 		{events.ReasonStepFailed, woodpecker.PipelineWaitReasonStepFailed},
 		{events.ReasonStepFinished, woodpecker.PipelineWaitReasonStepFinished},
 		{events.ReasonNoSuchStep, woodpecker.PipelineWaitReasonNoSuchStep},
+		{events.ReasonStepStalled, woodpecker.PipelineWaitReasonStepStalled},
+		{view.WaitTimeout, woodpecker.PipelineWaitReasonTimeout},
+		{view.WaitStopping, woodpecker.PipelineWaitReasonServerStopping},
 		{string(events.UntilFinished), woodpecker.PipelineWaitFinished},
 		{string(events.UntilFailed), woodpecker.PipelineWaitFailed},
 	} {

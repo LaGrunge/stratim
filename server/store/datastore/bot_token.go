@@ -92,12 +92,16 @@ func (s storage) BotTokenFindByHash(hash string) (*model.BotToken, error) {
 }
 
 // BotTokenList lists the bot tokens of a user, or of all users when
-// ownerID is 0, newest first.
-func (s storage) BotTokenList(ownerID int64, p *model.ListOptionsWithAll) ([]*model.BotToken, error) {
-	tokens := make([]*model.BotToken, 0)
-	q := s.paginate(p).OrderBy("id DESC")
+// ownerID is 0, newest first: at most limit, of those with an id below
+// beforeID if it is not 0.
+func (s storage) BotTokenList(ownerID, beforeID int64, limit int) ([]*model.BotToken, error) {
+	tokens := make([]*model.BotToken, 0, limit)
+	q := s.engine.OrderBy("id DESC").Limit(limit)
 	if ownerID != 0 {
 		q = q.Where("owner_id = ?", ownerID)
+	}
+	if beforeID != 0 {
+		q = q.And("id < ?", beforeID)
 	}
 	return tokens, q.Find(&tokens)
 }
@@ -147,10 +151,14 @@ func cleanText(s string, n int) string {
 }
 
 // BotTokenCallList lists the latest calls of a bot token, at most limit,
-// newest first.
-func (s storage) BotTokenCallList(tokenID int64, limit int) ([]*model.BotTokenCall, error) {
+// newest first: those before the cursor if it is set.
+func (s storage) BotTokenCallList(tokenID int64, before model.BotTokenCallCursor, limit int) ([]*model.BotTokenCall, error) {
 	calls := make([]*model.BotTokenCall, 0, limit)
-	return calls, s.engine.Where("token_id = ?", tokenID).OrderBy("created DESC, id DESC").Limit(limit).Find(&calls)
+	q := s.engine.Where("token_id = ?", tokenID)
+	if before.ID != 0 {
+		q = q.And("(created < ? OR (created = ? AND id < ?))", before.Created, before.Created, before.ID)
+	}
+	return calls, q.OrderBy("created DESC, id DESC").Limit(limit).Find(&calls)
 }
 
 // BotTokenCallPurge deletes the calls made before (unix seconds), a batch

@@ -119,7 +119,7 @@ func readFixture(t testing.TB, path string) fixture {
 	require.True(t, ok, "%s: a header, ---, the log", path)
 	f := fixture{
 		name: strings.TrimSuffix(filepath.Base(path), ".log"), log: log,
-		step: &model.Step{ID: 1, PipelineID: 1, State: model.StatusFailure, ExitCode: 1},
+		step: &model.Step{ID: 1, PipelineID: 1, State: model.StatusFailure, ExitCode: 1, Started: 1},
 	}
 	for line := range strings.SplitSeq(strings.TrimSpace(head), "\n") {
 		key, value, ok := strings.Cut(strings.TrimPrefix(line, "# "), ": ")
@@ -169,7 +169,7 @@ func TestFixtures(t *testing.T) {
 				right++
 			}
 			for _, c := range r.Causes {
-				assert.LessOrEqual(t, len([]rune(c.Title)), maxTitleRunes)
+				assert.LessOrEqual(t, len([]rune(c.Title)), MaxTitleRunes)
 				assert.LessOrEqual(t, len(c.Excerpt), maxExcerptLines)
 				for _, l := range c.Excerpt {
 					assert.LessOrEqual(t, len(l.Text), maxExcerptLineBytes)
@@ -222,7 +222,7 @@ func FuzzAnalyze(f *testing.F) {
 		require.NoError(t, err)
 		require.NotEmpty(t, causes)
 		for _, c := range causes {
-			assert.LessOrEqual(t, len([]rune(c.Title)), maxTitleRunes)
+			assert.LessOrEqual(t, len([]rune(c.Title)), MaxTitleRunes)
 			assert.LessOrEqual(t, len(c.Excerpt), maxExcerptLines)
 		}
 	})
@@ -379,7 +379,7 @@ func TestExplainKeepsTheResultsOfFailedSteps(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "compile", r.Causes[0].Kind)
 		assert.True(t, r.Untrusted)
-		assert.Equal(t, 1, r.Lines)
+		assert.Equal(t, 1, r.LineCount)
 		assert.Equal(t, 1, r.From)
 	}
 	assert.EqualValues(t, 1, logs.streams.Load(), "found once")
@@ -431,7 +431,7 @@ func TestExplainAgainWhenTheLogGrew(t *testing.T) {
 	r, err = x.Explain(t.Context(), failedStep(1))
 	require.NoError(t, err)
 	assert.Equal(t, "compile", r.Causes[0].Kind)
-	assert.Equal(t, 2, r.Lines)
+	assert.Equal(t, 2, r.LineCount)
 }
 
 func TestForgetDropsTheResult(t *testing.T) {

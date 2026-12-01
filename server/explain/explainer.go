@@ -64,16 +64,17 @@ type Logs interface {
 
 // Result is what explaining a step gives.
 type Result struct {
-	StepID   int64  `json:"step_id"`
-	Status   string `json:"status"`
-	ExitCode int    `json:"exit_code"`
+	StepID     int64  `json:"step_id"`
+	StepStatus string `json:"step_status"`
+	// ExitCode is set once a step that started ended.
+	ExitCode *int `json:"exit_code,omitempty"`
 	// Causes are the causes found, the first cause first; none when the
 	// step did not fail.
 	Causes []Cause `json:"causes"`
-	// Lines are the lines of the log; From is the first of its end the
+	// LineCount are the lines of the log; From is the first of its end the
 	// rules looked at all of.
-	Lines int `json:"lines"`
-	From  int `json:"from,omitempty"`
+	LineCount int `json:"line_count"`
+	From      int `json:"from,omitempty"`
 	// Whole tells that the rules looked through the whole log: of the lines
 	// before From, at those that look like causes and the lines around
 	// them, up to HeadLines lines. A log too long to read through in time
@@ -180,14 +181,17 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 		return nil, err
 	}
 	r := &Result{
-		StepID:    step.ID,
-		Status:    string(step.State),
-		ExitCode:  step.ExitCode,
-		Causes:    causes,
-		Lines:     last + 1,
-		From:      from,
-		Whole:     whole,
-		Untrusted: true,
+		StepID:     step.ID,
+		StepStatus: string(step.State),
+		Causes:     causes,
+		LineCount:  last + 1,
+		From:       from,
+		Whole:      whole,
+		Untrusted:  true,
+	}
+	if step.State.IsDone() && step.Started > 0 {
+		code := step.ExitCode
+		r.ExitCode = &code
 	}
 	if final {
 		// a result of a log not looked through whole is kept PartialTTL, then

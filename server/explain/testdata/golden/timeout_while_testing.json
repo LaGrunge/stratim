@@ -1,6 +1,6 @@
 {
   "step_id": 1,
-  "status": "timeout",
+  "step_status": "timeout",
   "exit_code": 124,
   "causes": [
     {
@@ -32,7 +32,7 @@
       ]
     }
   ],
-  "lines": 8,
+  "line_count": 8,
   "from": 1,
   "whole": true,
   "untrusted": true

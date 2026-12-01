@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"time"
 
@@ -162,7 +161,7 @@ func (p *Pool) take(ctx context.Context, sub *events.Subscription, last int64) {
 				log.Warn().Str("reason", string(start.Reset)).
 					Msg("explain: some failed steps were not taken in time and are not explained")
 				sub.Close()
-				sub, start = p.hub.Subscribe(filter, events.Cursor{ID: 0, Set: true})
+				sub, start = p.hub.Subscribe(filter, events.Cursor{Set: true, Oldest: true})
 			}
 			for _, r := range start.Replay {
 				p.enqueue(r.Event)
@@ -263,16 +262,16 @@ func EventCause(c *explain.Cause) events.Cause {
 	if len(lines) > maxEventExcerptLines {
 		lines = lines[:maxEventExcerptLines]
 	}
-	texts := make([]string, len(lines))
+	excerpt := make([]events.Line, len(lines))
 	for i, l := range lines {
-		texts[i] = l.Text
+		excerpt[i] = events.Line{N: l.N, Text: l.Text}
 	}
 	return events.Cause{
 		Kind:       c.Kind,
 		Title:      c.Title,
 		Line:       c.Line,
 		Confidence: string(c.Confidence),
-		Excerpt:    strings.Join(texts, "\n"),
+		Excerpt:    excerpt,
 		Untrusted:  true,
 	}
 }

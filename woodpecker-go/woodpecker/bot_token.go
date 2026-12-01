@@ -15,16 +15,22 @@
 package woodpecker
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const (
 	pathWhoami          = "%s/api/v2/whoami"
 	pathBotTokens       = "%s/api/v2/bot-tokens"
 	pathBotToken        = "%s/api/v2/bot-tokens/%d"
-	pathBotTokenCalls   = "%s/api/v2/bot-tokens/%d/calls?limit=%d"
+	pathBotTokenCalls   = "%s/api/v2/bot-tokens/%d/calls"
 	pathPipelineRestart = "%s/api/v2/pipelines/%d/restart"
 )
 
@@ -65,20 +71,37 @@ func (t *botTokenTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return t.base.RoundTrip(req)
 }
 
-// BotToken is a bot token, without its secret.
+// BotToken is a bot token, without its secret. LastUsedAt and RevokedAt
+// are zero until it is so.
 type BotToken struct {
-	ID       int64    `json:"id"`
-	OwnerID  int64    `json:"owner_id"`
-	Name     string   `json:"name"`
-	Prefix   string   `json:"prefix"`
-	Scopes   []string `json:"scopes"`
-	RepoIDs  []int64  `json:"repo_ids"`
-	Created  int64    `json:"created"`
-	Expires  int64    `json:"expires"`
-	LastUsed int64    `json:"last_used"`
-	Revoked  int64    `json:"revoked"`
-	// Status is active, expired or revoked.
-	Status string `json:"status"`
+	ID      int64  `json:"id"`
+	OwnerID int64  `json:"owner_id"`
+	Name    string `json:"name"`
+	Prefix  string `json:"prefix"`
+	// Scopes are read and restart; the scopes are open.
+	Scopes  []string `json:"scopes"`
+	RepoIDs []int64  `json:"repo_ids"`
+	// Status is active, expired or revoked; the statuses are open.
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at,omitzero"`
+	ExpiresAt  time.Time `json:"expires_at,omitzero"`
+	LastUsedAt time.Time `json:"last_used_at,omitzero"`
+	RevokedAt  time.Time `json:"revoked_at,omitzero"`
+}
+
+// BotTokenPage is a page of bot tokens, newest first. NextCursor asks for
+// the next page; none when this is the last.
+type BotTokenPage struct {
+	Items      []*BotToken `json:"items"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+}
+
+// BotTokenListOptions select a page of bot tokens: of all users with All
+// (admins only), Limit at most (50 if 0), after Cursor.
+type BotTokenListOptions struct {
+	All    bool
+	Cursor string
+	Limit  int
 }
 
 // BotTokenCreated is a bot token just created, with its secret, which the
@@ -99,18 +122,31 @@ type BotTokenCreateOptions struct {
 
 // BotTokenCall is the audit line of a call made with a bot token.
 type BotTokenCall struct {
-	ID         int64  `json:"id"`
-	TokenID    int64  `json:"token_id"`
-	OwnerID    int64  `json:"owner_id"`
-	Created    int64  `json:"created"`
-	Method     string `json:"method"`
-	Route      string `json:"route"`
-	RepoID     int64  `json:"repo_id"`
-	PipelineID int64  `json:"pipeline_id"`
-	Status     int    `json:"status"`
+	ID         int64     `json:"id"`
+	CreatedAt  time.Time `json:"created_at,omitzero"`
+	Method     string    `json:"method"`
+	Route      string    `json:"route"`
+	RepoID     int64     `json:"repo_id,omitempty"`
+	PipelineID int64     `json:"pipeline_id,omitempty"`
+	// HTTPStatus is the status the call was answered with.
+	HTTPStatus int    `json:"http_status"`
 	LatencyMS  int64  `json:"latency_ms"`
 	IP         string `json:"ip"`
-	Reason     string `json:"reason"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// BotTokenCallPage is a page of the calls of a bot token, newest first.
+// NextCursor asks for the next page; none when this is the last.
+type BotTokenCallPage struct {
+	Items      []*BotTokenCall `json:"items"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+}
+
+// BotTokenCallListOptions select a page of calls: Limit at most (100 if 0,
+// up to 1000), after Cursor.
+type BotTokenCallListOptions struct {
+	Cursor string
+	Limit  int
 }
 
 // Whoami tells who the requests of a client are made by.
@@ -130,6 +166,10 @@ type PipelineRestartOptions struct {
 	FailedOnly bool `json:"failed_only,omitempty"`
 	// Reason is recorded in the audit of a bot token.
 	Reason string `json:"reason,omitempty"`
+	// IdempotencyKey, if set, makes the restart safe to send again: within
+	// an hour, the same key answers with the pipeline the first restart
+	// made.
+	IdempotencyKey string `json:"-"`
 }
 
 // Whoami tells who the requests of the client are made by.
@@ -138,10 +178,20 @@ func (c *client) Whoami() (*Whoami, error) {
 	return out, c.get(fmt.Sprintf(pathWhoami, c.addr), out)
 }
 
-// BotTokenList lists the bot tokens of the user.
-func (c *client) BotTokenList() ([]*BotToken, error) {
-	var out []*BotToken
-	return out, c.get(fmt.Sprintf(pathBotTokens, c.addr), &out)
+// BotTokenList lists a page of the bot tokens of the user.
+func (c *client) BotTokenList(opt BotTokenListOptions) (*BotTokenPage, error) {
+	query := url.Values{}
+	if opt.All {
+		query.Set("all", "true")
+	}
+	if opt.Cursor != "" {
+		query.Set("cursor", opt.Cursor)
+	}
+	if opt.Limit > 0 {
+		query.Set("limit", strconv.Itoa(opt.Limit))
+	}
+	out := new(BotTokenPage)
+	return out, c.get(withQuery(fmt.Sprintf(pathBotTokens, c.addr), query), out)
 }
 
 // BotTokenCreate creates a bot token of the user.
@@ -155,15 +205,52 @@ func (c *client) BotTokenRevoke(id int64) error {
 	return c.delete(fmt.Sprintf(pathBotToken, c.addr, id))
 }
 
-// BotTokenCalls lists the latest calls made with a bot token, at most
-// limit (1 to 1000), newest first.
-func (c *client) BotTokenCalls(id int64, limit int) ([]*BotTokenCall, error) {
-	var out []*BotTokenCall
-	return out, c.get(fmt.Sprintf(pathBotTokenCalls, c.addr, id, limit), &out)
+// BotTokenCalls lists a page of the latest calls made with a bot token,
+// newest first.
+func (c *client) BotTokenCalls(id int64, opt BotTokenCallListOptions) (*BotTokenCallPage, error) {
+	query := url.Values{}
+	if opt.Cursor != "" {
+		query.Set("cursor", opt.Cursor)
+	}
+	if opt.Limit > 0 {
+		query.Set("limit", strconv.Itoa(opt.Limit))
+	}
+	out := new(BotTokenCallPage)
+	return out, c.get(withQuery(fmt.Sprintf(pathBotTokenCalls, c.addr, id), query), out)
 }
 
-// PipelineRestart restarts the pipeline with the id over /api/v2.
-func (c *client) PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*Pipeline, error) {
-	out := new(Pipeline)
-	return out, c.post(fmt.Sprintf(pathPipelineRestart, c.addr, pipelineID), opt, out)
+// PipelineRestart restarts the pipeline with the id over /api/v2, and
+// returns the pipeline it made.
+func (c *client) PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*PipelineSummary, error) {
+	body, err := json.Marshal(opt)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf(pathPipelineRestart, c.addr, pipelineID), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if opt.IdempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", opt.IdempotencyKey)
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, waitMaxErrorBody))
+		return nil, newClientError(resp.StatusCode, data)
+	}
+	out := new(PipelineSummary)
+	return out, json.NewDecoder(resp.Body).Decode(out)
+}
+
+// withQuery is the uri with the query, if any.
+func withQuery(uri string, query url.Values) string {
+	if len(query) == 0 {
+		return uri
+	}
+	return uri + "?" + query.Encode()
 }

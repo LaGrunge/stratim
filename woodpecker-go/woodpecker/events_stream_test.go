@@ -58,7 +58,7 @@ func TestPipelineEvents(t *testing.T) {
 	require.NoError(t, err)
 	defer stream.Close()
 	assert.Equal(t, "/api/v2/events", gotPath)
-	assert.Equal(t, "branch=main&min_severity=info&pipeline=812&repo=owner%2Fname&repo=7&types=step.failed%2Cpipeline.finished", gotQuery)
+	assert.Equal(t, "branch=main&min_severity=info&pipeline_id=812&repo=owner%2Fname&repo=7&type=step.failed%2Cpipeline.finished", gotQuery)
 	assert.Equal(t, "39", gotLastEventID)
 
 	next := func() *EventsFrame {

@@ -29,47 +29,41 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-const (
-	// WaitSummaryHeader carries the summary of the pipeline of a wait that
-	// timed out.
-	WaitSummaryHeader = "X-Stratim-Summary"
-	// A wait takes at most waitMaxTimeout.
-	waitMaxTimeout = 25 * time.Minute
-)
+// A wait takes at most WaitMaxTimeout.
+const WaitMaxTimeout = 25 * time.Minute
 
-// A wait takes waitDefaultTimeout without a timeout given: less than the
+// A wait takes WaitDefaultTimeout without a timeout given: less than the
 // minute a proxy commonly lets a request be idle.
-var waitDefaultTimeout = 50 * time.Second
+var WaitDefaultTimeout = 50 * time.Second
 
 // WaitPipelineV2 waits until a condition of a pipeline is met.
 //
 //	@Summary		Wait for a condition of a pipeline
 //	@Description	Long-polls until the pipeline finished, failed, one of its steps finished, or one stalled (wrote
-//	@Description	nothing to its log for longer than its stall_after), at most the timeout.
-//	@Description	200 tells the condition is met, or that it can no longer be (met false, e.g. a pipeline that finished
-//	@Description	without failing); 204 that the timeout passed first or the server stops, with the summary of the
-//	@Description	pipeline in the X-Stratim-Summary header. See the documentation of /api/v2/events.
+//	@Description	nothing to its log for longer than its stall_after), at most the timeout. done tells the condition is
+//	@Description	met, or that it can no longer be (met false, e.g. a pipeline that finished without failing); a wait not
+//	@Description	done, whose reason is timeout or server_stopping, may be asked again. See the documentation of
+//	@Description	/api/v2/events.
 //	@Router			/v2/pipelines/{pipeline_id}/wait [get]
 //	@Produce		json
 //	@Success		200	{object}	view.WaitResult
-//	@Success		204
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Events
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			pipeline_id		path	int		true	"the id of the pipeline"
-//	@Param			until			query	string	false	"finished, failed, stalled, or step:<name> (or step:<workflow>/<step>)"				default(finished)
-//	@Param			timeout			query	string	false	"how long to wait at most: seconds or a duration such as 90s or 10m, at most 25m"	default(50s)
+//	@Param			until			query	string	false	"finished, failed, stalled, or step:<name> (or step:<workflow>/<step>)"	default(finished)
+//	@Param			timeout_s		query	int		false	"how many seconds to wait at most, at most 1500"						default(50)
 func WaitPipelineV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := waitPipeline(c, views); err != nil {
-			if code, msg, ok := v2Error(err); ok {
-				c.String(code, msg)
-				return
-			}
 			if errors.Is(err, view.ErrNoEvents) {
-				c.String(http.StatusServiceUnavailable, err.Error())
+				abortV2f(c, view.Unavailable, "%s", err.Error())
 				return
 			}
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			writeV2Error(c, err)
 		}
 	}
 }
@@ -83,7 +77,10 @@ func waitPipeline(c *gin.Context, views *view.Service) error {
 	if err != nil {
 		return badRequest("%v", err)
 	}
-	timeout, err := parseWaitTimeout(c.Query("timeout"))
+	if err := refuseRenamed(c, map[string]string{"timeout": "timeout_s"}); err != nil {
+		return err
+	}
+	timeout, err := parseWaitTimeout(c.Query("timeout_s"))
 	if err != nil {
 		return err
 	}
@@ -100,13 +97,6 @@ func waitPipeline(c *gin.Context, views *view.Service) error {
 
 	c.Header("Cache-Control", "no-store")
 	extendWriteDeadline(http.NewResponseController(c.Writer))
-	if out.Result == nil {
-		if out.Summary != "" {
-			c.Header(WaitSummaryHeader, out.Summary)
-		}
-		c.Status(http.StatusNoContent)
-		return nil
-	}
 	data, err := json.Marshal(out.Result)
 	if err != nil {
 		return fmt.Errorf("encode the result of a wait: %w", err)
@@ -118,24 +108,14 @@ func waitPipeline(c *gin.Context, views *view.Service) error {
 	return nil
 }
 
-// parseWaitTimeout reads a timeout: seconds, or a duration such as 90s.
+// parseWaitTimeout reads a timeout in seconds.
 func parseWaitTimeout(s string) (time.Duration, error) {
 	if s == "" {
-		return waitDefaultTimeout, nil
+		return WaitDefaultTimeout, nil
 	}
-	timeout, err := time.ParseDuration(s)
-	if err != nil {
-		seconds, intErr := strconv.ParseInt(s, 10, 64)
-		if intErr != nil {
-			return 0, badRequest("timeout: want seconds or a duration such as 90s")
-		}
-		if seconds <= 0 || seconds > int64(waitMaxTimeout/time.Second) {
-			return 0, badRequest("timeout: want more than 0 and at most %s", waitMaxTimeout)
-		}
-		timeout = time.Duration(seconds) * time.Second
+	seconds, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || seconds <= 0 || seconds > int64(WaitMaxTimeout/time.Second) {
+		return 0, badRequest("timeout_s: want seconds, more than 0 and at most %d", int64(WaitMaxTimeout/time.Second))
 	}
-	if timeout <= 0 || timeout > waitMaxTimeout {
-		return 0, badRequest("timeout: want more than 0 and at most %s", waitMaxTimeout)
-	}
-	return timeout, nil
+	return time.Duration(seconds) * time.Second, nil
 }

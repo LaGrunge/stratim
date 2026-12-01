@@ -139,6 +139,7 @@ steps:
   - make test-server
   - make test-cli
   - make test-lib
+  - make test-autoscaler
   depends_on:
   - vendor
   image: docker.io/golang:1.27

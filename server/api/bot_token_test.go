@@ -96,19 +96,24 @@ func TestBotTokenManagement(t *testing.T) {
 	created := env.createBot(t, BotTokenRequest{Name: "watcher", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.mine.ID}})
 	assert.True(t, model.IsBotToken(created.Token))
 	assert.Equal(t, created.Token[:12], created.Prefix)
-	assert.Equal(t, model.BotTokenActive, created.Status)
+	assert.Equal(t, string(model.BotTokenActive), created.Status)
 	assert.Equal(t, env.user.ID, created.OwnerID)
-	assert.InDelta(t, time.Now().Add(30*24*time.Hour).Unix(), created.Expires, 5, "30 days by default")
+	expires, err := time.Parse(time.RFC3339, created.ExpiresAt)
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now().Add(30*24*time.Hour), expires, 5*time.Second, "30 days by default")
 
 	status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens", me, nil)
 	require.Equal(t, http.StatusOK, status)
 	assert.NotContains(t, string(body), created.Token, "the secret is told once")
 	assert.NotContains(t, string(body), model.HashBotToken(created.Token), "the hash is never told")
-	var listed []BotTokenInfo
-	require.NoError(t, json.Unmarshal(body, &listed))
+	var page BotTokenPage
+	require.NoError(t, json.Unmarshal(body, &page))
+	listed := page.Items
 	require.Len(t, listed, 1)
+	assert.Empty(t, page.NextCursor, "the one page")
 	assert.Equal(t, "watcher", listed[0].Name)
 	assert.Equal(t, []int64{env.mine.ID}, listed[0].RepoIDs)
+	assert.Empty(t, listed[0].LastUsedAt, "never used")
 
 	t.Run("refused", func(t *testing.T) {
 		admin, err := env.store.GetUser(env.user.ID)
@@ -174,7 +179,7 @@ func TestBotTokenManagement(t *testing.T) {
 		assert.Equal(t, "me", who.User.Login)
 		require.NotNil(t, who.Bot)
 		assert.Equal(t, created.ID, who.Bot.ID)
-		assert.Equal(t, []model.BotScope{model.BotScopeRead}, who.Bot.Scopes)
+		assert.Equal(t, []string{string(model.BotScopeRead)}, who.Bot.Scopes)
 		assert.NotContains(t, string(body), created.Token)
 
 		status, body = env.call(t, http.MethodGet, "/api/v2/whoami", me, nil)
@@ -187,10 +192,21 @@ func TestBotTokenManagement(t *testing.T) {
 	t.Run("calls", func(t *testing.T) {
 		status, body := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/bot-tokens/%d/calls?limit=1", created.ID), me, nil)
 		require.Equal(t, http.StatusOK, status)
-		var calls []model.BotTokenCall
-		require.NoError(t, json.Unmarshal(body, &calls))
+		var page BotTokenCallPage
+		require.NoError(t, json.Unmarshal(body, &page))
+		calls := page.Items
 		require.Len(t, calls, 1)
 		assert.Equal(t, "/api/v2/whoami", calls[0].Route)
+		assert.Equal(t, http.StatusOK, calls[0].HTTPStatus)
+		require.NotEmpty(t, page.NextCursor, "more calls")
+		status, body = env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/bot-tokens/%d/calls?limit=1&cursor=%s", created.ID, page.NextCursor), me, nil)
+		require.Equal(t, http.StatusOK, status)
+		var next BotTokenCallPage
+		require.NoError(t, json.Unmarshal(body, &next))
+		require.Len(t, next.Items, 1)
+		assert.Less(t, next.Items[0].ID, calls[0].ID, "the page after")
+		status, _ = env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/bot-tokens/%d/calls?cursor=x", created.ID), me, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
 
 		status, _ = env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/bot-tokens/%d/calls?limit=0", created.ID), me, nil)
 		assert.Equal(t, http.StatusBadRequest, status)
@@ -216,14 +232,15 @@ func TestBotTokenManagement(t *testing.T) {
 
 		status, body := env.call(t, http.MethodGet, "/api/v2/whoami", botAuth(created.Token), nil)
 		assert.Equal(t, http.StatusUnauthorized, status)
-		assert.Equal(t, "invalid bot token", string(body))
+		assert.JSONEq(t, `{"error":{"code":"unauthorized","message":"invalid bot token","retryable":false}}`, string(body))
 
 		status, body = env.call(t, http.MethodGet, "/api/v2/bot-tokens", me, nil)
 		require.Equal(t, http.StatusOK, status)
-		var listed []BotTokenInfo
-		require.NoError(t, json.Unmarshal(body, &listed))
-		require.Len(t, listed, 1)
-		assert.Equal(t, model.BotTokenRevoked, listed[0].Status, "a revoked token stays listed")
+		var page BotTokenPage
+		require.NoError(t, json.Unmarshal(body, &page))
+		require.Len(t, page.Items, 1)
+		assert.Equal(t, string(model.BotTokenRevoked), page.Items[0].Status, "a revoked token stays listed")
+		assert.NotEmpty(t, page.Items[0].RevokedAt)
 	})
 }
 
@@ -235,13 +252,13 @@ func TestEventsV2BotToken(t *testing.T) {
 
 	t.Run("never more than its owner", func(t *testing.T) {
 		bot := env.createBot(t, BotTokenRequest{Name: "all", Scopes: []model.BotScope{model.BotScopeRead}})
-		c := env.connect(t, "since=0&min_severity=error", botAuth(bot.Token))
+		c := env.connect(t, "since=oldest&min_severity=error", botAuth(bot.Token))
 		require.Equal(t, "hello", c.next(t).event)
 		assert.Equal(t, []int64{env.mine.ID, env.mine.ID, env.mine.ID, env.open.ID, env.open.ID, env.open.ID}, repoIDs(c.quiet(t)))
 	})
 	t.Run("only its repos", func(t *testing.T) {
 		bot := env.createBot(t, BotTokenRequest{Name: "open", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.open.ID}})
-		c := env.connect(t, "since=0&min_severity=error", botAuth(bot.Token))
+		c := env.connect(t, "since=oldest&min_severity=error", botAuth(bot.Token))
 		require.Equal(t, "hello", c.next(t).event)
 		assert.Equal(t, []int64{env.open.ID, env.open.ID, env.open.ID}, repoIDs(c.quiet(t)))
 
@@ -264,7 +281,7 @@ func TestEventsV2BotToken(t *testing.T) {
 		require.Equal(t, "hello", hello.event)
 		var data events.Hello
 		require.NoError(t, json.Unmarshal([]byte(hello.data), &data))
-		assert.Nil(t, data.Head, "a bot token is never an admin")
+		assert.Equal(t, env.hub.Head(), data.Head, "the ids are told to all")
 	})
 }
 
@@ -286,9 +303,9 @@ func TestEventsV2EndsWhenTheBotTokenIsRevoked(t *testing.T) {
 	_, err = env.store.BotTokenRevoke(bot.ID, time.Now().Unix())
 	require.NoError(t, err)
 	var f sseFrame
-	for f = c.next(t); f.event != "error"; f = c.next(t) {
+	for f = c.next(t); f.event != "end"; f = c.next(t) {
 	}
-	assert.Contains(t, f.data, `"reason":"unauthorized"`)
+	assert.Contains(t, f.data, `"code":"unauthorized"`)
 	_, open := <-c.frames
 	assert.False(t, open, "the stream ends")
 }
@@ -298,12 +315,13 @@ func TestWaitV2BotToken(t *testing.T) {
 	bot := env.createBot(t, BotTokenRequest{Name: "open", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.open.ID}})
 	open, mine := env.pipeline(t, env.open, 1), env.pipeline(t, env.mine, 1)
 
-	status, body := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout=1", open.ID), botAuth(bot.Token), nil)
-	assert.Equal(t, http.StatusNoContent, status, "waited for the pipeline: %s", body)
-	status, _ = env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout=1", mine.ID), botAuth(bot.Token), nil)
+	status, body := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=1", open.ID), botAuth(bot.Token), nil)
+	assert.Equal(t, http.StatusOK, status, "waited for the pipeline: %s", body)
+	assert.Contains(t, string(body), `"reason":"timeout"`)
+	status, _ = env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=1", mine.ID), botAuth(bot.Token), nil)
 	assert.Equal(t, http.StatusNotFound, status, "a repo it is restricted away from")
 
-	calls, err := env.store.BotTokenCallList(bot.ID, 2)
+	calls, err := env.store.BotTokenCallList(bot.ID, model.BotTokenCallCursor{}, 2)
 	require.NoError(t, err)
 	require.Len(t, calls, 2)
 	assert.Equal(t, http.StatusNotFound, calls[0].Status)
@@ -329,13 +347,13 @@ func TestRestartV2Refused(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"without the restart scope", botAuth(reader.Token), path(mine), nil, http.StatusForbidden, "missing scope: restart"},
-		{"an owner who may only pull", botAuth(restarter.Token), path(mine), nil, http.StatusNotFound, ""},
+		{"without the restart scope", botAuth(reader.Token), path(mine), nil, http.StatusForbidden, `"code":"missing_scope","message":"missing scope: restart","scope":"restart"`},
+		{"an owner who may only pull", botAuth(restarter.Token), path(mine), nil, http.StatusForbidden, `"code":"forbidden"`},
 		{"an owner who may not pull", botAuth(restarter.Token), path(theirs), nil, http.StatusNotFound, "not found"},
 		{"a repo it is restricted away from", botAuth(restricted.Token), path(mine), nil, http.StatusNotFound, "not found"},
 		{"no such pipeline", botAuth(restarter.Token), "/api/v2/pipelines/9999/restart", nil, http.StatusNotFound, ""},
-		{"a long reason", botAuth(restarter.Token), path(mine), RestartRequest{Reason: strings.Repeat("x", 201)}, http.StatusBadRequest, "reason"},
-		{"a user who may only pull", userAuth(t, env.user), path(mine), RestartRequest{FailedOnly: true}, http.StatusNotFound, ""},
+		{"a long reason", botAuth(restarter.Token), path(mine), RestartRequest{Reason: strings.Repeat("x", 201)}, http.StatusBadRequest, `"param":"reason"`},
+		{"a user who may only pull", userAuth(t, env.user), path(mine), RestartRequest{FailedOnly: true}, http.StatusForbidden, "push access"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			status, body := env.call(t, http.MethodPost, tt.path, tt.header, tt.body)
@@ -345,8 +363,8 @@ func TestRestartV2Refused(t *testing.T) {
 	}
 
 	status, _ := env.call(t, http.MethodPost, path(mine), botAuth(restarter.Token), RestartRequest{Reason: "flaky"})
-	require.Equal(t, http.StatusNotFound, status)
-	calls, err := env.store.BotTokenCallList(restarter.ID, 1)
+	require.Equal(t, http.StatusForbidden, status)
+	calls, err := env.store.BotTokenCallList(restarter.ID, model.BotTokenCallCursor{}, 1)
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
 	assert.Equal(t, "flaky", calls[0].Reason)
@@ -356,7 +374,7 @@ func TestRestartV2Refused(t *testing.T) {
 	// nor the repo of a pipeline of a repo the owner may not read
 	status, _ = env.call(t, http.MethodPost, path(theirs), botAuth(restarter.Token), nil)
 	require.Equal(t, http.StatusNotFound, status)
-	calls, err = env.store.BotTokenCallList(restarter.ID, 1)
+	calls, err = env.store.BotTokenCallList(restarter.ID, model.BotTokenCallCursor{}, 1)
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
 	assert.Zero(t, calls[0].RepoID)
@@ -378,15 +396,15 @@ func TestBotTokenOfAPromotedOwner(t *testing.T) {
 
 	env.setAdmin(t, true)
 	var f sseFrame
-	for f = c.next(t); f.event != "error"; f = c.next(t) {
+	for f = c.next(t); f.event != "end"; f = c.next(t) {
 	}
-	assert.Contains(t, f.data, `"reason":"unauthorized"`, "the open stream ends")
+	assert.Contains(t, f.data, `"code":"unauthorized"`, "the open stream ends")
 	status, _ := env.call(t, http.MethodGet, "/api/v2/whoami", botAuth(bot.Token), nil)
 	assert.Equal(t, http.StatusUnauthorized, status)
 
 	// one that names its repos reads them as its owner did, never as an
 	// admin: not the private repo of another user
-	stream := env.connect(t, "since=0&min_severity=error", botAuth(restricted.Token))
+	stream := env.connect(t, "since=oldest&min_severity=error", botAuth(restricted.Token))
 	require.Equal(t, "hello", stream.next(t).event)
 	assert.Equal(t, []int64{env.mine.ID, env.mine.ID, env.mine.ID}, repoIDs(stream.quiet(t)))
 }
@@ -402,7 +420,44 @@ func TestWaitV2EndsWhenTheBotTokenExpires(t *testing.T) {
 	p := env.pipeline(t, env.mine, 1)
 
 	started := time.Now()
-	status, _ := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout=30", p.ID), botAuth(secret), nil)
-	assert.Equal(t, http.StatusNoContent, status)
+	status, body := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=30", p.ID), botAuth(secret), nil)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, string(body), `"done":false`)
 	assert.Less(t, time.Since(started), 2500*time.Millisecond, "not the 30 s asked")
+}
+
+// TestBotTokensPaged: the tokens come a page at a time, each once.
+func TestBotTokensPaged(t *testing.T) {
+	env := newEventsV2Env(t)
+	me := userAuth(t, env.user)
+	for i := range 3 {
+		env.createBot(t, BotTokenRequest{Name: fmt.Sprint("t", i), Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{env.mine.ID}})
+	}
+	var ids []int64
+	cursor := ""
+	for range 4 {
+		status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens?limit=1&cursor="+cursor, me, nil)
+		require.Equal(t, http.StatusOK, status, "%s", body)
+		var page BotTokenPage
+		require.NoError(t, json.Unmarshal(body, &page))
+		for _, token := range page.Items {
+			ids = append(ids, token.ID)
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+	require.Len(t, ids, 3)
+	assert.Greater(t, ids[0], ids[1], "newest first")
+	assert.Greater(t, ids[1], ids[2])
+
+	status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens?limit=3", me, nil)
+	require.Equal(t, http.StatusOK, status)
+	assert.NotContains(t, string(body), "next_cursor", "all on the page: no next one")
+
+	for _, query := range []string{"cursor=0", "cursor=-1", "cursor=abc", "limit=0", "limit=101"} {
+		status, body := env.call(t, http.MethodGet, "/api/v2/bot-tokens?"+query, me, nil)
+		assert.Equal(t, http.StatusBadRequest, status, query)
+		assert.Contains(t, string(body), `"code":"invalid_request"`, query)
+	}
 }

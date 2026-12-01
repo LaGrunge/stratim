@@ -18,15 +18,28 @@ package api
 
 import (
 	"errors"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
+
+// writeV2Error answers a request with an error: as view tells it, or as an
+// internal error, whose cause is logged and not told.
+func writeV2Error(c *gin.Context, err error) { apiv2.Abort(c, err) }
+
+// abortV2f answers a request with an error of the kind.
+func abortV2f(c *gin.Context, kind view.ErrorKind, format string, args ...any) {
+	if kind == view.Invalid {
+		apiv2.Abort(c, view.InvalidError(format, args...))
+		return
+	}
+	apiv2.Abort(c, view.Errorf(kind, format, args...))
+}
 
 func badRequest(format string, args ...any) error { return view.InvalidError(format, args...) }
 
@@ -40,25 +53,6 @@ func notFoundOr(err error) error {
 		return errNotFound
 	}
 	return err
-}
-
-// v2Error is the status and the message a client is told of an error of a
-// request, if it is one a client is told of (a view.Error).
-func v2Error(err error) (int, string, bool) {
-	e, ok := errors.AsType[*view.Error](err)
-	if !ok {
-		return 0, "", false
-	}
-	switch e.Kind {
-	case view.Invalid:
-		return http.StatusBadRequest, e.Msg, true
-	case view.NotFound:
-		return http.StatusNotFound, e.Msg, true
-	case view.Unauthorized:
-		return http.StatusUnauthorized, e.Msg, true
-	default:
-		return http.StatusInternalServerError, e.Msg, true
-	}
 }
 
 // v2Access is the access of the user of a request to repos, as the views

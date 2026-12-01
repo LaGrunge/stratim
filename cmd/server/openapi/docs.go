@@ -4862,7 +4862,7 @@ const docTemplate = `{
         },
         "/v2/bot-tokens": {
             "get": {
-                "description": "The bot tokens of the user, newest first; an admin lists those of all users with all=true.",
+                "description": "The bot tokens of the user, newest first, a page at a time: next_cursor asks for the next page. An\nadmin lists those of all users with all=true.",
                 "produces": [
                     "application/json"
                 ],
@@ -4886,17 +4886,16 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "type": "integer",
-                        "default": 1,
-                        "description": "for response pagination, page offset number",
-                        "name": "page",
+                        "type": "string",
+                        "description": "the next_cursor of the page before",
+                        "name": "cursor",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "default": 50,
-                        "description": "for response pagination, max items per page",
-                        "name": "perPage",
+                        "description": "tokens on a page, 1 to 100",
+                        "name": "limit",
                         "in": "query"
                     }
                 ],
@@ -4904,10 +4903,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/BotTokenInfo"
-                            }
+                            "$ref": "#/definitions/BotTokenPage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
                         }
                     }
                 }
@@ -4946,6 +4960,30 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/BotTokenCreated"
                         }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -4977,13 +5015,37 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
         },
         "/v2/bot-tokens/{token_id}/calls": {
             "get": {
-                "description": "The latest calls made with a bot token of the user, or any for an admin, newest first: what was\ncalled, the answer and why a call was refused. Calls are kept for a retention set on the server.",
+                "description": "The latest calls made with a bot token of the user, or any for an admin, newest first, a page at a\ntime: what was called, the answer and why a call was refused. Calls are kept for a retention set on the\nserver.",
                 "produces": [
                     "application/json"
                 ],
@@ -5008,9 +5070,15 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "the next_cursor of the page before",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "default": 100,
-                        "description": "how many calls at most, up to 1000",
+                        "description": "calls on a page, 1 to 1000",
                         "name": "limit",
                         "in": "query"
                     }
@@ -5019,10 +5087,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/BotTokenCall"
-                            }
+                            "$ref": "#/definitions/BotTokenCallPage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
                         }
                     }
                 }
@@ -5030,9 +5119,9 @@ const docTemplate = `{
         },
         "/v2/events": {
             "get": {
-                "description": "Server-sent events, one per change of a pipeline, workflow or step, of the repos the user can read.\nEach has an id; a client that reconnects with the last one in Last-Event-ID is replayed what it missed,\nor told by a reset event that it has to load the current state. See the documentation of /api/v2/events.",
+                "description": "Server-sent events, one per change of a pipeline, workflow or step, of the repos the user can read.\nEach has an id; a client that reconnects with the last one in Last-Event-ID is replayed what it missed,\nor told by a reset frame that it has to load the current state. The name of an event has a dot, that of\na frame about the stream (hello, reset, end) never: a client ignores names it does not know. Events are\ndelivered at least once while the cursor is within the events kept; dedup them by id. See the\ndocumentation of /api/v2/events.",
                 "produces": [
-                    "text/plain"
+                    "text/event-stream"
                 ],
                 "tags": [
                     "Events"
@@ -5048,20 +5137,20 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "type": "integer",
-                        "description": "the id of the last event got: replay the ones after it",
+                        "type": "string",
+                        "description": "the id of the last event got: replay the ones after it; oldest replays every event kept",
                         "name": "Last-Event-ID",
                         "in": "header"
                     },
                     {
-                        "type": "integer",
-                        "description": "as Last-Event-ID; 0 replays every event kept",
+                        "type": "string",
+                        "description": "as Last-Event-ID",
                         "name": "since",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "only of this repo, by id or full name; may repeat",
+                        "description": "only of these repos, by id or full name; may repeat or be separated by commas",
                         "name": "repo",
                         "in": "query"
                     },
@@ -5074,13 +5163,13 @@ const docTemplate = `{
                     {
                         "type": "integer",
                         "description": "only of the pipeline with this id",
-                        "name": "pipeline",
+                        "name": "pipeline_id",
                         "in": "query"
                     },
                     {
                         "type": "integer",
                         "description": "only of the pipeline with this number, of the one repo given",
-                        "name": "number",
+                        "name": "pipeline_number",
                         "in": "query"
                     },
                     {
@@ -5092,14 +5181,41 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "only of these types, comma separated, e.g. step.failed,pipeline.finished",
-                        "name": "types",
+                        "description": "only of these types, e.g. step.failed; may repeat or be separated by commas",
+                        "name": "type",
                         "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK"
+                        "description": "the data of each frame, by its name",
+                        "schema": {
+                            "$ref": "#/definitions/EventStreamData"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -5129,6 +5245,54 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/SLOReport"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/meta": {
+            "get": {
+                "description": "The stability of API v2, the server, what it offers, the values of the enums of the API, which are\nopen, and its limits. A client reads it at start, and again at most every minute.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Meta"
+                ],
+                "summary": "What to expect of API v2",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Meta"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
                         }
                     }
                 }
@@ -5202,11 +5366,29 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/view.PipelinePage"
+                            "$ref": "#/definitions/PipelinePage"
                         }
                     },
                     "304": {
                         "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -5242,18 +5424,36 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/view.PipelineSummary"
+                            "$ref": "#/definitions/PipelineSummary"
                         }
                     },
                     "304": {
                         "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
         },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
-                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem. Needs push access to the repo; a bot token needs the restart scope and the repo among those it may\nuse. The body is optional.",
+                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409.",
                 "produces": [
                     "application/json"
                 ],
@@ -5269,6 +5469,12 @@ const docTemplate = `{
                         "name": "Authorization",
                         "in": "header",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "makes the request safe to send again, at most 200 bytes",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     },
                     {
                         "type": "integer",
@@ -5287,10 +5493,40 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/Pipeline"
+                            "$ref": "#/definitions/PipelineSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
                         }
                     }
                 }
@@ -5298,7 +5534,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/wait": {
             "get": {
-                "description": "Long-polls until the pipeline finished, failed, one of its steps finished, or one stalled (wrote\nnothing to its log for longer than its stall_after), at most the timeout.\n200 tells the condition is met, or that it can no longer be (met false, e.g. a pipeline that finished\nwithout failing); 204 that the timeout passed first or the server stops, with the summary of the\npipeline in the X-Stratim-Summary header. See the documentation of /api/v2/events.",
+                "description": "Long-polls until the pipeline finished, failed, one of its steps finished, or one stalled (wrote\nnothing to its log for longer than its stall_after), at most the timeout. done tells the condition is\nmet, or that it can no longer be (met false, e.g. a pipeline that finished without failing); a wait not\ndone, whose reason is timeout or server_stopping, may be asked again. See the documentation of\n/api/v2/events.",
                 "produces": [
                     "application/json"
                 ],
@@ -5330,10 +5566,10 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "type": "string",
-                        "default": "50s",
-                        "description": "how long to wait at most: seconds or a duration such as 90s or 10m, at most 25m",
-                        "name": "timeout",
+                        "type": "integer",
+                        "default": 50,
+                        "description": "how many seconds to wait at most, at most 1500",
+                        "name": "timeout_s",
                         "in": "query"
                     }
                 ],
@@ -5341,11 +5577,32 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/view.WaitResult"
+                            "$ref": "#/definitions/WaitResult"
                         }
                     },
-                    "204": {
-                        "description": "No Content"
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -5382,6 +5639,42 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/StepExplanation"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
                         }
                     }
                 }
@@ -5472,6 +5765,42 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/LogWindow"
                         }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -5509,6 +5838,42 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/LogMeta"
                         }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -5538,6 +5903,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/Whoami"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
                         }
                     }
                 }
@@ -5635,11 +6006,64 @@ const docTemplate = `{
                 }
             }
         },
+        "BotToken": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "The times are RFC 3339 in UTC; LastUsedAt and RevokedAt are left out\nuntil it is so.",
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner_id": {
+                    "type": "integer"
+                },
+                "prefix": {
+                    "description": "Prefix is the start of the token, to tell it in a list.",
+                    "type": "string"
+                },
+                "repo_ids": {
+                    "description": "RepoIDs restrict the token to these repos; none restricts it to\nnothing more than its owner's.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "revoked_at": {
+                    "type": "string"
+                },
+                "scopes": {
+                    "description": "Scopes are read and restart; the scopes are open.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "description": "Status is active, expired or revoked; the statuses are open.",
+                    "type": "string"
+                }
+            }
+        },
         "BotTokenCall": {
             "type": "object",
             "properties": {
-                "created": {
-                    "description": "Created is unix seconds.",
+                "created_at": {
+                    "description": "CreatedAt is when it was made, RFC 3339 in UTC.",
+                    "type": "string"
+                },
+                "http_status": {
+                    "description": "HTTPStatus is the status it was answered with.",
                     "type": "integer"
                 },
                 "id": {
@@ -5654,9 +6078,6 @@ const docTemplate = `{
                 "method": {
                     "type": "string"
                 },
-                "owner_id": {
-                    "type": "integer"
-                },
                 "pipeline_id": {
                     "type": "integer"
                 },
@@ -5669,31 +6090,38 @@ const docTemplate = `{
                 },
                 "route": {
                     "type": "string"
+                }
+            }
+        },
+        "BotTokenCallPage": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/BotTokenCall"
+                    }
                 },
-                "status": {
-                    "type": "integer"
-                },
-                "token_id": {
-                    "description": "TokenID is 0 when the token was not known.",
-                    "type": "integer"
+                "next_cursor": {
+                    "type": "string"
                 }
             }
         },
         "BotTokenCreated": {
             "type": "object",
             "properties": {
-                "created": {
-                    "description": "Created, Expires, LastUsed and Revoked are unix seconds; 0 is never.",
-                    "type": "integer"
+                "created_at": {
+                    "description": "The times are RFC 3339 in UTC; LastUsedAt and RevokedAt are left out\nuntil it is so.",
+                    "type": "string"
                 },
-                "expires": {
-                    "type": "integer"
+                "expires_at": {
+                    "type": "string"
                 },
                 "id": {
                     "type": "integer"
                 },
-                "last_used": {
-                    "type": "integer"
+                "last_used_at": {
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"
@@ -5712,67 +6140,36 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
-                "revoked": {
-                    "type": "integer"
+                "revoked_at": {
+                    "type": "string"
                 },
                 "scopes": {
+                    "description": "Scopes are read and restart; the scopes are open.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.BotScope"
+                        "type": "string"
                     }
                 },
                 "status": {
-                    "$ref": "#/definitions/model.BotTokenStatus"
+                    "description": "Status is active, expired or revoked; the statuses are open.",
+                    "type": "string"
                 },
                 "token": {
                     "type": "string"
                 }
             }
         },
-        "BotTokenInfo": {
+        "BotTokenPage": {
             "type": "object",
             "properties": {
-                "created": {
-                    "description": "Created, Expires, LastUsed and Revoked are unix seconds; 0 is never.",
-                    "type": "integer"
-                },
-                "expires": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "last_used": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "owner_id": {
-                    "type": "integer"
-                },
-                "prefix": {
-                    "description": "Prefix is the start of the token, to tell it in a list.",
-                    "type": "string"
-                },
-                "repo_ids": {
-                    "description": "RepoIDs restrict the token to these repos; none restricts it to\nnothing more than its owner's.",
+                "items": {
                     "type": "array",
                     "items": {
-                        "type": "integer"
+                        "$ref": "#/definitions/BotToken"
                     }
                 },
-                "revoked": {
-                    "type": "integer"
-                },
-                "scopes": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/model.BotScope"
-                    }
-                },
-                "status": {
-                    "$ref": "#/definitions/model.BotTokenStatus"
+                "next_cursor": {
+                    "type": "string"
                 }
             }
         },
@@ -5794,9 +6191,10 @@ const docTemplate = `{
                     }
                 },
                 "scopes": {
+                    "description": "Scopes are read and restart; the scopes are open.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/model.BotScope"
+                        "type": "string"
                     }
                 }
             }
@@ -5906,6 +6304,275 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "Error": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "$ref": "#/definitions/ErrorBody"
+                }
+            }
+        },
+        "ErrorBody": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code names what went wrong; the codes are open, see /api/v2/meta. A\nclient takes one it does not know as the class of the HTTP status.",
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "param": {
+                    "description": "Param is the parameter of the request that is wrong, if one is.",
+                    "type": "string"
+                },
+                "retry_after_s": {
+                    "description": "RetryAfterS is how many seconds to wait before that, if known; the\nRetry-After header tells the same.",
+                    "type": "integer"
+                },
+                "retryable": {
+                    "description": "Retryable tells whether the same request may succeed when sent again.",
+                    "type": "boolean"
+                },
+                "scope": {
+                    "description": "Scope is the scope a bot token lacks, of missing_scope.",
+                    "type": "string"
+                }
+            }
+        },
+        "Event": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "cause": {
+                    "description": "Cause is what made a step fail, on step.explained.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/EventCause"
+                        }
+                    ]
+                },
+                "duration_s": {
+                    "description": "DurationS is how long it ran, on the end of what started.",
+                    "type": "integer"
+                },
+                "exit_code": {
+                    "description": "ExitCode is set on the end of a step that started.",
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID is the event's id, the same as the stream's; the ids of one server\ngrow by one across all repos.",
+                    "type": "integer"
+                },
+                "ignored": {
+                    "description": "Ignored marks a failed step whose failure does not fail its workflow.",
+                    "type": "boolean"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "pipeline_number": {
+                    "description": "PipelineNumber is the number of the pipeline in its repo.",
+                    "type": "integer"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "severity": {
+                    "description": "Severity is debug, info, notice, warning or error; the severities\nare open.",
+                    "type": "string"
+                },
+                "silent_s": {
+                    "description": "SilentS is how long the step wrote nothing to its log, in seconds:\nso far on step.stalled, in all on step.resumed.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is the status of what the event is about after it.",
+                    "type": "string"
+                },
+                "step": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "summary": {
+                    "description": "Summary is one line for a human, made from the fields above and never\nfrom a log.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Truncated marks an event whose repo, branch, workflow or step name\nwas cut to fit it: the names of an event are for display, its ids\nare exact.",
+                    "type": "boolean"
+                },
+                "ts": {
+                    "description": "TS is when it happened, RFC 3339 in UTC.",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type is the type of the event; the types are open, see /api/v2/meta.",
+                    "type": "string"
+                },
+                "v": {
+                    "type": "integer"
+                },
+                "workflow": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "EventCause": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "description": "Confidence is high, medium or low.",
+                    "type": "string"
+                },
+                "excerpt": {
+                    "description": "Excerpt are the lines of the log that show it, shortened to fit the\nevent.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EventLine"
+                    }
+                },
+                "kind": {
+                    "description": "Kind names what found it: oom, timeout, error, mtr, panic, gtest,\ncrash, ctest, cmake, ninja, compile, dh_install, debhelper or exit.",
+                    "type": "string"
+                },
+                "line": {
+                    "description": "Line is the number of the log line it is at, as the UI shows it, if\nit is at one.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is one line about it, at most 160 characters.",
+                    "type": "string"
+                },
+                "untrusted": {
+                    "description": "Untrusted is always true: the title and the excerpt are text of the\nlog.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "EventLine": {
+            "type": "object",
+            "properties": {
+                "n": {
+                    "description": "N is its number as the UI shows it, from 1.",
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "EventStreamData": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "$ref": "#/definitions/EventsEnd"
+                },
+                "event": {
+                    "$ref": "#/definitions/Event"
+                },
+                "hello": {
+                    "$ref": "#/definitions/EventsHello"
+                },
+                "reset": {
+                    "$ref": "#/definitions/EventsReset"
+                }
+            }
+        },
+        "EventsEnd": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "retryable": {
+                    "type": "boolean"
+                },
+                "v": {
+                    "type": "integer"
+                }
+            }
+        },
+        "EventsHello": {
+            "type": "object",
+            "properties": {
+                "epoch": {
+                    "description": "Epoch is the id the events of this run of the server start after: it\nchanges when the server restarts.",
+                    "type": "integer"
+                },
+                "head": {
+                    "description": "Head is the id of the newest event, Oldest of the oldest kept; 0 when\nthere is none.",
+                    "type": "integer"
+                },
+                "oldest": {
+                    "type": "integer"
+                },
+                "server": {
+                    "type": "string"
+                },
+                "v": {
+                    "type": "integer"
+                }
+            }
+        },
+        "EventsReset": {
+            "type": "object",
+            "properties": {
+                "epoch": {
+                    "type": "integer"
+                },
+                "head": {
+                    "type": "integer"
+                },
+                "oldest": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "description": "Reason is restart, expired or invalid; the reasons are open.",
+                    "type": "string"
+                },
+                "v": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ExplainCause": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "type": "string"
+                },
+                "excerpt": {
+                    "description": "Excerpt are the lines that show it, at most maxExcerptLines.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/LogLine"
+                    }
+                },
+                "kind": {
+                    "description": "Kind names the rule that found it.",
+                    "type": "string"
+                },
+                "line": {
+                    "description": "Line is the number of the line it is at, 0 if it is at none.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is one line about it, at most MaxTitleRunes.",
+                    "type": "string"
                 }
             }
         },
@@ -6096,6 +6763,18 @@ const docTemplate = `{
                 "LogEntryProgress"
             ]
         },
+        "LogLine": {
+            "type": "object",
+            "properties": {
+                "n": {
+                    "description": "N is its number as the UI shows it, from 1.",
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
         "LogMeta": {
             "type": "object",
             "properties": {
@@ -6103,20 +6782,20 @@ const docTemplate = `{
                     "description": "Bytes are the bytes the log takes in the store; its text takes at\nmost as many.",
                     "type": "integer"
                 },
-                "lines": {
-                    "description": "Lines are the lines of the log, 0 of none.",
+                "last_line_t_s": {
+                    "description": "LastLineTS is the time of its last line, in seconds since the step\nstarted.",
                     "type": "integer"
                 },
-                "status": {
-                    "description": "Status is the step's.",
-                    "type": "string"
+                "line_count": {
+                    "description": "LineCount are the lines of the log, 0 of none.",
+                    "type": "integer"
                 },
                 "step_id": {
                     "type": "integer"
                 },
-                "time": {
-                    "description": "Time is the time of its last line, in seconds since the step started.",
-                    "type": "integer"
+                "step_status": {
+                    "description": "StepStatus is the step's.",
+                    "type": "string"
                 }
             }
         },
@@ -6127,6 +6806,10 @@ const docTemplate = `{
                     "description": "Around is the line the window is around, of a window asked around a\nline or the first cause; none of one around a cause asked of a step\nwith no cause at a line, which is the end of the log instead.",
                     "type": "integer"
                 },
+                "eof": {
+                    "description": "EOF tells the window ends at the end of the log, as it is now.",
+                    "type": "boolean"
+                },
                 "lines": {
                     "description": "Lines are the lines of the window, without escape sequences.",
                     "type": "array",
@@ -6134,12 +6817,16 @@ const docTemplate = `{
                         "$ref": "#/definitions/LogWindowLine"
                     }
                 },
-                "next": {
-                    "description": "Next is the line to go on from for the next window; none at the end\nof the log.",
+                "next_from": {
+                    "description": "NextFrom is the line to go on from for the next window; none at the\nend of the log.",
                     "type": "integer"
                 },
                 "step_id": {
                     "type": "integer"
+                },
+                "step_status": {
+                    "description": "StepStatus is the step's: of one that runs, more lines may come after\nthe end of the log.",
+                    "type": "string"
                 },
                 "stopped_by": {
                     "description": "StoppedBy tells what ended the window before the end of the log:\nlines, max_bytes or timeout.",
@@ -6162,12 +6849,400 @@ const docTemplate = `{
                     "description": "N is its number as the UI shows it, from 1.",
                     "type": "integer"
                 },
-                "t": {
-                    "description": "T is its time, in seconds since the step started.",
+                "t_s": {
+                    "description": "TS is its time, in seconds since the step started.",
                     "type": "integer"
                 },
                 "text": {
                     "type": "string"
+                }
+            }
+        },
+        "Meta": {
+            "type": "object",
+            "properties": {
+                "api": {
+                    "$ref": "#/definitions/MetaAPI"
+                },
+                "bot_tokens": {
+                    "$ref": "#/definitions/MetaBotTokens"
+                },
+                "errors": {
+                    "$ref": "#/definitions/MetaErrorCodes"
+                },
+                "events": {
+                    "$ref": "#/definitions/MetaEvents"
+                },
+                "explain": {
+                    "$ref": "#/definitions/MetaExplain"
+                },
+                "features": {
+                    "$ref": "#/definitions/MetaFeatures"
+                },
+                "log": {
+                    "$ref": "#/definitions/MetaLog"
+                },
+                "pipelines": {
+                    "$ref": "#/definitions/MetaPipelines"
+                },
+                "restart": {
+                    "$ref": "#/definitions/MetaRestart"
+                },
+                "server": {
+                    "$ref": "#/definitions/MetaServer"
+                },
+                "statuses": {
+                    "description": "Statuses are the statuses of pipelines, workflows and steps, with\ntheir class: done once it ended, failed if it failed.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/MetaStatus"
+                    }
+                },
+                "wait": {
+                    "$ref": "#/definitions/MetaWait"
+                }
+            }
+        },
+        "MetaAPI": {
+            "type": "object",
+            "properties": {
+                "compat": {
+                    "type": "string"
+                },
+                "schema_v": {
+                    "description": "SchemaV is the \"v\" of the events and frames.",
+                    "type": "integer"
+                },
+                "stability": {
+                    "description": "Stability is unstable until v2 is released, then stable.",
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "MetaBotTokens": {
+            "type": "object",
+            "properties": {
+                "calls_limit": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "expires_in_days": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "limit": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "name_max_chars": {
+                    "type": "integer"
+                },
+                "per_user": {
+                    "type": "integer"
+                },
+                "repos_max": {
+                    "type": "integer"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "statuses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "MetaEndCode": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "retryable": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "MetaErrorCode": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "http_status": {
+                    "type": "integer"
+                },
+                "retryable": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "MetaErrorCodes": {
+            "type": "object",
+            "properties": {
+                "codes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/MetaErrorCode"
+                    }
+                }
+            }
+        },
+        "MetaEvents": {
+            "type": "object",
+            "properties": {
+                "dedup_by": {
+                    "description": "DedupBy is the field events are told apart by: id.",
+                    "type": "string"
+                },
+                "default_min_severity": {
+                    "type": "string"
+                },
+                "delivery": {
+                    "description": "Delivery is at_least_once_within_window: an event after a cursor is\nreplayed while it is among the events kept, else a reset tells it is\nnot.",
+                    "type": "string"
+                },
+                "end_codes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/MetaEndCode"
+                    }
+                },
+                "epoch": {
+                    "description": "Epoch is the id the events of this run of the server start after.",
+                    "type": "integer"
+                },
+                "frames": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "kept": {
+                    "description": "Kept are how many of the latest events are kept for replay.",
+                    "type": "integer"
+                },
+                "max_bytes": {
+                    "description": "MaxBytes is how long an event is at most, by type; default for the\ntypes not named.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "name_max_bytes": {
+                    "type": "integer"
+                },
+                "ping_s": {
+                    "type": "integer"
+                },
+                "queue_limit": {
+                    "description": "QueueLimit are how many events may wait for a stream before it is\nended as too slow.",
+                    "type": "integer"
+                },
+                "reset_reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "retry_ms": {
+                    "type": "integer"
+                },
+                "severities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "summary_max_chars": {
+                    "type": "integer"
+                },
+                "types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "MetaExplain": {
+            "type": "object",
+            "properties": {
+                "cause_kinds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "confidences": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tail_lines": {
+                    "type": "integer"
+                },
+                "title_max_chars": {
+                    "type": "integer"
+                }
+            }
+        },
+        "MetaFeatures": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "type": "boolean"
+                },
+                "explain": {
+                    "type": "boolean"
+                },
+                "log_windows": {
+                    "type": "boolean"
+                },
+                "slo": {
+                    "type": "boolean"
+                },
+                "stalls": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "MetaLog": {
+            "type": "object",
+            "properties": {
+                "concurrent_reads": {
+                    "type": "integer"
+                },
+                "context_max": {
+                    "type": "integer"
+                },
+                "grep_max_bytes": {
+                    "type": "integer"
+                },
+                "line_max_bytes": {
+                    "type": "integer"
+                },
+                "line_overhead_bytes": {
+                    "type": "integer"
+                },
+                "lines": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "max_bytes": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "read_timeout_s": {
+                    "type": "integer"
+                },
+                "stopped_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "MetaPipelines": {
+            "type": "object",
+            "properties": {
+                "commit_prefix_min": {
+                    "type": "integer"
+                },
+                "failed_steps_max": {
+                    "type": "integer"
+                },
+                "limit": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "text_max_chars": {
+                    "type": "integer"
+                }
+            }
+        },
+        "MetaRange": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "type": "integer"
+                },
+                "max": {
+                    "type": "integer"
+                },
+                "min": {
+                    "type": "integer"
+                }
+            }
+        },
+        "MetaRestart": {
+            "type": "object",
+            "properties": {
+                "idempotency_key_max_bytes": {
+                    "type": "integer"
+                },
+                "idempotency_key_ttl_s": {
+                    "type": "integer"
+                },
+                "reason_max_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "MetaServer": {
+            "type": "object",
+            "properties": {
+                "started_at": {
+                    "description": "StartedAt is when it started, RFC 3339 in UTC.",
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "MetaStatus": {
+            "type": "object",
+            "properties": {
+                "done": {
+                    "type": "boolean"
+                },
+                "failed": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "MetaWait": {
+            "type": "object",
+            "properties": {
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "step_name_max_bytes": {
+                    "type": "integer"
+                },
+                "timeout_s": {
+                    "$ref": "#/definitions/MetaRange"
+                },
+                "until": {
+                    "description": "Until are the conditions; step takes a name, as step:\u003cname\u003e.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -6431,6 +7506,196 @@ const docTemplate = `{
                 },
                 "workflow": {
                     "description": "only run this workflow and its hard dependencies",
+                    "type": "string"
+                }
+            }
+        },
+        "PipelinePage": {
+            "type": "object",
+            "properties": {
+                "event_id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PipelineView"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "PipelineSummary": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "branch": {
+                    "type": "string"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each\nleft out until it is so.",
+                    "type": "string"
+                },
+                "eta_s": {
+                    "description": "ETAS is how many seconds it will still take, if that is known.",
+                    "type": "integer"
+                },
+                "event_id": {
+                    "type": "integer"
+                },
+                "failed_steps": {
+                    "description": "FailedSteps are the steps that failed, their failure not ignored, the\nfirst 5 of them, without their errors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepView"
+                    }
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "pull_request": {
+                    "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
+                    "type": "string"
+                },
+                "pull_request_url": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps_failed": {
+                    "type": "integer"
+                },
+                "steps_ok": {
+                    "type": "integer"
+                },
+                "steps_total": {
+                    "description": "StepsTotal are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
+                    "type": "string"
+                },
+                "trigger": {
+                    "description": "Trigger is what made it: push, pull_request, tag, cron, manual, ...",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
+                    "type": "string"
+                },
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkflowView"
+                    }
+                }
+            }
+        },
+        "PipelineView": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "branch": {
+                    "type": "string"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each\nleft out until it is so.",
+                    "type": "string"
+                },
+                "eta_s": {
+                    "description": "ETAS is how many seconds it will still take, if that is known.",
+                    "type": "integer"
+                },
+                "failed_steps": {
+                    "description": "FailedSteps are the steps that failed, their failure not ignored, the\nfirst 5 of them, without their errors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepView"
+                    }
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "pull_request": {
+                    "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
+                    "type": "string"
+                },
+                "pull_request_url": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps_failed": {
+                    "type": "integer"
+                },
+                "steps_ok": {
+                    "type": "integer"
+                },
+                "steps_total": {
+                    "description": "StepsTotal are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
+                    "type": "string"
+                },
+                "trigger": {
+                    "description": "Trigger is what made it: push, pull_request, tag, cron, manual, ...",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
                     "type": "string"
                 }
             }
@@ -6901,6 +8166,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantile": {
+                    "description": "Quantile is the share of the observations, a fraction from 0 to 1,\nthat has to be within the target.",
                     "type": "number"
                 },
                 "selector": {
@@ -6909,15 +8175,15 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
-                "target_seconds": {
+                "target_s": {
                     "type": "number"
                 },
-                "value_seconds": {
+                "value_s": {
                     "description": "ValueSeconds is the quantile of the observations, estimated from the\nbuckets of the histogram; past its last bucket, the bound of that.",
                     "type": "number"
                 },
                 "within_target": {
-                    "description": "WithinTarget is the share of them within the target; the objective\nholds while it is at least the quantile. None without observations.",
+                    "description": "WithinTarget is the share of them within the target, a fraction from\n0 to 1; the objective\nholds while it is at least the quantile. None without observations.",
                     "type": "number"
                 }
             }
@@ -6935,7 +8201,7 @@ const docTemplate = `{
                     "description": "Status is StatusBreach if an objective is breached, else StatusOK.",
                     "type": "string"
                 },
-                "window_seconds": {
+                "window_s": {
                     "description": "WindowSeconds is how far back the report looks: from Window to a\nminute more, as the counts are kept each minute; less while the server\nhas run less long.",
                     "type": "number"
                 }
@@ -7123,24 +8389,25 @@ const docTemplate = `{
                     "description": "Causes are the causes found, the first cause first; none when the\nstep did not fail.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/explain.Cause"
+                        "$ref": "#/definitions/ExplainCause"
                     }
                 },
                 "exit_code": {
+                    "description": "ExitCode is set once a step that started ended.",
                     "type": "integer"
                 },
                 "from": {
                     "type": "integer"
                 },
-                "lines": {
-                    "description": "Lines are the lines of the log; From is the first of its end the\nrules looked at all of.",
+                "line_count": {
+                    "description": "LineCount are the lines of the log; From is the first of its end the\nrules looked at all of.",
                     "type": "integer"
-                },
-                "status": {
-                    "type": "string"
                 },
                 "step_id": {
                     "type": "integer"
+                },
+                "step_status": {
+                    "type": "string"
                 },
                 "untrusted": {
                     "description": "Untrusted is always true: the titles and excerpts are text of the\nlog.",
@@ -7168,6 +8435,48 @@ const docTemplate = `{
                 "StepTypeCommands",
                 "StepTypeCache"
             ]
+        },
+        "StepView": {
+            "type": "object",
+            "properties": {
+                "duration_s": {
+                    "description": "DurationS is how long it ran, once it ended.",
+                    "type": "integer"
+                },
+                "error": {
+                    "description": "Error is why it could not run or ended, cut to 200 characters.",
+                    "type": "string"
+                },
+                "exit_code": {
+                    "description": "ExitCode is set once a step that started ended.",
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "ignored": {
+                    "description": "Ignored marks a failed step whose failure does not fail its workflow.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "workflow": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "integer"
+                }
+            }
         },
         "Task": {
             "type": "object",
@@ -7278,6 +8587,48 @@ const docTemplate = `{
                 }
             }
         },
+        "WaitResult": {
+            "type": "object",
+            "properties": {
+                "done": {
+                    "description": "Done tells the wait is over: the condition is met, or can no longer\nbe. A wait not done may be asked again.",
+                    "type": "boolean"
+                },
+                "event": {
+                    "description": "Event is the event after which the wait ended, as the event stream\nhas it; none when the condition was so already.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Event"
+                        }
+                    ]
+                },
+                "met": {
+                    "description": "Met tells the condition is met.",
+                    "type": "boolean"
+                },
+                "pipeline": {
+                    "$ref": "#/definitions/PipelineView"
+                },
+                "reason": {
+                    "description": "Reason is why the wait ended: of one done, what met the condition or\nmade it impossible, such as pipeline_finished or step_failed; of one not\ndone, timeout or server_stopping. See /api/v2/meta.",
+                    "type": "string"
+                },
+                "step_status": {
+                    "description": "StepStatus is, of until=step:\u003cname\u003e, the status the steps of the name\nended with; of several that ended differently, the one that matters\nmost (error, failure, timeout, killed, canceled, declined, success,\nskipped).",
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "until": {
+                    "description": "Until is the condition waited for.",
+                    "type": "string"
+                },
+                "v": {
+                    "type": "integer"
+                }
+            }
+        },
         "WebhookEvent": {
             "type": "string",
             "enum": [
@@ -7310,7 +8661,7 @@ const docTemplate = `{
                     "description": "Bot is the bot token the request is made with, if any.",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/BotTokenInfo"
+                            "$ref": "#/definitions/BotToken"
                         }
                     ]
                 },
@@ -7341,6 +8692,35 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "WorkflowView": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepView"
+                    }
                 }
             }
         },
@@ -7389,58 +8769,6 @@ const docTemplate = `{
                 "PipelineErrorTypeGeneric",
                 "PipelineErrorTypeBadHabit"
             ]
-        },
-        "explain.Cause": {
-            "type": "object",
-            "properties": {
-                "confidence": {
-                    "$ref": "#/definitions/explain.Confidence"
-                },
-                "excerpt": {
-                    "description": "Excerpt are the lines that show it, at most maxExcerptLines.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/explain.Line"
-                    }
-                },
-                "kind": {
-                    "description": "Kind names the rule that found it.",
-                    "type": "string"
-                },
-                "line": {
-                    "description": "Line is the number of the line it is at, 0 if it is at none.",
-                    "type": "integer"
-                },
-                "title": {
-                    "description": "Title is one line about it, at most maxTitleRunes.",
-                    "type": "string"
-                }
-            }
-        },
-        "explain.Confidence": {
-            "type": "string",
-            "enum": [
-                "high",
-                "medium",
-                "low"
-            ],
-            "x-enum-varnames": [
-                "High",
-                "Medium",
-                "Low"
-            ]
-        },
-        "explain.Line": {
-            "type": "object",
-            "properties": {
-                "n": {
-                    "description": "N is its number as the UI shows it, from 1.",
-                    "type": "integer"
-                },
-                "text": {
-                    "type": "string"
-                }
-            }
         },
         "metadata.Author": {
             "type": "object",
@@ -7767,32 +9095,6 @@ const docTemplate = `{
                 "RequireApprovalAllEvents"
             ]
         },
-        "model.BotScope": {
-            "type": "string",
-            "enum": [
-                "read",
-                "restart",
-                "annotate"
-            ],
-            "x-enum-varnames": [
-                "BotScopeRead",
-                "BotScopeRestart",
-                "BotScopeAnnotate"
-            ]
-        },
-        "model.BotTokenStatus": {
-            "type": "string",
-            "enum": [
-                "active",
-                "expired",
-                "revoked"
-            ],
-            "x-enum-varnames": [
-                "BotTokenActive",
-                "BotTokenExpired",
-                "BotTokenRevoked"
-            ]
-        },
         "model.ForgeType": {
             "type": "string",
             "enum": [
@@ -7971,295 +9273,6 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
-        },
-        "view.PipelinePage": {
-            "type": "object",
-            "properties": {
-                "event_id": {
-                    "type": "integer"
-                },
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/view.PipelineView"
-                    }
-                },
-                "next_cursor": {
-                    "type": "string"
-                }
-            }
-        },
-        "view.PipelineSummary": {
-            "type": "object",
-            "properties": {
-                "author": {
-                    "type": "string"
-                },
-                "branch": {
-                    "type": "string"
-                },
-                "commit": {
-                    "type": "string"
-                },
-                "commit_url": {
-                    "type": "string"
-                },
-                "created": {
-                    "type": "integer"
-                },
-                "eta_s": {
-                    "description": "ETAS is how many seconds it will still take, if that is known.",
-                    "type": "integer"
-                },
-                "event": {
-                    "type": "string"
-                },
-                "event_id": {
-                    "type": "integer"
-                },
-                "failed": {
-                    "description": "Failed are the steps that failed, their failure not ignored, the first\n5 of them, without their errors.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/view.StepView"
-                    }
-                },
-                "finished": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "number": {
-                    "type": "integer"
-                },
-                "pr_url": {
-                    "type": "string"
-                },
-                "pull_request": {
-                    "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
-                    "type": "string"
-                },
-                "repo": {
-                    "type": "string"
-                },
-                "repo_id": {
-                    "type": "integer"
-                },
-                "started": {
-                    "type": "integer"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "steps": {
-                    "description": "Steps are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
-                    "type": "integer"
-                },
-                "steps_failed": {
-                    "type": "integer"
-                },
-                "steps_ok": {
-                    "type": "integer"
-                },
-                "title": {
-                    "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
-                    "type": "string"
-                },
-                "url": {
-                    "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
-                    "type": "string"
-                },
-                "workflows": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/view.WorkflowView"
-                    }
-                }
-            }
-        },
-        "view.PipelineView": {
-            "type": "object",
-            "properties": {
-                "author": {
-                    "type": "string"
-                },
-                "branch": {
-                    "type": "string"
-                },
-                "commit": {
-                    "type": "string"
-                },
-                "commit_url": {
-                    "type": "string"
-                },
-                "created": {
-                    "type": "integer"
-                },
-                "eta_s": {
-                    "description": "ETAS is how many seconds it will still take, if that is known.",
-                    "type": "integer"
-                },
-                "event": {
-                    "type": "string"
-                },
-                "failed": {
-                    "description": "Failed are the steps that failed, their failure not ignored, the first\n5 of them, without their errors.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/view.StepView"
-                    }
-                },
-                "finished": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "number": {
-                    "type": "integer"
-                },
-                "pr_url": {
-                    "type": "string"
-                },
-                "pull_request": {
-                    "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
-                    "type": "string"
-                },
-                "repo": {
-                    "type": "string"
-                },
-                "repo_id": {
-                    "type": "integer"
-                },
-                "started": {
-                    "type": "integer"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "steps": {
-                    "description": "Steps are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
-                    "type": "integer"
-                },
-                "steps_failed": {
-                    "type": "integer"
-                },
-                "steps_ok": {
-                    "type": "integer"
-                },
-                "title": {
-                    "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
-                    "type": "string"
-                },
-                "url": {
-                    "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
-                    "type": "string"
-                }
-            }
-        },
-        "view.StepView": {
-            "type": "object",
-            "properties": {
-                "duration_s": {
-                    "description": "DurationS is how long it ran, once it ended.",
-                    "type": "integer"
-                },
-                "error": {
-                    "description": "Error is why it could not run or ended, cut to 200 characters.",
-                    "type": "string"
-                },
-                "exit_code": {
-                    "description": "ExitCode is set once a step that started ended.",
-                    "type": "integer"
-                },
-                "finished": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "ignored": {
-                    "description": "Ignored marks a failed step whose failure does not fail its workflow.",
-                    "type": "boolean"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "started": {
-                    "type": "integer"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "workflow": {
-                    "type": "string"
-                },
-                "workflow_id": {
-                    "type": "integer"
-                }
-            }
-        },
-        "view.WaitResult": {
-            "type": "object",
-            "properties": {
-                "event": {
-                    "description": "Event is the event after which the wait ended, as the event stream\nhas it; none when the condition was so already.",
-                    "type": "object"
-                },
-                "met": {
-                    "type": "boolean"
-                },
-                "pipeline": {
-                    "$ref": "#/definitions/view.PipelineView"
-                },
-                "reason": {
-                    "type": "string"
-                },
-                "step_status": {
-                    "description": "StepStatus is, of until=step:\u003cname\u003e, the status the steps of the name\nended with; of several that ended differently, the one that matters\nmost (error, failure, timeout, killed, canceled, declined, success,\nskipped).",
-                    "type": "string"
-                },
-                "summary": {
-                    "type": "string"
-                },
-                "until": {
-                    "description": "Until is the condition waited for.",
-                    "type": "string"
-                },
-                "v": {
-                    "type": "integer"
-                }
-            }
-        },
-        "view.WorkflowView": {
-            "type": "object",
-            "properties": {
-                "error": {
-                    "type": "string"
-                },
-                "finished": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "started": {
-                    "type": "integer"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "steps": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/view.StepView"
-                    }
-                }
-            }
         }
     }
 }`
@@ -8271,7 +9284,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api",
 	Schemes:          []string{},
 	Title:            "Woodpecker CI API",
-	Description:      "Woodpecker is a simple, yet powerful CI/CD engine with great extensibility.\nTo get a personal access token (PAT) for authentication, please log in your Woodpecker server,\nand go to you personal profile page, by clicking the user icon at the top right.",
+	Description:      "Woodpecker is a simple, yet powerful CI/CD engine with great extensibility.\nTo get a personal access token (PAT) for authentication, please log in your Woodpecker server,\nand go to you personal profile page, by clicking the user icon at the top right.\nAPI v2 (/api/v2) is unstable until it is released: GET /api/v2/meta tells its stability, the values\nof its enums, which are open, and its limits; every error of it is an Error.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

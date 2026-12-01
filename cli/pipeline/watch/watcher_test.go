@@ -17,6 +17,7 @@ package watch
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net/http"
@@ -105,8 +106,14 @@ func (s *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if len(s.waits) > 0 {
 			answer = s.waits[min(n, len(s.waits)-1)]
 		}
-		if answer.summary != "" {
-			w.Header().Set(woodpecker.PipelineWaitSummaryHeader, answer.summary)
+		if answer.status == http.StatusNoContent {
+			// a wait whose timeout passed
+			body, err := json.Marshal(map[string]any{
+				"v": 1, "done": false, "met": false, "reason": "timeout", "until": "finished",
+				"pipeline": map[string]any{"id": 812, "number": 345, "status": "running"}, "summary": answer.summary,
+			})
+			require.NoError(s.t, err)
+			answer = waitAnswer{status: http.StatusOK, body: string(body)}
 		}
 		w.WriteHeader(answer.status)
 		_, _ = w.Write([]byte(answer.body))
@@ -129,9 +136,6 @@ type watchResult struct {
 // above.
 func runWatch(ctx context.Context, t *testing.T, srv *fakeServer, opt Options) (watchResult, *fakeServer) {
 	t.Helper()
-	if opt.Severity == woodpecker.SeverityDebug {
-		opt.Severity = woodpecker.SeverityNotice
-	}
 	return runWatchSeverity(ctx, t, srv, opt)
 }
 
@@ -171,7 +175,7 @@ func golden(t *testing.T, name, got string) {
 	assert.Equal(t, string(want), got)
 }
 
-const metFinished = `{"v":1,"met":true,"reason":"pipeline_finished","until":"finished","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":"%s","steps":3,"steps_ok":%d,"steps_failed":0},"summary":"#345 %s · %d/3 ok"}`
+const metFinished = `{"v":1,"done":true,"met":true,"reason":"pipeline_finished","until":"finished","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":"%s","steps_total":3,"steps_ok":%d,"steps_failed":0},"summary":"#345 %s · %d/3 ok"}`
 
 func finishedAnswer(status string, ok int) waitAnswer {
 	return waitAnswer{status: http.StatusOK, body: fmt.Sprintf(metFinished, status, ok, status, ok)}
@@ -183,7 +187,7 @@ func TestWatchFinished(t *testing.T) {
 	assert.Equal(t, ExitSuccess, got.code)
 	golden(t, "success", got.out)
 	_, queries, _ := srv.got()
-	assert.Equal(t, []string{"min_severity=notice&pipeline=812"}, queries)
+	assert.Equal(t, []string{"min_severity=notice&pipeline_id=812"}, queries)
 }
 
 func TestWatchFailed(t *testing.T) {
@@ -206,7 +210,7 @@ func TestWatchStalled(t *testing.T) {
 
 // A step stalled already when the watch starts: the check tells it.
 func TestWatchStalledAlready(t *testing.T) {
-	body := `{"v":1,"met":true,"reason":"step_stalled","until":"stalled","pipeline":{"id":812,"number":345,"status":"running"},"summary":"#345 running · 3/9 ok"}`
+	body := `{"v":1,"done":true,"met":true,"reason":"step_stalled","until":"stalled","pipeline":{"id":812,"number":345,"status":"running"},"summary":"#345 running · 3/9 ok"}`
 	got, srv := runWatch(t.Context(), t, &fakeServer{streams: []string{"hold.sse"}, waits: []waitAnswer{{status: http.StatusOK, body: body}}},
 		Options{ExitOn: ExitOnStalled})
 	require.NoError(t, got.err)
@@ -244,13 +248,13 @@ func TestWatchDebugSeverity(t *testing.T) {
 	require.NoError(t, got.err)
 	assert.Equal(t, ExitSuccess, got.code)
 	_, queries, _ := srv.got()
-	assert.Equal(t, []string{"min_severity=debug&pipeline=812"}, queries)
+	assert.Equal(t, []string{"min_severity=debug&pipeline_id=812"}, queries)
 
 	got, srv = runWatch(t.Context(), t, &fakeServer{streams: []string{"success.sse"}, hold: true}, Options{Severity: woodpecker.SeverityError})
 	require.NoError(t, got.err)
 	assert.Equal(t, ExitSuccess, got.code, "the end of the pipeline is followed below the severity printed")
 	_, queries, _ = srv.got()
-	assert.Equal(t, []string{"min_severity=notice&pipeline=812"}, queries)
+	assert.Equal(t, []string{"min_severity=notice&pipeline_id=812"}, queries)
 	golden(t, "severity-error", got.out)
 }
 
@@ -271,7 +275,7 @@ func TestWatchTooSlow(t *testing.T) {
 	assert.Equal(t, ExitFailed, got.code)
 	lastEventID, _, _ := srv.got()
 	assert.Equal(t, []string{"", "1793934000000041"}, lastEventID)
-	assert.Equal(t, "03:09:59  reconnecting in 0s: the server dropped the stream as too slow\n", got.log, "reconnected at once")
+	assert.Equal(t, "03:09:59  reconnecting in 0s: the server ended the stream: too_slow\n", got.log, "reconnected at once")
 }
 
 func TestWatchReset(t *testing.T) {
@@ -294,14 +298,14 @@ func TestWatchFinishedAlready(t *testing.T) {
 }
 
 func TestWatchFailedAlready(t *testing.T) {
-	body := `{"v":1,"met":true,"reason":"step_failed","until":"failed","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":"running","steps":3,"steps_ok":1,"steps_failed":1},"summary":"#345 running · 1/3 ok · 1 failed"}`
+	body := `{"v":1,"done":true,"met":true,"reason":"step_failed","until":"failed","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":"running","steps_total":3,"steps_ok":1,"steps_failed":1},"summary":"#345 running · 1/3 ok · 1 failed"}`
 	got, srv := runWatch(t.Context(), t, &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusOK, body: body}}},
 		Options{ExitOn: ExitOnFailed, CauseWait: time.Minute})
 	require.NoError(t, got.err)
 	assert.Equal(t, ExitFailed, got.code)
 	golden(t, "failed-already", got.out)
 	_, _, waitQueries := srv.got()
-	assert.Equal(t, "timeout=1&until=failed", waitQueries[0])
+	assert.Equal(t, "timeout_s=1&until=failed", waitQueries[0])
 }
 
 func TestWatchSummary(t *testing.T) {
@@ -313,7 +317,7 @@ func TestWatchSummary(t *testing.T) {
 	assert.Equal(t, ExitSuccess, got.code)
 	golden(t, "summary", got.out)
 	_, queries, _ := srv.got()
-	assert.Equal(t, []string{"min_severity=info&pipeline=812"}, queries)
+	assert.Equal(t, []string{"min_severity=info&pipeline_id=812"}, queries)
 }
 
 func TestWatchErrors(t *testing.T) {
@@ -433,7 +437,7 @@ func TestWatchFailedAlreadyStatuses(t *testing.T) {
 		{woodpecker.PipelineWaitReasonStepFailed, woodpecker.StatusError, true, ExitFailed},
 	} {
 		t.Run(tc.reason+" "+tc.status, func(t *testing.T) {
-			body := fmt.Sprintf(`{"v":1,"met":%t,"reason":%q,"until":"failed","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":%q,"steps":3,"steps_ok":1,"steps_failed":1},"summary":"#345 %s · 1/3 ok · 1 failed"}`,
+			body := fmt.Sprintf(`{"v":1,"done":true,"met":%t,"reason":%q,"until":"failed","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":%q,"steps_total":3,"steps_ok":1,"steps_failed":1},"summary":"#345 %s · 1/3 ok · 1 failed"}`,
 				tc.met, tc.reason, tc.status, tc.status)
 			got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusOK, body: body}}},
 				Options{ExitOn: ExitOnFailed, CauseWait: time.Minute})

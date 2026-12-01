@@ -16,6 +16,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -26,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // restartReasonMaxLen is the longest reason of a restart.
@@ -44,59 +46,126 @@ type RestartRequest struct {
 //
 //	@Summary		Restart a pipeline
 //	@Description	Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on
-//	@Description	them. Needs push access to the repo; a bot token needs the restart scope and the repo among those it may
-//	@Description	use. The body is optional.
+//	@Description	them, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the
+//	@Description	repo among those it may use. The body is optional. A request sent again with the same Idempotency-Key
+//	@Description	within an hour answers with the pipeline the first one made instead of making another; the key is kept
+//	@Description	by the server process, per user and bot token. A pipeline whose config selects none of its workflows
+//	@Description	any more is not made: 409.
 //	@Router			/v2/pipelines/{pipeline_id}/restart [post]
 //	@Produce		json
-//	@Success		200	{object}	Pipeline
+//	@Success		201	{object}	view.PipelineSummary
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			Idempotency-Key	header	string			false	"makes the request safe to send again, at most 200 bytes"
 //	@Param			pipeline_id		path	int				true	"the id of the pipeline"
 //	@Param			request			body	RestartRequest	false	"what to restart"
-func RestartPipelineV2(c *gin.Context) {
+func RestartPipelineV2(views *view.Service, keys IdempotencyKeys) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		summary, err := restartPipelineV2(c, views, keys)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		if summary != nil {
+			c.JSON(http.StatusCreated, summary)
+		}
+	}
+}
+
+// restartPipelineV2 restarts the pipeline of the request; nil, nil when
+// it answered the request already.
+func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*view.PipelineSummary, error) {
 	id, err := strconv.ParseInt(c.Param("pipeline_id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.String(http.StatusBadRequest, "pipeline_id: want a pipeline id")
-		return
+		return nil, badRequest("pipeline_id: want a pipeline id")
 	}
 	var req RestartRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		c.String(http.StatusBadRequest, "invalid body: %s", err)
-		return
+		return nil, badRequest("body: %s", err)
 	}
 	if len(req.Reason) > restartReasonMaxLen {
-		c.String(http.StatusBadRequest, "reason: want at most %d bytes", restartReasonMaxLen)
-		return
+		return nil, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
+	}
+	key := c.GetHeader(IdempotencyKeyHeader)
+	if len(key) > idempotencyKeyMaxLen {
+		return nil, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
 	}
 	session.SetBotAuditReason(c, req.Reason)
 
 	_store := store.FromContext(c)
 	pl, err := _store.GetPipeline(id)
 	if err != nil {
-		handleDBError(c, err)
-		return
+		return nil, notFoundOr(err)
 	}
 	repo, err := _store.GetRepo(pl.RepoID)
 	if err != nil {
-		handleDBError(c, err)
-		return
+		return nil, notFoundOr(err)
 	}
-	perm, err := session.PrincipalOf(c).Perm(c, _store, session.RepoForge(repo), repo, time.Now())
+	principal := session.PrincipalOf(c)
+	perm, err := principal.Perm(c, _store, session.RepoForge(repo), repo, time.Now())
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
-		return
+		return nil, err
 	}
 	if !perm.Pull {
-		c.String(http.StatusNotFound, "not found")
-		return
+		return nil, errNotFound
 	}
-	if !session.CheckPush(c, perm) {
-		return
+	if !perm.Push {
+		return nil, view.Errorf(view.Forbidden, "restarting needs push access to the repo")
 	}
 
-	restart := pipeline.Restart
-	if req.FailedOnly {
-		restart = pipeline.RestartFailed
+	restarted := func() (int64, error) {
+		owner, err := _store.GetUser(repo.UserID)
+		if err != nil {
+			return 0, err
+		}
+		restart := pipeline.Restart
+		if req.FailedOnly {
+			restart = pipeline.RestartFailed
+		}
+		p, err := restartPipelineAs(c, owner, repo, pl, restartRequest{envs: make(map[string]string)}, restart)
+		switch {
+		case errors.Is(err, pipeline.ErrFiltered):
+			return 0, view.Errorf(view.Conflict, "the config of the pipeline selects none of its workflows any more")
+		case errors.Is(err, &pipeline.ErrBadRequest{}):
+			return 0, badRequest("%s", err)
+		case errors.Is(err, &pipeline.ErrNotFound{}):
+			return 0, view.Errorf(view.NotFound, "%s", err)
+		case err != nil:
+			return 0, err
+		}
+		return p.ID, nil
 	}
-	restartPipeline(c, repo, pl, restartRequest{envs: make(map[string]string)}, restart)
+	var newID int64
+	if key == "" {
+		newID, err = restarted()
+	} else {
+		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
+		var replayed bool
+		newID, replayed, err = keys.Do(c.Request.Context(), principalOf(principal), key, fingerprint, restarted)
+		if replayed {
+			c.Header("Idempotent-Replayed", "true")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return views.Pipeline(v2Access(c), newID)
+}
+
+// principalOf names the user and bot token of a request, whose idempotency
+// keys are theirs.
+func principalOf(p session.Principal) string {
+	var userID, botID int64
+	if p.User != nil {
+		userID = p.User.ID
+	}
+	if p.Bot != nil {
+		botID = p.Bot.ID
+	}
+	return fmt.Sprintf("%d/%d", userID, botID)
 }

@@ -72,7 +72,8 @@ func (w *gzipResponseWriter) Write(p []byte) (int, error) {
 	if !w.decided {
 		w.decided = true
 		status := w.Status()
-		if len(p) >= gzipMinBytes && status != http.StatusNoContent && status != http.StatusNotModified &&
+		// an error is left as it is: API v2 rewrites it as its own
+		if len(p) >= gzipMinBytes && status < http.StatusBadRequest && status != http.StatusNoContent && status != http.StatusNotModified &&
 			w.Header().Get("Content-Encoding") == "" {
 			w.Header().Set("Content-Encoding", "gzip")
 			w.Header().Del("Content-Length")
