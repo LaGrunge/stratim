@@ -30,6 +30,7 @@ import {
   type AttentionGroup,
   type TreeFilter,
   type TreeRow,
+  moveCursor,
 } from '../model/pipeline';
 import { Glyph, Icon } from '../ui/glyphs';
 
@@ -64,12 +65,9 @@ export function Navigator({
   const counts = useMemo(() => countSteps(p), [p]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
-  const [cursor, setCursor] = useState(() =>
-    Math.max(
-      0,
-      rows.findIndex((r) => r.t === 'step' && r.step.id === selected),
-    ),
-  );
+  // the keyboard's row, by key: it stays on its row as rows above it change
+  const [cursorKey, setCursorKey] = useState<string | undefined>('s' + selected);
+  const cursor = rows.findIndex((r) => r.key === cursorKey);
 
   const v = useVirtualizer({
     count: rows.length,
@@ -83,11 +81,9 @@ export function Navigator({
 
   // the selected step is brought into view when it changes
   useEffect(() => {
-    const i = rows.findIndex((r) => r.t === 'step' && r.step.id === selected);
-    if (i >= 0) {
-      setCursor(i);
-      v.scrollToIndex(i, { align: 'auto' });
-    }
+    const i = rows.findIndex((r) => r.key === 's' + selected);
+    setCursorKey('s' + selected);
+    if (i >= 0) v.scrollToIndex(i, { align: 'auto' });
     // rows change with every event; follow the selection only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
@@ -121,19 +117,15 @@ export function Navigator({
       if (typing(e)) return;
       if (e.key === 'j' || e.key === 'k') {
         e.preventDefault();
-        setCursor((c) => {
-          const n = Math.min(rows.length - 1, Math.max(0, c + (e.key === 'j' ? 1 : -1)));
-          v.scrollToIndex(n, { align: 'auto' });
-          return n;
-        });
+        const next = moveCursor(rows, cursorKey, e.key === 'j' ? 1 : -1);
+        setCursorKey(next);
+        const i = rows.findIndex((r) => r.key === next);
+        if (i >= 0) v.scrollToIndex(i, { align: 'auto' });
       } else if (e.key === 'Enter') {
         // Enter on a focused button is the button's own
         if ((e.target as HTMLElement).tagName === 'BUTTON') return;
         e.preventDefault();
-        setCursor((c) => {
-          activate(rows[c]);
-          return c;
-        });
+        activate(rows.find((r) => r.key === cursorKey));
       } else if (e.key === 'f') {
         e.preventDefault();
         filterRef.current?.focus();
@@ -141,7 +133,7 @@ export function Navigator({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rows, v, activate, onClose]);
+  }, [rows, v, activate, onClose, cursorKey]);
 
   const items = v.getVirtualItems();
   const lastIndex = items.length ? items[items.length - 1]!.index : 0;

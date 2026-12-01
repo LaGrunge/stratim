@@ -12,23 +12,36 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// User-timing marks the budget tests read (tests/budgets.spec.ts). They cost
-// nothing worth measuring and stay in production builds: the same numbers can
-// be read from a real browser's performance panel.
+// User-timing marks the budget tests read (tests/budgets.spec.ts). They are
+// set only in a build made for them (VITE_PERF_MARKS=1, pnpm build:fixtures)
+// or when a page sets window.__stratimPerf; otherwise every call is a no-op.
+
+const enabled =
+  import.meta.env.VITE_PERF_MARKS === '1' ||
+  (typeof window !== 'undefined' && (window as { __stratimPerf?: boolean }).__stratimPerf === true);
+
+/** Marks kept at most; the oldest go first. */
+const MAX_MARKS = 500;
+let count = 0;
 
 export function mark(name: string): void {
+  if (!enabled) return;
+  if (++count > MAX_MARKS) {
+    performance.clearMarks();
+    count = 1;
+  }
   performance.mark(name);
 }
 
 /** Marks name once the frame now being built is painted. */
 export function markPainted(name: string): void {
-  requestAnimationFrame(() => setTimeout(() => performance.mark(name), 0));
+  if (!enabled) return;
+  requestAnimationFrame(() => setTimeout(() => mark(name), 0));
 }
 
 const once = new Set<string>();
-export function markOnce(name: string, painted = true): void {
-  if (once.has(name)) return;
+export function markOnce(name: string): void {
+  if (!enabled || once.has(name)) return;
   once.add(name);
-  if (painted) markPainted(name);
-  else mark(name);
+  markPainted(name);
 }

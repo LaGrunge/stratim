@@ -15,7 +15,6 @@
 import { defineConfig } from '@playwright/test';
 
 // The budget tests run the production build against the fixture server.
-// Build first: pnpm build && pnpm test:budgets
 const PORT = 8788;
 
 export default defineConfig({
@@ -31,7 +30,9 @@ export default defineConfig({
     browserName: 'chromium',
   },
   webServer: {
-    command: `node fixtures/server.ts --static dist`,
+    // built here, with the marks the tests read: never a stale or unmarked dist
+    command: `pnpm build:fixtures && node fixtures/server.ts --static dist`,
+    timeout: 180_000,
     url: `http://127.0.0.1:${PORT}/api/v2/pipelines?repo=2`,
     env: { PORT: String(PORT), LIVE_TICK_MS: '150' },
     reuseExistingServer: false,

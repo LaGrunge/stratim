@@ -1,0 +1,182 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import type { Cause } from '../api/types';
+import {
+  attention,
+  clock,
+  confidenceRank,
+  countSteps,
+  human,
+  killedNote,
+  kindOf,
+  moveCursor,
+  num,
+  statusWord,
+  stepKind,
+  treeRows,
+  workflowCounts,
+  workflowKind,
+} from './pipeline';
+import { step, summary, workflow } from '../testing';
+
+const cause = (title: string, confidence = 'high'): Cause => ({ kind: 'mtr', title, confidence });
+
+describe('kindOf and stepKind', () => {
+  it('maps the statuses', () => {
+    expect(kindOf('success')).toBe('ok');
+    expect(kindOf('success', 2)).toBe('flaky');
+    expect(kindOf('failure')).toBe('fail');
+    expect(kindOf('timeout')).toBe('fail');
+    expect(kindOf('error')).toBe('fail');
+    expect(kindOf('killed')).toBe('killed');
+    expect(kindOf('skipped')).toBe('skip');
+    expect(kindOf('declined')).toBe('skip');
+    expect(kindOf('blocked')).toBe('pend');
+    expect(kindOf('running')).toBe('run');
+  });
+  it('an unknown status is its own kind, named as the server names it', () => {
+    expect(kindOf('frozen')).toBe('unknown');
+    expect(statusWord('frozen', 'unknown')).toBe('frozen');
+    expect(statusWord('failure', 'fail')).toBe('Failed');
+  });
+  it('an ignored failure passes; an ignored kill is still a kill', () => {
+    expect(stepKind(step(1, 'failure', { ignored: true }))).toBe('ok');
+    expect(stepKind(step(1, 'killed', { ignored: true }))).toBe('killed');
+  });
+});
+
+describe('countSteps', () => {
+  it('counts 0, 1 and 200 steps', () => {
+    expect(countSteps(summary([])).total).toBe(0);
+    expect(countSteps(summary([workflow(1, [])])).total).toBe(0);
+    expect(countSteps(summary([workflow(1, [step(1, 'failure')])]))).toMatchObject({ fail: 1, total: 1 });
+    const many = Array.from({ length: 200 }, (_, i) => step(i, i < 3 ? 'failure' : i < 7 ? 'skipped' : 'success'));
+    expect(countSteps(summary([workflow(1, many)]))).toMatchObject({ fail: 3, skip: 4, ok: 193, total: 200 });
+  });
+  it('counts unknown statuses apart', () => {
+    expect(countSteps(summary([workflow(1, [step(1, 'frozen')])]))).toMatchObject({ unknown: 1, pend: 0 });
+  });
+});
+
+describe('workflowCounts', () => {
+  it('counts passed of the steps that are not skipped', () => {
+    const w = workflow(1, [
+      step(1),
+      step(2, 'success', { attempts: 2 }),
+      step(3, 'failure'),
+      step(4, 'skipped'),
+      step(5, 'skipped'),
+    ]);
+    expect(workflowCounts(w)).toEqual({ done: 2, total: 3 });
+    expect(workflowCounts(workflow(1, []))).toEqual({ done: 0, total: 0 });
+  });
+});
+
+describe('workflowKind', () => {
+  it('of ended steps, the worst of them, whatever the workflow says', () => {
+    expect(workflowKind(workflow(1, [step(1), step(2, 'failure')], 'running'))).toBe('fail');
+    expect(workflowKind(workflow(1, [step(1), step(2, 'killed')], 'success'))).toBe('killed');
+    expect(workflowKind(workflow(1, [step(1), step(2, 'success', { attempts: 2 })], 'running'))).toBe('flaky');
+    expect(workflowKind(workflow(1, [step(1, 'skipped'), step(2, 'skipped')], 'success'))).toBe('skip');
+    expect(workflowKind(workflow(1, [step(1), step(2, 'skipped')], 'running'))).toBe('ok');
+  });
+  it('while steps run: running, or failed once one failed', () => {
+    expect(workflowKind(workflow(1, [step(1), step(2, 'running'), step(3, 'pending')], 'running'))).toBe('run');
+    expect(workflowKind(workflow(1, [step(1, 'failure'), step(2, 'running')], 'running'))).toBe('fail');
+    expect(workflowKind(workflow(1, [step(1, 'pending')], 'pending'))).toBe('pend');
+  });
+  it('without steps, its own status', () => {
+    expect(workflowKind(workflow(1, [], 'failure'))).toBe('fail');
+  });
+});
+
+describe('attention', () => {
+  it('groups failures by cause and leads with the surest, most shared one', () => {
+    const p = summary([
+      workflow(1, [step(1, 'failure', { cause: cause('gtest X') }), step(2, 'failure', { cause: cause('mtr Y') })]),
+      workflow(2, [
+        step(3, 'failure', { cause: cause('mtr Y') }),
+        step(4, 'killed'),
+        step(5, 'success', { attempts: 2 }),
+      ]),
+    ]);
+    const g = attention(p, new Map());
+    expect(g.map((x) => x.key)).toEqual(['c:mtr Y', 'c:gtest X', 'killed', 'flaky']);
+    expect(g[0]).toMatchObject({ first: true, kind: 'cause' });
+    expect(g[0]!.steps.map((s) => s.id)).toEqual([2, 3]);
+  });
+  it('ranks an unknown confidence below low, and no cause last', () => {
+    expect(confidenceRank(cause('a', 'low'))).toBeLessThan(confidenceRank(cause('a', 'certain')));
+    expect(confidenceRank(cause('a', 'certain'))).toBeLessThan(confidenceRank(undefined));
+    const p = summary([
+      workflow(1, [
+        step(1, 'failure'),
+        step(2, 'failure', { cause: cause('odd', 'certain') }),
+        step(3, 'failure', { cause: cause('low', 'low') }),
+      ]),
+    ]);
+    expect(attention(p, new Map()).map((g) => g.key)).toEqual(['c:low', 'c:odd', 's:1']);
+  });
+  it('takes causes from explain over the summary, and is empty with no failures', () => {
+    const p = summary([workflow(1, [step(1, 'failure')])]);
+    expect(attention(p, new Map([[1, cause('found')]]))[0]!.title).toBe('found');
+    expect(attention(summary([workflow(1, [step(1)])]), new Map())).toEqual([]);
+  });
+  it('tells why a step was killed', () => {
+    expect(killedNote(step(1, 'killed', { error: 'stalled 30m' }))).toBe('stalled 30m');
+    expect(killedNote(step(1, 'killed', { duration_s: 90 }))).toBe('after 1m 30s');
+    expect(killedNote(step(1, 'killed', { duration_s: undefined }))).toBe('stopped');
+  });
+});
+
+describe('formatting', () => {
+  it('clock and human round fractional seconds', () => {
+    expect(clock(401)).toBe('6:41');
+    expect(clock(3723)).toBe('1:02:03');
+    expect(clock(59.6)).toBe('1:00');
+    expect(clock(undefined)).toBe('');
+    expect(human(2832)).toBe('47m 12s');
+    expect(human(7.4)).toBe('7s');
+    expect(human(3600 * 3 + 125)).toBe('3h 2m');
+  });
+  it('num groups thousands with thin spaces', () => {
+    expect(num(4196452)).toBe('4 196 452');
+    expect(num(999)).toBe('999');
+  });
+});
+
+describe('the navigator cursor', () => {
+  const p = summary([workflow(1, [step(1), step(2)]), workflow(2, [step(3)])]);
+  const rows = treeRows(p, new Set(), 'all', '');
+
+  it('moves by key and clamps at both ends', () => {
+    expect(rows.map((r) => r.key)).toEqual(['root', 'w1', 's1', 's2', 'w2', 's3']);
+    expect(moveCursor(rows, 's2', 1)).toBe('w2');
+    expect(moveCursor(rows, 's3', 1)).toBe('s3');
+    expect(moveCursor(rows, 'root', -1)).toBe('root');
+    expect(moveCursor(rows, undefined, 1)).toBe('root');
+    expect(moveCursor([], 's1', 1)).toBeUndefined();
+  });
+  it('stays on its row when rows above it go', () => {
+    const fewer = treeRows(p, new Set([1]), 'all', '');
+    expect(moveCursor(fewer, 's3', 0)).toBe('s3');
+    expect(moveCursor(fewer, 's3', -1)).toBe('w2');
+  });
+  it('filters by name and status', () => {
+    expect(treeRows(p, new Set(), 'failed', '').map((r) => r.key)).toEqual(['root']);
+    expect(treeRows(p, new Set(), 'all', 'step-3').map((r) => r.key)).toEqual(['root', 'w2', 's3']);
+  });
+});

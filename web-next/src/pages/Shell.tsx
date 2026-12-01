@@ -14,9 +14,9 @@
 
 // The frame of every page: the left rail (navigation, live state, theme) and
 // the main column.
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../ui/glyphs';
-import { live } from '../live/events';
+import { useLiveState } from '../live/useLive';
 
 const NAV: [IconName, string, string][] = [
   ['actions', 'Actions', ''],
@@ -35,7 +35,7 @@ function readTheme(): string {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const state = useSyncExternalStore(live.subscribe, live.get);
+  const state = useLiveState();
   const [theme, setTheme] = useState(readTheme);
   const pick = (t: string) => {
     document.documentElement.dataset.theme = t;

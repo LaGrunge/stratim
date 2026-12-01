@@ -15,25 +15,25 @@
 // A minimal list of a repository's pipelines: the page the budget
 // "list → pipeline ≤ 100 ms from cache" starts from. Not the U1 list.
 import { useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { q } from '../api/client';
 import { Glyph } from '../ui/glyphs';
 import { ago, kindOf, repoTag, splitTicket } from '../model/pipeline';
 import { mark, markPainted } from '../perf';
-import { watchRepo } from '../live/events';
+import { useLive } from '../live/useLive';
 
 const route = getRouteApi('/r/$owner/$repo');
 
 export function PipelineList() {
   const { owner, repo } = route.useParams();
   const full = `${owner}/${repo}`;
-  const qc = useQueryClient();
+  const live = useLive();
   const { data } = useQuery(q.pipelines(full));
   useEffect(() => {
     markPainted('list:content');
-    if (data) watchRepo(qc, full, data.event_id);
-  }, [qc, full, data]);
+    if (data) live.watchRepo(full, data.event_id);
+  }, [live, full, data]);
   const now = Date.now();
   return (
     <div className="plist" style={{ overflow: 'auto', paddingBottom: 24 }}>

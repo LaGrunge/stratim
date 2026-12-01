@@ -17,7 +17,10 @@
 import type { Cause, PipelineSummary, Status, Step, Workflow } from '../api/types';
 
 /** The look of a status: each has its own glyph shape, not only a color. */
-export type Kind = 'ok' | 'fail' | 'run' | 'pend' | 'skip' | 'killed' | 'flaky';
+export type Kind = 'ok' | 'fail' | 'run' | 'pend' | 'skip' | 'killed' | 'flaky' | 'unknown';
+
+/** Kinds of steps that ended: their status no longer changes but by a retry. */
+export const TERMINAL: ReadonlySet<Kind> = new Set<Kind>(['ok', 'fail', 'skip', 'killed', 'flaky']);
 
 export function kindOf(status: Status, attempts?: number): Kind {
   switch (status) {
@@ -26,7 +29,6 @@ export function kindOf(status: Status, attempts?: number): Kind {
     case 'failure':
     case 'error':
     case 'timeout':
-    case 'declined':
       return 'fail';
     case 'running':
       return 'run';
@@ -34,9 +36,15 @@ export function kindOf(status: Status, attempts?: number): Kind {
       return 'killed';
     case 'skipped':
     case 'canceled':
+    case 'declined':
       return 'skip';
-    default:
+    case 'pending':
+    case 'created':
+    case 'blocked':
       return 'pend';
+    default:
+      // a status added after this client: shown as the server names it
+      return 'unknown';
   }
 }
 
@@ -51,7 +59,13 @@ export const STATUS_WORD: Record<Kind, string> = {
   skip: 'Skipped',
   killed: 'Killed',
   flaky: 'Passed on retry',
+  unknown: 'Unknown',
 };
+
+/** The word for a status: an unknown one is shown as the server names it. */
+export function statusWord(status: Status, kind: Kind): string {
+  return kind === 'unknown' ? status : STATUS_WORD[kind];
+}
 
 export interface Counts {
   fail: number;
@@ -61,11 +75,12 @@ export interface Counts {
   ok: number;
   run: number;
   pend: number;
+  unknown: number;
   total: number;
 }
 
 export function countSteps(p: PipelineSummary): Counts {
-  const c: Counts = { fail: 0, killed: 0, flaky: 0, skip: 0, ok: 0, run: 0, pend: 0, total: 0 };
+  const c: Counts = { fail: 0, killed: 0, flaky: 0, skip: 0, ok: 0, run: 0, pend: 0, unknown: 0, total: 0 };
   for (const w of p.workflows) {
     for (const s of w.steps) {
       c[stepKind(s)]++;
@@ -75,13 +90,20 @@ export function countSteps(p: PipelineSummary): Counts {
   return c;
 }
 
+/**
+ * "done of total" of a workflow: the steps that passed of those that are not
+ * skipped, as the API counts steps_ok of steps_total.
+ */
 export function workflowCounts(w: Workflow): { done: number; total: number } {
   let done = 0;
+  let total = 0;
   for (const s of w.steps) {
     const k = stepKind(s);
+    if (k === 'skip') continue;
+    total++;
     if (k === 'ok' || k === 'flaky') done++;
   }
-  return { done, total: w.steps.length };
+  return { done, total };
 }
 
 /** Seconds a step ran, or runs so far. */
@@ -98,8 +120,9 @@ export function spanSeconds(from?: string, to?: string, now = Date.now()): numbe
 }
 
 /** 6:41, 47:12, 1:02:03 */
-export function clock(s: number | undefined): string {
-  if (s === undefined) return '';
+export function clock(seconds: number | undefined): string {
+  if (seconds === undefined || !Number.isFinite(seconds)) return '';
+  const s = Math.max(0, Math.round(seconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
@@ -108,8 +131,9 @@ export function clock(s: number | undefined): string {
 }
 
 /** 47m 12s */
-export function human(s: number | undefined): string {
-  if (s === undefined) return '';
+export function human(seconds: number | undefined): string {
+  if (seconds === undefined || !Number.isFinite(seconds)) return '';
+  const s = Math.max(0, Math.round(seconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
@@ -148,7 +172,13 @@ export function failedSteps(p: PipelineSummary): Step[] {
   return steps(p).filter((s) => stepKind(s) === 'fail');
 }
 
-const CONFIDENCE = ['high', 'medium', 'low', 'none'];
+const CONFIDENCE = ['high', 'medium', 'low'];
+/** high 0, medium 1, low 2, a confidence this client does not know 3, no cause 4 */
+export function confidenceRank(c: Cause | undefined): number {
+  if (!c) return 4;
+  const i = CONFIDENCE.indexOf(c.confidence);
+  return i < 0 ? 3 : i;
+}
 
 export interface AttentionGroup {
   key: string;
@@ -189,7 +219,7 @@ export function attention(p: PipelineSummary, causes: Map<number, Cause>): Atten
   }
   // The page leads with the surest cause, then the one most steps share,
   // then the earliest: a stable order as more steps fail.
-  const rank = (g: AttentionGroup) => CONFIDENCE.indexOf(g.cause?.confidence ?? 'none');
+  const rank = (g: AttentionGroup) => confidenceRank(g.cause);
   const ended = (g: AttentionGroup) => Math.min(...g.steps.map((s) => Date.parse(s.finished_at ?? '') || Infinity));
   groups.sort((a, b) => rank(a) - rank(b) || b.steps.length - a.steps.length || ended(a) - ended(b));
   if (groups[0]) {
@@ -219,8 +249,9 @@ export function attention(p: PipelineSummary, causes: Map<number, Cause>): Atten
   return groups;
 }
 
-function killedNote(s: Step): string {
-  return s.error ? s.error : `after ${human(s.duration_s)}`;
+export function killedNote(s: Step): string {
+  if (s.error) return s.error;
+  return s.duration_s !== undefined ? `after ${human(s.duration_s)}` : 'stopped';
 }
 
 /** A row of the navigator tree, flattened for the virtual list. */
@@ -256,20 +287,33 @@ export function treeRows(
   return rows;
 }
 
-/** The worst kind of a workflow, from its steps (its own status lags). */
+const WORST: Kind[] = ['fail', 'killed', 'unknown', 'run', 'flaky', 'ok', 'pend', 'skip'];
+
+/**
+ * The kind of a workflow. Once all its steps ended it is the worst of them
+ * (its own status may lag the step events); while they run it is running,
+ * or failed as soon as a step failed. A workflow without steps has its own.
+ */
 export function workflowKind(w: Workflow): Kind {
-  const order: Kind[] = ['fail', 'killed', 'run', 'flaky', 'pend', 'ok', 'skip'];
-  let best: Kind = kindOf(w.status);
-  let rank = order.indexOf(best);
-  for (const s of w.steps) {
-    const k = stepKind(s);
-    const r = order.indexOf(k);
-    if (r < rank && k !== 'pend') {
-      best = k;
-      rank = r;
-    }
-  }
-  return best;
+  if (!w.steps.length) return kindOf(w.status);
+  const kinds = w.steps.map(stepKind);
+  const worst = kinds.reduce((a, k) => (WORST.indexOf(k) < WORST.indexOf(a) ? k : a), kinds[0]!);
+  if (kinds.every((k) => TERMINAL.has(k))) return worst;
+  if (worst === 'fail' || worst === 'killed') return worst;
+  if (kinds.includes('run')) return 'run';
+  return kindOf(w.status) === 'run' ? 'run' : 'pend';
+}
+
+/**
+ * The tree's cursor moved by delta rows, kept as a row key so that it stays
+ * on its row when rows above it come or go. An unknown key starts at the top.
+ */
+export function moveCursor(rows: readonly TreeRow[], key: string | undefined, delta: number): string | undefined {
+  if (!rows.length) return undefined;
+  const at = key === undefined ? -1 : rows.findIndex((r) => r.key === key);
+  const from = at < 0 ? (delta > 0 ? -1 : 0) : at;
+  const to = Math.min(rows.length - 1, Math.max(0, from + delta));
+  return rows[to]!.key;
 }
 
 /** MCOL-5512 Fix join… → ["MCOL-5512", "Fix join…"] */

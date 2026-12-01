@@ -250,6 +250,9 @@ body {
   .g-killed {
     color: var(--ink);
   }
+  .g-unknown {
+    color: var(--ink2);
+  }
   .g-cause {
     color: var(--gold);
   }
@@ -580,7 +583,8 @@ body {
   .bar i.run {
     background: var(--run);
   }
-  .bar i.pend {
+  .bar i.pend,
+  .bar i.unknown {
     background: var(--line2);
   }
   .chips {

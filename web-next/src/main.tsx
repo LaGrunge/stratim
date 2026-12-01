@@ -17,6 +17,8 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { createAppRouter } from './router';
+import { createLiveStream } from './live/stream';
+import { mark } from './perf';
 import './styles.css';
 
 const queryClient = new QueryClient({
@@ -30,7 +32,15 @@ const queryClient = new QueryClient({
   },
 });
 
-const router = createAppRouter(queryClient);
+const live = createLiveStream({
+  qc: queryClient,
+  openSource: (url) => new EventSource(url),
+  onEvent: (ev) => {
+    if (ev.type === 'step.failed' && ev.step_id) mark('sse:step.failed:' + ev.step_id);
+  },
+});
+
+const router = createAppRouter(queryClient, live);
 
 declare module '@tanstack/react-router' {
   interface Register {

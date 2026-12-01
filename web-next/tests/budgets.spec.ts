@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // The speed budgets of the new UI (PRODUCT.md, UI-DECISIONS §7), measured on
-// the production build with the fixture server and the CPU slowed down 4×.
-// Each test prints "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them.
+// the production build (pnpm build:fixtures: with the user-timing marks) and
+// the fixture server, the CPU slowed down 4×. Each test prints
+// "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them.
 import { test, expect, type Page } from '@playwright/test';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -97,7 +98,7 @@ test('pipeline page: first contentful render, ≤ 2 requests before content', as
     performance.getEntriesByType('paint').some((e) => e.name === 'first-contentful-paint'),
   );
   const r = await page.evaluate((at) => {
-    const fcp = performance.getEntriesByType('paint').find((e) => e.name === 'first-contentful-paint')?.startTime ?? -1;
+    const fcp = performance.getEntriesByType('paint').find((e) => e.name === 'first-contentful-paint')!.startTime;
     const api = performance
       .getEntriesByType('resource')
       .filter((e) => e.name.includes('/api/') && e.startTime < at)
@@ -109,6 +110,7 @@ test('pipeline page: first contentful render, ≤ 2 requests before content', as
   report('requests-before-content', r.api.length, 2, '');
   console.log('  requests:', r.api.join(', '));
   expect(r.api.length).toBeLessThanOrEqual(2);
+  expect(r.fcp).toBeLessThan(1500);
   expect(content).toBeLessThan(1500);
 });
 
@@ -124,7 +126,6 @@ test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
   const end = await markAt(page, 'pipeline:content');
   const start = await markAt(page, 'nav:start');
   report('list-to-pipeline-hovered', end - start, 100);
-  console.log('  committed after', ((await markAt(page, 'pipeline:commit')) - start).toFixed(1));
   // and back to the list and in again: visited before
   await page.goBack();
   await markAt(page, 'list:content');
@@ -138,7 +139,9 @@ test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
 });
 
 test('a failed step shows its cause ≤ 1 s after its SSE event', async ({ page }) => {
+  const first = page.waitForResponse((r) => r.url().endsWith('/api/v2/pipelines/9119'));
   await page.goto(P4519);
+  const before = (await (await first).json()) as { workflows: { steps: { id: number; status: string }[] }[] };
   await markAt(page, 'pipeline:content');
   const h = await page.waitForFunction(
     () => performance.getEntriesByType('mark').find((m) => m.name.startsWith('sse:step.failed:'))?.name ?? null,
@@ -146,7 +149,11 @@ test('a failed step shows its cause ≤ 1 s after its SSE event', async ({ page 
     { timeout: 30_000 },
   );
   const name = (await h.jsonValue()) as string;
-  const id = name.split(':').pop()!;
+  const id = Number(name.split(':').pop());
+  // the step failed live: the first summary had it not failed
+  const was = before.workflows.flatMap((w) => w.steps).find((s) => s.id === id);
+  expect(was).toBeDefined();
+  expect(was!.status).not.toBe('failure');
   const ev = await markAt(page, name);
   const shown = await markAt(page, 'cause:shown:' + id);
   report('cause-after-event', shown - ev, 1000);
@@ -156,6 +163,7 @@ test('a failed step shows its cause ≤ 1 s after its SSE event', async ({ page 
     () => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/v2/pipelines/9119')).length,
   );
   expect(reads).toBe(1);
+  expect(shown - ev).toBeGreaterThanOrEqual(0);
   expect(shown - ev).toBeLessThanOrEqual(1000);
 });
 
@@ -177,39 +185,32 @@ test('the 200-step tree scrolls at 60 fps, no long tasks', async ({ page }) => {
   const tree = page.getByTestId('tree-scroll');
   await tree.hover();
   await tree.evaluate((el) => (el.scrollTop = 0));
+  let maxTop = 0;
   const r = await frames(page, async () => {
     for (let i = 0; i < 60; i++) {
       await page.mouse.wheel(0, i < 30 ? 120 : -120);
       await page.waitForTimeout(16);
+      if (i === 29) maxTop = await tree.evaluate((el) => el.scrollTop);
     }
     await page.waitForTimeout(200);
   });
   report('tree-scroll-fps', r.fps, 60, 'fps');
   report('tree-scroll-p95-frame', r.p95, 16.7);
   report('tree-scroll-long-tasks', r.longTasks, 0, '');
-  console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1));
+  console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'scrolled to', maxTop);
+  expect(maxTop).toBeGreaterThan(1000);
+  expect(r.fps).toBeGreaterThanOrEqual(55);
+  expect(r.p95).toBeLessThanOrEqual(20);
   expect(r.longTasks).toBe(0);
-});
-
-test('j/k move in the tree, Enter opens, Esc closes', async ({ page }) => {
-  await page.goto(`${P4518}?step=${BIG_STEP}`);
-  await page.locator('.ln.hit').waitFor();
-  await page.keyboard.press('j');
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP + 1}`));
-  await page.keyboard.press('k');
-  await page.keyboard.press('k');
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP - 1}`));
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('first-cause')).toBeVisible();
 });
 
 test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', async ({ page }) => {
   await page.goto(`${P4518}?step=${BIG_STEP}`);
   await page.locator('.ln.hit').waitFor();
-  const log = page.getByTestId('log');
-  await log.hover();
+  const pagesRead = () =>
+    page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.includes('/log?')).length);
+  const readBefore = await pagesRead();
+  await page.getByTestId('log').hover();
   const r = await frames(page, async () => {
     // up through the log: about 14 pages of 200 lines are fetched on the way
     for (let i = 0; i < 90; i++) {
@@ -221,12 +222,90 @@ test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', a
   report('log-scroll-fps', r.fps, 60, 'fps');
   report('log-scroll-p95-frame', r.p95, 16.7);
   report('log-scroll-long-tasks', r.longTasks, 0, '');
-  console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1));
-  // a jump through the minimap to the start of the 4.2M lines
-  const mm = page.getByTestId('minimap');
-  const box = (await mm.boundingBox())!;
-  await page.evaluate(() => performance.mark('jump'));
-  await page.mouse.click(box.x + 9, box.y + 2);
-  await expect(page.locator('.ln[data-n="1"] .x')).not.toHaveText('·');
+  const read = (await pagesRead()) - readBefore;
+  console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'pages read', read);
+  expect(read).toBeGreaterThanOrEqual(10);
+  // the line in the middle of the window has its text
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.ln')];
+        return rows[Math.floor(rows.length / 2)]?.querySelector('.x')?.textContent ?? '·';
+      }),
+    )
+    .not.toBe('·');
+  expect(r.fps).toBeGreaterThanOrEqual(55);
+  expect(r.p95).toBeLessThanOrEqual(20);
   expect(r.longTasks).toBe(0);
+
+  // a jump through the minimap to the start of the 4.2M lines
+  const box = (await page.getByTestId('minimap').boundingBox())!;
+  await page.evaluate(() =>
+    document
+      .querySelector('[data-testid=minimap]')!
+      .addEventListener('pointerdown', () => ((window as unknown as { __jump: number }).__jump = performance.now()), {
+        once: true,
+      }),
+  );
+  await page.mouse.click(box.x + 9, box.y + 2);
+  const h = await page.waitForFunction(
+    () => {
+      const x = document.querySelector('.ln[data-n="1"] .x');
+      return x && x.textContent !== '·' ? performance.now() - (window as unknown as { __jump: number }).__jump : null;
+    },
+    undefined,
+    { polling: 'raf' },
+  );
+  const jump = (await h.jsonValue()) as number;
+  report('log-minimap-jump-to-start', jump, 300);
+  expect(jump).toBeLessThanOrEqual(300);
+});
+
+test.describe('keyboard', () => {
+  const open = async (page: Page) => {
+    await page.goto(`${P4518}?step=${BIG_STEP}`);
+    await page.locator('.ln.hit').waitFor();
+  };
+
+  test('j/k move in the tree, Enter opens a step, Esc closes the panel', async ({ page }) => {
+    await open(page);
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP + 1}`));
+    await page.keyboard.press('k');
+    await page.keyboard.press('k');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP - 1}`));
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('first-cause')).toBeVisible();
+    await expect(page).not.toHaveURL(/step=/);
+  });
+
+  test('Enter on a workflow folds it; k stops at the top', async ({ page }) => {
+    await open(page);
+    // from bugfixes, the 13th step of rocky9-arm64, up to its workflow
+    for (let i = 0; i < 13; i++) await page.keyboard.press('k');
+    const wf = page.locator('.tn.wfn.cur');
+    await expect(wf).toContainText('rocky9-arm64');
+    await expect(wf).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.tn.wfn.cur')).toHaveAttribute('aria-expanded', 'false');
+    for (let i = 0; i < 60; i++) await page.keyboard.press('k');
+    await expect(page.locator('.tn.root.cur')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
+  });
+
+  test('f focuses the filter; keys typed there do not move the tree; Esc there only leaves it', async ({ page }) => {
+    await open(page);
+    await page.keyboard.press('f');
+    const filter = page.getByLabel('Filter steps by name');
+    await expect(filter).toBeFocused();
+    await page.keyboard.type('jk');
+    await expect(filter).toHaveValue('jk');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}(&|$)`));
+    await page.keyboard.press('Escape');
+    await expect(filter).not.toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
+  });
 });
