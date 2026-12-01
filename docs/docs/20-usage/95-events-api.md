@@ -293,10 +293,10 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. The forge is asked at most once a minute per repository, for 300 pull requests at most, and a forge that did not answer is not asked again for 10 seconds; until the server keeps pull requests of its own, there are no reviews or merge states here, only CI.
 
-| Parameter | Meaning                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
+| Parameter | Meaning                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them |
-| `author`  | the forge login of the author: only their pull requests are listed, the counts are of all                     |
+| `author`  | the forge login of the author: only their pull requests are listed, the counts are of all                              |
 
 ```json
 {
@@ -316,7 +316,10 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
       "since": "2026-12-01T10:02:11Z",
       "attempt": 2,
       "head": { "id": 812, "number": 4567, "status": "failure", "failed_steps": [] },
-      "workflows": [{ "name": "mtr-arm64", "status": "failure" }, { "name": "build", "status": "success" }]
+      "workflows": [
+        { "name": "mtr-arm64", "status": "failure" },
+        { "name": "build", "status": "success" }
+      ]
     }
   ],
   "counts": { "fix_ci": 1, "rerun_ci": 0, "approve": 0, "running": 2, "green": 3, "total": 6 },
@@ -326,13 +329,13 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `head` is the newest pipeline of the pull request on its head commit, as [a page of pipelines](#pipelines-and-their-summaries) tells it, `null` when none ran there; `attempt` counts the pipelines on the head commit. `bucket` is the first that fits:
 
-| Bucket     | The head pipeline                                    |
-| ---------- | ---------------------------------------------------- |
-| `fix_ci`   | failed: a failure, a timeout or an error             |
-| `approve`  | waits for an approval                                |
-| `running`  | runs or waits to run                                 |
+| Bucket     | The head pipeline                                        |
+| ---------- | -------------------------------------------------------- |
+| `fix_ci`   | failed: a failure, a timeout or an error                 |
+| `approve`  | waits for an approval                                    |
+| `running`  | runs or waits to run                                     |
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
-| `green`    | succeeded                                            |
+| `green`    | succeeded                                                |
 
 The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. A repository whose forge did not answer is named in `errors` (`{"repo": "owner/name", "code": "forge_unavailable"}`); the others are still listed.
 
@@ -387,7 +390,17 @@ The commits are those with pipelines, the oldest first, and the head commit last
       "state": "red",
       "red_since": { "id": 790, "number": 4510, "finished_at": "2026-11-30T18:01:00Z" },
       "last_green": { "id": 788, "number": 4508, "finished_at": "2026-11-30T16:40:00Z" },
-      "runs": [{ "id": 812, "number": 4519, "status": "failure", "duration_s": 2460, "started_at": "…", "title": "…", "cause_title": "…" }],
+      "runs": [
+        {
+          "id": 812,
+          "number": 4519,
+          "status": "failure",
+          "duration_s": 2460,
+          "started_at": "…",
+          "title": "…",
+          "cause_title": "…"
+        }
+      ],
       "failed_steps": []
     }
   ]

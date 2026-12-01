@@ -378,7 +378,7 @@ body {
 }
 
 /* Shared by the pages: the header of a pipeline or a pull request, the head
-   line of a list page, its two columns, section heads and cards, run strips. */
+  line of a list page, its two columns, section heads and cards, run strips. */
 @layer components {
   /* the header of a pipeline or a pull request */
   .crumbs {
