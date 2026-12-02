@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
@@ -34,6 +35,10 @@ const (
 	// The title of a pipeline and the error of a step are cut to MaxText
 	// characters.
 	MaxText = 200
+	// A summary tells of at most MaxPipelineErrors errors and warnings of
+	// the pipeline itself, each message cut to MaxErrorText characters.
+	MaxPipelineErrors = 20
+	MaxErrorText      = 1000
 	// MinCommitPrefix is the shortest start of a sha pipelines are found by.
 	MinCommitPrefix = 4
 )
@@ -78,6 +83,14 @@ type PipelineView struct {
 	StepsFailed int `json:"steps_failed"`
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
+	// Error is the first error of the pipeline itself, not of a step, cut to
+	// 200 characters: why it did not run or stopped, as its config did not
+	// parse or a secret may not be used for its event. The summary tells
+	// all of them, warnings too, in Errors.
+	Error string `json:"error,omitempty"`
+	// Warnings are how many warnings the pipeline itself has: of its config,
+	// a deprecated or unwise field. It ran all the same.
+	Warnings int `json:"warnings,omitempty"`
 	// FailedSteps are the steps that failed, their failure not ignored, the
 	// first 5 of them, without their errors, each with its cause once found.
 	FailedSteps []StepView `json:"failed_steps,omitempty"`
@@ -152,9 +165,31 @@ type WorkflowView struct {
 // with that cursor, bring it up to date.
 type PipelineSummary struct {
 	PipelineView
-	EventID   int64          `json:"event_id"`
-	Workflows []WorkflowView `json:"workflows"`
+	EventID int64 `json:"event_id"`
+	// Errors are the errors and warnings of the pipeline itself, not of its
+	// steps, errors first, at most MaxPipelineErrors.
+	Errors    []PipelineErrorView `json:"errors,omitempty"`
+	Workflows []WorkflowView      `json:"workflows"`
 } //	@name	PipelineSummary
+
+// PipelineErrorView is an error or a warning of a pipeline itself: its
+// config did not parse or does not compile, a secret may not be used for
+// its event, a field is deprecated or unwise. Its text is the server's and
+// may quote the config.
+type PipelineErrorView struct {
+	// Type is linter, deprecation, compiler, generic or bad_habit; more may
+	// come.
+	Type string `json:"type"`
+	// Message is cut to MaxErrorText characters.
+	Message string `json:"message"`
+	// IsWarning: the pipeline ran all the same.
+	IsWarning bool `json:"is_warning,omitempty"`
+	// File and Field are where in the config it is, when known; Docs a page
+	// that tells more.
+	File  string `json:"file,omitempty"`
+	Field string `json:"field,omitempty"`
+	Docs  string `json:"docs,omitempty"`
+} //	@name	PipelineErrorView
 
 // PipelinePage is a page of the pipelines of a repo, newest first, as they
 // were after the event EventID. NextCursor asks for the next page; none
@@ -230,6 +265,15 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		// a forge links the pull request of a pull request pipeline
 		v.PullRequestURL = p.ForgeURL
 	}
+	for _, e := range p.Errors {
+		switch {
+		case e == nil:
+		case e.IsWarning:
+			v.Warnings++
+		case v.Error == "":
+			v.Error = cut(oneLineOf(e.Message))
+		}
+	}
 	for _, w := range p.Workflows {
 		for _, s := range w.Children {
 			if len(v.FailedSteps) < MaxFailedSteps && summary.StepFailed(s) {
@@ -265,6 +309,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		PipelineView: newPipelineView(repo, p, in),
 		EventID:      eventID,
 		Workflows:    make([]WorkflowView, 0, len(p.Workflows)),
+		Errors:       pipelineErrors(p.Errors),
 	}
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
@@ -277,6 +322,46 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		sum.Workflows = append(sum.Workflows, wv)
 	}
 	return sum
+}
+
+// pipelineErrors are the errors of a pipeline as a summary tells them:
+// errors first, then warnings, each in the order the pipeline has them.
+func pipelineErrors(errs []*pipeline_errors.PipelineError) []PipelineErrorView {
+	var out []PipelineErrorView
+	for _, warnings := range []bool{false, true} {
+		for _, e := range errs {
+			if e == nil || e.IsWarning != warnings || len(out) == MaxPipelineErrors {
+				continue
+			}
+			v := PipelineErrorView{
+				Type: string(e.Type), Message: cutTo(strings.TrimSpace(e.Message), MaxErrorText), IsWarning: e.IsWarning,
+			}
+			v.File, v.Field, v.Docs = errorPlace(e.Data)
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// errorPlace is where in the config an error is and the page of its docs,
+// from its data: as the linter made it, or as the store gave it back.
+func errorPlace(data any) (file, field, docs string) {
+	switch d := data.(type) {
+	case *pipeline_errors.LinterErrorData:
+		file, field = d.File, d.Field
+	case *pipeline_errors.DeprecationErrorData:
+		file, field, docs = d.File, d.Field, d.Docs
+	case *pipeline_errors.BadHabitErrorData:
+		file, field, docs = d.File, d.Field, d.Docs
+	case map[string]any:
+		file, _ = d["file"].(string)
+		field, _ = d["field"].(string)
+		docs, _ = d["docs"].(string)
+	}
+	if !strings.HasPrefix(docs, "https://") && !strings.HasPrefix(docs, "http://") {
+		docs = ""
+	}
+	return cutTo(file, MaxText), cutTo(field, MaxText), cutTo(docs, MaxText)
 }
 
 // ETag tells whether the summary changed: it does not change with the event
@@ -334,12 +419,18 @@ func firstLine(s string) string {
 }
 
 // cut cuts s to at most MaxText characters, ending with … when it did.
-func cut(s string) string {
-	if utf8.RuneCountInString(s) <= MaxText {
+func cut(s string) string { return cutTo(s, MaxText) }
+
+// cutTo cuts s to at most n characters, ending with … when it did.
+func cutTo(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	return string([]rune(s)[:MaxText-1]) + "…"
+	return string([]rune(s)[:n-1]) + "…"
 }
+
+// oneLineOf is s on one line: its lines joined by spaces.
+func oneLineOf(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // pipelineURL is the link of the page of a pipeline of the repo.
 func pipelineURL(l repoLinks, repo *model.Repo, number int64) string {

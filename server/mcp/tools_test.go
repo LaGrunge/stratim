@@ -178,6 +178,20 @@ func TestStatusRunning(t *testing.T) {
 	golden(t, "status-running", text, 200)
 }
 
+// A pipeline its config stopped tells why, as data, and its warnings.
+func TestStatusPipelineError(t *testing.T) {
+	h := newHarness(t)
+	errored := h.backend.pipelines[1]
+	errored.ID, errored.Number, errored.Status, errored.StepsTotal, errored.StepsOK = 48230, 1210, "error", 0, 0
+	errored.Error = `secret "aws_access_key_id" is not allowed to be used with pipeline event "pull_request"`
+	errored.Warnings = 2
+	h.backend.pipelines = append([]view.PipelineView{errored}, h.backend.pipelines...)
+	text := h.ok("ci_status", map[string]any{"pipeline": "48230"})
+	assert.Contains(t, text, `pipeline error | secret "aws_access_key_id" is not allowed to be used with pipeline event "pull_request"`)
+	assert.Contains(t, text, "config warnings: 2")
+	assert.NotContains(t, text, "failed:")
+}
+
 // A cause not found in time is a hint, never an error.
 func TestStatusCauseInTime(t *testing.T) {
 	h := newHarness(t)

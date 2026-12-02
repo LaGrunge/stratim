@@ -2167,6 +2167,29 @@
         }
       }
     },
+    "PipelineErrorView": {
+      "type": "object",
+      "properties": {
+        "docs": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "is_warning": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      }
+    },
     "PipelinePage": {
       "type": "object",
       "properties": {
@@ -2219,6 +2242,15 @@
         "created_at": {
           "type": "string"
         },
+        "error": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PipelineErrorView"
+          }
+        },
         "eta_s": {
           "type": "integer"
         },
@@ -2282,6 +2314,9 @@
         "url": {
           "type": "string"
         },
+        "warnings": {
+          "type": "integer"
+        },
         "workflows": {
           "type": "array",
           "items": {
@@ -2309,6 +2344,9 @@
           "type": "string"
         },
         "created_at": {
+          "type": "string"
+        },
+        "error": {
           "type": "string"
         },
         "eta_s": {
@@ -2370,6 +2408,9 @@
         },
         "url": {
           "type": "string"
+        },
+        "warnings": {
+          "type": "integer"
         }
       }
     },

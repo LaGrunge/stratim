@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
@@ -314,6 +315,58 @@ func TestPipelineV2PIDs(t *testing.T) {
 	assert.Equal(t, 4, sum.Workflows[0].Steps[0].PID)
 	require.Len(t, sum.Workflows[1].Steps, 2)
 	assert.Equal(t, []int{5, 6}, []int{sum.Workflows[1].Steps[0].PID, sum.Workflows[1].Steps[1].PID})
+}
+
+// A pipeline its config stopped tells why, in the summary and in the
+// list; one that ran tells its warnings, with where they are.
+func TestPipelineV2Errors(t *testing.T) {
+	env := newEventsV2Env(t)
+	secret := `secret "aws_access_key_id" is not allowed to be used with pipeline event "pull_request"`
+	errored := &model.Pipeline{
+		RepoID: env.mine.ID, Number: 1, Event: model.EventPull, Branch: "main", Status: model.StatusError,
+		Errors: []*pipeline_errors.PipelineError{
+			{
+				Type: pipeline_errors.PipelineErrorTypeLinter, Message: "steps.build: no commands", IsWarning: true,
+				Data: &pipeline_errors.LinterErrorData{File: ".woodpecker.yaml", Field: "steps.build"},
+			},
+			{Type: pipeline_errors.PipelineErrorTypeGeneric, Message: secret + "\n"},
+			{Type: pipeline_errors.PipelineErrorTypeCompiler, Message: "second error"},
+		},
+	}
+	require.NoError(t, env.store.CreatePipeline(errored))
+	warned := &model.Pipeline{
+		RepoID: env.mine.ID, Number: 2, Event: model.EventPush, Branch: "main", Status: model.StatusSuccess,
+		Errors: []*pipeline_errors.PipelineError{{
+			Type: pipeline_errors.PipelineErrorTypeDeprecation, Message: "secrets is deprecated, use from_secret", IsWarning: true,
+			Data: &pipeline_errors.DeprecationErrorData{File: ".woodpecker.yaml", Field: "steps.lint.secrets", Docs: "https://woodpecker-ci.org/docs/usage/secrets"},
+		}},
+	}
+	require.NoError(t, env.store.CreatePipeline(warned))
+
+	sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", errored.ID))
+	assert.Equal(t, secret, sum.Error, "the first error, on one line")
+	assert.Equal(t, 1, sum.Warnings)
+	assert.Empty(t, sum.Workflows)
+	assert.Equal(t, []view.PipelineErrorView{
+		{Type: "generic", Message: secret},
+		{Type: "compiler", Message: "second error"},
+		{Type: "linter", Message: "steps.build: no commands", IsWarning: true, File: ".woodpecker.yaml", Field: "steps.build"},
+	}, sum.Errors, "errors first, then warnings, with where they are")
+
+	sum = fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", warned.ID))
+	assert.Empty(t, sum.Error)
+	assert.Equal(t, 1, sum.Warnings)
+	assert.Equal(t, []view.PipelineErrorView{{
+		Type: "deprecation", Message: "secrets is deprecated, use from_secret", IsWarning: true,
+		File: ".woodpecker.yaml", Field: "steps.lint.secrets", Docs: "https://woodpecker-ci.org/docs/usage/secrets",
+	}}, sum.Errors)
+
+	page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine")
+	require.Len(t, page.Items, 2)
+	assert.Equal(t, warned.ID, page.Items[0].ID)
+	assert.Empty(t, page.Items[0].Error)
+	assert.Equal(t, 1, page.Items[0].Warnings)
+	assert.Equal(t, secret, page.Items[1].Error, "a list row tells the first error")
 }
 
 // userLookups are the queries the test server makes of each request before
