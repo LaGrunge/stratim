@@ -30,10 +30,12 @@ export function canCancel(status: Status): boolean {
 
 /**
  * The restart a finished pipeline offers: of the failed steps when some
- * failed or were killed, else of all; none before it has ended.
+ * failed or were killed, else of all; none before it has ended. One that did
+ * not run (no workflow) has nothing failed to restart: all of it runs.
  */
-export function restartOffer(status: Status, failedOrKilled: number): 'failed' | 'all' | undefined {
+export function restartOffer(status: Status, failedOrKilled: number, workflows = 1): 'failed' | 'all' | undefined {
   if (canCancel(status) || status === 'created') return undefined;
+  if (workflows === 0) return 'all';
   const k = kindOf(status);
   return failedOrKilled > 0 || k === 'fail' || k === 'killed' ? 'failed' : 'all';
 }

@@ -151,7 +151,8 @@ function PipelineView({
         warningsOpen={warnings}
         onWarnings={open ? undefined : toggleWarnings}
       />
-      <StepBar p={p} counts={counts} compact={!!open} />
+      {/* one that did not run has no steps: its errors come right under the header */}
+      {p.workflows.length > 0 && <StepBar p={p} counts={counts} compact={!!open} />}
       {open ? (
         <div className={'open' + (wide ? ' wide' : '')}>
           {!wide && <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />}

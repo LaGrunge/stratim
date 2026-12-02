@@ -27,7 +27,7 @@ export function PipelineErrors({ p, warningsOnly }: { p: PipelineSummary; warnin
     if (!warnings.length) return null;
     return (
       <section className="cause perr warn" data-testid="pipeline-warnings" id="pipeline-warnings">
-        <Warnings list={warnings} />
+        <Warnings list={warnings} ran />
       </section>
     );
   }
@@ -49,14 +49,15 @@ export function PipelineErrors({ p, warningsOnly }: { p: PipelineSummary; warnin
   );
 }
 
-function Warnings({ list }: { list: PipelineErrorView[] }) {
+/** The warnings; "it ran all the same" only of a pipeline that did run. */
+function Warnings({ list, ran = false }: { list: PipelineErrorView[]; ran?: boolean }) {
   return (
     <div className="wl">
       <div className="lab">
         <b>
           {list.length} warning{list.length === 1 ? '' : 's'}
         </b>
-        <span>· it ran all the same</span>
+        {ran && <span>· it ran all the same</span>}
       </div>
       <ul>
         {list.map((e, i) => (

@@ -59,6 +59,12 @@
   .perr.warn .wl {
     margin-top: 0;
   }
+  /* no step bar (nothing ran): the header's rule and spacing, then the errors */
+  .phead + .cols {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
   .meta .wchip {
     font: 600 12.5px/20px var(--sans);
     padding: 0 8px;

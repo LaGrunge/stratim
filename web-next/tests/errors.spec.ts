@@ -34,12 +34,24 @@ test('a pipeline that did not run tells its error, then its warnings', async ({ 
   // the warning below the error, where it is, with its docs
   const warn = block.locator('.wl');
   await expect(warn).toContainText('1 warning');
+  await expect(warn).not.toContainText('it ran all the same');
+  // nothing ran: no step bar nor counts, the block right under the header
+  await expect(page.getByTestId('step-bar')).toHaveCount(0);
+  await expect(page.getByText('0 steps in 0 workflows')).toHaveCount(0);
   await expect(warn).toContainText('deprecation');
   await expect(warn).toContainText('.woodpecker/package.yaml › steps.publish.secrets');
   await expect(warn.getByRole('link', { name: 'docs' })).toHaveAttribute('href', /^https:\/\/woodpecker-ci\.org\//);
   // its warnings are told in the block, not by a chip; no empty workflows card
   await expect(page.getByTestId('warnings-chip')).toHaveCount(0);
   await expect(page.locator('.sec.wf')).toHaveCount(0);
+  // nothing failed to restart: all of it runs again, by the button or r
+  const restart = page.getByTestId('restart');
+  await expect(restart).toContainText('Restart');
+  await expect(restart).not.toContainText('Restart failed');
+  // r does the same: a full restart
+  const post = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/restart'));
+  await page.keyboard.press('r');
+  expect((await post).postDataJSON()).toMatchObject({ failed_only: false });
 });
 
 test('a pipeline that ran with a warning has a chip that opens it', async ({ page }) => {
@@ -51,6 +63,7 @@ test('a pipeline that ran with a warning has a chip that opens it', async ({ pag
   await chip.click();
   await expect(chip).toHaveAttribute('aria-expanded', 'true');
   const warn = page.getByTestId('pipeline-warnings');
+  await expect(warn).toContainText('it ran all the same');
   await expect(warn).toContainText('bad habit');
   await expect(warn).toContainText('"privileged" is not needed');
   await expect(warn).toContainText('.woodpecker/build.yaml › steps.build');
