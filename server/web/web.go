@@ -99,8 +99,11 @@ func New() (*gin.Engine, error) {
 	}
 	// links lead to the old UI while the new one is not served
 	links.SetNextServed(next != nil)
-	// the icon at the root is the new UI's, its own file; the old UI's without it
-	if next == nil {
+	// the icon at the root is the new UI's own (web-next links it as icon.svg,
+	// a URL no browser has kept a redirect of); the old UI's without it
+	if next != nil {
+		e.GET(rootPath+"/favicon.svg", func(c *gin.Context) { next.serve(c, "/icon.svg") })
+	} else {
 		e.GET(rootPath+"/favicon.svg", redirect(legacy+"/favicons/favicon-light-default.svg", http.StatusFound))
 	}
 

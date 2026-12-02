@@ -176,9 +176,7 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv
-		if v.AuthorAvatar == "" && hv.Author == v.Author {
-			v.AuthorAvatar = hv.AuthorAvatar
-		}
+		v.adoptHeadAvatar(&hv)
 		v.Since = sinceOf(head)
 		v.Workflows = chipsOf(head.Workflows)
 		for _, p := range pipelines {

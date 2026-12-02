@@ -236,9 +236,7 @@ func (s *Service) Pulls(ctx context.Context, a *Access, q PullQuery) (*PullList,
 			in.typical, _ = s.Durations.Cached(r.repo, r.head)
 			head := newPipelineView(r.repo, r.head, in)
 			v.Head = &head
-			if v.AuthorAvatar == "" && head.Author == v.Author {
-				v.AuthorAvatar = head.AuthorAvatar
-			}
+			v.adoptHeadAvatar(&head)
 			v.Since = sinceOf(r.head)
 			v.Workflows = chipsOf(r.head.Workflows)
 		}
@@ -418,6 +416,16 @@ func sortPulls(items []PullView) {
 		}
 		return cmp.Compare(x.Number, y.Number)
 	})
+}
+
+// adoptHeadAvatar gives a pull request the picture of its head pipeline's
+// author when the forge told none of its own, and only when that author is
+// the pull request's: someone else's push does not lend their picture.
+func (v *PullView) adoptHeadAvatar(head *PipelineView) {
+	if v.AuthorAvatar != "" || v.Author == "" || head == nil || head.Author != v.Author {
+		return
+	}
+	v.AuthorAvatar = head.AuthorAvatar
 }
 
 // newPullView is the view of a pull request the forge told of, without its

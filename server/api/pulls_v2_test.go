@@ -242,6 +242,11 @@ func TestPullV2(t *testing.T) {
 	assert.False(t, c3[1].Superseded)
 
 	assert.Equal(t, []string{"lint", "build", "mtr"}, d.Rows, "what fails on the head first")
+
+	// the author's picture: none from the forge, so the head pipeline's (its author is the pull request's)
+	assert.Equal(t, "https://avatars.example.test/me", d.Pull.AuthorAvatar)
+	running := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/12")
+	assert.Equal(t, "https://forge.example.test/avatars/me", running.Pull.AuthorAvatar, "the forge's own")
 }
 
 func TestPullV2HeadWithoutPipelines(t *testing.T) {
@@ -261,6 +266,7 @@ func TestPullV2NotOpen(t *testing.T) {
 	assert.Equal(t, "unknown", d.Pull.State, "only its pipelines tell of it")
 	assert.Equal(t, "Pull 99", d.Pull.Title)
 	assert.Equal(t, "me", d.Pull.Author)
+	assert.Equal(t, "https://avatars.example.test/me", d.Pull.AuthorAvatar, "its newest pipeline's author's")
 	assert.Equal(t, "e1", d.Pull.HeadSHA)
 	assert.Equal(t, "feat/x", d.Pull.SourceBranch)
 	assert.Equal(t, view.BucketGreen, d.Pull.Bucket)
@@ -434,4 +440,26 @@ func TestHeadsV2CronScheduleForPushers(t *testing.T) {
 	assert.Empty(t, cronOf(botAuth(readBot.Token)).Schedule, "a bot token without the restart scope")
 	restartBot := env.createBot(t, BotTokenRequest{Name: "restarter", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeRestart}})
 	assert.Equal(t, "@daily", cronOf(botAuth(restartBot.Token)).Schedule, "a bot token that may restart, of one who may push")
+}
+
+// TestPullsV2AvatarOfAnotherPusher: a pull request by anna whose head
+// pipeline someone else pushed does not take that someone's picture, and one
+// without an author takes none.
+func TestPullsV2AvatarOfAnotherPusher(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.makePipeline(t, env.mine, pullPipeline("13", "f1", model.StatusSuccess), wf{"build", model.StatusSuccess})
+	nobody := pullPipeline("14", "g1", model.StatusSuccess)
+	nobody.Author, nobody.Avatar = "", "https://avatars.example.test/nobody"
+	env.makePipeline(t, env.mine, nobody, wf{"build", model.StatusSuccess})
+	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) {
+		return []*model.PullRequest{{Index: "13", Author: "anna", HeadSHA: "f1"}, {Index: "14", HeadSHA: "g1"}}, nil
+	}
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	require.Len(t, list.Items, 2)
+	for _, p := range list.Items {
+		require.NotNil(t, p.Head, p.Number)
+		assert.Empty(t, p.AuthorAvatar, p.Number)
+	}
+	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/13")
+	assert.Empty(t, d.Pull.AuthorAvatar)
 }
