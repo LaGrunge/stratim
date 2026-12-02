@@ -18,7 +18,7 @@
 @layer components {
   .prow {
     display: grid;
-    grid-template-columns: 18px 70px minmax(0, 1fr) 210px 104px 118px 16px;
+    grid-template-columns: 18px 70px minmax(0, 1fr) 28px 210px 104px 118px 16px;
     column-gap: 16px;
     align-items: center;
     padding: 10px 14px 10px 18px;
@@ -112,6 +112,10 @@
   }
   .prow .cz.early .cl {
     color: var(--fail-ink);
+  }
+  .prow .who {
+    display: grid;
+    place-items: center;
   }
   .prow .stp {
     display: flex;

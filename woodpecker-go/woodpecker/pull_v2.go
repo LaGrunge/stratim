@@ -34,6 +34,7 @@ type PullView struct {
 	Number       int64  `json:"number"`
 	Title        string `json:"title"`
 	Author       string `json:"author,omitempty"`
+	AuthorAvatar string `json:"author_avatar,omitempty"`
 	Draft        bool   `json:"draft"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`

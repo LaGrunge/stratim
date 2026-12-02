@@ -28,14 +28,15 @@ func TestToPullRequest(t *testing.T) {
 	created, updated := time.Unix(1000, 0), time.Unix(2000, 0)
 	full := &gitea.PullRequest{
 		Index: 12, Title: "Fix the join", HTMLURL: "https://forge.example.test/o/r/pulls/12",
-		Poster:  &gitea.User{UserName: "anna"},
+		Poster:  &gitea.User{UserName: "anna", AvatarURL: "https://forge.example.test/avatars/anna"},
 		Head:    &gitea.PRBranchInfo{Sha: "abc123", Ref: "feat/x"},
 		Base:    &gitea.PRBranchInfo{Ref: "main"},
 		Created: &created, Updated: &updated,
 	}
 	assert.Equal(t, &model.PullRequest{
 		Index: "12", Title: "Fix the join", URL: "https://forge.example.test/o/r/pulls/12", Author: "anna",
-		HeadSHA: "abc123", SourceBranch: "feat/x", TargetBranch: "main", CreatedAt: 1000, UpdatedAt: 2000,
+		AuthorAvatar: "https://forge.example.test/avatars/anna",
+		HeadSHA:      "abc123", SourceBranch: "feat/x", TargetBranch: "main", CreatedAt: 1000, UpdatedAt: 2000,
 	}, toPullRequest(full))
 
 	assert.Equal(t, &model.PullRequest{Index: "3", Title: "Bare"},

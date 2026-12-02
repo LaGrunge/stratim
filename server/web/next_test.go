@@ -43,6 +43,7 @@ var nextBuild = fstest.MapFS{
 	"assets/index-abc123.css":    {Data: []byte(`@font-face{src:url(/BASE_PATH/fonts/golos.woff2)}`)},
 	"assets/index-abc123.js.map": {Data: []byte(`{"file":"/BASE_PATH/x"}`)},
 	"fonts/golos.woff2":          {Data: []byte("wOF2/BASE_PATH")},
+	"icon.svg":                   {Data: []byte(`<svg id="next"/>`)},
 }
 
 // legacyBuild is a build of the old UI, made with base /BASE_PATH.
@@ -235,7 +236,16 @@ func TestOldUIIsAtLegacy(t *testing.T) {
 
 			assert.Equal(t, `import("`+legacy+`/assets/chunk.js")`, get(e, legacy+"/assets/index-old.js").Body.String())
 			assert.Equal(t, http.StatusOK, get(e, legacy+"/favicons/favicon-light-default.svg").Code)
-			w = get(e, root+"/favicon.svg")
+			// the icon at the root is the new UI's own, at the URL its index links and at favicon.svg
+			for _, icon := range []string{"/icon.svg", "/favicon.svg"} {
+				w = get(e, root+icon)
+				assert.Equal(t, http.StatusOK, w.Code, icon)
+				assert.Equal(t, `<svg id="next"/>`, w.Body.String(), icon)
+				assert.Contains(t, w.Header().Get("Content-Type"), "image/svg+xml", icon)
+			}
+			// without the new UI, the old UI's
+			w = get(engine(t, fstest.MapFS{}, root), root+"/favicon.svg")
+			assert.Equal(t, http.StatusFound, w.Code)
 			assert.Equal(t, legacy+"/favicons/favicon-light-default.svg", w.Header().Get("Location"))
 
 			for target, want := range map[string]string{

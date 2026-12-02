@@ -66,8 +66,11 @@ type PullView struct {
 	RepoID int64  `json:"repo_id"`
 	Number int64  `json:"number"`
 	// Title is the forge's title of it: text of whoever wrote it.
-	Title        string `json:"title"`
-	Author       string `json:"author,omitempty"`
+	Title  string `json:"title"`
+	Author string `json:"author,omitempty"`
+	// AuthorAvatar is the URL of the author's picture: the forge's, else
+	// that of the head pipeline's author.
+	AuthorAvatar string `json:"author_avatar,omitempty"`
 	Draft        bool   `json:"draft"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
@@ -233,6 +236,7 @@ func (s *Service) Pulls(ctx context.Context, a *Access, q PullQuery) (*PullList,
 			in.typical, _ = s.Durations.Cached(r.repo, r.head)
 			head := newPipelineView(r.repo, r.head, in)
 			v.Head = &head
+			v.adoptHeadAvatar(&head)
 			v.Since = sinceOf(r.head)
 			v.Workflows = chipsOf(r.head.Workflows)
 		}
@@ -414,13 +418,23 @@ func sortPulls(items []PullView) {
 	})
 }
 
+// adoptHeadAvatar gives a pull request the picture of its head pipeline's
+// author when the forge told none of its own, and only when that author is
+// the pull request's: someone else's push does not lend their picture.
+func (v *PullView) adoptHeadAvatar(head *PipelineView) {
+	if v.AuthorAvatar != "" || v.Author == "" || head == nil || head.Author != v.Author {
+		return
+	}
+	v.AuthorAvatar = head.AuthorAvatar
+}
+
 // newPullView is the view of a pull request the forge told of, without its
 // CI.
 func newPullView(repo *model.Repo, pr *model.PullRequest) PullView {
 	number, _ := strconv.ParseInt(string(pr.Index), 10, 64)
 	return PullView{
 		Repo: repo.FullName, RepoID: repo.ID, Number: number,
-		Title: cut(firstLine(pr.Title)), Author: pr.Author, Draft: pr.Draft,
+		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, Draft: pr.Draft,
 		SourceBranch: pr.SourceBranch, TargetBranch: pr.TargetBranch, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.UpdatedAt),
 	}

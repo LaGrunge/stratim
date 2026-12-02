@@ -183,7 +183,7 @@ steps:
   - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
-  - pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts
+  - pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts tests/u2b.spec.ts
   depends_on: []
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble

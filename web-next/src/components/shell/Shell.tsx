@@ -19,12 +19,13 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
 import { useLiveState } from '../../lib/live/useLive';
-import { useMe, typing } from '../../lib/hooks';
+import { useMe, useMyAvatar, typing } from '../../lib/hooks';
 import { APP_BASE, ROUTER_BASE } from '../../lib/base';
 import { useRailCounts } from './railCounts';
 import { ScopeSwitch } from './ScopeSwitch';
 import { ThemeMenu } from './ThemeMenu';
-import { initials } from '../avatar';
+import { Avatar } from '../avatar';
+import { setRail, useRail } from '../../lib/prefs';
 import './Shell.css';
 
 const JumpTo = lazy(() => import('./JumpTo'));
@@ -56,15 +57,17 @@ export function NavLink({
   children,
   className,
   onClick,
+  title,
 }: {
   item: NavItem;
   on?: boolean;
   children: ReactNode;
   className?: string;
   onClick?: () => void;
+  title?: string;
 }) {
   const cls = [className, on ? 'on' : ''].filter(Boolean).join(' ') || undefined;
-  const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick };
+  const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick, title };
   if (BUILT.has(item.to))
     return (
       <Link to={item.to as '/' | '/main' | '/pipelines'} {...common}>
@@ -89,6 +92,8 @@ export function currentScreen(path: string, base: string): string {
 export function Shell({ children }: { children: ReactNode }) {
   const live = useLiveState();
   const me = useMe();
+  const avatar = useMyAvatar();
+  const narrow = useRail() === 'narrow';
   const [jump, setJump] = useState(false);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const current = currentScreen(path, ROUTER_BASE);
@@ -115,23 +120,31 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app">
       <aside className="rail">
         <div className="brand">
-          <img src={APP_BASE + 'logo.svg'} width={30} height={30} alt="" />
-          <span>Stratim</span>
+          <img src={APP_BASE + 'logo.svg'} width={48} height={48} alt="" data-testid="logo" />
+          <span className="lbl">Stratim</span>
           <span className={'live ' + live} title={'Event stream: ' + live} data-testid="live">
             <i />
-            {live === 'live' ? 'live' : live === 'down' ? 'offline' : 'connecting'}
+            <span className="lbl">{live === 'live' ? 'live' : live === 'down' ? 'offline' : 'connecting'}</span>
           </span>
         </div>
-        <button className="cmd" type="button" onClick={() => setJump(true)} aria-keyshortcuts="Control+K /">
+        <button
+          className="cmd"
+          type="button"
+          onClick={() => setJump(true)}
+          aria-keyshortcuts="Control+K /"
+          aria-label="Jump to…"
+          title={narrow ? 'Jump to… (Ctrl K)' : undefined}
+          data-testid="jump"
+        >
           <Icon name="search" size={15} />
-          <span>Jump to…</span>
-          <kbd>Ctrl K</kbd>
+          <span className="lbl">Jump to…</span>
+          <kbd className="lbl">Ctrl K</kbd>
         </button>
         <nav aria-label="Main">
           {NAV.map((n) => (
-            <NavLink key={n.to} item={n} on={n.to === current}>
+            <NavLink key={n.to} item={n} on={n.to === current} title={narrow ? n.label : undefined}>
               <Icon name={n.icon} />
-              {n.label}
+              <span className="lbl">{n.label}</span>
               {n.to === '/' && counts.moves > 0 && (
                 <span className="n mine" title="Moves that are yours: fix CI, rerun CI">
                   {counts.moves}
@@ -149,11 +162,20 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="bot">
           <ScopeSwitch />
           <div className="me">
-            <span className="av" aria-hidden="true">
-              {initials(me)}
-            </span>
-            <span className="login">{me ?? ''}</span>
+            <Avatar login={me} me={me} src={avatar} />
+            <span className="login lbl">{me ?? ''}</span>
             <ThemeMenu />
+            <button
+              type="button"
+              className="btn sm icon quiet rail-toggle"
+              title={narrow ? 'Widen the rail' : 'Narrow the rail'}
+              aria-label={narrow ? 'Widen the rail' : 'Narrow the rail'}
+              aria-pressed={narrow}
+              onClick={() => setRail(narrow ? 'wide' : 'narrow')}
+              data-testid="rail-toggle"
+            >
+              <Icon name="collapse" />
+            </button>
           </div>
         </div>
       </aside>

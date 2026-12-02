@@ -318,3 +318,23 @@ func TestSortHeads(t *testing.T) {
 	}
 	assert.Equal(t, []string{"d main", "c asan", "a main", "a nightly", "b main"}, got)
 }
+
+func TestAdoptHeadAvatar(t *testing.T) {
+	head := &PipelineView{Author: "me", AuthorAvatar: "https://avatars.example.test/me"}
+	for _, tt := range []struct {
+		name string
+		pull PullView
+		head *PipelineView
+		want string
+	}{
+		{"the forge's own wins", PullView{Author: "me", AuthorAvatar: "https://forge.example.test/me"}, head, "https://forge.example.test/me"},
+		{"the head's, of the same author", PullView{Author: "me"}, head, "https://avatars.example.test/me"},
+		{"not of someone else's push", PullView{Author: "anna"}, head, ""},
+		{"not without an author", PullView{}, &PipelineView{AuthorAvatar: "https://avatars.example.test/x"}, ""},
+		{"no head", PullView{Author: "me"}, nil, ""},
+	} {
+		v := tt.pull
+		v.adoptHeadAvatar(tt.head)
+		assert.Equal(t, tt.want, v.AuthorAvatar, tt.name)
+	}
+}

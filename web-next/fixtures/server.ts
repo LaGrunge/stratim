@@ -32,7 +32,17 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/lib/api/types.ts';
-import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, SHAPES } from './data.ts';
+import {
+  buildErrored,
+  buildPipeline,
+  ERRORED_ID,
+  explainOf,
+  lineOf,
+  logs,
+  logSpec,
+  MTR_CAUSE_TITLE,
+  SHAPES,
+} from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { headList, pullDetail, pullList } from './pulls.ts';
 
@@ -66,6 +76,7 @@ function init() {
   deny = false;
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
+  pipelines.set(ERRORED_ID, buildErrored(now));
   created = 0;
   startLive(now);
 }
@@ -221,6 +232,52 @@ function tick() {
 }
 
 // ---------- HTTP ----------
+/**
+ * The pictures of the fixture's people, as a forge tells them: drawn here for
+ * three of them; denis's does not load (the page draws his initials), the
+ * bot has none.
+ */
+const AVATARS: Record<string, string | null> = {
+  [ME]: '#71bae9',
+  anna: '#f2a4c8',
+  rsergeev: '#9ae0c0',
+  denis: null,
+};
+
+function avatarURL(req: IncomingMessage, login: string): string | undefined {
+  if (!(login in AVATARS)) return undefined;
+  return `http://${req.headers.host ?? '127.0.0.1'}/__fixture/avatar/${AVATARS[login] ? login : 'missing-' + login}.svg`;
+}
+
+/** Each view with an author gets its picture, as the server's views carry it. */
+function withAvatars(req: IncomingMessage, v: unknown): unknown {
+  if (Array.isArray(v)) return v.map((x) => withAvatars(req, x));
+  if (!v || typeof v !== 'object') return v;
+  const o: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) o[k] = withAvatars(req, x);
+  if (typeof o.author === 'string' && o.author_avatar === undefined) {
+    const a = avatarURL(req, o.author);
+    if (a) o.author_avatar = a;
+  }
+  return o;
+}
+
+/** A drawn picture of a person: a head and shoulders on their colour. */
+function avatarSVG(res: ServerResponse, name: string) {
+  const login = name.replace(/\.svg$/, '');
+  const color = AVATARS[login];
+  if (!color) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=3600' });
+  res.end(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${color}"/>` +
+      `<circle cx="20" cy="16" r="7" fill="#0f0f14" fill-opacity=".55"/>` +
+      `<path d="M7 40c1-8 6-12 13-12s12 4 13 12z" fill="#0f0f14" fill-opacity=".55"/></svg>`,
+  );
+}
+
 function send(
   req: IncomingMessage,
   res: ServerResponse,
@@ -228,7 +285,7 @@ function send(
   body: unknown,
   headers: Record<string, string> = {},
 ) {
-  let data: Buffer = Buffer.from(JSON.stringify(body));
+  let data: Buffer = Buffer.from(JSON.stringify(withAvatars(req, body)));
   const h: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'private, no-cache',
@@ -686,7 +743,8 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const d = pullDetail([...pipelines.values()], repo, Number(m[2]), view, Date.now(), nextId - 1);
     return d ? send(req, res, 200, d) : notFound(req, res);
   }
-  if (path === '/api/v2/whoami') return send(req, res, 200, { user: { id: 1, login: ME }, csrf: CSRF });
+  if (path === '/api/v2/whoami')
+    return send(req, res, 200, { user: { id: 1, login: ME, avatar_url: avatarURL(req, ME) }, csrf: CSRF });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
@@ -763,6 +821,10 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/reset' && req.method === 'POST') {
     init();
     res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname.startsWith('/__fixture/avatar/')) {
+    avatarSVG(res, u.pathname.slice('/__fixture/avatar/'.length));
     return;
   }
   if (u.pathname === '/__fixture/deny' && req.method === 'POST') {

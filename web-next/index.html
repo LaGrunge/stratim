@@ -5,12 +5,16 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
     <title>Stratim</title>
+    <!-- icon.svg, not favicon.svg: browsers keep the old UI's permanent redirect of that URL -->
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-32.png" sizes="32x32" type="image/png" />
     <link rel="preload" href="/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/inconsolata-w110.woff2" as="font" type="font/woff2" crossorigin />
     <script>
       try {
         var t = localStorage.getItem('stratim.theme');
         if (t) document.documentElement.dataset.theme = t;
+        if (localStorage.getItem('stratim.rail') === 'narrow') document.documentElement.dataset.rail = 'narrow';
       } catch (e) {}
     </script>
   </head>

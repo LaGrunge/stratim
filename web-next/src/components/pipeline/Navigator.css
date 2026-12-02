@@ -220,18 +220,14 @@
   .tn .chev {
     color: var(--ink3);
   }
-  .tn.root .nm {
-    font-weight: 500;
-    color: var(--ink2);
-  }
   .tn.wfn {
-    padding-left: 22px;
+    padding-left: 10px;
   }
   .ts {
     gap: 10px;
     height: 30px;
     padding: 0 12px 0 16px;
-    margin-left: 36px;
+    margin-left: 24px;
     border-left: 1px solid var(--line2);
     color: var(--ink2);
   }

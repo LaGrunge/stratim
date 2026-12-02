@@ -74,9 +74,6 @@
   .ln .hk {
     color: var(--accent);
   }
-  .ln .dim {
-    color: var(--ink3);
-  }
   .ln mark {
     background: var(--gold-t);
     color: var(--gold-ink);

@@ -22,7 +22,7 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { keys, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
-import { useClock, useMe, useShortcuts } from '../../lib/hooks';
+import { useClock, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import { groupByBucket, myMoves } from '../../lib/model/pulls';
 import { saveSnapshot } from '../../lib/snapshot';
@@ -41,6 +41,7 @@ import './ActionsPage.css';
 const route = getRouteApi('/');
 
 export function ActionsPage() {
+  const myAvatar = useMyAvatar();
   const loaded = route.useLoaderData();
   const whoami = useMe();
   // the login whoami tells wins over the one kept; a new one is kept for the next reload
@@ -161,7 +162,7 @@ export function ActionsPage() {
           <span>restart failed</span>
           {me && (
             <span className="who" title="Pull requests of this login">
-              <Avatar login={me} me={me} size={22} />
+              <Avatar login={me} me={me} size={22} src={myAvatar} />
               {me}
             </span>
           )}
