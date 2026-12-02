@@ -57,7 +57,9 @@ export interface Contract {
 }
 
 const ident = (s: string) => (/^[A-Za-z_$][\w$]*$/.test(s) ? s : JSON.stringify(s));
-const refName = (ref: string) => ref.slice(ref.lastIndexOf('/') + 1);
+/** A definition's TypeScript name: swag may qualify one with its Go package (view.Bucket → Bucket). */
+const tsName = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+const refName = (ref: string) => tsName(ref.slice(ref.lastIndexOf('/') + 1));
 
 export function tsType(s: Schema | undefined, indent = ''): string {
   if (!s) return 'unknown';
@@ -116,7 +118,8 @@ export function generate(c: Contract): string {
   ];
   for (const name of Object.keys(c.definitions).sort()) {
     const t = tsType(c.definitions[name]);
-    out.push(t.startsWith('{') ? `export interface ${name} ${t}` : `export type ${name} = ${t};`, '');
+    const n = tsName(name);
+    out.push(t.startsWith('{') ? `export interface ${n} ${t}` : `export type ${n} = ${t};`, '');
   }
   out.push('/** The operations of API v2, by path (under /api) and method. */', 'export interface Paths {');
   for (const path of Object.keys(c.paths).sort()) {

@@ -64,22 +64,56 @@ func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int6
 		Get(pipeline))
 }
 
-// PipelineFind finds the pipelines of a repo a query selects, newest first.
-// Branch, Commit, PullRequest, Statuses, Events and Author each have an
-// index of (repo_id, field), Number the unique one of (repo_id, number); the
-// id of a row is in each of them too. HeadBranch has two, see
-// pipelinesOfHeadBranch. Author is an exact match of the login, as cased as
-// the collation of the database tells: MariaDB and MySQL ignore case,
-// Postgres and sqlite do not.
+// PipelineFind finds the pipelines of a repo a query selects, newest first
+// (oldest first with Oldest). Branch, Commit, PullRequest, Statuses, Events,
+// Author and Cron each have an index of (repo_id, field), Number the unique
+// one of (repo_id, number); the id of a row is in each of them too.
+// HeadBranch has two, see pipelinesOfHeadBranch. Author is an exact match of
+// the login, as cased as the collation of the database tells: MariaDB and
+// MySQL ignore case, Postgres and sqlite do not.
 func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
+	cond := s.pipelineCond(repoID, q)
+	if q.HeadBranch != "" {
+		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)
+	}
+	pipelines := make([]*model.Pipeline, 0, q.Limit)
+	sess := s.engine.Where(cond)
+	if q.Oldest {
+		sess = sess.Asc("id")
+	} else {
+		sess = sess.Desc("id")
+	}
+	return pipelines, sess.Limit(q.Limit).Find(&pipelines)
+}
+
+// PipelineGroups count the pipelines a query selects by pull request and
+// commit, each with the id of its newest; HeadBranch, Limit and Oldest do
+// not apply. One read of the index of (repo_id, pull_request).
+func (s storage) PipelineGroups(repoID int64, q *model.PipelineQuery) ([]*model.PipelineGroup, error) {
+	commit := s.engine.Dialect().Quoter().Quote("commit")
+	groups := make([]*model.PipelineGroup, 0)
+	return groups, s.engine.Table(new(model.Pipeline)).
+		Select("pull_request, " + commit + ", MAX(id) AS newest, COUNT(*) AS n").
+		Where(s.pipelineCond(repoID, q)).
+		GroupBy("pull_request, " + commit).
+		Find(&groups)
+}
+
+// pipelineCond is what a query selects of the pipelines of a repo.
+func (s storage) pipelineCond(repoID int64, q *model.PipelineQuery) builder.Cond {
 	cond := builder.NewCond().And(builder.Eq{"repo_id": repoID})
 	if q.Before > 0 {
 		cond = cond.And(builder.Lt{"id": q.Before})
 	}
+	if q.After > 0 {
+		cond = cond.And(builder.Gt{"id": q.After})
+	}
+	if len(q.IDs) > 0 {
+		cond = cond.And(builder.In("id", q.IDs))
+	}
 	if q.Branch != "" {
 		cond = cond.And(builder.Eq{"branch": q.Branch})
 	}
-
 	if q.Commit != "" {
 		// the start of a sha, hex digits: a range of the index
 		cond = cond.And(builder.Like{s.engine.Dialect().Quoter().Quote("commit"), q.Commit + "%"})
@@ -99,11 +133,16 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if q.Author != "" {
 		cond = cond.And(builder.Eq{"author": q.Author})
 	}
-	if q.HeadBranch != "" {
-		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)
+	if len(q.PullRequests) > 0 {
+		cond = cond.And(builder.In("pull_request", q.PullRequests))
 	}
-	pipelines := make([]*model.Pipeline, 0, q.Limit)
-	return pipelines, s.engine.Where(cond).Desc("id").Limit(q.Limit).Find(&pipelines)
+	if len(q.Commits) > 0 {
+		cond = cond.And(builder.In(s.engine.Dialect().Quoter().Quote("commit"), q.Commits))
+	}
+	if q.Cron != "" {
+		cond = cond.And(builder.Eq{"cron": q.Cron})
+	}
+	return cond
 }
 
 // pullEvents are the events of pull requests.

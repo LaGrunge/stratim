@@ -25,6 +25,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api/debug"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
@@ -281,16 +282,19 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		v2 := apiBase.Group("/v2")
 		v2.Use(middleware.ServerTiming(time.Now))
+		forgeOf := func(repo *model.Repo) (forge.Forge, error) {
+			if server.Config.Services.Manager == nil {
+				return nil, session.ErrNoForge
+			}
+			return server.Config.Services.Manager.ForgeFromRepo(repo)
+		}
 		views := &view.Service{
-			Hub:       server.Config.Services.Events,
-			Durations: server.Config.Services.Durations,
-			ForgeOf: func(repo *model.Repo) (forge.Forge, error) {
-				if server.Config.Services.Manager == nil {
-					return nil, session.ErrNoForge
-				}
-				return server.Config.Services.Manager.ForgeFromRepo(repo)
-			},
-			Host: server.Config.Server.Host + server.Config.Server.RootPath,
+			Hub:        server.Config.Services.Events,
+			Durations:  server.Config.Services.Durations,
+			ForgeOf:    forgeOf,
+			Host:       server.Config.Server.Host,
+			PullSource: view.NewPullSource(view.ForgePages(forgeOf), view.PullsTTL),
+			OldUI:      func() bool { return !links.NextServed() },
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
@@ -307,7 +311,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				Windows: server.Config.Services.LogWindows != nil,
 				SLO:     server.Config.Services.SLO != nil,
 				Stalls:  server.Config.Services.Stalls != nil,
-				URL:     server.Config.Server.Host + server.Config.Server.RootPath,
+				URL:     server.Config.Server.Host,
 			}))
 			bots.Handle(v2, http.MethodGet, "/health/slo", read(session.BotAuditNone),
 				session.MustUser(), api.SLOReportV2(server.Config.Services.SLO))
@@ -317,6 +321,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 				middleware.Gzip, session.MustUser(), api.ReposV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
+			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.PullsV2(views))
+			bots.Handle(v2, http.MethodGet, "/pulls/*path", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.PullV2(views))
+			bots.Handle(v2, http.MethodGet, "/heads", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.HeadsV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),
 				middleware.Gzip, session.MustUser(), api.PipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),

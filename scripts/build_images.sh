@@ -56,15 +56,15 @@ STAGE="$(mktemp -d)"
 SMOKE_TAG="$REPO_PREFIX-server:smoke-$SHA"
 trap 'rm -rf "$STAGE"; docker image rm -f "$SMOKE_TAG" >/dev/null 2>&1 || true' EXIT
 
-# the old UI, and web-next, which the server serves under /next/
+# the old UI, which the server serves under /legacy/, and web-next, at the root
 if (( SKIP_UI )); then
   for ui in web web-next; do
     [[ -f $ui/dist/index.html && "$(cat $ui/dist/index.html)" != "test" ]] || die "no built UI in $ui/dist"
   done
   # a production build has the base the server replaces; a fixture build
-  # (base /) would load nothing under /next/
-  grep -q '/BASE_PATH/next/' web-next/dist/index.html ||
-    die "web-next/dist is not a production build (no /BASE_PATH/next/ in its index.html): pnpm build"
+  # (base /) would load nothing under a root path
+  grep -q '"/BASE_PATH/assets/' web-next/dist/index.html ||
+    die "web-next/dist is not a production build (no /BASE_PATH/assets/ in its index.html): pnpm build"
 else
   # the node image of CI, so that the UIs are built as CI builds them
   NODE_IMAGE="$(sed -n "s/^ *node: '\([^']*\)',\$/\1/p" .woodpecker/ci.libsonnet)"

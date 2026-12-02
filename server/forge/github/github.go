@@ -375,12 +375,29 @@ func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo,
 
 	result := make([]*model.PullRequest, len(pullRequests))
 	for i := range pullRequests {
+		pr := pullRequests[i]
 		result[i] = &model.PullRequest{
-			Index: model.ForgeRemoteID(strconv.Itoa(pullRequests[i].GetNumber())),
-			Title: pullRequests[i].GetTitle(),
+			Index:        model.ForgeRemoteID(strconv.Itoa(pr.GetNumber())),
+			Title:        pr.GetTitle(),
+			Author:       pr.GetUser().GetLogin(),
+			Draft:        pr.GetDraft(),
+			HeadSHA:      pr.GetHead().GetSHA(),
+			SourceBranch: pr.GetHead().GetRef(),
+			TargetBranch: pr.GetBase().GetRef(),
+			URL:          pr.GetHTMLURL(),
+			CreatedAt:    unixOf(pr.GetCreatedAt()),
+			UpdatedAt:    unixOf(pr.GetUpdatedAt()),
 		}
 	}
 	return result, err
+}
+
+// unixOf is a time GitHub tells in unix seconds, 0 when it told none.
+func unixOf(t github.Timestamp) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }
 
 // Netrc returns a netrc file capable of authenticating GitHub requests and

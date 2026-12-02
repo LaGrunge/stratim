@@ -34,6 +34,7 @@ import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/lib/api/types.ts';
 import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, SHAPES } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
+import { headList, pullDetail, pullList } from './pulls.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TICK = Number(process.env.LIVE_TICK_MS ?? 400);
@@ -657,6 +658,34 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
   if (path === '/api/v2/repos') return repos(req, res, u);
+  if (path === '/api/v2/pulls' || path === '/api/v2/heads') {
+    const names = u.searchParams
+      .getAll('repo')
+      .flatMap((v) => v.split(','))
+      .filter(Boolean);
+    const scope = new Set<string>();
+    for (const r of names) {
+      const name = repoOf(r);
+      if (!name) return notFound(req, res);
+      scope.add(name);
+    }
+    if (!scope.size) for (const name of Object.keys(REPOS)) scope.add(name);
+    const now = Date.now();
+    if (path === '/api/v2/heads')
+      return send(req, res, 200, headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1));
+    return send(
+      req,
+      res,
+      200,
+      pullList([...pipelines.values()], scope, u.searchParams.get('author') ?? '', view, now, nextId - 1),
+    );
+  }
+  if ((m = /^\/api\/v2\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path))) {
+    const repo = repoOf(decodeURIComponent(m[1]!));
+    if (!repo) return notFound(req, res);
+    const d = pullDetail([...pipelines.values()], repo, Number(m[2]), view, Date.now(), nextId - 1);
+    return d ? send(req, res, 200, d) : notFound(req, res);
+  }
   if (path === '/api/v2/whoami') return send(req, res, 200, { user: { id: 1, login: ME }, csrf: CSRF });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
@@ -697,11 +726,11 @@ const TYPES: Record<string, string> = {
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse, u: URL) {
   const root = STATIC!;
-  // ROOT_PATH set: serve a production build (base /BASE_PATH/next/) as the Go
-  // server does, at {ROOT_PATH}/next/ with /BASE_PATH replaced in text files
+  // ROOT_PATH set: serve a production build (base /BASE_PATH/) as the Go
+  // server does, at {ROOT_PATH}/ with /BASE_PATH replaced in text files
   let path = decodeURIComponent(u.pathname);
   if (ROOT_PATH !== undefined) {
-    const prefix = ROOT_PATH + '/next';
+    const prefix = ROOT_PATH;
     if (path !== prefix && !path.startsWith(prefix + '/')) return notFound(req, res);
     path = path.slice(prefix.length) || '/';
   }

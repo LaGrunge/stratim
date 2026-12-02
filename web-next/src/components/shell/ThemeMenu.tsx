@@ -16,6 +16,7 @@
 import { Icon } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
 import { setTheme, THEME_LABEL, THEMES, useTheme } from '../../lib/prefs';
+import { APP_BASE } from '../../lib/base';
 
 export function ThemeMenu() {
   const theme = useTheme();
@@ -49,6 +50,11 @@ export function ThemeMenu() {
               {t === theme && <Icon name="check" size={14} />}
             </button>
           ))}
+          <div className="pop-sep" role="separator" />
+          <a role="menuitem" className="pop-i" href={APP_BASE + 'legacy/'} data-testid="old-ui">
+            <span className="pop-t">Open the old UI</span>
+            <Icon name="ext" size={14} />
+          </a>
         </div>
       )}
     </div>

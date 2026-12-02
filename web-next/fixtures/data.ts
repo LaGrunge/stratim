@@ -21,6 +21,8 @@ import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Workflow } f
 
 export const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 export const REPO_ID = 2;
+/** The signed-in user's forge login (leonid in the mockups). */
+export const ME = 'LaGrunge';
 const SERVER = 'https://stratim.example.net';
 
 const SUITES = [
@@ -168,7 +170,7 @@ export const SHAPES: Shape[] = [
     id: 9118,
     number: 4518,
     title: 'MCOL-5512 Fix join pushdown for outer joins',
-    author: 'denis',
+    author: ME,
     commit: '3f2a1c9e4b7d80a1c2f3e4d5b6a7980123456789',
     source: 'feat/mcol-5512',
     target: 'stable-23.10',
@@ -210,7 +212,7 @@ export const SHAPES: Shape[] = [
     id: 9119,
     number: 4519,
     title: 'MCOL-5520 Parallel hash join spill',
-    author: 'anna',
+    author: ME,
     commit: 'c04d9aa1b2c3d4e5f60718293a4b5c6d7e8f9012',
     source: 'feat/mcol-5520',
     target: 'stable-23.10',
@@ -221,7 +223,7 @@ export const SHAPES: Shape[] = [
     id: 9109,
     number: 4509,
     title: 'MCOL-5512 Fix join pushdown for outer joins',
-    author: 'denis',
+    author: ME,
     commit: 'a91c0de2b3c4d5e6f708192a3b4c5d6e7f801234',
     source: 'feat/mcol-5512',
     target: 'stable-23.10',
@@ -235,7 +237,7 @@ export const SHAPES: Shape[] = [
     id: 9102,
     number: 4502,
     title: 'MCOL-5512 Fix join pushdown for outer joins',
-    author: 'denis',
+    author: ME,
     commit: '7be44f0a1b2c3d4e5f60718293a4b5c6d7e8f901',
     source: 'feat/mcol-5512',
     target: 'stable-23.10',

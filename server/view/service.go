@@ -62,6 +62,12 @@ type Service struct {
 	// Host is the address of this server with its root path, for the links to
 	// its pages.
 	Host string
+	// OldUI tells whether the links to pages lead to the old UI, as when
+	// the new one is not served; to the new one if nil.
+	OldUI func() bool
+	// PullSource gives the open pull requests of a repo; none are told
+	// without it.
+	PullSource *PullSource
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group
@@ -160,7 +166,7 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	if err != nil {
 		return nil, err
 	}
-	linksOf := make(map[int64]links, len(order))
+	linksOf := make(map[int64]repoLinks, len(order))
 	for _, repoID := range order {
 		linksOf[repoID] = s.links(repos[repoID])
 	}
@@ -349,8 +355,8 @@ func (s *Service) head() int64 {
 }
 
 // links are the links of the pipelines of a repo.
-func (s *Service) links(repo *model.Repo) links {
-	l := links{host: s.Host}
+func (s *Service) links(repo *model.Repo) repoLinks {
+	l := repoLinks{host: s.Host, old: s.OldUI != nil && s.OldUI()}
 	if s.ForgeOf == nil {
 		return l
 	}

@@ -48,9 +48,9 @@ ignore_case, around; a bad regex is a 400), `/api/v2/steps/{id}/log/meta`, and `
 notice, `focus_pipeline` at debug, `repo`; hello, replay by `Last-Event-ID`, reset, pings; hello's
 id is where the stream goes on from, as the server's). Its logs are made up line by line on
 request: the "300 MB" log of `rocky9-arm64 › mtr: columnstore/bugfixes` has 4.2M lines and is
-never stored. Environment: `PORT`, `LIVE_TICK_MS`, `NO_CAUSE=1` (summaries without the step
+never stored. The U3 views, `/api/v2/pulls`, `/api/v2/pulls/{owner}/{name}/{number}` and `/api/v2/heads`, are computed from the fixture pipelines as the server computes them (`fixtures/pulls.ts`: ten open pull requests of a made-up forge, one with 30 attempts). Environment: `PORT`, `LIVE_TICK_MS`, `NO_CAUSE=1` (summaries without the step
 causes, so the page has to call explain), `ROOT_PATH` (with `--static`: serve a production build
-at `{ROOT_PATH}/next/`, replacing `/BASE_PATH` as the Go server does). `POST /__fixture/reset`
+at `{ROOT_PATH}/`, replacing `/BASE_PATH` as the Go server does). `POST /__fixture/reset`
 starts the live pipeline again; `POST /__fixture/create?repo=` adds a pipeline (created, then
 started a second later); `POST /__fixture/deny?on=1` makes restart and cancel answer 403 (no
 push access) until a reset.
@@ -124,43 +124,43 @@ ones the server always sends. Until the contract has them, `csrf` of whoami, `pi
 workflows and steps and the cancel route are written by hand there and in `client.ts`, marked
 `TODO(U2)`.
 
-## Served by the server under `/next/`
+## Served by the server at the root
 
 The server embeds `web-next/dist` (the Go package in `webnext.go`, as `web/` has `web.go`) and
-serves it at `{root}/next/` beside the old UI at `{root}/`, where `{root}` is the server's root
+serves it at `{root}/`, the old UI at `{root}/legacy/` (`{root}/next/…` redirects to `{root}/…`), where `{root}` is the server's root
 path (the path of `WOODPECKER_HOST`, e.g. `/ci` of `https://example.net/ci`, else `""`). `make build-ui`, the release workflow and
 `scripts/build_images.sh` build it. `dist/.gitkeep` is committed (the build puts it back after it
 empties `dist/`), so the Go build compiles without a build of the UI; the server then answers
-`{root}/next/` with 404.
+`{root}/` with 404.
 
 The contract between the build and the server:
 
-- **Placeholder.** The production build is made with Vite `base: '/BASE_PATH/next/'`. The server
+- **Placeholder.** The production build is made with Vite `base: '/BASE_PATH/'`. The server
   replaces every `/BASE_PATH` in the text files it serves (`.html`, `.js`, `.mjs`, `.css`,
   `.json`, `.map`, `.webmanifest`, `.svg`, `.txt`) with `{root}`, as it does for the old UI;
   binary files (fonts, images) are served as they are. So the URLs Vite writes into
   `index.html`, the chunks and the CSS (`url(...)` of the fonts) come out right for any root.
   `pnpm dev` keeps `base: '/'` (Vite's `command === 'serve'`).
 - **Base at runtime.** The app reads `import.meta.env.BASE_URL`, which the build writes in as
-  `/BASE_PATH/next/` and the server turns into `{root}/next/`: the router's `basepath` is it
-  without the trailing slash, and the server's root, for the API, is it without `next/`:
-  `const root = import.meta.env.BASE_URL.replace(/next\/$/, '')`, then
+  `/BASE_PATH/` and the server turns into `{root}/`: the router's `basepath` is it without the
+  trailing slash, and it is the server's root for the API too (`src/lib/base.ts`):
   `fetch(root + 'api/v2/pipelines?…')` and `new EventSource(root + 'api/v2/events?…')`. Vite
   puts the base before the absolute paths of `index.html` and of the CSS (`/fonts/…` becomes
-  `/BASE_PATH/next/fonts/…`), not before those in the code: there no path is written absolute
+  `/BASE_PATH/fonts/…`), not before those in the code: there no path is written absolute
   (`/api/…`, `/fonts/…`), a file of `public/` is `BASE_URL + 'fonts/…'`.
 - **Routes and caching.** Files under `assets/` (Vite's hashed names) are answered with
   `Cache-Control: public, max-age=31536000, immutable`, and 404 when missing. Any other file that
   is in `dist/` (e.g. `fonts/…` of `public/`) is answered with `no-cache` and an `ETag`. Every
-  other path under `{root}/next/` is a route of the app: `index.html` with `no-cache` and an
-  `ETag`. `{root}/next` redirects to `{root}/next/`.
+  other path the server does not answer itself (the API, login, the old UI) is a route of the
+  app: `index.html` with `no-cache` and an `ETag`.
 - **The session.** It is the same origin as the old UI: the session cookie of a login there
   authenticates the API calls (`credentials: 'same-origin'`); `{root}/web-config.js` tells the
-  user and the CSRF token, as for the old UI.
+  user and the CSRF token, as for the old UI. A read answered 401 sends the browser to
+  `{root}/login`, which the server forwards to the old UI's login.
 - **Fixtures.** `pnpm build:fixtures` builds with `base: '/'` and the perf marks into
   `dist-fixtures/` (git-ignored), never into `dist/`, and `pnpm serve:fixtures` serves it from the
   fixture server. `scripts/build_images.sh --skip-ui` refuses a `dist/` that is not a production
-  build (its `index.html` must have `/BASE_PATH/next/`).
+  build (its `index.html` must have `/BASE_PATH/assets/`).
 
 ## Budgets
 

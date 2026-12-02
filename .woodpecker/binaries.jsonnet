@@ -13,7 +13,7 @@ local goStep(name, depends_on, commands) = ci.goStep(name, commands, if depends_
 
   steps: [
     ci.pnpmStep('build-web', 'web/', ['pnpm install --frozen-lockfile', 'pnpm build']),
-    // the new UI, embedded beside the old one and served under /next/
+    // the new UI, embedded beside the old one and served at the root
     ci.pnpmStep('build-web-next', 'web-next/', ['pnpm install --frozen-lockfile', 'pnpm build']),
     goStep('vendor', null, ['go mod vendor']),
     {

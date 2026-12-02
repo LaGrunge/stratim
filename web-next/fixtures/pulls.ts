@@ -1,0 +1,321 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The U3 views of the fixtures, computed from the fixture pipelines as the
+// server computes them (docs-private/ui/U3-CONTRACT.md): the open pull
+// requests of a made-up forge with the pipelines of their heads
+// (GET /api/v2/pulls), one pull request's commits and attempts
+// (GET /api/v2/pulls/{owner}/{name}/{number}), and the default branches and
+// crons (GET /api/v2/heads). Runs under plain Node: erasable TypeScript only.
+import type {
+  HeadView,
+  Pipeline,
+  PipelineSummary,
+  PullCommit,
+  PullDetail,
+  PullList,
+  PullView,
+  RunCell,
+  Step,
+  WorkflowCell,
+} from '../src/lib/api/types.ts';
+import { REPO } from './data.ts';
+import { STR_REPO } from './history.ts';
+
+/** What the forge says of an open pull request; the rest comes from its newest pipeline. */
+interface ForgePull {
+  repo: string;
+  number: number;
+  /** none: the newest pipeline's commit */
+  head?: string;
+  title?: string;
+  author?: string;
+  source?: string;
+  target?: string;
+  draft?: boolean;
+  /** seconds ago it was opened */
+  opened: number;
+}
+
+const DAY = 86_400;
+/** The open pull requests of the forge. */
+export const OPEN: ForgePull[] = [
+  { repo: REPO, number: 3312, opened: 2 * DAY },
+  { repo: REPO, number: 3315, opened: DAY },
+  { repo: REPO, number: 3314, opened: 5 * 3600 },
+  { repo: REPO, number: 3309, opened: 3 * DAY },
+  { repo: REPO, number: 3318, opened: 600 },
+  { repo: REPO, number: 3301, opened: 14 * DAY, draft: true },
+  {
+    repo: REPO,
+    number: 3316,
+    opened: 1800,
+    head: 'e7d1c0a2b3c4d5e6f7081920a1b2c3d4e5f60718',
+    title: 'MCOL-5521 Faster cpimport of wide rows',
+    author: 'drrtuy',
+    source: 'feat/mcol-5521',
+    target: 'stable-23.10',
+  },
+  { repo: REPO, number: 3240, opened: 13 * DAY },
+  { repo: STR_REPO, number: 42, opened: 3 * DAY },
+  { repo: STR_REPO, number: 33, opened: 4 * DAY },
+];
+
+export const DEFAULT_BRANCHES: Record<string, string> = { [STR_REPO]: 'main', [REPO]: 'stable-23.10' };
+
+/** The crons of the fixture repositories: their runs are the cron pipelines with this title. */
+const CRONS = [
+  { repo: STR_REPO, name: 'nightly', title: 'Nightly: main', branch: 'main', hour: 3 },
+  { repo: REPO, name: 'nightly', title: 'Nightly: stable-23.10', branch: 'stable-23.10', hour: 2 },
+];
+
+type View = (p: PipelineSummary) => Pipeline;
+
+const FAILED = new Set(['failure', 'error']);
+/** Worst first, as the server orders a head's checks. */
+const WORST = ['failure', 'error', 'killed', 'running', 'pending', 'blocked', 'success', 'skipped'];
+const rank = (s: string) => (WORST.indexOf(s) < 0 ? WORST.length : WORST.indexOf(s));
+const time = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+function ofPull(all: readonly PipelineSummary[], repo: string, number: number): PipelineSummary[] {
+  return [...all]
+    .filter((p) => p.repo === repo && p.pull_request === String(number))
+    .sort((a, b) => time(a.created_at) - time(b.created_at) || a.id - b.id);
+}
+
+function bucketOf(head: PipelineSummary | undefined): PullView['bucket'] {
+  // as the server: timeout is a failure, created is on its way, canceled and skipped did not run
+  if (!head) return 'rerun_ci';
+  if (FAILED.has(head.status) || head.status === 'timeout') return 'fix_ci';
+  if (head.status === 'blocked') return 'approve';
+  if (head.status === 'pending' || head.status === 'running' || head.status === 'created') return 'running';
+  if (['killed', 'declined', 'canceled', 'skipped'].includes(head.status)) return 'rerun_ci';
+  return 'green';
+}
+
+function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View, now: number): PullView {
+  const runs = ofPull(all, f.repo, f.number);
+  const newest = runs.at(-1);
+  const headSha = f.head ?? newest?.commit ?? '';
+  const onHead = runs.filter((p) => p.commit === headSha);
+  const head = onHead.at(-1);
+  const bucket = bucketOf(head);
+  return {
+    repo: f.repo,
+    repo_id: newest?.repo_id ?? 2,
+    number: f.number,
+    title: f.title ?? newest?.title ?? '',
+    author: f.author ?? newest?.author,
+    draft: !!f.draft,
+    source_branch: f.source ?? newest?.source_branch,
+    target_branch: f.target ?? newest?.target_branch,
+    head_sha: headSha,
+    url: `https://github.com/${f.repo}/pull/${f.number}`,
+    created_at: iso(now - f.opened * 1000),
+    updated_at: iso(Math.max(now - f.opened * 1000, time(newest?.created_at))),
+    bucket,
+    since: head ? (head.finished_at ?? head.created_at) : iso(now - f.opened * 1000),
+    attempt: onHead.length,
+    head: head ? view(head) : null,
+    workflows: head
+      ? head.workflows
+          .map((w) => ({ name: w.name, status: w.status }))
+          .sort((a, b) => rank(a.status) - rank(b.status))
+          .slice(0, 12)
+      : [],
+  };
+}
+
+const ORDER = ['fix_ci', 'rerun_ci', 'approve', 'running', 'green'];
+
+export function pullList(
+  all: readonly PipelineSummary[],
+  repos: Set<string>,
+  author: string,
+  view: View,
+  now: number,
+  eventId: number,
+): PullList {
+  const every = OPEN.filter((f) => repos.has(f.repo)).map((f) => pullView(all, f, view, now));
+  const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
+  for (const p of every) counts[p.bucket as keyof typeof counts]++;
+  const items = every
+    .filter((p) => !author || p.author === author)
+    .sort((a, b) => ORDER.indexOf(a.bucket) - ORDER.indexOf(b.bucket) || time(a.since) - time(b.since));
+  return { items, counts, event_id: eventId };
+}
+
+function seconds(from: string | undefined, to: string | undefined): number | undefined {
+  if (!from || !to) return undefined;
+  return Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
+}
+
+function workflowSpan(w: PipelineSummary['workflows'][number]): number | undefined {
+  if (w.status === 'running' || w.status === 'pending' || w.status === 'blocked') return undefined;
+  const starts = w.steps.map((s) => s.started_at).filter(Boolean) as string[];
+  const ends = w.steps.map((s) => s.finished_at).filter(Boolean) as string[];
+  if (!starts.length || !ends.length) return undefined;
+  return seconds(starts.sort()[0], ends.sort().at(-1));
+}
+
+const firstFailed = (steps: Step[]) => steps.find((s) => FAILED.has(s.status) && !s.ignored);
+
+export function pullDetail(
+  all: readonly PipelineSummary[],
+  repo: string,
+  number: number,
+  view: View,
+  now: number,
+  eventId: number,
+): PullDetail | undefined {
+  const runs = ofPull(all, repo, number).slice(-60);
+  const forge = OPEN.find((f) => f.repo === repo && f.number === number);
+  if (!forge && !runs.length) return undefined;
+  const pull: PullView = forge
+    ? { ...pullView(all, forge, view, now), state: 'open' }
+    : { ...pullView(all, { repo, number, opened: 0 }, view, now), state: 'unknown' };
+  const shas: string[] = [];
+  for (const p of runs) if (!shas.includes(p.commit)) shas.push(p.commit);
+  // the head last, also without runs
+  const head = pull.head_sha;
+  const order = shas.filter((s) => s !== head).concat(head);
+  const newestOfPull = runs.at(-1);
+  const commits: PullCommit[] = order.map((sha) => {
+    const mine = runs.filter((p) => p.commit === sha);
+    const seen = new Map<string, boolean>(); // workflow → failed in an earlier attempt
+    return {
+      sha,
+      title: mine.at(-1)?.title ?? pull.title,
+      is_head: sha === head,
+      attempts: mine.map((p, i) => {
+        const workflows: WorkflowCell[] = p.workflows.map((w, wi) => {
+          const failed = firstFailed(w.steps);
+          const cell: WorkflowCell = {
+            name: w.name,
+            pid: wi + 1,
+            status: w.status,
+            duration_s: workflowSpan(w),
+            failed_step: failed ? { id: failed.id, name: failed.name, cause_title: failed.cause?.title } : null,
+            flaky: w.status === 'success' && seen.get(w.name) === true,
+          };
+          if (FAILED.has(w.status)) seen.set(w.name, true);
+          return cell;
+        });
+        return {
+          pipeline: view(p),
+          attempt: i + 1,
+          superseded: (p.status === 'killed' || p.status === 'canceled') && newestOfPull !== p,
+          workflows,
+        };
+      }),
+    };
+  });
+  // the checks that fail on the head first, then by first appearance
+  const names: string[] = [];
+  for (const c of commits)
+    for (const a of c.attempts) for (const w of a.workflows) if (!names.includes(w.name)) names.push(w.name);
+  const latest = commits.at(-1)?.attempts.at(-1);
+  const redNow = new Set(latest?.workflows.filter((w) => FAILED.has(w.status)).map((w) => w.name));
+  const rows = [...names.filter((n) => redNow.has(n)), ...names.filter((n) => !redNow.has(n))];
+  return { pull, commits, rows, event_id: eventId };
+}
+
+function runCell(p: PipelineSummary): RunCell {
+  const failed = p.workflows.flatMap((w) => w.steps).find((s) => FAILED.has(s.status));
+  return {
+    id: p.id,
+    number: p.number,
+    status: p.status,
+    duration_s: seconds(p.started_at, p.finished_at),
+    started_at: p.started_at,
+    title: p.title,
+    cause_title: failed?.cause?.title,
+  };
+}
+
+function head(
+  runs: PipelineSummary[],
+  base: Pick<HeadView, 'repo' | 'repo_id' | 'kind' | 'name' | 'branch' | 'schedule' | 'next_at'>,
+  view: View,
+): HeadView {
+  const last = runs.slice(-30);
+  const newest = last.at(-1);
+  // killed runs set no state (a newer push or a hand stopped them): they stay in the strip only
+  const done = last.filter((p) => !['running', 'pending', 'blocked', 'created', 'killed'].includes(p.status));
+  const finished = done.at(-1);
+  const red = !!finished && finished.status !== 'success';
+  let redSince: PipelineSummary | undefined;
+  if (red) for (let i = done.length - 1; i >= 0 && done[i]!.status !== 'success'; i--) redSince = done[i];
+  const lastGreen = [...done].reverse().find((p) => p.status === 'success');
+  const ref = (p: PipelineSummary | undefined) =>
+    p ? { id: p.id, number: p.number, finished_at: p.finished_at } : null;
+  return {
+    ...base,
+    state: newest?.status === 'running' ? 'running' : !finished ? 'none' : red ? 'red' : 'green',
+    red_since: red ? ref(redSince) : null,
+    last_green: red ? ref(lastGreen) : null,
+    runs: last.map(runCell),
+    failed_steps: red && finished ? (view(finished).failed_steps ?? []).slice(0, 3) : undefined,
+  };
+}
+
+/** The next time of a daily cron at the hour (UTC). */
+function nextDaily(hour: number, now: number): string {
+  const d = new Date(now);
+  d.setUTCHours(hour, 0, 0, 0);
+  if (d.getTime() <= now) d.setUTCDate(d.getUTCDate() + 1);
+  return iso(d.getTime());
+}
+
+export function headList(
+  all: readonly PipelineSummary[],
+  repos: Set<string>,
+  repoIds: Record<string, number>,
+  view: View,
+  now: number,
+  eventId: number,
+): { items: HeadView[]; event_id: number } {
+  const pipes = [...all].sort((a, b) => time(a.created_at) - time(b.created_at) || a.id - b.id);
+  const items: HeadView[] = [];
+  for (const repo of [...repos].sort()) {
+    const branch = DEFAULT_BRANCHES[repo] ?? 'main';
+    const pushes = pipes.filter((p) => p.repo === repo && p.trigger === 'push' && p.branch === branch);
+    items.push(head(pushes, { repo, repo_id: repoIds[repo]!, kind: 'branch', name: branch, branch }, view));
+    for (const c of CRONS.filter((c) => c.repo === repo)) {
+      const runs = pipes.filter((p) => p.repo === repo && p.trigger === 'cron' && p.title === c.title);
+      items.push(
+        head(
+          runs,
+          {
+            repo,
+            repo_id: repoIds[repo]!,
+            kind: 'cron',
+            name: c.name,
+            branch: c.branch,
+            schedule: `every day ${String(c.hour).padStart(2, '0')}:00 UTC`,
+            next_at: nextDaily(c.hour, now),
+          },
+          view,
+        ),
+      );
+    }
+  }
+  const rank = (h: HeadView) => (h.state === 'red' ? 0 : h.state === 'running' ? 1 : 2);
+  items.sort(
+    (a, b) =>
+      rank(a) - rank(b) || a.repo.localeCompare(b.repo) || (a.kind === b.kind ? 0 : a.kind === 'branch' ? -1 : 1),
+  );
+  return { items, event_id: eventId };
+}

@@ -289,6 +289,128 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit` answers 400.
 
+## Pull requests
+
+`GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. The forge is asked at most once a minute per repository, for 300 pull requests at most, and a forge that did not answer is not asked again for 10 seconds; until the server keeps pull requests of its own, there are no reviews or merge states here, only CI.
+
+| Parameter | Meaning                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them |
+| `author`  | the forge login of the author: only their pull requests are listed, the counts are of all                              |
+
+```json
+{
+  "items": [
+    {
+      "repo": "owner/name",
+      "repo_id": 7,
+      "number": 412,
+      "title": "Fix the outer join",
+      "author": "leonid",
+      "draft": false,
+      "source_branch": "fix/join",
+      "target_branch": "main",
+      "head_sha": "3f2a1c9…",
+      "url": "https://github.com/owner/name/pull/412",
+      "bucket": "fix_ci",
+      "since": "2026-12-01T10:02:11Z",
+      "attempt": 2,
+      "head": { "id": 812, "number": 4567, "status": "failure", "failed_steps": [] },
+      "workflows": [
+        { "name": "mtr-arm64", "status": "failure" },
+        { "name": "build", "status": "success" }
+      ]
+    }
+  ],
+  "counts": { "fix_ci": 1, "rerun_ci": 0, "approve": 0, "running": 2, "green": 3, "total": 6 },
+  "event_id": 1793934000000041
+}
+```
+
+`head` is the newest pipeline of the pull request on its head commit, as [a page of pipelines](#pipelines-and-their-summaries) tells it, `null` when none ran there; `attempt` counts the pipelines on the head commit. `bucket` is the first that fits:
+
+| Bucket     | The head pipeline                                        |
+| ---------- | -------------------------------------------------------- |
+| `fix_ci`   | failed: a failure, a timeout or an error                 |
+| `approve`  | waits for an approval                                    |
+| `running`  | runs or waits to run                                     |
+| `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
+| `green`    | succeeded                                                |
+
+The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. A repository whose forge did not answer is named in `errors` (`{"repo": "owner/name", "code": "forge_unavailable"}`); the others are still listed.
+
+`GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
+
+```json
+{
+  "pull": { "number": 412, "state": "open", "bucket": "fix_ci", "…": "as in the list" },
+  "commits": [
+    {
+      "sha": "a91c0de…",
+      "title": "Keep NULL-rejecting filters on the outer side",
+      "is_head": false,
+      "attempts": [
+        {
+          "pipeline": { "id": 801, "number": 4509, "status": "failure" },
+          "attempt": 1,
+          "superseded": false,
+          "workflows": [
+            {
+              "name": "rocky9-arm64",
+              "pid": 3,
+              "status": "failure",
+              "duration_s": 840,
+              "failed_step": { "id": 9911, "name": "build", "cause_title": "error: …" },
+              "flaky": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rows": ["rocky9-arm64", "rocky9-amd64", "packaging"]
+}
+```
+
+The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open` when the forge lists the pull request open, `unknown` when only its pipelines tell of it (it was merged or closed); 404 when neither does.
+
+## Default branches and crons
+
+`GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its enabled crons, with their last 30 runs. `repo` selects the repositories as for pull requests.
+
+```json
+{
+  "items": [
+    {
+      "repo": "owner/name",
+      "repo_id": 7,
+      "kind": "branch",
+      "name": "stable-23.10",
+      "branch": "stable-23.10",
+      "state": "red",
+      "red_since": { "id": 790, "number": 4510, "finished_at": "2026-11-30T18:01:00Z" },
+      "last_green": { "id": 788, "number": 4508, "finished_at": "2026-11-30T16:40:00Z" },
+      "runs": [
+        {
+          "id": 812,
+          "number": 4519,
+          "status": "failure",
+          "duration_s": 2460,
+          "started_at": "…",
+          "title": "…",
+          "cause_title": "…"
+        }
+      ],
+      "failed_steps": []
+    }
+  ]
+}
+```
+
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
+
+The three answers have an `ETag` and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
+
 ## Why a step failed
 
 When a step fails, its `step.failed` goes out at once. In the background the server then reads the step's log without escape sequences: all of its last 4000 lines, at most 2 MiB of them, and of the lines before them those that look like a cause, with 5 lines before and 30 after each, the first ones first, at most 2000 lines and 1 MiB. So the first compiler error of a build that went on with `ninja -k 0`, or an MTR test that failed early in a long run, is found as well as what the log ends with. It looks for the first cause by a fixed set of rules, the first that matches by the order below. When it finds one, a `step.explained` event follows with the fields of the `step.failed`, its severity, and the cause in `cause`:

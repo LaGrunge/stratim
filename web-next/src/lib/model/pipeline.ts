@@ -424,7 +424,7 @@ export function splitTicket(title: string | undefined): [string, string] {
 
 /** The short tag of a repository: col for ColumnStore, str for Stratim. */
 export function repoTag(repo: string): string {
-  const name = repo.slice(repo.indexOf('/') + 1).toLowerCase();
+  const name = repo.slice(repo.lastIndexOf('/') + 1).toLowerCase();
   if (name.includes('columnstore')) return 'col';
   if (name.includes('stratim')) return 'str';
   return name.slice(0, 3);

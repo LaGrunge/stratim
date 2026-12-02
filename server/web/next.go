@@ -26,19 +26,18 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 )
 
-// NextPath is where the new UI, web-next, is served, under the root path.
-const NextPath = links.NextPath
-
 // basePathPlaceholder is what the build of web-next has where the root path
-// goes: Vite builds it with base /BASE_PATH/next/. The server replaces it in
-// its text files as they are served, as it does for the old UI.
+// goes: Vite builds it with base /BASE_PATH/. The server replaces it in its
+// text files as they are served, as it does for the old UI.
 const basePathPlaceholder = "/BASE_PATH"
 
 // textTypes are the extensions of the files of web-next whose placeholder is
@@ -88,24 +87,61 @@ func newNextUI(httpFS http.FileSystem, rootPath string) *nextUI {
 	n := &nextUI{fs: httpFS, rootPath: rootPath}
 	index, err := n.file("/index.html")
 	if err != nil {
-		log.Warn().Err(err).Msgf("web-next is not built: %s%s/ answers 404", rootPath, NextPath)
+		log.Warn().Err(err).Msgf("web-next is not built: the old UI is served at %s%s/", rootPath, links.LegacyPath)
 		return n
 	}
-	n.index = index
+	n.index = withCustomFiles(index, rootPath)
 	return n
 }
 
-// register adds the routes of web-next to the engine of the web UI.
-func (n *nextUI) register(e *gin.Engine) {
-	base := n.rootPath + NextPath
-	e.GET(base, redirect(base+"/", http.StatusMovedPermanently))
-	e.HEAD(base, redirect(base+"/", http.StatusMovedPermanently))
-	e.GET(base+"/*filepath", n.serve)
-	e.HEAD(base+"/*filepath", n.serve)
+// The operator's own CSS and JS, which both UIs load when they are set.
+const (
+	customCSS = "/assets/custom.css"
+	customJS  = "/assets/custom.js"
+)
+
+// withCustomFiles is index.html loading the operator's own CSS and JS, those
+// of them that are set; as it is when none is.
+func withCustomFiles(index *nextFile, rootPath string) *nextFile {
+	data := index.data
+	if server.Config.Server.CustomCSSFile != "" {
+		data = insertBefore(data, "</head>", `<link rel="stylesheet" href="`+rootPath+customCSS+`">`)
+	}
+	if server.Config.Server.CustomJsFile != "" {
+		data = insertBefore(data, "</body>", `<script src="`+rootPath+customJS+`"></script>`)
+	}
+	if bytes.Equal(data, index.data) {
+		return index
+	}
+	sum := sha256.Sum256(data)
+	return &nextFile{data: data, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, contentType: index.contentType}
 }
 
-func (n *nextUI) serve(c *gin.Context) {
-	name := path.Clean("/" + c.Param("filepath"))
+// insertBefore puts the tag before the first end tag, or at the end without
+// one.
+func insertBefore(data []byte, end, tag string) []byte {
+	i := bytes.Index(data, []byte(end))
+	if i < 0 {
+		return append(bytes.Clone(data), tag...)
+	}
+	out := make([]byte, 0, len(data)+len(tag))
+	out = append(out, data[:i]...)
+	out = append(out, tag...)
+	return append(out, data[i:]...)
+}
+
+// serve answers the file or route of web-next with the name, its path under
+// the root path.
+func (n *nextUI) serve(c *gin.Context, name string) {
+	name = path.Clean("/" + name)
+	switch name {
+	case customCSS:
+		serveCustom(c, server.Config.Server.CustomCSSFile, "custom.css")
+		return
+	case customJS:
+		serveCustom(c, server.Config.Server.CustomJsFile, "custom.js")
+		return
+	}
 	if name == "/assets" || strings.HasPrefix(name, "/assets/") {
 		f, err := n.file(name)
 		if err != nil {
@@ -208,4 +244,15 @@ func matches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+// serveCustom answers the operator's own file, or nothing when none is set,
+// as the old UI does.
+func serveCustom(c *gin.Context, file, name string) {
+	c.Header("Cache-Control", "no-cache")
+	if file != "" {
+		http.ServeFile(c.Writer, c.Request, file)
+		return
+	}
+	http.ServeContent(c.Writer, c.Request, name, time.Time{}, bytes.NewReader(nil))
 }

@@ -15,14 +15,14 @@ watch(
   () => {
     const faviconPNG = document.getElementById('favicon-png');
     if (faviconPNG) {
-      (faviconPNG as HTMLLinkElement).href = `${useConfig().rootPath}/favicons/favicon-${darkMode.value}-${
+      (faviconPNG as HTMLLinkElement).href = `${useConfig().uiPath}/favicons/favicon-${darkMode.value}-${
         faviconStatus.value
       }.png`;
     }
 
     const faviconSVG = document.getElementById('favicon-svg');
     if (faviconSVG) {
-      (faviconSVG as HTMLLinkElement).href = `${useConfig().rootPath}/favicons/favicon-${darkMode.value}-${
+      (faviconSVG as HTMLLinkElement).href = `${useConfig().uiPath}/favicons/favicon-${darkMode.value}-${
         faviconStatus.value
       }.svg`;
     }

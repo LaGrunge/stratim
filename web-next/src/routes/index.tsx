@@ -11,12 +11,23 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+import { createFileRoute } from '@tanstack/react-router';
+import type { QueryClient } from '@tanstack/react-query';
+import { q } from '../lib/api/client';
+import { askedRepos, loadKept, loadMe } from '../lib/routeData';
+import { ActionsPage } from '../components/actions/ActionsPage';
 
-import { createFileRoute, redirect } from '@tanstack/react-router';
+/** The login, then the user's pull requests and the heads, both at once. */
+async function loadActions(qc: QueryClient): Promise<{ me: string }> {
+  const repo = askedRepos();
+  const me = await loadMe(qc);
+  // without a login there are no pull requests of the user to ask for
+  await Promise.all([me ? loadKept(qc, q.pulls({ repo, author: me })) : undefined, loadKept(qc, q.heads(repo))]);
+  return { me };
+}
 
-// Pipelines is the screen of U1; Actions becomes the home page in U3.
+// The home page: the user's pull requests by what CI asks of them (Actions v0).
 export const Route = createFileRoute('/')({
-  beforeLoad: () => {
-    throw redirect({ to: '/pipelines', replace: true });
-  },
+  loader: ({ context }) => loadActions(context.queryClient),
+  component: ActionsPage,
 });

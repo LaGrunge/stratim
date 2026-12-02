@@ -60,6 +60,8 @@ export interface BotTokenRequest {
   scopes?: string[];
 }
 
+export type Bucket = 'fix_ci' | 'rerun_ci' | 'approve' | 'running' | 'green';
+
 export interface CancelRequest {
   reason?: string;
 }
@@ -151,6 +153,32 @@ export interface ExplainCause {
   kind?: string;
   line?: number;
   title?: string;
+}
+
+export interface FailedStepRef {
+  cause_title?: string;
+  id?: number;
+  name?: string;
+}
+
+export interface HeadList {
+  event_id?: number;
+  items?: HeadView[];
+}
+
+export interface HeadView {
+  branch?: string;
+  failed_steps?: StepView[];
+  kind?: string;
+  last_green?: PipelineRef;
+  name?: string;
+  next_at?: string;
+  red_since?: PipelineRef;
+  repo?: string;
+  repo_id?: number;
+  runs?: RunCell[];
+  schedule?: string;
+  state?: string;
 }
 
 export interface LogLine {
@@ -324,6 +352,12 @@ export interface PipelinePage {
   next_cursor?: string;
 }
 
+export interface PipelineRef {
+  finished_at?: string;
+  id?: number;
+  number?: number;
+}
+
 export interface PipelineSummary {
   author?: string;
   branch?: string;
@@ -380,6 +414,69 @@ export interface PipelineView {
   url?: string;
 }
 
+export interface PullAttempt {
+  attempt?: number;
+  pipeline?: PipelineView;
+  superseded?: boolean;
+  workflows?: WorkflowCell[];
+}
+
+export interface PullCommit {
+  attempts?: PullAttempt[];
+  is_head?: boolean;
+  sha?: string;
+  title?: string;
+}
+
+export interface PullCounts {
+  approve?: number;
+  fix_ci?: number;
+  green?: number;
+  rerun_ci?: number;
+  running?: number;
+  total?: number;
+}
+
+export interface PullDetail {
+  commits?: PullCommit[];
+  event_id?: number;
+  pull?: PullView;
+  rows?: string[];
+}
+
+export interface PullList {
+  counts?: PullCounts;
+  errors?: RepoError[];
+  event_id?: number;
+  items?: PullView[];
+}
+
+export interface PullView {
+  attempt?: number;
+  author?: string;
+  bucket?: Bucket;
+  created_at?: string;
+  draft?: boolean;
+  head?: PipelineView;
+  head_sha?: string;
+  number?: number;
+  repo?: string;
+  repo_id?: number;
+  since?: string;
+  source_branch?: string;
+  state?: string;
+  target_branch?: string;
+  title?: string;
+  updated_at?: string;
+  url?: string;
+  workflows?: WorkflowChip[];
+}
+
+export interface RepoError {
+  code?: string;
+  repo?: string;
+}
+
 export interface RepoList {
   items?: RepoView[];
 }
@@ -397,6 +494,16 @@ export interface RepoView {
 export interface RestartRequest {
   failed_only?: boolean;
   reason?: string;
+}
+
+export interface RunCell {
+  cause_title?: string;
+  duration_s?: number;
+  id?: number;
+  number?: number;
+  started_at?: string;
+  status?: string;
+  title?: string;
 }
 
 export interface SLOObjective {
@@ -476,6 +583,20 @@ export interface WhoamiUser {
   login?: string;
 }
 
+export interface WorkflowCell {
+  duration_s?: number;
+  failed_step?: FailedStepRef;
+  flaky?: boolean;
+  name?: string;
+  pid?: number;
+  status?: string;
+}
+
+export interface WorkflowChip {
+  name?: string;
+  status?: string;
+}
+
 export interface WorkflowView {
   error?: string;
   finished_at?: string;
@@ -539,6 +660,15 @@ export interface Paths {
       header: { 'Last-Event-ID'?: string };
       body: never;
       response: EventStreamData;
+    };
+  };
+  '/v2/heads': {
+    get: {
+      path: never;
+      query: { repo?: string };
+      header: never;
+      body: never;
+      response: HeadList;
     };
   };
   '/v2/health/slo': {
@@ -631,6 +761,24 @@ export interface Paths {
       header: never;
       body: never;
       response: WaitResult;
+    };
+  };
+  '/v2/pulls': {
+    get: {
+      path: never;
+      query: { repo?: string; author?: string };
+      header: never;
+      body: never;
+      response: PullList;
+    };
+  };
+  '/v2/pulls/{owner}/{name}/{number}': {
+    get: {
+      path: { owner: string; name: string; number: number };
+      query: never;
+      header: never;
+      body: never;
+      response: PullDetail;
     };
   };
   '/v2/repos': {

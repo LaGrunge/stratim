@@ -72,6 +72,19 @@ func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 	case limit < 0 || limit > MaxRepoLimit:
 		return nil, InvalidError("limit: want 1 to %d", MaxRepoLimit)
 	}
+	repos, err := readableRepos(a, limit)
+	if err != nil {
+		return nil, err
+	}
+	list := &RepoList{Items: make([]RepoView, 0, len(repos))}
+	for _, repo := range repos {
+		list.Items = append(list.Items, newRepoView(repo))
+	}
+	return list, nil
+}
+
+// readableRepos are the repos Repos lists, limit of them at most.
+func readableRepos(a *Access, limit int) ([]*model.Repo, error) {
 	if err := a.Refresh(); err != nil {
 		return nil, err
 	}
@@ -88,9 +101,8 @@ func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 			ids = append(ids, repo.ID)
 		}
 	}
-	list := &RepoList{Items: []RepoView{}}
 	if len(repos) == 0 {
-		return list, nil
+		return nil, nil
 	}
 	// the order needs the newest pipeline of every repo, so all are read
 	newest, err := newestPipelines(ids, a.Store().GetRepoLatestPipelines)
@@ -104,15 +116,42 @@ func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 		}
 		return cmp.Compare(x.FullName, y.FullName)
 	})
+	readable := make([]*model.Repo, 0, min(limit, len(repos)))
 	for _, repo := range repos {
-		if len(list.Items) == limit {
+		if len(readable) == limit {
 			break
 		}
 		if a.canRead(repo) {
-			list.Items = append(list.Items, newRepoView(repo))
+			readable = append(readable, repo)
 		}
 	}
-	return list, nil
+	return readable, nil
+}
+
+// scopeRepos are the repos of refs the user may read, each once; with no
+// refs, their readable repos, MaxRepos of them at most.
+func scopeRepos(a *Access, refs []string) ([]*model.Repo, error) {
+	var unique []string
+	for _, ref := range refs {
+		if ref != "" && !slices.Contains(unique, ref) {
+			unique = append(unique, ref)
+		}
+	}
+	if len(unique) == 0 {
+		return readableRepos(a, MaxRepos)
+	}
+	if len(unique) > MaxRepos {
+		return nil, InvalidError("repo: want %d repos at most", MaxRepos)
+	}
+	byID, order, err := resolveRepos(unique, a.FindRepo)
+	if err != nil {
+		return nil, err
+	}
+	repos := make([]*model.Repo, 0, len(order))
+	for _, id := range order {
+		repos = append(repos, byID[id])
+	}
+	return repos, nil
 }
 
 // latestChunk is how many repos one read of their latest pipelines asks for

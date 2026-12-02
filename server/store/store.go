@@ -81,6 +81,9 @@ type Store interface {
 	// PipelineFind finds the pipelines of a repo a query selects, newest
 	// first, by the indexes of its fields.
 	PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error)
+	// PipelineGroups count the pipelines a query selects by pull request
+	// and commit, with the id of the newest of each.
+	PipelineGroups(repoID int64, q *model.PipelineQuery) ([]*model.PipelineGroup, error)
 	// GetRepoLatestPipelines gets the latest pipelines for the given repo IDs.
 	GetRepoLatestPipelines([]int64) ([]*model.Pipeline, error)
 	// GetActivePipelineList gets a list of the active pipelines for the repository

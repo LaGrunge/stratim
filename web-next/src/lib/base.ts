@@ -13,23 +13,19 @@
 // limitations under the License.
 
 // Where the app and the API live. The production build is made with the base
-// /BASE_PATH/next/ and the Go server replaces the literal /BASE_PATH with its
-// root path (empty, or e.g. /ci) in index.html and the assets as it serves
-// them, so BASE_URL is the runtime base here: /next/ or /ci/next/. Dev and
-// fixture builds use the base /.
+// /BASE_PATH/ and the Go server replaces the literal /BASE_PATH with its root
+// path (empty, or e.g. /ci) in index.html and the assets as it serves them,
+// so BASE_URL is the runtime base here: / or /ci/. The new UI owns the root;
+// the old one is at {root}/legacy/. Dev and fixture builds use the base /.
 
-/** The base of the app, with a trailing slash: "/", "/next/", "/ci/next/". */
+/** The base of the app, with a trailing slash: "/" or e.g. "/ci/". */
 export const APP_BASE: string = import.meta.env.BASE_URL;
 
 /** The router's basepath: the app base without its trailing slash, "/" at the root. */
 export const ROUTER_BASE = APP_BASE.replace(/\/+$/, '') || '/';
 
-/** The server's root before api/, with a trailing slash: "/" or e.g. "/ci/". */
-export const API_ROOT = apiRootOf(APP_BASE);
-
-export function apiRootOf(base: string): string {
-  return base.replace(/next\/$/, '');
-}
+/** The server's root before api/, with a trailing slash: the app's base. */
+export const API_ROOT = APP_BASE;
 
 /** A URL of the server's API from its path under the root, e.g. apiPath('api/v2/pipelines'). */
 export function apiPath(path: string): string {

@@ -20,9 +20,11 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
 import { useLiveState } from '../../lib/live/useLive';
 import { useMe, typing } from '../../lib/hooks';
-import { APP_BASE } from '../../lib/base';
+import { APP_BASE, ROUTER_BASE } from '../../lib/base';
+import { useRailCounts } from './railCounts';
 import { ScopeSwitch } from './ScopeSwitch';
 import { ThemeMenu } from './ThemeMenu';
+import { initials } from '../avatar';
 import './Shell.css';
 
 const JumpTo = lazy(() => import('./JumpTo'));
@@ -33,9 +35,9 @@ export interface NavItem {
   icon: IconName;
 }
 
-/** The screens, in the rail's order (UI-DECISIONS §1); only Pipelines is built in U1. */
+/** The screens, in the rail's order (UI-DECISIONS §1). Actions is the home page. */
 export const NAV: NavItem[] = [
-  { to: '/actions', label: 'Actions', icon: 'actions' },
+  { to: '/', label: 'Actions', icon: 'actions' },
   { to: '/pulls', label: 'Pull requests', icon: 'pr' },
   { to: '/main', label: 'Main', icon: 'main' },
   { to: '/pipelines', label: 'Pipelines', icon: 'pipes' },
@@ -44,7 +46,10 @@ export const NAV: NavItem[] = [
   { to: '/team', label: 'Team', icon: 'team' },
 ];
 
-/** A link to a screen: Pipelines by its route, the others through /$section. */
+/** The screens built so far, by their own routes; the others through /$section. */
+const BUILT = new Set(['/', '/main', '/pipelines']);
+
+/** A link to a screen. */
 export function NavLink({
   item,
   on,
@@ -60,9 +65,9 @@ export function NavLink({
 }) {
   const cls = [className, on ? 'on' : ''].filter(Boolean).join(' ') || undefined;
   const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick };
-  if (item.to === '/pipelines')
+  if (BUILT.has(item.to))
     return (
-      <Link to="/pipelines" {...common}>
+      <Link to={item.to as '/' | '/main' | '/pipelines'} {...common}>
         {children}
       </Link>
     );
@@ -73,11 +78,12 @@ export function NavLink({
   );
 }
 
-function initials(login: string | undefined): string {
-  if (!login) return '';
-  const parts = login.split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean);
-  const two = parts.length > 1 ? parts[0]![0]! + parts[1]![0]! : login.slice(0, 2);
-  return two.toUpperCase();
+/** The screen a path belongs to: a pipeline to Pipelines, a pull request to Pull requests. */
+export function currentScreen(path: string, base: string): string {
+  const p = path.startsWith(base) ? '/' + path.slice(base.length).replace(/^\/+/, '') : path;
+  if (p.includes('/pull/')) return '/pulls';
+  if (p.startsWith('/r/')) return '/pipelines';
+  return '/' + (p.split('/').filter(Boolean)[0] ?? '');
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -85,8 +91,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const me = useMe();
   const [jump, setJump] = useState(false);
   const path = useRouterState({ select: (s) => s.location.pathname });
-  // the pipeline page belongs to Pipelines
-  const current = path.includes('/r/') ? '/pipelines' : '/' + (path.split('/').filter(Boolean).at(-1) ?? '');
+  const current = currentScreen(path, ROUTER_BASE);
+  const counts = useRailCounts();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,6 +132,17 @@ export function Shell({ children }: { children: ReactNode }) {
             <NavLink key={n.to} item={n} on={n.to === current}>
               <Icon name={n.icon} />
               {n.label}
+              {n.to === '/' && counts.moves > 0 && (
+                <span className="n mine" title="Moves that are yours: fix CI, rerun CI">
+                  {counts.moves}
+                </span>
+              )}
+              {n.to === '/main' && counts.red > 0 && (
+                <span className="n alert" title="Default branches and crons that are red">
+                  <i />
+                  {counts.red}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>

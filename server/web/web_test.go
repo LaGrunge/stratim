@@ -34,11 +34,11 @@ func TestCustom_file_returns_OK_and_empty_content_and_fitting_mimetype(t *testin
 		shortMimetype string
 	}{
 		{
-			fileURL:       "/assets/custom.js",
+			fileURL:       "/legacy/assets/custom.js",
 			shortMimetype: "javascript", // using just the short version, since it depends on the go runtime/version
 		},
 		{
-			fileURL:       "/assets/custom.css",
+			fileURL:       "/legacy/assets/custom.css",
 			shortMimetype: "css", // using just the short version, since it depends on the go runtime/version
 		},
 	}
@@ -74,8 +74,8 @@ func TestCustom_file_return_actual_content(t *testing.T) {
 	server.Config.Server.CustomCSSFile = temp.Name()
 
 	customRequestedFilesToTest := []string{
-		"/assets/custom.js",
-		"/assets/custom.css",
+		"/legacy/assets/custom.js",
+		"/legacy/assets/custom.css",
 	}
 
 	for _, f := range customRequestedFilesToTest {

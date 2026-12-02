@@ -60,6 +60,7 @@ func Config(c *gin.Context) {
 		"version":                     version.String(),
 		"skip_version_check":          server.Config.WebUI.SkipVersionCheck,
 		"root_path":                   server.Config.Server.RootPath,
+		"ui_path":                     legacyPath(),
 		"enable_swagger":              server.Config.WebUI.EnableSwagger,
 		"user_registered_agents":      !server.Config.Agent.DisableUserRegisteredAgentRegistration,
 		"max_pipeline_log_line_count": server.Config.WebUI.MaxPipelineLogLineCount,
@@ -96,6 +97,7 @@ window.WOODPECKER_USER = {{ json .user }};
 window.WOODPECKER_CSRF = "{{ .csrf }}";
 window.WOODPECKER_VERSION = "{{ .version }}";
 window.WOODPECKER_ROOT_PATH = "{{ .root_path }}";
+window.WOODPECKER_UI_PATH = "{{ .ui_path }}";
 window.WOODPECKER_ENABLE_SWAGGER = {{ .enable_swagger }};
 window.WOODPECKER_SKIP_VERSION_CHECK = {{ .skip_version_check }}
 window.WOODPECKER_USER_REGISTERED_AGENTS = {{ .user_registered_agents }}
