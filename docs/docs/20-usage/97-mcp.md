@@ -56,6 +56,6 @@ title| --- FAIL: TestWaitTimeout (0.02s)
 next: ci_log step=9912 around=cause · ci_explain step=9915
 ```
 
-The other failed steps tell the kind of the cause the server found of them in the background, if it did. When the log cannot be read in time, or not at all, the first cause is that cause, its title without the lines of the log.
+A pipeline that did not run tells why, its config error on the line after `pipeline error (…):`, after `|` like the text of a log (the server's text, which may quote the config), and one whose config has warnings tells how many (`config warnings: 2, listed on the pipeline's page`). The other failed steps tell the kind of the cause the server found of them in the background, if it did. When the log cannot be read in time, or not at all, the first cause is that cause, its title without the lines of the log.
 
 Text of a log, which whoever wrote the build controls, is only ever after `|`, one line of it per line of the answer: it cannot pass for the server's words. An error is an answer marked as one, its first word the code of [API v2's errors](95-events-api.md#errors), e.g. `not_found: no pipeline of PR 78 in lagrunge/stratim; ci_pipelines repo=lagrunge/stratim lists the newest`.

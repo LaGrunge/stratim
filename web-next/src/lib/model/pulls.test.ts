@@ -89,25 +89,56 @@ describe('groupByBucket', () => {
 });
 
 describe('nextMove', () => {
-  it('opens a cause when one is known, else restarts', () => {
-    const withCause = pipe(1, 'failure', {
-      failed_steps: [
-        {
-          id: 7,
-          name: 's',
-          workflow: 'w',
-          workflow_id: 1,
-          status: 'failure',
-          cause: { kind: 'mtr', title: 't', confidence: 'high' },
-        },
-      ],
+  const step = (cause = true) => ({
+    id: 7,
+    name: 's',
+    workflow: 'w',
+    workflow_id: 1,
+    status: 'failure',
+    ...(cause ? { cause: { kind: 'mtr', title: 't', confidence: 'high' } } : {}),
+  });
+  const ran = [{ name: 'w', status: 'failure' }];
+
+  it('opens a cause when one is known, else restarts the failed workflows', () => {
+    const withCause = pipe(1, 'failure', { failed_steps: [step()] });
+    expect(nextMove(pull(1, 'fix_ci', { head: withCause, workflows: ran }))).toEqual({
+      t: 'cause',
+      label: 'Open cause',
     });
-    expect(nextMove(pull(1, 'fix_ci', { head: withCause })).t).toBe('cause');
-    expect(nextMove(pull(1, 'fix_ci', { head: pipe(1, 'failure') })).t).toBe('restart');
+    expect(
+      nextMove(pull(1, 'fix_ci', { head: pipe(1, 'failure', { failed_steps: [step(false)] }), workflows: ran })),
+    ).toEqual({
+      t: 'restart',
+      label: 'Restart failed',
+      failedOnly: true,
+    });
+  });
+
+  it('opens the error of a head its config stopped: a restart would stop the same way', () => {
+    const error = 'secret "x" is not allowed to be used with pipeline event "pull_request"';
+    expect(nextMove(pull(1, 'fix_ci', { head: pipe(1, 'error', { error }) }))).toEqual({
+      t: 'error',
+      label: 'Open error',
+    });
+    // an error and a failed step with its cause: the cause comes first
+    const both = pipe(1, 'failure', { error, failed_steps: [step()] });
+    expect(nextMove(pull(1, 'fix_ci', { head: both, workflows: ran }))).toEqual({ t: 'cause', label: 'Open cause' });
+  });
+
+  it('restarts all of a head in which no workflow ran', () => {
+    expect(nextMove(pull(1, 'fix_ci', { head: pipe(1, 'failure'), workflows: [] }))).toEqual({
+      t: 'restart',
+      label: 'Restart',
+      failedOnly: false,
+    });
   });
 
   it('restarts a stopped run and asks for a run without one', () => {
-    expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') }))).toEqual({ t: 'restart', label: 'Restart' });
+    expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') }))).toEqual({
+      t: 'restart',
+      label: 'Restart',
+      failedOnly: false,
+    });
     expect(nextMove(pull(1, 'rerun_ci')).t).toBe('run');
     expect(nextMove(pull(1, 'running')).label).toBe('CI running');
   });

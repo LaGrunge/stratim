@@ -28,6 +28,9 @@ describe('header actions', () => {
     expect(restartOffer('created', 0)).toBeUndefined();
     expect(restartOffer('failure', 3)).toBe('failed');
     expect(restartOffer('killed', 0)).toBe('failed');
+    // it did not run: no workflow to restart the failed ones of
+    expect(restartOffer('error', 0, 0)).toBe('all');
+    expect(restartOffer('failure', 0, 0)).toBe('all');
     expect(restartOffer('success', 0)).toBe('all');
     expect(restartOffer('canceled', 0)).toBe('all');
   });

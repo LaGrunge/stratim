@@ -85,7 +85,15 @@ export type Pipeline = Req<Omit<G.PipelineView, 'failed_steps' | 'status' | Pipe
 };
 
 /** G.PipelineSummary: GET /api/v2/pipelines/{pipeline_id} */
-export type PipelineSummary = Pipeline & { event_id: number; workflows: Workflow[] };
+export type PipelineSummary = Pipeline & {
+  event_id: number;
+  workflows: Workflow[];
+  errors?: PipelineErrorView[];
+  errors_total?: number;
+};
+
+/** G.PipelineErrorView: an error or a warning of a pipeline itself. */
+export type PipelineErrorView = Req<G.PipelineErrorView, 'type' | 'message'>;
 
 /** G.PipelinePage: GET /api/v2/pipelines */
 export interface PipelinePage {

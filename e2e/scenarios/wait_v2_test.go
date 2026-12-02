@@ -109,6 +109,8 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 		Author: created.Author, Status: "success",
 		CreatedAt: view.TimeAt(created.Created), StartedAt: result.Pipeline.StartedAt, FinishedAt: result.Pipeline.FinishedAt,
 		StepsTotal: 3, StepsOK: 3, URL: result.Pipeline.URL,
+		// the linter's warnings of simpleSuccessYAML: it ran all the same
+		Warnings: 2,
 	}, result.Pipeline)
 	assert.NotEmpty(t, result.Pipeline.FinishedAt)
 	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/r/%s/%s/p/1", env.Fixtures.Repo.Owner, env.Fixtures.Repo.Name))

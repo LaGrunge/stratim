@@ -97,8 +97,10 @@ export function ActionsPage() {
       if (!p.head || acts[k]?.t === 'busy') return;
       setActs((a) => ({ ...a, [k]: { t: 'busy' } }));
       try {
-        // a failed head restarts its failed workflows; a stopped one runs whole again
-        const s = await restartPipeline(qc, p.head.id, p.bucket === 'fix_ci');
+        // as its row offers: the failed workflows of a failed head, all of a
+        // stopped one or of one in which no workflow ran
+        const m = nextMove(p);
+        const s = await restartPipeline(qc, p.head.id, m.t === 'restart' ? m.failedOnly : true);
         qc.setQueryData(keys.pipeline(s.id), s);
         qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
         setActs((a) => ({ ...a, [k]: { t: 'done', number: s.number } }));
@@ -129,7 +131,12 @@ export function ActionsPage() {
     c: openCause,
     r: () => {
       const p = flat[at];
-      if (p && p.head && ['fix_ci', 'rerun_ci'].includes(p.bucket) && nextMove(p).t !== 'run') void restart(p);
+      if (p && p.head && ['fix_ci', 'rerun_ci'].includes(p.bucket)) {
+        // a restart as its row offers it; none for a config that stops every run
+        // the same way, nor without a run
+        const m = nextMove(p);
+        if (m.t === 'restart' || m.t === 'cause') void restart(p);
+      }
     },
   });
 

@@ -200,6 +200,14 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 	}
 	o.linef("%s", header(p, env.Now))
 	o.linef("%s · %s · %s", p.Repo, counts(p), p.URL)
+	if p.Error != "" {
+		// the server's text, which may quote the config: told as data
+		o.linef("pipeline error (%s):", DataNote)
+		o.dataLine("", 0, p.Error)
+	}
+	if p.Warnings > 0 {
+		o.linef("config warnings: %d, listed on the pipeline's page", p.Warnings)
+	}
 	if len(p.FailedSteps) > 0 {
 		o.linef("failed:")
 		for i := range p.FailedSteps {

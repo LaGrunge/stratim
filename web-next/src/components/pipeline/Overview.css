@@ -213,4 +213,10 @@
     white-space: nowrap;
     flex: none;
   }
+  /* no step bar (nothing ran): the header's rule and spacing, then the errors */
+  .phead + .cols {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
 }

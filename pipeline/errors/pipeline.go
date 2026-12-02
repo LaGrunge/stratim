@@ -37,6 +37,25 @@ type PipelineError struct {
 	Data      any               `json:"data"`
 }
 
+// Place is where in the config the error is and a page of docs that tells
+// more, as far as its data says: of the linter's data as it made it, or as
+// the store gave it back, decoded from JSON into a map.
+func (e *PipelineError) Place() (file, field, docs string) {
+	switch d := e.Data.(type) {
+	case *LinterErrorData:
+		return d.File, d.Field, ""
+	case *DeprecationErrorData:
+		return d.File, d.Field, d.Docs
+	case *BadHabitErrorData:
+		return d.File, d.Field, d.Docs
+	case map[string]any:
+		file, _ = d["file"].(string)
+		field, _ = d["field"].(string)
+		docs, _ = d["docs"].(string)
+	}
+	return file, field, docs
+}
+
 func (e *PipelineError) Error() string {
 	return fmt.Sprintf("[%s] %s", e.Type, e.Message)
 }
