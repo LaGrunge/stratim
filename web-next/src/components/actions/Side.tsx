@@ -20,6 +20,7 @@ import { q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { useKeep } from '../../lib/routeData';
 import { useAfterPaint } from '../../lib/hooks';
+import { Avatar } from '../avatar';
 import { headWord } from '../../lib/model/heads';
 import { kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
 import { hhmm, repoParams } from '../../lib/model/pipelines';
@@ -115,6 +116,7 @@ function Latest({ now }: { now: number }) {
               <span className="w">
                 {hhmm(p.started_at ?? p.created_at)} · {shortAge(p.finished_at ?? p.started_at ?? p.created_at, now)}
               </span>
+              <Avatar login={p.author} src={p.author_avatar} size={20} />
             </Link>
           );
         })}

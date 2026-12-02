@@ -135,7 +135,7 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 		newest := pipelines[0]
 		source, target := model.PullRequestBranches(newest.Event, newest.Refspec)
 		pr = &model.PullRequest{
-			Index: model.ForgeRemoteID(number), Title: titleOf(newest), Author: newest.Author,
+			Index: model.ForgeRemoteID(number), Title: titleOf(newest), Author: newest.Author, AuthorAvatar: newest.Avatar,
 			HeadSHA: newest.Commit, SourceBranch: source, TargetBranch: target, URL: newest.ForgeURL,
 		}
 		state = PullStateUnknown
@@ -176,6 +176,7 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv
+		v.adoptHeadAvatar(&hv)
 		v.Since = sinceOf(head)
 		v.Workflows = chipsOf(head.Workflows)
 		for _, p := range pipelines {

@@ -26,7 +26,6 @@ import {
   treeRows,
   workflowCounts,
   workflowKind,
-  kindOf,
   type AttentionGroup,
   type TreeFilter,
   type TreeRow,
@@ -37,7 +36,7 @@ import './Navigator.css';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const ROW_H = { root: 34, wf: 38, step: 30 } as const;
+const ROW_H = { wf: 38, step: 30 } as const;
 
 /** Typing in a field must not move the tree. */
 export function typing(e: KeyboardEvent): boolean {
@@ -146,22 +145,19 @@ export function Navigator({
     if (r.t === 'wf') below.add(r.wf.id);
   }
   const anyOpen = p.workflows.some((w) => !collapsed.has(w.id));
-  const pk = kindOf(p.status);
-  const ran = clock(spanSeconds(p.started_at, p.finished_at, now));
+
+  // nothing needs attention: no block at all, not one that says 0
+  const attentionSteps = groups.reduce((n, g) => n + g.steps.length, 0);
 
   return (
     <section className="tree" aria-label="Steps">
-      {groups.length > 0 && (
-        <div className="na">
+      {attentionSteps > 0 && (
+        <div className="na" data-testid="needs-attention">
           <button className="nah" onClick={() => setNaOpen((o) => !o)} aria-expanded={naOpen}>
             <Icon name={naOpen ? 'chev-d' : 'chev-r'} size={14} />
             <span className="h">Needs attention</span>
             <span className="c">
-              {plural(
-                groups.reduce((n, g) => n + g.steps.length, 0),
-                'step',
-              )}{' '}
-              · {plural(groups.length, 'group')}
+              {plural(attentionSteps, 'step')} · {plural(groups.length, 'group')}
             </span>
             <span className="pin">pinned</span>
           </button>
@@ -201,21 +197,6 @@ export function Navigator({
           {items.map((it) => {
             const r = rows[it.index]!;
             const cur = it.index === cursor;
-            const style = { transform: `translateY(${it.start}px)` };
-            if (r.t === 'root')
-              return (
-                <div key={it.key} className={'tn root' + (cur ? ' cur' : '')} style={style}>
-                  <span className="chev">
-                    <Icon name="chev-d" size={14} />
-                  </span>
-                  <Glyph kind={pk} size={14} />
-                  <span className="nm">Pipeline #{p.number}</span>
-                  <span className="cnt">
-                    {counts.ok + counts.flaky} of {counts.total}
-                  </span>
-                  <span className="d">{ran}</span>
-                </div>
-              );
             if (r.t === 'wf')
               return (
                 <WorkflowNode

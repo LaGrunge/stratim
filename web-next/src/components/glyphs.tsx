@@ -15,9 +15,21 @@
 // Status glyphs and icons, drawn from the SVG sprite in index.html. Each
 // status has its own shape (ring, disc, half disc, ring with a dot, struck
 // ring, dash) so that it reads without color.
+import { useState } from 'react';
 import type { Kind } from '../lib/model/pipeline';
 
+/** The period of the running glyph's beat: here only, the glyph sets its duration from it. */
+export const BEAT_MS = 2400;
+
+/**
+ * How far into the beat a glyph drawn now starts: every running glyph of the
+ * page beats together, on the document's clock, without a timer of its own.
+ */
+export const beatDelay = (now = performance.now()) => `-${Math.round(now % BEAT_MS)}ms`;
+
 export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause'; size?: number; label?: string }) {
+  const a11y = { 'aria-hidden': label ? undefined : true, 'aria-label': label, role: label ? 'img' : undefined };
+  if (kind === 'run') return <RunGlyph size={size} a11y={a11y} />;
   return (
     <svg
       className={'g g-' + kind}
@@ -28,6 +40,28 @@ export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause'; size?:
       role={label ? 'img' : undefined}
     >
       <use href={'#g-' + kind} />
+    </svg>
+  );
+}
+
+/**
+ * The running glyph, drawn in place, not from the sprite, so that its dot can
+ * beat; a ring with a dot, still, when motion is reduced. Its place in the
+ * beat is taken once, when it is first drawn: a render does not move it.
+ */
+function RunGlyph({ size, a11y }: { size: number; a11y: Record<string, unknown> }) {
+  const [delay] = useState(() => beatDelay());
+  return (
+    <svg className="g g-run" width={size} height={size} viewBox="0 0 12 12" {...a11y}>
+      <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <circle
+        className="beat"
+        cx="6"
+        cy="6"
+        r="1.6"
+        fill="currentColor"
+        style={{ animationDuration: `${BEAT_MS}ms`, animationDelay: delay }}
+      />
     </svg>
   );
 }

@@ -121,6 +121,7 @@ export function PipelinesPage() {
             if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
           }}
           onFilter={() => filterRef.current?.focus()}
+          me={me}
         />
       )}
     </div>
@@ -135,11 +136,13 @@ function ListBody({
   accentRepo,
   more,
   onFilter,
+  me,
 }: {
   rows: ListRow[];
   accentRepo: string | undefined;
   more: () => void;
   onFilter: () => void;
+  me?: string;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -224,6 +227,7 @@ function ListBody({
                     afterSelected={prev?.t === 'pipe' && prev.p.id === sel}
                     accentRepo={accentRepo}
                     inLine={r.inLine}
+                    me={me}
                   />
                 ) : (
                   <div className="tail">

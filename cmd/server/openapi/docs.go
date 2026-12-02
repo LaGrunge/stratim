@@ -8120,6 +8120,10 @@ const docTemplate = `{
                 "author": {
                     "type": "string"
                 },
+                "author_avatar": {
+                    "description": "AuthorAvatar is the URL of the author's picture, as the forge told it.",
+                    "type": "string"
+                },
                 "branch": {
                     "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
@@ -8216,6 +8220,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "author": {
+                    "type": "string"
+                },
+                "author_avatar": {
+                    "description": "AuthorAvatar is the URL of the author's picture, as the forge told it.",
                     "type": "string"
                 },
                 "branch": {
@@ -8420,7 +8428,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "author": {
-                    "description": "Author is the forge login of who opened it.",
+                    "description": "Author is the forge login of who opened it; AuthorAvatar the URL of\ntheir picture.",
+                    "type": "string"
+                },
+                "author_avatar": {
                     "type": "string"
                 },
                 "created_at": {
@@ -8463,6 +8474,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "author": {
+                    "type": "string"
+                },
+                "author_avatar": {
+                    "description": "AuthorAvatar is the URL of the author's picture: the forge's, else\nthat of the head pipeline's author.",
                     "type": "string"
                 },
                 "bucket": {
@@ -9612,6 +9627,10 @@ const docTemplate = `{
         "WhoamiUser": {
             "type": "object",
             "properties": {
+                "avatar_url": {
+                    "description": "AvatarURL is the URL of the user's picture on the forge.",
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
                 },

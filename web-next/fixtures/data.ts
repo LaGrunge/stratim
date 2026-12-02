@@ -510,3 +510,35 @@ export function explainOf(step: Step): ExplainResult {
     untrusted: true,
   };
 }
+
+/** #3999: a push whose config did not parse: it errored before any step ran. */
+export const ERRORED_ID = 9001;
+export const ERRORED_NUMBER = 3999;
+export const ERRORED_MESSAGE = 'yaml: line 12: did not find expected key';
+
+export function buildErrored(now: number): PipelineSummary {
+  const at = now - 200 * 3600_000;
+  const commit = 'e7707ed0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6';
+  return {
+    id: ERRORED_ID,
+    repo_id: REPO_ID,
+    repo: REPO,
+    number: ERRORED_NUMBER,
+    trigger: 'push',
+    branch: 'feat/broken-config',
+    commit,
+    title: 'Try a new matrix',
+    author: ME,
+    status: 'error',
+    created_at: iso(at - 2000),
+    started_at: iso(at - 1000),
+    finished_at: iso(at),
+    steps_total: 0,
+    steps_ok: 0,
+    steps_failed: 0,
+    url: `${SERVER}/repos/${REPO_ID}/pipeline/${ERRORED_NUMBER}`,
+    commit_url: `https://github.com/${REPO}/commit/${commit}`,
+    event_id: 0,
+    workflows: [{ id: ERRORED_ID * 10, pid: 1, name: 'config', status: 'error', error: ERRORED_MESSAGE, steps: [] }],
+  };
+}

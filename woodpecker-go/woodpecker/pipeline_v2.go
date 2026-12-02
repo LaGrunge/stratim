@@ -50,12 +50,14 @@ type PipelineView struct {
 	PullRequest string `json:"pull_request,omitempty"`
 	// Title is the first line of the commit message or the pull request's
 	// title, cut to 200 characters: text of whoever wrote it.
-	Title      string    `json:"title,omitempty"`
-	Author     string    `json:"author,omitempty"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at,omitzero"`
-	StartedAt  time.Time `json:"started_at,omitzero"`
-	FinishedAt time.Time `json:"finished_at,omitzero"`
+	Title  string `json:"title,omitempty"`
+	Author string `json:"author,omitempty"`
+	// AuthorAvatar is the URL of the author's picture.
+	AuthorAvatar string    `json:"author_avatar,omitempty"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"created_at,omitzero"`
+	StartedAt    time.Time `json:"started_at,omitzero"`
+	FinishedAt   time.Time `json:"finished_at,omitzero"`
 	// StepsTotal are the steps that are not skipped, StepsOK the ones that
 	// succeeded and StepsFailed the ones that failed, their failure not
 	// ignored.

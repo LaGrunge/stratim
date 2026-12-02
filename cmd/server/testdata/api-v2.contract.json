@@ -2204,6 +2204,9 @@
         "author": {
           "type": "string"
         },
+        "author_avatar": {
+          "type": "string"
+        },
         "branch": {
           "type": "string"
         },
@@ -2291,6 +2294,9 @@
       "type": "object",
       "properties": {
         "author": {
+          "type": "string"
+        },
+        "author_avatar": {
           "type": "string"
         },
         "branch": {
@@ -2483,6 +2489,9 @@
           "type": "integer"
         },
         "author": {
+          "type": "string"
+        },
+        "author_avatar": {
           "type": "string"
         },
         "bucket": {
@@ -2836,6 +2845,9 @@
     "WhoamiUser": {
       "type": "object",
       "properties": {
+        "avatar_url": {
+          "type": "string"
+        },
         "id": {
           "type": "integer"
         },

@@ -12,8 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A person as the mockups draw one: initials in a circle, its colour fixed
+// A person: their picture from the forge, or, without one or when it does
+// not load, as the mockups draw one: initials in a circle, its colour fixed
 // per login (the user's own in the accent).
+import { useState } from 'react';
+import { avatarUrl } from '../lib/avatarUrl';
+
+/** Pictures that did not load: drawn as initials from then on, not asked again. */
+const failed = new Set<string>();
 
 /** LaGrunge → LG, anna → AN, drrtuy → DR. */
 export function initials(login: string | undefined): string {
@@ -30,13 +36,47 @@ export function avatarTone(login: string): number {
   return 2 + (h % 3);
 }
 
-export function Avatar({ login, me, size }: { login: string | undefined; me?: string; size?: number }) {
+export function Avatar({
+  login,
+  me,
+  size,
+  src,
+}: {
+  login: string | undefined;
+  me?: string;
+  size?: number;
+  src?: string;
+}) {
+  const [, setBroken] = useState(0);
   if (!login) return null;
+  const px = size ?? 26;
+  const url = avatarUrl(src, px);
+  if (src && url && !failed.has(src)) {
+    return (
+      <img
+        className="av av-img"
+        src={url}
+        width={px}
+        height={px}
+        alt=""
+        title={login}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        data-testid="avatar"
+        onError={() => {
+          failed.add(src);
+          setBroken((n) => n + 1);
+        }}
+      />
+    );
+  }
   const cls = 'av' + (login === me ? '' : ' a' + avatarTone(login));
   return (
     <span
       className={cls}
       title={login}
+      data-testid="avatar-initials"
       style={size ? { width: size, height: size, fontSize: Math.round(size * 0.4) } : undefined}
     >
       {initials(login)}

@@ -21,7 +21,7 @@
     border: 1px solid var(--gold-l);
     background: color-mix(in srgb, var(--gold) var(--tint), var(--s1));
     border-radius: 12px;
-    padding: 20px 24px;
+    padding: 12px 16px 14px;
   }
   .cause .lab {
     display: flex;
@@ -38,34 +38,42 @@
     margin-left: auto;
     color: var(--ink3);
   }
+  /* the cause, or the step and its exit code: one line of the text's size */
   .cause .ch {
-    font: 650 19px/26px var(--sans);
-    letter-spacing: -0.01em;
-    margin-top: 10px;
-    overflow-wrap: anywhere;
+    font: 600 15px/22px var(--sans);
+    margin-top: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cause p {
     color: var(--ink2);
-    margin-top: 6px;
+    margin-top: 2px;
     max-width: 80ch;
-    line-height: 22px;
+    line-height: 20px;
+    font-size: 13.5px;
   }
   .cause p b {
     color: var(--ink);
     font-weight: 600;
   }
   .ex {
-    margin-top: 16px;
+    margin-top: 10px;
     background: var(--inset);
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 8px 0;
-    min-height: 60px;
+    padding: 4px 0;
+    min-height: 40px;
+  }
+  /* the height of the window around the cause (model/around.ts: 4 + 1 + 9
+    lines of 20px), so that the excerpt painted first does not jump */
+  .ex.win {
+    min-height: 288px;
   }
   .ex div {
     display: grid;
     grid-template-columns: 8ch 1fr;
-    font: 450 14px/24px var(--mono);
+    font: 450 13.5px/20px var(--mono);
     white-space: pre;
     padding: 0 14px 0 6px;
     overflow: hidden;
@@ -99,14 +107,21 @@
   .ex .hk {
     color: var(--accent);
   }
+  .cause.nostep {
+    border-color: var(--fail-l);
+    background: var(--fail-t);
+  }
+  .cause.nostep .lab b {
+    color: var(--fail-ink);
+  }
+  .cause.nostep p {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
   .cause .acts {
     display: flex;
     gap: 8px;
-    margin-top: 16px;
-  }
-  .cause.none {
-    border-color: var(--line);
-    background: var(--s1);
+    margin-top: 10px;
   }
   .btn.done {
     border-color: color-mix(in srgb, var(--ok) 60%, transparent);

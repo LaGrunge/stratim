@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-/* The frame: a 220px rail with labels, and the main column, fluid to the full width. */
+/* The frame: a 220px rail with labels (or 56px of icons, narrowed), and the main column, fluid to the full width. */
 @layer components {
   .app {
     display: grid;
@@ -35,12 +35,14 @@
     gap: 10px;
     font: 650 17px/1 var(--sans);
     letter-spacing: -0.005em;
-    padding: 0 6px;
-    height: 30px;
+    padding: 0 2px;
+    height: 48px;
+    position: relative;
   }
+  /* as big as the old UI's (48px) */
   .brand img {
-    width: 30px;
-    height: 30px;
+    width: 48px;
+    height: 48px;
     flex: none;
   }
   .live {
@@ -92,6 +94,7 @@
     gap: 2px;
   }
   .rail nav a {
+    position: relative;
     height: 38px;
     padding: 0 10px;
     border-radius: 8px;
@@ -157,7 +160,7 @@
     font: 500 14px/20px var(--sans);
     cursor: pointer;
   }
-  .scope span {
+  .scope .t {
     flex: 1;
     text-align: left;
     white-space: nowrap;
@@ -168,6 +171,7 @@
     color: var(--ink);
   }
   .me {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -185,6 +189,73 @@
   .me .btn {
     color: var(--ink3);
   }
+  /* the theme menu opens over the page from the rail's edge, inside the window */
+  .me .theme-anchor {
+    position: static;
+  }
+  .me .theme-anchor .pop {
+    left: 0;
+    right: auto;
+  }
+  img.av {
+    object-fit: cover;
+    background: var(--s2);
+  }
+
+  /* the rail narrowed: icons with their names as tips, counts as dots */
+  :root[data-rail='narrow'] .app {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  :root[data-rail='narrow'] .rail {
+    padding: 14px 8px 10px;
+    align-items: center;
+  }
+  :root[data-rail='narrow'] .brand {
+    height: 40px;
+    padding: 0;
+  }
+  :root[data-rail='narrow'] .brand img {
+    width: 38px;
+    height: 38px;
+  }
+  :root[data-rail='narrow'] .rail .lbl {
+    display: none;
+  }
+  :root[data-rail='narrow'] .brand .live {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+  }
+  :root[data-rail='narrow'] .cmd,
+  :root[data-rail='narrow'] .rail nav a,
+  :root[data-rail='narrow'] .scope {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  :root[data-rail='narrow'] .rail nav .n {
+    position: absolute;
+    top: 6px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+  }
+  :root[data-rail='narrow'] .rail nav .n.alert {
+    background: var(--fail);
+  }
+  :root[data-rail='narrow'] .rail .bot {
+    align-self: stretch;
+    align-items: center;
+  }
+  :root[data-rail='narrow'] .me {
+    flex-direction: column;
+    height: auto;
+    gap: 6px;
+    padding: 4px 0 0;
+  }
   .av {
     width: 26px;
     height: 26px;
@@ -196,6 +267,13 @@
     color: var(--on-accent);
     background: var(--accent);
     flex: none;
+    vertical-align: middle;
+  }
+  /* a login with its picture, in a line of text */
+  .by {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .av:empty {
     background: var(--s2);
@@ -296,8 +374,7 @@
     border-top: 1px solid var(--line);
     margin-top: 6px;
   }
-  .pop-add input,
-  .pop-text {
+  .pop-add input {
     flex: 1;
     min-width: 0;
     height: 32px;
@@ -308,8 +385,7 @@
     color: var(--ink);
     font: 450 13.5px/20px var(--mono);
   }
-  .pop-add input:focus,
-  .pop-text:focus {
+  .pop-add input:focus {
     outline: none;
     border-color: var(--accent);
   }
@@ -327,29 +403,6 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-  }
-  .sw-graphite {
-    background: #17171f;
-  }
-  .sw-graphite::after {
-    background: #71bae9;
-  }
-  .sw-espresso {
-    background: #1f1a16;
-  }
-  .sw-espresso::after {
-    background: #6cb5c2;
-  }
-  .sw-porcelain {
-    background: #ffffff;
-  }
-  .sw-porcelain::after {
-    background: #297ab6;
-  }
-  .sw-linen {
-    background: #fffdf9;
-  }
-  .sw-linen::after {
-    background: #04798d;
+    background: var(--dot);
   }
 }

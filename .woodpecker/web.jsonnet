@@ -42,7 +42,7 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
       'cd /tmp/e2e',
       'pnpm install --frozen-lockfile',
       'pnpm build:fixtures',
-      'pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts',
+      'pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts tests/u2b.spec.ts',
     ]), { directory: 'web-next/', when: onChangeNext, depends_on: [] }),
   ],
 }

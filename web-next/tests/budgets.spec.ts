@@ -441,7 +441,9 @@ test.describe('keyboard', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.tn.wfn.cur')).toHaveAttribute('aria-expanded', 'false');
     for (let i = 0; i < 60; i++) await page.keyboard.press('k');
-    await expect(page.locator('.tn.root.cur')).toBeVisible();
+    // the tree has no root node: the first workflow is the top
+    await expect(page.locator('.tsc .tn.wfn').first()).toHaveClass(/\bcur\b/);
+    await expect(page.locator('.tn.root')).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
   });
 

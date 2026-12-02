@@ -360,6 +360,7 @@ export interface PipelineRef {
 
 export interface PipelineSummary {
   author?: string;
+  author_avatar?: string;
   branch?: string;
   commit?: string;
   commit_url?: string;
@@ -389,6 +390,7 @@ export interface PipelineSummary {
 
 export interface PipelineView {
   author?: string;
+  author_avatar?: string;
   branch?: string;
   commit?: string;
   commit_url?: string;
@@ -454,6 +456,7 @@ export interface PullList {
 export interface PullView {
   attempt?: number;
   author?: string;
+  author_avatar?: string;
   bucket?: Bucket;
   created_at?: string;
   draft?: boolean;
@@ -579,6 +582,7 @@ export interface Whoami {
 }
 
 export interface WhoamiUser {
+  avatar_url?: string;
   id?: number;
   login?: string;
 }

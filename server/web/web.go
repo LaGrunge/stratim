@@ -76,7 +76,6 @@ func New() (*gin.Engine, error) {
 	}
 	// the old UI, at /legacy since the new one took the root
 	f := &prefixFS{httpFS, legacy}
-	e.GET(rootPath+"/favicon.svg", redirect(legacy+"/favicons/favicon-light-default.svg", http.StatusPermanentRedirect))
 	e.GET(legacy+"/favicons/*filepath", serveFile(f))
 	e.GET(legacy+"/assets/*filepath", handleCustomFilesAndAssets(f))
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -100,6 +99,13 @@ func New() (*gin.Engine, error) {
 	}
 	// links lead to the old UI while the new one is not served
 	links.SetNextServed(next != nil)
+	// the icon at the root is the new UI's own (web-next links it as icon.svg,
+	// a URL no browser has kept a redirect of); the old UI's without it
+	if next != nil {
+		e.GET(rootPath+"/favicon.svg", func(c *gin.Context) { next.serve(c, "/icon.svg") })
+	} else {
+		e.GET(rootPath+"/favicon.svg", redirect(legacy+"/favicons/favicon-light-default.svg", http.StatusFound))
+	}
 
 	e.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path

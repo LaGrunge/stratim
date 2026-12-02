@@ -163,11 +163,11 @@ describe('the navigator cursor', () => {
   const rows = treeRows(p, new Set(), 'all', '');
 
   it('moves by key and clamps at both ends', () => {
-    expect(rows.map((r) => r.key)).toEqual(['root', 'w1', 's1', 's2', 'w2', 's3']);
+    expect(rows.map((r) => r.key)).toEqual(['w1', 's1', 's2', 'w2', 's3']);
     expect(moveCursor(rows, 's2', 1)).toBe('w2');
     expect(moveCursor(rows, 's3', 1)).toBe('s3');
-    expect(moveCursor(rows, 'root', -1)).toBe('root');
-    expect(moveCursor(rows, undefined, 1)).toBe('root');
+    expect(moveCursor(rows, 'w1', -1)).toBe('w1');
+    expect(moveCursor(rows, undefined, 1)).toBe('w1');
     expect(moveCursor([], 's1', 1)).toBeUndefined();
   });
   it('stays on its row when rows above it go', () => {
@@ -176,7 +176,7 @@ describe('the navigator cursor', () => {
     expect(moveCursor(fewer, 's3', -1)).toBe('w2');
   });
   it('filters by name and status', () => {
-    expect(treeRows(p, new Set(), 'failed', '').map((r) => r.key)).toEqual(['root']);
-    expect(treeRows(p, new Set(), 'all', 'step-3').map((r) => r.key)).toEqual(['root', 'w2', 's3']);
+    expect(treeRows(p, new Set(), 'failed', '').map((r) => r.key)).toEqual([]);
+    expect(treeRows(p, new Set(), 'all', 'step-3').map((r) => r.key)).toEqual(['w2', 's3']);
   });
 });

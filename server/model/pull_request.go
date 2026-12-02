@@ -19,9 +19,11 @@ package model
 type PullRequest struct {
 	Index ForgeRemoteID `json:"index"`
 	Title string        `json:"title"`
-	// Author is the forge login of who opened it.
-	Author string `json:"author,omitempty"`
-	Draft  bool   `json:"draft,omitempty"`
+	// Author is the forge login of who opened it; AuthorAvatar the URL of
+	// their picture.
+	Author       string `json:"author,omitempty"`
+	AuthorAvatar string `json:"author_avatar,omitempty"`
+	Draft        bool   `json:"draft,omitempty"`
 	// HeadSHA is the sha of the newest commit of its source branch.
 	HeadSHA      string `json:"head_sha,omitempty"`
 	SourceBranch string `json:"source_branch,omitempty"`

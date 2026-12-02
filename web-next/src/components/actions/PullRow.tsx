@@ -111,7 +111,7 @@ export const PullRow = memo(function PullRow({
         </span>
       </span>
       <span className="rv">
-        <Avatar login={p.author} me={me} size={24} />
+        <Avatar login={p.author} me={me} size={24} src={p.author_avatar} />
       </span>
       <span className="age" title="Waiting since">
         {shortAge(p.since, now)}

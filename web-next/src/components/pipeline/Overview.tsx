@@ -25,6 +25,7 @@ import {
   stepSeconds,
   workflowKind,
   type AttentionGroup,
+  kindOf,
 } from '../../lib/model/pipeline';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
@@ -51,47 +52,78 @@ export function Overview({
   const rest = groups.filter((g) => g !== first);
   const { runs, loaded, scope } = useRuns(p);
   const passed = first ? lastPassed(runs, p) : undefined;
+  const workflows = (
+    <section className="sec wf">
+      <h2>
+        Workflows <span className="c">{p.workflows.length}</span>
+        <span className="r">one bar per step · height is duration</span>
+      </h2>
+      <div className="rows">
+        {p.workflows.map((w) => (
+          <WorkflowRow
+            key={w.id}
+            w={w}
+            onOpen={onOpen}
+            now={w.status === 'running' ? now : 0}
+            sel={w.id === highlight}
+          />
+        ))}
+      </div>
+    </section>
+  );
+  const k = kindOf(p.status);
+  // passed (or skipped): the workflows take the wide column, no empty space is left
+  const calm = groups.length === 0 && (k === 'ok' || k === 'flaky' || k === 'skip');
+  // it failed, but no step did: say why, never nothing
+  const noStep = groups.length === 0 && (k === 'fail' || k === 'killed');
   return (
     <div className="cols">
       <div className="colL">
-        <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
-        <RunningNow p={p} onOpen={onOpen} now={now} />
-        {rest.length > 0 && (
-          <section className="sec">
-            <h2>
-              Also needs attention <span className="c">{rest.length}</span>
-              <span className="r">open a row for its log</span>
-            </h2>
-            <div className="rows">
-              {rest.map((g) => (
-                <AttentionRow key={g.key} g={g} onOpen={onOpen} now={now} />
-              ))}
-            </div>
-          </section>
+        {calm ? (
+          workflows
+        ) : (
+          <>
+            {noStep && <FailedWithoutStep p={p} />}
+            <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
+            <RunningNow p={p} onOpen={onOpen} now={now} />
+            {rest.length > 0 && (
+              <section className="sec">
+                <h2>
+                  Also needs attention <span className="c">{rest.length}</span>
+                  <span className="r">open a row for its log</span>
+                </h2>
+                <div className="rows">
+                  {rest.map((g) => (
+                    <AttentionRow key={g.key} g={g} onOpen={onOpen} now={now} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </div>
       <div className="colR">
-        <section className="sec wf">
-          <h2>
-            Workflows <span className="c">{p.workflows.length}</span>
-            <span className="r">one bar per step · height is duration</span>
-          </h2>
-          <div className="rows">
-            {p.workflows.map((w) => (
-              <WorkflowRow
-                key={w.id}
-                w={w}
-                onOpen={onOpen}
-                now={w.status === 'running' ? now : 0}
-                sel={w.id === highlight}
-              />
-            ))}
-          </div>
-        </section>
+        {!calm && workflows}
         <RunDetails p={p} now={now} />
         {scope && loaded && runs.length > 0 && <Runs p={p} runs={runs} scope={scope} now={now} />}
       </div>
     </div>
+  );
+}
+
+/** A pipeline that failed with no failed step: the error a workflow tells, or that none ran. */
+function FailedWithoutStep({ p }: { p: PipelineSummary }) {
+  const w = p.workflows.find((w) => w.error);
+  const k = kindOf(p.status);
+  return (
+    <section className="cause nostep" data-testid="failed-without-step">
+      <div className="lab">
+        <Glyph kind={k === 'killed' ? 'killed' : 'fail'} size={14} />
+        <b>{k === 'killed' ? 'Killed before any step failed' : 'Failed before any step ran'}</b>
+        {w && <span>in {w.name}</span>}
+      </div>
+      {w?.error && <p className="mono">{w.error}</p>}
+    </section>
   );
 }
 

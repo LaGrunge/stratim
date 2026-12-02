@@ -132,6 +132,8 @@ type Whoami struct {
 type WhoamiUser struct {
 	ID    int64  `json:"id"`
 	Login string `json:"login"`
+	// AvatarURL is the URL of the user's picture on the forge.
+	AvatarURL string `json:"avatar_url,omitempty"`
 } //	@name	WhoamiUser
 
 func newBotTokenInfo(token *model.BotToken, now time.Time) BotTokenInfo {
@@ -198,7 +200,7 @@ func refuseBot(c *gin.Context) bool {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func WhoamiV2(c *gin.Context) {
 	user := session.User(c)
-	who := Whoami{User: WhoamiUser{ID: user.ID, Login: user.Login}}
+	who := Whoami{User: WhoamiUser{ID: user.ID, Login: user.Login, AvatarURL: user.Avatar}}
 	if bot := session.Bot(c); bot != nil {
 		info := newBotTokenInfo(bot, time.Now())
 		who.Bot = &info

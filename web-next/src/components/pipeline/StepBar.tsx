@@ -42,7 +42,16 @@ const SEGMENTS_RUNNING: [keyof Counts, string][] = [
   ['pend', 'waiting'],
 ];
 
-export const StepBar = memo(function StepBar({ p, counts }: { p: PipelineSummary; counts: Counts }) {
+export const StepBar = memo(function StepBar({
+  p,
+  counts,
+  compact = false,
+}: {
+  p: PipelineSummary;
+  counts: Counts;
+  /** a step is open: the bar alone, thin, without its chips */
+  compact?: boolean;
+}) {
   const running = counts.run + counts.pend > 0 && !p.finished_at;
   const segments = running ? SEGMENTS_RUNNING : SEGMENTS;
   const label = segments
@@ -52,7 +61,7 @@ export const StepBar = memo(function StepBar({ p, counts }: { p: PipelineSummary
   const done = counts.total - counts.run - counts.pend;
   const wfRunning = p.workflows.filter((w) => workflowKind(w) === 'run').length;
   return (
-    <div className="sum">
+    <div className={'sum' + (compact ? ' compact' : '')} data-testid="step-bar">
       <div className="bar" role="img" aria-label={`${counts.total} steps: ${label}`}>
         {segments.map(([k]) =>
           counts[k] ? (
@@ -64,30 +73,32 @@ export const StepBar = memo(function StepBar({ p, counts }: { p: PipelineSummary
           ) : null,
         )}
       </div>
-      <div className="chips">
-        {segments.map(([k, w]) =>
-          counts[k] ? (
-            <span key={k} className={'chip' + (k === 'fail' ? ' on' : '')}>
-              <Glyph kind={k as 'ok'} size={12} />
-              <b>{counts[k]}</b>
-              {w}
-            </span>
-          ) : null,
-        )}
-        <span className="r">
-          {running ? (
-            <>
-              <b>
-                {done} of {counts.total}
-              </b>{' '}
-              done · {Math.floor((done / Math.max(1, counts.total)) * 100)}% · {wfRunning} of {p.workflows.length}{' '}
-              workflows running
-            </>
-          ) : (
-            `${counts.total} steps in ${p.workflows.length} workflows`
+      {!compact && (
+        <div className="chips">
+          {segments.map(([k, w]) =>
+            counts[k] ? (
+              <span key={k} className={'chip' + (k === 'fail' ? ' on' : '')}>
+                <Glyph kind={k as 'ok'} size={12} />
+                <b>{counts[k]}</b>
+                {w}
+              </span>
+            ) : null,
           )}
-        </span>
-      </div>
+          <span className="r">
+            {running ? (
+              <>
+                <b>
+                  {done} of {counts.total}
+                </b>{' '}
+                done · {Math.floor((done / Math.max(1, counts.total)) * 100)}% · {wfRunning} of {p.workflows.length}{' '}
+                workflows running
+              </>
+            ) : (
+              `${counts.total} steps in ${p.workflows.length} workflows`
+            )}
+          </span>
+        </div>
+      )}
     </div>
   );
 });

@@ -353,9 +353,8 @@ export function killedNote(s: Step): string {
   return s.duration_s !== undefined ? `after ${human(s.duration_s)}` : 'stopped';
 }
 
-/** A row of the navigator tree, flattened for the virtual list. */
+/** A row of the navigator tree, flattened for the virtual list: workflows on top, no root. */
 export type TreeRow =
-  | { t: 'root'; key: string }
   | { t: 'wf'; key: string; wf: Workflow; open: boolean }
   | { t: 'step'; key: string; step: Step; last: boolean };
 
@@ -367,7 +366,7 @@ export function treeRows(
   filter: TreeFilter,
   name: string,
 ): TreeRow[] {
-  const rows: TreeRow[] = [{ t: 'root', key: 'root' }];
+  const rows: TreeRow[] = [];
   const needle = name.trim().toLowerCase();
   for (const wf of p.workflows) {
     const match = (s: Step) => {

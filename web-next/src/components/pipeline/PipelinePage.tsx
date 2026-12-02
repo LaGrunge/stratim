@@ -139,8 +139,8 @@ function PipelineView({
 
   return (
     <>
-      <Header p={p} owner={owner} repo={repo} now={now} counts={counts} />
-      <StepBar p={p} counts={counts} />
+      <Header p={p} owner={owner} repo={repo} now={now} counts={counts} compact={!!open} />
+      <StepBar p={p} counts={counts} compact={!!open} />
       {open ? (
         <div className={'open' + (wide ? ' wide' : '')}>
           {!wide && <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />}

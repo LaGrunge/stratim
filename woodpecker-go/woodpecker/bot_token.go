@@ -155,6 +155,8 @@ type Whoami struct {
 	User struct {
 		ID    int64  `json:"id"`
 		Login string `json:"login"`
+		// AvatarURL is the URL of the user's picture on the forge.
+		AvatarURL string `json:"avatar_url,omitempty"`
 	} `json:"user"`
 	// Bot is the bot token of the client, if any.
 	Bot *BotToken `json:"bot,omitempty"`

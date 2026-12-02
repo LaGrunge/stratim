@@ -22,6 +22,15 @@
     padding: 16px 0 18px;
     border-top: 1px solid var(--line);
   }
+  /* a step is open: the bar alone, thin, under the one-line header */
+  .sum.compact {
+    margin-top: 10px;
+    padding: 0 0 10px;
+    border-top: 0;
+  }
+  .sum.compact .bar {
+    height: 4px;
+  }
   .bar {
     display: flex;
     gap: 3px;

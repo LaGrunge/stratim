@@ -22,6 +22,7 @@ import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { keys, q, restartPipeline } from '../../lib/api/client';
 import type { Pipeline, PullDetail, Step } from '../../lib/api/types';
 import { useClock, useShortcuts } from '../../lib/hooks';
+import { Avatar } from '../avatar';
 import { useLive } from '../../lib/live/useLive';
 import { actionError } from '../../lib/model/actions';
 import { kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
@@ -149,7 +150,12 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
         <span className={'state ' + (p.state === 'unknown' ? 'gone' : p.draft ? 'draft' : 'open')}>
           {p.state === 'unknown' ? 'Not open' : p.draft ? 'Draft' : 'Open'}
         </span>
-        {p.author && <b>{p.author}</b>}
+        {p.author && (
+          <b className="by">
+            <Avatar login={p.author} src={p.author_avatar} size={20} />
+            {p.author}
+          </b>
+        )}
         <span>
           wants to merge {commits.length} commit{commits.length === 1 ? '' : 's'}
           {p.target_branch && (

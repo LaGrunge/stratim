@@ -395,6 +395,7 @@ func toPullRequest(mr *gitlab.BasicMergeRequest) *model.PullRequest {
 	}
 	if mr.Author != nil {
 		out.Author = mr.Author.Username
+		out.AuthorAvatar = mr.Author.AvatarURL
 	}
 	if mr.CreatedAt != nil {
 		out.CreatedAt = mr.CreatedAt.Unix()
