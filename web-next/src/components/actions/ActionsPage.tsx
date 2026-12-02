@@ -129,7 +129,11 @@ export function ActionsPage() {
     c: openCause,
     r: () => {
       const p = flat[at];
-      if (p && p.head && ['fix_ci', 'rerun_ci'].includes(p.bucket) && nextMove(p).t !== 'run') void restart(p);
+      if (p && p.head && ['fix_ci', 'rerun_ci'].includes(p.bucket)) {
+        // no run to restart, or a config that stops every run the same way
+        const m = nextMove(p);
+        if (m.t !== 'run' && m.label !== 'Open error') void restart(p);
+      }
     },
   });
 

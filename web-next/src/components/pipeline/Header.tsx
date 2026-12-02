@@ -90,6 +90,8 @@ export const Header = memo(function Header({
   now,
   counts,
   compact = false,
+  warningsOpen = false,
+  onWarnings,
 }: {
   p: PipelineSummary;
   owner: string;
@@ -98,6 +100,9 @@ export const Header = memo(function Header({
   counts: Counts;
   /** a step is open: one line, so that the tree and the log get the height */
   compact?: boolean;
+  /** the warnings of the config are shown on the page */
+  warningsOpen?: boolean;
+  onWarnings?: () => void;
 }) {
   const kind = kindOf(p.status);
   const [key, title] = splitTicket(p.title);
@@ -232,7 +237,7 @@ export const Header = memo(function Header({
         {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href)} />}
         <MoreMenu p={p} />
       </div>
-      {!compact && <HeaderMeta p={p} kind={kind} now={now} />}
+      {!compact && <HeaderMeta p={p} kind={kind} now={now} warningsOpen={warningsOpen} onWarnings={onWarnings} />}
       {error && (
         <div className="act-note" role="alert" data-testid="action-error">
           <Glyph kind="fail" size={12} />
@@ -273,7 +278,21 @@ function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; rep
 }
 
 /** The meta line under the title: status, branches, commit, author, timing. */
-function HeaderMeta({ p, kind, now }: { p: PipelineSummary; kind: Kind; now: number }) {
+function HeaderMeta({
+  p,
+  kind,
+  now,
+  warningsOpen,
+  onWarnings,
+}: {
+  p: PipelineSummary;
+  kind: Kind;
+  now: number;
+  warningsOpen: boolean;
+  onWarnings?: () => void;
+}) {
+  // the warnings of a pipeline that has errors are told with them, on the page
+  const warnings = !p.error && p.warnings ? p.warnings : 0;
   return (
     <div className="meta">
       <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
@@ -301,6 +320,17 @@ function HeaderMeta({ p, kind, now }: { p: PipelineSummary; kind: Kind; now: num
         </span>
       )}
       <Timing p={p} now={now} />
+      {warnings > 0 && onWarnings && (
+        <button
+          className={'wchip' + (warningsOpen ? ' on' : '')}
+          aria-expanded={warningsOpen}
+          aria-controls="pipeline-warnings"
+          onClick={onWarnings}
+          data-testid="warnings-chip"
+        >
+          {warnings} warning{warnings === 1 ? '' : 's'}
+        </button>
+      )}
       {/* attempts: a switcher goes here once the API tells a pipeline's attempts */}
     </div>
   );

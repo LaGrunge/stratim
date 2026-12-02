@@ -110,11 +110,10 @@ test.describe('the pipeline page', () => {
 
   test('a pipeline that failed before any step ran says why', async ({ page }) => {
     await page.goto(REPO + '/p/3999');
-    const why = page.getByTestId('failed-without-step');
-    await expect(why).toContainText('Failed before any step ran');
-    await expect(why).toContainText('in config');
-    await expect(why).toContainText('yaml: line 12: did not find expected key');
-    await expect(page.locator('.colL .sec.wf')).toHaveCount(0);
+    const why = page.getByTestId('pipeline-errors');
+    await expect(why).toContainText('Did not run');
+    await expect(why).toContainText('secret "aws_access_key_id" is not allowed');
+    await expect(page.getByTestId('failed-without-step')).toHaveCount(0);
   });
 
   test('the header is full on the overview and one line with a step open', async ({ page }) => {

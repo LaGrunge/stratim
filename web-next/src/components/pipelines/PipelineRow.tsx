@@ -121,6 +121,13 @@ export const PipelineRow = memo(function PipelineRow({
             </>
           )}
         </div>
+        {!fc && p.error && (
+          <div className="cz" data-testid="pipeline-error">
+            <Glyph kind="fail" size={12} />
+            <span className="cl">did not run</span>
+            <span className="why mono">{p.error}</span>
+          </div>
+        )}
         {fc && (
           <div className={'cz' + (running ? ' early' : '')}>
             {running ? <Glyph kind="fail" size={12} /> : <Glyph kind="cause" size={12} />}

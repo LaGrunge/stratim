@@ -346,6 +346,15 @@ export interface MetaWait {
   until?: string[];
 }
 
+export interface PipelineErrorView {
+  docs?: string;
+  field?: string;
+  file?: string;
+  is_warning?: boolean;
+  message?: string;
+  type?: string;
+}
+
 export interface PipelinePage {
   event_id?: number;
   items?: PipelineView[];
@@ -365,6 +374,8 @@ export interface PipelineSummary {
   commit?: string;
   commit_url?: string;
   created_at?: string;
+  error?: string;
+  errors?: PipelineErrorView[];
   eta_s?: number;
   event_id?: number;
   failed_steps?: StepView[];
@@ -385,6 +396,7 @@ export interface PipelineSummary {
   title?: string;
   trigger?: string;
   url?: string;
+  warnings?: number;
   workflows?: WorkflowView[];
 }
 
@@ -395,6 +407,7 @@ export interface PipelineView {
   commit?: string;
   commit_url?: string;
   created_at?: string;
+  error?: string;
   eta_s?: number;
   failed_steps?: StepView[];
   finished_at?: string;
@@ -414,6 +427,7 @@ export interface PipelineView {
   title?: string;
   trigger?: string;
   url?: string;
+  warnings?: number;
 }
 
 export interface PullAttempt {

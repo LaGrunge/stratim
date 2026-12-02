@@ -67,7 +67,7 @@ export function myMoves(items: readonly PullView[]): number {
 
 /** The next move of a row: what its button says, or the text in its place. */
 export type NextMove =
-  | { t: 'cause'; label: 'Open cause' }
+  | { t: 'cause'; label: 'Open cause' | 'Open error' }
   | { t: 'restart'; label: 'Restart failed' | 'Restart' }
   | { t: 'run'; label: 'Run CI' }
   | { t: 'approve'; label: 'Approve' }
@@ -76,6 +76,8 @@ export type NextMove =
 export function nextMove(p: PullView): NextMove {
   switch (p.bucket) {
     case 'fix_ci':
+      // the config stopped it: a restart runs into the same error, read it
+      if (p.head?.error && !p.head.failed_steps?.length) return { t: 'cause', label: 'Open error' };
       // a cause found: read it first; none: the run may be infra, restart it
       return p.head?.failed_steps?.some((s) => s.cause)
         ? { t: 'cause', label: 'Open cause' }

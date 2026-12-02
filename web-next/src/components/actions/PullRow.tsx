@@ -127,6 +127,14 @@ function Sub({ p, me }: { p: PullView; me: string }) {
   switch (p.bucket) {
     case 'fix_ci': {
       const fc = head ? firstCause(head) : undefined;
+      if (!fc && head?.error)
+        return (
+          <div className="s" data-testid="pull-error">
+            {by}
+            <span className="cl">did not run</span>
+            <span className="mono why">{head.error}</span>
+          </div>
+        );
       if (!fc)
         return (
           <div className="s">

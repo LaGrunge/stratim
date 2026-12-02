@@ -106,6 +106,13 @@ describe('nextMove', () => {
     expect(nextMove(pull(1, 'fix_ci', { head: pipe(1, 'failure') })).t).toBe('restart');
   });
 
+  it('opens the error of a head its config stopped: a restart would stop the same way', () => {
+    const stopped = pipe(1, 'error', {
+      error: 'secret "x" is not allowed to be used with pipeline event "pull_request"',
+    });
+    expect(nextMove(pull(1, 'fix_ci', { head: stopped }))).toEqual({ t: 'cause', label: 'Open error' });
+  });
+
   it('restarts a stopped run and asks for a run without one', () => {
     expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') }))).toEqual({ t: 'restart', label: 'Restart' });
     expect(nextMove(pull(1, 'rerun_ci')).t).toBe('run');

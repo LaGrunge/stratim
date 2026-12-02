@@ -36,6 +36,8 @@ import {
   buildErrored,
   buildPipeline,
   ERRORED_ID,
+  WARNED_ID,
+  WARNED_MESSAGE,
   explainOf,
   lineOf,
   logs,
@@ -77,6 +79,17 @@ function init() {
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
   pipelines.set(ERRORED_ID, buildErrored(now));
+  const warned = pipelines.get(WARNED_ID)!;
+  warned.warnings = 1;
+  warned.errors = [
+    {
+      type: 'bad_habit',
+      message: WARNED_MESSAGE,
+      is_warning: true,
+      file: '.woodpecker/build.yaml',
+      field: 'steps.build',
+    },
+  ];
   created = 0;
   startLive(now);
 }

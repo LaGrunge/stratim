@@ -511,10 +511,17 @@ export function explainOf(step: Step): ExplainResult {
   };
 }
 
-/** #3999: a push whose config did not parse: it errored before any step ran. */
+/**
+ * #3999: a push the server would not run, as prod's LaGrunge/mariadb-columnstore-engine #5:
+ * no workflow, the pipeline's own error, and a warning of its config.
+ */
 export const ERRORED_ID = 9001;
 export const ERRORED_NUMBER = 3999;
-export const ERRORED_MESSAGE = 'yaml: line 12: did not find expected key';
+export const ERRORED_MESSAGE = 'secret "aws_access_key_id" is not allowed to be used with pipeline event "push"';
+export const ERRORED_WARNING = 'steps.publish: "secrets" is deprecated, use "from_secret" in "environment"';
+/** #4502 passed, its config with a warning. */
+export const WARNED_ID = 9102;
+export const WARNED_MESSAGE = 'steps.build: "privileged" is not needed for this image';
 
 export function buildErrored(now: number): PipelineSummary {
   const at = now - 200 * 3600_000;
@@ -539,6 +546,19 @@ export function buildErrored(now: number): PipelineSummary {
     url: `${SERVER}/repos/${REPO_ID}/pipeline/${ERRORED_NUMBER}`,
     commit_url: `https://github.com/${REPO}/commit/${commit}`,
     event_id: 0,
-    workflows: [{ id: ERRORED_ID * 10, pid: 1, name: 'config', status: 'error', error: ERRORED_MESSAGE, steps: [] }],
+    error: ERRORED_MESSAGE,
+    warnings: 1,
+    errors: [
+      { type: 'generic', message: ERRORED_MESSAGE },
+      {
+        type: 'deprecation',
+        message: ERRORED_WARNING,
+        is_warning: true,
+        file: '.woodpecker/package.yaml',
+        field: 'steps.publish.secrets',
+        docs: 'https://woodpecker-ci.org/docs/usage/secrets',
+      },
+    ],
+    workflows: [],
   };
 }
