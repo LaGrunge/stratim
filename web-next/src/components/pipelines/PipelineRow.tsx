@@ -24,6 +24,7 @@ import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, repoParams, type Section } f
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
 import { Avatar } from '../avatar';
+import { StoppedCause } from '../StoppedCause';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './PipelineRow.css';
 
@@ -123,9 +124,7 @@ export const PipelineRow = memo(function PipelineRow({
         </div>
         {!fc && p.error && (
           <div className="cz" data-testid="pipeline-error">
-            <Glyph kind="fail" size={12} />
-            <span className="cl">did not run</span>
-            <span className="why mono">{p.error}</span>
+            <StoppedCause error={p.error} glyph />
           </div>
         )}
         {fc && (

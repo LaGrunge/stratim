@@ -20,6 +20,31 @@ import type { PipelineErrorView } from '../api/types';
 /** Types of what the config says, rather than of the server. */
 const CONFIG = new Set(['linter', 'compiler', 'deprecation', 'bad_habit']);
 
+/** The pipeline has an error of its own that is not a warning: the server sets `error` exactly then. */
+export function hasPipelineErrors(p: { error?: string }): boolean {
+  return !!p.error;
+}
+
+/** How many warnings of its config the pipeline has, all of them, shown or not. */
+export function pipelineWarnings(p: { warnings?: number }): number {
+  return p.warnings ?? 0;
+}
+
+/**
+ * How many errors and warnings the summary leaves out: it tells at most 20,
+ * the errors first.
+ */
+export function hiddenErrors(p: { errors?: PipelineErrorView[]; errors_total?: number; warnings?: number }): {
+  errors: number;
+  warnings: number;
+} {
+  const { errors, warnings } = splitErrors(p);
+  return {
+    errors: Math.max(0, (p.errors_total ?? errors.length) - errors.length),
+    warnings: Math.max(0, pipelineWarnings(p) - warnings.length),
+  };
+}
+
 /** The errors and the warnings of a pipeline, apart. */
 export function splitErrors(p: { errors?: PipelineErrorView[] }): {
   errors: PipelineErrorView[];

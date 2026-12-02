@@ -22,6 +22,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
 import { actionError, canCancel, restartOffer, type Action } from '../../lib/model/actions';
+import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
 import {
   ago,
   clock,
@@ -292,7 +293,7 @@ function HeaderMeta({
   onWarnings?: () => void;
 }) {
   // the warnings of a pipeline that has errors are told with them, on the page
-  const warnings = !p.error && p.warnings ? p.warnings : 0;
+  const warnings = hasPipelineErrors(p) ? 0 : pipelineWarnings(p);
   return (
     <div className="meta">
       <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>

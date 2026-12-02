@@ -519,6 +519,10 @@ export const ERRORED_ID = 9001;
 export const ERRORED_NUMBER = 3999;
 export const ERRORED_MESSAGE = 'secret "aws_access_key_id" is not allowed to be used with pipeline event "push"';
 export const ERRORED_WARNING = 'steps.publish: "secrets" is deprecated, use "from_secret" in "environment"';
+/** #4509 failed in its steps and has an error of its own as well. */
+export const STEPS_AND_ERROR_ID = 9109;
+export const STEPS_AND_ERROR_MESSAGE =
+  'workflow ubuntu26.04-arm64 could not start: no agent of platform linux/arm64 in 2h';
 /** #4502 passed, its config with a warning. */
 export const WARNED_ID = 9102;
 export const WARNED_MESSAGE = 'steps.build: "privileged" is not needed for this image';
@@ -548,6 +552,7 @@ export function buildErrored(now: number): PipelineSummary {
     event_id: 0,
     error: ERRORED_MESSAGE,
     warnings: 1,
+    errors_total: 1,
     errors: [
       { type: 'generic', message: ERRORED_MESSAGE },
       {

@@ -376,6 +376,7 @@ export interface PipelineSummary {
   created_at?: string;
   error?: string;
   errors?: PipelineErrorView[];
+  errors_total?: number;
   eta_s?: number;
   event_id?: number;
   failed_steps?: StepView[];

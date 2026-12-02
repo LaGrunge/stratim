@@ -27,6 +27,7 @@ import {
   type AttentionGroup,
   kindOf,
 } from '../../lib/model/pipeline';
+import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
 import { CauseCard } from './CauseCard';
@@ -81,7 +82,7 @@ export function Overview({
   const calm = groups.length === 0 && (k === 'ok' || k === 'flaky' || k === 'skip');
   // it failed, but no step did: say why, never nothing
   const noStep = groups.length === 0 && (k === 'fail' || k === 'killed');
-  const errors = !!p.errors?.some((e) => !e.is_warning);
+  const errors = hasPipelineErrors(p);
   return (
     <div className="cols">
       <div className="colL">

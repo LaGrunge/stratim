@@ -15,55 +15,80 @@
 // The errors of a pipeline itself, as the old UI's "Parse errors" told them:
 // why it did not run, and the warnings of its config.
 import type { PipelineErrorView, PipelineSummary } from '../../lib/api/types';
-import { kindOf } from '../../lib/model/pipeline';
-import { errorPlace, errorsTitle, errorTag, splitErrors } from '../../lib/model/pipelineErrors';
+import {
+  errorPlace,
+  errorsTitle,
+  errorTag,
+  hiddenErrors,
+  pipelineWarnings,
+  splitErrors,
+} from '../../lib/model/pipelineErrors';
 import { Glyph } from '../glyphs';
 import './PipelineErrors.css';
 
-/** The errors (a red card) with its warnings below; or the warnings alone, when only they are asked. */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * The errors (a red card) with the warnings below; or the warnings alone,
+ * when only they are asked. A pipeline with no workflow did not run; one
+ * with workflows ran, and its errors stand beside its first cause.
+ */
 export function PipelineErrors({ p, warningsOnly }: { p: PipelineSummary; warningsOnly?: boolean }) {
   const { errors, warnings } = splitErrors(p);
+  const hidden = hiddenErrors(p);
+  const ran = p.workflows.length > 0;
   if (warningsOnly) {
-    if (!warnings.length) return null;
+    if (!pipelineWarnings(p)) return null;
     return (
       <section className="cause perr warn" data-testid="pipeline-warnings" id="pipeline-warnings">
-        <Warnings list={warnings} ran />
+        <Warnings list={warnings} total={pipelineWarnings(p)} ran={ran} />
       </section>
     );
   }
-  const killed = kindOf(p.status) === 'killed';
   return (
     <section className="cause nostep perr" data-testid="pipeline-errors">
       <div className="lab">
-        <Glyph kind={killed ? 'killed' : 'fail'} size={14} />
-        <b>{killed ? 'Killed before any step failed' : 'Did not run'}</b>
-        <span>· {errorsTitle(errors)}</span>
+        <Glyph kind="fail" size={14} />
+        {ran ? (
+          <b>{errorsTitle(errors)}</b>
+        ) : (
+          <>
+            <b>Did not run</b>
+            <span>· {errorsTitle(errors)}</span>
+          </>
+        )}
       </div>
       <ul>
         {errors.map((e, i) => (
           <Item key={i} e={e} />
         ))}
       </ul>
-      {warnings.length > 0 && <Warnings list={warnings} />}
+      {hidden.errors > 0 && <p className="more">{plural(hidden.errors, 'more error')} not shown</p>}
+      {pipelineWarnings(p) > 0 && <Warnings list={warnings} total={pipelineWarnings(p)} ran={ran} />}
     </section>
   );
 }
 
-/** The warnings; "it ran all the same" only of a pipeline that did run. */
-function Warnings({ list, ran = false }: { list: PipelineErrorView[]; ran?: boolean }) {
+/** The warnings: all of them counted, those the summary tells listed; "it ran all the same" only of a pipeline that ran. */
+function Warnings({ list, total, ran }: { list: PipelineErrorView[]; total: number; ran: boolean }) {
   return (
     <div className="wl">
       <div className="lab">
-        <b>
-          {list.length} warning{list.length === 1 ? '' : 's'}
-        </b>
+        <b>{plural(total, 'warning')}</b>
         {ran && <span>· it ran all the same</span>}
+        {list.length < total && (
+          <span className="more" data-testid="warnings-hidden">
+            · showing {list.length} of {total}
+          </span>
+        )}
       </div>
-      <ul>
-        {list.map((e, i) => (
-          <Item key={i} e={e} />
-        ))}
-      </ul>
+      {list.length > 0 && (
+        <ul>
+          {list.map((e, i) => (
+            <Item key={i} e={e} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

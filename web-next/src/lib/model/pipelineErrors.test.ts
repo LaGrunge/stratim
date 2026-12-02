@@ -13,7 +13,15 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { errorPlace, errorsTitle, errorTag, splitErrors } from './pipelineErrors';
+import {
+  errorPlace,
+  errorsTitle,
+  errorTag,
+  hasPipelineErrors,
+  hiddenErrors,
+  pipelineWarnings,
+  splitErrors,
+} from './pipelineErrors';
 
 const err = (type: string, is_warning = false, more = {}) => ({
   type,
@@ -47,5 +55,25 @@ describe('pipeline errors', () => {
     expect(errorPlace(err('generic'))).toBe('');
     expect(errorTag('bad_habit')).toBe('bad habit');
     expect(errorTag('linter')).toBe('linter');
+  });
+
+  it('has errors exactly when the server tells one, and counts all the warnings', () => {
+    expect(hasPipelineErrors({ error: 'generic error' })).toBe(true);
+    expect(hasPipelineErrors({ error: '' })).toBe(false);
+    expect(hasPipelineErrors({})).toBe(false);
+    expect(pipelineWarnings({ warnings: 25 })).toBe(25);
+    expect(pipelineWarnings({})).toBe(0);
+  });
+
+  it('tells how many the summary leaves out: errors fill the cap first', () => {
+    const errs = (n: number, w = false) => Array.from({ length: n }, () => err(w ? 'linter' : 'generic', w));
+    // 21 errors and a warning: 20 errors told
+    expect(hiddenErrors({ errors: errs(20), errors_total: 21, warnings: 1 })).toEqual({ errors: 1, warnings: 1 });
+    // 25 warnings and no error: 20 told
+    expect(hiddenErrors({ errors: errs(20, true), warnings: 25 })).toEqual({ errors: 0, warnings: 5 });
+    expect(hiddenErrors({ errors: [...errs(1), ...errs(1, true)], errors_total: 1, warnings: 1 })).toEqual({
+      errors: 0,
+      warnings: 0,
+    });
   });
 });

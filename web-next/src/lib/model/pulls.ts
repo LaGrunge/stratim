@@ -67,8 +67,9 @@ export function myMoves(items: readonly PullView[]): number {
 
 /** The next move of a row: what its button says, or the text in its place. */
 export type NextMove =
-  | { t: 'cause'; label: 'Open cause' | 'Open error' }
-  | { t: 'restart'; label: 'Restart failed' | 'Restart' }
+  | { t: 'cause'; label: 'Open cause' }
+  | { t: 'error'; label: 'Open error' }
+  | { t: 'restart'; label: 'Restart failed' | 'Restart'; failedOnly: boolean }
   | { t: 'run'; label: 'Run CI' }
   | { t: 'approve'; label: 'Approve' }
   | { t: 'text'; label: string };
@@ -76,15 +77,17 @@ export type NextMove =
 export function nextMove(p: PullView): NextMove {
   switch (p.bucket) {
     case 'fix_ci':
-      // the config stopped it: a restart runs into the same error, read it
-      if (p.head?.error && !p.head.failed_steps?.length) return { t: 'cause', label: 'Open error' };
-      // a cause found: read it first; none: the run may be infra, restart it
-      return p.head?.failed_steps?.some((s) => s.cause)
-        ? { t: 'cause', label: 'Open cause' }
-        : { t: 'restart', label: 'Restart failed' };
+      // a cause found: read it first
+      if (p.head?.failed_steps?.some((s) => s.cause)) return { t: 'cause', label: 'Open cause' };
+      // the config stopped it, no step failed: a restart stops the same way, read it
+      if (p.head?.error && !p.head.failed_steps?.length) return { t: 'error', label: 'Open error' };
+      // no workflow ran: nothing failed to restart, all of it runs again
+      if (!p.workflows?.length) return { t: 'restart', label: 'Restart', failedOnly: false };
+      // no cause: the run may be infra, restart what failed
+      return { t: 'restart', label: 'Restart failed', failedOnly: true };
     case 'rerun_ci':
       // stopped, not failed: run it whole again
-      return p.head ? { t: 'restart', label: 'Restart' } : { t: 'run', label: 'Run CI' };
+      return p.head ? { t: 'restart', label: 'Restart', failedOnly: false } : { t: 'run', label: 'Run CI' };
     case 'approve':
       return { t: 'approve', label: 'Approve' };
     case 'running':

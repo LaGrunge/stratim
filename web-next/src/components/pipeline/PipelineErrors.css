@@ -45,6 +45,14 @@
     font-size: 12.5px;
     color: var(--ink3);
   }
+  .perr .more {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    color: var(--ink3);
+  }
+  .perr .lab .more {
+    margin: 0;
+  }
   .perr .wl {
     margin-top: 12px;
   }
@@ -58,24 +66,5 @@
   }
   .perr.warn .wl {
     margin-top: 0;
-  }
-  /* no step bar (nothing ran): the header's rule and spacing, then the errors */
-  .phead + .cols {
-    margin-top: 18px;
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
-  }
-  .meta .wchip {
-    font: 600 12.5px/20px var(--sans);
-    padding: 0 8px;
-    border-radius: 6px;
-    border: 1px solid var(--gold-l);
-    background: var(--gold-t);
-    color: var(--gold-ink);
-    cursor: pointer;
-  }
-  .meta .wchip.on,
-  .meta .wchip:hover {
-    border-color: var(--gold);
   }
 }
