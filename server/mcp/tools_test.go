@@ -187,7 +187,8 @@ func TestStatusPipelineError(t *testing.T) {
 	errored.Warnings = 2
 	h.backend.pipelines = append([]view.PipelineView{errored}, h.backend.pipelines...)
 	text := h.ok("ci_status", map[string]any{"pipeline": "48230"})
-	assert.Contains(t, text, `pipeline error | secret "aws_access_key_id" is not allowed to be used with pipeline event "pull_request"`)
+	assert.Contains(t, text, "pipeline error ("+DataNote+"):\n"+
+		`| secret "aws_access_key_id" is not allowed to be used with pipeline event "pull_request"`)
 	assert.Contains(t, text, "config warnings: 2")
 	assert.NotContains(t, text, "failed:")
 }

@@ -2251,6 +2251,9 @@
             "$ref": "#/definitions/PipelineErrorView"
           }
         },
+        "errors_total": {
+          "type": "integer"
+        },
         "eta_s": {
           "type": "integer"
         },

@@ -352,9 +352,11 @@ func TestPipelineV2Errors(t *testing.T) {
 		{Type: "compiler", Message: "second error"},
 		{Type: "linter", Message: "steps.build: no commands", IsWarning: true, File: ".woodpecker.yaml", Field: "steps.build"},
 	}, sum.Errors, "errors first, then warnings, with where they are")
+	assert.Equal(t, 2, sum.ErrorsTotal)
 
 	sum = fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", warned.ID))
 	assert.Empty(t, sum.Error)
+	assert.Zero(t, sum.ErrorsTotal)
 	assert.Equal(t, 1, sum.Warnings)
 	assert.Equal(t, []view.PipelineErrorView{{
 		Type: "deprecation", Message: "secrets is deprecated, use from_secret", IsWarning: true,

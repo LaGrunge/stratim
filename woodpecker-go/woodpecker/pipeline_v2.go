@@ -142,9 +142,11 @@ type PipelineSummary struct {
 	PipelineView
 	EventID int64 `json:"event_id"`
 	// Errors are the errors and warnings of the pipeline itself, errors
-	// first.
-	Errors    []PipelineErrorView `json:"errors,omitempty"`
-	Workflows []WorkflowView      `json:"workflows"`
+	// first, then warnings, at most 20 in all. ErrorsTotal are how many
+	// errors it has, Warnings how many warnings.
+	Errors      []PipelineErrorView `json:"errors,omitempty"`
+	ErrorsTotal int                 `json:"errors_total,omitempty"`
+	Workflows   []WorkflowView      `json:"workflows"`
 }
 
 // PipelineErrorView is an error or a warning of a pipeline itself: its config
