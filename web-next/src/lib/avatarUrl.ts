@@ -26,6 +26,20 @@ const SCALED_BY_S = new Set(['avatars.githubusercontent.com']);
  */
 export function avatarUrl(src: string | undefined, size: number): string | undefined {
   if (!src) return undefined;
+  const key = size + ' ' + src;
+  if (made.has(key)) return made.get(key);
+  const url = make(src, size);
+  // a page draws the same few people many times, and lists draw them again on every tick
+  if (made.size >= MAX_MADE) made.clear();
+  made.set(key, url);
+  return url;
+}
+
+/** URLs made, by size and source: parsing a URL on every render of every row is not free. */
+const made = new Map<string, string | undefined>();
+const MAX_MADE = 500;
+
+function make(src: string, size: number): string | undefined {
   let u: URL;
   try {
     u = new URL(src);

@@ -65,6 +65,11 @@
     padding: 4px 0;
     min-height: 40px;
   }
+  /* the height of the window around the cause (model/around.ts: 4 + 1 + 9
+    lines of 20px), so that the excerpt painted first does not jump */
+  .ex.win {
+    min-height: 288px;
+  }
   .ex div {
     display: grid;
     grid-template-columns: 8ch 1fr;

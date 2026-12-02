@@ -14,7 +14,8 @@
 
 // The first cause card of the overview: the leading failed step's cause, its
 // excerpt, and the brief for a coding agent.
-import { useQueries } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { LOG_PAGE, q } from '../../lib/api/client';
 import type { Cause, CauseLine, Pipeline, PipelineSummary, Step } from '../../lib/api/types';
@@ -34,14 +35,31 @@ import './CauseCard.css';
  * they are in, or when they cannot be read.
  */
 function useAround(stepId: number | undefined, cause: Cause | undefined): CauseLine[] {
-  const w = stepId === undefined ? undefined : aroundWindow(cause?.line, LOG_PAGE);
-  const got = useQueries({ queries: (w?.pages ?? []).map((pg) => ({ ...q.logPage(stepId!, pg), retry: false })) });
-  return aroundLines(
-    w,
-    cause?.line,
-    got.map((r) => r.data),
-    cause?.excerpt ?? [],
-  );
+  const qc = useQueryClient();
+  const line = cause?.line;
+  const excerpt = cause?.excerpt;
+  const [read, setRead] = useState<{ key: string; lines: CauseLine[] }>();
+  const key = `${stepId}:${line}`;
+  useEffect(() => {
+    const w = stepId === undefined ? undefined : aroundWindow(line, LOG_PAGE);
+    if (!w) return;
+    let live = true;
+    // read when the page is idle, off the path of its first paint; from the
+    // cache when the log view has read those pages, and kept there for it
+    const start = () =>
+      void Promise.all(w.pages.map((pg) => qc.ensureQueryData({ ...q.logPage(stepId!, pg), retry: false })))
+        .then((pages) => live && setRead({ key, lines: aroundLines(w, line, pages, excerpt ?? []) }))
+        .catch(() => undefined);
+    const idle = window.requestIdleCallback?.(start, { timeout: 500 });
+    const t = idle === undefined ? setTimeout(start, 50) : undefined;
+    return () => {
+      live = false;
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      clearTimeout(t);
+    };
+  }, [qc, stepId, line, excerpt, key]);
+  // the excerpt until the window is read, or when it cannot be
+  return read?.key === key && read.lines.length ? read.lines : (excerpt ?? []);
 }
 
 export function CauseCard({
@@ -106,7 +124,7 @@ export function CauseCard({
           </>
         )}
       </p>
-      <div className="ex" data-testid="cause-lines">
+      <div className={'ex' + (cause?.line ? ' win' : '')} data-testid="cause-lines">
         {around.map((l) => (
           <div key={l.n} className={l.n === cause?.line ? 'hit' : undefined}>
             <span className="n">{l.n}</span>
