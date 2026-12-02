@@ -14,9 +14,11 @@
 
 // The first cause card of the overview: the leading failed step's cause, its
 // excerpt, and the brief for a coding agent.
+import { useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { Cause, Pipeline, PipelineSummary, Step } from '../../lib/api/types';
-import { kindOf, num, type AttentionGroup } from '../../lib/model/pipeline';
+import { LOG_PAGE, q } from '../../lib/api/client';
+import type { Cause, CauseLine, Pipeline, PipelineSummary, Step } from '../../lib/api/types';
+import { num, type AttentionGroup } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import { buildBrief } from '../../lib/model/brief';
 import { useShortcuts } from '../../lib/hooks';
@@ -24,6 +26,29 @@ import { useCopy } from '../../lib/clipboard';
 import { Glyph, Icon } from '../glyphs';
 import { paint } from './LogView';
 import './CauseCard.css';
+
+/** Lines of the log the card shows around the cause: a few before it, more after. */
+export const AROUND_BEFORE = 4;
+export const AROUND_AFTER = 9;
+
+/**
+ * The log around the cause's line, from the pages the log view reads too
+ * (so that opening the log is then at once); the excerpt of the cause until
+ * they are in, or when they cannot be read.
+ */
+function useAround(stepId: number | undefined, cause: Cause | undefined): CauseLine[] {
+  const line = cause?.line;
+  const from = line ? Math.max(1, line - AROUND_BEFORE) : 0;
+  const to = line ? line + AROUND_AFTER : 0;
+  const pages: number[] = [];
+  if (stepId !== undefined && line)
+    for (let pg = Math.floor((from - 1) / LOG_PAGE); pg <= Math.floor((to - 1) / LOG_PAGE); pg++) pages.push(pg);
+  const got = useQueries({ queries: pages.map((pg) => ({ ...q.logPage(stepId!, pg), retry: false })) });
+  const excerpt = cause?.excerpt ?? [];
+  if (!pages.length || got.some((r) => !r.data)) return excerpt;
+  const lines = got.flatMap((r) => r.data!.lines).filter((l) => l.n >= from && l.n <= to);
+  return lines.length > excerpt.length ? lines.map((l) => ({ n: l.n, text: l.text })) : excerpt;
+}
 
 export function CauseCard({
   p,
@@ -43,18 +68,10 @@ export function CauseCard({
   const { copy, state } = useCopy();
   const step = group?.steps[0];
   const cause = group?.cause;
+  const around = useAround(step?.id, cause);
   useShortcuts({ l: () => step && onOpen(step, cause?.line) });
-  if (!group || !step) {
-    const k = kindOf(p.status);
-    return (
-      <section className="cause none">
-        <div className="lab">
-          <Glyph kind={k === 'run' || k === 'pend' ? k : 'ok'} size={14} />
-          <span>{k === 'run' || k === 'pend' ? 'No step has failed so far.' : 'No step failed.'}</span>
-        </div>
-      </section>
-    );
-  }
+  // nothing failed: nothing to say, the page goes on with what there is
+  if (!group || !step) return null;
   const brief = () => buildBrief(p, groups, causes, location.href.replace(/\?.*$/, ''));
   const copied = state('brief');
   return (
@@ -65,7 +82,7 @@ export function CauseCard({
         <span>{cause ? `${cause.kind} · confidence ${cause.confidence}` : 'looking for it in the log…'}</span>
         {cause?.line && <span className="r">line {num(cause.line)}</span>}
       </div>
-      <h2 className="ch">
+      <h2 className="ch" title={cause?.title}>
         {cause ? cause.title : `${step.workflow} › ${step.name} failed, exit ${step.exit_code ?? '?'}`}
       </h2>
       <p>
@@ -95,11 +112,11 @@ export function CauseCard({
           </>
         )}
       </p>
-      <div className="ex">
-        {cause?.excerpt?.map((l) => (
-          <div key={l.n} className={l.n === cause.line ? 'hit' : undefined}>
+      <div className="ex" data-testid="cause-lines">
+        {around.map((l) => (
+          <div key={l.n} className={l.n === cause?.line ? 'hit' : undefined}>
             <span className="n">{l.n}</span>
-            <span className={l.n > (cause.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
+            <span className={l.n > (cause?.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
               {paint(l.text)}
             </span>
           </div>

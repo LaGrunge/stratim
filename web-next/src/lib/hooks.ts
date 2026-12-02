@@ -40,6 +40,13 @@ export function useMe(now = false): string | undefined {
   return data?.user?.login;
 }
 
+/** The URL of the signed-in user's picture, read as useMe reads the login. */
+export function useMyAvatar(): string | undefined {
+  const ready = useAfterPaint();
+  const { data } = useQuery({ ...q.whoami(), enabled: ready, retry: false });
+  return data?.user?.avatar_url;
+}
+
 /** Date.now() every ms milliseconds while on; the time of the render while off. */
 export function useClock(ms: number, on = true): number {
   const [now, setNow] = useState(() => Date.now());

@@ -25,6 +25,7 @@ import {
   stepSeconds,
   workflowKind,
   type AttentionGroup,
+  kindOf,
 } from '../../lib/model/pipeline';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
@@ -51,43 +52,55 @@ export function Overview({
   const rest = groups.filter((g) => g !== first);
   const { runs, loaded, scope } = useRuns(p);
   const passed = first ? lastPassed(runs, p) : undefined;
+  const workflows = (
+    <section className="sec wf">
+      <h2>
+        Workflows <span className="c">{p.workflows.length}</span>
+        <span className="r">one bar per step · height is duration</span>
+      </h2>
+      <div className="rows">
+        {p.workflows.map((w) => (
+          <WorkflowRow
+            key={w.id}
+            w={w}
+            onOpen={onOpen}
+            now={w.status === 'running' ? now : 0}
+            sel={w.id === highlight}
+          />
+        ))}
+      </div>
+    </section>
+  );
+  const k = kindOf(p.status);
+  // nothing failed and nothing runs: the workflows take the wide column, no empty space is left
+  const calm = groups.length === 0 && k !== 'run' && k !== 'pend';
   return (
     <div className="cols">
       <div className="colL">
-        <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
-        <RunningNow p={p} onOpen={onOpen} now={now} />
-        {rest.length > 0 && (
-          <section className="sec">
-            <h2>
-              Also needs attention <span className="c">{rest.length}</span>
-              <span className="r">open a row for its log</span>
-            </h2>
-            <div className="rows">
-              {rest.map((g) => (
-                <AttentionRow key={g.key} g={g} onOpen={onOpen} now={now} />
-              ))}
-            </div>
-          </section>
+        {calm ? (
+          workflows
+        ) : (
+          <>
+            <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
+            <RunningNow p={p} onOpen={onOpen} now={now} />
+            {rest.length > 0 && (
+              <section className="sec">
+                <h2>
+                  Also needs attention <span className="c">{rest.length}</span>
+                  <span className="r">open a row for its log</span>
+                </h2>
+                <div className="rows">
+                  {rest.map((g) => (
+                    <AttentionRow key={g.key} g={g} onOpen={onOpen} now={now} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </div>
       <div className="colR">
-        <section className="sec wf">
-          <h2>
-            Workflows <span className="c">{p.workflows.length}</span>
-            <span className="r">one bar per step · height is duration</span>
-          </h2>
-          <div className="rows">
-            {p.workflows.map((w) => (
-              <WorkflowRow
-                key={w.id}
-                w={w}
-                onOpen={onOpen}
-                now={w.status === 'running' ? now : 0}
-                sel={w.id === highlight}
-              />
-            ))}
-          </div>
-        </section>
+        {!calm && workflows}
         <RunDetails p={p} now={now} />
         {scope && loaded && runs.length > 0 && <Runs p={p} runs={runs} scope={scope} now={now} />}
       </div>

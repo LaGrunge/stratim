@@ -73,6 +73,21 @@ export function setTheme(t: Theme) {
 }
 export const useTheme = () => useSyncExternalStore(theme.subscribe, theme.get);
 
+/**
+ * The rail at its full width with labels, or narrow: icons only. The choice
+ * is kept; index.html applies it before the first paint.
+ */
+export type Rail = 'wide' | 'narrow';
+const rail = store<Rail>(document.documentElement.dataset.rail === 'narrow' ? 'narrow' : 'wide');
+
+export function setRail(r: Rail) {
+  if (r === 'narrow') document.documentElement.dataset.rail = 'narrow';
+  else delete document.documentElement.dataset.rail;
+  save('stratim.rail', r);
+  rail.set(r);
+}
+export const useRail = () => useSyncExternalStore(rail.subscribe, rail.get);
+
 function remove(key: string) {
   try {
     localStorage.removeItem(key);

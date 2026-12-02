@@ -16,6 +16,28 @@
 
 /* The header of the pipeline page: crumbs, title, actions, the meta line, the note of a refused action. */
 @layer components {
+  /* a step is open: the header in one line */
+  .phead.compact .head {
+    margin-top: 12px;
+    gap: 10px;
+  }
+  .phead.compact .head h1 {
+    flex: 0 1 auto;
+    font-size: 16px;
+    line-height: 24px;
+    letter-spacing: 0;
+  }
+  .cmeta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--ink2);
+    font-size: 13px;
+  }
   .head .btn[disabled] {
     opacity: 0.6;
     cursor: progress;

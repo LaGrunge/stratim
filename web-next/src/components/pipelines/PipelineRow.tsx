@@ -23,6 +23,7 @@ import { clock, kindOf, splitTicket, repoTag, spanSeconds, human } from '../../l
 import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, repoParams, type Section } from '../../lib/model/pipelines';
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
+import { Avatar } from '../avatar';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './PipelineRow.css';
 
@@ -47,6 +48,8 @@ export interface RowProps {
   /** the first repository of the scope gets the accent tag, the others a calm one */
   accentRepo: string | undefined;
   inLine?: number;
+  /** the signed-in user: their initials in the accent */
+  me?: string;
 }
 
 export const PipelineRow = memo(function PipelineRow({
@@ -56,6 +59,7 @@ export const PipelineRow = memo(function PipelineRow({
   afterSelected,
   accentRepo,
   inLine,
+  me,
 }: RowProps) {
   const kind = kindOf(p.status);
   const running = kind === 'run';
@@ -137,6 +141,9 @@ export const PipelineRow = memo(function PipelineRow({
           </div>
         )}
       </div>
+      <span className="who">
+        <Avatar login={p.author} me={me} src={p.author_avatar} size={24} />
+      </span>
       <Steps p={p} queued={queued} />
       <Duration p={p} now={now} queued={queued} />
       <When p={p} now={now} queued={queued} inLine={inLine} />

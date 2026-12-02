@@ -37,6 +37,7 @@ import { hhmm, repoParams } from '../../lib/model/pipelines';
 import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { APP_BASE } from '../../lib/base';
+import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
 import './Header.css';
 
@@ -87,12 +88,15 @@ export const Header = memo(function Header({
   repo,
   now,
   counts,
+  compact = false,
 }: {
   p: PipelineSummary;
   owner: string;
   repo: string;
   now: number;
   counts: Counts;
+  /** a step is open: one line, so that the tree and the log get the height */
+  compact?: boolean;
 }) {
   const kind = kindOf(p.status);
   const [key, title] = splitTicket(p.title);
@@ -158,33 +162,43 @@ export const Header = memo(function Header({
   });
 
   return (
-    <>
-      <div className="crumbs">
-        <span className="tag">{repoTag(repo)}</span>
-        <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
-          {repo}
-        </Link>
-        {p.pull_request && (
-          <>
-            <span>/</span>
-            {pr ? (
-              <Link to="/r/$owner/$repo/pull/$number" params={{ owner, repo, number: pr }}>
-                Pull request #{pr}
-              </Link>
-            ) : (
-              <span className="i2">Pull request #{p.pull_request}</span>
-            )}
-          </>
-        )}
-        <span>/</span>
-        <span>Pipeline #{p.number}</span>
-      </div>
+    <div className={'phead' + (compact ? ' compact' : '')} data-testid="pipeline-header">
+      {!compact && (
+        <div className="crumbs">
+          <span className="tag">{repoTag(repo)}</span>
+          <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
+            {repo}
+          </Link>
+          {p.pull_request && (
+            <>
+              <span>/</span>
+              {pr ? (
+                <Link to="/r/$owner/$repo/pull/$number" params={{ owner, repo, number: pr }}>
+                  Pull request #{pr}
+                </Link>
+              ) : (
+                <span className="i2">Pull request #{p.pull_request}</span>
+              )}
+            </>
+          )}
+          <span>/</span>
+          <span>Pipeline #{p.number}</span>
+        </div>
+      )}
       <div className="head">
-        <Glyph kind={kind} size={22} label={statusWord(p.status, kind)} />
+        <Glyph kind={kind} size={compact ? 16 : 22} label={statusWord(p.status, kind)} />
         <h1>
           {key && <span className="k">{key} </span>}
           {title || p.commit.slice(0, 7)}
         </h1>
+        {compact && (
+          <span className="cmeta" data-testid="compact-meta">
+            <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
+            <span className="mono">#{p.number}</span>
+            <span className="mono">{p.commit.slice(0, 7)}</span>
+            <Timing p={p} now={now} />
+          </span>
+        )}
         {offer && (
           <button
             className={'btn' + (offer === 'failed' ? ' pri' : '')}
@@ -245,30 +259,36 @@ export const Header = memo(function Header({
         {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href)} />}
         <MoreMenu p={p} />
       </div>
-      <div className="meta">
-        <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
-        {(p.source_branch || p.branch) && (
-          <>
-            <span className="dot">·</span>
-            <span>
-              <span className="mono">{p.source_branch ?? p.branch}</span>
-              {p.target_branch && (
-                <>
-                  {' → '}
-                  <span className="mono">{p.target_branch}</span>
-                </>
-              )}
-            </span>
-          </>
-        )}
-        <span className="dot">·</span>
-        <span>
+      {!compact && (
+        <div className="meta">
+          <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
+          {(p.source_branch || p.branch) && (
+            <>
+              <span className="dot">·</span>
+              <span>
+                <span className="mono">{p.source_branch ?? p.branch}</span>
+                {p.target_branch && (
+                  <>
+                    {' → '}
+                    <span className="mono">{p.target_branch}</span>
+                  </>
+                )}
+              </span>
+            </>
+          )}
+          <span className="dot">·</span>
           <span className="mono">{p.commit.slice(0, 7)}</span>
-          {p.author && ` by ${p.author}`}
-        </span>
-        <Timing p={p} now={now} />
-        {/* attempts: a switcher goes here once the API tells a pipeline's attempts */}
-      </div>
+          {p.author && <span className="dot">·</span>}
+          {p.author && (
+            <span className="by">
+              <Avatar login={p.author} src={p.author_avatar} size={20} />
+              {p.author}
+            </span>
+          )}
+          <Timing p={p} now={now} />
+          {/* attempts: a switcher goes here once the API tells a pipeline's attempts */}
+        </div>
+      )}
       {error && (
         <div className="act-note" role="alert" data-testid="action-error">
           <Glyph kind="fail" size={12} />
@@ -278,7 +298,7 @@ export const Header = memo(function Header({
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 });
 

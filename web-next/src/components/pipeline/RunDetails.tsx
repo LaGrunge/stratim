@@ -14,6 +14,7 @@
 
 // The right column's run details and the runs of the pull request (or the
 // branch) of a pipeline.
+import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
 import { ago, countSteps, human, kindOf, runPhrase, spanSeconds } from '../../lib/model/pipeline';
@@ -56,7 +57,12 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
       ) : (
         <span className="mono">{p.commit.slice(0, 7)}</span>
       )}
-      {p.author && ` by ${p.author}`}
+      {p.author && (
+        <>
+          {' by '}
+          <Avatar login={p.author} src={p.author_avatar} size={18} /> {p.author}
+        </>
+      )}
       {p.title && ` · ${p.title}`}
     </>,
   ]);

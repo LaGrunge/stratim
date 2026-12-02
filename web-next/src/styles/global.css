@@ -18,7 +18,10 @@
 /* The CSS of a component sits next to it, in the components folder. */
 @layer theme, base, components, utilities;
 @import 'tailwindcss/preflight.css' layer(base);
-@import 'tailwindcss/utilities.css' layer(utilities);
+/* No source is scanned: the pages are styled by their component CSS, and */
+/* words of the code (collapse, filter, ring) only made stray utilities. */
+/* A utility a component wants is named with @source inline() here. */
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
 
 /* Tailwind utilities read the theme's CSS variables: switching data-theme */
 /* restyles everything without a rebuild. */
@@ -257,6 +260,21 @@ body {
   .g-run {
     color: var(--run);
   }
+  /* running: the dot breathes, slowly, all of the page's on one beat
+    (glyphs.tsx); long-hand, so that minifying keeps the name */
+  .g-run .beat {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation-name: beat;
+    animation-duration: 2.4s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .g-run .beat {
+      animation-name: none;
+    }
+  }
   .g-pend,
   .g-skip {
     color: var(--ink3);
@@ -420,26 +438,26 @@ body {
     height: 28px;
     white-space: nowrap;
   }
-  .meta .state {
+  :is(.meta, .cmeta) .state {
     font-weight: 650;
   }
-  .meta .dot {
+  :is(.meta, .cmeta) .dot {
     color: var(--ink3);
     opacity: 0.7;
   }
-  .meta .mono {
+  :is(.meta, .cmeta) .mono {
     color: var(--ink);
   }
-  .meta .s-fail {
+  :is(.meta, .cmeta) .s-fail {
     color: var(--fail);
   }
-  .meta .s-ok {
+  :is(.meta, .cmeta) .s-ok {
     color: var(--ok);
   }
-  .meta .s-run {
+  :is(.meta, .cmeta) .s-run {
     color: var(--run);
   }
-  .meta .tm {
+  :is(.meta, .cmeta) .tm {
     display: contents;
   }
 
@@ -561,5 +579,17 @@ body {
     background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 4px);
     outline: 1px solid var(--ink);
     outline-offset: -1px;
+  }
+}
+
+@keyframes beat {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.55);
+    opacity: 0.45;
   }
 }

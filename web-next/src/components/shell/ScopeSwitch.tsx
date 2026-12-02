@@ -62,8 +62,10 @@ export function ScopeSwitch() {
         onClick={() => setOpen(!open)}
       >
         <Icon name="repo" />
-        <span>{label}</span>
-        <Icon name="chev-d" size={12} />
+        <span className="lbl t">{label}</span>
+        <i className="lbl">
+          <Icon name="chev-d" size={12} />
+        </i>
       </button>
       {open && (
         <div className="pop up" role="dialog" aria-label="Repositories in scope">
