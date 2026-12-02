@@ -18,7 +18,7 @@
 import { useState } from 'react';
 import type { Kind } from '../lib/model/pipeline';
 
-/** The period of the running glyph's beat, as in global.css. */
+/** The period of the running glyph's beat: here only, the glyph sets its duration from it. */
 export const BEAT_MS = 2400;
 
 /**
@@ -54,7 +54,14 @@ function RunGlyph({ size, a11y }: { size: number; a11y: Record<string, unknown> 
   return (
     <svg className="g g-run" width={size} height={size} viewBox="0 0 12 12" {...a11y}>
       <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <circle className="beat" cx="6" cy="6" r="1.6" fill="currentColor" style={{ animationDelay: delay }} />
+      <circle
+        className="beat"
+        cx="6"
+        cy="6"
+        r="1.6"
+        fill="currentColor"
+        style={{ animationDuration: `${BEAT_MS}ms`, animationDelay: delay }}
+      />
     </svg>
   );
 }

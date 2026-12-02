@@ -16,21 +16,10 @@
 // not load, as the mockups draw one: initials in a circle, its colour fixed
 // per login (the user's own in the accent).
 import { useState } from 'react';
+import { avatarUrl } from '../lib/avatarUrl';
 
 /** Pictures that did not load: drawn as initials from then on, not asked again. */
 const failed = new Set<string>();
-
-/** The picture's URL for the size: GitHub's scaled to twice it, for sharp pixels. */
-export function avatarSrc(src: string, size: number): string {
-  try {
-    const u = new URL(src);
-    if (u.hostname !== 'avatars.githubusercontent.com') return src;
-    u.searchParams.set('s', String(size * 2));
-    return u.toString();
-  } catch {
-    return src;
-  }
-}
 
 /** LaGrunge → LG, anna → AN, drrtuy → DR. */
 export function initials(login: string | undefined): string {
@@ -60,12 +49,13 @@ export function Avatar({
 }) {
   const [, setBroken] = useState(0);
   if (!login) return null;
-  if (src && /^https?:\/\//.test(src) && !failed.has(src)) {
-    const px = size ?? 26;
+  const px = size ?? 26;
+  const url = avatarUrl(src, px);
+  if (src && url && !failed.has(src)) {
     return (
       <img
         className="av av-img"
-        src={avatarSrc(src, px)}
+        src={url}
         width={px}
         height={px}
         alt=""

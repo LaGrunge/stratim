@@ -32,6 +32,7 @@ import {
   splitTicket,
   statusWord,
   type Counts,
+  type Kind,
 } from '../../lib/model/pipeline';
 import { hhmm, repoParams } from '../../lib/model/pipelines';
 import { usePopover, useShortcuts } from '../../lib/hooks';
@@ -163,42 +164,14 @@ export const Header = memo(function Header({
 
   return (
     <div className={'phead' + (compact ? ' compact' : '')} data-testid="pipeline-header">
-      {!compact && (
-        <div className="crumbs">
-          <span className="tag">{repoTag(repo)}</span>
-          <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
-            {repo}
-          </Link>
-          {p.pull_request && (
-            <>
-              <span>/</span>
-              {pr ? (
-                <Link to="/r/$owner/$repo/pull/$number" params={{ owner, repo, number: pr }}>
-                  Pull request #{pr}
-                </Link>
-              ) : (
-                <span className="i2">Pull request #{p.pull_request}</span>
-              )}
-            </>
-          )}
-          <span>/</span>
-          <span>Pipeline #{p.number}</span>
-        </div>
-      )}
+      {!compact && <Crumbs p={p} owner={owner} repo={repo} pr={pr} />}
       <div className="head">
         <Glyph kind={kind} size={compact ? 16 : 22} label={statusWord(p.status, kind)} />
         <h1>
           {key && <span className="k">{key} </span>}
           {title || p.commit.slice(0, 7)}
         </h1>
-        {compact && (
-          <span className="cmeta" data-testid="compact-meta">
-            <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
-            <span className="mono">#{p.number}</span>
-            <span className="mono">{p.commit.slice(0, 7)}</span>
-            <Timing p={p} now={now} />
-          </span>
-        )}
+        {compact && <CompactMeta p={p} kind={kind} now={now} />}
         {offer && (
           <button
             className={'btn' + (offer === 'failed' ? ' pri' : '')}
@@ -259,36 +232,7 @@ export const Header = memo(function Header({
         {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href)} />}
         <MoreMenu p={p} />
       </div>
-      {!compact && (
-        <div className="meta">
-          <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
-          {(p.source_branch || p.branch) && (
-            <>
-              <span className="dot">·</span>
-              <span>
-                <span className="mono">{p.source_branch ?? p.branch}</span>
-                {p.target_branch && (
-                  <>
-                    {' → '}
-                    <span className="mono">{p.target_branch}</span>
-                  </>
-                )}
-              </span>
-            </>
-          )}
-          <span className="dot">·</span>
-          <span className="mono">{p.commit.slice(0, 7)}</span>
-          {p.author && <span className="dot">·</span>}
-          {p.author && (
-            <span className="by">
-              <Avatar login={p.author} src={p.author_avatar} size={20} />
-              {p.author}
-            </span>
-          )}
-          <Timing p={p} now={now} />
-          {/* attempts: a switcher goes here once the API tells a pipeline's attempts */}
-        </div>
-      )}
+      {!compact && <HeaderMeta p={p} kind={kind} now={now} />}
       {error && (
         <div className="act-note" role="alert" data-testid="action-error">
           <Glyph kind="fail" size={12} />
@@ -301,6 +245,78 @@ export const Header = memo(function Header({
     </div>
   );
 });
+
+/** Where the pipeline is: its repository, its pull request, its number. */
+function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; repo: string; pr?: string }) {
+  return (
+    <div className="crumbs">
+      <span className="tag">{repoTag(repo)}</span>
+      <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
+        {repo}
+      </Link>
+      {p.pull_request && (
+        <>
+          <span>/</span>
+          {pr ? (
+            <Link to="/r/$owner/$repo/pull/$number" params={{ owner, repo, number: pr }}>
+              Pull request #{pr}
+            </Link>
+          ) : (
+            <span className="i2">Pull request #{p.pull_request}</span>
+          )}
+        </>
+      )}
+      <span>/</span>
+      <span>Pipeline #{p.number}</span>
+    </div>
+  );
+}
+
+/** The meta line under the title: status, branches, commit, author, timing. */
+function HeaderMeta({ p, kind, now }: { p: PipelineSummary; kind: Kind; now: number }) {
+  return (
+    <div className="meta">
+      <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
+      {(p.source_branch || p.branch) && (
+        <>
+          <span className="dot">·</span>
+          <span>
+            <span className="mono">{p.source_branch ?? p.branch}</span>
+            {p.target_branch && (
+              <>
+                {' → '}
+                <span className="mono">{p.target_branch}</span>
+              </>
+            )}
+          </span>
+        </>
+      )}
+      <span className="dot">·</span>
+      <span className="mono">{p.commit.slice(0, 7)}</span>
+      {p.author && <span className="dot">·</span>}
+      {p.author && (
+        <span className="by">
+          <Avatar login={p.author} src={p.author_avatar} size={20} />
+          {p.author}
+        </span>
+      )}
+      <Timing p={p} now={now} />
+      {/* attempts: a switcher goes here once the API tells a pipeline's attempts */}
+    </div>
+  );
+}
+
+/** The meta of the one-line header of an open step: status, number, commit, timing. */
+function CompactMeta({ p, kind, now }: { p: PipelineSummary; kind: Kind; now: number }) {
+  return (
+    <span className="cmeta" data-testid="compact-meta">
+      <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
+      <span className="mono">#{p.number}</span>
+      <span className="mono">{p.commit.slice(0, 7)}</span>
+      <Timing p={p} now={now} />
+    </span>
+  );
+}
 
 /** started 16:39, running 31:20 · ETA 17:35, in ~25 min — or ran 47m 12s · finished 8 min ago. */
 function Timing({ p, now }: { p: PipelineSummary; now: number }) {

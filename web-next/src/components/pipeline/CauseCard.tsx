@@ -21,15 +21,12 @@ import type { Cause, CauseLine, Pipeline, PipelineSummary, Step } from '../../li
 import { num, type AttentionGroup } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import { buildBrief } from '../../lib/model/brief';
+import { aroundLines, aroundWindow } from '../../lib/model/around';
 import { useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { Glyph, Icon } from '../glyphs';
 import { paint } from './LogView';
 import './CauseCard.css';
-
-/** Lines of the log the card shows around the cause: a few before it, more after. */
-export const AROUND_BEFORE = 4;
-export const AROUND_AFTER = 9;
 
 /**
  * The log around the cause's line, from the pages the log view reads too
@@ -37,17 +34,14 @@ export const AROUND_AFTER = 9;
  * they are in, or when they cannot be read.
  */
 function useAround(stepId: number | undefined, cause: Cause | undefined): CauseLine[] {
-  const line = cause?.line;
-  const from = line ? Math.max(1, line - AROUND_BEFORE) : 0;
-  const to = line ? line + AROUND_AFTER : 0;
-  const pages: number[] = [];
-  if (stepId !== undefined && line)
-    for (let pg = Math.floor((from - 1) / LOG_PAGE); pg <= Math.floor((to - 1) / LOG_PAGE); pg++) pages.push(pg);
-  const got = useQueries({ queries: pages.map((pg) => ({ ...q.logPage(stepId!, pg), retry: false })) });
-  const excerpt = cause?.excerpt ?? [];
-  if (!pages.length || got.some((r) => !r.data)) return excerpt;
-  const lines = got.flatMap((r) => r.data!.lines).filter((l) => l.n >= from && l.n <= to);
-  return lines.length > excerpt.length ? lines.map((l) => ({ n: l.n, text: l.text })) : excerpt;
+  const w = stepId === undefined ? undefined : aroundWindow(cause?.line, LOG_PAGE);
+  const got = useQueries({ queries: (w?.pages ?? []).map((pg) => ({ ...q.logPage(stepId!, pg), retry: false })) });
+  return aroundLines(
+    w,
+    cause?.line,
+    got.map((r) => r.data),
+    cause?.excerpt ?? [],
+  );
 }
 
 export function CauseCard({

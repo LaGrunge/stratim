@@ -72,8 +72,10 @@ export function Overview({
     </section>
   );
   const k = kindOf(p.status);
-  // nothing failed and nothing runs: the workflows take the wide column, no empty space is left
-  const calm = groups.length === 0 && k !== 'run' && k !== 'pend';
+  // passed (or skipped): the workflows take the wide column, no empty space is left
+  const calm = groups.length === 0 && (k === 'ok' || k === 'flaky' || k === 'skip');
+  // it failed, but no step did: say why, never nothing
+  const noStep = groups.length === 0 && (k === 'fail' || k === 'killed');
   return (
     <div className="cols">
       <div className="colL">
@@ -81,6 +83,7 @@ export function Overview({
           workflows
         ) : (
           <>
+            {noStep && <FailedWithoutStep p={p} />}
             <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
             <RunningNow p={p} onOpen={onOpen} now={now} />
             {rest.length > 0 && (
@@ -105,6 +108,22 @@ export function Overview({
         {scope && loaded && runs.length > 0 && <Runs p={p} runs={runs} scope={scope} now={now} />}
       </div>
     </div>
+  );
+}
+
+/** A pipeline that failed with no failed step: the error a workflow tells, or that none ran. */
+function FailedWithoutStep({ p }: { p: PipelineSummary }) {
+  const w = p.workflows.find((w) => w.error);
+  const k = kindOf(p.status);
+  return (
+    <section className="cause nostep" data-testid="failed-without-step">
+      <div className="lab">
+        <Glyph kind={k === 'killed' ? 'killed' : 'fail'} size={14} />
+        <b>{k === 'killed' ? 'Killed before any step failed' : 'Failed before any step ran'}</b>
+        {w && <span>in {w.name}</span>}
+      </div>
+      {w?.error && <p className="mono">{w.error}</p>}
+    </section>
   );
 }
 

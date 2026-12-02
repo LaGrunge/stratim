@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { q } from './api/client';
+import type { Whoami } from './api/types';
 
 /** True once the first content is painted: what is not needed for it waits until then. */
 export function useAfterPaint(): boolean {
@@ -35,16 +36,21 @@ export function useAfterPaint(): boolean {
  * counts among the requests before content (the Mine scope reads it before).
  */
 export function useMe(now = false): string | undefined {
+  return useWhoami(now)?.user?.login;
+}
+
+/**
+ * Whoami, read after the first paint (or at once with now): one query that
+ * useMe and useMyAvatar select from.
+ */
+export function useWhoami(now = false): Whoami | undefined {
   const ready = useAfterPaint();
-  const { data } = useQuery({ ...q.whoami(), enabled: ready || now, retry: false });
-  return data?.user?.login;
+  return useQuery({ ...q.whoami(), enabled: ready || now, retry: false }).data;
 }
 
 /** The URL of the signed-in user's picture, read as useMe reads the login. */
 export function useMyAvatar(): string | undefined {
-  const ready = useAfterPaint();
-  const { data } = useQuery({ ...q.whoami(), enabled: ready, retry: false });
-  return data?.user?.avatar_url;
+  return useWhoami()?.user?.avatar_url;
 }
 
 /** Date.now() every ms milliseconds while on; the time of the render while off. */

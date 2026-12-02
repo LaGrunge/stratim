@@ -260,13 +260,13 @@ body {
   .g-run {
     color: var(--run);
   }
-  /* running: the dot breathes, slowly, all of the page's on one beat
-    (glyphs.tsx); long-hand, so that minifying keeps the name */
+  /* running: the dot breathes, slowly, all of the page's on one beat; its
+    period and place in it are set by glyphs.tsx (BEAT_MS); long-hand, so
+    that minifying keeps the name */
   .g-run .beat {
     transform-box: fill-box;
     transform-origin: center;
     animation-name: beat;
-    animation-duration: 2.4s;
     animation-timing-function: ease-in-out;
     animation-iteration-count: infinite;
   }

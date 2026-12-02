@@ -15,11 +15,11 @@
 // The four themes: two dark, two light, a cold and a warm of each.
 import { Icon } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
-import { setTheme, THEME_LABEL, THEMES, useTheme } from '../../lib/prefs';
+import { setTheme, THEME_LABEL, THEMES, useTheme, type Theme } from '../../lib/prefs';
 import { APP_BASE } from '../../lib/base';
 
 /** The swatch of a theme: its ground and its accent. */
-const SWATCH: Record<string, [string, string]> = {
+const SWATCH: Record<Theme, [string, string]> = {
   graphite: ['#17171f', '#71bae9'],
   espresso: ['#1f1a16', '#6cb5c2'],
   porcelain: ['#ffffff', '#297ab6'],
@@ -55,7 +55,7 @@ export function ThemeMenu() {
             >
               <span
                 className="sw"
-                style={{ background: SWATCH[t]![0], ['--dot' as string]: SWATCH[t]![1] }}
+                style={{ background: SWATCH[t][0], ['--dot' as string]: SWATCH[t][1] }}
                 aria-hidden="true"
               />
               <span className="pop-t">{THEME_LABEL[t]}</span>

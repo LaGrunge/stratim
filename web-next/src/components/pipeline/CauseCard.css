@@ -102,6 +102,17 @@
   .ex .hk {
     color: var(--accent);
   }
+  .cause.nostep {
+    border-color: var(--fail-l);
+    background: var(--fail-t);
+  }
+  .cause.nostep .lab b {
+    color: var(--fail-ink);
+  }
+  .cause.nostep p {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
   .cause .acts {
     display: flex;
     gap: 8px;

@@ -108,6 +108,15 @@ test.describe('the pipeline page', () => {
     await expect(page.getByText(/Pipeline #4502/)).toHaveCount(0);
   });
 
+  test('a pipeline that failed before any step ran says why', async ({ page }) => {
+    await page.goto(REPO + '/p/3999');
+    const why = page.getByTestId('failed-without-step');
+    await expect(why).toContainText('Failed before any step ran');
+    await expect(why).toContainText('in config');
+    await expect(why).toContainText('yaml: line 12: did not find expected key');
+    await expect(page.locator('.colL .sec.wf')).toHaveCount(0);
+  });
+
   test('the header is full on the overview and one line with a step open', async ({ page }) => {
     await page.goto(P4518);
     const header = page.getByTestId('pipeline-header');
@@ -156,6 +165,7 @@ test.describe('the running glyph', () => {
         return {
           name: cs.animationName,
           duration: cs.animationDuration,
+          period: t && typeof t.duration === 'number' ? t.duration : null,
           phase: t && typeof t.progress === 'number' ? t.progress * 2400 : null,
         };
       }),
@@ -177,6 +187,8 @@ test.describe('the running glyph', () => {
     expect(all.length).toBeGreaterThan(1);
     for (const b of all) {
       expect(b.name).toBe('beat');
+      expect(b.period).toBe(2400);
+      // BEAT_MS of glyphs.tsx, the one place the period is set
       expect(b.duration).toBe('2.4s');
     }
     const phases = all.map((b) => b.phase!).filter((p) => p !== null);
@@ -208,7 +220,8 @@ test.describe('the icon and the pictures of people', () => {
     const r = await page.request.get(href!);
     expect(r.status()).toBe(200);
     expect(await r.text()).toContain('#1f1a16');
-    expect((await page.request.get('/favicon-32.png')).status()).toBe(200);
+    expect(href).toBe('/icon.svg');
+    expect((await page.request.get('/icon-32.png')).status()).toBe(200);
   });
 
   test('pictures where the forge told one, initials where it did not load', async ({ page }) => {

@@ -32,7 +32,17 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/lib/api/types.ts';
-import { buildPipeline, explainOf, lineOf, logs, logSpec, MTR_CAUSE_TITLE, SHAPES } from './data.ts';
+import {
+  buildErrored,
+  buildPipeline,
+  ERRORED_ID,
+  explainOf,
+  lineOf,
+  logs,
+  logSpec,
+  MTR_CAUSE_TITLE,
+  SHAPES,
+} from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { headList, pullDetail, pullList } from './pulls.ts';
 
@@ -66,6 +76,7 @@ function init() {
   deny = false;
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
+  pipelines.set(ERRORED_ID, buildErrored(now));
   created = 0;
   startLive(now);
 }
