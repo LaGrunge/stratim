@@ -66,6 +66,11 @@ type PipelineView struct {
 	StepsFailed int `json:"steps_failed"`
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
+	// Error is the first error of the pipeline itself, not of a step, cut
+	// to 200 characters: why it did not run, as its config did not parse.
+	Error string `json:"error,omitempty"`
+	// Warnings are how many warnings the pipeline itself has.
+	Warnings int `json:"warnings,omitempty"`
 	// FailedSteps are the first 5 steps that failed, their failure not
 	// ignored.
 	FailedSteps []StepView `json:"failed_steps,omitempty"`
@@ -135,8 +140,29 @@ type WorkflowView struct {
 // was after the event EventID: the events after it bring it up to date.
 type PipelineSummary struct {
 	PipelineView
-	EventID   int64          `json:"event_id"`
-	Workflows []WorkflowView `json:"workflows"`
+	EventID int64 `json:"event_id"`
+	// Errors are the errors and warnings of the pipeline itself, errors
+	// first, then warnings, at most 20 in all. ErrorsTotal are how many
+	// errors it has, Warnings how many warnings.
+	Errors      []PipelineErrorView `json:"errors,omitempty"`
+	ErrorsTotal int                 `json:"errors_total,omitempty"`
+	Workflows   []WorkflowView      `json:"workflows"`
+}
+
+// PipelineErrorView is an error or a warning of a pipeline itself: its config
+// did not parse or compile, a secret may not be used for its event, a field
+// is deprecated or unwise.
+type PipelineErrorView struct {
+	// Type is linter, deprecation, compiler, generic or bad_habit; more may
+	// come.
+	Type      string `json:"type"`
+	Message   string `json:"message"`
+	IsWarning bool   `json:"is_warning,omitempty"`
+	// File and Field are where in the config it is, when known; Docs a page
+	// that tells more.
+	File  string `json:"file,omitempty"`
+	Field string `json:"field,omitempty"`
+	Docs  string `json:"docs,omitempty"`
 }
 
 // PipelinePage is a page of the pipelines of a repo, newest first.

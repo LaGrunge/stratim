@@ -107,4 +107,17 @@
   .act-note > span {
     flex: 1;
   }
+  .meta .wchip {
+    font: 600 12.5px/20px var(--sans);
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--gold-l);
+    background: var(--gold-t);
+    color: var(--gold-ink);
+    cursor: pointer;
+  }
+  .meta .wchip.on,
+  .meta .wchip:hover {
+    border-color: var(--gold);
+  }
 }

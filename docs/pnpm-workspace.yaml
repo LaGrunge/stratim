@@ -21,6 +21,16 @@ overrides:
   'serve-handler>minimatch': '^11.0.7'
   '@redocly/openapi-core>minimatch': '^11.0.7'
 
+  # CVE-2026-140102
+  http-proxy-middleware: '^2.0.12'
+  # CVE-2026-140012
+  terser: '^5.51.3'
+  # CVE-2026-140001..140005
+  websocket-driver: '^0.8.1'
+  # CVE-2026-140009
+  'ws@7': '^7.5.14'
+  'ws@8': '^8.23.0'
+
   # image-size is archived upstream and its last release (2.0.2) is affected by
   # CVE-2025-71329 and CVE-2025-71330 with no fixed version available.
   # image-size-next is a drop-in community fork of 2.0.2 carrying those fixes.

@@ -8062,6 +8062,33 @@ const docTemplate = `{
                 }
             }
         },
+        "PipelineErrorView": {
+            "type": "object",
+            "properties": {
+                "docs": {
+                    "type": "string"
+                },
+                "field": {
+                    "type": "string"
+                },
+                "file": {
+                    "description": "File and Field are where in the config it is, when known; Docs a page\nthat tells more, an http(s) URL of at most MaxDocsURL characters.",
+                    "type": "string"
+                },
+                "is_warning": {
+                    "description": "IsWarning: the pipeline ran all the same.",
+                    "type": "boolean"
+                },
+                "message": {
+                    "description": "Message is cut to MaxErrorText characters; \"\u003ctype\u003e error\" when blank.",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type is linter, deprecation, compiler, generic or bad_habit; more may\ncome.",
+                    "type": "string"
+                }
+            }
+        },
         "PipelineOptions": {
             "type": "object",
             "properties": {
@@ -8138,6 +8165,20 @@ const docTemplate = `{
                     "description": "CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each\nleft out until it is so.",
                     "type": "string"
                 },
+                "error": {
+                    "description": "Error is the first error of the pipeline itself, not of a step, cut to\n200 characters: why it did not run or stopped, as its config did not\nparse or a secret may not be used for its event; \"\u003ctype\u003e error\" when\nits text is blank. Set exactly when the pipeline has an error that is\nnot a warning. The summary tells them all, warnings too, in Errors.",
+                    "type": "string"
+                },
+                "errors": {
+                    "description": "Errors are the errors and warnings of the pipeline itself, not of its\nsteps: the errors first, then the warnings, at most MaxPipelineErrors\nin all. ErrorsTotal are how many errors it has, Warnings how many\nwarnings: more than Errors tells when there are more than the cap.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PipelineErrorView"
+                    }
+                },
+                "errors_total": {
+                    "type": "integer"
+                },
                 "eta_s": {
                     "description": "ETAS is how many seconds it will still take, if that is known.",
                     "type": "integer"
@@ -8208,6 +8249,10 @@ const docTemplate = `{
                     "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
                     "type": "string"
                 },
+                "warnings": {
+                    "description": "Warnings are how many warnings the pipeline itself has: of its config,\na deprecated or unwise field. It ran all the same.",
+                    "type": "integer"
+                },
                 "workflows": {
                     "type": "array",
                     "items": {
@@ -8238,6 +8283,10 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "description": "CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each\nleft out until it is so.",
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Error is the first error of the pipeline itself, not of a step, cut to\n200 characters: why it did not run or stopped, as its config did not\nparse or a secret may not be used for its event; \"\u003ctype\u003e error\" when\nits text is blank. Set exactly when the pipeline has an error that is\nnot a warning. The summary tells them all, warnings too, in Errors.",
                     "type": "string"
                 },
                 "eta_s": {
@@ -8306,6 +8355,10 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
                     "type": "string"
+                },
+                "warnings": {
+                    "description": "Warnings are how many warnings the pipeline itself has: of its config,\na deprecated or unwise field. It ran all the same.",
+                    "type": "integer"
                 }
             }
         },

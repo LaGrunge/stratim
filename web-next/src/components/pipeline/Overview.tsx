@@ -27,9 +27,11 @@ import {
   type AttentionGroup,
   kindOf,
 } from '../../lib/model/pipeline';
+import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
 import { CauseCard } from './CauseCard';
+import { PipelineErrors } from './PipelineErrors';
 import { RunDetails, Runs } from './RunDetails';
 import './Overview.css';
 
@@ -40,6 +42,7 @@ export function Overview({
   onOpen,
   now,
   highlight,
+  showWarnings,
 }: {
   p: PipelineSummary;
   groups: AttentionGroup[];
@@ -47,12 +50,15 @@ export function Overview({
   onOpen: (s: Step, at?: number) => void;
   now: number;
   highlight?: number;
+  /** the header's warnings chip was opened: the warnings of the config come first */
+  showWarnings?: boolean;
 }) {
   const first = groups[0]?.first ? groups[0] : undefined;
   const rest = groups.filter((g) => g !== first);
   const { runs, loaded, scope } = useRuns(p);
   const passed = first ? lastPassed(runs, p) : undefined;
-  const workflows = (
+  // a pipeline that did not run has none: no empty card
+  const workflows = p.workflows.length > 0 && (
     <section className="sec wf">
       <h2>
         Workflows <span className="c">{p.workflows.length}</span>
@@ -76,14 +82,16 @@ export function Overview({
   const calm = groups.length === 0 && (k === 'ok' || k === 'flaky' || k === 'skip');
   // it failed, but no step did: say why, never nothing
   const noStep = groups.length === 0 && (k === 'fail' || k === 'killed');
+  const errors = hasPipelineErrors(p);
   return (
     <div className="cols">
       <div className="colL">
+        {showWarnings && !errors && <PipelineErrors p={p} warningsOnly />}
         {calm ? (
           workflows
         ) : (
           <>
-            {noStep && <FailedWithoutStep p={p} />}
+            {errors ? <PipelineErrors p={p} /> : noStep && <FailedWithoutStep p={p} />}
             <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
             <RunningNow p={p} onOpen={onOpen} now={now} />
             {rest.length > 0 && (

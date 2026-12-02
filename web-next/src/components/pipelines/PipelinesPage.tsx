@@ -129,7 +129,17 @@ export function PipelinesPage() {
 }
 
 const estimate = (r: ListRow | undefined) =>
-  !r ? 60 : r.t === 'head' ? (r.first ? 56 : 36) : r.t === 'tail' ? 64 : r.p.failed_steps?.length ? 82 : 61;
+  !r
+    ? 60
+    : r.t === 'head'
+      ? r.first
+        ? 56
+        : 36
+      : r.t === 'tail'
+        ? 64
+        : r.p.failed_steps?.length || r.p.error
+          ? 82
+          : 61;
 
 function ListBody({
   rows,

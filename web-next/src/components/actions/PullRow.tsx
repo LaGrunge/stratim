@@ -26,6 +26,7 @@ import { shortAge } from '../../lib/time';
 import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
 import { Avatar } from '../avatar';
+import { StoppedCause } from '../StoppedCause';
 
 export const pullKey = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
 
@@ -127,6 +128,13 @@ function Sub({ p, me }: { p: PullView; me: string }) {
   switch (p.bucket) {
     case 'fix_ci': {
       const fc = head ? firstCause(head) : undefined;
+      if (!fc && head?.error)
+        return (
+          <div className="s" data-testid="pull-error">
+            {by}
+            <StoppedCause error={head.error} />
+          </div>
+        );
       if (!fc)
         return (
           <div className="s">
@@ -262,6 +270,18 @@ function Move({
         </Link>
       );
     }
+    case 'error':
+      // the pipeline's page, whose overview tells its errors
+      return (
+        <Link
+          className={cls + ' solid'}
+          to="/r/$owner/$repo/p/$number"
+          params={{ ...repoParams(p.repo), number: String(head!.number) }}
+          data-testid="open-error"
+        >
+          {m.label}
+        </Link>
+      );
     case 'restart':
       return (
         <button type="button" className={cls} onClick={() => onRestart(p)} data-testid="restart-failed">

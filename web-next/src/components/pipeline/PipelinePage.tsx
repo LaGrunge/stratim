@@ -123,6 +123,8 @@ function PipelineView({
   const counts = useMemo(() => countSteps(p), [p]);
   const groups = useMemo(() => attention(p, causes), [p, causes]);
   const [wide, setWide] = useState(false);
+  const [warnings, setWarnings] = useState(false);
+  const toggleWarnings = useCallback(() => setWarnings((w) => !w), []);
 
   useEffect(() => {
     for (const g of groups) if (g.cause) for (const s of g.steps) markOnce('cause:shown:' + s.id);
@@ -139,8 +141,18 @@ function PipelineView({
 
   return (
     <>
-      <Header p={p} owner={owner} repo={repo} now={now} counts={counts} compact={!!open} />
-      <StepBar p={p} counts={counts} compact={!!open} />
+      <Header
+        p={p}
+        owner={owner}
+        repo={repo}
+        now={now}
+        counts={counts}
+        compact={!!open}
+        warningsOpen={warnings}
+        onWarnings={open ? undefined : toggleWarnings}
+      />
+      {/* one that did not run has no steps: its errors come right under the header */}
+      {p.workflows.length > 0 && <StepBar p={p} counts={counts} compact={!!open} />}
       {open ? (
         <div className={'open' + (wide ? ' wide' : '')}>
           {!wide && <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />}
@@ -167,6 +179,7 @@ function PipelineView({
           onOpen={openStep}
           now={now}
           highlight={link && !link.step ? link.workflow.id : undefined}
+          showWarnings={warnings}
         />
       )}
     </>
