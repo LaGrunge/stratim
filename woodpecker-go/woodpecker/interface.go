@@ -109,6 +109,18 @@ type Client interface {
 	// one of the newest pipeline first, from API v2.
 	UserRepos(opt UserReposOptions) (*RepoViewList, error)
 
+	// Pulls lists the open pull requests of repos with the CI of their head
+	// commits, from API v2.
+	Pulls(opt PullsOptions) (*PullList, error)
+
+	// Pull returns a pull request with its pipelines across its commits,
+	// from API v2.
+	Pull(owner, name string, number int64) (*PullDetail, error)
+
+	// Heads lists the default branches and crons of repos with their last
+	// runs, from API v2.
+	Heads(opt HeadsOptions) (*HeadList, error)
+
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.
 	PipelineSummary(pipelineID int64) (*PipelineSummary, error)

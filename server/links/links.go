@@ -24,7 +24,12 @@ import (
 	"sync/atomic"
 )
 
-// NextPath is where the new UI, web-next, is served, under the root path.
+// LegacyPath is where the old UI is served, under the root path, since the
+// new UI, web-next, took its place at the root.
+const LegacyPath = "/legacy"
+
+// NextPath is where the new UI was served while it stood beside the old
+// one; its links still lead there and are sent on to the root.
 const NextPath = "/next"
 
 // nextNotServed tells the web server found no new UI to serve; until it
@@ -42,7 +47,7 @@ func NextServed() bool { return !nextNotServed.Load() }
 // workflow with the pid if it is not 0. The host is the server's, with its
 // root path.
 func PipelineURL(host, owner, name string, number int64, workflowPID int) string {
-	link := fmt.Sprintf("%s%s/r/%s/%s/p/%d", host, NextPath, url.PathEscape(owner), url.PathEscape(name), number)
+	link := fmt.Sprintf("%s/r/%s/%s/p/%d", host, url.PathEscape(owner), url.PathEscape(name), number)
 	if workflowPID == 0 {
 		return link
 	}
@@ -52,18 +57,25 @@ func PipelineURL(host, owner, name string, number int64, workflowPID int) string
 // OldPipelineURL is the link of a pipeline's page in the old UI, opened on
 // the workflow with the pid if it is not 0.
 func OldPipelineURL(host string, repoID, number int64, workflowPID int) string {
-	link := fmt.Sprintf("%s/repos/%d/pipeline/%d", host, repoID, number)
+	link := fmt.Sprintf("%s%s/repos/%d/pipeline/%d", host, LegacyPath, repoID, number)
 	if workflowPID == 0 {
 		return link
 	}
 	return fmt.Sprintf("%s/%d", link, workflowPID)
 }
 
-// StatusPipelineURL is the link of a pipeline's page a commit status leads
-// to: in the new UI when it is served, else in the old one.
-func StatusPipelineURL(host string, repoID int64, owner, name string, number int64, workflowPID int) string {
-	if NextServed() {
-		return PipelineURL(host, owner, name, number, workflowPID)
+// PipelinePageURL is the link of a pipeline's page the server hands out, in
+// commit statuses, API v2 and badges: in the new UI when it is served, else
+// in the old one.
+func PipelinePageURL(host string, repoID int64, owner, name string, number int64, workflowPID int) string {
+	return PageURL(!NextServed(), host, repoID, owner, name, number, workflowPID)
+}
+
+// PageURL is the link of a pipeline's page: in the old UI if old, else in
+// the new one.
+func PageURL(old bool, host string, repoID int64, owner, name string, number int64, workflowPID int) string {
+	if old {
+		return OldPipelineURL(host, repoID, number, workflowPID)
 	}
-	return OldPipelineURL(host, repoID, number, workflowPID)
+	return PipelineURL(host, owner, name, number, workflowPID)
 }

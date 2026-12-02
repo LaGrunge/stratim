@@ -44,14 +44,19 @@ func failingPipeline(steps int, name string) *model.Pipeline {
 
 func TestPipelineViewFailed(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r", ForgeURL: "https://forge.example.test/o/r"}
-	v := newPipelineView(repo, failingPipeline(8, "test"), pipelineInputs{links: links{host: "https://ci"}, now: time.Now()})
+	v := newPipelineView(repo, failingPipeline(8, "test"), pipelineInputs{links: repoLinks{host: "https://ci"}, now: time.Now()})
 	assert.Equal(t, 8, v.StepsFailed, "every failure counted")
 	require.Len(t, v.FailedSteps, MaxFailedSteps, "the first of them told")
 	assert.Equal(t, int64(100), v.FailedSteps[0].ID)
 	assert.Empty(t, v.FailedSteps[0].Error, "without its error")
 	assert.Equal(t, 2, *v.FailedSteps[0].ExitCode)
 	assert.Equal(t, int64(60), *v.FailedSteps[0].DurationS)
-	assert.Equal(t, "https://ci/repos/7/pipeline/3", v.URL)
+	assert.Equal(t, "https://ci/r/o/r/p/3", v.URL)
+	old := newPipelineView(repo, failingPipeline(1, "test"), pipelineInputs{links: repoLinks{host: "https://ci", old: true}, now: time.Now()})
+	assert.Equal(t, "https://ci/legacy/repos/7/pipeline/3", old.URL, "the old UI's page when the new one is not served")
+	nested := &model.Repo{ID: 8, FullName: "grp/sub/r"}
+	assert.Equal(t, "https://ci/r/grp%2Fsub/r/p/3", newPipelineView(nested, failingPipeline(1, "test"), pipelineInputs{links: repoLinks{host: "https://ci"}, now: time.Now()}).URL,
+		"an owner with slashes")
 	assert.Empty(t, v.CommitURL, "a forge that tells no links")
 	assert.Empty(t, v.PullRequestURL, "not a pull request")
 
@@ -91,7 +96,7 @@ func TestPipelineViewLinks(t *testing.T) {
 		ID: 1, Number: 3, Event: model.EventPull, Commit: "abc", PullRequest: "12", Status: model.StatusRunning,
 		ForgeURL: "https://forge.example.test/o/r/pull/12", Title: "a title\nmore",
 	}
-	l := links{host: "https://ci", commitURL: func(r *model.Repo, sha string) string {
+	l := repoLinks{host: "https://ci", commitURL: func(r *model.Repo, sha string) string {
 		return fmt.Sprintf("https://forge.example.test/%s/commit/%s", r.FullName, sha)
 	}}
 	v := newPipelineView(repo, p, pipelineInputs{links: l, now: time.Now()})
@@ -130,7 +135,7 @@ func TestWaitResultIsSmall(t *testing.T) {
 	p := failingPipeline(MaxFailedSteps+3, long)
 	p.ID, p.Number, p.Branch, p.Title, p.Started, p.Finished = 1<<62, 1<<62, long, long, 1<<40, 1<<41
 	p.Event, p.PullRequest, p.ForgeURL, p.Commit, p.Author = model.EventPull, "123456789", "https://forge.example.test/"+strings.Repeat("p", 200), strings.Repeat("f", 64), long
-	l := links{host: "https://ci.example.test", commitURL: func(r *model.Repo, sha string) string { return r.ForgeURL + "/commit/" + sha }}
+	l := repoLinks{host: "https://ci.example.test", commitURL: func(r *model.Repo, sha string) string { return r.ForgeURL + "/commit/" + sha }}
 	v := newPipelineView(repo, p, pipelineInputs{links: l, now: time.Now()})
 	assert.Equal(t, long, v.Repo, "a view does not cut names")
 

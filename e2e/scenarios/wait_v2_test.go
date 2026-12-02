@@ -111,7 +111,7 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 		StepsTotal: 3, StepsOK: 3, URL: result.Pipeline.URL,
 	}, result.Pipeline)
 	assert.NotEmpty(t, result.Pipeline.FinishedAt)
-	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/repos/%d/pipeline/1", env.Fixtures.Repo.ID))
+	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/r/%s/%s/p/1", env.Fixtures.Repo.Owner, env.Fixtures.Repo.Name))
 	require.NotNil(t, result.Event)
 	e := *result.Event
 	assert.Equal(t, events.PipelineFinished, e.Type)

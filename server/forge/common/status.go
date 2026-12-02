@@ -21,8 +21,8 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/web/links"
 )
 
 func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow) string {
@@ -106,5 +106,5 @@ func GetPipelineStatusURL(repo *model.Repo, pipeline *model.Pipeline, workflow *
 	if workflow != nil {
 		pid = workflow.PID
 	}
-	return links.StatusPipelineURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipeline.Number, pid)
+	return links.PipelinePageURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipeline.Number, pid)
 }

@@ -25,6 +25,7 @@ import {
   matchesQuery,
   moveSelection,
   REPO_RE,
+  repoParams,
   scopeFilter,
   uniqueItems,
   validateListSearch,
@@ -279,5 +280,14 @@ describe('keyboard selection', () => {
   it('a selection whose pipeline left the list starts again at the top', () => {
     expect(moveSelection(rows, 99999, 1)).toBe(ids[0]);
     expect(moveSelection([], undefined, 1)).toBeUndefined();
+  });
+});
+
+describe('repoParams', () => {
+  it('splits a full name into the owner and the name', () => {
+    expect(repoParams('LaGrunge/stratim')).toEqual({ owner: 'LaGrunge', repo: 'stratim' });
+  });
+  it('keeps the slashes of an owner, as GitLab groups have them', () => {
+    expect(repoParams('grp/sub/proj')).toEqual({ owner: 'grp/sub', repo: 'proj' });
   });
 });

@@ -375,13 +375,34 @@ func (g *GitLab) PullRequests(ctx context.Context, u *model.User, r *model.Repo,
 	}
 
 	result := make([]*model.PullRequest, len(pullRequests))
-	for i := range pullRequests {
-		result[i] = &model.PullRequest{
-			Index: model.ForgeRemoteID(strconv.Itoa(int(pullRequests[i].IID))),
-			Title: pullRequests[i].Title,
-		}
+	for i, mr := range pullRequests {
+		result[i] = toPullRequest(mr)
 	}
 	return result, err
+}
+
+// toPullRequest is an open merge request as GitLab lists it, the parts it
+// leaves out empty.
+func toPullRequest(mr *gitlab.BasicMergeRequest) *model.PullRequest {
+	out := &model.PullRequest{
+		Index:        model.ForgeRemoteID(strconv.Itoa(int(mr.IID))),
+		Title:        mr.Title,
+		Draft:        mr.Draft,
+		HeadSHA:      mr.SHA,
+		SourceBranch: mr.SourceBranch,
+		TargetBranch: mr.TargetBranch,
+		URL:          mr.WebURL,
+	}
+	if mr.Author != nil {
+		out.Author = mr.Author.Username
+	}
+	if mr.CreatedAt != nil {
+		out.CreatedAt = mr.CreatedAt.Unix()
+	}
+	if mr.UpdatedAt != nil {
+		out.UpdatedAt = mr.UpdatedAt.Unix()
+	}
+	return out
 }
 
 // File fetches a file from the forge repository and returns in string format.

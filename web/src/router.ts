@@ -372,10 +372,10 @@ const routes: RouteRecordRaw[] = [
   },
 ];
 
-const { rootPath } = useConfig();
+const { uiPath } = useConfig();
 const router = createRouter({
   history: createWebHistory(),
-  routes: routes.map((r) => ({ ...r, path: `${rootPath}${r.path}` })),
+  routes: routes.map((r) => ({ ...r, path: `${uiPath}${r.path}` })),
 });
 
 router.beforeEach(async (to, _, next) => {

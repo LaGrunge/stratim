@@ -156,7 +156,7 @@ func TestPipelinesV2Pages(t *testing.T) {
 			Status: "failure", ExitCode: new(1), StartedAt: "1970-01-01T00:01:40Z", FinishedAt: "1970-01-01T00:02:40Z",
 			DurationS: new(int64(60)),
 		}},
-		URL:            fmt.Sprintf("%s/repos/%d/pipeline/%d", testHost, env.mine.ID, ps[1].Number),
+		URL:            fmt.Sprintf("%s/r/me/mine/p/%d", testHost, ps[1].Number),
 		PullRequestURL: "https://forge.example.test/me/mine/pull/7",
 	}, failed)
 	assert.Equal(t, "first", fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&commit=aaaa1111").Items[0].Title, "the first line")
@@ -509,7 +509,7 @@ func TestPipelinesV2ManyRepos(t *testing.T) {
 	require.Len(t, page.Items, 2)
 	assert.Equal(t, []string{"other/open", "me/mine"}, []string{page.Items[0].Repo, page.Items[1].Repo}, "each item tells its repo")
 	assert.Equal(t, env.open.ID, page.Items[0].RepoID)
-	assert.Contains(t, page.Items[0].URL, fmt.Sprintf("/repos/%d/pipeline/", env.open.ID), "and its link")
+	assert.Contains(t, page.Items[0].URL, "/r/"+env.open.FullName+"/p/", "and its link")
 
 	// a repo the user may not read, or that is not: not found, which one told
 	for _, query := range []string{"repo=me/mine&repo=other/theirs", "repo=me/mine,nobody/nothing"} {

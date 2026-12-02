@@ -137,7 +137,7 @@ func streamEvents(c *gin.Context, hub *events.Hub) {
 	}
 	hello := events.Hello{
 		V:      events.SchemaVersion,
-		Server: server.Config.Server.Host + server.Config.Server.RootPath,
+		Server: server.Config.Server.Host,
 		Epoch:  start.Epoch,
 		Head:   start.Head,
 		Oldest: start.Oldest,

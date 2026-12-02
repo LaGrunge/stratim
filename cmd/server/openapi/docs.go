@@ -5226,6 +5226,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/heads": {
+            "get": {
+                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs or waits. The red rows come first, then the running.\nWith If-None-Match and the ETag of a list that did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "List the default branches and crons with their last runs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/HeadList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/health/slo": {
             "get": {
                 "description": "For each objective of the server, the observations of its SLI in the last hour, up to a minute more (less while the server has run less long): how many, the share within the target, and the quantile of the objective, estimated from the histogram's buckets. An objective holds while its share within the target is at least its quantile; status is breach if one does not, no_data for one without observations.",
@@ -5801,6 +5858,141 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/pulls": {
+            "get": {
+                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as their forges\nlist them (kept for a minute), each with the newest pipeline on its head commit and the bucket its CI\nputs it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the longest waiting\nfirst. author keeps those of one forge login; the counts are of all. A repo whose forge did not\nanswer is told in errors. With If-None-Match and the ETag of a list that did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pull requests"
+                ],
+                "summary": "List the open pull requests with their CI",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the forge login of an author",
+                        "name": "author",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PullList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/pulls/{owner}/{name}/{number}": {
+            "get": {
+                "description": "A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head\nlast, each pipeline with its workflows. state is open when the forge lists it open, unknown when only\nits pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that\ndid not change, 304. The owner may hold slashes, as GitLab's groups do.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pull requests"
+                ],
+                "summary": "Get a pull request with its checks across its commits",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the owner of the repo",
+                        "name": "owner",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the name of the repo",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the number of the pull request",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PullDetail"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -6452,6 +6644,23 @@ const docTemplate = `{
                 }
             }
         },
+        "Bucket": {
+            "type": "string",
+            "enum": [
+                "fix_ci",
+                "rerun_ci",
+                "approve",
+                "running",
+                "green"
+            ],
+            "x-enum-varnames": [
+                "BucketFixCI",
+                "BucketRerunCI",
+                "BucketApprove",
+                "BucketRunning",
+                "BucketGreen"
+            ]
+        },
         "CancelInfo": {
             "type": "object",
             "properties": {
@@ -6838,6 +7047,21 @@ const docTemplate = `{
                 }
             }
         },
+        "FailedStepRef": {
+            "type": "object",
+            "properties": {
+                "cause_title": {
+                    "description": "CauseTitle is text of the log.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "Feed": {
             "type": "object",
             "properties": {
@@ -6978,6 +7202,78 @@ const docTemplate = `{
                     "$ref": "#/definitions/model.ForgeType"
                 },
                 "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "HeadList": {
+            "type": "object",
+            "properties": {
+                "event_id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/HeadView"
+                    }
+                }
+            }
+        },
+        "HeadView": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "failed_steps": {
+                    "description": "FailedSteps are those of the newest red run when the row is red.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepView"
+                    }
+                },
+                "kind": {
+                    "description": "Kind is branch or cron.",
+                    "type": "string"
+                },
+                "last_green": {
+                    "$ref": "#/definitions/PipelineRef"
+                },
+                "name": {
+                    "description": "Name is the branch's or the cron's.",
+                    "type": "string"
+                },
+                "next_at": {
+                    "type": "string"
+                },
+                "red_since": {
+                    "description": "RedSince is the first red run of the red runs up to now, however far\nback; LastGreen the newest green run, told when the row is red.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PipelineRef"
+                        }
+                    ]
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "description": "Runs are the last HeadRuns runs, the oldest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RunCell"
+                    }
+                },
+                "schedule": {
+                    "description": "Schedule and NextAt are a cron's, told to those who may push.",
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is that of the newest run that ended green or red, or running\nwhile the newest run runs or waits (to start, or for an approval);\nnone without one.",
                     "type": "string"
                 }
             }
@@ -7804,6 +8100,20 @@ const docTemplate = `{
                 }
             }
         },
+        "PipelineRef": {
+            "type": "object",
+            "properties": {
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                }
+            }
+        },
         "PipelineSummary": {
             "type": "object",
             "properties": {
@@ -7991,14 +8301,231 @@ const docTemplate = `{
                 }
             }
         },
+        "PullAttempt": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "description": "Attempt is its number among the pipelines of the commit, from 1.",
+                    "type": "integer"
+                },
+                "pipeline": {
+                    "$ref": "#/definitions/PipelineView"
+                },
+                "superseded": {
+                    "description": "Superseded marks one that was stopped while a newer pipeline of the\npull request was made: not red.",
+                    "type": "boolean"
+                },
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkflowCell"
+                    }
+                }
+            }
+        },
+        "PullCommit": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PullAttempt"
+                    }
+                },
+                "is_head": {
+                    "type": "boolean"
+                },
+                "sha": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title is the first line of its message, as its newest pipeline tells.",
+                    "type": "string"
+                }
+            }
+        },
+        "PullCounts": {
+            "type": "object",
+            "properties": {
+                "approve": {
+                    "type": "integer"
+                },
+                "fix_ci": {
+                    "type": "integer"
+                },
+                "green": {
+                    "type": "integer"
+                },
+                "rerun_ci": {
+                    "type": "integer"
+                },
+                "running": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "PullDetail": {
+            "type": "object",
+            "properties": {
+                "commits": {
+                    "description": "Commits are those with pipelines, the oldest first, and the head last,\nalso when no pipeline ran on it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PullCommit"
+                    }
+                },
+                "event_id": {
+                    "type": "integer"
+                },
+                "pull": {
+                    "$ref": "#/definitions/PullView"
+                },
+                "rows": {
+                    "description": "Rows are the names of the workflows of all attempts: those that\nfailed in the newest attempt on the head first, then the others in\nthe order they first ran.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "PullList": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "$ref": "#/definitions/PullCounts"
+                },
+                "errors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RepoError"
+                    }
+                },
+                "event_id": {
+                    "description": "EventID is the event the list is as it was after.",
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PullView"
+                    }
+                }
+            }
+        },
         "PullRequest": {
             "type": "object",
             "properties": {
+                "author": {
+                    "description": "Author is the forge login of who opened it.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt and UpdatedAt are unix seconds, 0 when not told.",
+                    "type": "integer"
+                },
+                "draft": {
+                    "type": "boolean"
+                },
+                "head_sha": {
+                    "description": "HeadSHA is the sha of the newest commit of its source branch.",
+                    "type": "string"
+                },
                 "index": {
+                    "type": "string"
+                },
+                "source_branch": {
+                    "type": "string"
+                },
+                "target_branch": {
                     "type": "string"
                 },
                 "title": {
                     "type": "string"
+                },
+                "updated_at": {
+                    "type": "integer"
+                },
+                "url": {
+                    "description": "URL is its page on the forge.",
+                    "type": "string"
+                }
+            }
+        },
+        "PullView": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "description": "Attempt counts the pipelines of the pull request on its head commit;\n0 when none ran.",
+                    "type": "integer"
+                },
+                "author": {
+                    "type": "string"
+                },
+                "bucket": {
+                    "$ref": "#/definitions/Bucket"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "draft": {
+                    "type": "boolean"
+                },
+                "head": {
+                    "description": "Head is the newest pipeline of the pull request on its head commit.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PipelineView"
+                        }
+                    ]
+                },
+                "head_sha": {
+                    "description": "HeadSHA is the whole sha of the newest commit of the pull request.",
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "Since is when it came to its bucket: when its head pipeline finished,\nor was made; when it was updated if no pipeline ran on its head.",
+                    "type": "string"
+                },
+                "source_branch": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is told by the page of one pull request only: open when the\nforge lists it open, unknown when only its pipelines tell of it.",
+                    "type": "string"
+                },
+                "target_branch": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title is the forge's title of it: text of whoever wrote it.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is its page on the forge.",
+                    "type": "string"
+                },
+                "workflows": {
+                    "description": "Workflows are those of Head, the worst first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkflowChip"
+                    }
                 }
             }
         },
@@ -8198,6 +8725,18 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "$ref": "#/definitions/RepoVisibility"
+                }
+            }
+        },
+        "RepoError": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code is forge_unavailable.",
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
                 }
             }
         },
@@ -8477,6 +9016,34 @@ const docTemplate = `{
                 },
                 "workflow_id": {
                     "type": "integer"
+                }
+            }
+        },
+        "RunCell": {
+            "type": "object",
+            "properties": {
+                "cause_title": {
+                    "description": "CauseTitle is the cause of its first failed step, once found: text of\nthe log.",
+                    "type": "string"
+                },
+                "duration_s": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title is the first line of its commit's message: text of who wrote it.",
+                    "type": "string"
                 }
             }
         },
@@ -9049,6 +9616,47 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "login": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkflowCell": {
+            "type": "object",
+            "properties": {
+                "duration_s": {
+                    "description": "DurationS is how long it ran, once it ended.",
+                    "type": "integer"
+                },
+                "failed_step": {
+                    "description": "FailedStep is its first step that failed, its failure not ignored.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/FailedStepRef"
+                        }
+                    ]
+                },
+                "flaky": {
+                    "description": "Flaky marks one that succeeded after it failed in an earlier attempt\nof the same commit.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkflowChip": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 }
             }

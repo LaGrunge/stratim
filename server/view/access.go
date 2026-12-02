@@ -162,6 +162,24 @@ func (a *Access) canRead(repo *model.Repo) bool {
 	return allowed
 }
 
+// CanPush tells whether the user may push to the repo by the permission
+// stored, as the routes that need push count it; a bot token also needs
+// the restart scope, its owner's permission counting. An error is none.
+func (a *Access) CanPush(repo *model.Repo) bool {
+	if a.bot != nil && (!a.bot.HasScope(model.BotScopeRestart) || !a.bot.AllowsRepo(repo.ID)) {
+		return false
+	}
+	if a.user == nil {
+		return false
+	}
+	stored, err := a.store.PermFind(a.user, repo)
+	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
+		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
+		return false
+	}
+	return perm.EffectivePerm(a.user, repo, stored).Push
+}
+
 // CachedAllowed tells whether the user may read the repo by what was looked
 // up and is still trusted, without a look up: false when nothing is.
 func (a *Access) CachedAllowed(repoID int64) bool {

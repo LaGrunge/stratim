@@ -15,10 +15,14 @@
 // A typed client of API v2 and the TanStack Query keys and options built on it.
 import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
+import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
   ExplainResult,
+  HeadList,
   LogMeta,
+  PullDetail,
+  PullList,
   LogWindow,
   Pipeline,
   PipelinePage,
@@ -45,7 +49,22 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
   });
+  if (res.status === 401) toLogin();
   return answer<T>(res);
+}
+
+let leaving = false;
+
+/**
+ * The session ended (a read answered 401): to the server's login, which
+ * brings the browser back signed in. Once: a page's other reads that fail
+ * meanwhile do not start it again.
+ */
+function toLogin() {
+  if (leaving || typeof window === 'undefined') return;
+  leaving = true;
+  clearSnapshots();
+  window.location.assign(apiPath('login'));
 }
 
 /** The body of an answer, or its API v2 error as an HttpError. */
@@ -106,6 +125,12 @@ export function qs(params: Record<string, Param>): string {
   return s ? '?' + s : '';
 }
 
+/** The query of GET /api/v2/pulls. */
+export interface PullsQuery {
+  repo?: string[];
+  author?: string;
+}
+
 /** Pipelines a page of the list asks for. */
 export const LIST_PAGE = 40;
 
@@ -133,6 +158,13 @@ export const api = {
     },
     signal?: AbortSignal,
   ) => get<LogWindow>(`api/v2/steps/${stepId}/log` + qs(q), signal),
+  /** Open pull requests with their head pipelines; author is a forge login, none = everybody's. */
+  pulls: (query: PullsQuery, signal?: AbortSignal) => get<PullList>('api/v2/pulls' + qs({ ...query }), signal),
+  /** One pull request: its commits, their attempts and the checks of each. */
+  pull: (repo: string, number: number, signal?: AbortSignal) =>
+    get<PullDetail>(`api/v2/pulls/${repo.split('/').map(encodeURIComponent).join('/')}/${number}`, signal),
+  /** The default branches and the crons of the repositories, with their last runs. */
+  heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** 201: the new pipeline's summary. */
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
@@ -197,6 +229,12 @@ export const keys = {
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
   log: (stepId: number) => ['log', stepId] as const,
   logPage: (stepId: number, page: number) => ['log', stepId, page] as const,
+  allPulls: ['pulls'] as const,
+  pulls: (query: PullsQuery) => ['pulls', query] as const,
+  allPull: ['pull'] as const,
+  pull: (repo: string, number: number) => ['pull', repo, number] as const,
+  allHeads: ['heads'] as const,
+  heads: (repo: readonly string[]) => ['heads', repo] as const,
 };
 
 /**
@@ -277,6 +315,28 @@ export const q = {
       queryFn: ({ signal }) => api.logMeta(stepId, signal),
       staleTime: running ? 0 : Infinity,
       refetchInterval: running ? 3000 : false,
+    }),
+  /**
+   * Open pull requests: kept current by the event stream (read again a moment
+   * after a pipeline of a repository in scope changes), not on a revisit.
+   */
+  pulls: (query: PullsQuery) =>
+    queryOptions({
+      queryKey: keys.pulls(query),
+      queryFn: ({ signal }) => api.pulls(query, signal),
+      staleTime: 60_000,
+    }),
+  pull: (repo: string, number: number) =>
+    queryOptions({
+      queryKey: keys.pull(repo, number),
+      queryFn: ({ signal }) => api.pull(repo, number, signal),
+      staleTime: 60_000,
+    }),
+  heads: (repo: readonly string[]) =>
+    queryOptions({
+      queryKey: keys.heads(repo),
+      queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
+      staleTime: 60_000,
     }),
   /** A page of the log: final once the step ended; a running step's last page still grows. */
   logPage: (stepId: number, page: number, running = false) =>

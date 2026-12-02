@@ -17,16 +17,16 @@
 // data.ts, so that the list has days to scroll through and filters to try.
 // Runs under plain Node (type stripping): erasable TypeScript only.
 import type { Cause, PipelineSummary, Step, Workflow } from '../src/lib/api/types.ts';
-import { hash, logs, logSpec, REPO, REPO_ID } from './data.ts';
+import { hash, logs, logSpec, ME, MTR_CAUSE_TITLE, GTEST_CAUSE_TITLE, REPO, REPO_ID, SHAPES } from './data.ts';
 
 export const STR_REPO = 'LaGrunge/stratim';
 export const STR_REPO_ID = 5;
 export const REPOS: Record<string, number> = { [REPO]: REPO_ID, [STR_REPO]: STR_REPO_ID };
-export const ME = 'LaGrunge';
+export { ME };
 const SERVER = 'https://stratim.example.net';
 
 export type Trigger = 'push' | 'pull_request' | 'cron' | 'manual';
-type LightStatus = 'success' | 'failure' | 'running' | 'pending' | 'killed';
+type LightStatus = 'success' | 'failure' | 'running' | 'pending' | 'killed' | 'blocked';
 
 export interface Light {
   id: number;
@@ -49,6 +49,8 @@ export interface Light {
   failed?: { wf: number; step: number; cause?: Cause }[];
   /** running: the share of steps done */
   done?: number;
+  /** the commit, when it must be a given one (the attempts of a pull request) */
+  commit?: string;
 }
 
 const STR_STEPS = [
@@ -287,7 +289,7 @@ function week(): Omit<Light, 'id'>[] {
   const out: Omit<Light, 'id'>[] = [];
   let col = 4515;
   let str = 179;
-  const taken = new Set([4509, 4502]);
+  const taken = new Set([4509, 4502, 4513]);
   for (let i = 0; i < 110; i++) {
     const h = hash(i + 77);
     const isCol = h % 3 !== 0;
@@ -343,7 +345,104 @@ function week(): Omit<Light, 'id'>[] {
   return out;
 }
 
-export const LIGHTS: Light[] = [...HEAD, ...week()].map((l, i) => ({ ...l, id: 20_000 + i }));
+/** The first commit of the column of attempts of a pull request with many (PR #3240). */
+export const MANY_PR = '3240';
+export const MANY_ATTEMPTS = 30;
+
+/** Pipelines of the open pull requests (pulls.ts) that the week does not make. */
+function pulls(): Omit<Light, 'id'>[] {
+  const mtrCause: Cause = { kind: 'mtr', title: MTR_CAUSE_TITLE, line: 18_402, confidence: 'high', untrusted: true };
+  const pr3312 = {
+    repo: REPO,
+    title: 'MCOL-5512 Fix join pushdown for outer joins',
+    author: ME,
+    trigger: 'pull_request' as const,
+    branch: 'stable-23.10',
+    source: 'feat/mcol-5512',
+    pr: '3312',
+    workflows: COL_WFS,
+    steps: COL_STEPS,
+  };
+  const out: Omit<Light, 'id'>[] = [
+    // #3312, attempt 1 on its head 3f2a1c9: the same failures as #4518, and autopilot (a flake: it passed in #4518)
+    {
+      ...pr3312,
+      number: 4513,
+      commit: SHAPES[0]!.commit,
+      status: 'failure',
+      ago: 62 * MIN,
+      dur: 47 * MIN + 30,
+      failed: [
+        {
+          wf: 0,
+          step: 4,
+          cause: { kind: 'gtest', title: GTEST_CAUSE_TITLE, line: 6120, confidence: 'high', untrusted: true },
+        },
+        { wf: 1, step: 12, cause: mtrCause },
+        { wf: 2, step: 10, cause: mtr('autopilot', 'mcs4049_cpimport_concurrency [ fail ] — lost connection') },
+        { wf: 3, step: 12, cause: mtrCause },
+      ],
+    },
+    // #3318 from a fork: its run waits for a maintainer's approval
+    {
+      number: 4524,
+      repo: REPO,
+      title: 'MCOL-5523 Docs for cpimport flags',
+      author: 'anna',
+      trigger: 'pull_request',
+      branch: 'stable-23.10',
+      source: 'anna:docs/cpimport',
+      pr: '3318',
+      status: 'blocked',
+      ago: 2 * MIN,
+      dur: 45 * MIN,
+      workflows: COL_WFS,
+      steps: COL_STEPS,
+    },
+    // #3301: its last run was stopped by hand; nothing says whether the head is green
+    {
+      number: 4400,
+      repo: REPO,
+      title: 'MCOL-5401 cmapi TLS reload',
+      author: ME,
+      trigger: 'pull_request',
+      branch: 'stable-23.10',
+      source: 'feat/mcol-5401',
+      pr: '3301',
+      status: 'killed',
+      ago: 9 * 24 * HOUR,
+      dur: 21 * MIN,
+      workflows: COL_WFS,
+      steps: COL_STEPS,
+    },
+  ];
+  // #3240: 30 attempts over 6 commits, 10 to 12 days ago (the matrix of a long PR)
+  for (let i = 0; i < MANY_ATTEMPTS; i++) {
+    const commit = Math.floor(i / 5);
+    const h = hash(i + 501);
+    const fail = h % 3 === 0 || i === MANY_ATTEMPTS - 1;
+    out.push({
+      number: 4370 + i,
+      repo: REPO,
+      title: 'MCOL-5390 Rework the extent map locks',
+      author: 'rsergeev',
+      trigger: 'pull_request',
+      branch: 'stable-23.10',
+      source: 'feat/mcol-5390',
+      pr: MANY_PR,
+      commit: `5390${String(commit).padStart(3, '0')}ab${'0'.repeat(30)}`,
+      status: fail ? 'failure' : 'success',
+      ago: 12 * 24 * HOUR - i * 1.5 * HOUR,
+      dur: 44 * MIN + (h % (6 * MIN)),
+      workflows: COL_WFS,
+      steps: COL_STEPS,
+      failed: fail ? [{ wf: h % 6, step: 8 + (h % 20), cause: COL_CAUSES[h % COL_CAUSES.length] }] : undefined,
+    });
+  }
+  return out;
+}
+
+export const LIGHTS: Light[] = [...HEAD, ...week(), ...pulls()].map((l, i) => ({ ...l, id: 20_000 + i }));
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -352,14 +451,15 @@ export function buildLight(l: Light, now: number): PipelineSummary {
   const repoId = REPOS[l.repo]!;
   let started: number;
   let finished: number | undefined;
-  if (l.status === 'pending')
+  const waiting = l.status === 'pending' || l.status === 'blocked';
+  if (waiting)
     started = now + l.ago * 1000; // not yet
   else if (l.status === 'running') started = now - l.ago * 1000;
   else {
     finished = now - l.ago * 1000;
     started = finished - l.dur * 1000;
   }
-  const created = (l.status === 'pending' ? now - l.ago * 1000 : started) - 40_000;
+  const created = (waiting ? now - l.ago * 1000 : started) - 40_000;
   const per = l.dur / l.steps.length;
   let seq = 0;
   const workflows: Workflow[] = l.workflows.map((wf, wi) => {
@@ -370,7 +470,7 @@ export function buildLight(l: Light, now: number): PipelineSummary {
       const d = Math.max(3, Math.round(per * (0.6 + (hash(id) % 80) / 100)));
       const t0 = started + si * per * 1000;
       const failed = l.failed?.find((f) => f.wf === wi && f.step === si);
-      if (l.status === 'pending') {
+      if (waiting) {
         s.status = 'pending';
       } else if (l.status === 'running') {
         const doneUpTo = Math.floor((l.done ?? 0.5) * l.steps.length);
@@ -394,7 +494,7 @@ export function buildLight(l: Light, now: number): PipelineSummary {
       ? 'failure'
       : steps.some((s) => s.status === 'killed')
         ? 'killed'
-        : l.status === 'running' || l.status === 'pending'
+        : l.status === 'running' || waiting
           ? l.status
           : 'success';
     return { id: wid, name: wf, status, steps };
@@ -410,13 +510,14 @@ export function buildLight(l: Light, now: number): PipelineSummary {
     branch: l.branch,
     source_branch: l.source,
     target_branch: l.trigger === 'pull_request' ? l.branch : undefined,
-    commit: (hash(l.id) * 2654435761).toString(16).padStart(8, '0').slice(0, 8) + 'c0ffee' + String(l.number),
+    commit:
+      l.commit ?? (hash(l.id) * 2654435761).toString(16).padStart(8, '0').slice(0, 8) + 'c0ffee' + String(l.number),
     pull_request: l.pr,
     title: l.title,
     author: l.author,
     status: l.status,
     created_at: iso(created),
-    started_at: l.status === 'pending' ? undefined : iso(started),
+    started_at: waiting ? undefined : iso(started),
     finished_at: finished === undefined ? undefined : iso(finished),
     eta_s: l.status === 'running' ? Math.max(60, Math.round(l.dur - l.ago)) : undefined,
     steps_total: all.length,

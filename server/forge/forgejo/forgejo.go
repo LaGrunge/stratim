@@ -492,13 +492,36 @@ func (c *Forgejo) PullRequests(ctx context.Context, u *model.User, r *model.Repo
 	}
 
 	result := make([]*model.PullRequest, len(pullRequests))
-	for i := range pullRequests {
-		result[i] = &model.PullRequest{
-			Index: model.ForgeRemoteID(strconv.Itoa(int(pullRequests[i].Index))),
-			Title: pullRequests[i].Title,
-		}
+	for i, pr := range pullRequests {
+		result[i] = toPullRequest(pr)
 	}
 	return result, err
+}
+
+// toPullRequest is an open pull request as the forge lists it, the parts it
+// leaves out empty.
+func toPullRequest(pr *forgejo.PullRequest) *model.PullRequest {
+	out := &model.PullRequest{
+		Index: model.ForgeRemoteID(strconv.Itoa(int(pr.Index))),
+		Title: pr.Title,
+		URL:   pr.HTMLURL,
+	}
+	if pr.Poster != nil {
+		out.Author = pr.Poster.UserName
+	}
+	if pr.Head != nil {
+		out.HeadSHA, out.SourceBranch = pr.Head.Sha, pr.Head.Ref
+	}
+	if pr.Base != nil {
+		out.TargetBranch = pr.Base.Ref
+	}
+	if pr.Created != nil {
+		out.CreatedAt = pr.Created.Unix()
+	}
+	if pr.Updated != nil {
+		out.UpdatedAt = pr.Updated.Unix()
+	}
+	return out
 }
 
 // Hook parses the incoming Forgejo hook and returns the Repository and Pipeline

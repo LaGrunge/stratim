@@ -1,0 +1,136 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package api
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// PullsV2 lists the open pull requests of repos with the CI of their heads.
+//
+//	@Summary		List the open pull requests with their CI
+//	@Description	The open pull requests of the repos given, or of the user's repos (20 at most), as their forges
+//	@Description	list them (kept for a minute), each with the newest pipeline on its head commit and the bucket its CI
+//	@Description	puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the longest waiting
+//	@Description	first. author keeps those of one forge login; the counts are of all. A repo whose forge did not
+//	@Description	answer is told in errors. With If-None-Match and the ETag of a list that did not change, 304.
+//	@Router			/v2/pulls [get]
+//	@Produce		json
+//	@Success		200	{object}	view.PullList
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pull requests
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
+//	@Param			author			query	string	false	"the forge login of an author"
+func PullsV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		list, err := views.Pulls(c, v2Access(c), view.PullQuery{Repos: queryList(c, "repo"), Author: c.Query("author")})
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
+		writeTagged(c, list, list.ETag())
+	}
+}
+
+// PullV2 tells of a pull request with its pipelines across its commits.
+//
+//	@Summary		Get a pull request with its checks across its commits
+//	@Description	A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head
+//	@Description	last, each pipeline with its workflows. state is open when the forge lists it open, unknown when only
+//	@Description	its pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that
+//	@Description	did not change, 304. The owner may hold slashes, as GitLab's groups do.
+//	@Router			/v2/pulls/{owner}/{name}/{number} [get]
+//	@Produce		json
+//	@Success		200	{object}	view.PullDetail
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pull requests
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			owner			path	string	true	"the owner of the repo"
+//	@Param			name			path	string	true	"the name of the repo"
+//	@Param			number			path	int		true	"the number of the pull request"
+func PullV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		repo, number, ok := splitPullPath(c.Param("path"))
+		if !ok {
+			writeV2Error(c, view.Errorf(view.NotFound, "no pull request at this path: give the owner, the name and the number"))
+			return
+		}
+		detail, err := views.Pull(c, v2Access(c), repo, number)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		c.Header(EventIDHeader, strconv.FormatInt(detail.EventID, 10))
+		writeTagged(c, detail, detail.ETag())
+	}
+}
+
+// HeadsV2 lists the default branches and crons of repos with their runs.
+//
+//	@Summary		List the default branches and crons with their last runs
+//	@Description	One row for the default branch of each repo given, or of the user's repos (20 at most), and one for
+//	@Description	each of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or
+//	@Description	the runs of the cron, without those a newer push stopped. state is that of the newest run that
+//	@Description	ended green or red, running while the newest runs or waits. The red rows come first, then the running.
+//	@Description	With If-None-Match and the ETag of a list that did not change, 304.
+//	@Router			/v2/heads [get]
+//	@Produce		json
+//	@Success		200	{object}	view.HeadList
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
+func HeadsV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		list, err := views.Heads(v2Access(c), queryList(c, "repo"))
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
+		writeTagged(c, list, list.ETag())
+	}
+}
+
+// splitPullPath splits {owner}/{name}/{number}, the owner perhaps with
+// slashes of its own, into the repo's full name and the number.
+func splitPullPath(path string) (repo, number string, ok bool) {
+	path = strings.Trim(path, "/")
+	i := strings.LastIndexByte(path, '/')
+	if i < 0 {
+		return "", "", false
+	}
+	repo, number = path[:i], path[i+1:]
+	if !strings.Contains(repo, "/") || strings.HasPrefix(repo, "/") || strings.Contains(repo, "//") {
+		return "", "", false
+	}
+	return repo, number, true
+}
