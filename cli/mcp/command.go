@@ -69,7 +69,7 @@ func run(ctx context.Context, c *cli.Command) error {
 	log.Logger = log.Logger.Output(os.Stderr)
 	// the server and the token come from one place; none is fine: the tools
 	// tell how to set them up, and why a pair was refused
-	b := &Bridge{ReadOnly: c.Bool("readonly"), Repo: c.String("repo"), Client: newClientTLS(c.Bool("skip-verify"))}
+	b := &Bridge{ReadOnly: c.Bool("readonly"), Repo: c.String("repo"), Transport: newTransport(c.Bool("skip-verify"))}
 	if endpoint, err := config.Resolve(ctx, c); err != nil {
 		b.Problem = err.Error()
 	} else {
@@ -104,9 +104,9 @@ const (
 	keepAlive      = 30 * time.Second
 )
 
-// newClientTLS is a client that connects within 5 s, and waits for answers
-// as long as a call takes.
-func newClientTLS(skipVerify bool) *http.Client {
+// newTransport is a transport that connects within 5 s, and waits for
+// answers as long as a call takes.
+func newTransport(skipVerify bool) *http.Transport {
 	t, _ := http.DefaultTransport.(*http.Transport)
 	t = t.Clone()
 	t.DialContext = (&net.Dialer{Timeout: connectTimeout, KeepAlive: keepAlive}).DialContext
@@ -115,6 +115,5 @@ func newClientTLS(skipVerify bool) *http.Client {
 		config.WarnSkipVerify(os.Stderr)
 		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // asked for with --skip-verify
 	}
-	// a redirect is not followed: the token is only for the server
-	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return t
 }

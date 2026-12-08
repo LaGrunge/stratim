@@ -106,6 +106,26 @@ func (s pairSource) tokenFrom() string {
 // from a place and the other from another is an error. With neither
 // anywhere, the endpoint is empty.
 func Resolve(ctx context.Context, c *cli.Command) (*Endpoint, error) {
+	return resolve(flagSource(c), os.Getenv, func() (*Config, error) { return setupConfig(ctx, c) })
+}
+
+// ResolveSetup gives the server and the token setup is to save, by the
+// rule of Resolve but never from the setup context, which setup makes: the
+// server from --server or the argument with --token or --token-file, else
+// from STRATIM_* or WOODPECKER_*. Either may be empty, as setup asks for the
+// server and gets the token from the server's web UI; a token without its
+// server is an error, as is a pair from two places.
+func ResolveSetup(c *cli.Command) (*Endpoint, error) {
+	flags := flagSource(c)
+	if flags.server == "" {
+		flags.server = c.Args().First()
+	}
+	flags.serverName = "--server or the argument"
+	return resolveSetup(flags, os.Getenv)
+}
+
+// flagSource is the server and the token of the flags.
+func flagSource(c *cli.Command) pairSource {
 	flags := pairSource{serverName: "--server", tokenName: "--token", tokenFileName: "--token-file"}
 	if c.IsSet("server") {
 		flags.server = c.String("server")
@@ -116,7 +136,7 @@ func Resolve(ctx context.Context, c *cli.Command) (*Endpoint, error) {
 	if c.IsSet("token-file") {
 		flags.tokenFile = c.String("token-file")
 	}
-	return resolve(flags, os.Getenv, func() (*Config, error) { return setupConfig(ctx, c) })
+	return flags
 }
 
 // setupConfig is the server and token of the setup context, else of the
@@ -129,7 +149,9 @@ func setupConfig(ctx context.Context, c *cli.Command) (*Config, error) {
 	return Get(ctx, c, c.String("config"))
 }
 
-func resolve(flags pairSource, getenv func(string) string, setup func() (*Config, error)) (*Endpoint, error) {
+// findPair gives the first source with a server and the first with a token,
+// nil where none has one.
+func findPair(flags pairSource, getenv func(string) string) (serverAt, tokenAt *pairSource, err error) {
 	sources := []pairSource{
 		flags,
 		{
@@ -141,11 +163,10 @@ func resolve(flags pairSource, getenv func(string) string, setup func() (*Config
 			server: getenv("WOODPECKER_SERVER"), token: getenv("WOODPECKER_TOKEN"),
 		},
 	}
-	var serverAt, tokenAt *pairSource
 	for i := range sources {
 		s := &sources[i]
 		if s.token != "" && s.tokenFile != "" {
-			return nil, fmt.Errorf("set %s or %s, not both", s.tokenName, s.tokenFileName)
+			return nil, nil, fmt.Errorf("set %s or %s, not both", s.tokenName, s.tokenFileName)
 		}
 		if serverAt == nil && s.server != "" {
 			serverAt = s
@@ -153,6 +174,14 @@ func resolve(flags pairSource, getenv func(string) string, setup func() (*Config
 		if tokenAt == nil && (s.token != "" || s.tokenFile != "") {
 			tokenAt = s
 		}
+	}
+	return serverAt, tokenAt, nil
+}
+
+func resolve(flags pairSource, getenv func(string) string, setup func() (*Config, error)) (*Endpoint, error) {
+	serverAt, tokenAt, err := findPair(flags, getenv)
+	if err != nil {
+		return nil, err
 	}
 	switch {
 	case serverAt == nil && tokenAt == nil:
@@ -169,14 +198,45 @@ func resolve(flags pairSource, getenv func(string) string, setup func() (*Config
 	case serverAt != tokenAt:
 		return nil, mixed(serverAt.serverName, tokenAt.tokenFrom())
 	}
-	token := tokenAt.token
-	if token == "" {
-		var err error
-		if token, err = ReadTokenFile(tokenAt.tokenFile); err != nil {
-			return nil, fmt.Errorf("%s: %w", tokenAt.tokenFileName, err)
-		}
+	token, err := tokenAt.read()
+	if err != nil {
+		return nil, err
 	}
 	return &Endpoint{Server: serverAt.server, Token: token}, nil
+}
+
+func resolveSetup(flags pairSource, getenv func(string) string) (*Endpoint, error) {
+	serverAt, tokenAt, err := findPair(flags, getenv)
+	switch {
+	case err != nil:
+		return nil, err
+	case serverAt == nil && tokenAt == nil:
+		return &Endpoint{}, nil
+	case tokenAt == nil:
+		// the token comes from the web UI of this server
+		return &Endpoint{Server: serverAt.server}, nil
+	case serverAt == nil:
+		return nil, mixed("the prompt of setup", tokenAt.tokenFrom())
+	case serverAt != tokenAt:
+		return nil, mixed(serverAt.serverName, tokenAt.tokenFrom())
+	}
+	token, err := tokenAt.read()
+	if err != nil {
+		return nil, err
+	}
+	return &Endpoint{Server: serverAt.server, Token: token}, nil
+}
+
+// read is the token of a source, from its file if it names one.
+func (s *pairSource) read() (string, error) {
+	if s.token != "" {
+		return s.token, nil
+	}
+	token, err := ReadTokenFile(s.tokenFile)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", s.tokenFileName, err)
+	}
+	return token, nil
 }
 
 func mixed(server, token string) error {
@@ -184,23 +244,44 @@ func mixed(server, token string) error {
 		"set both in one place", server, token)
 }
 
-// ReadTokenFile reads a token from a file only its owner may read, trimmed.
+// ReadTokenFile reads a token from a file only its owner may read, trimmed:
+// the file is opened once, and its mode and owner are those of the open
+// file, a symlink followed. It is refused if the group or others may read
+// it, if another user owns it, or if the token has a line break inside. On
+// Windows the mode and owner are not checked: Go reports every file as
+// mode 666 there, and the access to it is in its ACL.
 func ReadTokenFile(path string) (string, error) {
-	info, err := os.Stat(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("the token file %s may be read by others (mode %04o); make it the owner's only with chmod 600",
-			path, info.Mode().Perm())
-	}
-	data, err := os.ReadFile(path)
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil {
 		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("the token file %s is not a regular file", path)
+	}
+	if err := checkOwnerOnly(path, info); err != nil {
+		return "", err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxTokenFile+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxTokenFile {
+		return "", fmt.Errorf("the token file %s is longer than %d bytes", path, maxTokenFile)
 	}
 	token := strings.TrimSpace(string(data))
-	if token == "" {
+	switch {
+	case token == "":
 		return "", errors.New("the token file " + path + " is empty")
+	case strings.ContainsAny(token, "\r\n"):
+		return "", fmt.Errorf("the token file %s has more than one line; a token is one line", path)
 	}
 	return token, nil
 }
+
+// maxTokenFile is the longest token file read.
+const maxTokenFile = 64 << 10

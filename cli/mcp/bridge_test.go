@@ -260,11 +260,30 @@ func TestBridgeRedirect(t *testing.T) {
 	t.Cleanup(other.Close)
 	srv := httptest.NewServer(http.RedirectHandler(other.URL+"/api/v2/mcp", http.StatusMovedPermanently))
 	t.Cleanup(srv.Close)
-	b := &Bridge{Server: srv.URL, Token: "stb_x", Client: newClientTLS(false), Git: fakeGit(nil, "", "")}
+	b := &Bridge{Server: srv.URL, Token: "stb_x", Git: fakeGit(nil, "", "")}
 	answers := runBridge(t, b, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_status"}}`)
 	require.Len(t, answers, 1)
 	assert.Contains(t, answers[0], "redirects to "+other.URL+"/api/v2/mcp")
 	assert.Empty(t, elsewhere)
+}
+
+// A redirect on the server is followed, with the token.
+func TestBridgeRedirectOnTheServer(t *testing.T) {
+	var tokens []string
+	mux := http.NewServeMux()
+	mux.Handle("/api/v2/mcp", http.RedirectHandler("/moved/mcp", http.StatusTemporaryRedirect))
+	mux.HandleFunc("/moved/mcp", func(w http.ResponseWriter, r *http.Request) {
+		tokens = append(tokens, r.Header.Get("X-Stratim-Token"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	b := &Bridge{Server: srv.URL + "/", Token: "stb_x", Git: fakeGit(nil, "", "")}
+	answers := runBridge(t, b, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_status"}}`)
+	require.Len(t, answers, 1)
+	assert.JSONEq(t, `{"jsonrpc":"2.0","id":1,"result":{}}`, answers[0])
+	assert.Equal(t, []string{"stb_x"}, tokens)
 }
 
 // The agent leaving, or a signal, ends the bridge and the requests it runs.

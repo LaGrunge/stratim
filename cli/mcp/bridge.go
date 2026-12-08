@@ -76,11 +76,14 @@ type Bridge struct {
 	Repo string
 	// Dir is the checkout, the working directory if empty.
 	Dir string
-	// Client sends the messages; one that connects within 5 s if nil.
-	Client *http.Client
+	// Transport carries the messages; one that connects within 5 s if nil.
+	// The token goes over it only to the server, and only a redirect on the
+	// server is followed.
+	Transport http.RoundTripper
 	// Git runs git in the checkout and gives its output, trimmed.
 	Git func(ctx context.Context, dir string, args ...string) (string, error)
 
+	client   *http.Client
 	out      io.Writer
 	writeMu  sync.Mutex
 	mu       sync.Mutex
@@ -99,8 +102,16 @@ type message struct {
 // requests still running.
 func (b *Bridge) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	b.out, b.inFlight = out, make(map[string]context.CancelCauseFunc)
-	if b.Client == nil {
-		b.Client = newClientTLS(false)
+	if b.Transport == nil {
+		b.Transport = newTransport(false)
+	}
+	if b.problem() == "" {
+		trans, err := woodpecker.NewTokenTransport(b.Server, b.Token, b.Transport)
+		if err != nil {
+			b.Problem = err.Error()
+		} else {
+			b.client = &http.Client{Transport: trans, CheckRedirect: woodpecker.SameOriginRedirects(b.Server)}
+		}
 	}
 	if b.Git == nil {
 		b.Git = runGit
@@ -259,19 +270,19 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if woodpecker.IsBotToken(b.Token) {
-		req.Header.Set(woodpecker.BotTokenHeader, b.Token)
-	} else {
-		req.Header.Set("Authorization", "Bearer "+b.Token)
-	}
 	if msg.Method == "tools/call" || msg.Method == "tools/list" || msg.Method == "initialize" {
 		repos, branch, commit := b.checkout(ctx)
 		setHeader(req.Header, woodpecker.MCPRepoHeader, strings.Join(repos, ","))
 		setHeader(req.Header, woodpecker.MCPBranchHeader, branch)
 		setHeader(req.Header, woodpecker.MCPCommitHeader, commit)
 	}
-	resp, err := b.Client.Do(req)
-	if err != nil {
+	resp, err := b.client.Do(req)
+	var redirect *woodpecker.RedirectError
+	switch {
+	case errors.As(err, &redirect):
+		// the token goes to the server, not to where it sends it
+		return nil, redirected(b.Server, redirect.Location)
+	case err != nil:
 		return nil, &unreachableError{server: b.Server, err: err}
 	}
 	defer resp.Body.Close()
@@ -279,9 +290,8 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 	case resp.StatusCode == http.StatusAccepted:
 		return nil, nil
 	case resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest:
-		// the token goes to the server, not to where it sends it
-		return nil, fmt.Errorf("unavailable: %s redirects to %s; set the server to the address it redirects to",
-			b.Server, resp.Header.Get("Location"))
+		// a redirect not followed, as one without a Location
+		return nil, redirected(b.Server, resp.Header.Get("Location"))
 	case resp.StatusCode != http.StatusOK:
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxRefusal))
 		return nil, &statusError{status: resp.StatusCode, body: data}
@@ -298,6 +308,11 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 		}
 		return compact.Bytes(), nil
 	}
+}
+
+// redirected is the error of a server that redirects to location.
+func redirected(server, location string) error {
+	return fmt.Errorf("unavailable: %s redirects to %s; set the server to the address it redirects to", server, location)
 }
 
 func setHeader(h http.Header, name, value string) {
