@@ -19,8 +19,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -107,7 +109,7 @@ func run(ctx context.Context, c *cli.Command) error {
 		return cli.Exit(describe(err), ExitError)
 	}
 	find := Find{PullRequest: c.String("pr"), Commit: c.String("commit"), Branch: c.String("branch")}
-	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, c.Root().ErrWriter)
+	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, opt.Timeout, c.Root().ErrWriter)
 	if err != nil {
 		code, err := exitFor(ctx, opt.Timeout, err)
 		fmt.Fprintln(c.Root().Writer, undecided(code))
@@ -129,13 +131,19 @@ func run(ctx context.Context, c *cli.Command) error {
 // resolveContext is resolve, given up on when the context ends: the
 // lookups of the client take no context. A commit with no pipeline yet, just
 // pushed, is looked up again every findEvery for findWait at most: the
-// pipeline comes once the forge's webhook did.
-func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find, errOut io.Writer) (Target, error) {
+// pipeline comes once the forge's webhook did. A lookup that failed on the
+// way, a server that cannot be reached or answers 5xx, is tried again with
+// backoff, until the timeout ends the context, or for transientWait without
+// one.
+func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find, timeout time.Duration,
+	errOut io.Writer,
+) (Target, error) {
 	type resolved struct {
 		target Target
 		err    error
 	}
-	deadline := time.Now().Add(findWait)
+	start := time.Now()
+	failures := 0
 	for {
 		done := make(chan resolved, 1)
 		go func() {
@@ -148,22 +156,65 @@ func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipe
 			return Target{}, ctx.Err()
 		case got = <-done:
 		}
-		if !errors.Is(got.err, errNoPipeline) || find.Commit == "" || time.Now().Add(findEvery).After(deadline) {
+		var delay time.Duration
+		switch {
+		case transient(got.err):
+			failures++
+			delay = woodpecker.EventsBackoff(transientEvery, failures, transientMaxDelay)
+			if timeout == 0 && time.Since(start)+delay > transientWait {
+				return got.target, got.err
+			}
+			fmt.Fprintf(errOut, "the lookup failed on the way (%s), trying again in %s\n", describe(got.err), delay)
+		case errors.Is(got.err, errNoPipeline) && find.Commit != "" && time.Since(start)+findEvery <= findWait:
+			delay = findEvery
+			fmt.Fprintf(errOut, "no pipeline of %s yet, looking again in %s\n", find, findEvery)
+		default:
 			return got.target, got.err
 		}
-		fmt.Fprintf(errOut, "no pipeline of %s yet, looking again in %s\n", find, findEvery)
 		select {
 		case <-ctx.Done():
 			return Target{}, ctx.Err()
-		case <-time.After(findEvery):
+		case <-time.After(delay):
 		}
 	}
 }
 
-// How often and how long a commit with no pipeline yet is looked up.
+// transient tells whether a lookup failed on the way and may work when tried
+// again: a server that cannot be reached, drops the connection, times out,
+// or answers 408, 429 or 5xx. A refusal such as 401, 403 or 404, a redirect
+// elsewhere and a wrong usage are not.
+func transient(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if _, ok := errors.AsType[*woodpecker.RedirectError](err); ok {
+		return false
+	}
+	if _, ok := errors.AsType[*woodpecker.ClientError](err); ok {
+		return woodpecker.IsRetryableEventsError(err)
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok {
+		return dnsErr.IsTemporary || dnsErr.IsTimeout
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return true
+	}
+	_, ok := errors.AsType[*net.OpError](err)
+	return ok
+}
+
+// How often and how long a commit with no pipeline yet is looked up, and a
+// lookup that failed on the way is tried again without a timeout.
 var (
-	findEvery = 3 * time.Second
-	findWait  = 2 * time.Minute
+	findEvery         = 3 * time.Second
+	findWait          = 2 * time.Minute
+	transientEvery    = time.Second
+	transientMaxDelay = 15 * time.Second
+	transientWait     = 2 * time.Minute
 )
 
 // errNoPipeline is a lookup that found no pipeline.

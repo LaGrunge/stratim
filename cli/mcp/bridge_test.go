@@ -122,6 +122,7 @@ func TestBridgePasses(t *testing.T) {
 // What the server cannot answer is told as a tool's error the model reads,
 // with what to do about it.
 func TestBridgeFailures(t *testing.T) {
+	t.Setenv("STRATIM_INSECURE_HTTP", "")
 	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Stratim-Token") == "stb_noscope" {
 			w.Header().Set("Content-Type", "application/json")
@@ -156,6 +157,15 @@ func TestBridgeFailures(t *testing.T) {
 		"not configured": {
 			&Bridge{}, call,
 			`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"` + notConfigured + `","type":"text"}],"isError":true}}`,
+		},
+		"not https": {
+			&Bridge{Server: "http://ci.example.com", Token: "stb_x"}, call,
+			`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"not configured: the server address http://ci.example.com is not https: ` +
+				`the token would cross the network in the clear; use https://, or set STRATIM_INSECURE_HTTP=1 to allow it","type":"text"}],"isError":true}}`,
+		},
+		"a refused pair": {
+			&Bridge{Problem: "the server and the token come from different places"}, call,
+			`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"not configured: the server and the token come from different places","type":"text"}],"isError":true}}`,
 		},
 		"not JSON": {
 			&Bridge{}, `{"jsonrpc":`,

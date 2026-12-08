@@ -28,14 +28,15 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/net/proxy"
-	"golang.org/x/oauth2"
 
+	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/httputil"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
-// NewClient returns a new client from the CLI context.
-func NewClient(ctx context.Context, c *cli.Command) (woodpecker.Client, error) {
+// NewClient returns a new client from the CLI context. The token goes only
+// to the server: a redirect to another scheme or host is refused.
+func NewClient(_ context.Context, c *cli.Command) (woodpecker.Client, error) {
 	var (
 		skip     = c.Bool("skip-verify")
 		socks    = c.String("socks-proxy")
@@ -45,13 +46,17 @@ func NewClient(ctx context.Context, c *cli.Command) (woodpecker.Client, error) {
 	)
 	server = strings.TrimRight(server, "/")
 
-	// if no server url is provided we can default
-	// to the hosted Woodpecker service.
 	if len(server) == 0 {
 		return nil, fmt.Errorf("you must provide the Woodpecker server address")
 	}
 	if len(token) == 0 {
 		return nil, fmt.Errorf("you must provide your Woodpecker access token")
+	}
+	if err := config.CheckServer(server); err != nil {
+		return nil, err
+	}
+	if skip {
+		config.WarnSkipVerify(c.Root().ErrWriter)
 	}
 
 	// attempt to find system CA certs
@@ -61,18 +66,8 @@ func NewClient(ctx context.Context, c *cli.Command) (woodpecker.Client, error) {
 	}
 	tlsConfig := &tls.Config{
 		RootCAs:            certs,
-		InsecureSkipVerify: skip,
+		InsecureSkipVerify: skip, //nolint:gosec // asked for with --skip-verify, and warned about
 	}
-
-	config := new(oauth2.Config)
-	client := config.Client(
-		ctx,
-		&oauth2.Token{
-			AccessToken: token,
-		},
-	)
-
-	trans, _ := client.Transport.(*oauth2.Transport)
 
 	var baseTransport http.RoundTripper
 	if len(socks) != 0 && !socksOff {
@@ -96,13 +91,12 @@ func NewClient(ctx context.Context, c *cli.Command) (woodpecker.Client, error) {
 		}
 	}
 
-	// Wrap the base transport with User-Agent support
-	trans.Base = httputil.NewUserAgentRoundTripper(baseTransport, "cli")
-
-	if woodpecker.IsBotToken(token) {
-		// a bot token goes in its own header, not as a Bearer token
-		return woodpecker.NewClient(server, &http.Client{Transport: woodpecker.NewBotTokenTransport(token, trans.Base)}), nil
+	// a bot token goes in its own header, any other as a Bearer token
+	trans, err := woodpecker.NewTokenTransport(server, token, httputil.NewUserAgentRoundTripper(baseTransport, "cli"))
+	if err != nil {
+		return nil, err
 	}
+	client := &http.Client{Transport: trans, CheckRedirect: woodpecker.SameOriginRedirects(server)}
 	return woodpecker.NewClient(server, client), nil
 }
 
