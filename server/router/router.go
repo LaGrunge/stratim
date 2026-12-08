@@ -67,7 +67,9 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 	e.Use(middlewares...)
 	// the errors of API v2, also of the login and of the guard of bot tokens
 	e.Use(apiv2.Middleware(server.Config.Server.RootPath + "/api/v2/"))
-	e.Use(session.SetUser())
+	// the routes whose Authorization header is a token of their own
+	own := session.NewOwnTokenRoutes()
+	e.Use(session.SetUser(own))
 	// the routes open to bot tokens, as apiRoutes registers them
 	bots := session.NewBotRoutes(server.Config.Server.RootPath)
 	e.Use(session.AuditBot(bots))
@@ -87,13 +89,13 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 			auth.POST("", api.HandleAuth)
 		}
 
-		base.GET("/metrics", metrics.PromHandler())
+		own.Handle(base, http.MethodGet, "/metrics", metrics.PromHandler())
 		// TODO: remove in v4.0.0, use the ones in apiRoutes
 		base.GET("/version", api.Version)
 		base.GET("/healthz", api.Health)
 	}
 
-	apiRoutes(base, bots)
+	apiRoutes(base, bots, own)
 	if server.Config.WebUI.EnableSwagger {
 		setupSwaggerConfigAndRoutes(e)
 	}

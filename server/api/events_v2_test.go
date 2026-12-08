@@ -128,7 +128,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	})
 	// a request with a token is authenticated by it, as by the server
 	e.Use(apiv2.Middleware("/api/v2/"))
-	e.Use(session.SetUser())
+	e.Use(session.SetUser(nil))
 	bots := session.NewBotRoutes("")
 	e.Use(session.AuditBot(bots))
 	e.Use(session.GuardBot(bots))
@@ -157,7 +157,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		session.MustUser(), CancelPipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
 	e.GET("/api/v2/bot-tokens", session.MustUser(), GetBotTokens)
-	e.POST("/api/v2/bot-tokens", session.MustUser(), PostBotToken)
+	e.POST("/api/v2/bot-tokens", session.MustUser(), session.MustSession(), PostBotToken)
 	e.DELETE("/api/v2/bot-tokens/:token_id", session.MustUser(), DeleteBotToken)
 	e.GET("/api/v2/bot-tokens/:token_id/calls", session.MustUser(), GetBotTokenCalls)
 	env.srv = httptest.NewServer(e)
@@ -638,10 +638,8 @@ func TestEventsV2EndsWhenTheTokensAreReset(t *testing.T) {
 	c := env.connect(t, "", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 
-	user, err := env.store.GetUser(env.user.ID)
+	_, err := env.store.UserResetSecret(env.user.ID, time.Now().Unix())
 	require.NoError(t, err)
-	user.Hash = "h1-reset"
-	require.NoError(t, env.store.UpdateUser(user))
 	f := c.next(t)
 	assert.Equal(t, "end", f.event)
 	assert.Contains(t, f.data, `"code":"unauthorized"`)

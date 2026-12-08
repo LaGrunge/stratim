@@ -4860,6 +4860,45 @@ const docTemplate = `{
                 }
             }
         },
+        "/users/{login}/token": {
+            "delete": {
+                "description": "Gives the user a new secret, which ends their personal token and their sessions, and revokes all\ntheir bot tokens. Requires admin rights and the session of a web browser.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Reset the tokens of a user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the user's login name",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "specify forge (else default will be used)",
+                        "name": "forge_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "specify user id at forge (else fallback to login)",
+                        "name": "forge_remote_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/v2/bot-tokens": {
             "get": {
                 "description": "The bot tokens of the user, newest first, a page at a time: next_cursor asks for the next page. An\nadmin lists those of all users with all=true.",
@@ -4927,7 +4966,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Creates a bot token of the user. The response carries the token, which the server never tells again.\nScopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and\nan admin's has to be.",
+                "description": "Creates a bot token of the user. The response carries the token, which the server never tells again.\nScopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and\nan admin's has to be. Requires the session of a web browser.",
                 "produces": [
                     "application/json"
                 ],

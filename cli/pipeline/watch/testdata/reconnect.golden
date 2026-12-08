@@ -2,3 +2,4 @@
 03:10:00  pipeline.started   -  running  #345 started
 03:12:02  pipeline.finished  -  failure  #345 failure after 122s
 03:09:59  done               -  failure  exit 1: #345 failure after 122s
+END failure

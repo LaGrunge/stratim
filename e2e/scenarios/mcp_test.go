@@ -153,7 +153,7 @@ func TestMCPFailedPR(t *testing.T) {
 	created, err := pipeline.Create(t.Context(), env.Store, repo, p)
 	require.NoError(t, err)
 
-	owner := env.OwnerClient(t)
+	owner := env.OwnerBrowserClient(t)
 	bot, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{
 		Name: "agent", Scopes: []string{woodpecker.BotScopeRead},
 	})

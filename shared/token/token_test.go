@@ -15,6 +15,8 @@
 package token_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -64,4 +66,44 @@ func TestTokenWrongSecret(t *testing.T) {
 	})
 
 	assert.ErrorIs(t, err, jwt.ErrSignatureInvalid)
+}
+
+// A user token is taken from the header or the cookie only; X-Gitlab-Token
+// and the query carry hook tokens alone.
+func TestParseRequestWhere(t *testing.T) {
+	secret := func(*token.Token) (string, error) { return jwtSecret, nil }
+	sign := func(typ token.Type) string {
+		signed, err := token.New(typ).Sign(jwtSecret)
+		assert.NoError(t, err)
+		return signed
+	}
+	user, hook := sign(token.UserToken), sign(token.HookToken)
+	both := []token.Type{token.UserToken, token.SessToken}
+
+	req := httptest.NewRequest(http.MethodGet, "/?access_token="+user, nil)
+	_, err := token.ParseRequest(both, req, secret)
+	assert.Error(t, err, "a user token in the query")
+
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Gitlab-Token", user)
+	_, err = token.ParseRequest(both, req, secret)
+	assert.Error(t, err, "a user token in X-Gitlab-Token")
+
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer "+user)
+	_, err = token.ParseRequest(both, req, secret)
+	assert.NoError(t, err, "a user token in the header")
+
+	req = httptest.NewRequest(http.MethodPost, "/?access_token="+hook, nil)
+	_, err = token.ParseRequest([]token.Type{token.HookToken}, req, secret)
+	assert.NoError(t, err, "a hook token in the query")
+
+	req = httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set("X-Gitlab-Token", hook)
+	_, err = token.ParseRequest([]token.Type{token.HookToken}, req, secret)
+	assert.NoError(t, err, "a hook token in X-Gitlab-Token")
+
+	req = httptest.NewRequest(http.MethodPost, "/?access_token="+user, nil)
+	_, err = token.ParseRequest([]token.Type{token.HookToken}, req, secret)
+	assert.Error(t, err, "a user token in the query of a hook")
 }

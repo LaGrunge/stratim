@@ -38,6 +38,15 @@ func botOwner(t *testing.T, s *storage, login string) *model.User {
 	return user
 }
 
+// ownerHash is the secret of the user, which a creation of their bot token
+// is asked with.
+func ownerHash(t *testing.T, s *storage, owner int64) string {
+	t.Helper()
+	user, err := s.GetUser(owner)
+	require.NoError(t, err)
+	return user.Hash
+}
+
 func newBotToken(t *testing.T, s *storage, owner int64, name string) (*model.BotToken, string) {
 	t.Helper()
 	secret, hash, shown := model.NewBotTokenSecret()
@@ -46,7 +55,7 @@ func newBotToken(t *testing.T, s *storage, owner int64, name string) (*model.Bot
 		Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{4, 9},
 		Created: botNow, Expires: botNow + 3600,
 	}
-	require.NoError(t, s.BotTokenCreate(token, 100, botNow))
+	require.NoError(t, s.BotTokenCreate(token, ownerHash(t, s, owner), 100, botNow))
 	require.NotZero(t, token.ID)
 	return token, secret
 }
@@ -77,10 +86,10 @@ func TestBotTokenCreateFind(t *testing.T) {
 
 	// the hash is unique
 	dup := &model.BotToken{OwnerID: owner.ID, Name: "dup", Hash: token.Hash, Expires: botNow + 1}
-	assert.ErrorIs(t, s.BotTokenCreate(dup, 100, botNow), types.ErrInsertDuplicateDetected)
+	assert.ErrorIs(t, s.BotTokenCreate(dup, owner.Hash, 100, botNow), types.ErrInsertDuplicateDetected)
 	// of a user that does not exist
 	orphan := &model.BotToken{OwnerID: owner.ID + 100, Name: "orphan", Hash: "x", Expires: botNow + 1}
-	assert.ErrorIs(t, s.BotTokenCreate(orphan, 100, botNow), types.ErrRecordNotExist)
+	assert.ErrorIs(t, s.BotTokenCreate(orphan, "x", 100, botNow), types.ErrRecordNotExist)
 }
 
 func TestBotTokenCreateCapped(t *testing.T) {
@@ -90,7 +99,7 @@ func TestBotTokenCreateCapped(t *testing.T) {
 
 	create := func(name string, expires int64) error {
 		_, hash, shown := model.NewBotTokenSecret()
-		return s.BotTokenCreate(&model.BotToken{OwnerID: owner.ID, Name: name, Hash: hash, Prefix: shown, Created: botNow, Expires: expires}, 2, botNow)
+		return s.BotTokenCreate(&model.BotToken{OwnerID: owner.ID, Name: name, Hash: hash, Prefix: shown, Created: botNow, Expires: expires}, owner.Hash, 2, botNow)
 	}
 	require.NoError(t, create("expired", botNow))
 	require.NoError(t, create("one", botNow+10))
@@ -107,7 +116,7 @@ func TestBotTokenCreateCapped(t *testing.T) {
 	for i := range errs {
 		wg.Go(func() {
 			_, hash, shown := model.NewBotTokenSecret()
-			errs[i] = s.BotTokenCreate(&model.BotToken{OwnerID: other.ID, Name: fmt.Sprint(i), Hash: hash, Prefix: shown, Created: botNow, Expires: botNow + 10}, 2, botNow)
+			errs[i] = s.BotTokenCreate(&model.BotToken{OwnerID: other.ID, Name: fmt.Sprint(i), Hash: hash, Prefix: shown, Created: botNow, Expires: botNow + 10}, other.Hash, 2, botNow)
 		})
 	}
 	wg.Wait()
@@ -273,4 +282,99 @@ func TestDeleteUserDeletesBotTokens(t *testing.T) {
 	assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	_, err = s.BotTokenGet(kept.ID)
 	assert.NoError(t, err)
+}
+
+// A reset of the secret writes only the secret and revokes the active bot
+// tokens of the user, in one go: not the expired or revoked ones, nor those
+// of others.
+func TestUserResetSecret(t *testing.T) {
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	defer closer()
+	owner := botOwner(t, s, "resetting")
+	other := botOwner(t, s, "bystander")
+	active, _ := newBotToken(t, s, owner.ID, "active")
+	revoked, _ := newBotToken(t, s, owner.ID, "revoked")
+	_, err := s.BotTokenRevoke(revoked.ID, botNow-5)
+	require.NoError(t, err)
+	_, hash, shown := model.NewBotTokenSecret()
+	expired := &model.BotToken{OwnerID: owner.ID, Name: "expired", Hash: hash, Prefix: shown, Created: botNow - 20, Expires: botNow - 10}
+	require.NoError(t, s.BotTokenCreate(expired, owner.Hash, 100, botNow-20))
+	others, _ := newBotToken(t, s, other.ID, "others")
+
+	// a change made since the copy of the owner was read
+	changed := *owner
+	changed.Email = "new@example.com"
+	require.NoError(t, s.UpdateUser(&changed))
+
+	secret, err := s.UserResetSecret(owner.ID, botNow)
+	require.NoError(t, err)
+	assert.NotEmpty(t, secret)
+	assert.NotEqual(t, owner.Hash, secret)
+
+	stored, err := s.GetUser(owner.ID)
+	require.NoError(t, err)
+	assert.Equal(t, secret, stored.Hash)
+	assert.Equal(t, "new@example.com", stored.Email, "only the secret is written")
+
+	revokedAt := func(id int64) int64 {
+		token, err := s.BotTokenGet(id)
+		require.NoError(t, err)
+		return token.Revoked
+	}
+	assert.Equal(t, botNow, revokedAt(active.ID), "the active token is revoked")
+	assert.Equal(t, botNow-5, revokedAt(revoked.ID), "a revoked token keeps its time")
+	assert.Zero(t, revokedAt(expired.ID), "an expired token stays expired")
+	assert.Zero(t, revokedAt(others.ID), "the tokens of others are not touched")
+
+	_, err = s.UserResetSecret(owner.ID+100, botNow)
+	assert.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+// A bot token asked with a secret that is not the owner's anymore is not
+// created: a creation that raced a reset fails.
+func TestBotTokenCreateRefusesAnOldSecret(t *testing.T) {
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	defer closer()
+	owner := botOwner(t, s, "stale")
+	old := owner.Hash
+	_, err := s.UserResetSecret(owner.ID, botNow)
+	require.NoError(t, err)
+
+	for _, hash := range []string{old, ""} {
+		_, tokenHash, shown := model.NewBotTokenSecret()
+		token := &model.BotToken{OwnerID: owner.ID, Name: "late", Hash: tokenHash, Prefix: shown, Created: botNow, Expires: botNow + 10}
+		assert.ErrorIs(t, s.BotTokenCreate(token, hash, 100, botNow), types.ErrUserSecretChanged)
+	}
+	tokens, err := s.BotTokenList(owner.ID, 0, 10)
+	require.NoError(t, err)
+	assert.Empty(t, tokens)
+}
+
+// A copy of a user read before a reset of the secret never writes the old
+// secret back, whole or by columns.
+func TestUpdateUserKeepsTheSecret(t *testing.T) {
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	defer closer()
+	owner := botOwner(t, s, "copied")
+	stale, err := s.GetUser(owner.ID)
+	require.NoError(t, err)
+	secret, err := s.UserResetSecret(owner.ID, botNow)
+	require.NoError(t, err)
+
+	stale.AccessToken = "refreshed"
+	require.NoError(t, s.UpdateUserCols(stale, "access_token", "refresh_token", "expiry"))
+	stored, err := s.GetUser(owner.ID)
+	require.NoError(t, err)
+	assert.Equal(t, secret, stored.Hash)
+	assert.Equal(t, "refreshed", stored.AccessToken)
+
+	stale.Email = "whole@example.com"
+	require.NoError(t, s.UpdateUser(stale))
+	stored, err = s.GetUser(owner.ID)
+	require.NoError(t, err)
+	assert.Equal(t, secret, stored.Hash)
+	assert.Equal(t, "whole@example.com", stored.Email)
+
+	assert.Error(t, s.UpdateUserCols(stale, "hash"), "the secret is not a column to update")
+	assert.Error(t, s.UpdateUserCols(stale), "nor is no column")
 }

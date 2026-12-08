@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -349,6 +350,7 @@ func TestWatchErrors(t *testing.T) {
 			assert.NotContains(t, got.err.Error(), "\n")
 			assert.NotContains(t, got.err.Error(), "second line", "the first line of an answer")
 			assert.NotContains(t, got.log, "\x1b")
+			assert.Equal(t, "ERROR the watch could not run — see the error", lastLine(got.out), "a watch that cannot run says so last")
 		})
 	}
 
@@ -363,6 +365,7 @@ func TestWatchTimeout(t *testing.T) {
 	assert.Equal(t, ExitTimeout, got.code)
 	require.Error(t, got.err)
 	assert.Equal(t, "the watch timed out after 100ms", got.err.Error())
+	assert.Equal(t, "WAIT the watch timed out before the end — watch again", lastLine(got.out))
 }
 
 func TestWatchInterrupted(t *testing.T) {
@@ -372,6 +375,7 @@ func TestWatchInterrupted(t *testing.T) {
 	assert.Equal(t, ExitInterrupted, got.code)
 	require.Error(t, got.err)
 	assert.Empty(t, got.err.Error(), "nothing to tell")
+	assert.Equal(t, "WAIT the watch was interrupted — watch again", lastLine(got.out))
 }
 
 func TestClean(t *testing.T) {
@@ -401,6 +405,15 @@ func TestWatchIdleStream(t *testing.T) {
 	lastEventID, _, _ := srv.got()
 	assert.Equal(t, []string{"", "1793934000000040"}, lastEventID, "a quiet stream is taken for dead and reconnected to")
 	assert.Contains(t, got.log, "reconnecting in 10ms: no frame for 50ms")
+}
+
+func TestWatchEndWhileCauseWaited(t *testing.T) {
+	// the pipeline ends while the cause of its failure is waited for: the
+	// verdict is of the end, as ci_wait words it, the code of the failure
+	got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"failed-then-end.sse"}, hold: true}, Options{ExitOn: ExitOnFailed, CauseWait: 50 * time.Millisecond})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitFailed, got.code)
+	assert.Equal(t, "END failure · met failed", lastLine(got.out))
 }
 
 func TestWatchCauseWaitPasses(t *testing.T) {
@@ -434,7 +447,9 @@ func TestWatchFailedAlreadyStatuses(t *testing.T) {
 		{woodpecker.PipelineWaitReasonPipelineFailed, woodpecker.StatusError, true, ExitStopped},
 		{woodpecker.PipelineWaitReasonPipelineFinished, woodpecker.StatusKilled, false, ExitStopped},
 		{woodpecker.PipelineWaitReasonWorkflowFailed, woodpecker.StatusRunning, true, ExitFailed},
-		{woodpecker.PipelineWaitReasonStepFailed, woodpecker.StatusError, true, ExitFailed},
+		// a pipeline that ended has the code and verdict of its end
+		{woodpecker.PipelineWaitReasonStepFailed, woodpecker.StatusError, true, ExitStopped},
+		{woodpecker.PipelineWaitReasonStepFailed, woodpecker.StatusRunning, true, ExitFailed},
 	} {
 		t.Run(tc.reason+" "+tc.status, func(t *testing.T) {
 			body := fmt.Sprintf(`{"v":1,"done":true,"met":%t,"reason":%q,"until":"failed","pipeline":{"id":812,"repo_id":7,"repo":"owner/name","number":345,"status":%q,"steps_total":3,"steps_ok":1,"steps_failed":1},"summary":"#345 %s · 1/3 ok · 1 failed"}`,
@@ -444,6 +459,11 @@ func TestWatchFailedAlreadyStatuses(t *testing.T) {
 			require.NoError(t, got.err)
 			assert.Equal(t, tc.code, got.code)
 			assert.Contains(t, got.out, fmt.Sprintf("  done               -  %s  exit %d: #345 %s · 1/3 ok · 1 failed\n", tc.status, tc.code, tc.status))
+			want := "MET failed"
+			if verdict.Ended(tc.status) {
+				want = verdict.EndLine(tc.status, ExitOnFailed, tc.met)
+			}
+			assert.Equal(t, want, lastLine(got.out))
 		})
 	}
 }
@@ -520,4 +540,10 @@ func TestWatchSummaryThrottled(t *testing.T) {
 	_, _, waits := srv.got()
 	assert.Len(t, waits, 2, "30 events: the check at the start and one put off after it")
 	assert.Contains(t, got.out, "#345 running · 30/30 ok")
+}
+
+// lastLine is the last line of the output of a watch.
+func lastLine(out string) string {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return lines[len(lines)-1]
 }

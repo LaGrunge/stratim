@@ -640,16 +640,16 @@ func (_c *MockStore_BotTokenCallPurge_Call) RunAndReturn(run func(before int64) 
 }
 
 // BotTokenCreate provides a mock function for the type MockStore
-func (_mock *MockStore) BotTokenCreate(token *model.BotToken, maxActive int, now int64) error {
-	ret := _mock.Called(token, maxActive, now)
+func (_mock *MockStore) BotTokenCreate(token *model.BotToken, ownerHash string, maxActive int, now int64) error {
+	ret := _mock.Called(token, ownerHash, maxActive, now)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BotTokenCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.BotToken, int, int64) error); ok {
-		r0 = returnFunc(token, maxActive, now)
+	if returnFunc, ok := ret.Get(0).(func(*model.BotToken, string, int, int64) error); ok {
+		r0 = returnFunc(token, ownerHash, maxActive, now)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -663,30 +663,36 @@ type MockStore_BotTokenCreate_Call struct {
 
 // BotTokenCreate is a helper method to define mock.On call
 //   - token *model.BotToken
+//   - ownerHash string
 //   - maxActive int
 //   - now int64
-func (_e *MockStore_Expecter) BotTokenCreate(token any, maxActive any, now any) *MockStore_BotTokenCreate_Call {
-	return &MockStore_BotTokenCreate_Call{Call: _e.mock.On("BotTokenCreate", token, maxActive, now)}
+func (_e *MockStore_Expecter) BotTokenCreate(token any, ownerHash any, maxActive any, now any) *MockStore_BotTokenCreate_Call {
+	return &MockStore_BotTokenCreate_Call{Call: _e.mock.On("BotTokenCreate", token, ownerHash, maxActive, now)}
 }
 
-func (_c *MockStore_BotTokenCreate_Call) Run(run func(token *model.BotToken, maxActive int, now int64)) *MockStore_BotTokenCreate_Call {
+func (_c *MockStore_BotTokenCreate_Call) Run(run func(token *model.BotToken, ownerHash string, maxActive int, now int64)) *MockStore_BotTokenCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.BotToken
 		if args[0] != nil {
 			arg0 = args[0].(*model.BotToken)
 		}
-		var arg1 int
+		var arg1 string
 		if args[1] != nil {
-			arg1 = args[1].(int)
+			arg1 = args[1].(string)
 		}
-		var arg2 int64
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].(int64)
+			arg2 = args[2].(int)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -697,7 +703,7 @@ func (_c *MockStore_BotTokenCreate_Call) Return(err error) *MockStore_BotTokenCr
 	return _c
 }
 
-func (_c *MockStore_BotTokenCreate_Call) RunAndReturn(run func(token *model.BotToken, maxActive int, now int64) error) *MockStore_BotTokenCreate_Call {
+func (_c *MockStore_BotTokenCreate_Call) RunAndReturn(run func(token *model.BotToken, ownerHash string, maxActive int, now int64) error) *MockStore_BotTokenCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -8874,6 +8880,72 @@ func (_c *MockStore_UpdateUser_Call) RunAndReturn(run func(user *model.User) err
 	return _c
 }
 
+// UpdateUserCols provides a mock function for the type MockStore
+func (_mock *MockStore) UpdateUserCols(user *model.User, cols ...string) error {
+	var tmpRet mock.Arguments
+	if len(cols) > 0 {
+		tmpRet = _mock.Called(user, cols)
+	} else {
+		tmpRet = _mock.Called(user)
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateUserCols")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.User, ...string) error); ok {
+		r0 = returnFunc(user, cols...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_UpdateUserCols_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateUserCols'
+type MockStore_UpdateUserCols_Call struct {
+	*mock.Call
+}
+
+// UpdateUserCols is a helper method to define mock.On call
+//   - user *model.User
+//   - cols ...string
+func (_e *MockStore_Expecter) UpdateUserCols(user any, cols ...any) *MockStore_UpdateUserCols_Call {
+	return &MockStore_UpdateUserCols_Call{Call: _e.mock.On("UpdateUserCols",
+		append([]any{user}, cols...)...)}
+}
+
+func (_c *MockStore_UpdateUserCols_Call) Run(run func(user *model.User, cols ...string)) *MockStore_UpdateUserCols_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.User
+		if args[0] != nil {
+			arg0 = args[0].(*model.User)
+		}
+		var arg1 []string
+		var variadicArgs []string
+		if len(args) > 1 {
+			variadicArgs = args[1].([]string)
+		}
+		arg1 = variadicArgs
+		run(
+			arg0,
+			arg1...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UpdateUserCols_Call) Return(err error) *MockStore_UpdateUserCols_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_UpdateUserCols_Call) RunAndReturn(run func(user *model.User, cols ...string) error) *MockStore_UpdateUserCols_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UserFeed provides a mock function for the type MockStore
 func (_mock *MockStore) UserFeed(user *model.User) ([]*model.Feed, error) {
 	ret := _mock.Called(user)
@@ -8932,6 +9004,72 @@ func (_c *MockStore_UserFeed_Call) Return(feeds []*model.Feed, err error) *MockS
 }
 
 func (_c *MockStore_UserFeed_Call) RunAndReturn(run func(user *model.User) ([]*model.Feed, error)) *MockStore_UserFeed_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UserResetSecret provides a mock function for the type MockStore
+func (_mock *MockStore) UserResetSecret(userID int64, now int64) (string, error) {
+	ret := _mock.Called(userID, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UserResetSecret")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) (string, error)); ok {
+		return returnFunc(userID, now)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) string); ok {
+		r0 = returnFunc(userID, now)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, int64) error); ok {
+		r1 = returnFunc(userID, now)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_UserResetSecret_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UserResetSecret'
+type MockStore_UserResetSecret_Call struct {
+	*mock.Call
+}
+
+// UserResetSecret is a helper method to define mock.On call
+//   - userID int64
+//   - now int64
+func (_e *MockStore_Expecter) UserResetSecret(userID any, now any) *MockStore_UserResetSecret_Call {
+	return &MockStore_UserResetSecret_Call{Call: _e.mock.On("UserResetSecret", userID, now)}
+}
+
+func (_c *MockStore_UserResetSecret_Call) Run(run func(userID int64, now int64)) *MockStore_UserResetSecret_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UserResetSecret_Call) Return(s string, err error) *MockStore_UserResetSecret_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *MockStore_UserResetSecret_Call) RunAndReturn(run func(userID int64, now int64) (string, error)) *MockStore_UserResetSecret_Call {
 	_c.Call.Return(run)
 	return _c
 }

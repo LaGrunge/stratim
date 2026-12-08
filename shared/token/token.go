@@ -79,16 +79,18 @@ func ParseRequest(allowedTypes []Type, r *http.Request, fn SecretFunc) (*Token, 
 		return Parse(allowedTypes, bearer, fn)
 	}
 
-	token = r.Header.Get("X-Gitlab-Token")
-	if len(token) != 0 {
-		return Parse(allowedTypes, token, fn)
-	}
-
-	// then we attempt to get the token from the
-	// access_token url query parameter
-	token = r.FormValue("access_token")
-	if len(token) != 0 {
-		return Parse(allowedTypes, token, fn)
+	// a hook token alone comes in X-Gitlab-Token or in the access_token
+	// query parameter, as forges send it; the other tokens come in the
+	// header or in the cookie only.
+	if slices.Contains(allowedTypes, HookToken) {
+		token = r.Header.Get("X-Gitlab-Token")
+		if len(token) != 0 {
+			return Parse([]Type{HookToken}, token, fn)
+		}
+		token = r.FormValue("access_token")
+		if len(token) != 0 {
+			return Parse([]Type{HookToken}, token, fn)
+		}
 	}
 
 	// and finally we attempt to get the token from

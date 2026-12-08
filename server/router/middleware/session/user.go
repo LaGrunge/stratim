@@ -15,16 +15,24 @@
 package session
 
 import (
+	"errors"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
 
@@ -57,25 +65,162 @@ func CsrfToken(user *model.User) (string, error) {
 	return t.Sign(user.Hash)
 }
 
-func SetUser() gin.HandlerFunc {
+const (
+	authKindUser = "user"
+	authKindBot  = "bot"
+)
+
+// authFailures counts the requests refused for a token that does not
+// authenticate, by kind: user or bot.
+var authFailures = newAuthFailures()
+
+func newAuthFailures() *prometheus.CounterVec {
+	v := promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "woodpecker",
+		Name:      "auth_failures_total",
+		Help:      "Requests refused for a token that does not authenticate, by kind: user or bot.",
+	}, []string{"kind"})
+	// both kinds are told from the start, at 0
+	v.WithLabelValues(authKindUser)
+	v.WithLabelValues(authKindBot)
+	return v
+}
+
+// authFailureBurst is how many refused user tokens are logged a minute.
+const authFailureBurst = 10
+
+// authFailureSampler keeps the count of the refused user tokens that were
+// logged.
+var authFailureSampler zerolog.Sampler = &zerolog.BurstSampler{Burst: authFailureBurst, Period: time.Minute}
+
+// OwnTokenRoutes are the routes whose Authorization header carries a token
+// of their own, not one of a user: the hooks of the forges and the metrics.
+// SetUser lets a request of one through as a guest whatever the header.
+type OwnTokenRoutes struct {
+	routes map[string]bool
+}
+
+// NewOwnTokenRoutes makes the routes with a token of their own: none until
+// they are registered.
+func NewOwnTokenRoutes() *OwnTokenRoutes {
+	return &OwnTokenRoutes{routes: make(map[string]bool)}
+}
+
+// Handle registers a route of the group that carries a token of its own.
+func (o *OwnTokenRoutes) Handle(g *gin.RouterGroup, method, relativePath string, handlers ...gin.HandlerFunc) {
+	o.routes[method+" "+path.Join(g.BasePath(), relativePath)] = true
+	g.Handle(method, relativePath, handlers...)
+}
+
+// has tells whether the request is of a route with a token of its own.
+func (o *OwnTokenRoutes) has(c *gin.Context) bool {
+	return o != nil && o.routes[c.Request.Method+" "+c.FullPath()]
+}
+
+// refuseUserToken aborts a request whose Authorization header does not
+// authenticate a user with 401, counted and logged without the token.
+func refuseUserToken(c *gin.Context, err error) {
+	authFailures.WithLabelValues(authKindUser).Inc()
+	sampled := log.Logger.Sample(authFailureSampler)
+	sampled.Warn().Err(err).
+		Str("ip", c.ClientIP()).
+		Str("method", c.Request.Method).
+		Str("path", c.Request.URL.Path).
+		Msg("a user token is refused")
+	c.String(http.StatusUnauthorized, msgInvalidUser)
+	c.Abort()
+}
+
+// errAuthorization refuses an Authorization header that is not one token.
+var errAuthorization = errors.New("want one Authorization header with a token")
+
+// errTwoTokens refuses a request with a bot token in its header and an
+// Authorization header too.
+var errTwoTokens = errors.New("want one of the Authorization and the " + bottoken.Header + " headers")
+
+// userCredential is the Authorization header of a user, or "" when the
+// request has none: an HTTP basic credential, which a proxy in front may
+// ask for and forward, is never one of the server.
+func userCredential(authorization []string) string {
+	if len(authorization) != 1 {
+		return ""
+	}
+	scheme, _, _ := strings.Cut(strings.TrimSpace(authorization[0]), " ")
+	if strings.EqualFold(scheme, "Basic") {
+		return ""
+	}
+	return authorization[0]
+}
+
+// SetUser authenticates the request by its bot token, its personal token or
+// the session of a web browser. A request is refused with 401 unless it
+// has at most one Authorization header, not along with a bot token header,
+// and that header, unless it is an HTTP basic credential, is one token of
+// a user or of a bot; one without credentials goes on as a guest. The
+// routes of own, which carry a token of their own, go on as a guest
+// whatever their Authorization header.
+func SetUser(own *OwnTokenRoutes) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		authorization := c.Request.Header.Values("Authorization")
+		exempt := own.has(c)
+		if !exempt {
+			if len(authorization) > 1 || (len(authorization) == 1 && strings.TrimSpace(authorization[0]) == "") {
+				refuseUserToken(c, errAuthorization)
+				return
+			}
+			if _, ok := c.Request.Header[http.CanonicalHeaderKey(bottoken.Header)]; ok && len(authorization) > 0 {
+				refuseUserToken(c, errTwoTokens)
+				return
+			}
+		}
+
 		// a bot token is the only credential of a request that carries one
 		if raw, found, err := bottoken.FromRequest(c.Request); found {
 			setBotUser(c, raw, err)
 			return
 		}
 
-		var user *model.User
+		credential := userCredential(authorization)
+		strict := credential != "" && !exempt
 
-		t, err := token.ParseRequest([]token.Type{token.UserToken, token.SessToken}, c.Request, func(t *token.Token) (string, error) {
-			var err error
+		var user *model.User
+		var storeErr error
+		secret := func(t *token.Token) (string, error) {
+			// the claims are not verified yet: none of them goes to the log
 			userID, err := strconv.ParseInt(t.Get("user-id"), 10, 64)
 			if err != nil {
+				return "", errUserID
+			}
+			found, err := store.FromContext(c).GetUser(userID)
+			if err != nil {
+				if !errors.Is(err, types.ErrRecordNotExist) {
+					storeErr = err
+				}
 				return "", err
 			}
-			user, err = store.FromContext(c).GetUser(userID)
-			return user.Hash, err
-		})
+			// a token signed with no secret proves nothing
+			if found.Hash == "" {
+				return "", errNoHash
+			}
+			user = found
+			return user.Hash, nil
+		}
+		var t *token.Token
+		var err error
+		if credential != "" {
+			t, err = parseCredential(credential, secret)
+		} else {
+			t, err = parseSession(c.Request, secret)
+		}
+		if storeErr != nil {
+			log.Error().Err(storeErr).Msg("cannot get the user of a token")
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		if err != nil && strict {
+			refuseUserToken(c, err)
+			return
+		}
 		if err == nil {
 			c.Set("user", user)
 
@@ -96,6 +241,56 @@ func SetUser() gin.HandlerFunc {
 			}
 		}
 		c.Next()
+	}
+}
+
+// userTokenTypes are the tokens that authenticate a user.
+var userTokenTypes = []token.Type{token.UserToken, token.SessToken}
+
+// errNotBearer refuses an Authorization header that is not a bearer token.
+var errNotBearer = errors.New("want a Bearer token")
+
+// parseCredential parses the bearer token of an Authorization header.
+func parseCredential(credential string, secret token.SecretFunc) (*token.Token, error) {
+	scheme, raw, ok := strings.Cut(strings.TrimSpace(credential), " ")
+	raw = strings.TrimSpace(raw)
+	if !ok || scheme != "Bearer" || raw == "" {
+		return nil, errNotBearer
+	}
+	return token.Parse(userTokenTypes, raw, secret)
+}
+
+// parseSession parses the session cookie of a web browser.
+func parseSession(r *http.Request, secret token.SecretFunc) (*token.Token, error) {
+	cookie, err := r.Cookie("user_sess")
+	if err != nil {
+		return nil, err
+	}
+	return token.Parse(userTokenTypes, cookie.Value, secret)
+}
+
+// errUserID refuses a token whose user-id is not a number.
+var errUserID = errors.New("the token has no user-id")
+
+// errNoHash refuses the token of a user who has no secret to sign it with.
+var errNoHash = errors.New("the user has no token secret")
+
+const msgInvalidUser = "invalid token"
+
+// MustSession lets through a request made with the session of a web
+// browser only: not one made with a personal token or a bot token.
+func MustSession() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		switch {
+		case User(c) == nil:
+			c.String(http.StatusUnauthorized, "User not authorized")
+			c.Abort()
+		case !BySession(c):
+			c.String(http.StatusForbidden, "only the session of a web browser may do this")
+			c.Abort()
+		default:
+			c.Next()
+		}
 	}
 }
 

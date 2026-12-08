@@ -52,59 +52,26 @@ func Load(ctx context.Context, c *cli.Command) error {
 		return nil
 	}
 
-	contextConfig, contextErr := GetCurrentContext(ctx, c)
-	if contextErr == nil {
-		if !c.IsSet("server") {
-			err := c.Set("server", contextConfig.ServerURL)
-			if err != nil {
-				return err
-			}
-		}
-		if !c.IsSet("token") {
-			err := c.Set("token", contextConfig.Token)
-			if err != nil {
-				return err
-			}
-		}
-		if !c.IsSet("log-level") && contextConfig.LogLevel != "" {
-			err := c.Set("log-level", contextConfig.LogLevel)
-			if err != nil {
-				return err
-			}
-		}
-		log.Debug().Any("config", contextConfig).Msg("loaded config from context")
-		return nil
-	}
-
-	// TODO: remove with next major release
-	// Fallback: try legacy config file (for backward compatibility)
-	config, err := Get(ctx, c, c.String("config"))
+	endpoint, err := Resolve(ctx, c)
 	if err != nil {
 		return err
 	}
-
-	if config.ServerURL == "" || config.Token == "" {
+	if endpoint.Server == "" || endpoint.Token == "" {
 		log.Info().Msg("woodpecker-cli is not set up, run `woodpecker-cli setup` to create a context")
 		return errors.New("woodpecker-cli is not configured")
 	}
-
-	err = c.Set("server", config.ServerURL)
-	if err != nil {
+	if err := c.Set("server", endpoint.Server); err != nil {
 		return err
 	}
-
-	err = c.Set("token", config.Token)
-	if err != nil {
+	if err := c.Set("token", endpoint.Token); err != nil {
 		return err
 	}
-
-	err = c.Set("log-level", config.LogLevel)
-	if err != nil {
-		return err
+	if !c.IsSet("log-level") && endpoint.LogLevel != "" {
+		if err := c.Set("log-level", endpoint.LogLevel); err != nil {
+			return err
+		}
 	}
-
-	log.Debug().Any("config", config).Msg("loaded config from legacy file")
-
+	log.Debug().Str("server", endpoint.Server).Msg("loaded the server and the token")
 	return nil
 }
 
