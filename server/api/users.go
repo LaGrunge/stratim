@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -233,6 +234,45 @@ func DeleteUser(c *gin.Context) {
 	}
 	if err = _store.DeleteUser(user); err != nil {
 		handleDBError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// DeleteUserToken
+//
+//	@Summary		Reset the tokens of a user
+//	@Description	Gives the user a new secret, which ends their personal token and their sessions, and revokes all
+//	@Description	their bot tokens. Requires admin rights and the session of a web browser.
+//	@Router			/users/{login}/token [delete]
+//	@Produce		plain
+//	@Success		204
+//	@Tags			Users
+//	@Param			login			path	string	true	"the user's login name"
+//	@Param			forge_id		query	string	true	"specify forge (else default will be used)"
+//	@Param			forge_remote_id	query	string	false	"specify user id at forge (else fallback to login)"
+func DeleteUserToken(c *gin.Context) {
+	_store := store.FromContext(c)
+
+	forgeID, err := strconv.ParseInt(c.DefaultQuery("forge_id", fmt.Sprint(defaultForgeID)), 10, 64)
+	if err != nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	forgeRemoteID := model.ForgeRemoteID(c.Query("forge_remote_id"))
+
+	var user *model.User
+	if forgeRemoteID.IsValid() {
+		user, err = _store.GetUserByRemoteID(forgeID, forgeRemoteID)
+	} else {
+		user, err = _store.GetUserByLogin(forgeID, c.Param("login"))
+	}
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	if err := resetUserHash(_store, user, time.Now()); err != nil {
+		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
 	c.Status(http.StatusNoContent)

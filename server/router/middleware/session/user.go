@@ -15,10 +15,16 @@
 package session
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
@@ -57,6 +63,63 @@ func CsrfToken(user *model.User) (string, error) {
 	return t.Sign(user.Hash)
 }
 
+const (
+	authKindUser = "user"
+	authKindBot  = "bot"
+)
+
+// authFailures counts the requests refused for a token that does not
+// authenticate, by kind: user or bot.
+var authFailures = newAuthFailures()
+
+func newAuthFailures() *prometheus.CounterVec {
+	v := promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "woodpecker",
+		Name:      "auth_failures_total",
+		Help:      "Requests refused for a token that does not authenticate, by kind: user or bot.",
+	}, []string{"kind"})
+	// both kinds are told from the start, at 0
+	v.WithLabelValues(authKindUser)
+	v.WithLabelValues(authKindBot)
+	return v
+}
+
+// authFailureBurst is how many refused user tokens are logged a minute.
+const authFailureBurst = 10
+
+// authFailureSampler keeps the count of the refused user tokens that were
+// logged.
+var authFailureSampler zerolog.Sampler = &zerolog.BurstSampler{Burst: authFailureBurst, Period: time.Minute}
+
+// authExempt tells whether the path answers a request whose Authorization
+// header is not a token of a user: the hooks of the forges, which carry a
+// token of their own, and the metrics, which compare it to theirs.
+func authExempt(path string) bool {
+	root := server.Config.Server.RootPath
+	return path == root+"/api/hook" || path == root+"/metrics"
+}
+
+// refuseUserToken aborts a request whose Authorization header does not
+// authenticate a user with 401, counted and logged without the token.
+func refuseUserToken(c *gin.Context, err error) {
+	authFailures.WithLabelValues(authKindUser).Inc()
+	sampled := log.Logger.Sample(authFailureSampler)
+	sampled.Warn().Err(err).
+		Str("ip", c.ClientIP()).
+		Str("method", c.Request.Method).
+		Str("path", c.Request.URL.Path).
+		Msg("a user token is refused")
+	c.String(http.StatusUnauthorized, msgInvalidUser)
+	c.Abort()
+}
+
+// errAuthorization refuses an Authorization header that is not one token.
+var errAuthorization = errors.New("want one Authorization header with a token")
+
+// SetUser authenticates the request by its bot token, its personal token or
+// the session of a web browser. A request with an Authorization header
+// is refused with 401 unless the header is one token of a user, or of a
+// bot; one without credentials goes on as a guest.
 func SetUser() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// a bot token is the only credential of a request that carries one
@@ -65,17 +128,36 @@ func SetUser() gin.HandlerFunc {
 			return
 		}
 
+		authorization := c.Request.Header.Values("Authorization")
+		strict := len(authorization) > 0 && !authExempt(c.Request.URL.Path)
+		if strict && (len(authorization) != 1 || strings.TrimSpace(authorization[0]) == "") {
+			refuseUserToken(c, errAuthorization)
+			return
+		}
+
 		var user *model.User
 
 		t, err := token.ParseRequest([]token.Type{token.UserToken, token.SessToken}, c.Request, func(t *token.Token) (string, error) {
-			var err error
+			// the claims are not verified yet: none of them goes to the log
 			userID, err := strconv.ParseInt(t.Get("user-id"), 10, 64)
+			if err != nil {
+				return "", errUserID
+			}
+			found, err := store.FromContext(c).GetUser(userID)
 			if err != nil {
 				return "", err
 			}
-			user, err = store.FromContext(c).GetUser(userID)
-			return user.Hash, err
+			// a token signed with no secret proves nothing
+			if found.Hash == "" {
+				return "", errNoHash
+			}
+			user = found
+			return user.Hash, nil
 		})
+		if err != nil && strict {
+			refuseUserToken(c, err)
+			return
+		}
 		if err == nil {
 			c.Set("user", user)
 
@@ -96,6 +178,31 @@ func SetUser() gin.HandlerFunc {
 			}
 		}
 		c.Next()
+	}
+}
+
+// errUserID refuses a token whose user-id is not a number.
+var errUserID = errors.New("the token has no user-id")
+
+// errNoHash refuses the token of a user who has no secret to sign it with.
+var errNoHash = errors.New("the user has no token secret")
+
+const msgInvalidUser = "invalid token"
+
+// MustSession lets through a request made with the session of a web
+// browser only: not one made with a personal token or a bot token.
+func MustSession() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		switch {
+		case User(c) == nil:
+			c.String(http.StatusUnauthorized, "User not authorized")
+			c.Abort()
+		case !BySession(c):
+			c.String(http.StatusForbidden, "only the session of a web browser may do this")
+			c.Abort()
+		default:
+			c.Next()
+		}
 	}
 }
 

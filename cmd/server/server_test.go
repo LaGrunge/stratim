@@ -15,6 +15,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"testing"
 
@@ -63,4 +64,14 @@ func TestSetUnixSocketPermission(t *testing.T) {
 			assert.Equal(t, tt.want, info.Mode().Perm())
 		})
 	}
+}
+
+// TestNewHTTPServer: a server times out slow headers and idle connections,
+// never a whole request, which a stream keeps open for minutes.
+func TestNewHTTPServer(t *testing.T) {
+	srv := newHTTPServer(":0", http.NotFoundHandler())
+	assert.Equal(t, readHeaderTimeout, srv.ReadHeaderTimeout)
+	assert.Equal(t, idleTimeout, srv.IdleTimeout)
+	assert.Zero(t, srv.ReadTimeout)
+	assert.Zero(t, srv.WriteTimeout)
 }

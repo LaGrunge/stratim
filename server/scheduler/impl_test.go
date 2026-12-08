@@ -183,7 +183,7 @@ func TestPublishWorkflowEventTreeFails(t *testing.T) {
 func TestPublishWorkflowEventPublic(t *testing.T) {
 	ps := &topicPubSub{listens: pubsub.PublicTopic}
 	s := NewScheduler(t.Context(), nil, nil, ps)
-	repo := &model.Repo{ID: 3}
+	repo := &model.Repo{ID: 3, Visibility: model.VisibilityPublic}
 	require.NoError(t, s.PublishWorkflowEvent(t.Context(), repo, &model.Pipeline{ID: 11},
 		func() ([]*model.Workflow, error) { return nil, nil }))
 	require.Len(t, ps.messages, 1, "published")
@@ -199,4 +199,26 @@ type topicPubSub struct {
 func (p *topicPubSub) Listened(topics pubsub.Topics) bool {
 	_, ok := topics[p.listens]
 	return ok
+}
+
+// TestTopicsOf publishes the pipelines of a repo publicly only when anyone
+// may read it: not those of an internal repo, nor of a private one whose
+// forge repo is public.
+func TestTopicsOf(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		repo   *model.Repo
+		public bool
+	}{
+		{"public", &model.Repo{ID: 1, Visibility: model.VisibilityPublic}, true},
+		{"internal", &model.Repo{ID: 2, Visibility: model.VisibilityInternal}, false},
+		{"private, public on the forge", &model.Repo{ID: 3, Visibility: model.VisibilityPrivate}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			topics := topicsOf(tc.repo)
+			_, public := topics[pubsub.PublicTopic]
+			assert.Equal(t, tc.public, public)
+			assert.Contains(t, topics, pubsub.GetRepoTopic(tc.repo))
+		})
+	}
 }

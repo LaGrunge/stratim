@@ -54,6 +54,12 @@ import (
 
 const (
 	shutdownTimeout = time.Second * 5
+	// The time a client may take to send the headers of a request. A
+	// request has no timeout of its own: long polls, event and log streams
+	// and the waits of MCP stay open for many minutes.
+	readHeaderTimeout = 10 * time.Second
+	// The time a connection is kept open between requests.
+	idleTimeout = 2 * time.Minute
 )
 
 var (
@@ -252,12 +258,9 @@ func run(ctx context.Context, c *cli.Command) error {
 	if c.String("server-cert") != "" {
 		// start the server with tls enabled
 		serviceWaitingGroup.Go(func() error {
-			tlsServer := &http.Server{
-				Addr:    server.Config.Server.PortTLS,
-				Handler: handler,
-				TLSConfig: &tls.Config{
-					NextProtos: []string{"h2", "http/1.1"},
-				},
+			tlsServer := newHTTPServer(server.Config.Server.PortTLS, handler)
+			tlsServer.TLSConfig = &tls.Config{
+				NextProtos: []string{"h2", "http/1.1"},
 			}
 
 			shutdownDone := shutdownOnDone(ctx, "tls", tlsServer)
@@ -291,10 +294,7 @@ func run(ctx context.Context, c *cli.Command) error {
 		}
 
 		serviceWaitingGroup.Go(func() error {
-			redirectServer := &http.Server{
-				Addr:    server.Config.Server.Port,
-				Handler: http.HandlerFunc(redirect),
-			}
+			redirectServer := newHTTPServer(server.Config.Server.Port, http.HandlerFunc(redirect))
 			shutdownDone := shutdownOnDone(ctx, "redirect", redirectServer)
 
 			log.Info().Msg("starting redirect server ...")
@@ -334,9 +334,7 @@ func run(ctx context.Context, c *cli.Command) error {
 				}
 			}
 
-			httpServer := &http.Server{
-				Handler: handler,
-			}
+			httpServer := newHTTPServer("", handler)
 
 			shutdownDone := shutdownOnDone(ctx, "http", httpServer)
 
@@ -360,10 +358,7 @@ func run(ctx context.Context, c *cli.Command) error {
 			metricsRouter := gin.New()
 			metricsRouter.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
-			metricsServer := &http.Server{
-				Addr:    metricsServerAddr,
-				Handler: metricsRouter,
-			}
+			metricsServer := newHTTPServer(metricsServerAddr, metricsRouter)
 
 			shutdownDone := shutdownOnDone(ctx, "metrics", metricsServer)
 
@@ -388,6 +383,18 @@ func run(ctx context.Context, c *cli.Command) error {
 // in flight shutdownTimeout to end, then closing their connections. The
 // channel it returns is closed once the server is shut down: whoever serves
 // waits for it before the store is closed.
+// A server of the handler on addr that times out a client slow to send the
+// headers of a request and a connection left idle, never a request: see
+// readHeaderTimeout.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
 func shutdownOnDone(ctx context.Context, name string, srv *http.Server) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {

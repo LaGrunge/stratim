@@ -30,6 +30,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // TestGetCCWebURL: the CCMenu feed links the newest pipeline's page, in the
@@ -41,7 +42,7 @@ func TestGetCCWebURL(t *testing.T) {
 		server.Config.Server.Host = host
 		links.SetNextServed(true)
 	})
-	repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r"}
+	repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", Visibility: model.VisibilityPublic}
 	for _, tc := range []struct {
 		name   string
 		host   string
@@ -71,6 +72,50 @@ func TestGetCCWebURL(t *testing.T) {
 			require.NoError(t, xml.Unmarshal(w.Body.Bytes(), &cc))
 			require.NotNil(t, cc.Project)
 			assert.Equal(t, tc.want, cc.Project.WebURL)
+		})
+	}
+}
+
+// TestBadgeVisibility: the badge and the CCMenu feed of a repo answer a
+// guest only when anyone may read the repo, and 404 as for no repo else.
+func TestBadgeVisibility(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name       string
+		visibility model.RepoVisibility
+		user       *model.User
+		want       int
+	}{
+		{"public to a guest", model.VisibilityPublic, nil, http.StatusOK},
+		{"private to a guest", model.VisibilityPrivate, nil, http.StatusNotFound},
+		{"internal to a guest", model.VisibilityInternal, nil, http.StatusNotFound},
+		{"private to an admin", model.VisibilityPrivate, &model.User{ID: 1, Login: "root", Admin: true}, http.StatusOK},
+		{"private to a user who may not read it", model.VisibilityPrivate, &model.User{ID: 2, Login: "u"}, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", Visibility: tc.visibility}
+			for _, handler := range []struct {
+				path string
+				fn   gin.HandlerFunc
+			}{{"/api/badges/7/status.svg", GetBadge}, {"/api/badges/7/cc.xml", GetCC}} {
+				st := store_mocks.NewMockStore(t)
+				st.On("GetRepo", int64(7)).Return(repo, nil)
+				st.On("PermFind", mock.Anything, repo).Return(nil, types.ErrRecordNotExist).Maybe()
+				st.On("GetPipelineBadge", repo, mock.Anything, mock.Anything).
+					Return(&model.Pipeline{Number: 42, Status: model.StatusSuccess}, nil).Maybe()
+				st.On("GetPipelineList", repo, mock.Anything, mock.Anything).
+					Return([]*model.Pipeline{{Number: 42, Status: model.StatusSuccess}}, nil).Maybe()
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Set("store", st)
+				if tc.user != nil {
+					c.Set("user", tc.user)
+				}
+				c.Params = gin.Params{{Key: "repo_id_or_owner", Value: "7"}}
+				c.Request = httptest.NewRequest(http.MethodGet, handler.path, nil)
+				handler.fn(c)
+				assert.Equal(t, tc.want, w.Code, handler.path)
+			}
 		})
 	}
 }

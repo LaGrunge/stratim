@@ -36,6 +36,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
@@ -49,6 +50,15 @@ func userAuth(t *testing.T, user *model.User) http.Header {
 	signed, err := tok.Sign(user.Hash)
 	require.NoError(t, err)
 	return http.Header{"Authorization": {"Bearer " + signed}}
+}
+
+// browserAuth is the header of a request made by the web browser of the
+// user: its session cookie and its csrf token.
+func browserAuth(t *testing.T, user *model.User) http.Header {
+	t.Helper()
+	csrf, err := session.CsrfToken(user)
+	require.NoError(t, err)
+	return sessionAuth(t, user, csrf)
 }
 
 func botAuth(secret string) http.Header {
@@ -83,7 +93,7 @@ func (env *eventsV2Env) call(t *testing.T, method, path string, header http.Head
 // createBot creates a bot token of the user through the API.
 func (env *eventsV2Env) createBot(t *testing.T, req BotTokenRequest) BotTokenCreated {
 	t.Helper()
-	status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", userAuth(t, env.user), req)
+	status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", browserAuth(t, env.user), req)
 	require.Equal(t, http.StatusCreated, status, string(body))
 	var created BotTokenCreated
 	require.NoError(t, json.Unmarshal(body, &created))
@@ -131,7 +141,7 @@ func TestBotTokenManagement(t *testing.T) {
 			{"a repo that does not exist", BotTokenRequest{Name: "a", Scopes: []model.BotScope{model.BotScopeRead}, RepoIDs: []int64{9999}}, "no repo"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
-				status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", userAuth(t, admin), tt.req)
+				status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", browserAuth(t, admin), tt.req)
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Contains(t, string(body), tt.want)
 			})
@@ -139,7 +149,7 @@ func TestBotTokenManagement(t *testing.T) {
 		t.Run("an admin's without repos", func(t *testing.T) {
 			env.setAdmin(t, true)
 			defer env.setAdmin(t, false)
-			status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", me,
+			status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", browserAuth(t, env.user),
 				BotTokenRequest{Name: "a", Scopes: []model.BotScope{model.BotScopeRead}})
 			assert.Equal(t, http.StatusBadRequest, status)
 			assert.Contains(t, string(body), "has to name its repos")
@@ -153,6 +163,10 @@ func TestBotTokenManagement(t *testing.T) {
 			status, _ = env.call(t, http.MethodDelete, fmt.Sprintf("/api/v2/bot-tokens/%d", created.ID), bot, nil)
 			assert.Equal(t, http.StatusForbidden, status)
 		})
+		t.Run("by a personal token", func(t *testing.T) {
+			status, _ := env.call(t, http.MethodPost, "/api/v2/bot-tokens", me, BotTokenRequest{Name: "p", Scopes: []model.BotScope{model.BotScopeRead}})
+			assert.Equal(t, http.StatusForbidden, status, "a bot token is made in a web browser only")
+		})
 		t.Run("all tokens to a user", func(t *testing.T) {
 			status, _ := env.call(t, http.MethodGet, "/api/v2/bot-tokens?all=true", me, nil)
 			assert.Equal(t, http.StatusForbidden, status)
@@ -163,11 +177,11 @@ func TestBotTokenManagement(t *testing.T) {
 		other, err := env.store.GetUserByLogin(0, "other")
 		require.NoError(t, err)
 		for i := range botTokensPerUser {
-			status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", userAuth(t, other),
+			status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", browserAuth(t, other),
 				BotTokenRequest{Name: fmt.Sprint("t", i), Scopes: []model.BotScope{model.BotScopeRead}})
 			require.Equal(t, http.StatusCreated, status, string(body))
 		}
-		status, _ := env.call(t, http.MethodPost, "/api/v2/bot-tokens", userAuth(t, other),
+		status, _ := env.call(t, http.MethodPost, "/api/v2/bot-tokens", browserAuth(t, other),
 			BotTokenRequest{Name: "one more", Scopes: []model.BotScope{model.BotScopeRead}})
 		assert.Equal(t, http.StatusConflict, status)
 	})
