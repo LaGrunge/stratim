@@ -50,7 +50,7 @@ func (f *Files) get() []*forge_types.FileMeta {
 
 // newMockForge builds a MockForge that serves the given files for any
 // config-fetch call, records status reporting, and stubs all other methods safely.
-func newMockForge(t *testing.T, files *Files, statuses *Statuses) *forge_mocks.MockForge {
+func newMockForge(t *testing.T, files *Files, statuses *Statuses, pulls *OpenPulls) *forge_mocks.MockForge {
 	t.Helper()
 	m := forge_mocks.NewMockForge(t)
 
@@ -81,6 +81,12 @@ func newMockForge(t *testing.T, files *Files, statuses *Statuses) *forge_mocks.M
 		mock.Anything, mock.Anything,
 	).Return(&model.Netrc{}, nil).Maybe()
 
+	// The open pull requests of a repo, one page of them.
+	m.EXPECT().PullRequests(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
+			return pulls.page(r.ID, p.Page, p.PerPage), nil
+		}).Maybe()
+
 	// The head of a branch, for crons.
 	m.On(
 		"BranchHead",
@@ -88,4 +94,35 @@ func newMockForge(t *testing.T, files *Files, statuses *Statuses) *forge_mocks.M
 	).Return(&model.Commit{SHA: "deadbeef"}, nil).Maybe()
 
 	return m
+}
+
+// OpenPulls are the open pull requests the mock forge lists, by repo.
+type OpenPulls struct {
+	mu    sync.Mutex
+	pulls map[int64][]*model.PullRequest
+}
+
+// Set makes pulls the open pull requests of the repo.
+func (o *OpenPulls) Set(repoID int64, pulls []*model.PullRequest) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.pulls == nil {
+		o.pulls = make(map[int64][]*model.PullRequest)
+	}
+	o.pulls[repoID] = pulls
+}
+
+// page is a page of the open pull requests of a repo, as a forge gives it.
+func (o *OpenPulls) page(repoID int64, page, perPage int) []*model.PullRequest {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	all := o.pulls[repoID]
+	if perPage <= 0 {
+		perPage = len(all)
+	}
+	from := max(page-1, 0) * perPage
+	if from >= len(all) {
+		return nil
+	}
+	return all[from:min(from+perPage, len(all))]
 }

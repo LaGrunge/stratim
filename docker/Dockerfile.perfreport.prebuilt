@@ -1,0 +1,11 @@
+# The perf report plugin from a prebuilt binary (scripts/build_images.sh):
+# writes the measures of a perf workflow into the pull request's comment
+# (tools/perfreport). Built from main; the token is given to this image alone.
+FROM --platform=$BUILDPLATFORM docker.io/golang:1.27 AS base
+
+FROM scratch
+ARG TARGETARCH
+ENV GODEBUG=netdns=go
+COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY perfreport/linux_${TARGETARCH}/stratim-perfreport /bin/
+ENTRYPOINT ["/bin/stratim-perfreport", "plugin"]

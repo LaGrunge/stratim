@@ -125,6 +125,20 @@ func (p *publisher) Publish(_ context.Context, topics pubsub.Topics, message pub
 	return nil
 }
 
+// Listened tells whether a subscriber has one of the topics.
+func (p *publisher) Listened(topics pubsub.Topics) bool {
+	p.RLock()
+	defer p.RUnlock()
+	for s := range p.subs {
+		for t := range topics {
+			if slices.Contains(s.topics, t) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (p *publisher) Subscribe(c context.Context, topics pubsub.Topics, receiver pubsub.Receiver) error {
 	if len(topics) == 0 {
 		return fmt.Errorf("%w: subscribe to at least one", pubsub.ErrNoTopic)

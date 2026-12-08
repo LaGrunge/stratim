@@ -125,6 +125,43 @@ func (p *impl) Subscribe(c context.Context, t pubsub.Topics, r pubsub.Receiver) 
 // PublishPipelineEvent builds a pipeline state-change event and publishes it
 // to the repo topic (and the public topic for public repos).
 func (p *impl) PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error {
+	for _, o := range p.observers {
+		o.Observe(repo, pipeline)
+	}
+	return p.publish(c, repo, pipeline)
+}
+
+// PublishWorkflowEvent gives the observers the pipeline with the workflows
+// that changed, as they take a snapshot of part of it, and reads the whole
+// tree only for the WebUI's subscribers: a step's change in a pipeline of
+// thousands reads its workflow, not the thousands.
+func (p *impl) PublishWorkflowEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error)) error {
+	for _, o := range p.observers {
+		o.Observe(repo, pipeline)
+	}
+	if !p.ps.Listened(topicsOf(repo)) {
+		return nil
+	}
+	whole := *pipeline
+	var err error
+	if whole.Workflows, err = tree(); err != nil {
+		return err
+	}
+	return p.publish(c, repo, &whole)
+}
+
+// topicsOf are the topics of the changes of the pipelines of a repo: its
+// own, and the public one for a public repo.
+func topicsOf(repo *model.Repo) pubsub.Topics {
+	topics := pubsub.Topics{pubsub.GetRepoTopic(repo): struct{}{}}
+	if !repo.IsSCMPrivate {
+		topics[pubsub.PublicTopic] = struct{}{}
+	}
+	return topics
+}
+
+// publish sends the pipeline to the WebUI's subscribers of its repo.
+func (p *impl) publish(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error {
 	// ToAPIModel rewrites some fields of the pipeline it wraps: give it a copy.
 	apiPipeline := *pipeline
 	data, err := json.Marshal(model.Event{
@@ -141,19 +178,7 @@ func (p *impl) PublishPipelineEvent(c context.Context, repo *model.Repo, pipelin
 		Key:  pubsub.PipelineKey(pipeline.ID),
 	}
 
-	subTopics := make(pubsub.Topics)
-	// if repo is public, push to public topic
-	if !repo.IsSCMPrivate {
-		subTopics[pubsub.PublicTopic] = struct{}{}
-	}
-	// publish to repo specific topic
-	subTopics[pubsub.GetRepoTopic(repo)] = struct{}{}
-
-	for _, o := range p.observers {
-		o.Observe(repo, pipeline)
-	}
-
-	return p.ps.Publish(c, subTopics, message)
+	return p.ps.Publish(c, topicsOf(repo), message)
 }
 
 // StartPipeline announces a new pipeline to UI subscribers and enqueues its

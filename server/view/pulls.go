@@ -184,22 +184,22 @@ type pullRow struct {
 // without one, and their head pipelines with their workflows and causes
 // from the store: the reads are four at most, none when the repo has no
 // open pull request.
-func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, error) {
+func readPulls(st store.Store, repo *model.Repo, src *PullSource, read treeReader) (*repoPulls, int64, error) {
 	if src == nil {
-		return &repoPulls{}, nil
+		return &repoPulls{}, asOfNow, nil
 	}
 	pulls, err := src.Open(st, repo)
 	var stale *StaleError
 	if err != nil && !errors.As(err, &stale) {
-		return &repoPulls{err: err}, nil
+		return &repoPulls{err: err}, asOfNow, nil
 	}
 	rp := &repoPulls{err: err, rows: make([]pullRow, 0, len(pulls))}
 	if len(pulls) == 0 {
-		return rp, nil
+		return rp, asOfNow, nil
 	}
 	heads, err := headPipelines(st, repo.ID, pulls)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var ids []int64
 	for _, pr := range pulls {
@@ -209,9 +209,9 @@ func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, e
 			ids = append(ids, h.newest.ID)
 		}
 	}
-	trees, err := st.WorkflowTrees(ids...)
+	trees, upTo, err := read(ids...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for _, r := range rp.rows {
 		if r.head != nil {
@@ -219,7 +219,7 @@ func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, e
 		}
 	}
 	rp.causes = causesOf(st, trees, ids)
-	return rp, nil
+	return rp, upTo, nil
 }
 
 // openPulls are the open pull requests of the repo as the source last read
@@ -266,9 +266,13 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	}
 	var rows []row
 	for _, repo := range repos {
-		rp, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
+		rp, upTo, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
 		if err != nil {
 			return nil, err
+		}
+		if kept {
+			// the list is as of the oldest event its rows have the changes of
+			list.EventID = min(list.EventID, upTo)
 		}
 		if rp.err != nil {
 			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: repoErrorCode(rp.err)})

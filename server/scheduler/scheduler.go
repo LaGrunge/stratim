@@ -64,6 +64,11 @@ type Scheduler interface {
 
 	// Consolidated operations.
 	PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error
+	// PublishWorkflowEvent publishes a change of the workflows the pipeline
+	// carries, the others left out: the observers take it so, the WebUI's
+	// subscribers, if there are any, get the whole pipeline, with the
+	// workflows tree reads.
+	PublishWorkflowEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error)) error
 	StartPipeline(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tasks []*model.Task) error
 
 	// CancelWorkflows cancels the given workflows: it evicts them from the
