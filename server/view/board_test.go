@@ -17,6 +17,7 @@ package view
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -154,10 +155,10 @@ func TestBoardJoinedRead(t *testing.T) {
 	keepHeads(b, repo)
 	b.seen = 5
 	started, release := make(chan struct{}), make(chan struct{})
-	read := func() ([]headRow, error) { //nolint:unparam // as keep reads
+	read := func() ([]headRow, int64, error) { //nolint:unparam // as keep reads
 		close(started)
 		<-release
-		return []headRow{}, nil
+		return []headRow{}, math.MaxInt64, nil
 	}
 	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
 	leader := make(chan int64)
@@ -171,9 +172,9 @@ func TestBoardJoinedRead(t *testing.T) {
 	b.mu.Unlock()
 	joined := make(chan int64)
 	go func() {
-		_, seen, _ := keep(b, repo, "heads", "main", of, func() ([]headRow, error) {
+		_, seen, _ := keep(b, repo, "heads", "main", of, func() ([]headRow, int64, error) {
 			t.Error("read again, not joined")
-			return nil, nil
+			return nil, 0, nil
 		})
 		joined <- seen
 	}()

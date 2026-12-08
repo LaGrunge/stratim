@@ -149,10 +149,12 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 	for i, p := range pipelines {
 		ids[i] = p.ID
 	}
-	trees, err := a.Store().WorkflowTrees(ids...)
+	// the trees kept may be as of an older event: the detail is then too
+	trees, upTo, err := s.Board.treesOf(a.Store())(ids...)
 	if err != nil {
 		return nil, err
 	}
+	eventID = min(eventID, upTo)
 	causes := causesOf(a.Store(), trees, ids)
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causes}
 	for _, p := range pipelines {

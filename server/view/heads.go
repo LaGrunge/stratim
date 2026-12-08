@@ -160,7 +160,7 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 
 // readHeads reads the rows of a repo: its default branch and its enabled
 // crons with their last runs, their workflows and causes.
-func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
+func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, int64, error) {
 	type row struct {
 		view HeadView
 		cron *model.Cron
@@ -175,7 +175,7 @@ func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
 		q.Limit = headReads
 		runs, err := st.PipelineFind(repo.ID, &q)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		rows = append(rows, row{runs: runs, of: of, view: HeadView{
 			Repo: repo.FullName, RepoID: repo.ID, Kind: HeadBranch, Name: repo.Branch, Branch: repo.Branch,
@@ -183,7 +183,7 @@ func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
 	}
 	crons, err := st.CronList(repo, &model.ListOptionsWithAll{All: true})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for _, cron := range crons {
 		if !cron.Enabled {
@@ -194,7 +194,7 @@ func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
 		q.Limit = headReads
 		runs, err := st.PipelineFind(repo.ID, &q)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		branch := cron.Branch
 		if branch == "" {
@@ -212,9 +212,9 @@ func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
 			ids = append(ids, p.ID)
 		}
 	}
-	trees, err := st.WorkflowTrees(ids...)
+	trees, upTo, err := read(ids...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	causes := causesOf(st, trees, ids)
 	out := make([]headRow, 0, len(rows))
@@ -226,12 +226,12 @@ func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
 		if v.RedSince != nil && v.LastGreen == nil {
 			// red as far back as the runs read: the streak is found in the store
 			if err := redStreak(st, repo.ID, r.of, &v); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		out = append(out, headRow{view: v, cron: r.cron})
 	}
-	return out, nil
+	return out, upTo, nil
 }
 
 // failedStatuses are those of a run that ended red.

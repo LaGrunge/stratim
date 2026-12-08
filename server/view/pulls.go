@@ -22,6 +22,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -184,22 +185,22 @@ type pullRow struct {
 // without one, and their head pipelines with their workflows and causes
 // from the store: the reads are four at most, none when the repo has no
 // open pull request.
-func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, error) {
+func readPulls(st store.Store, repo *model.Repo, src *PullSource, read treeReader) (*repoPulls, int64, error) {
 	if src == nil {
-		return &repoPulls{}, nil
+		return &repoPulls{}, math.MaxInt64, nil
 	}
 	pulls, err := src.Open(st, repo)
 	var stale *StaleError
 	if err != nil && !errors.As(err, &stale) {
-		return &repoPulls{err: err}, nil
+		return &repoPulls{err: err}, math.MaxInt64, nil
 	}
 	rp := &repoPulls{err: err, rows: make([]pullRow, 0, len(pulls))}
 	if len(pulls) == 0 {
-		return rp, nil
+		return rp, math.MaxInt64, nil
 	}
 	heads, err := headPipelines(st, repo.ID, pulls)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var ids []int64
 	for _, pr := range pulls {
@@ -209,9 +210,9 @@ func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, e
 			ids = append(ids, h.newest.ID)
 		}
 	}
-	trees, err := st.WorkflowTrees(ids...)
+	trees, upTo, err := read(ids...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for _, r := range rp.rows {
 		if r.head != nil {
@@ -219,7 +220,7 @@ func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, e
 		}
 	}
 	rp.causes = causesOf(st, trees, ids)
-	return rp, nil
+	return rp, upTo, nil
 }
 
 // openPulls are the open pull requests of the repo as the source last read
