@@ -158,9 +158,10 @@ func (b *Board) subscribe() *events.Subscription {
 		e.heads.want++
 		b.dirty[id] = true
 	}
-	for id, e := range b.trees {
+	// stale, read again when asked for: a burst of every tree would be
+	// mostly of pipelines nobody looks at
+	for _, e := range b.trees {
 		e.tree.want++
-		b.dirtyTrees[id] = true
 	}
 	return sub
 }
@@ -204,7 +205,11 @@ func (b *Board) take(ctx context.Context, sub *events.Subscription) {
 		}
 		if e, ok := b.trees[rec.Event.PipelineID]; ok {
 			e.tree.want++
-			b.dirtyTrees[rec.Event.PipelineID] = true
+			// read again in the background only if asked for lately; else
+			// when asked for
+			if b.now().Sub(e.asked) < b.hot {
+				b.dirtyTrees[rec.Event.PipelineID] = true
+			}
 		}
 		b.seen = rec.Event.ID
 		b.mu.Unlock()
@@ -407,13 +412,13 @@ func held[T any](b *Board, repo *model.Repo, key string, of func(*boardEntry) *k
 
 func (b *Board) readPulls(repo *model.Repo) (*repoPulls, int64, error) {
 	return keep(b, repo, "pulls", "", func(e *boardEntry) *kept[*repoPulls] { return &e.pulls }, func() (*repoPulls, int64, error) {
-		return readPulls(b.st, repo, b.src, b.treesOf(b.st))
+		return readPulls(b.st, repo, b.src, b.freshTrees())
 	})
 }
 
 func (b *Board) readHeads(repo *model.Repo) ([]headRow, int64, error) {
 	return keep(b, repo, "heads", repo.Branch, func(e *boardEntry) *kept[[]headRow] { return &e.heads }, func() ([]headRow, int64, error) {
-		return readHeads(b.st, repo, b.treesOf(b.st))
+		return readHeads(b.st, repo, b.freshTrees())
 	})
 }
 
