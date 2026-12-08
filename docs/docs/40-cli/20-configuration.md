@@ -58,12 +58,12 @@ If no usable current context can be loaded, woodpecker-cli falls back to the leg
 
 The server and the token always come from one place, so that a token is never sent to a server it was not given for. The first place that has either of them is taken, and it must have both:
 
-| Place                    | Server              | Token                                       |
-| ------------------------ | ------------------- | ------------------------------------------- |
-| Command-line flags       | `--server`          | `--token`, or `--token-file`                |
-| Stratim variables        | `STRATIM_SERVER`    | `STRATIM_TOKEN`, or `STRATIM_TOKEN_FILE`    |
-| Woodpecker variables     | `WOODPECKER_SERVER` | `WOODPECKER_TOKEN`                          |
-| Stored context or legacy | `server_url`        | the keyring                                 |
+| Place                    | Server              | Token                                    |
+| ------------------------ | ------------------- | ---------------------------------------- |
+| Command-line flags       | `--server`          | `--token`, or `--token-file`             |
+| Stratim variables        | `STRATIM_SERVER`    | `STRATIM_TOKEN`, or `STRATIM_TOKEN_FILE` |
+| Woodpecker variables     | `WOODPECKER_SERVER` | `WOODPECKER_TOKEN`                       |
+| Stored context or legacy | `server_url`        | the keyring                              |
 
 A server from one place and a token from another, e.g. `STRATIM_SERVER` with `WOODPECKER_TOKEN`, or `--server` alone with the token of the stored context, is refused with `the server and the token come from different places`, naming where each came from. A token and a token file in the same place are refused too. `woodpecker-cli mcp` takes them the same way. `woodpecker-cli setup` does too, the server also from its argument, but never from the stored context it writes: a server given without a token gets the token from the server's web UI, a token without its server is refused, and the server it saves must pass the HTTPS rule below.
 
