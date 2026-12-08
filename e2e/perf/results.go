@@ -73,7 +73,7 @@ func (r *results) ms(name string, d, budget time.Duration) {
 }
 
 func (r *results) write() {
-	dir := os.Getenv(OutEnv)
+	dir := outDir(r.t)
 	if dir == "" {
 		return
 	}
@@ -95,4 +95,25 @@ func percentile(ds []time.Duration, p float64) time.Duration {
 	slices.Sort(s)
 	i := int(math.Ceil(float64(len(s))*p)) - 1
 	return s[min(max(i, 0), len(s)-1)]
+}
+
+// outDir is the directory of OutEnv, none if unset; a relative one is of
+// the module's root, as the scripts and CI give it, not of the package's
+// directory go test runs in.
+func outDir(t *testing.T) string {
+	t.Helper()
+	dir := os.Getenv(OutEnv)
+	if dir == "" || filepath.IsAbs(dir) {
+		return dir
+	}
+	root, err := filepath.Abs(".")
+	require.NoError(t, err)
+	for {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			return filepath.Join(root, dir)
+		}
+		parent := filepath.Dir(root)
+		require.NotEqual(t, root, parent, "no go.mod above the package")
+		root = parent
+	}
 }

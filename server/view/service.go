@@ -165,10 +165,11 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	for i, p := range pipelines {
 		ids[i] = p.ID
 	}
-	trees, err := a.Store().WorkflowTrees(ids...)
+	trees, upTo, err := s.Board.treesOf(a.Store())(ids...)
 	if err != nil {
 		return nil, err
 	}
+	page.EventID = min(page.EventID, upTo)
 	linksOf := make(map[int64]repoLinks, len(order))
 	for _, repoID := range order {
 		linksOf[repoID] = s.links(repos[repoID])
@@ -301,10 +302,11 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	trees, err := a.Store().WorkflowTrees(p.ID)
+	trees, upTo, err := s.Board.treesOf(a.Store())(p.ID)
 	if err != nil {
 		return nil, err
 	}
+	eventID = min(eventID, upTo)
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
