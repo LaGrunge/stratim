@@ -15,9 +15,11 @@
 package datastore
 
 import (
+	"database/sql"
 	"errors"
 	"strings"
 
+	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -25,14 +27,16 @@ import (
 )
 
 // The columns a failed job queued again takes from the new one.
-var jobRequeueCols = []string{"payload", "state", "run_at", "attempts", "error", "updated"}
+var jobRequeueCols = []string{"job_key", "payload", "state", "run_at", "attempts", "error", "updated"}
 
 // JobEnqueue stores a job unless one of its kind and key is stored
 // already: false then. One that failed is queued again with it instead,
 // its attempts counted anew: true.
 func (s storage) JobEnqueue(job *model.Job) (bool, error) {
+	job.KeyHash = model.JobKeyHash(job.Key)
 	created := false
 	err := retryWrite(func() error {
+		created = false
 		job.ID = 0
 		_, err := s.engine.Insert(job)
 		if err == nil {
@@ -43,20 +47,47 @@ func (s storage) JobEnqueue(job *model.Job) (bool, error) {
 			return lockErr(err)
 		}
 		requeued, err := s.engine.
-			Where("kind = ? AND job_key = ? AND state = ?", job.Kind, job.Key, model.JobFailed).
+			Where("kind = ? AND key_hash = ? AND state = ?", job.Kind, job.KeyHash, model.JobFailed).
 			Cols(jobRequeueCols...).Update(&model.Job{
-			Payload: job.Payload, State: job.State, RunAt: job.RunAt, Updated: job.Updated,
+			Key: job.Key, Payload: job.Payload, State: job.State, RunAt: job.RunAt, Updated: job.Updated,
 		})
-		created = requeued == 1
-		return lockErr(err)
+		if err != nil {
+			return lockErr(err)
+		}
+		if requeued == 1 {
+			created = true
+			return nil
+		}
+		// stored and not failed, unless deleted since the insert: done or
+		// purged meanwhile, it is queued anew
+		exist, err := s.engine.Where("kind = ? AND key_hash = ?", job.Kind, job.KeyHash).Exist(new(model.Job))
+		if err != nil {
+			return lockErr(err)
+		}
+		if !exist {
+			return types.ErrInsertDuplicateDetected
+		}
+		return nil
 	})
 	return created, err
 }
 
+// claimTxOptions are the options of the transaction of a claim: on MariaDB
+// read committed, as Postgres is by default, so that the scan locks no
+// gaps (two claims would deadlock inserting their leases into them, and
+// enqueues wait) and lets go of the rows it does not take.
+func (s storage) claimTxOptions() *sql.TxOptions {
+	if s.engine.Dialect().URI().DBType == schemas.MYSQL {
+		return &sql.TxOptions{Isolation: sql.LevelReadCommitted}
+	}
+	return nil
+}
+
 // JobsClaim takes at most limit jobs of kinds due at now (unix
-// milliseconds), pending ones whose turn came and running ones whose lease
-// expired, the earliest first, leasing them until; each counts an attempt.
-// Rows another server is taking meanwhile are skipped, not waited for.
+// milliseconds), pending ones whose turn came first, then running ones
+// whose lease expired, the earliest first, leasing them until; each counts
+// an attempt. Rows another server is taking meanwhile are skipped, not
+// waited for.
 func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error) {
 	if len(kinds) == 0 || limit <= 0 {
 		return nil, nil
@@ -66,57 +97,77 @@ func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*mode
 		claimed = claimed[:0]
 		sess := s.engine.NewSession()
 		defer sess.Close()
-		if err := sess.Begin(); err != nil {
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
 		}
-
-		query := "SELECT id FROM jobs WHERE state IN (?, ?) AND run_at <= ? AND kind IN (?" +
-			strings.Repeat(", ?", len(kinds)-1) + ") ORDER BY run_at, id LIMIT ?"
-		args := []any{model.JobPending, model.JobRunning, now}
-		for _, kind := range kinds {
-			args = append(args, kind)
-		}
-		args = append(args, limit)
-		switch s.engine.Dialect().URI().DBType {
-		case schemas.MYSQL, schemas.POSTGRES:
-			// two servers take different jobs at once, neither waiting
-			query += " FOR UPDATE SKIP LOCKED"
-		default: // sqlite: one write at a time; the update below checks
-		}
-		var ids []int64
-		if err := sess.SQL(query, args...).Find(&ids); err != nil {
-			return lockErr(err)
-		}
-		if len(ids) == 0 {
-			return lockErr(sess.Commit())
-		}
-		var due []*model.Job
-		if err := sess.In("id", ids).Asc("run_at", "id").Find(&due); err != nil {
-			return lockErr(err)
-		}
-		for _, job := range due {
-			// as listed: another took it since only where rows are not locked
-			res, err := sess.Exec(`UPDATE jobs SET state = ?, run_at = ?, attempts = attempts + 1, updated = ?
-WHERE id = ? AND state = ? AND run_at = ? AND attempts = ?`,
-				model.JobRunning, until, now, job.ID, job.State, job.RunAt, job.Attempts)
+		// a state at a time: the rows come in the order of the index on
+		// (state, run_at), no sort before the limit, and only those taken
+		// are locked
+		for _, state := range []model.JobState{model.JobPending, model.JobRunning} {
+			if len(claimed) == limit {
+				break
+			}
+			taken, err := s.claimState(sess, state, kinds, now, until, limit-len(claimed))
 			if err != nil {
-				return lockErr(err)
-			}
-			if n, err := res.RowsAffected(); err != nil {
 				return err
-			} else if n != 1 {
-				continue
 			}
-			job.State = model.JobRunning
-			job.RunAt = until
-			job.Attempts++
-			job.Updated = now
-			claimed = append(claimed, job)
+			claimed = append(claimed, taken...)
 		}
 		return lockErr(sess.Commit())
 	})
 	if err != nil {
 		return nil, err
+	}
+	return claimed, nil
+}
+
+// claimState takes at most limit jobs of the state and kinds due at now.
+func (s storage) claimState(sess *xorm.Session, state model.JobState, kinds []string, now, until int64, limit int) ([]*model.Job, error) {
+	query := "SELECT id FROM jobs WHERE state = ? AND run_at <= ? AND kind IN (?" +
+		strings.Repeat(", ?", len(kinds)-1) + ") ORDER BY run_at, id LIMIT ?"
+	args := []any{state, now}
+	for _, kind := range kinds {
+		args = append(args, kind)
+	}
+	args = append(args, limit)
+	switch s.engine.Dialect().URI().DBType {
+	case schemas.MYSQL, schemas.POSTGRES:
+		// two servers take different jobs at once, neither waiting
+		query += " FOR UPDATE SKIP LOCKED"
+	default: // sqlite: one write at a time; the update below checks
+	}
+	var ids []int64
+	if err := sess.SQL(query, args...).Find(&ids); err != nil {
+		return nil, lockErr(err)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var due []*model.Job
+	if err := sess.In("id", ids).Asc("run_at", "id").Find(&due); err != nil {
+		return nil, lockErr(err)
+	}
+	claimed := make([]*model.Job, 0, len(due))
+	for _, job := range due {
+		// as listed: another took it since only where rows are not locked
+		res, err := sess.Exec(`UPDATE jobs SET state = ?, run_at = ?, attempts = attempts + 1, updated = ?
+WHERE id = ? AND state = ? AND run_at = ? AND attempts = ?`,
+			model.JobRunning, until, now, job.ID, job.State, job.RunAt, job.Attempts)
+		if err != nil {
+			return nil, lockErr(err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return nil, lockErr(err)
+		}
+		if n != 1 {
+			continue
+		}
+		job.State = model.JobRunning
+		job.RunAt = until
+		job.Attempts++
+		job.Updated = now
+		claimed = append(claimed, job)
 	}
 	return claimed, nil
 }
@@ -161,19 +212,6 @@ func (s storage) jobSettle(job *model.Job, state model.JobState, runAt, now int6
 	})
 	if held {
 		job.State, job.RunAt, job.Error, job.Updated = state, runAt, reason, now
-	}
-	return held, err
-}
-
-// JobExtend leases the job its attempt runs until (unix milliseconds):
-// false if the lease was lost.
-func (s storage) JobExtend(job *model.Job, until, now int64) (bool, error) {
-	held, err := s.jobHeld(func() (int64, error) {
-		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
-			Cols("run_at", "updated").Update(&model.Job{RunAt: until, Updated: now})
-	})
-	if held {
-		job.RunAt, job.Updated = until, now
 	}
 	return held, err
 }

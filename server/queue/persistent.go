@@ -152,6 +152,14 @@ type persistentQueue struct {
 	orphans sync.WaitGroup
 }
 
+// BackgroundWaiter is a queue with work in the background: a stopping
+// server waits for it before it closes the store.
+type BackgroundWaiter interface {
+	WaitBackground()
+}
+
+var _ BackgroundWaiter = (*persistentQueue)(nil)
+
 // WaitBackground waits for the watch of orphans to end, once the context the queue
 // was made with ended: a stopping server waits for it before it closes the
 // store.

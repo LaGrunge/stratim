@@ -120,8 +120,13 @@ func run(ctx context.Context, c *cli.Command) error {
 		}
 	}()
 
-	// the background work, waited for before the store is closed
+	// the background work, waited for before the store is closed, on every
+	// return: deferred after closeStore, this runs before it
 	bg := new(background)
+	defer func() {
+		stopServerFunc(nil)
+		bg.Wait()
+	}()
 	err = setupEvilGlobals(ctx, bg, c, _store)
 	if err != nil {
 		return fmt.Errorf("can't setup globals: %w", err)
@@ -154,14 +159,10 @@ func run(ctx context.Context, c *cli.Command) error {
 	// the statuses not through when the server stopped, in the background
 	server.Config.Services.Statuses.Resend(ctx)
 
-	// the background jobs run; waited for when the server stops, before
-	// the store is closed
+	// the background jobs run
 	jobsRunner := server.Config.Services.Jobs
-	serviceWaitingGroup.Go(func() error {
-		jobsRunner.Run(ctx)
-		return nil
-	})
-	// the rest of the background work, waited for too
+	bg.Go(func() { jobsRunner.Run(ctx) })
+	// the background work waited for when the server stops
 	serviceWaitingGroup.Go(func() error {
 		<-ctx.Done()
 		bg.Wait()

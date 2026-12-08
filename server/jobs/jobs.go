@@ -25,9 +25,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
@@ -56,14 +59,55 @@ const (
 	purgeEvery = time.Hour
 	purgeBatch = 1000
 
-	// The longest error kept of a job.
+	// The longest error kept of a job, in bytes.
 	maxErrorLen = 1000
+
+	// How long a stopping server waits for the jobs it stopped after the
+	// drain: one that ignores its context is left to its lease.
+	stopGrace = 5 * time.Second
+
+	// The wait before a job of a kind no longer handled is looked at again.
+	unhandledDelay = time.Minute
+
+	// The longest kind.
+	maxKindLen = 50
 )
+
+// kindPattern is what a kind is made of: compared alike by every store's
+// collation.
+var kindPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// Job is a job as its handler sees it.
+type Job struct {
+	Kind string
+	// Key is its idempotency key.
+	Key string
+	// Payload is what it was queued with, JSON.
+	Payload []byte
+	// Attempt counts its runs, this one among them, from 1.
+	Attempt int
+}
+
+// Decode decodes the payload into v.
+func (j Job) Decode(v any) error {
+	if err := json.Unmarshal(j.Payload, v); err != nil {
+		return Permanent(fmt.Errorf("jobs: payload of %s %q: %w", j.Kind, j.Key, err))
+	}
+	return nil
+}
+
+// checkKind tells why a kind cannot be one.
+func checkKind(name string) error {
+	if len(name) > maxKindLen || !kindPattern.MatchString(name) {
+		return fmt.Errorf("jobs: kind %q: want at most %d of a-z, 0-9, '.', '_' and '-'", name, maxKindLen)
+	}
+	return nil
+}
 
 // Handler runs a job of its kind: nil when done, an error to try it again
 // later, a Permanent one to give it up. Its context is done at the job's
 // timeout or when the server stops after the drain.
-type Handler func(ctx context.Context, job *model.Job) error
+type Handler func(ctx context.Context, job Job) error
 
 // KindOptions tune the runs of a kind; zero values take the defaults.
 type KindOptions struct {
@@ -169,6 +213,9 @@ var ErrRunning = errors.New("jobs: a kind handled after Run")
 // Handle has the Runner run the jobs of a kind with h. All kinds are
 // handled before Run; jobs of a kind no server handles wait.
 func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
+	if err := checkKind(name); err != nil {
+		return err
+	}
 	if opts.Timeout <= 0 {
 		opts.Timeout = defaultTimeout
 	}
@@ -198,8 +245,11 @@ func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
 // or, with a delay, after it; false if a job of the kind and key is stored
 // already: the same work queued twice is run once.
 func (r *Runner) Enqueue(name, key string, payload any, delay time.Duration) (bool, error) {
-	if name == "" || key == "" {
-		return false, errors.New("jobs: a job needs a kind and a key")
+	if err := checkKind(name); err != nil {
+		return false, err
+	}
+	if key == "" {
+		return false, errors.New("jobs: a job needs a key")
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -260,9 +310,15 @@ func (r *Runner) Run(ctx context.Context) {
 			select {
 			case <-drained:
 			case <-time.After(r.drain):
-				log.Warn().Msg("jobs: stopping the jobs still running, left to their leases")
+				log.Warn().Msg("jobs: stopping the jobs still running")
 				stopWork(errDrained)
-				<-drained
+				select {
+				case <-drained:
+				case <-time.After(stopGrace):
+					// not waited for longer: the store may close under it,
+					// and the job is run again after its lease
+					log.Error().Msg("jobs: jobs ignore their stop, left to their leases")
+				}
 			}
 			return
 		case <-r.kick:
@@ -292,6 +348,7 @@ func (r *Runner) dispatch(ctx, work context.Context, names []string) {
 		now := r.now()
 		jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(r.lease).UnixMilli(), n)
 		if err != nil {
+			claimErrors.Inc()
 			log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
 		}
 		for i := len(jobs); i < n; i++ {
@@ -322,14 +379,22 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	r.mu.Lock()
 	k, ok := r.kinds[job.Kind]
 	r.mu.Unlock()
-	if !ok {
-		// claimed by kind: cannot be
-		return
-	}
 	start := r.now()
-	ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
-	err := call(ctx, k.handler, job)
-	cancel()
+	var err error
+	switch {
+	case !ok:
+		// claimed by kind, so a store comparing kinds otherwise: looked at
+		// again later, not lost
+		err = fmt.Errorf("no handler of kind %q", job.Kind)
+	case job.Attempts > k.opts.MaxAttempts:
+		// its leases expired: each run it took ended the server, or ran
+		// past its lease
+		err = Permanent(fmt.Errorf("lease lost %d times: the runs never ended", job.Attempts-1))
+	default:
+		ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
+		err = call(ctx, k.handler, Job{Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts})
+		cancel()
+	}
 	now := r.now()
 
 	outcome := "done"
@@ -339,6 +404,9 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	switch {
 	case err == nil:
 		held, serr = r.store.JobDone(job)
+	case !ok:
+		outcome = "unhandled"
+		held, serr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), reason(err))
 	case work.Err() != nil:
 		// the server stops: the next runs it again at once
 		outcome = "stopped"
@@ -369,7 +437,7 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 }
 
 // call runs h, a panic made an error.
-func call(ctx context.Context, h Handler, job *model.Job) (err error) {
+func call(ctx context.Context, h Handler, job Job) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v\n%s", p, debug.Stack())
@@ -388,12 +456,18 @@ func retryDelay(opts KindOptions, attempt int) time.Duration {
 	return min(d, opts.MaxRetry)
 }
 
+// reason is the error kept of a run: at most maxErrorLen bytes, cut
+// between runes, valid UTF-8 as the stores want it.
 func reason(err error) string {
-	msg := err.Error()
-	if len(msg) > maxErrorLen {
-		msg = msg[:maxErrorLen]
+	msg := strings.ToValidUTF8(err.Error(), "?")
+	if len(msg) <= maxErrorLen {
+		return msg
 	}
-	return msg
+	cut := maxErrorLen
+	for cut > 0 && !utf8.RuneStart(msg[cut]) {
+		cut--
+	}
+	return msg[:cut]
 }
 
 // purge deletes the jobs failed long ago.

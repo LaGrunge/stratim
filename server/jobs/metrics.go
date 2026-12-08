@@ -20,18 +20,24 @@ import (
 )
 
 var (
-	// The runs of jobs, by kind and outcome: done, retry, failed or
-	// stopped.
+	// The runs of jobs, by kind and outcome: done, retry, failed,
+	// stopped or unhandled.
 	runsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "woodpecker",
 		Name:      "job_runs_total",
-		Help:      "Runs of background jobs, by kind and outcome: done, retry, failed or stopped.",
+		Help:      "Runs of background jobs, by kind and outcome: done, retry, failed, stopped or unhandled.",
 	}, []string{"kind", "outcome"})
 	// How long the runs of jobs took, by kind.
 	runSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Namespace: "woodpecker",
-		Name:      "job_run_seconds",
+		Name:      "job_run_duration_seconds",
 		Help:      "How long runs of background jobs took, by kind.",
 		Buckets:   []float64{.01, .05, .1, .5, 1, 5, 10, 30, 60, 120},
 	}, []string{"kind"})
+	// The claims of jobs that failed.
+	claimErrors = promauto.NewCounter(prometheus.CounterOpts{
+		Namespace: "woodpecker",
+		Name:      "job_claim_errors_total",
+		Help:      "Claims of background jobs that failed.",
+	})
 )

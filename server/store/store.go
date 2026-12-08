@@ -378,8 +378,6 @@ type JobStore interface {
 	JobRetry(job *model.Job, runAt, now int64, reason string) (bool, error)
 	// JobFail gives the job up, with why.
 	JobFail(job *model.Job, now int64, reason string) (bool, error)
-	// JobExtend leases the job its attempt runs until.
-	JobExtend(job *model.Job, until, now int64) (bool, error)
 	// JobsPurge deletes at most limit jobs failed before, telling how many.
 	JobsPurge(before int64, limit int) (int64, error)
 	// JobsCount tells how many jobs of each state are stored.

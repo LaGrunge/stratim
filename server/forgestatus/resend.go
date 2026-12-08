@@ -56,7 +56,7 @@ func (s *Sender) Resend(ctx context.Context) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
+	if s.ctx.Err() != nil || s.stopping {
 		return
 	}
 	s.wg.Go(func() { s.resend(ctx) })

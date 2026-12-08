@@ -214,11 +214,11 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	server.Config.Services.Logs = logging.New()
 	server.Config.Services.Membership = setupMembershipService(ctx, s)
 	pubsub := memory.New()
-	queue, err := setupQueue(ctx, s)
+	taskQueue, err := setupQueue(ctx, s)
 	if err != nil {
 		return fmt.Errorf("could not setup queue: %w", err)
 	}
-	if q, ok := queue.(interface{ WaitBackground() }); ok {
+	if q, ok := taskQueue.(queue.BackgroundWaiter); ok {
 		bg.Add(q.WaitBackground)
 	}
 	bufferSize := c.Int("events-buffer-size")
@@ -253,7 +253,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	server.Config.Services.Stalls.Start(ctx)
 	bg.Add(server.Config.Services.Stalls.Wait)
 	// the watchdog after the hub: a step.started comes before its step.stalled
-	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, queue, pubsub,
+	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, taskQueue, pubsub,
 		scheduler.WithPipelineObserver(server.Config.Services.Events),
 		scheduler.WithPipelineObserver(server.Config.Services.Durations),
 		scheduler.WithPipelineObserver(server.Config.Services.Stalls))

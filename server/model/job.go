@@ -14,6 +14,11 @@
 
 package model
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+)
+
 // JobState is where a background job is.
 type JobState string
 
@@ -32,10 +37,15 @@ const (
 // done, so that it survives a restart, and run by one server at a time.
 // Kind and Key are unique: the same work queued twice is queued once.
 type Job struct {
-	ID   int64  `xorm:"pk autoincr 'id'"`
+	ID int64 `xorm:"pk autoincr 'id'"`
+	// Kind names the handler of the job: lower case letters, digits, '.',
+	// '_' and '-', as the collations of all stores compare alike.
 	Kind string `xorm:"UNIQUE(job_key) VARCHAR(50) 'kind'"`
+	// KeyHash is JobKeyHash of Key: unique, unlike Key, byte for byte on
+	// every store and of any length.
+	KeyHash string `xorm:"UNIQUE(job_key) VARCHAR(64) 'key_hash'"`
 	// Key tells the work apart within its kind, its idempotency key.
-	Key string `xorm:"UNIQUE(job_key) VARCHAR(190) 'job_key'"`
+	Key string `xorm:"TEXT 'job_key'"`
 	// Payload is what its handler is given, JSON.
 	Payload []byte   `xorm:"BLOB 'payload'"`
 	State   JobState `xorm:"VARCHAR(10) INDEX(job_due) 'state'"`
@@ -55,4 +65,11 @@ type Job struct {
 // TableName return database table name for xorm.
 func (Job) TableName() string {
 	return "jobs"
+}
+
+// JobKeyHash is the hex SHA-256 of a job's key, what its uniqueness is
+// kept on.
+func JobKeyHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
 }

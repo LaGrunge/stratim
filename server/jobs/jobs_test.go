@@ -16,12 +16,13 @@ package jobs
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,9 +61,9 @@ func TestEnqueueRunsAtOnceAndDeletes(t *testing.T) {
 	// polling would take an hour: the job runs on the kick
 	r := New(s, Options{Poll: time.Hour})
 	got := make(chan string, 1)
-	require.NoError(t, r.Handle("echo", func(_ context.Context, job *model.Job) error {
+	require.NoError(t, r.Handle("echo", func(_ context.Context, job Job) error {
 		var p struct{ Msg string }
-		if err := json.Unmarshal(job.Payload, &p); err != nil {
+		if err := job.Decode(&p); err != nil {
 			return err
 		}
 		got <- p.Msg
@@ -94,6 +95,13 @@ func TestEnqueueOnce(t *testing.T) {
 	assert.False(t, created)
 	_, err = r.Enqueue("echo", "", 1, 0)
 	assert.Error(t, err, "a job needs a key")
+	for _, kind := range []string{"", "Echo", "e cho", strings.Repeat("e", 51), "-e"} {
+		_, err = r.Enqueue(kind, "k", 1, 0)
+		assert.Error(t, err, "kind %q", kind)
+		assert.Error(t, r.Handle(kind, nil, KindOptions{}), "kind %q", kind)
+	}
+	_, err = r.Enqueue(strings.Repeat("e", 50), "k", 1, time.Hour)
+	assert.NoError(t, err)
 }
 
 func TestRetryUntilDone(t *testing.T) {
@@ -101,9 +109,9 @@ func TestRetryUntilDone(t *testing.T) {
 	r := New(s, Options{Poll: 5 * time.Millisecond})
 	var runs atomic.Int32
 	var panicked atomic.Bool
-	require.NoError(t, r.Handle("flaky", func(_ context.Context, job *model.Job) error {
+	require.NoError(t, r.Handle("flaky", func(_ context.Context, job Job) error {
 		n := runs.Add(1)
-		assert.Equal(t, int(n), job.Attempts, "each run is an attempt")
+		assert.Equal(t, int(n), job.Attempt, "each run is an attempt")
 		switch n {
 		case 1:
 			return errors.New("first")
@@ -125,11 +133,11 @@ func TestGivenUp(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	r := New(s, Options{Poll: 5 * time.Millisecond})
 	var always, perm atomic.Int32
-	require.NoError(t, r.Handle("always", func(context.Context, *model.Job) error {
+	require.NoError(t, r.Handle("always", func(context.Context, Job) error {
 		always.Add(1)
 		return errors.New("nope")
 	}, fast))
-	require.NoError(t, r.Handle("perm", func(context.Context, *model.Job) error {
+	require.NoError(t, r.Handle("perm", func(context.Context, Job) error {
 		perm.Add(1)
 		return Permanent(errors.New("bad payload"))
 	}, fast))
@@ -149,7 +157,7 @@ func TestTwoRunnersRunEachOnce(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	var mu sync.Mutex
 	ran := make(map[string]int)
-	h := func(_ context.Context, job *model.Job) error {
+	h := func(_ context.Context, job Job) error {
 		mu.Lock()
 		ran[job.Key]++
 		mu.Unlock()
@@ -181,8 +189,8 @@ func TestLeaseExpiredRunAgain(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	r := New(s, Options{Poll: 5 * time.Millisecond})
 	attempt := make(chan int, 1)
-	require.NoError(t, r.Handle("w", func(_ context.Context, job *model.Job) error {
-		attempt <- job.Attempts
+	require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
+		attempt <- job.Attempt
 		return nil
 	}, KindOptions{}))
 	_, err := r.Enqueue("w", "k", nil, 0)
@@ -209,7 +217,7 @@ func TestStopWaitsForRunning(t *testing.T) {
 	r := New(s, Options{Poll: 5 * time.Millisecond, Drain: 5 * time.Second})
 	started := make(chan struct{})
 	var finished atomic.Bool
-	require.NoError(t, r.Handle("w", func(ctx context.Context, _ *model.Job) error {
+	require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
 		close(started)
 		time.Sleep(100 * time.Millisecond)
 		finished.Store(true)
@@ -236,7 +244,7 @@ func TestStopAfterDrainLeavesForNext(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	r := New(s, Options{Poll: 5 * time.Millisecond, Drain: 50 * time.Millisecond})
 	started := make(chan struct{})
-	require.NoError(t, r.Handle("w", func(ctx context.Context, _ *model.Job) error {
+	require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -266,7 +274,7 @@ func TestTimeout(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	r := New(s, Options{Poll: 5 * time.Millisecond})
 	var runs atomic.Int32
-	require.NoError(t, r.Handle("slow", func(ctx context.Context, _ *model.Job) error {
+	require.NoError(t, r.Handle("slow", func(ctx context.Context, _ Job) error {
 		if runs.Add(1) == 1 {
 			<-ctx.Done()
 			return ctx.Err()
@@ -277,6 +285,70 @@ func TestTimeout(t *testing.T) {
 	_, err := r.Enqueue("slow", "k", nil, 0)
 	require.NoError(t, err)
 	assert.Eventually(t, func() bool { return runs.Load() == 2 && len(counts(t, s)) == 0 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// An error cut to the length kept stays valid UTF-8, so the store takes
+// it and the job ends failed, not run forever.
+func TestLongErrorKept(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := New(s, Options{Poll: 5 * time.Millisecond})
+	msg := "x" + strings.Repeat("ж", 750)
+	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
+		return Permanent(errors.New(msg))
+	}, fast))
+	start(t, r)
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool { return counts(t, s)[model.JobFailed] == 1 }, 5*time.Second, 5*time.Millisecond)
+
+	kept := reason(errors.New(msg))
+	assert.True(t, utf8.ValidString(kept))
+	assert.LessOrEqual(t, len(kept), maxErrorLen)
+	assert.Equal(t, maxErrorLen-1, len(kept), "cut before the rune that crosses the limit")
+	assert.Equal(t, "a?b", reason(errors.New("a\xffb")))
+}
+
+// A job whose leases kept expiring, each run ending its server, is given
+// up once past MaxAttempts, not run again forever.
+func TestLeaseLostTooOftenGivenUp(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := New(s, Options{Poll: 5 * time.Millisecond})
+	var runs atomic.Int32
+	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
+		runs.Add(1)
+		return nil
+	}, fast))
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	for range fast.MaxAttempts {
+		now := time.Now().UnixMilli()
+		taken, err := s.JobsClaim([]string{"w"}, now, now, 1)
+		require.NoError(t, err)
+		require.Len(t, taken, 1)
+	}
+	start(t, r)
+	assert.Eventually(t, func() bool { return counts(t, s)[model.JobFailed] == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Zero(t, runs.Load())
+}
+
+// A job of a kind this server does not handle, as one a store comparing
+// kinds otherwise gave it, is put back, not left running.
+func TestUnhandledPutBack(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := New(s, Options{})
+	now := time.Now()
+	_, err := s.JobEnqueue(&model.Job{
+		Kind: "gone", Key: "k", State: model.JobRunning, Attempts: 1,
+		RunAt: now.UnixMilli(), Created: now.UnixMilli(), Updated: now.UnixMilli(),
+	})
+	require.NoError(t, err)
+	jobs, err := s.JobsClaim([]string{"gone"}, now.Add(time.Second).UnixMilli(), now.Add(time.Minute).UnixMilli(), 1)
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	r.run(t.Context(), jobs[0])
+	c := counts(t, s)
+	assert.Equal(t, int64(1), c[model.JobPending])
+	assert.Equal(t, "no handler of kind \"gone\"", jobs[0].Error)
 }
 
 func TestRetryDelay(t *testing.T) {
@@ -290,7 +362,7 @@ func TestRetryDelay(t *testing.T) {
 
 func TestHandleAfterRunRefused(t *testing.T) {
 	r := New(datastore.NewTestStore(t), Options{Poll: time.Hour})
-	require.NoError(t, r.Handle("a", func(context.Context, *model.Job) error { return nil }, KindOptions{}))
+	require.NoError(t, r.Handle("a", func(context.Context, Job) error { return nil }, KindOptions{}))
 	start(t, r)
 	assert.Eventually(t, func() bool {
 		r.mu.Lock()
