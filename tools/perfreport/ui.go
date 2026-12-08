@@ -110,6 +110,7 @@ func runUI(args []string) error {
 	mainDir := fs.String("main", "", "the runs of main (missing: no base)")
 	prDir := fs.String("pr", "", "the runs of the pull request")
 	out := fs.String("out", "", "the directory of the measures")
+	asMain := fs.Bool("as-main", false, "a measure over its budget fails only if main's is within it (machines of varying speed, as CI agents)")
 	parse(fs, args)
 	if *prDir == "" || *out == "" {
 		return errors.New("ui needs -pr and -out")
@@ -129,6 +130,7 @@ func runUI(args []string) error {
 	var missing []string
 	for _, name := range pr.order {
 		m := compared("ui", name, pr.units[name], pr.budgets[name], base.values[name], pr.values[name])
+		m.AsMain = *asMain
 		fmt.Println(line(m))
 		ms = append(ms, m)
 		if n := len(pr.values[name]); n < pr.runs {

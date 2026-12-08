@@ -18,12 +18,11 @@ steps:
   - base
   environment:
     BASE_DIR: perf-base
-    GATE_AT_4X: "170"
     PERF_OUT: perf-out
   image: mcr.microsoft.com/playwright:v1.65.1-noble
   name: runs
 - commands:
-  - go run ./tools/perfreport ui -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr
+  - go run ./tools/perfreport ui -as-main -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr
     -out perf-out
   depends_on:
   - runs

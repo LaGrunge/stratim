@@ -95,12 +95,13 @@ local server = [
     // the base, for the Playwright image, which has no git
     ci.goStep('base', ['git fetch --depth=1 origin main', 'git worktree add --detach perf-base FETCH_HEAD']),
     s.step('runs', ci.images.playwright, ci.pnpm(['./scripts/perf-ui.sh']), {
-      // the CI agents are slower than a workstation: main's median is about
-      // 155 ms of the 130 ms gate at CPU ×4 there (U4b brings it down)
-      environment: { PERF_OUT: 'perf-out', BASE_DIR: 'perf-base', GATE_AT_4X: '170' },
+      environment: { PERF_OUT: 'perf-out', BASE_DIR: 'perf-base' },
       depends_on: ['base'],
     }),
-    ci.goStep('gate', ['go run ./tools/perfreport ui -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr -out perf-out'], {
+    // -as-main: the speed of the agents varies (main's median at CPU ×4 was
+    // 155 ms in one run, 175 ms in the next): a budget fails only what main
+    // keeps within it, and the comparison with main the rest
+    ci.goStep('gate', ['go run ./tools/perfreport ui -as-main -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr -out perf-out'], {
       depends_on: ['runs'],
     }),
     report('ui', 'perf-out') + { depends_on: ['base', 'runs', 'gate'] },
