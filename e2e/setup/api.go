@@ -140,7 +140,10 @@ func (env *ServerEnv) OwnerBrowserClient(t *testing.T) woodpecker.Client {
 // BotClient is a woodpecker-go client of APIURL with the bot token.
 func (env *ServerEnv) BotClient(t *testing.T, secret string) woodpecker.Client {
 	t.Helper()
-	return woodpecker.NewClient(env.APIURL(t), &http.Client{Transport: woodpecker.NewBotTokenTransport(secret, nil)})
+	server := env.APIURL(t)
+	transport, err := woodpecker.NewTokenTransport(server, secret, nil)
+	require.NoError(t, err)
+	return woodpecker.NewClient(server, &http.Client{Transport: transport})
 }
 
 // AllowOwner stores the owner's permission on the fixture repo, synced
