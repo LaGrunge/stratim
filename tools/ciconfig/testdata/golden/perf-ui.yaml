@@ -18,6 +18,7 @@ steps:
   - base
   environment:
     BASE_DIR: perf-base
+    GATE_AT_4X: "170"
     PERF_OUT: perf-out
   image: mcr.microsoft.com/playwright:v1.65.1-noble
   name: runs
