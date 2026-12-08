@@ -18,9 +18,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
+	"github.com/rs/zerolog/log"
 	"xorm.io/builder"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -71,9 +74,46 @@ func (s storage) GetRepoName(fullName string) (*model.Repo, error) {
 	return repo, err
 }
 
+// getRepoName finds a repo by its full name in any case. On MySQL and
+// MariaDB a column of a collation that ignores case compares so already, and
+// the plain comparison finds it by the index on full_name, where LOWER would
+// read every row; a column of another collation is compared by LOWER, as on
+// Postgres and SQLite, whose tables of repos are small.
 func (s storage) getRepoName(e *xorm.Session, fullName string) (*model.Repo, error) {
 	repo := new(model.Repo)
+	if s.fullNameIgnoresCase() {
+		return repo, wrapGet(e.Where(builder.Eq{"full_name": fullName}).Get(repo))
+	}
 	return repo, wrapGet(e.Where("LOWER(full_name) = ?", strings.ToLower(fullName)).Get(repo))
+}
+
+// nameCase tells, by engine, whether the full names of repos compare without
+// case: once known.
+var nameCase sync.Map
+
+// fullNameIgnoresCase tells whether the column of the full names of repos is of
+// a collation that ignores case, as MySQL and MariaDB make it by default;
+// false on other databases, and when it cannot be told.
+func (s storage) fullNameIgnoresCase() bool {
+	if s.engine.Dialect().URI().DBType != schemas.MYSQL {
+		return false
+	}
+	if known, ok := nameCase.Load(s.engine); ok {
+		ci, _ := known.(bool)
+		return ci
+	}
+	var collation string
+	has, err := s.engine.SQL("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+		new(model.Repo).TableName(), "full_name").Get(&collation)
+	if err != nil || !has {
+		return false // asked again next time
+	}
+	ci := strings.HasSuffix(strings.ToLower(collation), "_ci")
+	if !ci {
+		log.Warn().Str("collation", collation).Msg("the full names of repos compare by case: repos are found by name by reading them all")
+	}
+	nameCase.Store(s.engine, ci)
+	return ci
 }
 
 func (s storage) GetRepoCount() (int64, error) {

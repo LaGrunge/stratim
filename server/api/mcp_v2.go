@@ -162,11 +162,20 @@ type mcpBackend struct {
 }
 
 func (b *mcpBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error) {
-	return b.deps.Views.Pipelines(b.access, q)
+	page, err := b.deps.Views.Pipelines(b.access, q)
+	if err == nil && len(page.Items) > 0 {
+		// a tool that tells of the newest audits it
+		session.SetBotAuditResolved(b.c, 0, page.Items[0].ID, page.Items[0].RepoID)
+	}
+	return page, err
 }
 
 func (b *mcpBackend) Pipeline(id int64) (*view.PipelineSummary, error) {
-	return b.deps.Views.Pipeline(b.access, id)
+	sum, err := b.deps.Views.Pipeline(b.access, id)
+	if err == nil {
+		session.SetBotAuditResolved(b.c, 0, sum.ID, sum.RepoID)
+	}
+	return sum, err
 }
 
 func (b *mcpBackend) Wait(ctx context.Context, id int64, until events.Until, timeout time.Duration) (*view.WaitResult, error) {
@@ -182,6 +191,7 @@ func (b *mcpBackend) Wait(ctx context.Context, id int64, until events.Until, tim
 		return nil, context.Canceled
 	}
 	b.trigger = out.Trigger
+	session.SetBotAuditResolved(b.c, 0, out.Result.Pipeline.ID, out.Result.Pipeline.RepoID)
 	return out.Result, nil
 }
 

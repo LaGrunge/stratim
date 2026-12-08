@@ -68,6 +68,9 @@ type Service struct {
 	// PullSource gives the open pull requests of a repo; none are told
 	// without it.
 	PullSource *PullSource
+	// Board keeps the rows of the open pull requests and the heads of the
+	// repos asked for; without one they are read for each request.
+	Board *Board
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group

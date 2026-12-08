@@ -112,6 +112,9 @@ type Store interface {
 
 	// Permissions
 	PermFind(user *model.User, repo *model.Repo) (*model.Perm, error)
+	// PermFindMany finds the stored permissions of a user on the repos with
+	// the ids in one read, by repo id; a repo without one is not in it.
+	PermFindMany(user *model.User, repoIDs []int64) (map[int64]*model.Perm, error)
 	PermUpsert(perm *model.Perm) error
 	PermPrune(userID int64, keepRepoIDs []int64) error
 

@@ -66,6 +66,8 @@ type eventsV2Env struct {
 	wrap func(store.Store) store.Store
 	// forgePulls, if set, are the open pull requests the forge lists
 	forgePulls func(repo *model.Repo) ([]*model.PullRequest, error)
+	// views are the operations the routes answer with
+	views *view.Service
 }
 
 func newEventsV2Env(t *testing.T) *eventsV2Env {
@@ -134,6 +136,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	read := session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditPipeline}
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
+	env.views = views
 	// the forge is asked each time
 	views.PullSource = view.NewPullSource(func(_ context.Context, _ store.Store, repo *model.Repo, page, _ int) ([]*model.PullRequest, error) {
 		if env.forgePulls == nil || page > 1 {

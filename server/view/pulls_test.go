@@ -19,9 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -131,100 +129,6 @@ func TestReadAllPulls(t *testing.T) {
 		return nil, errors.New("down")
 	}, repo)
 	assert.Error(t, err)
-}
-
-func onePage(read func() ([]*model.PullRequest, error)) PageReader {
-	return func(_ context.Context, _ store.Store, _ *model.Repo, page, _ int) ([]*model.PullRequest, error) {
-		if page > 1 {
-			return nil, nil
-		}
-		return read()
-	}
-}
-
-func TestPullSourceKeeps(t *testing.T) {
-	var reads atomic.Int32
-	read := onePage(func() ([]*model.PullRequest, error) {
-		reads.Add(1)
-		return []*model.PullRequest{{Index: "1"}}, nil
-	})
-	src := NewPullSource(read, time.Minute)
-	repo := &model.Repo{ID: 7}
-	for range 3 {
-		got, err := src.Open(t.Context(), nil, repo)
-		require.NoError(t, err)
-		assert.Len(t, got, 1)
-	}
-	assert.EqualValues(t, 1, reads.Load(), "kept")
-
-	src.ttl = time.Nanosecond
-	time.Sleep(time.Millisecond)
-	_, err := src.Open(t.Context(), nil, repo)
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, reads.Load(), "read again once old")
-
-	_, err = src.Open(t.Context(), nil, &model.Repo{ID: 8})
-	require.NoError(t, err)
-	assert.EqualValues(t, 3, reads.Load(), "by repo")
-}
-
-func TestPullSourceKeepsAFailureAWhile(t *testing.T) {
-	var reads atomic.Int32
-	src := NewPullSource(onePage(func() ([]*model.PullRequest, error) {
-		reads.Add(1)
-		return nil, errors.New("down")
-	}), time.Minute)
-	assert.Equal(t, pullsFailTTL, src.failTTL, "shorter than what was read")
-	repo := &model.Repo{ID: 9}
-	for range 3 {
-		_, err := src.Open(t.Context(), nil, repo)
-		assert.Error(t, err)
-	}
-	assert.EqualValues(t, 1, reads.Load(), "a forge that did not answer is not asked again at once")
-
-	src.failTTL = time.Nanosecond
-	time.Sleep(time.Millisecond)
-	_, err := src.Open(t.Context(), nil, repo)
-	assert.Error(t, err)
-	assert.EqualValues(t, 2, reads.Load(), "asked again later")
-
-	assert.Zero(t, NewPullSource(nil, 0).failTTL, "no longer than what was read")
-}
-
-// TestPullSourceReaderLeaves: the read is not the first reader's: when it
-// leaves, the others waiting on the read still get the pull requests.
-func TestPullSourceReaderLeaves(t *testing.T) {
-	started, release := make(chan struct{}), make(chan struct{})
-	src := NewPullSource(func(ctx context.Context, _ store.Store, _ *model.Repo, page, _ int) ([]*model.PullRequest, error) {
-		if page > 1 {
-			return nil, nil
-		}
-		close(started)
-		<-release
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		return []*model.PullRequest{{Index: "1"}}, nil
-	}, time.Minute)
-	repo := &model.Repo{ID: 3}
-	first, leave := context.WithCancelCause(t.Context())
-	firstDone := make(chan error, 1)
-	go func() {
-		_, err := src.Open(first, nil, repo)
-		firstDone <- err
-	}()
-	<-started
-	second := make(chan []*model.PullRequest, 1)
-	go func() {
-		got, err := src.Open(t.Context(), nil, repo)
-		assert.NoError(t, err)
-		second <- got
-	}()
-	leave(nil)
-	time.Sleep(10 * time.Millisecond) // the second waits on the read
-	close(release)
-	assert.NoError(t, <-firstDone, "the read goes on")
-	assert.Len(t, <-second, 1)
 }
 
 func TestMarkFlaky(t *testing.T) {

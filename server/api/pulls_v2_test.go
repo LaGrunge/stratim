@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,6 +31,22 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
+
+// pulls fetches a list of pull requests once the source read them: the
+// repos asked for the first time are told as warming, and read meanwhile.
+func (env *eventsV2Env) pulls(t *testing.T, path string) view.PullList {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		list := fetchJSON[view.PullList](t, env, path)
+		warming := slices.ContainsFunc(list.Errors, func(e view.RepoError) bool { return e.Code == "warming" })
+		if !warming {
+			return list
+		}
+		require.True(t, time.Now().Before(deadline), "the pull requests of %s are never read", path)
+		time.Sleep(5 * time.Millisecond)
+	}
+}
 
 // wf is a workflow of a pipeline made for a test: its one step has its
 // status.
@@ -104,7 +121,7 @@ func TestPullsV2(t *testing.T) {
 	env := newEventsV2Env(t)
 	ps := env.seedPulls(t)
 
-	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine&author=me")
+	list := env.pulls(t, "/api/v2/pulls?repo=me/mine&author=me")
 	require.Len(t, list.Items, 2, "the author's only")
 	fix, running := list.Items[0], list.Items[1]
 	assert.Equal(t, view.PullCounts{FixCI: 1, RerunCI: 1, Running: 1, Total: 3}, list.Counts, "of every author")
@@ -130,7 +147,7 @@ func TestPullsV2(t *testing.T) {
 	assert.Equal(t, "https://avatars.example.test/me", fix.AuthorAvatar, "the forge told none")
 	assert.Equal(t, "https://forge.example.test/avatars/me", running.AuthorAvatar)
 
-	all := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	all := env.pulls(t, "/api/v2/pulls?repo=me/mine")
 	require.Len(t, all.Items, 3)
 	assert.Equal(t, []view.Bucket{view.BucketFixCI, view.BucketRerunCI, view.BucketRunning},
 		[]view.Bucket{all.Items[0].Bucket, all.Items[1].Bucket, all.Items[2].Bucket}, "in the order of the buckets")
@@ -169,7 +186,7 @@ func TestPullsV2BusyPull(t *testing.T) {
 					{Index: "21", Author: "me", HeadSHA: tc.headOf("b1")},
 				}, nil
 			}
-			list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+			list := env.pulls(t, "/api/v2/pulls?repo=me/mine")
 			require.Len(t, list.Items, 2)
 			byNumber := make(map[int64]view.PullView)
 			for _, p := range list.Items {
@@ -190,7 +207,7 @@ func TestPullsV2BusyPull(t *testing.T) {
 func TestPullsV2ForgeDown(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
-	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine&repo=other/open")
+	list := env.pulls(t, "/api/v2/pulls?repo=me/mine&repo=other/open")
 	assert.Len(t, list.Items, 3, "the repos that answered")
 	assert.Equal(t, []view.RepoError{{Repo: "other/open", Code: "forge_unavailable"}}, list.Errors)
 }
@@ -198,7 +215,7 @@ func TestPullsV2ForgeDown(t *testing.T) {
 func TestPullsV2OfTheUsersRepos(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
-	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+	list := env.pulls(t, "/api/v2/pulls")
 	// those the user has a permission on: mine
 	assert.Len(t, list.Items, 3)
 	assert.Empty(t, list.Errors)
@@ -211,6 +228,7 @@ func TestPullsV2OfTheUsersRepos(t *testing.T) {
 func TestPullV2(t *testing.T) {
 	env := newEventsV2Env(t)
 	ps := env.seedPulls(t)
+	env.pulls(t, "/api/v2/pulls?repo=me/mine") // read from the forge
 
 	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/10")
 	assert.Equal(t, "open", d.Pull.State)
@@ -252,6 +270,7 @@ func TestPullV2(t *testing.T) {
 func TestPullV2HeadWithoutPipelines(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
+	env.pulls(t, "/api/v2/pulls?repo=me/mine") // read from the forge
 	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/11")
 	assert.Equal(t, view.BucketRerunCI, d.Pull.Bucket)
 	require.Len(t, d.Commits, 1)
@@ -454,7 +473,7 @@ func TestPullsV2AvatarOfAnotherPusher(t *testing.T) {
 	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) {
 		return []*model.PullRequest{{Index: "13", Author: "anna", HeadSHA: "f1"}, {Index: "14", HeadSHA: "g1"}}, nil
 	}
-	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	list := env.pulls(t, "/api/v2/pulls?repo=me/mine")
 	require.Len(t, list.Items, 2)
 	for _, p := range list.Items {
 		require.NotNil(t, p.Head, p.Number)
