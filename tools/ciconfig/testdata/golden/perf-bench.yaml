@@ -1,0 +1,40 @@
+crons:
+  nightly:
+    schedule: 30 4 * * *
+    variables:
+      PERF_SCALE: full
+steps:
+- commands:
+  - ./scripts/perf-bench.sh
+  environment:
+    PERF_OUT: perf-out
+  image: docker.io/golang:1.27
+  name: bench
+- depends_on:
+  - bench
+  failure: ignore
+  image: docker.io/lagrunge/stratim-perfreport:next
+  name: report
+  settings:
+    in: perf-out
+    section: bench
+    token:
+      from_secret: perf_github_token
+  when:
+    status:
+    - success
+    - failure
+when:
+- event: pull_request
+  path:
+  - .woodpecker/perf.jsonnet
+  - .woodpecker/ci.libsonnet
+  - scripts/perf-*.sh
+  - tools/perfreport/**
+  - .golangci.yaml
+  - '**/*.go'
+  - go.*
+  - pipeline/schema/**
+  - cmd/server/testdata/**
+  - Makefile
+  - codecov.yaml

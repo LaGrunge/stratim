@@ -17,6 +17,7 @@ package view
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -102,4 +103,102 @@ func TestBoardAge(t *testing.T) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	assert.Empty(t, b.repos, "forgotten")
+}
+
+// TestBoardBehind: rows made stale by events of their repo still answer for
+// a while, as of the event they were read at; then they are read again,
+// and so are rows read of another default branch.
+func TestBoardBehind(t *testing.T) {
+	b, c := newTestBoard(t, events.NewHub(events.Options{}))
+	b.live = true
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	e := keepHeads(b, repo)
+	e.heads.seen = 7
+	reads := 0
+	read := func(*model.Repo) ([]headRow, int64, error) {
+		reads++
+		return []headRow{}, 42, nil
+	}
+	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
+
+	b.seen = 9
+	_, upTo, err := held(b, repo, "main", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), upTo, "fresh: as of the newest event taken")
+
+	b.mu.Lock()
+	e.heads.want++ // an event of the repo
+	b.seen = 10
+	b.mu.Unlock()
+	_, upTo, err = held(b, repo, "main", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, int64(7), upTo, "behind: as of the event they were read at")
+	assert.Zero(t, reads, "nothing read")
+
+	_, _, err = held(b, repo, "dev", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, 1, reads, "another default branch is read")
+
+	c.add(b.lag)
+	_, upTo, err = held(b, repo, "main", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, 2, reads, "too far behind: read again")
+	assert.Equal(t, int64(42), upTo)
+}
+
+// TestBoardJoinedRead: a request that joins a read in flight, after an event
+// the read began before, is told the read's event, not the newer one: the
+// rows have not its changes.
+func TestBoardJoinedRead(t *testing.T) {
+	b, _ := newTestBoard(t, events.NewHub(events.Options{}))
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	keepHeads(b, repo)
+	b.seen = 5
+	started, release := make(chan struct{}), make(chan struct{})
+	read := func() ([]headRow, int64, error) { //nolint:unparam // as keep reads
+		close(started)
+		<-release
+		return []headRow{}, math.MaxInt64, nil
+	}
+	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
+	leader := make(chan int64)
+	go func() {
+		_, seen, _ := keep(b, repo, "heads", "main", of, read)
+		leader <- seen
+	}()
+	<-started
+	b.mu.Lock()
+	b.seen = 9 // an event of another repo: the version stays, the read is joined
+	b.mu.Unlock()
+	joined := make(chan int64)
+	go func() {
+		_, seen, _ := keep(b, repo, "heads", "main", of, func() ([]headRow, int64, error) {
+			t.Error("read again, not joined")
+			return nil, 0, nil
+		})
+		joined <- seen
+	}()
+	time.Sleep(20 * time.Millisecond) // the joiner waits in the read before it ends
+	close(release)
+	assert.Equal(t, int64(5), <-leader)
+	assert.Equal(t, int64(5), <-joined, "as of the read's event")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	assert.Equal(t, int64(5), b.repos[1].heads.seen)
+}
+
+// TestBoardKeepBound: rows made of kept trees older than the newest event
+// are kept and told as of the trees' event, not the newer one.
+func TestBoardKeepBound(t *testing.T) {
+	b, _ := newTestBoard(t, events.NewHub(events.Options{}))
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	keepHeads(b, repo)
+	b.seen = 9
+	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
+	_, seen, err := keep(b, repo, "heads", "main", of, func() ([]headRow, int64, error) { return []headRow{}, 3, nil })
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), seen)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	assert.Equal(t, int64(3), b.repos[1].heads.seen, "kept as of the trees' event")
 }

@@ -7,6 +7,7 @@
 #   lagrunge/stratim-agent        linux/amd64, linux/arm64
 #   lagrunge/stratim-autoscaler   linux/amd64
 #   lagrunge/stratim-secrets-aws  linux/amd64
+#   lagrunge/stratim-perfreport   linux/amd64, linux/arm64 (the perf report plugin)
 #
 # Each is tagged with the short commit and with `next`. The binaries are
 # built here (Go on the host, the UI in a node container) and only copied
@@ -95,6 +96,7 @@ build woodpecker-agent "$MODULE/cmd/agent" "-X $MODULE/version.Version=$VERSION"
 build woodpecker-autoscaler "$MODULE/autoscaler/cmd/woodpecker-autoscaler" \
   "-X $MODULE/autoscaler/version.Version=$VERSION" amd64
 build stratim-secrets-aws "$MODULE/cmd/secrets-aws" "" amd64
+build stratim-perfreport "$MODULE/tools/perfreport" "" amd64 arm64
 
 image() { # image <name> <platforms>
   local name="$1" platforms="$2" out
@@ -128,6 +130,7 @@ image server linux/amd64
 image agent linux/amd64,linux/arm64
 image autoscaler linux/amd64
 image secrets-aws linux/amd64
+image perfreport linux/amd64,linux/arm64
 
-log "done: $REPO_PREFIX-{server,agent,autoscaler,secrets-aws}:$SHA"
+log "done: $REPO_PREFIX-{server,agent,autoscaler,secrets-aws,perfreport}:$SHA"
 echo "$SHA"

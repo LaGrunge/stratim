@@ -282,6 +282,8 @@ type funcPubSub struct {
 
 func (f *funcPubSub) Publish(context.Context, pubsub.Topics, pubsub.Message) error { return nil }
 
+func (f *funcPubSub) Listened(pubsub.Topics) bool { return true }
+
 func (f *funcPubSub) Subscribe(ctx context.Context, _ pubsub.Topics, receiver pubsub.Receiver) error {
 	return f.subscribe(ctx, receiver)
 }

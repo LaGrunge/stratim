@@ -51,6 +51,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
 )
@@ -97,6 +98,12 @@ type ServerEnv struct {
 	Stalls *stall.Watchdog
 	// WorkflowEnd is the server's end of workflows, what a cancel takes.
 	WorkflowEnd pipeline.WorkflowEnd
+	// OpenPulls are the open pull requests the forge lists; Pulls reads
+	// them in the background and Board keeps the rows of /pulls and /heads,
+	// as the server does.
+	OpenPulls *OpenPulls
+	Pulls     *view.PullSource
+	Board     *view.Board
 
 	stopStatuses context.CancelCauseFunc
 	// stopQueue and stopGRPC stop the server's queue and its gRPC service,
@@ -171,7 +178,8 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	fixtures := seedFixtures(t, memStore)
 	statuses := newStatuses(caps)
 	served := &Files{files: files}
-	mockForge := newMockForge(t, served, statuses)
+	openPulls := &OpenPulls{}
+	mockForge := newMockForge(t, served, statuses, openPulls)
 	stubHook(mockForge, fixtures.Repo)
 	hooks := &Deliveries{requests: make(map[string]*hookRequest)}
 
@@ -220,6 +228,16 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
 	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
 	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
+	// as the server does (cmd/server): open pull requests read in the
+	// background, the rows of /pulls and /heads kept by events
+	pulls := view.NewPullSource(view.ForgePages(mgr.ForgeFromRepo), view.PullsTTL)
+	board := view.NewBoard(hub, memStore, pulls)
+	pulls.OnChange(board.Changed)
+	board.Start(t.Context())           //nolint:contextcheck
+	pulls.Start(t.Context(), memStore) //nolint:contextcheck
+	t.Cleanup(func() { pulls.Wait(); board.Wait() })
+	server.Config.Services.Pulls = pulls
+	server.Config.Services.Board = board
 	statusCtx, stopStatuses := context.WithCancelCause(ctx)
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)
 	server.Config.Services.Statuses.Resend(statusCtx)
@@ -270,6 +288,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		Stalls:     stalls,
 
 		WorkflowEnd: end,
+		OpenPulls:   openPulls,
+		Pulls:       pulls,
+		Board:       board,
 
 		stopStatuses: stopStatuses,
 		stopQueue:    stopQueue,

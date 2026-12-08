@@ -718,6 +718,75 @@ func (_c *MockScheduler_PublishPipelineEvent_Call) RunAndReturn(run func(c conte
 	return _c
 }
 
+// PublishWorkflowEvent provides a mock function for the type MockScheduler
+func (_mock *MockScheduler) PublishWorkflowEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error)) error {
+	ret := _mock.Called(c, repo, pipeline, tree)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PublishWorkflowEvent")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.Repo, *model.Pipeline, func() ([]*model.Workflow, error)) error); ok {
+		r0 = returnFunc(c, repo, pipeline, tree)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockScheduler_PublishWorkflowEvent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PublishWorkflowEvent'
+type MockScheduler_PublishWorkflowEvent_Call struct {
+	*mock.Call
+}
+
+// PublishWorkflowEvent is a helper method to define mock.On call
+//   - c context.Context
+//   - repo *model.Repo
+//   - pipeline *model.Pipeline
+//   - tree func() ([]*model.Workflow, error)
+func (_e *MockScheduler_Expecter) PublishWorkflowEvent(c any, repo any, pipeline any, tree any) *MockScheduler_PublishWorkflowEvent_Call {
+	return &MockScheduler_PublishWorkflowEvent_Call{Call: _e.mock.On("PublishWorkflowEvent", c, repo, pipeline, tree)}
+}
+
+func (_c *MockScheduler_PublishWorkflowEvent_Call) Run(run func(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error))) *MockScheduler_PublishWorkflowEvent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.Repo
+		if args[1] != nil {
+			arg1 = args[1].(*model.Repo)
+		}
+		var arg2 *model.Pipeline
+		if args[2] != nil {
+			arg2 = args[2].(*model.Pipeline)
+		}
+		var arg3 func() ([]*model.Workflow, error)
+		if args[3] != nil {
+			arg3 = args[3].(func() ([]*model.Workflow, error))
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockScheduler_PublishWorkflowEvent_Call) Return(err error) *MockScheduler_PublishWorkflowEvent_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockScheduler_PublishWorkflowEvent_Call) RunAndReturn(run func(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error)) error) *MockScheduler_PublishWorkflowEvent_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Resume provides a mock function for the type MockScheduler
 func (_mock *MockScheduler) Resume() {
 	_mock.Called()

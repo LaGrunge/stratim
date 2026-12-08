@@ -39,10 +39,12 @@ import (
 const DatasourceEnv = "STRATIM_E2E_DATASOURCE"
 
 // The MariaDB pool: the scheduler, gRPC handlers and agents' updates query
-// the store concurrently.
+// the store concurrently. Every connection stays open when idle: with fewer
+// kept, a load closes and opens one per query, which the timings then
+// measure, and runs out of local ports.
 const (
 	mariadbMaxOpenConns = 10
-	mariadbMaxIdleConns = 2
+	mariadbMaxIdleConns = mariadbMaxOpenConns
 )
 
 // Fixtures holds the pre-seeded database records shared across all tests.

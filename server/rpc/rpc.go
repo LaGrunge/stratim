@@ -352,12 +352,18 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 		}
 	}
 
-	if currentPipeline.Workflows, err = s.store.WorkflowGetTree(currentPipeline); err != nil {
-		log.Error().Err(err).Msg("cannot build tree from step list")
+	// a step changes its workflow alone: the pipeline is published with it,
+	// as reading the whole tree on each step's change of a pipeline of
+	// thousands of steps costs the server more than the steps do
+	if workflow.Children, err = s.store.StepListFromWorkflowFind(workflow); err != nil {
+		log.Error().Err(err).Msg("cannot list the steps of the workflow")
 		return err
 	}
-
-	return s.scheduler.PublishPipelineEvent(c, repo, currentPipeline)
+	changed := *currentPipeline
+	changed.Workflows = []*model.Workflow{workflow}
+	return s.scheduler.PublishWorkflowEvent(c, repo, &changed, func() ([]*model.Workflow, error) {
+		return s.store.WorkflowGetTree(currentPipeline)
+	})
 }
 
 // Init signals the workflow is initialized.

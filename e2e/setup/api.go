@@ -57,10 +57,30 @@ func (env *ServerEnv) serveAPI(t *testing.T, addr string) {
 	t.Helper()
 	lis, err := net.Listen("tcp", addr)
 	require.NoError(t, err, "listen on %s for the API", addr)
-	srv := &http.Server{Handler: env.apiHandler, ReadHeaderTimeout: shortTimeout}
+	// the requests in flight are waited for when it stops: one that ends
+	// after the store closed would write to it, as a bot token's audit row
+	var inflight sync.WaitGroup
+	handler := env.apiHandler
+	counted := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inflight.Add(1)
+		defer inflight.Done()
+		handler.ServeHTTP(w, r)
+	})
+	srv := &http.Server{Handler: counted, ReadHeaderTimeout: shortTimeout}
 	go func() { _ = srv.Serve(lis) }()
 	var once sync.Once
-	stop := func() { once.Do(func() { _ = srv.Close() }) }
+	stop := func() {
+		once.Do(func() {
+			_ = srv.Close()
+			done := make(chan struct{})
+			go func() { inflight.Wait(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(shortTimeout):
+				t.Log("the API stopped with requests still in flight")
+			}
+		})
+	}
 	t.Cleanup(stop)
 
 	env.apiMu.Lock()

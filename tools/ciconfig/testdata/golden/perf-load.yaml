@@ -1,0 +1,58 @@
+crons:
+  nightly:
+    schedule: 0 4 * * *
+    variables:
+      PERF_SCALE: full
+services:
+- environment:
+    MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+    MARIADB_DATABASE: perf_test
+  image: docker.io/mariadb:13.0
+  name: mariadb
+  ports:
+  - "3306"
+steps:
+- commands:
+  - mkdir -p web/dist/ web-next/dist/
+  - echo "test" > web/dist/index.html
+  - echo "test" > web-next/dist/index.html
+  image: docker.io/golang:1.27
+  name: dummy-web
+- commands:
+  - timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep
+    1; done'
+  - go test -tags 'test perf' ./e2e/perf/ -run '^TestPerfLoad$' -count=1 -timeout
+    30m -v
+  depends_on:
+  - dummy-web
+  environment:
+    PERF_OUT: perf-out
+    STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/perf_test?parseTime=true
+  image: docker.io/golang:1.27
+  name: load
+- depends_on:
+  - load
+  failure: ignore
+  image: docker.io/lagrunge/stratim-perfreport:next
+  name: report
+  settings:
+    in: perf-out
+    section: load
+    token:
+      from_secret: perf_github_token
+  when:
+    status:
+    - success
+    - failure
+when:
+- event: pull_request
+  path:
+  - .woodpecker/perf.jsonnet
+  - .woodpecker/ci.libsonnet
+  - scripts/perf-*.sh
+  - tools/perfreport/**
+  - server/**
+  - cmd/server/**
+  - pipeline/**
+  - e2e/**
+  - go.*
