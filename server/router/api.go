@@ -34,7 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
-func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
+func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes) {
 	apiBase := e.Group("/api")
 	{
 		apiBase.GET("/version", api.Version)
@@ -45,8 +45,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			user.Use(session.MustUser())
 			user.GET("", api.GetSelf)
 			user.GET("/feed", api.GetFeed)
-			user.POST("/token", api.PostToken)
-			user.DELETE("/token", api.DeleteToken)
+			// a personal token is made and reset in a web browser only
+			user.POST("/token", session.MustSession(), api.PostToken)
+			user.DELETE("/token", session.MustSession(), api.DeleteToken)
 			repoUserBase := user.Group("/repos")
 			{
 				repoUserBase.GET("", api.GetRepos)
@@ -62,6 +63,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			users.GET("/:login", api.GetUser)
 			users.PATCH("/:login", api.PatchUser)
 			users.DELETE("/:login", api.DeleteUser)
+			users.DELETE("/:login/token", session.MustSession(), api.DeleteUserToken)
 		}
 
 		orgs := apiBase.Group("/orgs")
@@ -267,7 +269,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		apiBase.GET("/signature/public-key", api.GetSignaturePublicKey)
 
-		apiBase.POST("/hook", api.PostHook)
+		own.Handle(apiBase, http.MethodPost, "/hook", api.PostHook)
 
 		stream := apiBase.Group("/stream")
 		{
@@ -370,7 +372,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			{
 				botTokens.Use(session.MustUser())
 				botTokens.GET("", api.GetBotTokens)
-				botTokens.POST("", api.PostBotToken)
+				// a bot token is made in a web browser only
+				botTokens.POST("", session.MustSession(), api.PostBotToken)
 				botTokens.DELETE("/:token_id", api.DeleteBotToken)
 				botTokens.GET("/:token_id/calls", api.GetBotTokenCalls)
 			}

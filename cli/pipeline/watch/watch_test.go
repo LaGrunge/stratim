@@ -16,9 +16,15 @@ package watch
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -27,6 +33,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 // runCommand runs "watch" with the args against a server with the repo
@@ -57,8 +64,35 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 		case <-time.After(time.Second):
 		}
 	})
+	var flakyLookups atomic.Int32
+	mux.HandleFunc("/api/repos/7/pipelines/349", func(w http.ResponseWriter, r *http.Request) {
+		if flakyLookups.Add(1) <= 2 {
+			// a server restarting answers 503 twice
+			http.Error(w, "restarting", http.StatusServiceUnavailable)
+			return
+		}
+		pipeline(w, r)
+	})
+	mux.HandleFunc("/api/repos/7/pipelines/350", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	})
+	var lateLookups, outageLookups atomic.Int32
 	mux.HandleFunc("/api/v2/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if q.Get("commit") == "late" && lateLookups.Add(1) > 2 {
+			// the pipeline of a commit just pushed comes at the third lookup
+			q.Set("commit", "abcd")
+		}
+		if q.Get("commit") == "outage" {
+			// a server down for 4 lookups, then 2 with no pipeline yet
+			switch n := outageLookups.Add(1); {
+			case n <= 4:
+				http.Error(w, "restarting", http.StatusServiceUnavailable)
+				return
+			case n > 6:
+				q.Set("commit", "abcd")
+			}
+		}
 		assert.Equal(t, "1", q.Get("limit"))
 		switch {
 		case q.Get("repo") != "owner/name" && q.Get("repo") != "7":
@@ -72,7 +106,12 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 	mux.Handle("/api/v2/", srv)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
+	return runApp(t, ts.URL, args...)
+}
 
+// runApp runs "watch" with the args against the server at the address.
+func runApp(t *testing.T, server string, args ...string) (int, string, string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	code := -1
 	exiter := cli.OsExiter
@@ -89,7 +128,7 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 		Writer:    &out,
 		ErrWriter: &errOut,
 	}
-	err := app.Run(t.Context(), append([]string{"woodpecker-cli", "--server", ts.URL, "--token", "secret", "watch"}, args...))
+	err := app.Run(t.Context(), append([]string{"woodpecker-cli", "--server", server, "--token", "secret", "watch"}, args...))
 	if code == -1 {
 		code = 0
 		if err != nil {
@@ -103,16 +142,35 @@ func TestCommand(t *testing.T) {
 	code, out, _ := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "owner/name", "345")
 	assert.Equal(t, ExitSuccess, code)
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	require.Len(t, lines, 5)
+	require.Len(t, lines, 6)
 	assert.Contains(t, lines[0], "watch              -  running  owner/name #345 (pipeline 812) until finished, events from notice")
 	assert.Contains(t, lines[4], "done               -  success  exit 0: #345 success after 122s")
+	assert.Equal(t, "END success", lines[5], "the last line is the verdict, as ci_wait words it")
 
 	code, out, _ = runCommand(t, &fakeServer{streams: []string{"failed.sse"}, hold: true}, "--exit-on", "failed", "--level", "summary", "--cause-wait", "0", "7", "last")
 	assert.Equal(t, ExitFailed, code)
 	assert.Contains(t, out, "owner/name #345 (pipeline 812) until failed\n")
+	assert.True(t, strings.HasSuffix(out, "\nMET failed\n"), out)
 
 	code, _, _ = runCommand(t, &fakeServer{streams: []string{"reconnect-2.sse"}, hold: true}, "owner/name")
 	assert.Equal(t, ExitFailed, code, "the latest pipeline")
+}
+
+// TestCommandCommitLate: a commit just pushed has no pipeline until the
+// forge's webhook came; --commit looks again for a while instead of failing.
+func TestCommandCommitLate(t *testing.T) {
+	findEvery, findWait = 10*time.Millisecond, time.Second
+	t.Cleanup(func() { findEvery, findWait = 3*time.Second, 2*time.Minute })
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "--commit", "late", "owner/name")
+	assert.Equal(t, ExitSuccess, code)
+	assert.Contains(t, errOut, "no pipeline of commit late yet, looking again in 10ms")
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
+
+	findWait = 50 * time.Millisecond
+	code, out, errOut = runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--commit", "never", "owner/name")
+	assert.Equal(t, ExitError, code)
+	assert.Contains(t, errOut, "no pipeline of commit never")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
 }
 
 // TestCommandFind: --pr, --commit and --branch watch the latest pipeline of
@@ -132,6 +190,7 @@ func TestCommandFind(t *testing.T) {
 }
 
 func TestCommandErrors(t *testing.T) {
+	quickRetries(t)
 	for _, tc := range []struct {
 		args    []string
 		message string
@@ -150,8 +209,9 @@ func TestCommandErrors(t *testing.T) {
 		{[]string{"--branch", "main", "other/repo"}, "cannot find the latest pipeline of branch main"},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
-			code, _, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, tc.args...)
+			code, out, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, tc.args...)
 			assert.Equal(t, ExitError, code)
+			assert.Equal(t, "ERROR the watch could not run — see the error\n", out, "a watch that cannot start says so as its verdict")
 			assert.Contains(t, errOut, tc.message)
 			assert.NotContains(t, errOut, "\x1b")
 		})
@@ -164,4 +224,91 @@ func TestCommandErrors(t *testing.T) {
 	code, _, errOut = runCommand(t, &fakeServer{streams: []string{"404"}}, "owner/name", "345")
 	assert.Equal(t, ExitError, code)
 	assert.Contains(t, errOut, "does not serve /api/v2/events (404)")
+}
+
+// quickRetries makes a lookup that failed on the way tried again at once,
+// for 50ms at most.
+func quickRetries(t *testing.T) {
+	t.Helper()
+	transientEvery, transientMaxDelay, transientWait = time.Millisecond, time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { transientEvery, transientMaxDelay, transientWait = time.Second, 15*time.Second, 2*time.Minute })
+}
+
+// TestCommandRetriesTheLookup: a server that answers 5xx or cannot be
+// reached at the start is asked again; one that refuses is not.
+func TestCommandRetriesTheLookup(t *testing.T) {
+	quickRetries(t)
+	transientWait = 5 * time.Second
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "owner/name", "349")
+	assert.Equal(t, ExitSuccess, code, errOut)
+	assert.Equal(t, 2, strings.Count(errOut, "the lookup failed on the way (cannot find pipeline 349: the server answered 503: restarting), trying again in"), errOut)
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
+
+	code, out, errOut = runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "owner/name", "350")
+	assert.Equal(t, ExitError, code)
+	assert.NotContains(t, errOut, "trying again", "a refusal is not tried again")
+	assert.Contains(t, errOut, "the server answered 403")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
+
+	transientWait = 50 * time.Millisecond
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	code, out, errOut = runApp(t, down.URL, "owner/name", "345")
+	assert.Equal(t, ExitError, code)
+	assert.Contains(t, errOut, "the lookup failed on the way", "a server that cannot be reached is tried again")
+	assert.Contains(t, errOut, "connection refused")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out, "and given up on in the end")
+
+	transientWait = 5 * time.Second
+	code, _, errOut = runApp(t, down.URL, "--timeout", "100ms", "owner/name", "345")
+	assert.Equal(t, ExitTimeout, code, "the timeout bounds the retries")
+	assert.Contains(t, errOut, "the watch timed out after 100ms")
+}
+
+// TestCommandRetriesCapped: a server that always answers 5xx is given up on
+// after transientWait of failures in a row, however long the timeout.
+func TestCommandRetriesCapped(t *testing.T) {
+	quickRetries(t)
+	transientWait = 100 * time.Millisecond
+	start := time.Now()
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--timeout", "90m", "owner/name", "347")
+	assert.Equal(t, ExitError, code, errOut)
+	assert.Contains(t, errOut, "the lookup failed on the way")
+	assert.Contains(t, errOut, "the server answered 500")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
+	assert.Less(t, time.Since(start), 10*time.Second, "not until the timeout")
+}
+
+// TestCommandCommitAfterOutage: the wait for the pipeline of a commit runs
+// from the first lookup that found none, so a server down at the start does
+// not take it.
+func TestCommandCommitAfterOutage(t *testing.T) {
+	transientEvery, transientMaxDelay, transientWait = 40*time.Millisecond, 40*time.Millisecond, 5*time.Second
+	findEvery, findWait = 10*time.Millisecond, 80*time.Millisecond
+	t.Cleanup(func() {
+		transientEvery, transientMaxDelay, transientWait = time.Second, 15*time.Second, 2*time.Minute
+		findEvery, findWait = 3*time.Second, 2*time.Minute
+	})
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "--commit", "outage", "owner/name")
+	assert.Equal(t, ExitSuccess, code, errOut)
+	assert.Equal(t, 4, strings.Count(errOut, "the lookup failed on the way"), errOut)
+	assert.Equal(t, 2, strings.Count(errOut, "no pipeline of commit outage yet"), errOut)
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
+}
+
+func TestTransient(t *testing.T) {
+	for err, want := range map[error]bool{
+		nil:                                                            false,
+		errors.New("want a repository"):                                false,
+		&woodpecker.ClientError{StatusCode: 503}:                       true,
+		&woodpecker.ClientError{StatusCode: 404}:                       false,
+		&woodpecker.ClientError{StatusCode: 401}:                       false,
+		&woodpecker.RedirectError{Location: "https://elsewhere"}:       false,
+		&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}:            true,
+		&net.OpError{Op: "dial", Err: &net.DNSError{IsNotFound: true}}: false,
+		context.Canceled:                                               false,
+		io.ErrUnexpectedEOF:                                            true,
+	} {
+		assert.Equal(t, want, transient(err), "%v", err)
+	}
 }

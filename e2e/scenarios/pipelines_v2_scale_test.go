@@ -86,7 +86,7 @@ func TestPipelinesV2At10kPipelines(t *testing.T) {
 	t.Logf("%d pipelines stored in %s", scalePipelines, time.Since(started).Round(time.Millisecond))
 	require.NotNil(t, big)
 
-	owner := env.OwnerClient(t)
+	owner := env.OwnerBrowserClient(t)
 	token, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "scale", Scopes: []string{woodpecker.BotScopeRead}})
 	require.NoError(t, err)
 
@@ -105,7 +105,9 @@ func TestPipelinesV2At10kPipelines(t *testing.T) {
 // the median of the server's times of it by its Server-Timing header.
 func medianTiming(t *testing.T, env *setup.ServerEnv, secret, path string) time.Duration {
 	t.Helper()
-	client := &http.Client{Transport: woodpecker.NewBotTokenTransport(secret, nil)}
+	transport, err := woodpecker.NewTokenTransport(env.APIURL(t), secret, nil)
+	require.NoError(t, err)
+	client := &http.Client{Transport: transport}
 	var took []time.Duration
 	for range scaleRequests {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.APIURL(t)+path, nil)

@@ -125,16 +125,10 @@ func GetOrgPermissions(c *gin.Context) {
 func LookupOrg(c *gin.Context) {
 	_store := store.FromContext(c)
 	user := session.User(c)
-	_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from user")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
 	orgFullName := strings.TrimLeft(c.Param("org_full_name"), "/")
 
 	var org *model.Org
+	var err error
 	if user == nil {
 		org, err = _store.OrgLookup(orgFullName)
 		if err != nil {
@@ -164,6 +158,13 @@ func LookupOrg(c *gin.Context) {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		} else if !user.Admin {
+			// a guest has no forge: only a user is asked about
+			_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
+			if err != nil {
+				log.Error().Err(err).Msg("Cannot get forge from user")
+				c.AbortWithStatus(http.StatusInternalServerError)
+				return
+			}
 			perm, err := server.Config.Services.Membership.Get(c, _forge, user, org.Name)
 			if err != nil {
 				log.Error().Err(err).Msg("failed to check membership")

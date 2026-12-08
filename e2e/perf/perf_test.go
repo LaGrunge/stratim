@@ -94,7 +94,7 @@ func newWorld(t *testing.T, files []*forge_types.FileMeta) *world {
 	for repoID, pulls := range w.Pulls {
 		env.OpenPulls.Set(repoID, pulls)
 	}
-	tok, err := env.OwnerClient(t).BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "perf", Scopes: []string{woodpecker.BotScopeRead}})
+	tok, err := env.OwnerBrowserClient(t).BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "perf", Scopes: []string{woodpecker.BotScopeRead}})
 	require.NoError(t, err)
 	return &world{env: env, synth: w, token: tok.Token, base: env.APIURL(t)}
 }

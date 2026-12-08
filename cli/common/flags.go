@@ -29,22 +29,28 @@ var GlobalFlags = append([]cli.Flag{
 		Aliases: []string{"c"},
 		Usage:   "path to config file",
 	},
+	// The server and the token come from one place, the flags, STRATIM_*,
+	// WOODPECKER_* or the setup context, which config.Resolve finds: the
+	// flags take no environment variable.
 	&cli.StringFlag{
-		Sources: cli.EnvVars("WOODPECKER_SERVER"),
 		Name:    "server",
 		Aliases: []string{"s"},
-		Usage:   "server address",
+		Usage:   "server address (with --token or --token-file; else STRATIM_SERVER, WOODPECKER_SERVER or the setup context)",
 	},
 	&cli.StringFlag{
-		Sources: cli.EnvVars("WOODPECKER_TOKEN"),
 		Name:    "token",
 		Aliases: []string{"t"},
-		Usage:   "server auth token",
+		Usage:   "server auth token (with --server; else STRATIM_TOKEN, WOODPECKER_TOKEN or the setup context)",
+	},
+	&cli.StringFlag{
+		Name:  "token-file",
+		Usage: "file with the server auth token, readable by its owner only (with --server; else STRATIM_TOKEN_FILE)",
 	},
 	&cli.BoolFlag{
 		Sources: cli.EnvVars("WOODPECKER_DISABLE_UPDATE_CHECK"),
 		Name:    "disable-update-check",
-		Usage:   "disable update check",
+		Usage:   "no effect: Stratim checks for no updates",
+		Hidden:  true,
 	},
 	&cli.BoolFlag{
 		Sources: cli.EnvVars("WOODPECKER_SKIP_VERIFY"),

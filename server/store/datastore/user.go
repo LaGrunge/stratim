@@ -15,8 +15,14 @@
 package datastore
 
 import (
+	"crypto/rand"
+	"encoding/base32"
 	"errors"
 	"fmt"
+	"slices"
+
+	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -84,13 +90,93 @@ func (s storage) CreateUser(user *model.User) error {
 // stored: it is not an admin even when the user is.
 var errBotCopy = errors.New("the user a bot token acts as is not stored")
 
+// userHashCol is the column of the secret of a user, which only
+// UserResetSecret changes once the user is created.
+const userHashCol = "hash"
+
+// errUserCols refuses an update of no column, or of the secret.
+var errUserCols = errors.New("update user: want columns other than the secret")
+
+// UpdateUser updates all the columns of a user but the secret, so that a
+// copy read before a reset of the secret never writes the old one back.
 func (s storage) UpdateUser(user *model.User) error {
 	if user.ActsForBot {
 		return errBotCopy
 	}
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(user.ID).AllCols().Update(user))
+		return wrapUpdate(s.engine.ID(user.ID).AllCols().Omit(userHashCol).Update(user))
 	})
+}
+
+// UpdateUserCols updates the columns of a user, never the secret.
+func (s storage) UpdateUserCols(user *model.User, cols ...string) error {
+	if user.ActsForBot {
+		return errBotCopy
+	}
+	if len(cols) == 0 || slices.Contains(cols, userHashCol) {
+		return errUserCols
+	}
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(user.ID).Cols(cols...).Update(user))
+	})
+}
+
+// userSecretBytes is how many random bytes make the secret of a user.
+const userSecretBytes = 32
+
+// UserResetSecret gives the user a new secret and revokes their active bot
+// tokens at now (unix seconds) in one transaction, with the user's row
+// locked: a bot token created meanwhile waits and then sees the new secret.
+func (s storage) UserResetSecret(userID, now int64) (string, error) {
+	secret := make([]byte, userSecretBytes)
+	if _, err := rand.Read(secret); err != nil {
+		return "", err
+	}
+	hash := base32.StdEncoding.EncodeToString(secret)
+	err := retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		if _, err := s.lockUser(sess, userID); err != nil {
+			return err
+		}
+		if _, err := sess.ID(userID).Cols(userHashCol).Update(&model.User{Hash: hash}); err != nil {
+			return lockErr(err)
+		}
+		_, err := sess.Table(new(model.BotToken)).
+			Where("owner_id = ? AND revoked = 0 AND expires > ?", userID, now).
+			Update(map[string]any{"revoked": now})
+		if err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
+	if err != nil {
+		return "", err
+	}
+	return hash, nil
+}
+
+// lockUser reads the user in the transaction of sess with their row locked
+// until it ends: SQLite has one write at a time.
+func (s storage) lockUser(sess *xorm.Session, userID int64) (*model.User, error) {
+	q := sess.ID(userID)
+	switch s.engine.Dialect().URI().DBType {
+	case schemas.MYSQL, schemas.POSTGRES:
+		q = q.ForUpdate()
+	default: // sqlite: one write at a time
+	}
+	user := new(model.User)
+	found, err := q.Get(user)
+	if err != nil {
+		return nil, lockErr(err)
+	}
+	if !found {
+		return nil, types.ErrRecordNotExist
+	}
+	return user, nil
 }
 
 func (s storage) DeleteUser(user *model.User) error {

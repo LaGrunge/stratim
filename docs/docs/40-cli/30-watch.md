@@ -8,7 +8,7 @@ woodpecker-cli pipeline watch owner/name last --exit-on failed
 woodpecker-cli pipeline watch owner/name --pr 57
 ```
 
-The arguments are those of `pipeline show`: the repository, by its full name or id, and the number of the pipeline, or `last` (the default) for the latest one. With `--pr`, `--commit` or `--branch` instead of a number, the watch follows the latest pipeline of the pull request, the commit (its sha or the start of it) or the branch; given together, the latest pipeline that has them all. The watch logs in as the other commands do, with the server and token of the [configuration](./20-configuration.md). It reads the [pipeline events API](../20-usage/95-events-api.md) of the server: a server without it answers 404, and the watch exits with code 3 and says so.
+The arguments are those of `pipeline show`: the repository, by its full name or id, and the number of the pipeline, or `last` (the default) for the latest one. With `--pr`, `--commit` or `--branch` instead of a number, the watch follows the latest pipeline of the pull request, the commit (its sha or the start of it) or the branch; given together, the latest pipeline that has them all. A commit just pushed has no pipeline until the forge's webhook came: with `--commit` the watch looks again every 3 seconds, for 2 minutes at most from the first lookup that found none, before it gives up. The watch logs in as the other commands do, with the server and token of the [configuration](./20-configuration.md#server-and-token), both from one place: for an agent, `STRATIM_SERVER` with `STRATIM_TOKEN_FILE`, a file of mode 600, keeps the token out of its shell. A lookup that fails on the way, a server that cannot be reached, drops the connection or answers 408, 429 or 5xx, is tried again after 1 second, doubled after each failure up to 15 seconds, with a note on the standard error, for 2 minutes of failures in a row at most, or until `--timeout` passes if sooner; a refusal such as 401, 403 or 404 ends the watch at once with code 3. It reads the [pipeline events API](../20-usage/95-events-api.md) of the server: a server without it answers 404, and the watch exits with code 3 and says so.
 
 ## Options
 
@@ -27,7 +27,7 @@ The events the condition is decided on are followed whatever `--severity` says: 
 
 ## Output
 
-The first line tells what is watched, the last one the exit code and why; each line in between is one event:
+The first line tells what is watched, the one before the last the exit code and why, the last one the verdict alone; each line in between is one event:
 
 ```text
 03:09:59  watch              -  running  owner/name #345 (pipeline 812) until failed, events from notice
@@ -36,7 +36,17 @@ The first line tells what is watched, the last one the exit code and why; each l
 03:12:10  step.explained     build/test  failure  cause gtest/high: gtest: Rowgroup.SerializeNulls failed at rowgroup-tests.cpp:211
           untrusted log| /src/tests/rowgroup-tests.cpp:211: Failure
 03:12:10  done               -  failure  exit 1: #345 build/test failure after 31s, exit 1
+MET failed
 ```
+
+The verdict is worded as the first line of the MCP tool `ci_wait`, and its first word alone tells what to do:
+
+- `END <status>`: the pipeline ended (`END success`, `END failure`, `END killed`...), whatever `--exit-on` waited for; with `--exit-on failed`, `· met failed` or `· failed never came` tells whether a failure came on the way.
+- `MET failed` or `MET stalled`: the condition of `--exit-on` was met before the end.
+- `WAIT …`: the watch timed out (`--timeout`, code 4) or was interrupted (code 130) before the end: watch again.
+- `ERROR …`: the watch could not run (code 3); the error is on the standard error.
+
+A script or an agent reads the exit code, or the last line, without a pipe that would hide the code (`watch ... | tail -1` returns the code of `tail`). An agent writes the output to a file outside the checkout, e.g. `> "${TMPDIR:-/tmp}/watch-<sha>.log" 2>&1`.
 
 A line reads `<time> <type> <workflow/step> <status> <summary>`, separated by two spaces, with `-` for what it has none of. The time is the event's, in the local time zone. Besides the [event types](../20-usage/95-events-api.md#events), the types are `watch`, `summary` (the summary of the pipeline when the watch started, after a reset, and at `--level summary` when it changed), `reset` and `done`.
 
@@ -51,7 +61,7 @@ Notes about the connection, such as a reconnect, go to the standard error.
 | `0`   | the pipeline succeeded; with `--exit-on failed`, it ended without a failure that is not ignored                                                                                                                                   |
 | `1`   | the pipeline ended failed or timed out; with `--exit-on failed`, a step or workflow failed, timed out or errored before the pipeline ended: also when the stream ends, or `--timeout` passes, while the watch waits for the cause |
 | `2`   | the pipeline ended killed, canceled, declined or in an error, also with `--exit-on failed`                                                                                                                                        |
-| `3`   | a wrong usage, a pipeline not found, a server that cannot be reached, that does not serve `/api/v2` or refuses the login                                                                                                          |
+| `3`   | a wrong usage, a pipeline not found, a server that cannot be reached for 2 minutes, that does not serve `/api/v2` or refuses the login                                                                                            |
 | `4`   | `--timeout` passed first, also while the pipeline is looked up                                                                                                                                                                    |
 | `5`   | with `--exit-on stalled`, a step wrote nothing to its log for longer than its `stall_after`                                                                                                                                       |
 | `130` | interrupted with Ctrl-C or a termination signal, also while the pipeline is looked up                                                                                                                                             |

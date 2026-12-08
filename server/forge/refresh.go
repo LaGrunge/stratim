@@ -94,7 +94,9 @@ func Refresh(ctx context.Context, forge Forge, _store store.Store, user *model.U
 				return nil, err
 			}
 			if userUpdated {
-				if err := _store.UpdateUser(user); err != nil {
+				// only the forge tokens: a whole row from this copy could
+				// undo a change made since it was read
+				if err := _store.UpdateUserCols(user, "access_token", "refresh_token", "expiry"); err != nil {
 					log.Error().Err(err).Msg("fail to save user to store after refresh oauth token")
 				}
 			}

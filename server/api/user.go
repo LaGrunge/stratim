@@ -15,14 +15,13 @@
 package api
 
 import (
-	"encoding/base32"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
-	"github.com/tink-crypto/tink-go/v2/subtle/random"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -269,17 +268,15 @@ func DeleteToken(c *gin.Context) {
 	_store := store.FromContext(c)
 
 	user := session.User(c)
-	user.Hash = base32.StdEncoding.EncodeToString(
-		random.GetRandomBytes(32),
-	)
-	if err := _store.UpdateUser(user); err != nil {
+	hash, err := _store.UserResetSecret(user.ID, time.Now().Unix())
+	if err != nil {
 		c.String(http.StatusInternalServerError, "Error revoking tokens. %s", err)
 		return
 	}
 
 	t := token.New(token.UserToken)
 	t.Set("user-id", strconv.FormatInt(user.ID, 10))
-	tokenString, err := t.Sign(user.Hash)
+	tokenString, err := t.Sign(hash)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return

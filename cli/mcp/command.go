@@ -44,9 +44,10 @@ const skillName = "stratim-ci"
 var Command = &cli.Command{
 	Name:  "mcp",
 	Usage: "serve the CI tools of Stratim to an agent over MCP (stdio)",
-	Description: "Add it to an agent, e.g. `claude mcp add stratim -- woodpecker-cli mcp`. The server and token are " +
-		"STRATIM_SERVER and STRATIM_TOKEN, else those of woodpecker-cli (flags, WOODPECKER_*, setup). The repo, branch " +
-		"and commit of the working directory's checkout are what the tools take when not told.",
+	Description: "Add it to an agent, e.g. `claude mcp add stratim -- woodpecker-cli mcp`. The server and token come " +
+		"from one place: --server with --token or --token-file, STRATIM_SERVER with STRATIM_TOKEN_FILE or STRATIM_TOKEN, " +
+		"WOODPECKER_SERVER with WOODPECKER_TOKEN, or the setup context. The server is https unless it is on this machine. " +
+		"The repo, branch and commit of the working directory's checkout are what the tools take when not told.",
 	Flags: []cli.Flag{
 		&cli.BoolFlag{Name: "readonly", Usage: "offer no tool that changes anything", Sources: cli.EnvVars("STRATIM_MCP_READONLY")},
 		&cli.StringFlag{Name: "repo", Usage: "the repo of the checkout, owner/name, instead of its remotes upstream and origin", Sources: cli.EnvVars("STRATIM_REPO")},
@@ -66,22 +67,14 @@ var Command = &cli.Command{
 func run(ctx context.Context, c *cli.Command) error {
 	// stdout is the agent's: every log goes to stderr
 	log.Logger = log.Logger.Output(os.Stderr)
-	// the server and the token come from one place, never one from here and
-	// the other from there
-	server, token := os.Getenv("STRATIM_SERVER"), os.Getenv("STRATIM_TOKEN")
-	if server == "" || token == "" {
-		server, token = c.String("server"), c.String("token")
+	// the server and the token come from one place; none is fine: the tools
+	// tell how to set them up, and why a pair was refused
+	b := &Bridge{ReadOnly: c.Bool("readonly"), Repo: c.String("repo"), Transport: newTransport(c.Bool("skip-verify"))}
+	if endpoint, err := config.Resolve(ctx, c); err != nil {
+		b.Problem = err.Error()
+	} else {
+		b.Server, b.Token = endpoint.Server, endpoint.Token
 	}
-	if server == "" || token == "" {
-		server, token = "", ""
-		// the context of setup; none is fine: the tools tell how to set it up
-		if conf, err := config.GetCurrentContext(ctx, c); err == nil {
-			server, token = conf.ServerURL, conf.Token
-		} else if conf, err := config.Get(ctx, c, c.String("config")); err == nil {
-			server, token = conf.ServerURL, conf.Token
-		}
-	}
-	b := &Bridge{Server: server, Token: token, ReadOnly: c.Bool("readonly"), Repo: c.String("repo"), Client: newClientTLS(c.Bool("skip-verify"))}
 	return b.Run(ctx, os.Stdin, os.Stdout)
 }
 
@@ -111,16 +104,16 @@ const (
 	keepAlive      = 30 * time.Second
 )
 
-// newClientTLS is a client that connects within 5 s, and waits for answers
-// as long as a call takes.
-func newClientTLS(skipVerify bool) *http.Client {
+// newTransport is a transport that connects within 5 s, and waits for
+// answers as long as a call takes.
+func newTransport(skipVerify bool) *http.Transport {
 	t, _ := http.DefaultTransport.(*http.Transport)
 	t = t.Clone()
 	t.DialContext = (&net.Dialer{Timeout: connectTimeout, KeepAlive: keepAlive}).DialContext
 	t.TLSHandshakeTimeout = connectTimeout
 	if skipVerify {
+		config.WarnSkipVerify(os.Stderr)
 		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // asked for with --skip-verify
 	}
-	// a redirect is not followed: the token is only for the server
-	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return t
 }

@@ -18,8 +18,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -94,6 +97,7 @@ cannot be reached, does not serve /api/v2 or refuses the login; 4 --timeout pass
 func run(ctx context.Context, c *cli.Command) error {
 	opt, err := parseOptions(c)
 	if err != nil {
+		fmt.Fprintln(c.Root().Writer, undecided(ExitError))
 		return cli.Exit(err.Error(), ExitError)
 	}
 	// the timeout and Ctrl-C bound the lookups too
@@ -101,12 +105,14 @@ func run(ctx context.Context, c *cli.Command) error {
 	defer cancel()
 	client, err := internal.NewClient(ctx, c)
 	if err != nil {
+		fmt.Fprintln(c.Root().Writer, undecided(ExitError))
 		return cli.Exit(describe(err), ExitError)
 	}
 	find := Find{PullRequest: c.String("pr"), Commit: c.String("commit"), Branch: c.String("branch")}
-	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find)
+	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, c.Root().ErrWriter)
 	if err != nil {
 		code, err := exitFor(ctx, opt.Timeout, err)
+		fmt.Fprintln(c.Root().Writer, undecided(code))
 		return cli.Exit(err.Error(), code)
 	}
 
@@ -123,24 +129,107 @@ func run(ctx context.Context, c *cli.Command) error {
 }
 
 // resolveContext is resolve, given up on when the context ends: the
-// lookups of the client take no context.
-func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find) (Target, error) {
+// lookups of the client take no context. A commit with no pipeline yet, just
+// pushed, is looked up again every findEvery for findWait at most from the
+// first lookup that found none: the pipeline comes once the forge's webhook
+// did. A lookup that failed on the way, a server that cannot be reached or
+// answers 5xx, is tried again with backoff for transientWait of failures in
+// a row at most, however long the timeout, and as the context ends sooner.
+func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find,
+	errOut io.Writer,
+) (Target, error) {
 	type resolved struct {
 		target Target
 		err    error
 	}
-	done := make(chan resolved, 1)
-	go func() {
-		target, err := resolve(client, repoArg, pipelineArg, find)
-		done <- resolved{target, err}
-	}()
-	select {
-	case <-ctx.Done():
-		return Target{}, ctx.Err()
-	case got := <-done:
-		return got.target, got.err
+	// failingSince is the first of the failures in a row, findStart the
+	// first lookup that found no pipeline; zero until then
+	var failingSince, findStart time.Time
+	failures := 0
+	for {
+		done := make(chan resolved, 1)
+		go func() {
+			target, err := resolve(client, repoArg, pipelineArg, find)
+			done <- resolved{target, err}
+		}()
+		var got resolved
+		select {
+		case <-ctx.Done():
+			return Target{}, ctx.Err()
+		case got = <-done:
+		}
+		if !transient(got.err) {
+			failingSince, failures = time.Time{}, 0
+		}
+		if errors.Is(got.err, errNoPipeline) && findStart.IsZero() {
+			findStart = time.Now()
+		}
+		var delay time.Duration
+		switch {
+		case transient(got.err):
+			if failures == 0 {
+				failingSince = time.Now()
+			}
+			failures++
+			delay = woodpecker.EventsBackoff(transientEvery, failures, transientMaxDelay)
+			if time.Since(failingSince)+delay > transientWait {
+				return got.target, got.err
+			}
+			fmt.Fprintf(errOut, "the lookup failed on the way (%s), trying again in %s\n", describe(got.err), delay)
+		case errors.Is(got.err, errNoPipeline) && find.Commit != "" && time.Since(findStart)+findEvery <= findWait:
+			delay = findEvery
+			fmt.Fprintf(errOut, "no pipeline of %s yet, looking again in %s\n", find, findEvery)
+		default:
+			return got.target, got.err
+		}
+		select {
+		case <-ctx.Done():
+			return Target{}, ctx.Err()
+		case <-time.After(delay):
+		}
 	}
 }
+
+// transient tells whether a lookup failed on the way and may work when tried
+// again: a server that cannot be reached, drops the connection, times out,
+// or answers 408, 429 or 5xx. A refusal such as 401, 403 or 404, a redirect
+// elsewhere and a wrong usage are not.
+func transient(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if _, ok := errors.AsType[*woodpecker.RedirectError](err); ok {
+		return false
+	}
+	if _, ok := errors.AsType[*woodpecker.ClientError](err); ok {
+		return woodpecker.IsRetryableEventsError(err)
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok {
+		return dnsErr.IsTemporary || dnsErr.IsTimeout
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return true
+	}
+	_, ok := errors.AsType[*net.OpError](err)
+	return ok
+}
+
+// How often and how long a commit with no pipeline yet is looked up, and a
+// lookup that failed on the way is tried again, whatever the timeout.
+var (
+	findEvery         = 3 * time.Second
+	findWait          = 2 * time.Minute
+	transientEvery    = time.Second
+	transientMaxDelay = 15 * time.Second
+	transientWait     = 2 * time.Minute
+)
+
+// errNoPipeline is a lookup that found no pipeline.
+var errNoPipeline = errors.New("no pipeline")
 
 func parseOptions(c *cli.Command) (Options, error) {
 	opt := Options{
@@ -244,7 +333,7 @@ func resolveFind(client woodpecker.Client, repoArg string, find Find) (Target, e
 		return Target{}, fmt.Errorf("cannot find the latest pipeline of %s: %w", find, err)
 	}
 	if len(page.Items) == 0 {
-		return Target{}, fmt.Errorf("no pipeline of %s", find)
+		return Target{}, fmt.Errorf("%w of %s", errNoPipeline, find)
 	}
 	pipeline := page.Items[0]
 	name := repoArg

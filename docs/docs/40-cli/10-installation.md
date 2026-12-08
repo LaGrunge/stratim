@@ -18,7 +18,7 @@ sudo install -m 755 woodpecker-cli /usr/local/bin/
 
 On macOS, verify the archive with `shasum -a 256 --ignore-missing -c checksums.txt` instead.
 
-To update a binary installed this way, run `woodpecker-cli update`. It replaces the binary with the one from the latest release, so it needs write access to the file. This does not work on Windows, where you download the new archive yourself.
+To update it, install the new archive of your Stratim server's release the same way. Stratim's woodpecker-cli does not check for updates, and `woodpecker-cli update` only tells this: it installs no binary over itself.
 
 ## Distribution packages
 

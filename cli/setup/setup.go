@@ -51,6 +51,12 @@ var Command = &cli.Command{
 }
 
 func setup(ctx context.Context, c *cli.Command) error {
+	// the server and the token are checked before anything is asked
+	endpoint, err := config.ResolveSetup(c)
+	if err != nil {
+		return err
+	}
+
 	contextName := c.String("context")
 	if contextName == "" {
 		contextName = "default"
@@ -74,27 +80,14 @@ func setup(ctx context.Context, c *cli.Command) error {
 		}
 	}
 
-	serverURL := c.String("server")
-	if serverURL == "" {
-		serverURL = c.Args().First()
+	serverURL, err := serverOf(endpoint.Server, func() (string, error) {
+		return ui.Ask("Enter the URL of the woodpecker server", "https://ci.woodpecker-ci.org", true)
+	})
+	if err != nil {
+		return err
 	}
-
-	if serverURL == "" {
-		serverURL, err = ui.Ask("Enter the URL of the woodpecker server", "https://ci.woodpecker-ci.org", true)
-		if err != nil {
-			return err
-		}
-
-		if serverURL == "" {
-			return errors.New("server URL cannot be empty")
-		}
-	}
-
-	if !strings.Contains(serverURL, "://") {
-		serverURL = "https://" + serverURL
-	}
-
-	token := c.String("token")
+	// a token not given comes from the web UI of the server
+	token := endpoint.Token
 	if token == "" {
 		token, err = receiveTokenFromUI(ctx, serverURL)
 		if err != nil {
@@ -115,4 +108,26 @@ func setup(ctx context.Context, c *cli.Command) error {
 	log.Info().Msgf("Context '%s' has been successfully created and set as current", contextName)
 
 	return nil
+}
+
+// serverOf is the server setup saves: the one given (config.ResolveSetup),
+// else asked for; https unless it says otherwise, and refused as
+// config.CheckServer refuses it, before any token is sent to it.
+func serverOf(server string, ask func() (string, error)) (string, error) {
+	if server == "" {
+		var err error
+		if server, err = ask(); err != nil {
+			return "", err
+		}
+		if server == "" {
+			return "", errors.New("server URL cannot be empty")
+		}
+	}
+	if !strings.Contains(server, "://") {
+		server = "https://" + server
+	}
+	if err := config.CheckServer(server); err != nil {
+		return "", err
+	}
+	return server, nil
 }

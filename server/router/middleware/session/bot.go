@@ -196,6 +196,7 @@ func setBotUser(c *gin.Context, raw string, found error) {
 		token, owner, err = bottoken.Authenticate(_store, raw, time.Now())
 	}
 	if refused, ok := errors.AsType[*bottoken.RefusedError](err); ok {
+		authFailures.WithLabelValues(authKindBot).Inc()
 		c.String(http.StatusUnauthorized, msgInvalidBot)
 		c.Abort()
 		recordBotCall(c, refused.Token, nil, refused.Reason)

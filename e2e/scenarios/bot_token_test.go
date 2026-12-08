@@ -48,7 +48,9 @@ func TestBotToken(t *testing.T) {
 	env.AllowOwner(t, true)
 
 	owner := env.OwnerClient(t)
-	created, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{
+	// a bot token is made in a web browser only
+	browser := env.OwnerBrowserClient(t)
+	created, err := browser.BotTokenCreate(woodpecker.BotTokenCreateOptions{
 		Name:    "watcher",
 		Scopes:  []string{woodpecker.BotScopeRead, woodpecker.BotScopeRestart},
 		RepoIDs: []int64{env.Fixtures.Repo.ID},
@@ -104,7 +106,7 @@ func TestBotToken(t *testing.T) {
 	assertStatus(t, err, http.StatusForbidden)
 
 	// a token without the restart scope
-	reader, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "reader", Scopes: []string{woodpecker.BotScopeRead}})
+	reader, err := browser.BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "reader", Scopes: []string{woodpecker.BotScopeRead}})
 	require.NoError(t, err)
 	_, err = env.BotClient(t, reader.Token).PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{})
 	assertStatus(t, err, http.StatusForbidden)

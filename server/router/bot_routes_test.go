@@ -103,7 +103,7 @@ func (env *botRouterEnv) token(t *testing.T, scopes []model.BotScope, repos ...i
 	require.NoError(t, env.store.BotTokenCreate(&model.BotToken{
 		OwnerID: env.owner.ID, Name: "bot", Hash: hash, Prefix: shown, Scopes: scopes, RepoIDs: repos,
 		Created: time.Now().Unix(), Expires: time.Now().Add(time.Hour).Unix(),
-	}, 100, time.Now().Unix()))
+	}, env.owner.Hash, 100, time.Now().Unix()))
 	return secret
 }
 

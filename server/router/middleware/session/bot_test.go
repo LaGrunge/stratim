@@ -59,7 +59,7 @@ func newBotEnv(t *testing.T) *botEnv {
 	require.NoError(t, e.SetTrustedProxies(nil))
 	bots := NewBotRoutes("")
 	e.Use(func(c *gin.Context) { c.Set("store", s) })
-	e.Use(SetUser())
+	e.Use(SetUser(nil))
 	e.Use(AuditBot(bots))
 	e.Use(GuardBot(bots))
 	who := func(c *gin.Context) {
@@ -98,7 +98,7 @@ func (env *botEnv) token(t *testing.T, change func(*model.BotToken), scopes ...m
 	if change != nil {
 		change(token)
 	}
-	require.NoError(t, env.store.BotTokenCreate(token, 100, time.Now().Unix()))
+	require.NoError(t, env.store.BotTokenCreate(token, env.owner.Hash, 100, time.Now().Unix()))
 	return token, secret
 }
 
@@ -152,12 +152,14 @@ func TestBotTokenAuthenticates(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Equal(t, want, w.Body.String())
 	})
-	t.Run("the header wins over any other credential", func(t *testing.T) {
+	t.Run("the header with another credential is refused", func(t *testing.T) {
 		header := botHeader(secret)
 		header.Set("Authorization", "Bearer not-a-jwt")
 		w := env.do(t, http.MethodGet, "/api/v2/read", header)
-		assert.Equal(t, http.StatusOK, w.Code)
-		assert.Equal(t, want, w.Body.String())
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		header.Set("Authorization", "Bearer "+secret)
+		w = env.do(t, http.MethodGet, "/api/v2/read", header)
+		assert.Equal(t, http.StatusUnauthorized, w.Code, "the same token twice too")
 	})
 	t.Run("a route for any scope", func(t *testing.T) {
 		w := env.do(t, http.MethodGet, "/api/v2/any", botHeader(secret))
@@ -226,7 +228,6 @@ func TestBotTokenRefused(t *testing.T) {
 		{"malformed", "/api/v2/read", botHeader("not-a-bot-token")},
 		{"empty", "/api/v2/read", botHeader("")},
 		{"twice", "/api/v2/read", http.Header{bottoken.Header: {active, active}}},
-		{"empty, with a valid Bearer token", "/api/v2/read", http.Header{bottoken.Header: {""}, "Authorization": {"Bearer " + active}}},
 		{"in the query", "/api/v2/read?access_token=" + active, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

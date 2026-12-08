@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 )
 
 var (
@@ -413,11 +414,13 @@ var waitTool = &Tool{
 	Name:  "ci_wait",
 	Title: "Wait for CI",
 	Description: "Wait until a pipeline finished (or failed, stalled, a step ended), then tell it as ci_status does. " +
-		"Use after a push instead of polling.",
+		"Use after a push instead of polling. The first line is the verdict: END <status> the pipeline ended, " +
+		"MET <until> the condition is met, NEVER <until> it can no longer be, all final; " +
+		"WAIT means not yet: call ci_wait again, until the first line is no longer WAIT.",
 	Props: []Prop{
 		propPipeline,
 		{Name: "until", Type: "string", Desc: "finished|failed|stalled|step:<name>", Default: func(Defaults) string { return "finished" }},
-		{Name: "timeout_s", Type: "integer", Desc: "at most 1500", Default: func(Defaults) string { return strconv.Itoa(int(WaitDefault / time.Second)) }},
+		{Name: "timeout_s", Type: "integer", Desc: "at most 1500; clients mostly cut a call at about 60", Default: func(Defaults) string { return strconv.Itoa(int(WaitDefault / time.Second)) }},
 	},
 	ReadOnly: true,
 	Lasts: func(args json.RawMessage) time.Duration {
@@ -464,22 +467,32 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 		return "", err
 	}
 	var o out
-	switch {
-	case r.Done && r.Met:
-		line := "done: " + r.Reason
-		if r.StepStatus != "" {
-			line += ", step " + r.StepStatus
-		}
-		o.linef("%s", line)
-	case r.Done:
-		o.linef("done, %s can no longer be: %s", r.Until, r.Reason)
-	case r.Reason == view.WaitStopping:
-		o.linef("not done: the server restarts — call ci_wait again")
-	default:
-		o.linef("not done after %s — call ci_wait again", duration(a.timeout()))
-	}
+	o.linef("%s", waitLine(r, until, a.timeout()))
 	env.status(ctx, &o, &r.Pipeline, r.Done)
 	return o.text(), nil
+}
+
+// waitLine is the first line of a wait, its verdict as package verdict words
+// it: END the pipeline ended, by its status as the wait decides it, whatever
+// was waited for; MET the condition is met before the end; NEVER it can no
+// longer be met; WAIT the window passed or the server restarts.
+func waitLine(r *view.WaitResult, until events.Until, window time.Duration) string {
+	var step string
+	if r.StepStatus != "" {
+		step = "step " + r.StepStatus
+	}
+	switch {
+	case verdict.Ended(r.Pipeline.Status):
+		return verdict.EndLine(r.Pipeline.Status, until.String(), r.Met, step)
+	case r.Done && r.Met:
+		return verdict.Line(verdict.Met, r.Until, r.Reason, step)
+	case r.Done:
+		return verdict.Line(verdict.Never, r.Until, r.Reason)
+	case r.Reason == view.WaitStopping:
+		return verdict.Line(verdict.Wait, "the server restarts — call ci_wait again")
+	default:
+		return verdict.Line(verdict.Wait, fmt.Sprintf("not ended after %s — call ci_wait again", duration(window)))
+	}
 }
 
 var explainTool = &Tool{

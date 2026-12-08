@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -75,15 +76,24 @@ func watchEnded(t *testing.T, done <-chan watchResult) watchResult {
 	}
 }
 
-// typesOf are the types of the lines of a watch.
+// typesOf are the types of the lines of a watch, its verdict left out.
 func typesOf(out string) []string {
 	var types []string
 	for line := range strings.Lines(out) {
+		if line == verdictOf(out)+"\n" {
+			continue
+		}
 		if fields := strings.Fields(line); len(fields) > 1 && !strings.HasPrefix(line, " ") {
 			types = append(types, fields[1])
 		}
 	}
 	return types
+}
+
+// verdictOf is the last line of a watch, its verdict.
+func verdictOf(out string) string {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return lines[len(lines)-1]
 }
 
 // TestWatchPipeline watches a pipeline that waits for approval until it
@@ -116,6 +126,7 @@ func TestWatchPipeline(t *testing.T) {
 	assert.NotContains(t, types, "step.started", "debug")
 	assert.Equal(t, []string{"pipeline.finished", "done"}, types[len(types)-2:])
 	assert.Contains(t, got.out, "  done               -  success  exit 0: #1 success")
+	assert.Equal(t, "END success", verdictOf(got.out))
 
 	// finished already: the state read at the start ends the watch
 	again := startWatch(t, env, created, watch.Options{ExitOn: watch.ExitOnFailed, Level: watch.LevelSummary}, true)
@@ -124,6 +135,7 @@ func TestWatchPipeline(t *testing.T) {
 	assert.Equal(t, watch.ExitSuccess, got.code)
 	assert.Equal(t, []string{"watch", "done"}, typesOf(got.out))
 	assert.Contains(t, got.out, "exit 0: #1 success · 3/3 ok")
+	assert.Equal(t, "END success · failed never came", verdictOf(got.out))
 }
 
 // TestWatchFailure watches a pipeline for a failure: the watch ends with
@@ -151,6 +163,7 @@ func TestWatchFailure(t *testing.T) {
 	types := typesOf(got.out)
 	assert.Contains(t, types, "step.failed")
 	assert.Equal(t, []string{"step.explained", "done"}, types[len(types)-2:])
+	assert.True(t, verdict.Final(verdictOf(got.out)), "a failure is a final verdict: %s", verdictOf(got.out))
 	assert.Contains(t, got.out, "  step.explained     woodpecker/unit  failure  cause gtest/high: gtest: ColumnstoreRowgroup.SerializeNulls failed at rowgroup-tests.cpp:211\n")
 	assert.Contains(t, got.out, "\n          untrusted log| /src/tests/rowgroup-tests.cpp:211: Failure\n")
 	assert.NotContains(t, got.out, "Expected equality", "only the first line of the log")

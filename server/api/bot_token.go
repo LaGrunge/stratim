@@ -280,7 +280,7 @@ func GetBotTokens(c *gin.Context) {
 //	@Summary		Create a bot token
 //	@Description	Creates a bot token of the user. The response carries the token, which the server never tells again.
 //	@Description	Scopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and
-//	@Description	an admin's has to be.
+//	@Description	an admin's has to be. Requires the session of a web browser.
 //	@Router			/v2/bot-tokens [post]
 //	@Produce		json
 //	@Success		201	{object}	BotTokenCreated
@@ -354,7 +354,13 @@ func PostBotToken(c *gin.Context) {
 
 	secret, hash, shown := model.NewBotTokenSecret()
 	token.Hash, token.Prefix = hash, shown
-	err := _store.BotTokenCreate(token, botTokensPerUser, now.Unix())
+	// the secret the request was authenticated with: a reset of it since
+	// refuses the creation
+	err := _store.BotTokenCreate(token, user.Hash, botTokensPerUser, now.Unix())
+	if errors.Is(err, types.ErrUserSecretChanged) {
+		abortV2f(c, view.Unauthorized, "the session ended: sign in again")
+		return
+	}
 	if errors.Is(err, types.ErrBotTokenLimit) {
 		abortV2f(c, view.Conflict, "at most %d active bot tokens per user: revoke one first", botTokensPerUser)
 		return
