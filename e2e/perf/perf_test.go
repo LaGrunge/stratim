@@ -21,6 +21,7 @@
 package perf
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -47,11 +48,11 @@ const ScaleEnv = "PERF_SCALE"
 // percentile of gateRequests requests.
 const (
 	gateRequests = 20
-	// the lists the new UI opens with, kept by the board
+	// The lists the new UI opens with, kept by the board.
 	boardBudget = 20 * time.Millisecond
-	// any other request of API v2
+	// Any other request of API v2.
 	apiBudget = 100 * time.Millisecond
-	// a window of the big log at its first failure
+	// A window of the big log at its first failure.
 	logBudget = 300 * time.Millisecond
 )
 
@@ -103,8 +104,8 @@ func (w *world) client() *http.Client {
 }
 
 // get asks for the path and gives the server's time of it.
-func (w *world) get(t *testing.T, c *http.Client, path string) (time.Duration, error) {
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.base+path, nil)
+func (w *world) get(ctx context.Context, c *http.Client, path string) (time.Duration, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.base+path, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -137,7 +138,7 @@ func (w *world) warm(t *testing.T) {
 		body, err := io.ReadAll(resp.Body)
 		return err == nil && resp.StatusCode == http.StatusOK && !strings.Contains(string(body), `"warming"`)
 	}, time.Minute, 50*time.Millisecond, "the pull requests are read")
-	_, err := w.get(t, c, "/api/v2/heads")
+	_, err := w.get(t.Context(), c, "/api/v2/heads")
 	require.NoError(t, err)
 }
 
@@ -183,7 +184,7 @@ func TestPerfGates(t *testing.T) {
 	for _, g := range gates {
 		took := make([]time.Duration, 0, gateRequests)
 		for range gateRequests {
-			d, err := w.get(t, c, g.path)
+			d, err := w.get(t.Context(), c, g.path)
 			require.NoError(t, err)
 			took = append(took, d)
 		}

@@ -18,6 +18,7 @@ package perf
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +67,7 @@ func (r *results) add(name string, value float64, unit string, budget float64) {
 }
 
 // ms records a duration in milliseconds.
-func (r *results) ms(name string, d time.Duration, budget time.Duration) {
+func (r *results) ms(name string, d, budget time.Duration) {
 	r.t.Helper()
 	r.add(name, float64(d)/float64(time.Millisecond), "ms", float64(budget)/float64(time.Millisecond))
 }
@@ -92,6 +93,6 @@ func percentile(ds []time.Duration, p float64) time.Duration {
 	}
 	s := slices.Clone(ds)
 	slices.Sort(s)
-	i := int(float64(len(s))*p+0.999999) - 1
+	i := int(math.Ceil(float64(len(s))*p)) - 1
 	return s[min(max(i, 0), len(s)-1)]
 }

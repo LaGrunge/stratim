@@ -70,15 +70,15 @@ type World struct {
 
 const (
 	logBatch = 5_000
-	// one in failEvery pipelines failed
+	// One in failEvery pipelines failed.
 	failEvery = 7
-	// branches of the first repo's pushes
+	// The branches of the first repo's pushes.
 	branches = 50
-	// lineBytes are the bytes of a log line, as a test runner writes them
+	// The bytes of a log line, as a test runner writes them.
 	lineBytes = 100
 )
 
-// Seed makes spec in st. first is the repo the server's fixtures made,
+// Seed makes spec in st. The repo first is the one the server's fixtures made,
 // owner its owner.
 func Seed(ctx context.Context, t testing.TB, st store.Store, owner *model.User, first *model.Repo, spec Spec) *World {
 	t.Helper()
@@ -173,7 +173,7 @@ func seedPulls(t testing.TB, st store.Store, repo *model.Repo, count int) []*mod
 
 // seedWorkflow gives a pipeline a workflow of steps ended as status; the
 // last one fails when it failed.
-func seedWorkflow(t testing.TB, st store.Store, p *model.Pipeline, steps int, status model.StatusValue) *model.Workflow {
+func seedWorkflow(t testing.TB, st store.Store, p *model.Pipeline, steps int, status model.StatusValue) {
 	t.Helper()
 	workflow := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "build", State: status, Started: p.Started, Finished: p.Finished}
 	for s := range steps {
@@ -187,7 +187,6 @@ func seedWorkflow(t testing.TB, st store.Store, p *model.Pipeline, steps int, st
 		})
 	}
 	require.NoError(t, st.WorkflowsCreate([]*model.Workflow{workflow}))
-	return workflow
 }
 
 // seedBig makes a failed pipeline on the default branch of steps steps in

@@ -17,6 +17,7 @@
 // the fixture server, the CPU slowed down 4×. Each test prints
 // "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them.
 import { test, expect, type Page } from '@playwright/test';
+import { GATE_AT_4X, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 const P4518 = REPO + '/p/4518';
@@ -31,10 +32,6 @@ async function slow(page: Page) {
 
 async function reset(page: Page) {
   await page.request.post('/__fixture/reset');
-}
-
-function report(name: string, value: number, limit: number, unit = 'ms') {
-  console.log(`BUDGET ${name} ${value.toFixed(1)}${unit} (budget ${limit}${unit})`);
 }
 
 /** The startTime of the last mark of the name, waiting for it. */
@@ -125,7 +122,7 @@ test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
   await row.click();
   const end = await markAt(page, 'pipeline:content');
   const start = await markAt(page, 'nav:start');
-  report('list-to-pipeline-hovered', end - start, 100);
+  report('list-to-pipeline-hovered', end - start, 100, 'ms', GATE_AT_4X);
   // and back to the list and in again: visited before
   await page.goBack();
   await markAt(page, 'list:content');
@@ -133,7 +130,7 @@ test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
   await page.getByTestId('pipeline-4518').click();
   const end2 = await markAt(page, 'pipeline:content');
   const start2 = await markAt(page, 'nav:start');
-  report('list-to-pipeline-visited', end2 - start2, 100);
+  report('list-to-pipeline-visited', end2 - start2, 100, 'ms', GATE_AT_4X);
   expect(end - start).toBeLessThanOrEqual(100);
   expect(end2 - start2).toBeLessThanOrEqual(100);
 });
@@ -194,8 +191,8 @@ test('the 200-step tree scrolls at 60 fps, no long tasks', async ({ page }) => {
     }
     await page.waitForTimeout(200);
   });
-  report('tree-scroll-fps', r.fps, 60, 'fps');
-  report('tree-scroll-p95-frame', r.p95, 16.7);
+  report('tree-scroll-fps', r.fps, 60, 'fps', 55);
+  report('tree-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
   report('tree-scroll-long-tasks', r.longTasks, 0, '');
   console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'scrolled to', maxTop);
   expect(maxTop).toBeGreaterThan(1000);
@@ -219,8 +216,8 @@ test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', a
     }
     await page.waitForTimeout(300);
   });
-  report('log-scroll-fps', r.fps, 60, 'fps');
-  report('log-scroll-p95-frame', r.p95, 16.7);
+  report('log-scroll-fps', r.fps, 60, 'fps', 55);
+  report('log-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
   report('log-scroll-long-tasks', r.longTasks, 0, '');
   const read = (await pagesRead()) - readBefore;
   console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'pages read', read);

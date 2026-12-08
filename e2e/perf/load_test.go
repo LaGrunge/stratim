@@ -53,12 +53,12 @@ const (
 	loadPollers     = 8
 	loadTimeout     = 10 * time.Minute
 
-	// the budgets under that load
+	// The budgets under that load.
 	loadAPIBudget   = 100 * time.Millisecond
 	loadBoardBudget = 20 * time.Millisecond
-	// from the hub to a stream's reader
+	// From the hub to a stream's reader.
 	loadEventBudget = 200 * time.Millisecond
-	// the whole process: server, agent and every client
+	// The whole process: server, agent and every client.
 	loadMemoryBudgetMB = 1024
 )
 
@@ -135,7 +135,7 @@ func TestPerfLoad(t *testing.T) {
 		fmt.Sprintf("/api/v2/pipelines/%d", p.ID),
 	}
 	for i := range loadPollers {
-		wg.Go(func() { polls.poll(ctx, t, w, paths, i) })
+		wg.Go(func() { polls.poll(ctx, w, paths, i) })
 	}
 	peak := &memoryPeak{}
 	wg.Go(func() { peak.watch(ctx) })
@@ -295,11 +295,11 @@ func (s *pollStats) of(path string) []time.Duration {
 }
 
 // poll reads the paths in turn, a little apart, until ctx ends.
-func (s *pollStats) poll(ctx context.Context, t *testing.T, w *world, paths []string, offset int) {
+func (s *pollStats) poll(ctx context.Context, w *world, paths []string, offset int) {
 	c := w.client()
 	for i := offset; ctx.Err() == nil; i++ {
 		path := paths[i%len(paths)]
-		d, err := w.get(t, c, path)
+		d, err := w.get(ctx, c, path)
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -338,7 +338,7 @@ func peakRSSMB() int64 {
 	if err != nil {
 		return 0
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if rest, ok := strings.CutPrefix(line, "VmHWM:"); ok {
 			kb, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
 			return kb / 1024
