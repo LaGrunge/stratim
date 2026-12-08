@@ -55,18 +55,31 @@ func CanRead(user *model.User, repo *model.Repo, perm *model.Perm) bool {
 // PermSyncInterval counts as LoadPerm counts it when the forge cannot
 // confirm it, which keeps pull. No stored permission is none.
 func CanReadStored(s store.Store, user *model.User, repo *model.Repo) (bool, error) {
+	return CanReadWith(user, repo, func() (*model.Perm, error) {
+		perm, err := s.PermFind(user, repo)
+		switch {
+		case errors.Is(err, types.ErrRecordNotExist):
+			return nil, nil
+		case err != nil:
+			return nil, fmt.Errorf("find the permission of %s on %s: %w", user.Login, repo.FullName, err)
+		}
+		return perm, nil
+	})
+}
+
+// CanReadWith is CanReadStored by the stored permission stored gives, nil
+// for none; it is asked only of a user that is not an admin, on a repo not
+// anyone may read.
+func CanReadWith(user *model.User, repo *model.Repo, stored func() (*model.Perm, error)) (bool, error) {
 	if CanRead(user, repo, nil) { // an admin, or a repo anyone may read
 		return true, nil
 	}
 	if user == nil {
 		return false, nil
 	}
-	perm, err := s.PermFind(user, repo)
-	switch {
-	case errors.Is(err, types.ErrRecordNotExist):
-		return false, nil
-	case err != nil:
-		return false, fmt.Errorf("find the permission of %s on %s: %w", user.Login, repo.FullName, err)
+	perm, err := stored()
+	if err != nil {
+		return false, err
 	}
 	return CanRead(user, repo, perm), nil
 }

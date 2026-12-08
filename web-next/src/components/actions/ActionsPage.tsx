@@ -234,14 +234,21 @@ export function ActionsPage() {
 
 function Errors({ list }: { list: PullList | undefined }) {
   const errors = list?.errors ?? [];
-  const down = errors.filter((e) => e.code !== 'warming').map((e) => e.repo);
-  const reading = errors.filter((e) => e.code === 'warming').map((e) => e.repo);
-  if (down.length === 0 && reading.length === 0) return null;
+  const of = (code: string) => errors.filter((e) => e.code === code).map((e) => e.repo);
+  const reading = of('warming');
+  const stale = of('stale');
+  const down = errors.filter((e) => e.code !== 'warming' && e.code !== 'stale').map((e) => e.repo);
+  if (down.length === 0 && reading.length === 0 && stale.length === 0) return null;
   return (
     <>
       {reading.length > 0 && (
         <p className="act-err" role="status" data-testid="pulls-warming">
           Reading the pull requests of {reading.join(', ')}…
+        </p>
+      )}
+      {stale.length > 0 && (
+        <p className="act-err" role="status" data-testid="pulls-stale">
+          As last read: the forge has not answered for a while for {stale.join(', ')}.
         </p>
       )}
       {down.length > 0 && (

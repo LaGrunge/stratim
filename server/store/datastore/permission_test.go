@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -80,6 +81,33 @@ func TestPermFindMany(t *testing.T) {
 	none, err := store.PermFindMany(user, nil)
 	assert.NoError(t, err)
 	assert.Empty(t, none)
+}
+
+// The ids are read in chunks: the permissions of either side of a chunk's
+// end are all found.
+func TestPermFindManyChunks(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Perm))
+	defer closer()
+
+	user := &model.User{ID: 1}
+	n := permChunk + 1
+	ids := make([]int64, 0, n)
+	perms := make([]*model.Perm, 0, n)
+	for id := int64(1); id <= int64(n); id++ {
+		ids = append(ids, id)
+		if id != int64(permChunk)/2 { // one without
+			perms = append(perms, &model.Perm{UserID: user.ID, RepoID: id, Pull: true})
+		}
+	}
+	_, err := store.engine.Insert(perms)
+	require.NoError(t, err)
+
+	found, err := store.PermFindMany(user, ids)
+	require.NoError(t, err)
+	assert.Len(t, found, n-1)
+	for _, id := range []int64{1, int64(permChunk), int64(permChunk) + 1} {
+		assert.Contains(t, found, id)
+	}
 }
 
 func TestPermUpsert(t *testing.T) {

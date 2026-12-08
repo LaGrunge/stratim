@@ -17,10 +17,13 @@ package view
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
@@ -50,9 +53,26 @@ const (
 	pullsIdle = 30 * time.Minute
 	// At most pullsReaders reads of forges run at once.
 	pullsReaders = 4
+	// PullsStale is how long after the last read that succeeded a list of
+	// pull requests is still told without the error of the reads since.
+	PullsStale = 10 * time.Minute
 	// MaxWarmRepos are the active repos read on start at most.
 	MaxWarmRepos = 200
 )
+
+// StaleError is the error of the reads of a repo's pull requests that
+// failed since ReadAt, longer ago than PullsStale: the list told with it is
+// of then.
+type StaleError struct {
+	Err    error
+	ReadAt time.Time
+}
+
+func (e *StaleError) Error() string {
+	return "the pull requests are of " + e.ReadAt.UTC().Format(time.RFC3339) + ": " + e.Err.Error()
+}
+
+func (e *StaleError) Unwrap() error { return e.Err }
 
 // ErrWarming tells that the open pull requests of a repo are read from its
 // forge for the first time: they are told once read.
@@ -80,17 +100,21 @@ type PullSource struct {
 	mu      sync.Mutex
 	base    context.Context
 	entries map[int64]*pullEntry
+	wg      sync.WaitGroup
 }
 
 type pullEntry struct {
 	repo *model.Repo
 	st   store.Store
-	// asked is when the repo was last asked for
+	// asked is when the repo was last asked for; zero for a repo only
+	// warmed, never asked for: it is read once and not again
 	asked time.Time
 	// readAt is when the last read ended; zero before one did
 	readAt time.Time
-	// ok tells pulls are of a read that succeeded; err is the last read's
+	// ok tells pulls are of a read that succeeded, at okAt; err is the
+	// last read's
 	ok    bool
+	okAt  time.Time
 	pulls []*model.PullRequest
 	err   error
 	// reading tells a read is on its way
@@ -137,13 +161,13 @@ func (p *PullSource) Start(ctx context.Context, st store.Store) {
 	p.mu.Lock()
 	p.base = ctx
 	p.mu.Unlock()
-	go func() {
+	p.wg.Go(func() {
 		repos, err := st.RepoListAll(true, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: MaxWarmRepos}})
 		if err != nil {
 			log.Error().Err(err).Msg("view: cannot list the repos to read the pull requests of")
 		}
 		for _, repo := range repos {
-			p.touch(st, repo)
+			p.warm(st, repo)
 		}
 		tick := time.NewTicker(max(p.failTTL, time.Second))
 		defer tick.Stop()
@@ -155,18 +179,24 @@ func (p *PullSource) Start(ctx context.Context, st store.Store) {
 				p.sweep()
 			}
 		}
-	}()
+	})
 }
+
+// Wait waits for the reads to end, once the context of Start ended.
+func (p *PullSource) Wait() { p.wg.Wait() }
 
 // Open are the open pull requests of the repo, MaxPullsPerRepo at most, as
 // last read; ErrWarming before the first read ended, or the error of the
-// last read when none succeeded. It never waits for the forge: a repo not
+// last read when none succeeded. When the reads failed for longer than
+// PullsStale the list read before comes with the error of the last one. It never waits for the forge: a repo not
 // read yet, or read longer ago than the TTL, is read in the background.
 func (p *PullSource) Open(st store.Store, repo *model.Repo) ([]*model.PullRequest, error) {
 	e := p.touch(st, repo)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {
+	case e.ok && e.err != nil && p.now().Sub(e.okAt) >= PullsStale:
+		return e.pulls, &StaleError{Err: e.err, ReadAt: e.okAt}
 	case e.ok:
 		return e.pulls, nil
 	case e.err != nil:
@@ -192,7 +222,29 @@ func (p *PullSource) Changed(repoID int64) {
 	}
 	e.reading = true
 	p.mu.Unlock()
-	go p.refresh(e)
+	p.goRefresh(e)
+}
+
+// goRefresh reads a repo in the background; reading is set.
+func (p *PullSource) goRefresh(e *pullEntry) {
+	p.wg.Go(func() { p.refresh(e) })
+}
+
+// warm reads a repo once, as Start does, without counting it asked for:
+// unless asked for, it is not read again, and forgotten after the idle
+// time.
+func (p *PullSource) warm(st store.Store, repo *model.Repo) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.entries == nil {
+		p.entries = make(map[int64]*pullEntry)
+	}
+	if _, ok := p.entries[repo.ID]; ok {
+		return
+	}
+	e := &pullEntry{repo: repo, st: st, reading: true}
+	p.entries[repo.ID] = e
+	p.goRefresh(e)
 }
 
 // touch records the repo asked for, and reads it in the background when
@@ -212,7 +264,7 @@ func (p *PullSource) touch(st store.Store, repo *model.Repo) *pullEntry {
 	e.repo, e.st, e.asked = repo, st, p.now()
 	if p.dueLocked(e) {
 		e.reading = true
-		go p.refresh(e)
+		p.goRefresh(e)
 	}
 	return e
 }
@@ -240,11 +292,16 @@ func (p *PullSource) sweep() {
 	now := p.now()
 	for id, e := range p.entries {
 		switch {
-		case now.Sub(e.asked) >= p.idle && !e.reading:
+		case e.reading:
+		case e.asked.IsZero(): // warmed only
+			if now.Sub(e.readAt) >= p.idle {
+				delete(p.entries, id)
+			}
+		case now.Sub(e.asked) >= p.idle:
 			delete(p.entries, id)
 		case p.dueLocked(e):
 			e.reading = true
-			go p.refresh(e)
+			p.goRefresh(e)
 		}
 	}
 }
@@ -266,19 +323,24 @@ func (p *PullSource) refresh(e *pullEntry) {
 		p.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithTimeout(base, p.timeout)
-	pulls, err := readAllPulls(ctx, st, p.read, repo)
-	cancel()
+	pulls, err := p.readSafely(base, st, repo)
 	<-p.slots
 
 	p.mu.Lock()
 	var changed bool
 	if err != nil {
-		log.Debug().Err(err).Int64("repo", repo.ID).Msg("view: the forge did not list the pull requests of a repo")
+		level := zerolog.DebugLevel
+		if e.err == nil { // ok, or not read, to failing: told once
+			level = zerolog.WarnLevel
+		}
+		log.WithLevel(level).Err(err).Int64("repo", repo.ID).Msg("view: the forge did not list the pull requests of a repo")
 		changed = !e.ok && e.err == nil // the first read failed
 	} else {
+		if e.err != nil && !e.readAt.IsZero() {
+			log.Info().Int64("repo", repo.ID).Msg("view: the forge lists the pull requests of a repo again")
+		}
 		changed = !e.ok || !samePulls(e.pulls, pulls)
-		e.ok, e.pulls = true, pulls
+		e.ok, e.okAt, e.pulls = true, p.now(), pulls
 	}
 	e.err, e.readAt = err, p.now()
 	again := e.again
@@ -291,6 +353,22 @@ func (p *PullSource) refresh(e *pullEntry) {
 	if again {
 		p.refresh(e)
 	}
+}
+
+// readSafely reads the open pull requests of a repo within the timeout; a
+// panic of the forge's client is an error of the read, not the end of the
+// server.
+func (p *PullSource) readSafely(base context.Context, st store.Store, repo *model.Repo) (pulls []*model.PullRequest, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error().Int64("repo", repo.ID).Interface("panic", r).Str("stack", string(debug.Stack())).
+				Msg("view: a read of the pull requests of a repo panicked")
+			pulls, err = nil, fmt.Errorf("the read of the pull requests panicked: %v", r)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(base, p.timeout)
+	defer cancel()
+	return readAllPulls(ctx, st, p.read, repo)
 }
 
 // samePulls tells whether two reads of open pull requests tell the same.

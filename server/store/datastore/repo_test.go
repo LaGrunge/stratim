@@ -117,6 +117,27 @@ func TestGetRepoNamePlan(t *testing.T) {
 	require.NotEmpty(t, rows)
 	assert.NotEqual(t, "ALL", rows[0]["type"], "a full scan: %v", rows)
 	assert.NotEmpty(t, rows[0]["key"], "no index: %v", rows)
+	assert.True(t, store.fullNameIgnoresCase())
+	found, err := store.GetRepoName("O/R07")
+	require.NoError(t, err, "found in any case")
+	assert.Equal(t, "o/r07", found.FullName)
+}
+
+// A column of full names that compares by case is compared by LOWER: a repo
+// is still found in any case.
+func TestGetRepoNameByCase(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo))
+	defer closer()
+	if store.engine.Dialect().URI().DBType != schemas.MYSQL {
+		t.Skip("the collation is of MySQL and MariaDB")
+	}
+	_, err := store.engine.Exec("ALTER TABLE repos MODIFY full_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateRepo(&model.Repo{UserID: 1, FullName: "o/Mixed", Owner: "o", Name: "Mixed", ForgeRemoteID: "mixed"}))
+	assert.False(t, store.fullNameIgnoresCase())
+	found, err := store.GetRepoName("O/mIXED")
+	require.NoError(t, err, "found in any case")
+	assert.Equal(t, "o/Mixed", found.FullName)
 }
 
 func TestGetRepoName(t *testing.T) {

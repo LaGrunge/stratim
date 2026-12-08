@@ -8800,7 +8800,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is forge_unavailable.",
+                    "description": "Code is forge_unavailable when its forge did not answer, warming\nwhile they are read for the first time: ask again in a moment; stale\nwhen its forge has not answered for a while: they are listed still,\nas last read.",
                     "type": "string"
                 },
                 "repo": {

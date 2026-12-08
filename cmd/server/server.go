@@ -157,6 +157,14 @@ func run(ctx context.Context, c *cli.Command) error {
 		inbox.Run(ctx)
 		return nil
 	})
+	// the background reads of the views use the store: waited for before
+	// it is closed
+	serviceWaitingGroup.Go(func() error {
+		<-ctx.Done()
+		server.Config.Services.Pulls.Wait()
+		server.Config.Services.Board.Wait()
+		return nil
+	})
 	// the deliveries that did not reach the server asked again; waited for
 	// too, its calls write tokens
 	if every := c.Duration("webhook-reconcile-interval"); every > 0 {

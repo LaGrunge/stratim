@@ -258,7 +258,7 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 	// the open pull requests read in the background, and the rows of the
 	// Actions page read again after events: no request waits for a forge
 	server.Config.Services.Pulls = view.NewPullSource(view.ForgePages(server.Config.Services.Manager.ForgeFromRepo), view.PullsTTL)
-	server.Config.Services.Board = view.NewBoard(server.Config.Services.Events)
+	server.Config.Services.Board = view.NewBoard(server.Config.Services.Events, s, server.Config.Services.Pulls)
 	server.Config.Services.Pulls.OnChange(server.Config.Services.Board.Changed)
 	server.Config.Services.Board.Start(ctx)
 	server.Config.Services.Pulls.Start(ctx, s)

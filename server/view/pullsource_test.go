@@ -23,10 +23,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
 
 // fakeForge answers the reads of a PullSource with what is set, counting
@@ -251,4 +253,120 @@ func TestPullSourceSweep(t *testing.T) {
 	src.mu.Lock()
 	assert.Empty(t, src.entries, "forgotten")
 	src.mu.Unlock()
+}
+
+// TestPullSourceWarm: a repo warmed at start is read once, not again while
+// nobody asks for it, and forgotten after the idle time; asked for, it is
+// read again after the TTL.
+func TestPullSourceWarm(t *testing.T) {
+	f := &fakeForge{}
+	f.set([]*model.PullRequest{{Index: "1"}}, nil)
+	src, c, _ := newTestSource(f)
+	warmed, asked := &model.Repo{ID: 1}, &model.Repo{ID: 2}
+
+	src.warm(nil, warmed)
+	src.warm(nil, warmed)
+	settled(t, src)
+	assert.EqualValues(t, 1, f.reads.Load())
+
+	c.add(2 * time.Minute)
+	src.sweep()
+	settled(t, src)
+	assert.EqualValues(t, 1, f.reads.Load(), "not asked for: not read again")
+
+	pulls, err := src.Open(nil, warmed)
+	require.NoError(t, err)
+	assert.Len(t, pulls, 1, "asked for: told from the warm read")
+	settled(t, src)
+	assert.EqualValues(t, 2, f.reads.Load(), "older than the TTL: read again once asked for")
+
+	src.warm(nil, asked)
+	settled(t, src)
+	c.add(pullsIdle)
+	src.sweep()
+	src.mu.Lock()
+	_, kept := src.entries[asked.ID]
+	src.mu.Unlock()
+	assert.False(t, kept, "warmed and never asked for: forgotten")
+}
+
+// TestPullSourcePanic: a forge client that panics fails the read; the
+// source reads again later.
+func TestPullSourcePanic(t *testing.T) {
+	var reads atomic.Int32
+	src := NewPullSource(func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
+		if reads.Add(1) == 1 {
+			panic("a malformed answer") //nolint:forbidigo // a forge client that panics is what is tested
+		}
+		return nil, nil
+	}, time.Minute)
+	c := &clock{at: time.Unix(1_800_000_000, 0)}
+	src.now = c.now
+	repo := &model.Repo{ID: 1}
+
+	_, err := src.Open(nil, repo)
+	require.ErrorIs(t, err, ErrWarming)
+	settled(t, src)
+	_, err = src.Open(nil, repo)
+	require.ErrorContains(t, err, "panicked")
+	assert.Len(t, src.slots, 0, "the slot is given back")
+
+	c.add(pullsFailTTL)
+	_, _ = src.Open(nil, repo)
+	settled(t, src)
+	pulls, err := src.Open(nil, repo)
+	require.NoError(t, err)
+	assert.Empty(t, pulls)
+}
+
+// TestPullSourceStale: the list read before is told while the forge fails,
+// with the error once it failed for longer than PullsStale.
+func TestPullSourceStale(t *testing.T) {
+	f := &fakeForge{}
+	f.set([]*model.PullRequest{{Index: "1"}}, nil)
+	src, c, _ := newTestSource(f)
+	repo := &model.Repo{ID: 1}
+	_, _ = src.Open(nil, repo)
+	settled(t, src)
+
+	down := errors.New("down")
+	f.set(nil, down)
+	c.add(time.Minute)
+	_, _ = src.Open(nil, repo)
+	settled(t, src)
+	pulls, err := src.Open(nil, repo)
+	require.NoError(t, err, "failing for less than PullsStale")
+	assert.Len(t, pulls, 1)
+
+	c.add(PullsStale)
+	pulls, err = src.Open(nil, repo)
+	var stale *StaleError
+	require.ErrorAs(t, err, &stale)
+	assert.ErrorIs(t, err, down)
+	assert.Len(t, pulls, 1, "told still, as last read")
+	assert.Equal(t, time.Unix(1_800_000_000, 0), stale.ReadAt)
+}
+
+// TestPullSourceWait: Wait returns once the reads of a source whose
+// context ended end.
+func TestPullSourceWait(t *testing.T) {
+	f := &fakeForge{gate: make(chan struct{})}
+	src, _, _ := newTestSource(f)
+	st := mocks.NewMockStore(t)
+	st.On("RepoListAll", true, mock.Anything).Return(nil, nil)
+	ctx, stop := context.WithCancelCause(t.Context())
+	src.Start(ctx, st)
+	_, _ = src.Open(nil, &model.Repo{ID: 1})
+	require.Eventually(t, func() bool { return f.reads.Load() == 1 }, 5*time.Second, time.Millisecond)
+	stop(nil)
+	done := make(chan struct{})
+	go func() {
+		src.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait did not return")
+	}
 }

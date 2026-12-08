@@ -186,6 +186,39 @@ func TestMCPAudit(t *testing.T) {
 	assert.ElementsMatch(t, []string{"ci_explain", "ci_restart"}, []string{calls[0].Reason, calls[1].Reason})
 }
 
+// A tool that tells of a pipeline, the one asked for or the newest, is
+// audited about it without the audit reading it again.
+func TestMCPAuditPipelineTools(t *testing.T) {
+	env := newBotRouterEnv(t)
+	secret := env.token(t, allScopes)
+	tokens, err := env.store.BotTokenList(env.owner.ID, 0, 10)
+	require.NoError(t, err)
+	pipeline := env.pipelines[env.mine.ID]
+	env.mcpCall(t, "/api/v2/mcp", secret, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	// the reads of the pipeline by id the tool makes itself: the audit adds
+	// none (without the pipeline resolved it would add one)
+	for args, own := range map[string]int{fmt.Sprintf(`{"pipeline":%d}`, pipeline.ID): 2, `{"repo":"owner/mine"}`: 1} {
+		queries := datastore.CountQueries(t, env.store)
+		text, isError := env.mcpTool(t, "/api/v2/mcp", secret, "ci_status", args)
+		require.False(t, isError, text)
+		reads := 0
+		for _, sql := range queries.Take() {
+			if strings.Contains(sql, "FROM `pipelines` WHERE `id`=?") {
+				reads++
+			}
+		}
+		assert.Equal(t, own, reads, "%s: the audit does not read the pipeline again", args)
+	}
+	calls, err := env.store.BotTokenCallList(tokens[0].ID, model.BotTokenCallCursor{}, 10)
+	require.NoError(t, err)
+	require.Len(t, calls, 2)
+	for _, call := range calls {
+		assert.Equal(t, "ci_status", call.Reason)
+		assert.Equal(t, pipeline.ID, call.PipelineID)
+		assert.Equal(t, env.mine.ID, call.RepoID)
+	}
+}
+
 // The checkout the bridge tells is what the tools take when not told.
 func TestMCPDefaults(t *testing.T) {
 	env := newBotRouterEnv(t)

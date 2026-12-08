@@ -173,6 +173,19 @@ test.describe('Actions while the server reads the pull requests', () => {
     await expect(page.getByTestId('pull-3312')).toBeVisible({ timeout: 5_000 });
     await expect(page.getByTestId('pulls-warming')).toHaveCount(0);
   });
+
+  test('lists them as last read when the forge has not answered for a while', async ({ page }) => {
+    await page.route('**/api/v2/pulls?*', async (r) => {
+      const res = await r.fetch();
+      const json = await res.json();
+      json.errors = [{ repo: 'mariadb-corporation/mariadb-columnstore-engine', code: 'stale' }];
+      await r.fulfill({ response: res, json });
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('pulls-stale')).toContainText('mariadb-columnstore-engine');
+    await expect(page.getByTestId('pull-3312')).toBeVisible();
+    await expect(page.getByTestId('pulls-warming')).toHaveCount(0);
+  });
 });
 
 test.describe('Actions without a login', () => {

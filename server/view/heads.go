@@ -131,7 +131,7 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	a.primePerms(repos)
 	list := &HeadList{Items: []HeadView{}, EventID: eventID}
 	for _, repo := range repos {
-		rows, err := s.Board.headsOf(a.Store(), repo, true)
+		rows, err := s.Board.headsOf(a.Store(), repo)
 		if err != nil {
 			return nil, err
 		}

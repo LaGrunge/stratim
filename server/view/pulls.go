@@ -132,7 +132,9 @@ func (c *PullCounts) add(b Bucket) {
 type RepoError struct {
 	Repo string `json:"repo"`
 	// Code is forge_unavailable when its forge did not answer, warming
-	// while they are read for the first time: ask again in a moment.
+	// while they are read for the first time: ask again in a moment; stale
+	// when its forge has not answered for a while: they are listed still,
+	// as last read.
 	Code string `json:"code"`
 } //	@name	RepoError
 
@@ -187,10 +189,11 @@ func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, e
 		return &repoPulls{}, nil
 	}
 	pulls, err := src.Open(st, repo)
-	if err != nil {
+	var stale *StaleError
+	if err != nil && !errors.As(err, &stale) {
 		return &repoPulls{err: err}, nil
 	}
-	rp := &repoPulls{rows: make([]pullRow, 0, len(pulls))}
+	rp := &repoPulls{err: err, rows: make([]pullRow, 0, len(pulls))}
 	if len(pulls) == 0 {
 		return rp, nil
 	}
@@ -231,8 +234,12 @@ func (s *Service) openPulls(a *Access, repo *model.Repo) ([]*model.PullRequest, 
 // repoErrorCode is how a list tells why the source told no pull requests
 // of a repo.
 func repoErrorCode(err error) string {
-	if errors.Is(err, ErrWarming) {
+	var stale *StaleError
+	switch {
+	case errors.Is(err, ErrWarming):
 		return "warming"
+	case errors.As(err, &stale):
+		return "stale"
 	}
 	return "forge_unavailable"
 }
@@ -259,13 +266,15 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	}
 	var rows []row
 	for _, repo := range repos {
-		rp, err := s.Board.pullsOf(a.Store(), repo, s.PullSource, true)
+		rp, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
 		if err != nil {
 			return nil, err
 		}
 		if rp.err != nil {
 			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: repoErrorCode(rp.err)})
-			continue
+			if len(rp.rows) == 0 {
+				continue
+			}
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.head))

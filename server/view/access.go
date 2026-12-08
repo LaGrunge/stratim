@@ -163,17 +163,7 @@ func (a *Access) canReadStored(repo *model.Repo) (bool, error) {
 	if a.bot != nil && !a.bot.AllowsRepo(repo.ID) {
 		return false, nil
 	}
-	if perm.CanRead(a.user, repo, nil) { // an admin, or a repo anyone may read
-		return true, nil
-	}
-	if a.user == nil {
-		return false, nil
-	}
-	stored, err := a.storedPerm(repo)
-	if err != nil {
-		return false, err
-	}
-	return perm.CanRead(a.user, repo, stored), nil
+	return perm.CanReadWith(a.user, repo, func() (*model.Perm, error) { return a.storedPerm(repo) })
 }
 
 // storedPerm is the stored permission of the user on the repo, nil for

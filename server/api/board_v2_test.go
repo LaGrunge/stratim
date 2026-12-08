@@ -58,7 +58,7 @@ func (env *eventsV2Env) withBoard(t *testing.T) *atomic.Int32 {
 		reads.Add(1)
 		return env.forgePulls(repo)
 	}, time.Minute)
-	board := view.NewBoard(env.hub)
+	board := view.NewBoard(env.hub, env.store, env.views.PullSource)
 	env.views.PullSource.OnChange(board.Changed)
 	ctx, stop := context.WithCancelCause(t.Context())
 	t.Cleanup(func() { stop(nil) })
@@ -160,6 +160,19 @@ func TestBoardV2HeadsGate(t *testing.T) {
 		list := fetchJSON[view.HeadList](t, env, path)
 		return list.EventID >= head && list.Items[0].State == view.HeadGreen
 	}, 5*time.Second, 5*time.Millisecond, "the heads after the event have its change")
+
+	// the default branch changes, without an event: the heads follow it at
+	// once
+	env.makePipeline(t, env.mine, model.Pipeline{
+		Event: model.EventPush, Branch: "dev", Commit: "dev1", Status: model.StatusFailure,
+		Started: 3000, Finished: 3060, Message: "push",
+	}, wf{"build", model.StatusFailure})
+	env.mine.Branch = "dev"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	list := fetchJSON[view.HeadList](t, env, path)
+	require.Len(t, list.Items, 1)
+	assert.Equal(t, "dev", list.Items[0].Branch)
+	assert.Equal(t, view.HeadRed, list.Items[0].State)
 }
 
 // TestReposV2PermissionsAtOnce: the permissions of the user's private repos
