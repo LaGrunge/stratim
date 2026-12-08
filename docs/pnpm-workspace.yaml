@@ -17,16 +17,19 @@ overrides:
   postcss-selector-parser: '^7.1.6'
   # CVE-2026-118764 is fixed only in minimatch 11. Both parents call the module
   # itself as a function, which minimatch 11 no longer exports; the patches in
-  # patches/ switch them to its named export. CVE-2026-140008 needs 11.0.7.
-  'serve-handler>minimatch': '^11.0.7'
-  '@redocly/openapi-core>minimatch': '^11.0.7'
+  # patches/ switch them to its named export. CVE-2026-140008 needs 11.0.7,
+  # CVE-2026-141514 11.0.10.
+  'serve-handler>minimatch': '^11.0.10'
+  '@redocly/openapi-core>minimatch': '^11.0.10'
 
   # CVE-2026-140102
   http-proxy-middleware: '^2.0.12'
   # CVE-2026-140012
   terser: '^5.51.3'
-  # CVE-2026-140001..140005
-  websocket-driver: '^0.8.1'
+  # CVE-2026-140001..140005, CVE-2026-144302, CVE-2026-144303
+  websocket-driver: '^0.8.3'
+  # CVE-2026-144292, CVE-2026-140391
+  dompurify: '^3.5.0'
   # CVE-2026-140009
   'ws@7': '^7.5.14'
   'ws@8': '^8.23.0'
