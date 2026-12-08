@@ -28,16 +28,18 @@ steps:
   - runs
   image: docker.io/golang:1.27
   name: gate
-- commands:
-  - go run ./tools/perfreport comment -in perf-out -section ui
-  depends_on:
+- depends_on:
+  - base
+  - runs
   - gate
-  environment:
-    PERF_GITHUB_TOKEN:
-      from_secret: perf_github_token
   failure: ignore
-  image: docker.io/golang:1.27
+  image: docker.io/lagrunge/stratim-perfreport:next
   name: report
+  settings:
+    in: perf-out
+    section: ui
+    token:
+      from_secret: perf_github_token
   when:
     status:
     - success

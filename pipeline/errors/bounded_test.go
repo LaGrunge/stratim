@@ -74,3 +74,45 @@ func TestBoundedCutsLong(t *testing.T) {
 	assert.LessOrEqual(t, len(data), pipeline_errors.MaxKeptBytes)
 	assert.Less(t, len(kept), 20)
 }
+
+func blocking(i int) *pipeline_errors.PipelineError {
+	return &pipeline_errors.PipelineError{Type: pipeline_errors.PipelineErrorTypeLinter, Message: fmt.Sprintf("bad step %d", i)}
+}
+
+// TestBoundedLimits: at the limits.
+func TestBoundedLimits(t *testing.T) {
+	many := func(n int, of func(int) *pipeline_errors.PipelineError) []*pipeline_errors.PipelineError {
+		var errs []*pipeline_errors.PipelineError
+		for i := range n {
+			errs = append(errs, of(i))
+		}
+		return errs
+	}
+	t.Run("MaxKept are kept as they are", func(t *testing.T) {
+		errs := many(pipeline_errors.MaxKept, warning)
+		assert.Equal(t, errs, pipeline_errors.Bounded(errs))
+	})
+	t.Run("one more is cut: MaxKept-1 and the rest told", func(t *testing.T) {
+		kept := pipeline_errors.Bounded(many(pipeline_errors.MaxKept+1, warning))
+		require.Len(t, kept, pipeline_errors.MaxKept)
+		assert.Equal(t, "2 more errors and warnings are not kept", kept[len(kept)-1].Message)
+		assert.True(t, kept[len(kept)-1].IsWarning)
+	})
+	t.Run("blocking ones left out are told as an error", func(t *testing.T) {
+		kept := pipeline_errors.Bounded(many(150, blocking))
+		require.Len(t, kept, pipeline_errors.MaxKept)
+		assert.Equal(t, "bad step 0", kept[0].Message)
+		last := kept[len(kept)-1]
+		assert.Equal(t, "51 more errors and warnings are not kept", last.Message)
+		assert.False(t, last.IsWarning, "blocking ones are among them")
+	})
+	t.Run("one error bigger than all the room is kept, cut", func(t *testing.T) {
+		huge := &pipeline_errors.PipelineError{Type: pipeline_errors.PipelineErrorTypeCompiler, Message: strings.Repeat("é", 30<<10)}
+		kept := pipeline_errors.Bounded([]*pipeline_errors.PipelineError{huge})
+		require.Len(t, kept, 1)
+		assert.False(t, kept[0].IsWarning)
+		assert.Less(t, len(kept[0].Message), 5<<10)
+		assert.True(t, strings.HasPrefix(kept[0].Message, "éé"))
+		assert.Len(t, huge.Message, 60<<10, "the error given is left as it is")
+	})
+}

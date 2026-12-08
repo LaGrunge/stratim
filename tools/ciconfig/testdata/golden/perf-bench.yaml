@@ -10,16 +10,16 @@ steps:
     PERF_OUT: perf-out
   image: docker.io/golang:1.27
   name: bench
-- commands:
-  - go run ./tools/perfreport comment -in perf-out -section bench
-  depends_on:
+- depends_on:
   - bench
-  environment:
-    PERF_GITHUB_TOKEN:
-      from_secret: perf_github_token
   failure: ignore
-  image: docker.io/golang:1.27
+  image: docker.io/lagrunge/stratim-perfreport:next
   name: report
+  settings:
+    in: perf-out
+    section: bench
+    token:
+      from_secret: perf_github_token
   when:
     status:
     - success

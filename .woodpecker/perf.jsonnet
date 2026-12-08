@@ -25,12 +25,16 @@ local dummyWeb = ci.goStep('dummy-web', [
 ]);
 
 // report(section, dir): the measures of dir in the pull request's comment,
-// whatever the gates said; without its token it only prints them
-local report(section, dir) = ci.goStep('report', ['go run ./tools/perfreport comment -in ' + dir + ' -section ' + section], {
-  environment: { PERF_GITHUB_TOKEN: { from_secret: 'perf_github_token' } },
+// whatever the gates said. A plugin built from main writes it: the token is
+// given to its image alone, never to a step of the pull request's own code
+// (scripts/build_images.sh builds it; without the token it only prints)
+local report(section, dir) = {
+  name: 'report',
+  image: 'docker.io/lagrunge/stratim-perfreport:next',
+  settings: { 'in': dir, section: section, token: { from_secret: 'perf_github_token' } },
   when: { status: ['success', 'failure'] },
   failure: 'ignore',
-});
+};
 
 local mariadbService = {
   name: 'mariadb',
@@ -63,7 +67,9 @@ local server = [
   ], ci.paths.go, '30 3 * * *', { services: [mariadbService] }),
 
   // 50 workflows of 200 steps, 200 streams of every event, 20 waits and the
-  // lists polled: their p95, memory, and no stream reset
+  // lists polled: their p95, memory, and no stream reset. At the PR scale
+  // nightly too (no PERF_SCALE): the big log of 300 MB is the gates' to read,
+  // not a load's
   'perf-load': workflow([
     dummyWeb,
     ci.goStep('load', [
@@ -95,6 +101,6 @@ local server = [
     ci.goStep('gate', ['go run ./tools/perfreport ui -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr -out perf-out'], {
       depends_on: ['runs'],
     }),
-    report('ui', 'perf-out') + { depends_on: ['gate'] },
+    report('ui', 'perf-out') + { depends_on: ['base', 'runs', 'gate'] },
   ], ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'], '0 5 * * *'),
 }

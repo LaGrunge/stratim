@@ -25,6 +25,12 @@
 //	    prints the measures of DIR as Markdown and puts them in the
 //	    section NAME of the pull request's speed comment, when
 //	    PERF_GITHUB_TOKEN and CI_COMMIT_PULL_REQUEST are set
+//	perfreport plugin
+//	    comment as a plugin step: DIR, NAME and the token in PLUGIN_IN,
+//	    PLUGIN_SECTION and PLUGIN_TOKEN. The image of it (lagrunge/
+//	    stratim-perfreport) is built from main, and the token is given to
+//	    it alone: a pull request, which runs its own config and code, never
+//	    has the token in a step of its own.
 //
 // Each command but comment writes one JSON file of measures (see metric)
 // and fails when one of them fails: over its budget, or more than 20 %
@@ -50,6 +56,8 @@ func main() {
 		err = runUI(args)
 	case "comment":
 		err = runComment(args)
+	case "plugin":
+		err = runPlugin()
 	default:
 		usage()
 	}

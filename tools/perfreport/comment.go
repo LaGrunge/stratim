@@ -191,24 +191,47 @@ func runComment(args []string) error {
 	if err != nil {
 		return err
 	}
+	return tell(ms, *name, os.Getenv("PERF_GITHUB_TOKEN"))
+}
+
+// runPlugin is comment as a plugin step, its settings as plugins get them.
+func runPlugin() error {
+	in, name := os.Getenv("PLUGIN_IN"), os.Getenv("PLUGIN_SECTION")
+	if in == "" || name == "" {
+		return errors.New("the plugin needs the settings in and section")
+	}
+	ms, err := readMetrics(in)
+	if err != nil {
+		return err
+	}
+	return tell(ms, name, os.Getenv("PLUGIN_TOKEN"))
+}
+
+// githubAPI is where comments are written: never another host, whatever
+// the environment says, as the token goes with them.
+const githubAPI = "https://api.github.com"
+
+// tell prints the section of the measures and puts it in the pull
+// request's comment, with the token; it fails when a measure failed.
+func tell(ms []metric.Metric, name, token string) error {
 	sha := os.Getenv("CI_COMMIT_SHA")
 	if len(sha) > shaLen {
 		sha = sha[:shaLen]
 	}
-	sec := section(*name, ms, sha, os.Getenv("CI_PIPELINE_URL"))
+	sec := section(name, ms, sha, os.Getenv("CI_PIPELINE_URL"))
 	fmt.Print(sec)
 
-	token, pull, repo := os.Getenv("PERF_GITHUB_TOKEN"), os.Getenv("CI_COMMIT_PULL_REQUEST"), os.Getenv("CI_REPO")
+	pull, repo := os.Getenv("CI_COMMIT_PULL_REQUEST"), os.Getenv("CI_REPO")
 	switch {
 	case pull == "":
 		fmt.Println("not a pull request: no comment")
 	case token == "" || repo == "":
-		fmt.Println("no PERF_GITHUB_TOKEN or CI_REPO: no comment")
+		fmt.Println("no token or CI_REPO: no comment")
 	default:
-		gh := &github{api: envOr("GITHUB_API_URL", "https://api.github.com"), token: token, repo: repo, client: &http.Client{Timeout: httpTimeout}}
+		gh := &github{api: githubAPI, token: token, repo: repo, client: &http.Client{Timeout: httpTimeout}}
 		ctx, cancel := context.WithTimeout(context.Background(), commentTimeout)
 		defer cancel()
-		if err := gh.upsert(ctx, pull, *name, sec); err != nil {
+		if err := gh.upsert(ctx, pull, name, sec); err != nil {
 			// the measures stand without the comment: the log tells them
 			fmt.Fprintln(os.Stderr, "perfreport: the comment was not written:", err)
 		}
@@ -219,13 +242,6 @@ func runComment(args []string) error {
 		}
 	}
 	return nil
-}
-
-func envOr(name, def string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return def
 }
 
 // github writes the speed comment of a pull request.

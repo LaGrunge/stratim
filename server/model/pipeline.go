@@ -96,12 +96,6 @@ type APIPipeline struct {
 	CanRestartFailed *bool `json:"can_restart_failed,omitempty"`
 } //	@name	Pipeline
 
-// BeforeInsert bounds the errors kept, as the column holds them.
-func (p *Pipeline) BeforeInsert() { p.Errors = errors.Bounded(p.Errors) }
-
-// BeforeUpdate bounds the errors kept, as the column holds them.
-func (p *Pipeline) BeforeUpdate() { p.Errors = errors.Bounded(p.Errors) }
-
 // ReusedWorkflow is a workflow a partial restart did not run again but took
 // over from the pipeline it ran in.
 type ReusedWorkflow struct {

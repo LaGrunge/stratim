@@ -20,6 +20,7 @@ import (
 	"xorm.io/builder"
 	"xorm.io/xorm"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -298,6 +299,7 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 		pipeline.Number = number + 1
 
 		pipeline.Created = time.Now().UTC().Unix()
+		pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
 		// only Insert set auto created ID back to object
 		if err := wrapInsert(sess.Insert(pipeline)); err != nil {
 			return err
@@ -316,12 +318,15 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 }
 
 func (s storage) UpdatePipeline(pipeline *model.Pipeline) error {
+	// the errors are kept as the column holds them, on MariaDB too
+	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
 	return retryWrite(func() error {
 		return wrapUpdate(s.engine.ID(pipeline.ID).AllCols().Update(pipeline))
 	})
 }
 
 func (s storage) UpdatePipelineStatus(pipeline *model.Pipeline) error {
+	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
 	return retryWrite(func() error {
 		return wrapUpdate(s.engine.ID(pipeline.ID).Cols("status", "errors", "started", "finished").Update(pipeline))
 	})
