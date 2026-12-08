@@ -88,7 +88,9 @@ func num(v float64, unit string) string {
 // verdict is what a measure tells, in a word or two.
 func verdict(m metric.Metric) string {
 	switch {
-	case m.OverBudget():
+	case m.Excused() && !m.Regressed():
+		return "over budget as main"
+	case m.OverBudget() && !m.Excused():
 		return "**over budget**"
 	case m.Regressed():
 		return "**slower than main**"

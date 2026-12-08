@@ -36,6 +36,10 @@ type Metric struct {
 	Base        *float64 `json:"base,omitempty"`
 	MaxRatio    float64  `json:"max_ratio,omitempty"`
 	Significant bool     `json:"significant,omitempty"`
+	// AsMain excuses a measure over its budget whose base is over it too, or
+	// unknown: where the speed of the machine varies, as CI agents', the
+	// budget fails only what main keeps within it, and Regressed the rest.
+	AsMain bool `json:"as_main,omitempty"`
 }
 
 // OverBudget tells whether the measure is over its budget.
@@ -47,5 +51,11 @@ func (m Metric) Regressed() bool {
 	return m.Base != nil && m.MaxRatio > 0 && *m.Base > 0 && m.Significant && m.Value > *m.Base*m.MaxRatio
 }
 
+// Excused tells whether the measure is over its budget as main is, or as
+// main may be, and AsMain lets it.
+func (m Metric) Excused() bool {
+	return m.AsMain && m.OverBudget() && (m.Base == nil || *m.Base > m.Budget)
+}
+
 // Failed tells whether the measure fails the build.
-func (m Metric) Failed() bool { return m.OverBudget() || m.Regressed() }
+func (m Metric) Failed() bool { return (m.OverBudget() && !m.Excused()) || m.Regressed() }

@@ -26,6 +26,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/tools/perfreport/metric"
 )
 
 func TestMedian(t *testing.T) {
@@ -125,6 +127,45 @@ func TestUI(t *testing.T) {
 	write("pr", "f", `{"name":"open","value":120,"unit":"ms","budget":130}`)
 	err = runUI([]string{"-pr", filepath.Join(dir, "pr"), "-out", out})
 	require.ErrorContains(t, err, "scroll-frame in 1 of 6 runs")
+}
+
+// TestUIAsMain: with -as-main a measure over its budget as main is (the
+// CI agent slow that run) passes, told so; over it where main is within it
+// fails, and so does a regression past main, over budget or not.
+func TestUIAsMain(t *testing.T) {
+	dir := t.TempDir()
+	write := func(side string, values ...string) {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, side), 0o755))
+		for i, v := range values {
+			line := `{"name":"open","value":` + v + `,"unit":"ms","budget":130}`
+			require.NoError(t, os.WriteFile(filepath.Join(dir, side, string(rune('a'+i))+".jsonl"), []byte(line+"\n"), 0o644))
+		}
+	}
+	run := func(main, pr []string) (metric.Metric, error) {
+		require.NoError(t, os.RemoveAll(dir))
+		write("main", main...)
+		write("pr", pr...)
+		out := filepath.Join(dir, "out")
+		err := runUI([]string{"-as-main", "-main", filepath.Join(dir, "main"), "-pr", filepath.Join(dir, "pr"), "-out", out})
+		ms, rerr := readMetrics(out)
+		require.NoError(t, rerr)
+		require.Len(t, ms, 1)
+		return ms[0], err
+	}
+
+	slow := []string{"175", "181", "189", "178", "184"}
+	m, err := run(slow, []string{"176", "180", "185", "177", "182"})
+	require.NoError(t, err, "over budget as main: passes")
+	assert.True(t, m.Excused())
+	assert.Equal(t, "over budget as main", verdict(m))
+
+	m, err = run([]string{"120", "121", "119", "122", "120"}, []string{"135", "136", "134", "137", "135"})
+	require.ErrorIs(t, err, errFailed, "main within the budget, the pull request over it")
+	assert.False(t, m.Excused())
+
+	m, err = run(slow, []string{"230", "235", "228", "240", "232"})
+	require.ErrorIs(t, err, errFailed, "a third slower than a slow main")
+	assert.True(t, m.Regressed())
 }
 
 // TestWithSection puts a section in place of its old self, or in name
