@@ -228,7 +228,7 @@ func tell(ms []metric.Metric, name, token string) error {
 	case token == "" || repo == "":
 		fmt.Println("no token or CI_REPO: no comment")
 	default:
-		gh := &github{api: githubAPI, token: token, repo: repo, client: &http.Client{Timeout: httpTimeout}}
+		gh := &github{api: githubAPI, token: token, repo: repo, client: direct()}
 		ctx, cancel := context.WithTimeout(context.Background(), commentTimeout)
 		defer cancel()
 		if err := gh.upsert(ctx, pull, name, sec); err != nil {
@@ -319,4 +319,13 @@ func (g *github) do(ctx context.Context, method, path, body string, out any) err
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
 	return nil
+}
+
+// direct is a client that never goes through a proxy: the token goes to
+// GitHub and nowhere else.
+func direct() *http.Client {
+	tr, _ := http.DefaultTransport.(*http.Transport)
+	tr = tr.Clone()
+	tr.Proxy = nil
+	return &http.Client{Timeout: httpTimeout, Transport: tr}
 }
