@@ -16,9 +16,12 @@
 package datastore
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -91,6 +94,50 @@ func TestGetRepo(t *testing.T) {
 	assert.Equal(t, repo.UserID, getrepo.UserID)
 	assert.Equal(t, repo.Owner, getrepo.Owner)
 	assert.Equal(t, repo.Name, getrepo.Name)
+
+	other, err := store.GetRepoName("BradRydzewski/test")
+	require.NoError(t, err, "in any case")
+	assert.Equal(t, repo.ID, other.ID)
+}
+
+// TestGetRepoNamePlan: on MySQL and MariaDB the lookup by full name uses the
+// index on full_name instead of reading every repo.
+func TestGetRepoNamePlan(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo))
+	defer closer()
+	if store.engine.Dialect().URI().DBType != schemas.MYSQL {
+		t.Skip("the plan is checked on MySQL and MariaDB")
+	}
+	for i := range 50 {
+		name := fmt.Sprintf("r%02d", i)
+		require.NoError(t, store.CreateRepo(&model.Repo{UserID: 1, FullName: "o/" + name, Owner: "o", Name: name, ForgeRemoteID: model.ForgeRemoteID(name)}))
+	}
+	rows, err := store.engine.QueryString("EXPLAIN SELECT * FROM repos WHERE full_name = ?", "o/r07")
+	require.NoError(t, err)
+	require.NotEmpty(t, rows)
+	assert.NotEqual(t, "ALL", rows[0]["type"], "a full scan: %v", rows)
+	assert.NotEmpty(t, rows[0]["key"], "no index: %v", rows)
+	assert.True(t, store.fullNameIgnoresCase())
+	found, err := store.GetRepoName("O/R07")
+	require.NoError(t, err, "found in any case")
+	assert.Equal(t, "o/r07", found.FullName)
+}
+
+// A column of full names that compares by case is compared by LOWER: a repo
+// is still found in any case.
+func TestGetRepoNameByCase(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo))
+	defer closer()
+	if store.engine.Dialect().URI().DBType != schemas.MYSQL {
+		t.Skip("the collation is of MySQL and MariaDB")
+	}
+	_, err := store.engine.Exec("ALTER TABLE repos MODIFY full_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateRepo(&model.Repo{UserID: 1, FullName: "o/Mixed", Owner: "o", Name: "Mixed", ForgeRemoteID: "mixed"}))
+	assert.False(t, store.fullNameIgnoresCase())
+	found, err := store.GetRepoName("O/mIXED")
+	require.NoError(t, err, "found in any case")
+	assert.Equal(t, "o/Mixed", found.FullName)
 }
 
 func TestGetRepoName(t *testing.T) {

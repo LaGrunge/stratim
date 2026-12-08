@@ -372,6 +372,8 @@ func readableStep(ctx context.Context, c *gin.Context, id int64) (*model.Step, e
 	if !perm.Pull {
 		return nil, errNotFound
 	}
+	// the audit of the call takes them as read
+	session.SetBotAuditResolved(c, step.ID, pipeline.ID, repo.ID)
 	return step, nil
 }
 

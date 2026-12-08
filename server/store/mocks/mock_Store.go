@@ -5385,6 +5385,74 @@ func (_c *MockStore_PermFind_Call) RunAndReturn(run func(user *model.User, repo 
 	return _c
 }
 
+// PermFindMany provides a mock function for the type MockStore
+func (_mock *MockStore) PermFindMany(user *model.User, repoIDs []int64) (map[int64]*model.Perm, error) {
+	ret := _mock.Called(user, repoIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PermFindMany")
+	}
+
+	var r0 map[int64]*model.Perm
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.User, []int64) (map[int64]*model.Perm, error)); ok {
+		return returnFunc(user, repoIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.User, []int64) map[int64]*model.Perm); ok {
+		r0 = returnFunc(user, repoIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]*model.Perm)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.User, []int64) error); ok {
+		r1 = returnFunc(user, repoIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PermFindMany_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PermFindMany'
+type MockStore_PermFindMany_Call struct {
+	*mock.Call
+}
+
+// PermFindMany is a helper method to define mock.On call
+//   - user *model.User
+//   - repoIDs []int64
+func (_e *MockStore_Expecter) PermFindMany(user any, repoIDs any) *MockStore_PermFindMany_Call {
+	return &MockStore_PermFindMany_Call{Call: _e.mock.On("PermFindMany", user, repoIDs)}
+}
+
+func (_c *MockStore_PermFindMany_Call) Run(run func(user *model.User, repoIDs []int64)) *MockStore_PermFindMany_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.User
+		if args[0] != nil {
+			arg0 = args[0].(*model.User)
+		}
+		var arg1 []int64
+		if args[1] != nil {
+			arg1 = args[1].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PermFindMany_Call) Return(int64ToPerm map[int64]*model.Perm, err error) *MockStore_PermFindMany_Call {
+	_c.Call.Return(int64ToPerm, err)
+	return _c
+}
+
+func (_c *MockStore_PermFindMany_Call) RunAndReturn(run func(user *model.User, repoIDs []int64) (map[int64]*model.Perm, error)) *MockStore_PermFindMany_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PermPrune provides a mock function for the type MockStore
 func (_mock *MockStore) PermPrune(userID int64, keepRepoIDs []int64) error {
 	ret := _mock.Called(userID, keepRepoIDs)

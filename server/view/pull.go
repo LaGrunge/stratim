@@ -116,7 +116,7 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 		return nil, err
 	}
 	var pr *model.PullRequest
-	if open, err := s.openPulls(ctx, a, repo); err != nil {
+	if open, err := s.openPulls(a, repo); err != nil {
 		// told from its pipelines then
 		log.Debug().Err(err).Int64("repo", repo.ID).Msg("view: the forge did not list the pull requests of a repo")
 	} else {

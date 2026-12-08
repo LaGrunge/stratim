@@ -134,6 +134,14 @@ export interface PullsQuery {
 /** Pipelines a page of the list asks for. */
 export const LIST_PAGE = 40;
 
+/** How often a list with repositories still warming is asked again. */
+const WARMING_MS = 1000;
+
+/** Whether the server still reads the pull requests of a repository of the list. */
+export function warming(list: PullList | undefined): boolean {
+  return list?.errors?.some((e) => e.code === 'warming') ?? false;
+}
+
 export const api = {
   pipelines: (query: PipelinesQuery, signal?: AbortSignal) =>
     get<PipelinePage>('api/v2/pipelines' + qs({ ...query }), signal),
@@ -318,13 +326,16 @@ export const q = {
     }),
   /**
    * Open pull requests: kept current by the event stream (read again a moment
-   * after a pipeline of a repository in scope changes), not on a revisit.
+   * after a pipeline of a repository in scope changes), not on a revisit. A
+   * repository whose pull requests the server reads for the first time is
+   * told as warming: asked again each second until it is not.
    */
   pulls: (query: PullsQuery) =>
     queryOptions({
       queryKey: keys.pulls(query),
       queryFn: ({ signal }) => api.pulls(query, signal),
       staleTime: 60_000,
+      refetchInterval: (q) => (warming(q.state.data) ? WARMING_MS : false),
     }),
   pull: (repo: string, number: number) =>
     queryOptions({

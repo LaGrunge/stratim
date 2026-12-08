@@ -23,7 +23,7 @@
     "@mdi/js": "^7.4.47",
     "@vueuse/core": "^15.0.0",
     "ansi_up": "^6.0.6",
-    "dompurify": "^3.4.11",
+    "dompurify": "^3.5.0",
     "fuse.js": "^7.3.0",
     "js-base64": "^3.7.8",
     "marked": "^18.0.0",
@@ -34,7 +34,7 @@
     "simple-icons": "^16.16.0",
     "tailwindcss": "^4.2.2",
     "vue": "^3.5.32",
-    "vue-i18n": "^11.3.2",
+    "vue-i18n": "^11.4.22",
     "vue-router": "^5.0.4"
   },
   "devDependencies": {

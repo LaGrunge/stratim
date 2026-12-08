@@ -52,7 +52,10 @@ type Access struct {
 	// owner as the token acts.
 	bot *model.BotToken
 
-	repos   map[int64]accessEntry
+	repos map[int64]accessEntry
+	// perms are the stored permissions of the user looked up, by repo id;
+	// nil for a repo without one. They are trusted as long as repos.
+	perms   map[int64]*model.Perm
 	checked time.Time
 }
 
@@ -68,18 +71,8 @@ type Principal struct {
 	Bot  *model.BotToken
 }
 
-// canReadStored tells whether the principal may read a repo from the stored
-// permission of its user, never asking the forge: nothing of a repo a bot
-// token is restricted away from.
-func (p Principal) canReadStored(s store.Store, repo *model.Repo) (bool, error) {
-	if p.Bot != nil && !p.Bot.AllowsRepo(repo.ID) {
-		return false, nil
-	}
-	return perm.CanReadStored(s, p.User, repo)
-}
-
 func NewAccess(s store.Store, p Principal) *Access {
-	return &Access{store: s, user: p.User, hash: p.User.Hash, bot: p.Bot, repos: make(map[int64]accessEntry), checked: time.Now()}
+	return &Access{store: s, user: p.User, hash: p.User.Hash, bot: p.Bot, repos: make(map[int64]accessEntry), perms: make(map[int64]*model.Perm), checked: time.Now()}
 }
 
 // Store is the store the access looks things up in.
@@ -111,6 +104,7 @@ func (a *Access) Refresh() error {
 		a.user = owner
 		a.checked = now
 		clear(a.repos)
+		clear(a.perms)
 		return nil
 	}
 	user, err := a.store.GetUser(a.user.ID)
@@ -127,6 +121,7 @@ func (a *Access) Refresh() error {
 	a.user = user
 	a.checked = time.Now()
 	clear(a.repos)
+	clear(a.perms)
 	return nil
 }
 
@@ -150,9 +145,9 @@ func (a *Access) Allowed(repoID int64) (bool, error) {
 }
 
 // canRead tells whether the user may read the repo, from the stored
-// permission: a stream never asks the forge.
+// permission, as perm.CanReadStored tells it: a stream never asks the forge.
 func (a *Access) canRead(repo *model.Repo) bool {
-	allowed, err := a.Principal().canReadStored(a.store, repo)
+	allowed, err := a.canReadStored(repo)
 	if err != nil {
 		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
 		a.deny(repo.ID)
@@ -160,6 +155,58 @@ func (a *Access) canRead(repo *model.Repo) bool {
 	}
 	a.repos[repo.ID] = accessEntry{allowed: allowed, until: a.checked.Add(AccessTTL)}
 	return allowed
+}
+
+// canReadStored is perm.CanReadStored by the permissions looked up: one
+// not looked up yet is read.
+func (a *Access) canReadStored(repo *model.Repo) (bool, error) {
+	if a.bot != nil && !a.bot.AllowsRepo(repo.ID) {
+		return false, nil
+	}
+	return perm.CanReadWith(a.user, repo, func() (*model.Perm, error) { return a.storedPerm(repo) })
+}
+
+// storedPerm is the stored permission of the user on the repo, nil for
+// none: as looked up, or read.
+func (a *Access) storedPerm(repo *model.Repo) (*model.Perm, error) {
+	if stored, ok := a.perms[repo.ID]; ok {
+		return stored, nil
+	}
+	stored, err := a.store.PermFind(a.user, repo)
+	switch {
+	case errors.Is(err, types.ErrRecordNotExist):
+		stored = nil
+	case err != nil:
+		return nil, err
+	}
+	a.perms[repo.ID] = stored
+	return stored, nil
+}
+
+// primePerms looks up the stored permissions of the user on the repos not
+// looked up yet in one read, for canRead and CanPush to find. A read that
+// fails leaves them to be read one by one.
+func (a *Access) primePerms(repos []*model.Repo) {
+	if a.user == nil {
+		return
+	}
+	ids := make([]int64, 0, len(repos))
+	for _, repo := range repos {
+		if _, ok := a.perms[repo.ID]; !ok {
+			ids = append(ids, repo.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	found, err := a.store.PermFindMany(a.user, ids)
+	if err != nil {
+		log.Error().Err(err).Msg("view: cannot look up the permissions of repos")
+		return
+	}
+	for _, id := range ids {
+		a.perms[id] = found[id] // nil: none stored
+	}
 }
 
 // CanPush tells whether the user may push to the repo by the permission
@@ -172,8 +219,8 @@ func (a *Access) CanPush(repo *model.Repo) bool {
 	if a.user == nil {
 		return false
 	}
-	stored, err := a.store.PermFind(a.user, repo)
-	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
+	stored, err := a.storedPerm(repo)
+	if err != nil {
 		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
 		return false
 	}

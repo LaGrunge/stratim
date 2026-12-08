@@ -153,6 +153,41 @@ test.describe('Actions', () => {
   });
 });
 
+test.describe('Actions while the server reads the pull requests', () => {
+  test('says so, asks again, then lists them', async ({ page }) => {
+    let first = true;
+    await page.route('**/api/v2/pulls?*', async (r) => {
+      if (!first) return r.fallback();
+      first = false;
+      await r.fulfill({
+        json: {
+          items: [],
+          counts: { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: 0 },
+          errors: [{ repo: 'mariadb-corporation/mariadb-columnstore-engine', code: 'warming' }],
+          event_id: 1,
+        },
+      });
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('pulls-warming')).toContainText('mariadb-columnstore-engine');
+    await expect(page.getByTestId('pull-3312')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId('pulls-warming')).toHaveCount(0);
+  });
+
+  test('lists them as last read when the forge has not answered for a while', async ({ page }) => {
+    await page.route('**/api/v2/pulls?*', async (r) => {
+      const res = await r.fetch();
+      const json = await res.json();
+      json.errors = [{ repo: 'mariadb-corporation/mariadb-columnstore-engine', code: 'stale' }];
+      await r.fulfill({ response: res, json });
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('pulls-stale')).toContainText('mariadb-columnstore-engine');
+    await expect(page.getByTestId('pull-3312')).toBeVisible();
+    await expect(page.getByTestId('pulls-warming')).toHaveCount(0);
+  });
+});
+
 test.describe('Actions without a login', () => {
   test('asks for no pull requests and says the login is not known', async ({ page }) => {
     await page.route('**/api/v2/whoami', (r) => r.fulfill({ json: { user: { id: 1 } } }));

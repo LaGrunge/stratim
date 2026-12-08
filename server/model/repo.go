@@ -51,7 +51,7 @@ type Repo struct {
 	OrgID         int64         `json:"org_id"                   xorm:"INDEX 'org_id'"`
 	Owner         string        `json:"owner"                    xorm:"UNIQUE(name) 'owner'"`
 	Name          string        `json:"name"                     xorm:"UNIQUE(name) 'name'"`
-	FullName      string        `json:"full_name"                xorm:"UNIQUE(full_name) 'full_name'"`
+	FullName      string        `json:"full_name"                xorm:"UNIQUE(full_name) INDEX(full_name_lookup) 'full_name'"`
 	Avatar        string        `json:"avatar_url,omitempty"     xorm:"varchar(500) 'avatar'"`
 	ForgeURL      string        `json:"forge_url,omitempty"      xorm:"varchar(1000) 'forge_url'"`
 	Clone         string        `json:"clone_url,omitempty"      xorm:"varchar(1000) 'clone'"`

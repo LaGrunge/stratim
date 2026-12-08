@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"xorm.io/builder"
@@ -29,6 +30,24 @@ func (s storage) PermFind(user *model.User, repo *model.Repo) (*model.Perm, erro
 	return perm, wrapGet(s.engine.
 		Where(builder.Eq{"user_id": user.ID, "repo_id": repo.ID}).
 		Get(perm))
+}
+
+// permChunk is how many repos one read of permissions asks for at most, so
+// that its query stays small.
+const permChunk = 500
+
+func (s storage) PermFindMany(user *model.User, repoIDs []int64) (map[int64]*model.Perm, error) {
+	found := make(map[int64]*model.Perm, len(repoIDs))
+	for chunk := range slices.Chunk(repoIDs, permChunk) {
+		perms := make([]*model.Perm, 0, len(chunk))
+		if err := s.engine.Where(builder.Eq{"user_id": user.ID}.And(builder.In("repo_id", chunk))).Find(&perms); err != nil {
+			return nil, err
+		}
+		for _, perm := range perms {
+			found[perm.RepoID] = perm
+		}
+	}
+	return found, nil
 }
 
 func (s storage) PermUpsert(perm *model.Perm) error {

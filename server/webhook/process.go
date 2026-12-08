@@ -105,6 +105,10 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	if repo.ForgeRemoteID != repoFromForge.ForgeRemoteID {
 		return failed(fmt.Errorf("the webhook is of another repo than %s, its token's", repo.FullName))
 	}
+	if pipelineFromForge.IsPullRequest() && in.pullChanged != nil {
+		// opened, pushed to, closed: whatever comes of the webhook
+		in.pullChanged(repo.ID)
+	}
 	if repo.UserID == 0 {
 		return ignored("the repo has no owner")
 	}

@@ -21,13 +21,13 @@ package view
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -128,10 +128,13 @@ func (c *PullCounts) add(b Bucket) {
 	}
 }
 
-// RepoError tells of a repo whose pull requests the forge did not list.
+// RepoError tells of a repo whose pull requests are not listed.
 type RepoError struct {
 	Repo string `json:"repo"`
-	// Code is forge_unavailable.
+	// Code is forge_unavailable when its forge did not answer, warming
+	// while they are read for the first time: ask again in a moment; stale
+	// when its forge has not answered for a while: they are listed still,
+	// as last read.
 	Code string `json:"code"`
 } //	@name	RepoError
 
@@ -159,80 +162,140 @@ type PullQuery struct {
 	Author string
 }
 
-// openPulls are the open pull requests of the repo, none without a source
-// of them.
-func (s *Service) openPulls(ctx context.Context, a *Access, repo *model.Repo) ([]*model.PullRequest, error) {
+// repoPulls are the open pull requests of a repo with the newest pipelines
+// on their heads, as read from the source and the store.
+type repoPulls struct {
+	// err is why the source told none: ErrWarming, or the forge's
+	err  error
+	rows []pullRow
+	// causes are those of the failed steps of the heads
+	causes Causes
+}
+
+// pullRow is an open pull request with the newest pipeline on its head,
+// nil when none ran there, and how many did.
+type pullRow struct {
+	pull *model.PullRequest
+	head *model.Pipeline
+	n    int
+}
+
+// readPulls reads the open pull requests of a repo from the source, none
+// without one, and their head pipelines with their workflows and causes
+// from the store: the reads are four at most, none when the repo has no
+// open pull request.
+func readPulls(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, error) {
+	if src == nil {
+		return &repoPulls{}, nil
+	}
+	pulls, err := src.Open(st, repo)
+	var stale *StaleError
+	if err != nil && !errors.As(err, &stale) {
+		return &repoPulls{err: err}, nil
+	}
+	rp := &repoPulls{err: err, rows: make([]pullRow, 0, len(pulls))}
+	if len(pulls) == 0 {
+		return rp, nil
+	}
+	heads, err := headPipelines(st, repo.ID, pulls)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, pr := range pulls {
+		h := heads[string(pr.Index)]
+		rp.rows = append(rp.rows, pullRow{pull: pr, head: h.newest, n: h.attempts})
+		if h.newest != nil {
+			ids = append(ids, h.newest.ID)
+		}
+	}
+	trees, err := st.WorkflowTrees(ids...)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rp.rows {
+		if r.head != nil {
+			r.head.Workflows = trees[r.head.ID]
+		}
+	}
+	rp.causes = causesOf(st, trees, ids)
+	return rp, nil
+}
+
+// openPulls are the open pull requests of the repo as the source last read
+// them, none without a source; never waiting for the forge.
+func (s *Service) openPulls(a *Access, repo *model.Repo) ([]*model.PullRequest, error) {
 	if s.PullSource == nil {
 		return nil, nil
 	}
-	return s.PullSource.Open(ctx, a.Store(), repo)
+	return s.PullSource.Open(a.Store(), repo)
+}
+
+// repoErrorCode is how a list tells why the source told no pull requests
+// of a repo.
+func repoErrorCode(err error) string {
+	var stale *StaleError
+	switch {
+	case errors.Is(err, ErrWarming):
+		return "warming"
+	case errors.As(err, &stale):
+		return "stale"
+	}
+	return "forge_unavailable"
 }
 
 // Pulls are the open pull requests of the repos the user may read, with
-// the CI of their head commits. A repo whose forge does not answer is told
-// in Errors, the others still are.
-func (s *Service) Pulls(ctx context.Context, a *Access, q PullQuery) (*PullList, error) {
-	eventID := s.head()
+// the CI of their head commits, as the board keeps them: no forge is asked
+// and, once kept, the store is not read but for the user's repos. A repo
+// whose forge does not answer, or whose pull requests are read for the
+// first time, is told in Errors, the others still are.
+func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, error) {
+	eventID, kept := s.Board.Seen()
+	if !kept {
+		eventID = s.head()
+	}
 	repos, err := scopeRepos(a, q.Repos)
 	if err != nil {
 		return nil, err
 	}
 	list := &PullList{Items: []PullView{}, EventID: eventID}
 	type row struct {
-		repo *model.Repo
-		pull *model.PullRequest
-		head *model.Pipeline
-		n    int
+		repo   *model.Repo
+		causes Causes
+		pullRow
 	}
 	var rows []row
 	for _, repo := range repos {
-		pulls, err := s.openPulls(ctx, a, repo)
-		if err != nil {
-			log.Debug().Err(err).Int64("repo", repo.ID).Msg("view: the forge did not list the pull requests of a repo")
-			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: "forge_unavailable"})
-			continue
-		}
-		if len(pulls) == 0 {
-			continue
-		}
-		heads, err := headPipelines(a.Store(), repo.ID, pulls)
+		rp, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
 		if err != nil {
 			return nil, err
 		}
-		for _, pr := range pulls {
-			h := heads[string(pr.Index)]
-			b := bucketOf(h.newest)
-			list.Counts.add(b)
-			if q.Author == "" || pr.Author == q.Author {
-				rows = append(rows, row{repo: repo, pull: pr, head: h.newest, n: h.attempts})
+		if rp.err != nil {
+			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: repoErrorCode(rp.err)})
+			if len(rp.rows) == 0 {
+				continue
+			}
+		}
+		for _, r := range rp.rows {
+			list.Counts.add(bucketOf(r.head))
+			if q.Author == "" || r.pull.Author == q.Author {
+				rows = append(rows, row{repo: repo, causes: rp.causes, pullRow: r})
 			}
 		}
 	}
-	// the workflows and causes of the heads listed, in one read
-	var ids []int64
-	for _, r := range rows {
-		if r.head != nil {
-			ids = append(ids, r.head.ID)
-		}
-	}
-	trees, err := a.Store().WorkflowTrees(ids...)
-	if err != nil {
-		return nil, err
-	}
-	in := pipelineInputs{now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
+	in := pipelineInputs{now: time.Now()}
 	linksOf := make(map[int64]repoLinks)
 	for _, r := range rows {
 		if _, ok := linksOf[r.repo.ID]; !ok {
 			linksOf[r.repo.ID] = s.links(r.repo)
 		}
-		in.links = linksOf[r.repo.ID]
+		in.links, in.causes = linksOf[r.repo.ID], r.causes
 		v := newPullView(r.repo, r.pull)
 		v.Attempt = r.n
 		v.Bucket = bucketOf(r.head)
 		v.Since = TimeAt(r.pull.UpdatedAt)
 		v.Workflows = []WorkflowChip{}
 		if r.head != nil {
-			r.head.Workflows = trees[r.head.ID]
 			in.typical, _ = s.Durations.Cached(r.repo, r.head)
 			head := newPipelineView(r.repo, r.head, in)
 			v.Head = &head

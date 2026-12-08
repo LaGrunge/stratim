@@ -63,8 +63,7 @@ func newRepoView(repo *model.Repo) RepoView {
 // it is restricted to. The repo of the newest pipeline comes first, the
 // repos without one last, by name; limit of them at most, DefaultRepoLimit
 // when 0. Its reads are three, one more for each latestChunk repos past the
-// first ones, and one more for each repo that is not public before the limit
-// is reached: its permission.
+// first ones: the repos, their newest pipelines and the permissions.
 func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 	switch {
 	case limit == 0:
@@ -82,6 +81,10 @@ func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
 	}
 	return list, nil
 }
+
+// primeSlack times the limit of repos have their permissions read at once:
+// some may not be readable, the rest are read one by one.
+const primeSlack = 2
 
 // readableRepos are the repos Repos lists, limit of them at most.
 func readableRepos(a *Access, limit int) ([]*model.Repo, error) {
@@ -116,6 +119,8 @@ func readableRepos(a *Access, limit int) ([]*model.Repo, error) {
 		}
 		return cmp.Compare(x.FullName, y.FullName)
 	})
+	// the permissions of the repos that may be listed, in one read
+	a.primePerms(repos[:min(len(repos), limit*primeSlack)])
 	readable := make([]*model.Repo, 0, min(limit, len(repos)))
 	for _, repo := range repos {
 		if len(readable) == limit {

@@ -41,6 +41,7 @@ const (
 	botSkipKey     = "bot_audit_skip"
 	botPipelineKey = "bot_audit_pipeline"
 	botStepKey     = "bot_audit_step"
+	botResolvedKey = "bot_audit_resolved"
 	botV2Prefix    = "/api/v2/"
 	msgInvalidBot  = "invalid bot token"
 	msgBotRefused  = "bot tokens are not accepted here"
@@ -88,6 +89,21 @@ func cutReason(reason string) string {
 func SetBotAuditTarget(c *gin.Context, pipelineID, stepID int64) {
 	c.Set(botPipelineKey, pipelineID)
 	c.Set(botStepKey, stepID)
+}
+
+// auditResolved is a step, or a pipeline, whose pipeline and repo a handler
+// read already.
+type auditResolved struct {
+	step, pipeline, repo int64
+}
+
+// SetBotAuditResolved records the pipeline and the repo of a step (0 for
+// none), or of a pipeline, that the handler read already, so that the audit
+// of the call does not read them again.
+func SetBotAuditResolved(c *gin.Context, stepID, pipelineID, repoID int64) {
+	if pipelineID > 0 && repoID > 0 {
+		c.Set(botResolvedKey, auditResolved{step: stepID, pipeline: pipelineID, repo: repoID})
+	}
 }
 
 // SkipBotAudit tells whether the call, answered with 2xx, has no audit
@@ -289,6 +305,10 @@ func auditTarget(c *gin.Context, s store.Store, audit BotAudit) (repoID, pipelin
 	default:
 		return 0, 0
 	}
+	resolved, _ := c.Value(botResolvedKey).(auditResolved)
+	if pipelineID <= 0 && stepID > 0 && resolved.step == stepID {
+		pipelineID = resolved.pipeline
+	}
 	if pipelineID <= 0 && stepID > 0 {
 		step, err := s.StepGet(stepID)
 		if err != nil {
@@ -298,6 +318,9 @@ func auditTarget(c *gin.Context, s store.Store, audit BotAudit) (repoID, pipelin
 	}
 	if pipelineID <= 0 {
 		return 0, 0
+	}
+	if resolved.pipeline == pipelineID {
+		return resolved.repo, pipelineID
 	}
 	pipeline, err := s.GetPipeline(pipelineID)
 	if err != nil {
