@@ -114,6 +114,7 @@ type Pool struct {
 	queueSize int
 	now       func() time.Time
 	shards    []*shard
+	wg        sync.WaitGroup
 }
 
 // shard is the queue of one worker.
@@ -152,11 +153,15 @@ var filter = events.Filter{Types: []events.Type{events.StepFailed}, MinSeverity:
 // missed, and runs the workers until the context ends.
 func (p *Pool) Start(ctx context.Context) {
 	sub, start := p.hub.Subscribe(filter, events.Cursor{})
-	go p.take(ctx, sub, start.Resume)
+	p.wg.Go(func() { p.take(ctx, sub, start.Resume) })
 	for _, s := range p.shards {
-		go p.work(ctx, s)
+		p.wg.Go(func() { p.work(ctx, s) })
 	}
 }
+
+// Wait waits for the workers to end, once the context of Start ended: a
+// stopping server waits for them before it closes the store.
+func (p *Pool) Wait() { p.wg.Wait() }
 
 // take queues the step.failed events of the subscription. One that falls
 // behind subscribes again from the last event it took and gets the rest.

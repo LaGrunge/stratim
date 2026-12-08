@@ -104,6 +104,7 @@ type Watchdog struct {
 	after time.Duration
 	tick  time.Duration
 	now   func() time.Time
+	wg    sync.WaitGroup
 
 	// emitting orders the events: taken before mu is let go of, held while
 	// one is appended, so the output of the steps does not wait for that.
@@ -143,7 +144,7 @@ func New(hub Appender, steps Steps, o Options) *Watchdog {
 
 // Start looks at the steps every tick until the context ends.
 func (w *Watchdog) Start(ctx context.Context) {
-	go func() {
+	w.wg.Go(func() {
 		ticker := time.NewTicker(w.tick)
 		defer ticker.Stop()
 		for {
@@ -154,7 +155,13 @@ func (w *Watchdog) Start(ctx context.Context) {
 				w.Check()
 			}
 		}
-	}()
+	})
+}
+
+// Wait waits for the watchdog to end, once the context of Start ended: a
+// stopping server waits for it before it closes the store.
+func (w *Watchdog) Wait() {
+	w.wg.Wait()
 }
 
 // afterOf is how long the step may be silent; 0 is forever.

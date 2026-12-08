@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/rs/zerolog/log"
 
@@ -52,7 +53,7 @@ func WithTaskStore(ctx context.Context, q Queue, s store.Store) Queue {
 	// in the order they were queued in, the queue's: the store keeps none
 	slices.SortStableFunc(tasks, compareQueued)
 	restoreStamps(s, tasks)
-	pq := &persistentQueue{q, s}
+	pq := &persistentQueue{Queue: q, store: s}
 	stored := make(map[string]struct{}, len(tasks))
 	for _, task := range tasks {
 		stored[task.ID] = struct{}{}
@@ -70,7 +71,7 @@ func WithTaskStore(ctx context.Context, q Queue, s store.Store) Queue {
 		log.Error().Err(err).Msg("PushAtOnce failed")
 	}
 	pq.restorePausedState()
-	go pq.watchOrphans(ctx)
+	pq.orphans.Go(func() { pq.watchOrphans(ctx) })
 	return pq
 }
 
@@ -147,7 +148,22 @@ func restoreDepStatus(s store.Store, task *model.Task) {
 type persistentQueue struct {
 	Queue
 	store store.Store
+	// orphans is the watch of orphans, waited for by WaitBackground
+	orphans sync.WaitGroup
 }
+
+// BackgroundWaiter is a queue with work in the background: a stopping
+// server waits for it before it closes the store.
+type BackgroundWaiter interface {
+	WaitBackground()
+}
+
+var _ BackgroundWaiter = (*persistentQueue)(nil)
+
+// WaitBackground waits for the watch of orphans to end, once the context the queue
+// was made with ended: a stopping server waits for it before it closes the
+// store.
+func (q *persistentQueue) WaitBackground() { q.orphans.Wait() }
 
 // Pause stops handing out new work and persists that state so a server
 // restart keeps the queue paused.

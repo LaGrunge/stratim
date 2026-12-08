@@ -16,6 +16,7 @@ package cron
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -39,12 +40,16 @@ const (
 // what it carries (the server's end of workflows, for the cancel of
 // previous pipelines) reaches them.
 func Run(ctx context.Context, store store.Store) error {
+	// the runs started are waited for: a stopping server closes the store
+	// after Run returns
+	var runs sync.WaitGroup
+	defer runs.Wait()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(checkTime):
-			go RunDue(ctx, store, time.Now())
+			runs.Go(func() { RunDue(ctx, store, time.Now()) })
 		}
 	}
 }

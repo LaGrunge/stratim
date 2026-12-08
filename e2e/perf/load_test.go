@@ -54,8 +54,11 @@ const (
 	loadTimeout     = 10 * time.Minute
 
 	// The budgets under that load.
-	loadAPIBudget   = 100 * time.Millisecond
-	loadBoardBudget = 20 * time.Millisecond
+	loadAPIBudget = 100 * time.Millisecond
+	// The pulls and heads served from memory: 20 ms at rest (perf_test),
+	// with room under load on a shared CI machine, where the p95 sits at
+	// 20 ms.
+	loadBoardBudget = 30 * time.Millisecond
 	// From the hub to a stream's reader.
 	loadEventBudget = 200 * time.Millisecond
 	// The whole process: server, agent and every client.

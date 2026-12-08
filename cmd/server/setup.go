@@ -43,6 +43,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -139,20 +140,20 @@ func setupWorkflowEnd(s store.Store, registerer prometheus.Registerer) pipeline.
 
 // startBotTokenAuditPurge deletes, now and every hour, the audit lines of
 // bot token calls older than their retention.
-func startBotTokenAuditPurge(ctx context.Context, c *cli.Command, s store.Store) error {
+func startBotTokenAuditPurge(ctx context.Context, bg *background, c *cli.Command, s store.Store) error {
 	retention := c.Duration("bot-token-audit-retention")
 	if retention < time.Hour {
 		return fmt.Errorf("bot-token-audit-retention: want at least 1h, got %s", retention)
 	}
-	go bottoken.RunPurge(ctx, s, retention)
+	bg.Go(func() { bottoken.RunPurge(ctx, s, retention) })
 	return nil
 }
 
 // startCanceledWorkflowsSweep kills, now and every minute, the workflows a
 // cancel left that nothing ends any more once their time is up (a restart
 // loses the queue's running tasks), their ends followed by end.
-func startCanceledWorkflowsSweep(ctx context.Context, end pipeline.WorkflowEnd) {
-	go pipeline.RunCanceledWorkflowsSweep(ctx, end, pipeline.SweepInterval)
+func startCanceledWorkflowsSweep(ctx context.Context, bg *background, end pipeline.WorkflowEnd) {
+	bg.Go(func() { pipeline.RunCanceledWorkflowsSweep(ctx, end, pipeline.SweepInterval) })
 }
 
 func setupQueue(ctx context.Context, s store.Store) (queue.Queue, error) {
@@ -208,14 +209,17 @@ func setupJWTSecret(_store store.Store) (string, error) {
 	return jwtSecret, nil
 }
 
-func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err error) {
+func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s store.Store) (err error) {
 	// services
 	server.Config.Services.Logs = logging.New()
 	server.Config.Services.Membership = setupMembershipService(ctx, s)
 	pubsub := memory.New()
-	queue, err := setupQueue(ctx, s)
+	taskQueue, err := setupQueue(ctx, s)
 	if err != nil {
 		return fmt.Errorf("could not setup queue: %w", err)
+	}
+	if q, ok := taskQueue.(queue.BackgroundWaiter); ok {
+		bg.Add(q.WaitBackground)
 	}
 	bufferSize := c.Int("events-buffer-size")
 	if err := events.CheckBufferSize(bufferSize); err != nil {
@@ -238,6 +242,7 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 			Timeout: c.Duration("explain-timeout"),
 		})
 		pool.Start(ctx)
+		bg.Add(pool.Wait)
 		log.Info().Int("workers", workers).Msg("failed steps: explaining them in the background")
 	}
 	stallAfter := c.Duration("step-stall-after")
@@ -246,8 +251,9 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 	}
 	server.Config.Services.Stalls = stall.New(server.Config.Services.Events, s, stall.Options{After: stallAfter})
 	server.Config.Services.Stalls.Start(ctx)
+	bg.Add(server.Config.Services.Stalls.Wait)
 	// the watchdog after the hub: a step.started comes before its step.stalled
-	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, queue, pubsub,
+	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, taskQueue, pubsub,
 		scheduler.WithPipelineObserver(server.Config.Services.Events),
 		scheduler.WithPipelineObserver(server.Config.Services.Durations),
 		scheduler.WithPipelineObserver(server.Config.Services.Stalls))
@@ -267,6 +273,9 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 	statusPolicy.ResendMax = c.Int("forge-status-resend-max")
 	server.Config.Services.Statuses = forgestatus.New(ctx, s, server.Config.Services.Manager.ForgeFromRepo,
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
+	bg.Add(server.Config.Services.Statuses.Wait)
+	// the background jobs: their kinds are handled before the server runs it
+	server.Config.Services.Jobs = jobs.New(s, jobs.Options{})
 
 	// agents
 	server.Config.Agent.DisableUserRegisteredAgentRegistration = c.Bool("disable-user-agent-registration")
