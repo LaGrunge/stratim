@@ -17,6 +17,8 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${PERF_OUT:-$SRC/perf-out}"
+# Absolute: the runs below change directory.
+mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 COUNT="${COUNT:-8}"
 BENCHTIME="${BENCHTIME:-1s}"
 BASE="${BASE:-main}"

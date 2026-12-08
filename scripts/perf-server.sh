@@ -13,7 +13,10 @@
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PERF_OUT="${PERF_OUT:-$SRC/perf-out}"
+PERF_OUT="${PERF_OUT:-$SRC/perf-out}"
+# Absolute: go test runs in the package directory.
+mkdir -p "$PERF_OUT" && PERF_OUT="$(cd "$PERF_OUT" && pwd)"
+export PERF_OUT
 BASE="${BASE:-main}"
 WORK="$(mktemp -d)"
 : "${STRATIM_E2E_DATASOURCE:?the gates run on MariaDB}"
