@@ -379,13 +379,9 @@ func run(ctx context.Context, c *cli.Command) error {
 	return serviceWaitingGroup.Wait()
 }
 
-// shutdownOnDone shuts the server down once ctx is done, giving the requests
-// in flight shutdownTimeout to end, then closing their connections. The
-// channel it returns is closed once the server is shut down: whoever serves
-// waits for it before the store is closed.
-// A server of the handler on addr that times out a client slow to send the
-// headers of a request and a connection left idle, never a request: see
-// readHeaderTimeout.
+// newHTTPServer is a server of the handler on addr that times out a client
+// slow to send the headers of a request and a connection left idle, never a
+// request: see readHeaderTimeout.
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
@@ -395,6 +391,10 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
+// shutdownOnDone shuts the server down once ctx is done, giving the requests
+// in flight shutdownTimeout to end, then closing their connections. The
+// channel it returns is closed once the server is shut down: whoever serves
+// waits for it before the store is closed.
 func shutdownOnDone(ctx context.Context, name string, srv *http.Server) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {

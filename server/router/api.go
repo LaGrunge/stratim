@@ -34,7 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
-func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
+func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes) {
 	apiBase := e.Group("/api")
 	{
 		apiBase.GET("/version", api.Version)
@@ -269,7 +269,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 
 		apiBase.GET("/signature/public-key", api.GetSignaturePublicKey)
 
-		apiBase.POST("/hook", api.PostHook)
+		own.Handle(apiBase, http.MethodPost, "/hook", api.PostHook)
 
 		stream := apiBase.Group("/stream")
 		{

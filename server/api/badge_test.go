@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -84,13 +85,19 @@ func TestBadgeVisibility(t *testing.T) {
 		name       string
 		visibility model.RepoVisibility
 		user       *model.User
+		perm       *model.Perm
 		want       int
 	}{
-		{"public to a guest", model.VisibilityPublic, nil, http.StatusOK},
-		{"private to a guest", model.VisibilityPrivate, nil, http.StatusNotFound},
-		{"internal to a guest", model.VisibilityInternal, nil, http.StatusNotFound},
-		{"private to an admin", model.VisibilityPrivate, &model.User{ID: 1, Login: "root", Admin: true}, http.StatusOK},
-		{"private to a user who may not read it", model.VisibilityPrivate, &model.User{ID: 2, Login: "u"}, http.StatusNotFound},
+		{"public to a guest", model.VisibilityPublic, nil, nil, http.StatusOK},
+		{"private to a guest", model.VisibilityPrivate, nil, nil, http.StatusNotFound},
+		{"internal to a guest", model.VisibilityInternal, nil, nil, http.StatusNotFound},
+		{"private to an admin", model.VisibilityPrivate, &model.User{ID: 1, Login: "root", Admin: true}, nil, http.StatusOK},
+		{"private to a user who may not read it", model.VisibilityPrivate, &model.User{ID: 2, Login: "u"}, nil, http.StatusNotFound},
+		{"internal to a user", model.VisibilityInternal, &model.User{ID: 3, Login: "in"}, nil, http.StatusOK},
+		{
+			"private to a user who may pull it", model.VisibilityPrivate, &model.User{ID: 4, Login: "puller"},
+			&model.Perm{UserID: 4, RepoID: 7, Pull: true, Synced: time.Now().Unix()}, http.StatusOK,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", Visibility: tc.visibility}
@@ -100,7 +107,11 @@ func TestBadgeVisibility(t *testing.T) {
 			}{{"/api/badges/7/status.svg", GetBadge}, {"/api/badges/7/cc.xml", GetCC}} {
 				st := store_mocks.NewMockStore(t)
 				st.On("GetRepo", int64(7)).Return(repo, nil)
-				st.On("PermFind", mock.Anything, repo).Return(nil, types.ErrRecordNotExist).Maybe()
+				if tc.perm != nil {
+					st.On("PermFind", tc.user, repo).Return(tc.perm, nil)
+				} else {
+					st.On("PermFind", mock.Anything, repo).Return(nil, types.ErrRecordNotExist).Maybe()
+				}
 				st.On("GetPipelineBadge", repo, mock.Anything, mock.Anything).
 					Return(&model.Pipeline{Number: 42, Status: model.StatusSuccess}, nil).Maybe()
 				st.On("GetPipelineList", repo, mock.Anything, mock.Anything).

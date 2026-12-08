@@ -30,6 +30,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
@@ -96,15 +97,23 @@ func (env *ServerEnv) apiURL() string {
 }
 
 // OwnerToken is the personal token of the fixture owner, who is given a
-// hash to sign it with.
+// secret to sign it with.
 func (env *ServerEnv) OwnerToken(t *testing.T) string {
+	t.Helper()
+	return env.ownerSigned(t, token.UserToken)
+}
+
+// ownerSigned is a token of the type of the fixture owner, who is given a
+// secret to sign it with.
+func (env *ServerEnv) ownerSigned(t *testing.T, typ token.Type) string {
 	t.Helper()
 	owner := env.Fixtures.Owner
 	if owner.Hash == "" {
-		owner.Hash = "e2e-owner-hash"
-		require.NoError(t, env.Store.UpdateUser(owner))
+		hash, err := env.Store.UserResetSecret(owner.ID, time.Now().Unix())
+		require.NoError(t, err)
+		owner.Hash = hash
 	}
-	tok := token.New(token.UserToken)
+	tok := token.New(typ)
 	tok.Set("user-id", strconv.FormatInt(owner.ID, 10))
 	signed, err := tok.Sign(owner.Hash)
 	require.NoError(t, err)
@@ -115,6 +124,17 @@ func (env *ServerEnv) OwnerToken(t *testing.T) string {
 func (env *ServerEnv) OwnerClient(t *testing.T) woodpecker.Client {
 	t.Helper()
 	return woodpecker.NewClient(env.APIURL(t), &http.Client{Transport: &bearer{token: env.OwnerToken(t)}})
+}
+
+// OwnerBrowserClient is a woodpecker-go client of APIURL as the web
+// browser of the fixture owner: its session cookie and its csrf token. It
+// makes bot tokens, which a personal token may not.
+func (env *ServerEnv) OwnerBrowserClient(t *testing.T) woodpecker.Client {
+	t.Helper()
+	sess := env.ownerSigned(t, token.SessToken)
+	csrf, err := session.CsrfToken(env.Fixtures.Owner)
+	require.NoError(t, err)
+	return woodpecker.NewClient(env.APIURL(t), &http.Client{Transport: &browser{session: sess, csrf: csrf}})
 }
 
 // BotClient is a woodpecker-go client of APIURL with the bot token.
@@ -137,5 +157,16 @@ type bearer struct{ token string }
 func (b *bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// browser authenticates a request as a web browser does: by the session
+// cookie, with the csrf token.
+type browser struct{ session, csrf string }
+
+func (b *browser) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.AddCookie(&http.Cookie{Name: "user_sess", Value: b.session})
+	req.Header.Set("X-CSRF-TOKEN", b.csrf)
 	return http.DefaultTransport.RoundTrip(req)
 }

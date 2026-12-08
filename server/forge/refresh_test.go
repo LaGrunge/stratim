@@ -89,14 +89,14 @@ func TestRefresh_ExpiredToken(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUser", user).Return(nil)
+	mockStore.On("UpdateUserCols", user, mock.Anything).Return(nil)
 
 	forge.Refresh(t.Context(), f, mockStore, user)
 
 	assert.Equal(t, "new-access-token", user.AccessToken)
 	assert.Equal(t, "new-refresh-token", user.RefreshToken)
 	mockRefresher.AssertCalled(t, "Refresh", mock.Anything, user)
-	mockStore.AssertCalled(t, "UpdateUser", user)
+	mockStore.AssertCalled(t, "UpdateUserCols", user, []string{"access_token", "refresh_token", "expiry"})
 }
 
 func TestRefresh_ExpiredTokenNoUpdate(t *testing.T) {
@@ -114,8 +114,8 @@ func TestRefresh_ExpiredTokenNoUpdate(t *testing.T) {
 	forge.Refresh(t.Context(), f, mockStore, user)
 
 	mockRefresher.AssertCalled(t, "Refresh", mock.Anything, user)
-	// UpdateUser should NOT be called when Refresh returns false
-	mockStore.AssertNotCalled(t, "UpdateUser", mock.Anything)
+	// UpdateUserCols should NOT be called when Refresh returns false
+	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
 }
 
 func TestRefresh_ConcurrentRefreshSerialized(t *testing.T) {
@@ -140,7 +140,7 @@ func TestRefresh_ConcurrentRefreshSerialized(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUser", mock.Anything).Return(nil)
+	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 
 	const numGoroutines = 10
 	var wg sync.WaitGroup
@@ -203,8 +203,8 @@ func TestRefresh_ConcurrentRefreshError(t *testing.T) {
 		assert.Equal(t, "old-access-token", users[i].AccessToken, "user[%d] token should be unchanged after error", i)
 	}
 
-	// Store.UpdateUser should NOT be called on error
-	mockStore.AssertNotCalled(t, "UpdateUser", mock.Anything)
+	// Store.UpdateUserCols should NOT be called on error
+	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
 }
 
 func TestRefresh_StaleCopyUsesStoredToken(t *testing.T) {
@@ -222,7 +222,7 @@ func TestRefresh_StaleCopyUsesStoredToken(t *testing.T) {
 
 	// Refreshing again would reuse a rotated (single-use) refresh token.
 	mockRefresher.AssertNotCalled(t, "Refresh", mock.Anything, mock.Anything)
-	mockStore.AssertNotCalled(t, "UpdateUser", mock.Anything)
+	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
 	assert.Equal(t, "valid-access-token", user.AccessToken)
 	assert.Equal(t, "valid-refresh-token", user.RefreshToken)
 }
@@ -246,7 +246,7 @@ func TestRefresh_StoreReloadFails(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUser", user).Return(nil)
+	mockStore.On("UpdateUserCols", user, mock.Anything).Return(nil)
 
 	forge.Refresh(t.Context(), f, mockStore, user)
 
@@ -265,5 +265,5 @@ func TestRefresh_NonRefresherForge(t *testing.T) {
 
 	// Token should be unchanged
 	assert.Equal(t, "old-access-token", user.AccessToken)
-	mockStore.AssertNotCalled(t, "UpdateUser", mock.Anything)
+	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
 }

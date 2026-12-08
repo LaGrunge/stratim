@@ -23,7 +23,7 @@ Every other route answers a bot token with 403, among them the whole API outside
 
 A bot token may do what its scope allows, on the repositories it is restricted to, and never more than its owner may: a restart or a cancel needs the owner's push access to the repository, the events, waits and steps are those of the repositories the owner may read. A token restricted to some repositories gets the events of those only, and 404 for the others on every route. A token is never an admin, even when its owner is: it acts with the permissions its owner has on each repository. The token of an admin has to name its repositories; a token that names none is refused once its owner becomes an admin.
 
-A token lives 30 days unless you choose otherwise, at most 365. Once it expired or was revoked, it is refused with 401, and a stream open with it ends within a minute with an `error` event, `unauthorized`. Revoking a token does not touch your other tokens, nor resetting your personal access token your bot tokens. At most 20 tokens of a user may be active at once.
+A token lives 30 days unless you choose otherwise, at most 365. Once it expired or was revoked, it is refused with 401, and a stream open with it ends within a minute with an `error` event, `unauthorized`. Revoking a token does not touch your other tokens. Resetting your personal access token revokes all your bot tokens. At most 20 tokens of a user may be active at once.
 
 ## Sending the token
 
@@ -33,7 +33,7 @@ Send the token in the `X-Stratim-Token` header:
 curl -N -H "X-Stratim-Token: $STRATIM_BOT_TOKEN" "$SERVER/api/v2/events?repo=owner/name"
 ```
 
-`Authorization: Bearer stb_…` works too, the scheme in any case, where no proxy in front of the server uses that header for its own authentication. A request that carries a bot token is authenticated by it alone: a cookie or another token next to it is not looked at, and a wrong token is refused with 401 rather than served as a guest. Any `X-Stratim-Token` header makes a request one of a bot token: empty, given twice, or not starting with `stb_`, it is refused with 401.
+`Authorization: Bearer stb_…` works too, the scheme in any case, where no proxy in front of the server uses that header for its own authentication. A request that carries a bot token is authenticated by it alone: a cookie next to it is not looked at, an `X-Stratim-Token` header with an `Authorization` header too, whatever it holds, is refused with 401, and so is a wrong token, rather than served as a guest. Any `X-Stratim-Token` header makes a request one of a bot token: empty, given twice, or not starting with `stb_`, it is refused with 401.
 
 A bot token in the query (`?access_token=stb_…`) is refused, so that clients do not send it there, where it ends up in the logs of proxies; revoke a token that was sent that way.
 
@@ -41,7 +41,7 @@ The CLI and the Go client (`woodpecker-go`) send a token that starts with `stb_`
 
 ### Behind a proxy
 
-A proxy in front of the server has to pass the `X-Stratim-Token` header unchanged on the requests under `/api/v2/`, and let them take as long as a [long poll or a stream](../30-administration/10-configuration/10-server.md#long-polls-and-streams) does. A proxy that authenticates the users of the web UI itself, with the `Authorization` header, can let through without its own authentication the requests under `/api/v2/` whose `X-Stratim-Token` header is one value matching `^stb_`: the server refuses any of them whose token is not a valid bot token, and every route of `/api/v2/` needs a login. Bot clients behind such a proxy use `X-Stratim-Token`, not `Authorization`.
+A proxy in front of the server has to pass the `X-Stratim-Token` header unchanged on the requests under `/api/v2/`, and let them take as long as a [long poll or a stream](../30-administration/10-configuration/10-server.md#long-polls-and-streams) does. A proxy that authenticates the users of the web UI itself, with the `Authorization` header, can let through without its own authentication the requests under `/api/v2/` whose `X-Stratim-Token` header is one value matching `^stb_`: the server refuses any of them whose token is not a valid bot token, and every route of `/api/v2/` needs a login. Bot clients behind such a proxy use `X-Stratim-Token`, not `Authorization`, and the proxy must not add an `Authorization` header of its own to their requests.
 
 For the client's address in the audit, set `STRATIM_TRUSTED_PROXIES` to the addresses of the proxies, see [trusted proxies](../30-administration/10-configuration/10-server.md#trusted-proxies).
 
@@ -60,4 +60,4 @@ The calls are kept 30 days; `STRATIM_BOT_TOKEN_AUDIT_RETENTION` (at least `1h`) 
 | `DELETE /api/v2/bot-tokens/{token_id}`    | revokes a token; it stays listed                                                                                                                                                           |
 | `GET /api/v2/bot-tokens/{token_id}/calls` | the latest calls of a token, newest first, a page at a time: `limit` up to 1000, `cursor`; each with the `http_status` it was answered with                                                |
 
-These need your login or personal access token. The server keeps only a hash of each token. Times are RFC 3339 in UTC (`created_at`, `expires_at`, `last_used_at`, `revoked_at`, the last two left out until it is so), and errors are those of [API v2](95-events-api.md#errors).
+Creating a token needs the session of the web UI: a personal access token, or a bot token, is refused with 403, so a program cannot make itself new tokens. Listing and revoking tokens and reading their calls need your login or personal access token. The server keeps only a hash of each token. Times are RFC 3339 in UTC (`created_at`, `expires_at`, `last_used_at`, `revoked_at`, the last two left out until it is so), and errors are those of [API v2](95-events-api.md#errors).

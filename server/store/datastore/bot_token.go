@@ -38,28 +38,24 @@ const (
 )
 
 // BotTokenCreate stores a new bot token unless its owner has maxActive
-// active ones at now (unix seconds) already: types.ErrBotTokenLimit then.
-// The owner's row is locked meanwhile, so that two creations at once do
-// not both pass the count.
-func (s storage) BotTokenCreate(token *model.BotToken, maxActive int, now int64) error {
+// active ones at now (unix seconds) already, types.ErrBotTokenLimit then,
+// or their secret is not ownerHash, types.ErrUserSecretChanged then. The
+// owner's row is locked meanwhile, so that two creations at once do not
+// both pass the count and a creation does not outlive a reset of the
+// secret it was asked with.
+func (s storage) BotTokenCreate(token *model.BotToken, ownerHash string, maxActive int, now int64) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
 		if err := sess.Begin(); err != nil {
 			return lockErr(err)
 		}
-		owner := sess.ID(token.OwnerID)
-		switch s.engine.Dialect().URI().DBType {
-		case schemas.MYSQL, schemas.POSTGRES:
-			owner = owner.ForUpdate()
-		default: // sqlite: one write at a time
-		}
-		exist, err := owner.Exist(new(model.User))
+		owner, err := s.lockUser(sess, token.OwnerID)
 		if err != nil {
-			return lockErr(err)
+			return err
 		}
-		if !exist {
-			return types.ErrRecordNotExist
+		if ownerHash == "" || owner.Hash != ownerHash {
+			return types.ErrUserSecretChanged
 		}
 		active, err := sess.Where("owner_id = ? AND revoked = 0 AND expires > ?", token.OwnerID, now).Count(new(model.BotToken))
 		if err != nil {

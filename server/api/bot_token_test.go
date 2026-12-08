@@ -37,6 +37,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
@@ -310,15 +311,10 @@ func TestEventsV2EndsWhenTheBotTokenIsRevoked(t *testing.T) {
 	c := env.connect(t, "", botAuth(bot.Token))
 	require.Equal(t, "hello", c.next(t).event)
 
-	// a reset of the owner's personal token is not of the bot token
-	user, err := env.store.GetUser(env.user.ID)
-	require.NoError(t, err)
-	user.Hash = "h1-reset"
-	require.NoError(t, env.store.UpdateUser(user))
 	env.fail(env.mine, env.pipeline(t, env.mine, 1))
 	assert.Equal(t, "pipeline.started", c.next(t).event, "the stream goes on")
 
-	_, err = env.store.BotTokenRevoke(bot.ID, time.Now().Unix())
+	_, err := env.store.BotTokenRevoke(bot.ID, time.Now().Unix())
 	require.NoError(t, err)
 	var f sseFrame
 	for f = c.next(t); f.event != "end"; f = c.next(t) {
@@ -326,6 +322,23 @@ func TestEventsV2EndsWhenTheBotTokenIsRevoked(t *testing.T) {
 	assert.Contains(t, f.data, `"code":"unauthorized"`)
 	_, open := <-c.frames
 	assert.False(t, open, "the stream ends")
+}
+
+// A reset of the owner's secret revokes their bot tokens, which ends a
+// stream of one.
+func TestEventsV2EndsWhenTheOwnerResetsTheSecret(t *testing.T) {
+	env := newEventsV2Env(t)
+	view.AccessTTL = 100 * time.Millisecond
+	bot := env.createBot(t, BotTokenRequest{Name: "watcher", Scopes: []model.BotScope{model.BotScopeRead}})
+	c := env.connect(t, "", botAuth(bot.Token))
+	require.Equal(t, "hello", c.next(t).event)
+
+	_, err := env.store.UserResetSecret(env.user.ID, time.Now().Unix())
+	require.NoError(t, err)
+	var f sseFrame
+	for f = c.next(t); f.event != "end"; f = c.next(t) {
+	}
+	assert.Contains(t, f.data, `"code":"unauthorized"`)
 }
 
 func TestWaitV2BotToken(t *testing.T) {
@@ -483,7 +496,7 @@ func TestWaitV2EndsWhenTheBotTokenExpires(t *testing.T) {
 	require.NoError(t, env.store.BotTokenCreate(&model.BotToken{
 		OwnerID: env.user.ID, Name: "short", Hash: hash, Prefix: shown, Scopes: []model.BotScope{model.BotScopeRead},
 		Created: time.Now().Unix(), Expires: time.Now().Add(time.Second).Unix(),
-	}, 20, time.Now().Unix()))
+	}, env.user.Hash, 20, time.Now().Unix()))
 	p := env.pipeline(t, env.mine, 1)
 
 	started := time.Now()
@@ -527,4 +540,30 @@ func TestBotTokensPaged(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, status, query)
 		assert.Contains(t, string(body), `"code":"invalid_request"`, query)
 	}
+}
+
+// resetsBeforeCreate is a store whose owner resets their secret right
+// before a bot token of theirs is created.
+type resetsBeforeCreate struct {
+	store.Store
+}
+
+func (s resetsBeforeCreate) BotTokenCreate(token *model.BotToken, ownerHash string, maxActive int, now int64) error {
+	if _, err := s.UserResetSecret(token.OwnerID, now); err != nil {
+		return err
+	}
+	return s.Store.BotTokenCreate(token, ownerHash, maxActive, now)
+}
+
+// A creation of a bot token that a reset of the secret overtakes is
+// refused: no bot token outlives the reset.
+func TestBotTokenCreateRacingAReset(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.wrap = func(s store.Store) store.Store { return resetsBeforeCreate{s} }
+	status, body := env.call(t, http.MethodPost, "/api/v2/bot-tokens", browserAuth(t, env.user),
+		BotTokenRequest{Name: "late", Scopes: []model.BotScope{model.BotScopeRead}})
+	assert.Equal(t, http.StatusUnauthorized, status, string(body))
+	tokens, err := env.store.BotTokenList(env.user.ID, 0, 10)
+	require.NoError(t, err)
+	assert.Empty(t, tokens)
 }
