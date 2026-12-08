@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -63,6 +64,9 @@ func GetBadge(c *gin.Context) {
 
 	if err != nil {
 		handleDBError(c, err)
+		return
+	}
+	if !badgeReadable(c, _store, repo) {
 		return
 	}
 
@@ -186,6 +190,9 @@ func GetCC(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
+	if !badgeReadable(c, _store, repo) {
+		return
+	}
 
 	pipelines, err := _store.GetPipelineList(repo, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}}, nil)
 	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
@@ -201,4 +208,20 @@ func GetCC(c *gin.Context) {
 	url := links.PipelinePageURL(server.Config.Server.Host, repo.ID, repo.Owner, repo.Name, pipelines[0].Number, 0)
 	cc := ccmenu.New(repo, pipelines[0], url)
 	c.XML(http.StatusOK, cc)
+}
+
+// badgeReadable tells whether the caller may read the repo of a badge: it
+// answers 404 itself if not, as for a repo that does not exist.
+func badgeReadable(c *gin.Context, s store.Store, repo *model.Repo) bool {
+	readable, err := session.PrincipalOf(c).CanReadStored(s, repo)
+	if err != nil {
+		log.Error().Err(err).Int64("repo", repo.ID).Msg("cannot check who may read the repo of a badge")
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return false
+	}
+	if !readable {
+		c.AbortWithStatus(http.StatusNotFound)
+		return false
+	}
+	return true
 }

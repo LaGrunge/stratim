@@ -258,7 +258,7 @@ func TestEventStreamSSEStreamsEachEvent(t *testing.T) {
 	require.Equal(t, ": ping", next())
 	time.Sleep(50 * time.Millisecond)
 
-	repo := &model.Repo{ID: 1}
+	repo := &model.Repo{ID: 1, Visibility: model.VisibilityPublic}
 	statuses := []model.StatusValue{model.StatusPending, model.StatusRunning, model.StatusSuccess}
 	// distinct pipelines: queued updates of one pipeline may be coalesced
 	for i, status := range statuses {

@@ -154,7 +154,7 @@ func (p *impl) PublishWorkflowEvent(c context.Context, repo *model.Repo, pipelin
 // own, and the public one for a public repo.
 func topicsOf(repo *model.Repo) pubsub.Topics {
 	topics := pubsub.Topics{pubsub.GetRepoTopic(repo): struct{}{}}
-	if !repo.IsSCMPrivate {
+	if repo.Visibility == model.VisibilityPublic {
 		topics[pubsub.PublicTopic] = struct{}{}
 	}
 	return topics

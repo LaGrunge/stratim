@@ -16,9 +16,11 @@ package api
 
 import (
 	"encoding/base32"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -269,10 +271,7 @@ func DeleteToken(c *gin.Context) {
 	_store := store.FromContext(c)
 
 	user := session.User(c)
-	user.Hash = base32.StdEncoding.EncodeToString(
-		random.GetRandomBytes(32),
-	)
-	if err := _store.UpdateUser(user); err != nil {
+	if err := resetUserHash(_store, user, time.Now()); err != nil {
 		c.String(http.StatusInternalServerError, "Error revoking tokens. %s", err)
 		return
 	}
@@ -285,4 +284,35 @@ func DeleteToken(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusOK, tokenString)
+}
+
+// botTokensPage is how many bot tokens resetUserHash revokes at a time.
+const botTokensPage = 100
+
+// resetUserHash gives the user a new secret, which ends their personal
+// token and their sessions, and revokes all their bot tokens at now.
+func resetUserHash(s store.Store, user *model.User, now time.Time) error {
+	user.Hash = base32.StdEncoding.EncodeToString(random.GetRandomBytes(32))
+	if err := s.UpdateUser(user); err != nil {
+		return err
+	}
+	var before int64
+	for {
+		tokens, err := s.BotTokenList(user.ID, before, botTokensPage)
+		if err != nil {
+			return fmt.Errorf("list the bot tokens of user %d: %w", user.ID, err)
+		}
+		for _, t := range tokens {
+			if t.Status(now) != model.BotTokenActive {
+				continue
+			}
+			if _, err := s.BotTokenRevoke(t.ID, now.Unix()); err != nil {
+				return fmt.Errorf("revoke bot token %d: %w", t.ID, err)
+			}
+		}
+		if len(tokens) < botTokensPage {
+			return nil
+		}
+		before = tokens[len(tokens)-1].ID
+	}
 }
