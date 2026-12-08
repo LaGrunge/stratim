@@ -20,9 +20,10 @@ import { appendFileSync } from 'node:fs';
 
 /**
  * The gate of the budgets of about 100 ms with the CPU 4× slower, until U4b
- * makes room under them: the median of the runs may be at most this.
+ * makes room under them: the median of the runs may be at most this. CI
+ * sets GATE_AT_4X to its agents' (slower: main measures about 155 ms there).
  */
-export const GATE_AT_4X = 130;
+export const GATE_AT_4X = Number(process.env.GATE_AT_4X) || 130;
 
 /**
  * Tells a measure. limit is its budget; gate the most the perf workflow
