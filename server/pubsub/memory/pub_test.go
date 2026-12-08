@@ -292,8 +292,7 @@ func waitForSubscribers(t *testing.T, broker pubsub.PubSub, n int) {
 // is gone.
 func TestListened(t *testing.T) {
 	ps := New()
-	l, ok := ps.(pubsub.Listened)
-	assert.True(t, ok)
+	l := ps
 	assert.False(t, l.Listened(pubsub.Topics{"a": {}}))
 
 	ctx, cancel := context.WithCancelCause(t.Context())

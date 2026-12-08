@@ -538,21 +538,34 @@ func TestPipelineKeepsManyErrors(t *testing.T) {
 	repo, err := store.GetRepoName("o/r")
 	require.NoError(t, err)
 
-	p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusPending}
-	require.NoError(t, store.CreatePipeline(p))
+	var warnings []*pipeline_errors.PipelineError
 	for i := range 1000 {
-		p.Errors = append(p.Errors, &pipeline_errors.PipelineError{
+		warnings = append(warnings, &pipeline_errors.PipelineError{
 			Type: pipeline_errors.PipelineErrorTypeBadHabit, IsWarning: true,
 			Message: "Consider adding a `when` block with an `event` filter to this step or the entire workflow",
 			Data:    &pipeline_errors.BadHabitErrorData{File: "w.yaml", Field: fmt.Sprintf("steps.s%04d", i)},
 		})
 	}
-	require.NoError(t, store.UpdatePipeline(p))
+	// created with them
+	p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusError, Errors: warnings}
+	require.NoError(t, store.CreatePipeline(p))
 	got, err := store.GetPipeline(p.ID)
+	require.NoError(t, err)
+	assert.Len(t, got.Errors, pipeline_errors.MaxKept)
+
+	// updated with them
+	got.Errors = warnings
+	require.NoError(t, store.UpdatePipeline(got))
+	got, err = store.GetPipeline(p.ID)
 	require.NoError(t, err)
 	assert.Len(t, got.Errors, pipeline_errors.MaxKept)
 	assert.Contains(t, got.Errors[len(got.Errors)-1].Message, "more errors and warnings are not kept")
 
+	// and with its status
+	got.Errors = warnings
 	got.Status = model.StatusFailure
 	require.NoError(t, store.UpdatePipelineStatus(got))
+	got, err = store.GetPipeline(p.ID)
+	require.NoError(t, err)
+	assert.Len(t, got.Errors, pipeline_errors.MaxKept)
 }

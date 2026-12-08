@@ -396,31 +396,42 @@ func (b *Board) readHeads(repo *model.Repo) ([]headRow, int64, error) {
 
 // keep reads rows of a kind of a repo, one read of a version and key at a
 // time, and keeps them unless rows of a newer version are kept already. It
-// tells the newest event taken before the read: they have its changes.
+// tells the newest event taken before the read began: they have its
+// changes. A caller that joins a read in flight gets that read's event and
+// time, not its own: the rows are as old as the read.
 func keep[T any](b *Board, repo *model.Repo, kind, key string, of func(*boardEntry) *kept[T], read func() (T, error)) (T, int64, error) {
 	b.mu.Lock()
 	var ver uint64
 	if e, ok := b.repos[repo.ID]; ok {
 		ver = of(e).want
 	}
-	seen := b.seen
 	b.mu.Unlock()
-	at := b.now()
+	type result struct {
+		rows T
+		seen int64
+		at   time.Time
+	}
 	v, err, _ := b.reads.Do(kind+"/"+strconv.FormatInt(repo.ID, 10)+"/"+strconv.FormatUint(ver, 10)+"/"+key, func() (any, error) {
-		return read()
+		b.mu.Lock()
+		r := result{seen: b.seen}
+		b.mu.Unlock()
+		r.at = b.now()
+		var err error
+		r.rows, err = read()
+		return r, err
 	})
 	if err != nil {
 		var none T
 		return none, 0, err
 	}
-	rows, _ := v.(T)
+	r, _ := v.(result)
 	b.mu.Lock()
 	if e, ok := b.repos[repo.ID]; ok {
 		k := of(e)
-		if !k.has || ver > k.ver || (ver == k.ver && !at.Before(k.at)) {
-			k.rows, k.has, k.ver, k.at, k.key, k.seen = rows, true, ver, at, key, seen
+		if !k.has || ver > k.ver || (ver == k.ver && !r.at.Before(k.at)) {
+			k.rows, k.has, k.ver, k.at, k.key, k.seen = r.rows, true, ver, r.at, key, r.seen
 		}
 	}
 	b.mu.Unlock()
-	return rows, seen, nil
+	return r.rows, r.seen, nil
 }

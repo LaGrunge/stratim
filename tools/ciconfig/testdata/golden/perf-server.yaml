@@ -30,16 +30,16 @@ steps:
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/perf_test?parseTime=true
   image: docker.io/golang:1.27
   name: gates
-- commands:
-  - go run ./tools/perfreport comment -in perf-out -section server
-  depends_on:
+- depends_on:
   - gates
-  environment:
-    PERF_GITHUB_TOKEN:
-      from_secret: perf_github_token
   failure: ignore
-  image: docker.io/golang:1.27
+  image: docker.io/lagrunge/stratim-perfreport:next
   name: report
+  settings:
+    in: perf-out
+    section: server
+    token:
+      from_secret: perf_github_token
   when:
     status:
     - success

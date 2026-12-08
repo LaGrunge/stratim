@@ -144,3 +144,44 @@ func TestBoardBehind(t *testing.T) {
 	assert.Equal(t, 2, reads, "too far behind: read again")
 	assert.Equal(t, int64(42), upTo)
 }
+
+// TestBoardJoinedRead: a request that joins a read in flight, after an event
+// the read began before, is told the read's event, not the newer one: the
+// rows have not its changes.
+func TestBoardJoinedRead(t *testing.T) {
+	b, _ := newTestBoard(t, events.NewHub(events.Options{}))
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	keepHeads(b, repo)
+	b.seen = 5
+	started, release := make(chan struct{}), make(chan struct{})
+	read := func() ([]headRow, error) { //nolint:unparam // as keep reads
+		close(started)
+		<-release
+		return []headRow{}, nil
+	}
+	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
+	leader := make(chan int64)
+	go func() {
+		_, seen, _ := keep(b, repo, "heads", "main", of, read)
+		leader <- seen
+	}()
+	<-started
+	b.mu.Lock()
+	b.seen = 9 // an event of another repo: the version stays, the read is joined
+	b.mu.Unlock()
+	joined := make(chan int64)
+	go func() {
+		_, seen, _ := keep(b, repo, "heads", "main", of, func() ([]headRow, error) {
+			t.Error("read again, not joined")
+			return nil, nil
+		})
+		joined <- seen
+	}()
+	time.Sleep(20 * time.Millisecond) // the joiner waits in the read before it ends
+	close(release)
+	assert.Equal(t, int64(5), <-leader)
+	assert.Equal(t, int64(5), <-joined, "as of the read's event")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	assert.Equal(t, int64(5), b.repos[1].heads.seen)
+}

@@ -139,7 +139,7 @@ func (p *impl) PublishWorkflowEvent(c context.Context, repo *model.Repo, pipelin
 	for _, o := range p.observers {
 		o.Observe(repo, pipeline)
 	}
-	if l, ok := p.ps.(pubsub.Listened); ok && !l.Listened(topicsOf(repo)) {
+	if !p.ps.Listened(topicsOf(repo)) {
 		return nil
 	}
 	whole := *pipeline

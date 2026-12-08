@@ -28,6 +28,7 @@ WORK="$(mktemp -d)"
 cleanup() {
   [ -n "${BASE_DIR:-}" ] || git -C "$SRC" worktree remove --force "$WORK/base-tree" >/dev/null 2>&1 || true
   rm -rf "$WORK"
+  git -C "$SRC" worktree prune >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 

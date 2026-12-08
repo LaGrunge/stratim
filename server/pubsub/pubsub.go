@@ -42,11 +42,8 @@ type PubSub interface {
 	// It blocks until the context is done (returning nil) or the subscriber
 	// is dropped (returning ErrSubscriberTooSlow).
 	Subscribe(context.Context, Topics, Receiver) error
-}
-
-// Listened is a PubSub that tells whether anybody is subscribed to one of
-// the topics: a publisher may then spare making a message nobody gets.
-type Listened interface {
+	// Listened tells whether anybody is subscribed to one of the topics: a
+	// publisher may then spare making a message nobody gets.
 	Listened(Topics) bool
 }
 

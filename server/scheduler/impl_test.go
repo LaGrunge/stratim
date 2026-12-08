@@ -16,6 +16,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -41,6 +42,9 @@ func (r *recordingPubSub) Publish(_ context.Context, topics pubsub.Topics, m pub
 func (r *recordingPubSub) Subscribe(context.Context, pubsub.Topics, pubsub.Receiver) error {
 	return nil
 }
+
+// Listened: somebody always listens, the pipeline is published.
+func (r *recordingPubSub) Listened(pubsub.Topics) bool { return true }
 
 // TestPublishPipelineEventKey keys every pipeline event by its pipeline, so a
 // queued older state of the same pipeline can be superseded.
@@ -158,4 +162,41 @@ func TestPublishWorkflowEvent(t *testing.T) {
 	require.Len(t, ps.messages, 1)
 	assert.Contains(t, string(ps.messages[0].Data), `"id":2`, "the whole pipeline is published")
 	assert.Len(t, p.Workflows, 1, "the pipeline given is left as it is")
+}
+
+// TestPublishWorkflowEventTreeFails: the observers have the change, the
+// WebUI's subscribers get nothing and the error is told.
+func TestPublishWorkflowEventTreeFails(t *testing.T) {
+	observer := &recordingObserver{}
+	ps := &listenedPubSub{listened: true}
+	s := NewScheduler(t.Context(), nil, nil, ps, WithPipelineObserver(observer))
+	broken := errors.New("store away")
+	err := s.PublishWorkflowEvent(t.Context(), &model.Repo{ID: 3, IsSCMPrivate: true}, &model.Pipeline{ID: 11},
+		func() ([]*model.Workflow, error) { return nil, broken })
+	require.ErrorIs(t, err, broken)
+	assert.Equal(t, []int64{11}, observer.pipelines)
+	assert.Empty(t, ps.messages)
+}
+
+// TestPublishWorkflowEventPublic: a public repo's pipeline goes to the
+// public topic too, and a subscriber of it alone is one that listens.
+func TestPublishWorkflowEventPublic(t *testing.T) {
+	ps := &topicPubSub{listens: pubsub.PublicTopic}
+	s := NewScheduler(t.Context(), nil, nil, ps)
+	repo := &model.Repo{ID: 3}
+	require.NoError(t, s.PublishWorkflowEvent(t.Context(), repo, &model.Pipeline{ID: 11},
+		func() ([]*model.Workflow, error) { return nil, nil }))
+	require.Len(t, ps.messages, 1, "published")
+	assert.Equal(t, pubsub.Topics{pubsub.PublicTopic: {}, pubsub.GetRepoTopic(repo): {}}, ps.topics)
+}
+
+// topicPubSub records as recordingPubSub does; one topic is listened to.
+type topicPubSub struct {
+	recordingPubSub
+	listens string
+}
+
+func (p *topicPubSub) Listened(topics pubsub.Topics) bool {
+	_, ok := topics[p.listens]
+	return ok
 }

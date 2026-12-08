@@ -23,10 +23,13 @@ BASE="${BASE:-main}"
 BENCH="${BENCH:-^Benchmark(BoardKept|PullSourceOpen|HubFanOut|Encode|DifferObserve|Analyze|FilterWaiting|AssignToWorker|JsonnetMatrix)$}"
 PKGS=(server/view server/events server/explain server/queue pipeline/frontend/builder)
 WORK="$(mktemp -d)"
+# fewer runs a side tell nothing from noise: the gate would pass anything
+[ "$COUNT" -ge 4 ] || { echo "COUNT must be 4 or more, not $COUNT" >&2; exit 2; }
 
 cleanup() {
   git -C "$SRC" worktree remove --force "$WORK/base" >/dev/null 2>&1 || true
   rm -rf "$WORK"
+  git -C "$SRC" worktree prune >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 

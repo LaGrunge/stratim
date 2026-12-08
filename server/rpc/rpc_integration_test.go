@@ -157,6 +157,33 @@ func TestRPCUpdate(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
+	t.Run("the steps of the workflow cannot be listed", func(t *testing.T) {
+		mockStore := store_mocks.NewMockStore(t)
+		mockLogStore := log_mocks.NewMockService(t)
+		origLogStore := server.Config.Services.LogStore
+		server.Config.Services.LogStore = mockLogStore
+		t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
+
+		workflow := defaultWorkflow(model.StatusRunning)
+		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
+		mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
+		mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+		mockStore.On("StepByUUID", "step-uuid-123").Return(defaultStep(model.StatusRunning), nil)
+		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
+		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
+		broken := errors.New("store away")
+		mockStore.On("StepListFromWorkflowFind", workflow).Return(nil, broken)
+
+		rpcInst := newTestRPC(t, mockStore, nil)
+		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
+
+		// the step's state is written; the error is told, as a tree that
+		// could not be read was, and the agent reports it again
+		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100})
+		assert.ErrorIs(t, err, broken)
+		mockStore.AssertCalled(t, "StepReport", mock.Anything, mock.Anything)
+	})
+
 	t.Run("finalizer reports after the pipeline was canceled", func(t *testing.T) {
 		// Cancel kills the pipeline at once but leaves a running workflow and
 		// its pending steps to the agent, whose finalizers run after it.
