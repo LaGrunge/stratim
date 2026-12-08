@@ -72,6 +72,9 @@ type EventsFollowOptions struct {
 	Jitter func(time.Duration) time.Duration
 	// OnReconnect is told each delay before reconnecting, and why.
 	OnReconnect func(delay time.Duration, cause error)
+	// Retryable tells whether an error to connect may go away on its own;
+	// nil is IsRetryableEventsError.
+	Retryable func(error) bool
 }
 
 // FollowedFrameKind tells what a FollowedFrame is.
@@ -155,6 +158,22 @@ func IsRetryableEventsError(err error) bool {
 	return true
 }
 
+// IsRetryableOnceServed tells whether an error to connect to a stream, or to
+// wait, may go away on its own once the server answered the client before:
+// one IsRetryableEventsError tells, or a 404 without an error of API v2,
+// which a proxy answers while the server behind it is recreated. A server
+// that never answered with a 404 does not serve the route.
+func IsRetryableOnceServed(err error) bool {
+	if _, ok := errors.AsType[*EventsGaveUpError](err); ok {
+		return false
+	}
+	if IsRetryableEventsError(err) {
+		return true
+	}
+	clientErr, ok := errors.AsType[*ClientError](err)
+	return ok && clientErr.StatusCode == http.StatusNotFound && clientErr.Code == ""
+}
+
 // EventsBackoff is the delay before the attempt to reconnect after the
 // failures in a row, before jitter: the server's retry delay, doubled for
 // each failure after the first, at most max.
@@ -234,6 +253,9 @@ func NewEventsFollower(client Client, opt EventsFollowOptions) *EventsFollower {
 	}
 	if opt.Jitter == nil {
 		opt.Jitter = FullJitter
+	}
+	if opt.Retryable == nil {
+		opt.Retryable = IsRetryableEventsError
 	}
 	return &EventsFollower{client: client, opt: opt, cursor: opt.LastEventID}
 }
@@ -365,7 +387,7 @@ func (f *EventsFollower) connect(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if !IsRetryableEventsError(err) {
+			if !f.opt.Retryable(err) {
 				return err
 			}
 			if f.failed(err); f.gaveUp != nil {
