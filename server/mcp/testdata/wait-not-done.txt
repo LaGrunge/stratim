@@ -1,4 +1,4 @@
-not done after 30s — call ci_wait again
+WAIT not ended after 30s — call ci_wait again
 pipeline 48213 #1207 running · PR 77 feat/mcp → main · 9f3c2ab · started 10m ago, eta ~3m10s
 lagrunge/stratim · steps 14: 7 ok, 7 to go · https://ci.example/repos/3/pipeline/1207
 next: ci_wait pipeline=48213

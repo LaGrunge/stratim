@@ -190,7 +190,7 @@ func TestWaitStreamed(t *testing.T) {
 	var a rpcAnswer
 	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(data)), &a))
 	assert.JSONEq(t, `7`, string(a.ID))
-	assert.Contains(t, string(a.Result), "done: pipeline_finished")
+	assert.Contains(t, string(a.Result), "END success")
 
 	// a short wait, or a client that takes no stream: JSON
 	w = h.rpc(`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"ci_wait","arguments":{"pipeline":48190,"timeout_s":600}}}`, "Accept", "application/json")

@@ -73,7 +73,7 @@ func TestSDKClient(t *testing.T) {
 	// a long wait, streamed
 	res, err = session.CallTool(ctx, &mcp_sdk.CallToolParams{Name: "ci_wait", Arguments: map[string]any{"pipeline": 48190, "timeout_s": 300}})
 	require.NoError(t, err)
-	assert.Contains(t, textOf(t, res), "done: pipeline_finished")
+	assert.Contains(t, textOf(t, res), "END success\n")
 
 	require.NoError(t, session.Ping(ctx, nil))
 }

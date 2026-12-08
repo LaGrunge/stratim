@@ -27,7 +27,7 @@ The events the condition is decided on are followed whatever `--severity` says: 
 
 ## Output
 
-The first line tells what is watched, the last one the exit code and why; each line in between is one event:
+The first line tells what is watched, the one before the last the exit code and why, the last one the verdict alone; each line in between is one event:
 
 ```text
 03:09:59  watch              -  running  owner/name #345 (pipeline 812) until failed, events from notice
@@ -36,7 +36,10 @@ The first line tells what is watched, the last one the exit code and why; each l
 03:12:10  step.explained     build/test  failure  cause gtest/high: gtest: Rowgroup.SerializeNulls failed at rowgroup-tests.cpp:211
           untrusted log| /src/tests/rowgroup-tests.cpp:211: Failure
 03:12:10  done               -  failure  exit 1: #345 build/test failure after 31s, exit 1
+MET failed
 ```
+
+The verdict is worded as the first line of the MCP tool `ci_wait`: `END <status>` when the pipeline ended (`END success`, `END failure`, `END killed`...), `MET failed` or `MET stalled` when the condition of `--exit-on` was met before the end. A watch that ends without a verdict line could not run to its end: see the exit code.
 
 A line reads `<time> <type> <workflow/step> <status> <summary>`, separated by two spaces, with `-` for what it has none of. The time is the event's, in the local time zone. Besides the [event types](../20-usage/95-events-api.md#events), the types are `watch`, `summary` (the summary of the pipeline when the watch started, after a reset, and at `--level summary` when it changed), `reset` and `done`.
 

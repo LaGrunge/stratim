@@ -3,3 +3,4 @@
 03:21:00  step.resumed       build/lint  running  #345 build/lint output again after 10m10s
 03:40:00  step.stalled       build/mtr  running  #345 build/mtr no output for 30m0s
 03:09:59  done               -  running  exit 5: #345 build/mtr no output for 30m0s
+MET stalled
