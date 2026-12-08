@@ -54,14 +54,37 @@ Legacy `config.json` support will be removed in the next major release. Run `woo
 
 If no usable current context can be loaded, woodpecker-cli falls back to the legacy `config.json` file in the same configuration directory. `--config` or `WOODPECKER_CONFIG` selects a different legacy file. The legacy JSON accepts `server_url` and `log_level`; its token is also read from the operating system's keyring, not from JSON.
 
-## Precedence
+## Server and token
 
-Command-line flags take precedence over their matching environment variables, and either source takes precedence over stored context or legacy values:
+The server and the token always come from one place, so that a token is never sent to a server it was not given for. The first place that has either of them is taken, and it must have both:
 
-| Flag          | Environment variable   |
-| ------------- | ---------------------- |
-| `--server`    | `WOODPECKER_SERVER`    |
-| `--token`     | `WOODPECKER_TOKEN`     |
-| `--log-level` | `WOODPECKER_LOG_LEVEL` |
+| Place                    | Server              | Token                                       |
+| ------------------------ | ------------------- | ------------------------------------------- |
+| Command-line flags       | `--server`          | `--token`, or `--token-file`                |
+| Stratim variables        | `STRATIM_SERVER`    | `STRATIM_TOKEN`, or `STRATIM_TOKEN_FILE`    |
+| Woodpecker variables     | `WOODPECKER_SERVER` | `WOODPECKER_TOKEN`                          |
+| Stored context or legacy | `server_url`        | the keyring                                 |
 
-The `--config` flag and `WOODPECKER_CONFIG` only choose the legacy configuration file; they do not replace or select a context.
+A server from one place and a token from another, e.g. `STRATIM_SERVER` with `WOODPECKER_TOKEN`, or `--server` alone with the token of the stored context, is refused with `the server and the token come from different places`, naming where each came from. A token and a token file in the same place are refused too. `woodpecker-cli mcp` takes them the same way.
+
+`--token-file` and `STRATIM_TOKEN_FILE` name a file that holds the token, surrounding whitespace ignored. It must be readable by its owner only (`chmod 600`): a file the group or others may read is refused. With `STRATIM_SERVER` and `STRATIM_TOKEN_FILE`, a script or an agent runs the CLI without the token in its environment or command line:
+
+```shell
+install -m 600 /dev/null ~/.config/stratim-token   # then write the token into it
+export STRATIM_SERVER=https://ci.example.test STRATIM_TOKEN_FILE=~/.config/stratim-token
+woodpecker-cli info
+```
+
+For an agent, give a [bot token](../20-usage/96-bot-tokens.md) with the `read` scope, limited to the repositories it works on.
+
+`--log-level` and `WOODPECKER_LOG_LEVEL` take precedence over the log level of the stored context. The `--config` flag and `WOODPECKER_CONFIG` only choose the legacy configuration file; they do not replace or select a context.
+
+## HTTPS
+
+The server address must be `https://`, unless the server is on the same machine (`localhost`, `127.0.0.0/8` or `::1`): the token would otherwise cross the network in the clear. `STRATIM_INSECURE_HTTP=1` allows an `http://` address elsewhere, e.g. on a private test network. `--skip-verify` (`WOODPECKER_SKIP_VERIFY`) keeps https but does not check the server's certificate, and prints a warning to the standard error.
+
+The token is sent only to the scheme and host of the server address. A redirect of the server to another scheme or host is not followed: the command fails with `the server redirects to <url>; set the server to that address`.
+
+## Updates
+
+Stratim's woodpecker-cli does not check for updates and does not contact any other server than yours. `woodpecker-cli update` installs nothing: install a new woodpecker-cli from your Stratim server's release.

@@ -16,10 +16,15 @@ package watch
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +33,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 // runCommand runs "watch" with the args against a server with the repo
@@ -58,6 +64,18 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 		case <-time.After(time.Second):
 		}
 	})
+	var flakyLookups atomic.Int32
+	mux.HandleFunc("/api/repos/7/pipelines/349", func(w http.ResponseWriter, r *http.Request) {
+		if flakyLookups.Add(1) <= 2 {
+			// a server restarting answers 503 twice
+			http.Error(w, "restarting", http.StatusServiceUnavailable)
+			return
+		}
+		pipeline(w, r)
+	})
+	mux.HandleFunc("/api/repos/7/pipelines/350", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	})
 	var lateLookups atomic.Int32
 	mux.HandleFunc("/api/v2/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -78,7 +96,12 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 	mux.Handle("/api/v2/", srv)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
+	return runApp(t, ts.URL, args...)
+}
 
+// runApp runs "watch" with the args against the server at the address.
+func runApp(t *testing.T, server string, args ...string) (int, string, string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	code := -1
 	exiter := cli.OsExiter
@@ -95,7 +118,7 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 		Writer:    &out,
 		ErrWriter: &errOut,
 	}
-	err := app.Run(t.Context(), append([]string{"woodpecker-cli", "--server", ts.URL, "--token", "secret", "watch"}, args...))
+	err := app.Run(t.Context(), append([]string{"woodpecker-cli", "--server", server, "--token", "secret", "watch"}, args...))
 	if code == -1 {
 		code = 0
 		if err != nil {
@@ -157,6 +180,7 @@ func TestCommandFind(t *testing.T) {
 }
 
 func TestCommandErrors(t *testing.T) {
+	quickRetries(t)
 	for _, tc := range []struct {
 		args    []string
 		message string
@@ -190,4 +214,59 @@ func TestCommandErrors(t *testing.T) {
 	code, _, errOut = runCommand(t, &fakeServer{streams: []string{"404"}}, "owner/name", "345")
 	assert.Equal(t, ExitError, code)
 	assert.Contains(t, errOut, "does not serve /api/v2/events (404)")
+}
+
+// quickRetries makes a lookup that failed on the way tried again at once,
+// for 50ms at most.
+func quickRetries(t *testing.T) {
+	t.Helper()
+	transientEvery, transientMaxDelay, transientWait = time.Millisecond, time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { transientEvery, transientMaxDelay, transientWait = time.Second, 15*time.Second, 2*time.Minute })
+}
+
+// TestCommandRetriesTheLookup: a server that answers 5xx or cannot be
+// reached at the start is asked again; one that refuses is not.
+func TestCommandRetriesTheLookup(t *testing.T) {
+	quickRetries(t)
+	transientWait = 5 * time.Second
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "owner/name", "349")
+	assert.Equal(t, ExitSuccess, code, errOut)
+	assert.Equal(t, 2, strings.Count(errOut, "the lookup failed on the way (cannot find pipeline 349: the server answered 503: restarting), trying again in"), errOut)
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
+
+	code, out, errOut = runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "owner/name", "350")
+	assert.Equal(t, ExitError, code)
+	assert.NotContains(t, errOut, "trying again", "a refusal is not tried again")
+	assert.Contains(t, errOut, "the server answered 403")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
+
+	transientWait = 50 * time.Millisecond
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	code, out, errOut = runApp(t, down.URL, "owner/name", "345")
+	assert.Equal(t, ExitError, code)
+	assert.Contains(t, errOut, "the lookup failed on the way", "a server that cannot be reached is tried again")
+	assert.Contains(t, errOut, "connection refused")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out, "and given up on in the end")
+
+	code, _, errOut = runApp(t, down.URL, "--timeout", "100ms", "owner/name", "345")
+	assert.Equal(t, ExitTimeout, code, "the timeout bounds the retries")
+	assert.Contains(t, errOut, "the watch timed out after 100ms")
+}
+
+func TestTransient(t *testing.T) {
+	for err, want := range map[error]bool{
+		nil:                                                            false,
+		errors.New("want a repository"):                                false,
+		&woodpecker.ClientError{StatusCode: 503}:                       true,
+		&woodpecker.ClientError{StatusCode: 404}:                       false,
+		&woodpecker.ClientError{StatusCode: 401}:                       false,
+		&woodpecker.RedirectError{Location: "https://elsewhere"}:       false,
+		&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}:            true,
+		&net.OpError{Op: "dial", Err: &net.DNSError{IsNotFound: true}}: false,
+		context.Canceled:                                               false,
+		io.ErrUnexpectedEOF:                                            true,
+	} {
+		assert.Equal(t, want, transient(err), "%v", err)
+	}
 }

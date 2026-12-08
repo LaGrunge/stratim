@@ -36,6 +36,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -61,9 +62,13 @@ var drainTimeout = 5 * time.Second
 // Bridge passes the messages of an agent to the MCP server of Stratim.
 type Bridge struct {
 	// Server is the address of the server, Token a bot token (stb_...) or
-	// a personal one; without them every tool tells how to set them.
+	// a personal one; without them every tool tells how to set them. A
+	// server that is not https and not on this machine is refused as well.
 	Server string
 	Token  string
+	// Problem, if set, is why there is no server or token, which every tool
+	// tells instead.
+	Problem string
 	// ReadOnly uses the server that offers no tool that changes anything.
 	ReadOnly bool
 	// Repo, if set, is the repo of the checkout, by full name; else it is
@@ -229,8 +234,8 @@ func (b *Bridge) cancel(params json.RawMessage) {
 // handle answers a request of the agent: as the server does, or, when the
 // server cannot be asked, with what to do about it.
 func (b *Bridge) handle(ctx context.Context, msg message, body []byte) {
-	if b.Server == "" || b.Token == "" {
-		b.write(b.unconfigured(msg))
+	if why := b.problem(); why != "" {
+		b.write(b.unconfigured(msg, why))
 		return
 	}
 	answer, err := b.send(ctx, msg, body)
@@ -386,11 +391,26 @@ func (b *Bridge) failed(msg message, err error) []byte {
 }
 
 // notConfigured tells how to set up the bridge.
-const notConfigured = "not configured: no Stratim server or token; run woodpecker-cli setup, or set STRATIM_SERVER and STRATIM_TOKEN"
+const notConfigured = "not configured: no Stratim server or token; run woodpecker-cli setup, or set STRATIM_SERVER " +
+	"with STRATIM_TOKEN_FILE (or STRATIM_TOKEN)"
 
-// unconfigured is the answer of a bridge without a server or a token: it
-// starts, and its one tool tells how to set it up.
-func (b *Bridge) unconfigured(msg message) []byte {
+// problem is why the bridge cannot ask the server, empty if it can.
+func (b *Bridge) problem() string {
+	switch {
+	case b.Problem != "":
+		return "not configured: " + b.Problem
+	case b.Server == "" || b.Token == "":
+		return notConfigured
+	}
+	if err := config.CheckServer(strings.TrimRight(b.Server, "/")); err != nil {
+		return "not configured: " + err.Error()
+	}
+	return ""
+}
+
+// unconfigured is the answer of a bridge that cannot ask the server: it
+// starts, and its one tool tells why and how to set it up.
+func (b *Bridge) unconfigured(msg message, why string) []byte {
 	switch msg.Method {
 	case "initialize":
 		var params struct {
@@ -405,17 +425,17 @@ func (b *Bridge) unconfigured(msg message) []byte {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": make(map[string]any)},
 			"serverInfo":      map[string]string{"name": "stratim", "version": "unconfigured"},
-			"instructions":    "Stratim CI is " + notConfigured,
+			"instructions":    "Stratim CI is " + why,
 		})
 	case "ping":
 		return result(msg.ID, make(map[string]any))
 	case "tools/list":
 		return result(msg.ID, map[string]any{"tools": []any{map[string]any{
-			"name": "ci_status", "description": "Stratim CI is " + notConfigured,
+			"name": "ci_status", "description": "Stratim CI is " + why,
 			"inputSchema": map[string]any{"type": "object"},
 		}}})
 	case "tools/call":
-		return toolError(msg.ID, notConfigured)
+		return toolError(msg.ID, why)
 	}
 	return rpcError(msg.ID, -32601, "unknown method "+msg.Method)
 }
