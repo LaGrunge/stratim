@@ -147,7 +147,7 @@ type Sender struct {
 	resendAt  time.Time      // when the next request of a resent status may go
 	page      int            // candidates read at once
 	noNotes   map[int64]bool // forges told to show no status notes, by ID
-	wg        sync.WaitGroup // senders, for tests
+	wg        sync.WaitGroup // senders, waited for by Wait
 
 	// paced, for tests, learns the turn of each request of a resent status
 	// as the request goes; it is set before the first mark.

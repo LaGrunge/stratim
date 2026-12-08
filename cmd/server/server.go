@@ -120,15 +120,17 @@ func run(ctx context.Context, c *cli.Command) error {
 		}
 	}()
 
-	err = setupEvilGlobals(ctx, c, _store)
+	// the background work, waited for before the store is closed
+	bg := new(background)
+	err = setupEvilGlobals(ctx, bg, c, _store)
 	if err != nil {
 		return fmt.Errorf("can't setup globals: %w", err)
 	}
 	// one end of workflows for an agent's Done, a settle, a cancel (from the
 	// API, a webhook, a cron, a step) and the sweep
 	end := setupWorkflowEnd(_store, prometheus.DefaultRegisterer)
-	startCanceledWorkflowsSweep(ctx, end)
-	if err := startBotTokenAuditPurge(ctx, c, _store); err != nil {
+	startCanceledWorkflowsSweep(ctx, bg, end)
+	if err := startBotTokenAuditPurge(ctx, bg, c, _store); err != nil {
 		return err
 	}
 
@@ -137,11 +139,13 @@ func run(ctx context.Context, c *cli.Command) error {
 
 	log.Info().Msgf("starting Woodpecker server with version '%s'", version.String())
 
-	metric.StartMetricsCollector(ctx, c, _store)
+	bg.Add(metric.StartMetricsCollector(ctx, c, _store))
 	if err := sli.Register(prometheus.DefaultRegisterer); err != nil {
 		return fmt.Errorf("register the SLI metrics: %w", err)
 	}
-	go server.Config.Services.SLO.Run(ctx)
+	// taken now: the global configuration changes when the server stops
+	slo := server.Config.Services.SLO
+	bg.Go(func() { slo.Run(ctx) })
 	if zerolog.GlobalLevel() <= zerolog.DebugLevel || server.Config.Server.Pprof {
 		// only where they are served: they cost a little
 		setupContentionProfiles(c)
@@ -150,6 +154,19 @@ func run(ctx context.Context, c *cli.Command) error {
 	// the statuses not through when the server stopped, in the background
 	server.Config.Services.Statuses.Resend(ctx)
 
+	// the background jobs run; waited for when the server stops, before
+	// the store is closed
+	jobsRunner := server.Config.Services.Jobs
+	serviceWaitingGroup.Go(func() error {
+		jobsRunner.Run(ctx)
+		return nil
+	})
+	// the rest of the background work, waited for too
+	serviceWaitingGroup.Go(func() error {
+		<-ctx.Done()
+		bg.Wait()
+		return nil
+	})
 	// the webhooks kept made into pipelines; waited for when the server
 	// stops, before the store is closed
 	inbox := webhook.New(_store, end, webhook.Options{PullChanged: server.Config.Services.Pulls.Changed})

@@ -17,6 +17,7 @@ package metric
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -38,7 +39,8 @@ var (
 	StepDurationRecord           *prometheus.HistogramVec = nil
 )
 
-func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Store) {
+func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Store) (wait func()) {
+	var wg sync.WaitGroup
 	detailedMetricsEnabled := c.Bool("step-level-metrics")
 	pendingSteps := promauto.NewGauge(prometheus.GaugeOpts{
 		Namespace: "woodpecker",
@@ -99,7 +101,7 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 	// the scheduler is taken once: the collector must not read the global
 	// configuration while it runs, as that changes when the server stops
 	scheduler := server.Config.Services.Scheduler
-	go func() {
+	wg.Go(func() {
 		log.Info().Msg("queue metric collector started")
 
 		for {
@@ -116,8 +118,8 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 			case <-time.After(queueInfoRefreshInterval):
 			}
 		}
-	}()
-	go func() {
+	})
+	wg.Go(func() {
 		log.Info().Msg("store metric collector started")
 
 		for {
@@ -139,5 +141,6 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 			case <-time.After(storeInfoRefreshInterval):
 			}
 		}
-	}()
+	})
+	return wg.Wait
 }
