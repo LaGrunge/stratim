@@ -362,7 +362,7 @@ func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, 
 
 	switch {
 	case e.Type == woodpecker.PipelineFinished:
-		return w.finish(statusCode(e.Status), e.Status, e.Summary), true
+		return w.end(e.Status, e.Summary), true
 	case w.opt.ExitOn == ExitOnFailed && e.Type == woodpecker.StepFailed && !e.Ignored:
 		return w.startFailed(e, e.Status, e.Summary)
 	case w.opt.ExitOn == ExitOnFailed && e.Type == woodpecker.WorkflowFinished && woodpecker.IsFailureStatus(e.Status):
@@ -474,7 +474,7 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 		w.failedStatus, w.failedReason = status, r.Summary
 		return w.finishFailed(nil), true, nil
 	}
-	return w.finish(statusCode(status), status, r.Summary), true, nil
+	return w.end(status, r.Summary), true, nil
 }
 
 // stopped ends a watch whose context ended, or whose stream or check
@@ -515,7 +515,21 @@ func (w *watcher) checkFailed(err error) error {
 
 // finish prints the last line and returns the exit code.
 func (w *watcher) finish(code int, status, summary string) int {
+	return w.verdict("MET "+w.opt.ExitOn, code, status, summary)
+}
+
+// end ends the watch for the end of the pipeline, with the code of its
+// status.
+func (w *watcher) end(status, summary string) int {
+	return w.verdict("END "+clean(status), statusCode(status), status, summary)
+}
+
+// verdict prints the last lines of a watch: the one of its end, and the
+// verdict alone, as ci_wait words it: "END <status>" the pipeline ended,
+// "MET <condition>" the condition of --exit-on was met before the end.
+func (w *watcher) verdict(verdict string, code int, status, summary string) int {
 	w.line(w.now(), "done", "", status, fmt.Sprintf("exit %d: %s", code, summary))
+	fmt.Fprintln(w.opt.Out, verdict)
 	return code
 }
 

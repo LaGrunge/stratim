@@ -413,11 +413,13 @@ var waitTool = &Tool{
 	Name:  "ci_wait",
 	Title: "Wait for CI",
 	Description: "Wait until a pipeline finished (or failed, stalled, a step ended), then tell it as ci_status does. " +
-		"Use after a push instead of polling.",
+		"Use after a push instead of polling. The first line is the verdict: END <status> the pipeline ended, " +
+		"MET <until> the condition is met, NEVER <until> it can no longer be, all final; " +
+		"WAIT means not yet: call ci_wait again, until the first line is no longer WAIT.",
 	Props: []Prop{
 		propPipeline,
 		{Name: "until", Type: "string", Desc: "finished|failed|stalled|step:<name>", Default: func(Defaults) string { return "finished" }},
-		{Name: "timeout_s", Type: "integer", Desc: "at most 1500", Default: func(Defaults) string { return strconv.Itoa(int(WaitDefault / time.Second)) }},
+		{Name: "timeout_s", Type: "integer", Desc: "at most 1500; clients mostly cut a call at about 60", Default: func(Defaults) string { return strconv.Itoa(int(WaitDefault / time.Second)) }},
 	},
 	ReadOnly: true,
 	Lasts: func(args json.RawMessage) time.Duration {
@@ -464,22 +466,45 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 		return "", err
 	}
 	var o out
-	switch {
-	case r.Done && r.Met:
-		line := "done: " + r.Reason
-		if r.StepStatus != "" {
-			line += ", step " + r.StepStatus
-		}
-		o.linef("%s", line)
-	case r.Done:
-		o.linef("done, %s can no longer be: %s", r.Until, r.Reason)
-	case r.Reason == view.WaitStopping:
-		o.linef("not done: the server restarts — call ci_wait again")
-	default:
-		o.linef("not done after %s — call ci_wait again", duration(a.timeout()))
-	}
+	o.linef("%s", waitLine(r, until, a.timeout()))
 	env.status(ctx, &o, &r.Pipeline, r.Done)
 	return o.text(), nil
+}
+
+// waitLine is the first line of a wait, the verdict: its first word is one
+// of END, MET, NEVER and WAIT, so that an agent tells by it alone whether to
+// wait again. END the pipeline ended, whatever was waited for; MET the
+// condition is met before the end; NEVER it can no longer be met; WAIT the
+// window passed or the server restarts.
+func waitLine(r *view.WaitResult, until events.Until, window time.Duration) string {
+	switch {
+	case r.Done && !running(&r.Pipeline):
+		line := "END " + r.Pipeline.Status
+		if until.Kind != events.UntilFinished {
+			if r.Met {
+				line += " · met " + r.Until
+			} else {
+				line += " · " + r.Until + " never came"
+			}
+		}
+		return line + stepStatus(r)
+	case r.Done && r.Met:
+		return "MET " + r.Until + " · " + r.Reason + stepStatus(r)
+	case r.Done:
+		return "NEVER " + r.Until + " · " + r.Reason
+	case r.Reason == view.WaitStopping:
+		return "WAIT the server restarts — call ci_wait again"
+	default:
+		return fmt.Sprintf("WAIT not ended after %s — call ci_wait again", duration(window))
+	}
+}
+
+// stepStatus tells, of until=step:<name>, how the steps of the name ended.
+func stepStatus(r *view.WaitResult) string {
+	if r.StepStatus == "" {
+		return ""
+	}
+	return ", step " + r.StepStatus
 }
 
 var explainTool = &Tool{

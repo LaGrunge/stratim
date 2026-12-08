@@ -103,13 +103,15 @@ func TestCommand(t *testing.T) {
 	code, out, _ := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "owner/name", "345")
 	assert.Equal(t, ExitSuccess, code)
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	require.Len(t, lines, 5)
+	require.Len(t, lines, 6)
 	assert.Contains(t, lines[0], "watch              -  running  owner/name #345 (pipeline 812) until finished, events from notice")
 	assert.Contains(t, lines[4], "done               -  success  exit 0: #345 success after 122s")
+	assert.Equal(t, "END success", lines[5], "the last line is the verdict, as ci_wait words it")
 
 	code, out, _ = runCommand(t, &fakeServer{streams: []string{"failed.sse"}, hold: true}, "--exit-on", "failed", "--level", "summary", "--cause-wait", "0", "7", "last")
 	assert.Equal(t, ExitFailed, code)
 	assert.Contains(t, out, "owner/name #345 (pipeline 812) until failed\n")
+	assert.True(t, strings.HasSuffix(out, "\nMET failed\n"), out)
 
 	code, _, _ = runCommand(t, &fakeServer{streams: []string{"reconnect-2.sse"}, hold: true}, "owner/name")
 	assert.Equal(t, ExitFailed, code, "the latest pipeline")

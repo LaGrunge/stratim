@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -447,4 +448,43 @@ func TestExplainCut(t *testing.T) {
 func TestInternalErrorNotTold(t *testing.T) {
 	assert.Equal(t, "internal: internal error", ErrorText(errors.New("dial tcp 10.0.0.1:3306: connection refused")))
 	assert.Equal(t, "not_found: not found", ErrorText(view.ErrNotFound))
+}
+
+// TestWaitLine pins the verdict of every way a wait ends: an agent decides by
+// the first word alone whether to wait again, so each has to be one of END,
+// MET, NEVER and WAIT, and only WAIT may ask for another call.
+func TestWaitLine(t *testing.T) {
+	ended := view.PipelineView{Status: "failure", FinishedAt: "2026-12-08T10:00:00Z"}
+	running := view.PipelineView{Status: "running"}
+	until := func(s string) events.Until {
+		u, err := events.ParseUntil(s)
+		require.NoError(t, err)
+		return u
+	}
+	for _, tc := range []struct {
+		name  string
+		r     view.WaitResult
+		until string
+		want  string
+	}{
+		{"finished", view.WaitResult{Done: true, Met: true, Reason: "pipeline_finished", Pipeline: ended}, "finished", "END failure"},
+		{"failed at the end", view.WaitResult{Done: true, Met: true, Reason: "pipeline_failed", Pipeline: ended}, "failed", "END failure · met failed"},
+		{"failed never", view.WaitResult{Done: true, Reason: "pipeline_finished", Pipeline: view.PipelineView{Status: "success", FinishedAt: "2026-12-08T10:00:00Z"}}, "failed", "END success · failed never came"},
+		{"step at the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "failure", Pipeline: ended}, "step:test", "END failure · met step:test, step failure"},
+		{"failed before the end", view.WaitResult{Done: true, Met: true, Reason: "step_failed", Pipeline: running}, "failed", "MET failed · step_failed"},
+		{"step before the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "success", Pipeline: running}, "step:build", "MET step:build · step_finished, step success"},
+		{"impossible", view.WaitResult{Done: true, Reason: "step_skipped", Pipeline: running}, "step:deploy", "NEVER step:deploy · step_skipped"},
+		{"restart", view.WaitResult{Reason: view.WaitStopping, Pipeline: running}, "finished", "WAIT the server restarts — call ci_wait again"},
+		{"timeout", view.WaitResult{Reason: view.WaitTimeout, Pipeline: running}, "finished", "WAIT not ended after 50s — call ci_wait again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tc.r
+			r.Until = tc.until
+			got := waitLine(&r, until(tc.until), 50*time.Second)
+			assert.Equal(t, tc.want, got)
+			word, _, _ := strings.Cut(got, " ")
+			assert.Contains(t, []string{"END", "MET", "NEVER", "WAIT"}, word)
+			assert.Equal(t, word == "WAIT", strings.Contains(got, "call ci_wait again"))
+		})
+	}
 }

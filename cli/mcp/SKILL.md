@@ -16,7 +16,12 @@ relative, log text after `|`.
 1. **`ci_status` first.** In a git checkout (with the `stratim-mcp` bridge) no arguments are needed: it tells the
    pipeline of HEAD, or of its branch when HEAD has none yet. Otherwise give `repo` and `pr`, `branch` or `commit`.
    For a failed pipeline it already tells the failed steps and the first cause with its log lines: usually enough.
-2. **After a push, `ci_wait`**, never a loop of `ci_status`. Not done after `timeout_s` means: call it again.
+2. **After a push, wait for the end**, never a loop of `ci_status`, never a polling loop of your own.
+   - With a shell: run `woodpecker-cli pipeline watch <repo> --pr <n>` (or `--commit`, `--branch`) in the background
+     and act when it exits. The exit code (0 success, 1 failure, 2 killed/error...) and the last line, `END <status>`
+     or `MET <condition>`, tell how it went.
+   - With the MCP tools only: `ci_wait`. Its first line is the verdict: `END <status>`, `MET <until>` or
+     `NEVER <until>` are final; `WAIT …` means call `ci_wait` again. Decide by the first word of the first line alone.
 3. **Logs in windows.** `ci_log step=N` gives the lines around the first cause (or the end of a step that did not
    fail). Narrow with `grep`/`regex` and `context`, or `around=line:N`; page with `from` only when needed. Never read
    a whole log.
