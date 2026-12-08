@@ -30,13 +30,13 @@ var GlobalFlags = append([]cli.Flag{
 		Usage:   "path to config file",
 	},
 	&cli.StringFlag{
-		Sources: cli.EnvVars("WOODPECKER_SERVER"),
+		Sources: cli.EnvVars("WOODPECKER_SERVER", "STRATIM_SERVER"),
 		Name:    "server",
 		Aliases: []string{"s"},
 		Usage:   "server address",
 	},
 	&cli.StringFlag{
-		Sources: cli.EnvVars("WOODPECKER_TOKEN"),
+		Sources: cli.EnvVars("WOODPECKER_TOKEN", "STRATIM_TOKEN"),
 		Name:    "token",
 		Aliases: []string{"t"},
 		Usage:   "server auth token",

@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,8 +58,13 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 		case <-time.After(time.Second):
 		}
 	})
+	var lateLookups atomic.Int32
 	mux.HandleFunc("/api/v2/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if q.Get("commit") == "late" && lateLookups.Add(1) > 2 {
+			// the pipeline of a commit just pushed comes at the third lookup
+			q.Set("commit", "abcd")
+		}
 		assert.Equal(t, "1", q.Get("limit"))
 		switch {
 		case q.Get("repo") != "owner/name" && q.Get("repo") != "7":
@@ -117,6 +123,23 @@ func TestCommand(t *testing.T) {
 	assert.Equal(t, ExitFailed, code, "the latest pipeline")
 }
 
+// TestCommandCommitLate: a commit just pushed has no pipeline until the
+// forge's webhook came; --commit looks again for a while instead of failing.
+func TestCommandCommitLate(t *testing.T) {
+	findEvery, findWait = 10*time.Millisecond, time.Second
+	t.Cleanup(func() { findEvery, findWait = 3*time.Second, 2*time.Minute })
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "--commit", "late", "owner/name")
+	assert.Equal(t, ExitSuccess, code)
+	assert.Contains(t, errOut, "no pipeline of commit late yet, looking again in 10ms")
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
+
+	findWait = 50 * time.Millisecond
+	code, out, errOut = runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--commit", "never", "owner/name")
+	assert.Equal(t, ExitError, code)
+	assert.Contains(t, errOut, "no pipeline of commit never")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
+}
+
 // TestCommandFind: --pr, --commit and --branch watch the latest pipeline of
 // a pull request, a commit or a branch.
 func TestCommandFind(t *testing.T) {
@@ -152,8 +175,9 @@ func TestCommandErrors(t *testing.T) {
 		{[]string{"--branch", "main", "other/repo"}, "cannot find the latest pipeline of branch main"},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
-			code, _, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, tc.args...)
+			code, out, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, tc.args...)
 			assert.Equal(t, ExitError, code)
+			assert.Equal(t, "ERROR the watch could not run — see the error\n", out, "a watch that cannot start says so as its verdict")
 			assert.Contains(t, errOut, tc.message)
 			assert.NotContains(t, errOut, "\x1b")
 		})

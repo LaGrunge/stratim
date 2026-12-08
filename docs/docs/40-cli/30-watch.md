@@ -8,7 +8,7 @@ woodpecker-cli pipeline watch owner/name last --exit-on failed
 woodpecker-cli pipeline watch owner/name --pr 57
 ```
 
-The arguments are those of `pipeline show`: the repository, by its full name or id, and the number of the pipeline, or `last` (the default) for the latest one. With `--pr`, `--commit` or `--branch` instead of a number, the watch follows the latest pipeline of the pull request, the commit (its sha or the start of it) or the branch; given together, the latest pipeline that has them all. The watch logs in as the other commands do, with the server and token of the [configuration](./20-configuration.md). It reads the [pipeline events API](../20-usage/95-events-api.md) of the server: a server without it answers 404, and the watch exits with code 3 and says so.
+The arguments are those of `pipeline show`: the repository, by its full name or id, and the number of the pipeline, or `last` (the default) for the latest one. With `--pr`, `--commit` or `--branch` instead of a number, the watch follows the latest pipeline of the pull request, the commit (its sha or the start of it) or the branch; given together, the latest pipeline that has them all. A commit just pushed has no pipeline until the forge's webhook came: with `--commit` the watch looks again every 3 seconds, for 2 minutes at most, before it gives up. The watch logs in as the other commands do, with the server and token of the [configuration](./20-configuration.md); `STRATIM_SERVER` and `STRATIM_TOKEN`, as the MCP bridge takes them, do too. It reads the [pipeline events API](../20-usage/95-events-api.md) of the server: a server without it answers 404, and the watch exits with code 3 and says so.
 
 ## Options
 
@@ -39,7 +39,14 @@ The first line tells what is watched, the one before the last the exit code and 
 MET failed
 ```
 
-The verdict is worded as the first line of the MCP tool `ci_wait`: `END <status>` when the pipeline ended (`END success`, `END failure`, `END killed`...), `MET failed` or `MET stalled` when the condition of `--exit-on` was met before the end. A watch that ends without a verdict line could not run to its end: see the exit code.
+The verdict is worded as the first line of the MCP tool `ci_wait`, and its first word alone tells what to do:
+
+- `END <status>`: the pipeline ended (`END success`, `END failure`, `END killed`...), whatever `--exit-on` waited for; with `--exit-on failed`, `· met failed` or `· failed never came` tells whether a failure came on the way.
+- `MET failed` or `MET stalled`: the condition of `--exit-on` was met before the end.
+- `WAIT …`: the watch timed out (`--timeout`, code 4) or was interrupted (code 130) before the end: watch again.
+- `ERROR …`: the watch could not run (code 3); the error is on the standard error.
+
+A script or an agent reads the exit code, or the last line, without a pipe that would hide the code (`watch ... | tail -1` returns the code of `tail`).
 
 A line reads `<time> <type> <workflow/step> <status> <summary>`, separated by two spaces, with `-` for what it has none of. The time is the event's, in the local time zone. Besides the [event types](../20-usage/95-events-api.md#events), the types are `watch`, `summary` (the summary of the pipeline when the watch started, after a reset, and at `--level summary` when it changed), `reset` and `done`.
 

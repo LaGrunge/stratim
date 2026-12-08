@@ -17,9 +17,13 @@ relative, log text after `|`.
    pipeline of HEAD, or of its branch when HEAD has none yet. Otherwise give `repo` and `pr`, `branch` or `commit`.
    For a failed pipeline it already tells the failed steps and the first cause with its log lines: usually enough.
 2. **After a push, wait for the end**, never a loop of `ci_status`, never a polling loop of your own.
-   - With a shell: run `woodpecker-cli pipeline watch <repo> --pr <n>` (or `--commit`, `--branch`) in the background
-     and act when it exits. The exit code (0 success, 1 failure, 2 killed/error...) and the last line, `END <status>`
-     or `MET <condition>`, tell how it went.
+   - With a shell and `woodpecker-cli` (it takes the bridge's `STRATIM_SERVER`/`STRATIM_TOKEN`): run
+     `woodpecker-cli pipeline watch <owner/name> --commit "$(git rev-parse HEAD)" --timeout 90m > watch.log 2>&1`
+     in the background and act when it exits. A commit just pushed is looked up again until its pipeline comes.
+     The last line of its output is the verdict: `END <status>` the pipeline ended (exit 0 success, 1 failure or
+     timeout, 2 killed, canceled, declined or error), `MET <condition>` the `--exit-on` condition came first (exit 1
+     failed, 5 stalled), `WAIT …` the watch timed out (4) or was interrupted (130): run it again; `ERROR …` it
+     could not run (3): read the error. Do not pipe it into `tail`: the exit code is then lost.
    - With the MCP tools only: `ci_wait`. Its first line is the verdict: `END <status>`, `MET <until>` or
      `NEVER <until>` are final; `WAIT …` means call `ci_wait` again. Decide by the first word of the first line alone.
 3. **Logs in windows.** `ci_log step=N` gives the lines around the first cause (or the end of a step that did not

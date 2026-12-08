@@ -47,6 +47,7 @@ func TestInitialize(t *testing.T) {
 		assert.Equal(t, "stratim", res.ServerInfo["name"])
 		assert.Contains(t, res.Instructions, "ci_status first")
 		assert.Contains(t, res.Instructions, "Restart only when asked")
+		assert.Contains(t, res.Instructions, "called again while the first word of its first line is WAIT", "how to wait, so that no agent misses an end")
 	}
 	h.readOnly = true
 	a := h.answer(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)

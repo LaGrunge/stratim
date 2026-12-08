@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -205,15 +206,22 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	w.header()
 	code, err := w.run(ctx)
 	if err != nil || code < 0 {
-		return exitFor(ctx, opt.Timeout, err)
+		code, err = exitFor(ctx, opt.Timeout, err)
 	}
-	return code, nil
+	if !w.decided {
+		fmt.Fprintln(opt.Out, undecided(code))
+	}
+	return code, err
 }
 
 type watcher struct {
 	client woodpecker.Client
 	target Target
-	opt    Options
+	// endStatus is the status the pipeline ended with, seen while the cause
+	// of a failure was waited for; decided tells a verdict was printed.
+	endStatus string
+	decided   bool
+	opt       Options
 
 	// errMu guards Err, written to by the follower too.
 	errMu sync.Mutex
@@ -350,7 +358,11 @@ func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, 
 	}
 
 	if w.failed != nil {
-		// a failure ended the watch: only its cause is waited for
+		// a failure ended the watch: only its cause is waited for, and
+		// whether the pipeline ended meanwhile, for the verdict
+		if e.Type == woodpecker.PipelineFinished {
+			w.endStatus = e.Status
+		}
 		if e.Type == woodpecker.StepExplained && (w.failed.StepID == 0 || e.StepID == w.failed.StepID) {
 			if w.opt.Level == LevelLine && e.Severity.Rank() < w.opt.Severity.Rank() {
 				w.printEvent(e)
@@ -457,6 +469,11 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 		return 0, false, nil // the cause is waited for
 	}
 	status := r.Pipeline.Status
+	if verdict.Ended(status) {
+		// the pipeline ended: the verdict and the code are of its end,
+		// whatever was met on the way, as ci_wait tells it
+		return w.endMet(status, r.Summary, r.Met), true, nil
+	}
 	if r.Met && w.opt.ExitOn == ExitOnStalled {
 		if r.Event != nil {
 			return w.finish(ExitStalled, r.Event.Status, r.Event.Summary), true, nil
@@ -515,22 +532,45 @@ func (w *watcher) checkFailed(err error) error {
 
 // finish prints the last line and returns the exit code.
 func (w *watcher) finish(code int, status, summary string) int {
-	return w.verdict("MET "+w.opt.ExitOn, code, status, summary)
+	if w.endStatus != "" {
+		// the pipeline ended while the cause of a failure was waited for
+		return w.verdict(verdict.EndLine(w.endStatus, w.opt.ExitOn, true), code, status, summary)
+	}
+	return w.verdict(verdict.Line(verdict.Met, w.opt.ExitOn), code, status, summary)
 }
 
 // end ends the watch for the end of the pipeline, with the code of its
 // status.
 func (w *watcher) end(status, summary string) int {
-	return w.verdict("END "+clean(status), statusCode(status), status, summary)
+	return w.endMet(status, summary, w.opt.ExitOn == ExitOnFailed && woodpecker.IsFailureStatus(status))
+}
+
+// endMet ends the watch for the end of the pipeline, telling whether the
+// condition of --exit-on was met on the way.
+func (w *watcher) endMet(status, summary string, met bool) int {
+	return w.verdict(verdict.EndLine(status, w.opt.ExitOn, met), statusCode(status), status, summary)
 }
 
 // verdict prints the last lines of a watch: the one of its end, and the
-// verdict alone, as ci_wait words it: "END <status>" the pipeline ended,
-// "MET <condition>" the condition of --exit-on was met before the end.
-func (w *watcher) verdict(verdict string, code int, status, summary string) int {
+// verdict alone, as package verdict words it for ci_wait too.
+func (w *watcher) verdict(line string, code int, status, summary string) int {
 	w.line(w.now(), "done", "", status, fmt.Sprintf("exit %d: %s", code, summary))
-	fmt.Fprintln(w.opt.Out, verdict)
+	fmt.Fprintln(w.opt.Out, line)
+	w.decided = true
 	return code
+}
+
+// undecided is the verdict of a watch that could not run to its end, by its
+// exit code: wait again after a timeout or an interrupt, else an error.
+func undecided(code int) string {
+	switch code {
+	case ExitTimeout:
+		return verdict.Line(verdict.Wait, "the watch timed out before the end — watch again")
+	case ExitInterrupted:
+		return verdict.Line(verdict.Wait, "the watch was interrupted — watch again")
+	default:
+		return verdict.Line(verdict.Error, "the watch could not run — see the error")
+	}
 }
 
 // streamSeverity is the least severity to ask the stream for: the events
