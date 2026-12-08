@@ -16,12 +16,9 @@
 // answer on a reload, the matrix of a pull request with 30 attempts, Main's
 // strips, and the keyboard between them and the pipeline page.
 import { test, expect, type Page } from '@playwright/test';
+import { GATE_AT_4X, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
-
-function report(name: string, value: number, limit: number, unit = 'ms') {
-  console.log(`BUDGET ${name} ${value.toFixed(1)}${unit} (budget ${limit}${unit})`);
-}
 
 async function markAt(page: Page, name: string): Promise<number> {
   const h = await page.waitForFunction(
@@ -80,11 +77,11 @@ test.describe('Actions', () => {
     console.log('  app start → content painted:', plain.times.map((t) => t.toFixed(0)).join(', '), 'ms;');
     console.log('  with the CPU 4× slower:', slow.times.map((t) => t.toFixed(0)).join(', '), 'ms');
     report('actions-from-snapshot-app-to-content', plain.median, 100);
-    report('actions-from-snapshot-app-to-content-cpu4x', slow.median, 100);
+    report('actions-from-snapshot-app-to-content-cpu4x', slow.median, 100, 'ms', GATE_AT_4X);
     report('actions-from-snapshot-requests-before-content', 0, 0, '');
     expect(plain.median).toBeLessThan(100);
     // 4× slower: about the budget (parse and paint of a full-HD page); not to grow past it by much
-    expect(slow.median).toBeLessThan(process.env.CI ? 200 : 130);
+    expect(slow.median).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
     await expect(page.getByTestId('pull-3312')).toBeVisible();
     // and the server is asked behind it
     await page.waitForFunction(() =>

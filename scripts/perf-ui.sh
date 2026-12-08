@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+#
+# web-next's speed budgets, of a base (main) and of this tree: the fixture
+# build of each, then their page tests run RUNS times in turns, the order
+# swapped each time, the measures of each run written as JSON lines
+# (BUDGETS_OUT, see web-next/tests/budget.ts). perfreport gates the medians
+# of this tree on their budgets and compares them with the base's: more than
+# 20 % slower and not noise fails, as does a run that lost a measure.
+#
+# The runs' own verdicts are not the gate: a run may miss a budget, the
+# median may not.
+#
+# Needs node with pnpm and the browsers of @playwright/test (its image), and
+# git for the base, or BASE_DIR, the base checked out already. Writes the runs
+# to $PERF_OUT/ui-runs/{base,pr}, and with Go at hand the measures to
+# $PERF_OUT/ui.json (else: perfreport ui -main ... -pr ... after it). RUNS and
+# BASE tune it.
+
+set -euo pipefail
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="${PERF_OUT:-$SRC/perf-out}"
+RUNS="${RUNS:-5}"
+BASE="${BASE:-main}"
+RUNS_DIR="$OUT/ui-runs"
+WORK="$(mktemp -d)"
+
+cleanup() {
+  [ -n "${BASE_DIR:-}" ] || git -C "$SRC" worktree remove --force "$WORK/base-tree" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+rm -rf "$RUNS_DIR"
+mkdir -p "$RUNS_DIR/base" "$RUNS_DIR/pr"
+if [ -z "${BASE_DIR:-}" ]; then
+  git -C "$SRC" fetch --quiet --depth=1 origin "$BASE"
+  git -C "$SRC" worktree add --quiet --detach "$WORK/base-tree" FETCH_HEAD
+  BASE_DIR="$WORK/base-tree"
+fi
+
+# prepare SIDE DIR: a copy of DIR/web-next, its dependencies and its fixture
+# build (with the marks the tests read)
+prepare() {
+  local side="$1" dir="$2"
+  mkdir -p "$WORK/$side"
+  (cd "$dir/web-next" && tar -c --exclude=./node_modules --exclude=./dist --exclude=./dist-fixtures \
+    --exclude=./test-results .) | tar -x -C "$WORK/$side"
+  (cd "$WORK/$side" && pnpm install --frozen-lockfile --silent && pnpm build:fixtures >/dev/null)
+}
+
+# run SIDE N: the budget tests of SIDE once, and the reload of Actions;
+# what failed is told, not fatal
+run() {
+  local side="$1" n="$2"
+  export CI=1 BUDGETS_OUT="$RUNS_DIR/$side/run-$n.jsonl"
+  (cd "$WORK/$side" && pnpm exec playwright test tests/budgets.spec.ts --retries 0 --reporter line) ||
+    echo "a budget test of $side failed in run $n"
+  (cd "$WORK/$side" && pnpm exec playwright test tests/u3.spec.ts -g 'a reload paints' --retries 0 --reporter line) ||
+    echo "the reload of Actions of $side failed in run $n"
+}
+
+prepare base "$BASE_DIR"
+prepare pr "$SRC"
+for i in $(seq "$RUNS"); do
+  echo "run $i of $RUNS"
+  if [ $((i % 2)) -eq 1 ]; then
+    run base "$i"
+    run pr "$i"
+  else
+    run pr "$i"
+    run base "$i"
+  fi
+done
+
+if command -v go >/dev/null; then
+  cd "$SRC"
+  go run ./tools/perfreport ui -main "$RUNS_DIR/base" -pr "$RUNS_DIR/pr" -out "$OUT"
+fi

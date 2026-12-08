@@ -349,7 +349,7 @@ linters:
         text: not its (name|type)
       - linters:
           - mnd
-        path: fixtures|cmd/agent/flags.go|cmd/server/flags.go|pipeline/backend/kubernetes/flags.go|_test.go
+        path: fixtures|^e2e/synth/|cmd/agent/flags.go|cmd/server/flags.go|pipeline/backend/kubernetes/flags.go|_test.go
     paths:
       - third_party$
       - builtin$

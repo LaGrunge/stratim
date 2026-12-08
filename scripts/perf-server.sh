@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#
+# The server's speed gates on MariaDB (STRATIM_E2E_DATASOURCE): the store
+# filled by the code of a base (main), then this tree's server opening and
+# migrating it (TestPerfMigrate), then the budgets of API v2 over a store this
+# tree fills (TestPerfGates). A base without TestPerfSeed yet fills nothing:
+# this tree fills the store it migrates.
+#
+# Needs Go, git with the base fetchable from origin, and the dist directories
+# the server embeds. Writes the measures to $PERF_OUT. BASE tunes it,
+# PERF_SCALE=full makes the nightly scale.
+
+set -euo pipefail
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PERF_OUT="${PERF_OUT:-$SRC/perf-out}"
+BASE="${BASE:-main}"
+WORK="$(mktemp -d)"
+: "${STRATIM_E2E_DATASOURCE:?the gates run on MariaDB}"
+
+cleanup() {
+  git -C "$SRC" worktree remove --force "$WORK/base" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+perf() { go test -tags 'test perf' ./e2e/perf/ -count=1 -timeout 30m -v -run "$1"; }
+
+git -C "$SRC" fetch --quiet --depth=1 origin "$BASE"
+git -C "$SRC" worktree add --quiet --detach "$WORK/base" FETCH_HEAD
+if grep -qs 'func TestPerfSeed' "$WORK"/base/e2e/perf/*_test.go; then
+  echo "the store filled by $BASE"
+  for d in web/dist web-next/dist; do
+    mkdir -p "$WORK/base/$d" && echo test >"$WORK/base/$d/index.html"
+  done
+  # the base's measures are not this tree's: none written
+  (cd "$WORK/base" && PERF_OUT='' perf '^TestPerfSeed$')
+  export PERF_SEEDED=1
+else
+  echo "$BASE fills no store yet: this tree fills the one it migrates"
+fi
+
+cd "$SRC"
+failed=0
+perf '^TestPerfMigrate$' || failed=1
+perf '^TestPerfGates$' || failed=1
+test "$failed" -eq 0

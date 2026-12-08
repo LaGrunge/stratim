@@ -296,7 +296,7 @@ func TestListened(t *testing.T) {
 	assert.True(t, ok)
 	assert.False(t, l.Listened(pubsub.Topics{"a": {}}))
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancelCause(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -304,7 +304,7 @@ func TestListened(t *testing.T) {
 	}()
 	assert.Eventually(t, func() bool { return l.Listened(pubsub.Topics{"a": {}, "b": {}}) }, time.Second, time.Millisecond)
 	assert.False(t, l.Listened(pubsub.Topics{"b": {}}))
-	cancel()
+	cancel(nil)
 	<-done
 	assert.False(t, l.Listened(pubsub.Topics{"a": {}}), "gone with its subscriber")
 }

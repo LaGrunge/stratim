@@ -1,0 +1,53 @@
+crons:
+  nightly:
+    schedule: 0 5 * * *
+    variables:
+      PERF_SCALE: full
+steps:
+- commands:
+  - git fetch --depth=1 origin main
+  - git worktree add --detach perf-base FETCH_HEAD
+  image: docker.io/golang:1.27
+  name: base
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - ./scripts/perf-ui.sh
+  depends_on:
+  - base
+  environment:
+    BASE_DIR: perf-base
+    PERF_OUT: perf-out
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  name: runs
+- commands:
+  - go run ./tools/perfreport ui -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr
+    -out perf-out
+  depends_on:
+  - runs
+  image: docker.io/golang:1.27
+  name: gate
+- commands:
+  - go run ./tools/perfreport comment -in perf-out -section ui
+  depends_on:
+  - gate
+  environment:
+    PERF_GITHUB_TOKEN:
+      from_secret: perf_github_token
+  failure: ignore
+  image: docker.io/golang:1.27
+  name: report
+  when:
+    status:
+    - success
+    - failure
+when:
+- event: pull_request
+  path:
+  - .woodpecker/perf.jsonnet
+  - .woodpecker/ci.libsonnet
+  - scripts/perf-*.sh
+  - tools/perfreport/**
+  - web-next/**
+  - cmd/server/testdata/api-v2.contract.json

@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,19 +285,33 @@ func stepNames(items []*builder.Item, workflow string) []string {
 // syntheticWorkflows are those the nightly synthetic cron runs.
 var syntheticWorkflows = []string{"synthetic-check", "synthetic-logs", "synthetic-parallel-a", "synthetic-parallel-b", "synthetic-stall", "synthetic-tests", "synthetic-timeout"}
 
-// TestCrons: the server makes exactly one cron of .woodpecker/, the
-// synthetic one, nightly at 03:00 UTC.
+// TestCrons: the server makes the crons of .woodpecker/: the synthetic
+// one, nightly at 03:00 UTC, and the perf workflows' after it, one after the
+// other, at the full scale.
 func TestCrons(t *testing.T) {
 	yamls, _ := readConfig(t)
 	crons, err := cronconfig.Desired(yamls, time.Now())
 	require.NoError(t, err)
-	require.Len(t, crons, 1)
-	c := crons[0]
-	assert.Equal(t, "synthetic-check/nightly", c.Name)
-	assert.Equal(t, "synthetic-check", c.Workflow)
-	assert.Equal(t, "0 3 * * *", c.Schedule)
-	assert.Equal(t, "UTC", c.Timezone)
-	assert.Empty(t, c.Variables)
+	want := map[string]string{
+		"synthetic-check/nightly": "0 3 * * *",
+		"perf-server/nightly":     "30 3 * * *",
+		"perf-load/nightly":       "0 4 * * *",
+		"perf-bench/nightly":      "30 4 * * *",
+		"perf-ui/nightly":         "0 5 * * *",
+	}
+	got := make(map[string]string, len(crons))
+	for _, c := range crons {
+		got[c.Name] = c.Schedule
+		assert.Equal(t, "UTC", c.Timezone, c.Name)
+		workflow, _, _ := strings.Cut(c.Name, "/")
+		assert.Equal(t, workflow, c.Workflow)
+		if strings.HasPrefix(c.Name, "perf-") {
+			assert.Equal(t, map[string]string{"PERF_SCALE": "full"}, c.Variables, c.Name)
+		} else {
+			assert.Empty(t, c.Variables, c.Name)
+		}
+	}
+	assert.Equal(t, want, got)
 }
 
 // stepCommands are the commands of a workflow's step.
