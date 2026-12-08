@@ -16,10 +16,13 @@ package woodpecker
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+
+	"golang.org/x/net/idna"
 )
 
 // NewTokenTransport sends the token with each request to the scheme and host
@@ -114,7 +117,23 @@ func originOf(server string) (string, error) {
 	return origin(u), nil
 }
 
-// origin is the scheme and host of u, in lower case.
+// origin is the scheme and host of u, in lower case, the host in its ASCII
+// form and without the default port of the scheme: https://H and
+// https://h:443 are one origin, http://h another.
 func origin(u *url.URL) string {
-	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" || strings.Contains(host, ":") {
+		// an IPv6 address keeps its brackets
+		host = net.JoinHostPort(host, port)
+		host = strings.TrimSuffix(host, ":")
+	}
+	return scheme + "://" + host
 }

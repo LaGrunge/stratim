@@ -76,12 +76,22 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 	mux.HandleFunc("/api/repos/7/pipelines/350", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 	})
-	var lateLookups atomic.Int32
+	var lateLookups, outageLookups atomic.Int32
 	mux.HandleFunc("/api/v2/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("commit") == "late" && lateLookups.Add(1) > 2 {
 			// the pipeline of a commit just pushed comes at the third lookup
 			q.Set("commit", "abcd")
+		}
+		if q.Get("commit") == "outage" {
+			// a server down for 4 lookups, then 2 with no pipeline yet
+			switch n := outageLookups.Add(1); {
+			case n <= 4:
+				http.Error(w, "restarting", http.StatusServiceUnavailable)
+				return
+			case n > 6:
+				q.Set("commit", "abcd")
+			}
 		}
 		assert.Equal(t, "1", q.Get("limit"))
 		switch {
@@ -249,9 +259,41 @@ func TestCommandRetriesTheLookup(t *testing.T) {
 	assert.Contains(t, errOut, "connection refused")
 	assert.Equal(t, "ERROR the watch could not run — see the error\n", out, "and given up on in the end")
 
+	transientWait = 5 * time.Second
 	code, _, errOut = runApp(t, down.URL, "--timeout", "100ms", "owner/name", "345")
 	assert.Equal(t, ExitTimeout, code, "the timeout bounds the retries")
 	assert.Contains(t, errOut, "the watch timed out after 100ms")
+}
+
+// TestCommandRetriesCapped: a server that always answers 5xx is given up on
+// after transientWait of failures in a row, however long the timeout.
+func TestCommandRetriesCapped(t *testing.T) {
+	quickRetries(t)
+	transientWait = 100 * time.Millisecond
+	start := time.Now()
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--timeout", "90m", "owner/name", "347")
+	assert.Equal(t, ExitError, code, errOut)
+	assert.Contains(t, errOut, "the lookup failed on the way")
+	assert.Contains(t, errOut, "the server answered 500")
+	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
+	assert.Less(t, time.Since(start), 10*time.Second, "not until the timeout")
+}
+
+// TestCommandCommitAfterOutage: the wait for the pipeline of a commit runs
+// from the first lookup that found none, so a server down at the start does
+// not take it.
+func TestCommandCommitAfterOutage(t *testing.T) {
+	transientEvery, transientMaxDelay, transientWait = 40*time.Millisecond, 40*time.Millisecond, 5*time.Second
+	findEvery, findWait = 10*time.Millisecond, 80*time.Millisecond
+	t.Cleanup(func() {
+		transientEvery, transientMaxDelay, transientWait = time.Second, 15*time.Second, 2*time.Minute
+		findEvery, findWait = 3*time.Second, 2*time.Minute
+	})
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "--commit", "outage", "owner/name")
+	assert.Equal(t, ExitSuccess, code, errOut)
+	assert.Equal(t, 4, strings.Count(errOut, "the lookup failed on the way"), errOut)
+	assert.Equal(t, 2, strings.Count(errOut, "no pipeline of commit outage yet"), errOut)
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
 }
 
 func TestTransient(t *testing.T) {

@@ -55,8 +55,10 @@ func IsBotToken(token string) bool {
 // NewBotTokenTransport sends the bot token with each request in
 // BotTokenHeader, over base (http.DefaultTransport if nil). The token goes
 // only to the scheme and host of the first request, the server's; a request
-// to another, such as a redirect, goes without it. NewTokenTransport names
-// the server instead.
+// to another, such as a redirect, goes without it.
+//
+// Deprecated: the first request may be to another host than the server's;
+// use NewTokenTransport(server, token, base), which names the server.
 func NewBotTokenTransport(token string, base http.RoundTripper) http.RoundTripper {
 	return newTokenTransport("", BotTokenHeader, token, base)
 }

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,4 +96,55 @@ func TestSameOriginRedirects(t *testing.T) {
 func TestNewTokenTransportWantsAURL(t *testing.T) {
 	_, err := NewTokenTransport("ci.example.com", "personal", nil)
 	assert.Error(t, err)
+}
+
+func TestOriginNormalized(t *testing.T) {
+	same := [][2]string{
+		{"https://ci.example.com", "https://ci.example.com:443/api"},
+		{"HTTPS://CI.Example.COM", "https://ci.example.com"},
+		{"http://ci.example.com:80", "http://ci.example.com"},
+		{"https://bücher.example", "https://xn--bcher-kva.example"},
+		{"http://[::1]:80", "http://[::1]"},
+	}
+	for _, p := range same {
+		a, err := originOf(p[0])
+		require.NoError(t, err)
+		b, err := originOf(p[1])
+		require.NoError(t, err)
+		assert.Equal(t, a, b, "%s and %s", p[0], p[1])
+	}
+	other := [][2]string{
+		{"https://ci.example.com", "http://ci.example.com"},
+		{"https://ci.example.com", "https://ci.example.com:8443"},
+		{"http://ci.example.com", "http://ci.example.com:443"},
+		{"https://ci.example.com", "https://ci.example.com.evil"},
+	}
+	for _, p := range other {
+		a, err := originOf(p[0])
+		require.NoError(t, err)
+		b, err := originOf(p[1])
+		require.NoError(t, err)
+		assert.NotEqual(t, a, b, "%s and %s", p[0], p[1])
+	}
+}
+
+// A redirect from https to http on the same host is refused, and the token
+// not sent there.
+func TestSameOriginRedirectsRefusesDowngrade(t *testing.T) {
+	check := SameOriginRedirects("https://ci.example.com")
+	req, err := http.NewRequest(http.MethodGet, "http://ci.example.com/api", nil)
+	require.NoError(t, err)
+	var redirect *RedirectError
+	assert.True(t, errors.As(check(req, nil), &redirect))
+
+	req, err = http.NewRequest(http.MethodGet, "https://CI.example.com:443/api", nil)
+	require.NoError(t, err)
+	assert.NoError(t, check(req, nil), "the default port and case are the same origin")
+
+	trans, err := NewTokenTransport("https://ci.example.com", "personal", nil)
+	require.NoError(t, err)
+	tt, ok := trans.(*tokenTransport)
+	require.True(t, ok)
+	assert.False(t, tt.allowed(&url.URL{Scheme: "http", Host: "ci.example.com"}), "no token over http")
+	assert.True(t, tt.allowed(req.URL))
 }

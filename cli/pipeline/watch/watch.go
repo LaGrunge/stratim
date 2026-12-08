@@ -109,7 +109,7 @@ func run(ctx context.Context, c *cli.Command) error {
 		return cli.Exit(describe(err), ExitError)
 	}
 	find := Find{PullRequest: c.String("pr"), Commit: c.String("commit"), Branch: c.String("branch")}
-	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, opt.Timeout, c.Root().ErrWriter)
+	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, c.Root().ErrWriter)
 	if err != nil {
 		code, err := exitFor(ctx, opt.Timeout, err)
 		fmt.Fprintln(c.Root().Writer, undecided(code))
@@ -130,19 +130,21 @@ func run(ctx context.Context, c *cli.Command) error {
 
 // resolveContext is resolve, given up on when the context ends: the
 // lookups of the client take no context. A commit with no pipeline yet, just
-// pushed, is looked up again every findEvery for findWait at most: the
-// pipeline comes once the forge's webhook did. A lookup that failed on the
-// way, a server that cannot be reached or answers 5xx, is tried again with
-// backoff, until the timeout ends the context, or for transientWait without
-// one.
-func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find, timeout time.Duration,
+// pushed, is looked up again every findEvery for findWait at most from the
+// first lookup that found none: the pipeline comes once the forge's webhook
+// did. A lookup that failed on the way, a server that cannot be reached or
+// answers 5xx, is tried again with backoff for transientWait of failures in
+// a row at most, however long the timeout, and as the context ends sooner.
+func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find,
 	errOut io.Writer,
 ) (Target, error) {
 	type resolved struct {
 		target Target
 		err    error
 	}
-	start := time.Now()
+	// failingSince is the first of the failures in a row, findStart the
+	// first lookup that found no pipeline; zero until then
+	var failingSince, findStart time.Time
 	failures := 0
 	for {
 		done := make(chan resolved, 1)
@@ -156,16 +158,25 @@ func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipe
 			return Target{}, ctx.Err()
 		case got = <-done:
 		}
+		if !transient(got.err) {
+			failingSince, failures = time.Time{}, 0
+		}
+		if errors.Is(got.err, errNoPipeline) && findStart.IsZero() {
+			findStart = time.Now()
+		}
 		var delay time.Duration
 		switch {
 		case transient(got.err):
+			if failures == 0 {
+				failingSince = time.Now()
+			}
 			failures++
 			delay = woodpecker.EventsBackoff(transientEvery, failures, transientMaxDelay)
-			if timeout == 0 && time.Since(start)+delay > transientWait {
+			if time.Since(failingSince)+delay > transientWait {
 				return got.target, got.err
 			}
 			fmt.Fprintf(errOut, "the lookup failed on the way (%s), trying again in %s\n", describe(got.err), delay)
-		case errors.Is(got.err, errNoPipeline) && find.Commit != "" && time.Since(start)+findEvery <= findWait:
+		case errors.Is(got.err, errNoPipeline) && find.Commit != "" && time.Since(findStart)+findEvery <= findWait:
 			delay = findEvery
 			fmt.Fprintf(errOut, "no pipeline of %s yet, looking again in %s\n", find, findEvery)
 		default:
@@ -208,7 +219,7 @@ func transient(err error) bool {
 }
 
 // How often and how long a commit with no pipeline yet is looked up, and a
-// lookup that failed on the way is tried again without a timeout.
+// lookup that failed on the way is tried again, whatever the timeout.
 var (
 	findEvery         = 3 * time.Second
 	findWait          = 2 * time.Minute
