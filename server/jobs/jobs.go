@@ -399,34 +399,34 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 
 	outcome := "done"
 	var held bool
-	var serr error
+	var settleErr error
 	var perm permanent
 	switch {
 	case err == nil:
-		held, serr = r.store.JobDone(job)
+		held, settleErr = r.store.JobDone(job)
 	case !ok:
 		outcome = "unhandled"
-		held, serr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), reason(err))
+		held, settleErr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), reason(err))
 	case work.Err() != nil:
 		// the server stops: the next runs it again at once
 		outcome = "stopped"
-		held, serr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), reason(err))
+		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), reason(err))
 	case errors.As(err, &perm) || job.Attempts >= k.opts.MaxAttempts:
 		outcome = "failed"
-		held, serr = r.store.JobFail(job, now.UnixMilli(), reason(err))
+		held, settleErr = r.store.JobFail(job, now.UnixMilli(), reason(err))
 	default:
 		outcome = "retry"
 		next := now.Add(retryDelay(k.opts, job.Attempts))
-		held, serr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), reason(err))
+		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), reason(err))
 	}
 	runsTotal.WithLabelValues(job.Kind, outcome).Inc()
 	runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
 
 	logger := log.With().Str("kind", job.Kind).Str("key", job.Key).Int("attempt", job.Attempts).Logger()
 	switch {
-	case serr != nil:
+	case settleErr != nil:
 		// left to its lease: run again after it
-		logger.Error().Err(serr).AnErr("run", err).Msg("jobs: cannot settle the job")
+		logger.Error().Err(settleErr).AnErr("run", err).Msg("jobs: cannot settle the job")
 	case !held:
 		logger.Warn().AnErr("run", err).Msg("jobs: the lease of the job was lost, another run took it")
 	case outcome == "failed":
