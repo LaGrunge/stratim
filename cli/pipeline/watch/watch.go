@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,7 @@ cannot be reached, does not serve /api/v2 or refuses the login; 4 --timeout pass
 func run(ctx context.Context, c *cli.Command) error {
 	opt, err := parseOptions(c)
 	if err != nil {
+		fmt.Fprintln(c.Root().Writer, undecided(ExitError))
 		return cli.Exit(err.Error(), ExitError)
 	}
 	// the timeout and Ctrl-C bound the lookups too
@@ -101,12 +103,14 @@ func run(ctx context.Context, c *cli.Command) error {
 	defer cancel()
 	client, err := internal.NewClient(ctx, c)
 	if err != nil {
+		fmt.Fprintln(c.Root().Writer, undecided(ExitError))
 		return cli.Exit(describe(err), ExitError)
 	}
 	find := Find{PullRequest: c.String("pr"), Commit: c.String("commit"), Branch: c.String("branch")}
-	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find)
+	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, c.Root().ErrWriter)
 	if err != nil {
 		code, err := exitFor(ctx, opt.Timeout, err)
+		fmt.Fprintln(c.Root().Writer, undecided(code))
 		return cli.Exit(err.Error(), code)
 	}
 
@@ -123,24 +127,47 @@ func run(ctx context.Context, c *cli.Command) error {
 }
 
 // resolveContext is resolve, given up on when the context ends: the
-// lookups of the client take no context.
-func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find) (Target, error) {
+// lookups of the client take no context. A commit with no pipeline yet, just
+// pushed, is looked up again every findEvery for findWait at most: the
+// pipeline comes once the forge's webhook did.
+func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find, errOut io.Writer) (Target, error) {
 	type resolved struct {
 		target Target
 		err    error
 	}
-	done := make(chan resolved, 1)
-	go func() {
-		target, err := resolve(client, repoArg, pipelineArg, find)
-		done <- resolved{target, err}
-	}()
-	select {
-	case <-ctx.Done():
-		return Target{}, ctx.Err()
-	case got := <-done:
-		return got.target, got.err
+	deadline := time.Now().Add(findWait)
+	for {
+		done := make(chan resolved, 1)
+		go func() {
+			target, err := resolve(client, repoArg, pipelineArg, find)
+			done <- resolved{target, err}
+		}()
+		var got resolved
+		select {
+		case <-ctx.Done():
+			return Target{}, ctx.Err()
+		case got = <-done:
+		}
+		if !errors.Is(got.err, errNoPipeline) || find.Commit == "" || time.Now().Add(findEvery).After(deadline) {
+			return got.target, got.err
+		}
+		fmt.Fprintf(errOut, "no pipeline of %s yet, looking again in %s\n", find, findEvery)
+		select {
+		case <-ctx.Done():
+			return Target{}, ctx.Err()
+		case <-time.After(findEvery):
+		}
 	}
 }
+
+// How often and how long a commit with no pipeline yet is looked up.
+var (
+	findEvery = 3 * time.Second
+	findWait  = 2 * time.Minute
+)
+
+// errNoPipeline is a lookup that found no pipeline.
+var errNoPipeline = errors.New("no pipeline")
 
 func parseOptions(c *cli.Command) (Options, error) {
 	opt := Options{
@@ -244,7 +271,7 @@ func resolveFind(client woodpecker.Client, repoArg string, find Find) (Target, e
 		return Target{}, fmt.Errorf("cannot find the latest pipeline of %s: %w", find, err)
 	}
 	if len(page.Items) == 0 {
-		return Target{}, fmt.Errorf("no pipeline of %s", find)
+		return Target{}, fmt.Errorf("%w of %s", errNoPipeline, find)
 	}
 	pipeline := page.Items[0]
 	name := repoArg

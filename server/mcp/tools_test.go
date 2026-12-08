@@ -33,8 +33,10 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 )
 
 var update = flag.Bool("update", false, "write the golden answers")
@@ -470,12 +472,16 @@ func TestWaitLine(t *testing.T) {
 		{"finished", view.WaitResult{Done: true, Met: true, Reason: "pipeline_finished", Pipeline: ended}, "finished", "END failure"},
 		{"failed at the end", view.WaitResult{Done: true, Met: true, Reason: "pipeline_failed", Pipeline: ended}, "failed", "END failure · met failed"},
 		{"failed never", view.WaitResult{Done: true, Reason: "pipeline_finished", Pipeline: view.PipelineView{Status: "success", FinishedAt: "2026-12-08T10:00:00Z"}}, "failed", "END success · failed never came"},
-		{"step at the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "failure", Pipeline: ended}, "step:test", "END failure · met step:test, step failure"},
+		{"step at the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "failure", Pipeline: ended}, "step:test", "END failure · met step:test · step failure"},
 		{"failed before the end", view.WaitResult{Done: true, Met: true, Reason: "step_failed", Pipeline: running}, "failed", "MET failed · step_failed"},
-		{"step before the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "success", Pipeline: running}, "step:build", "MET step:build · step_finished, step success"},
+		{"step before the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "success", Pipeline: running}, "step:build", "MET step:build · step_finished · step success"},
 		{"impossible", view.WaitResult{Done: true, Reason: "step_skipped", Pipeline: running}, "step:deploy", "NEVER step:deploy · step_skipped"},
 		{"restart", view.WaitResult{Reason: view.WaitStopping, Pipeline: running}, "finished", "WAIT the server restarts — call ci_wait again"},
 		{"timeout", view.WaitResult{Reason: view.WaitTimeout, Pipeline: running}, "finished", "WAIT not ended after 50s — call ci_wait again"},
+		// declined is final with no finish time: the end is by status, as the wait decides it
+		{"declined", view.WaitResult{Done: true, Met: true, Reason: "pipeline_finished", Pipeline: view.PipelineView{Status: "declined"}}, "finished", "END declined"},
+		{"declined, failed waited", view.WaitResult{Done: true, Reason: "pipeline_finished", Pipeline: view.PipelineView{Status: "declined"}}, "failed", "END declined · failed never came"},
+		{"no status", view.WaitResult{Done: true, Reason: "step_skipped", Pipeline: view.PipelineView{}}, "step:a\nb", "NEVER step:a b · step_skipped"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := tc.r
@@ -485,6 +491,20 @@ func TestWaitLine(t *testing.T) {
 			word, _, _ := strings.Cut(got, " ")
 			assert.Contains(t, []string{"END", "MET", "NEVER", "WAIT"}, word)
 			assert.Equal(t, word == "WAIT", strings.Contains(got, "call ci_wait again"))
+			assert.Equal(t, word != "WAIT", verdict.Final(got))
+			assert.NotContains(t, got, "\n")
 		})
+	}
+}
+
+// TestVerdictEndedIsDone keeps the end of package verdict, which the CLI
+// uses too, the one of the model the wait decides by.
+func TestVerdictEndedIsDone(t *testing.T) {
+	for _, s := range []model.StatusValue{
+		model.StatusSkipped, model.StatusPending, model.StatusRunning, model.StatusSuccess, model.StatusFailure,
+		model.StatusKilled, model.StatusError, model.StatusBlocked, model.StatusDeclined, model.StatusCreated,
+		model.StatusTimeout, model.StatusCanceled,
+	} {
+		assert.Equal(t, s.IsDone(), verdict.Ended(string(s)), s)
 	}
 }

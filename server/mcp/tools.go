@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 )
 
 var (
@@ -471,40 +472,27 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 	return o.text(), nil
 }
 
-// waitLine is the first line of a wait, the verdict: its first word is one
-// of END, MET, NEVER and WAIT, so that an agent tells by it alone whether to
-// wait again. END the pipeline ended, whatever was waited for; MET the
-// condition is met before the end; NEVER it can no longer be met; WAIT the
-// window passed or the server restarts.
+// waitLine is the first line of a wait, its verdict as package verdict words
+// it: END the pipeline ended, by its status as the wait decides it, whatever
+// was waited for; MET the condition is met before the end; NEVER it can no
+// longer be met; WAIT the window passed or the server restarts.
 func waitLine(r *view.WaitResult, until events.Until, window time.Duration) string {
+	var step string
+	if r.StepStatus != "" {
+		step = "step " + r.StepStatus
+	}
 	switch {
-	case r.Done && !running(&r.Pipeline):
-		line := "END " + r.Pipeline.Status
-		if until.Kind != events.UntilFinished {
-			if r.Met {
-				line += " · met " + r.Until
-			} else {
-				line += " · " + r.Until + " never came"
-			}
-		}
-		return line + stepStatus(r)
+	case verdict.Ended(r.Pipeline.Status):
+		return verdict.EndLine(r.Pipeline.Status, until.String(), r.Met, step)
 	case r.Done && r.Met:
-		return "MET " + r.Until + " · " + r.Reason + stepStatus(r)
+		return verdict.Line(verdict.Met, r.Until, r.Reason, step)
 	case r.Done:
-		return "NEVER " + r.Until + " · " + r.Reason
+		return verdict.Line(verdict.Never, r.Until, r.Reason)
 	case r.Reason == view.WaitStopping:
-		return "WAIT the server restarts — call ci_wait again"
+		return verdict.Line(verdict.Wait, "the server restarts — call ci_wait again")
 	default:
-		return fmt.Sprintf("WAIT not ended after %s — call ci_wait again", duration(window))
+		return verdict.Line(verdict.Wait, fmt.Sprintf("not ended after %s — call ci_wait again", duration(window)))
 	}
-}
-
-// stepStatus tells, of until=step:<name>, how the steps of the name ended.
-func stepStatus(r *view.WaitResult) string {
-	if r.StepStatus == "" {
-		return ""
-	}
-	return ", step " + r.StepStatus
 }
 
 var explainTool = &Tool{
