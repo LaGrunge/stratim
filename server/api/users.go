@@ -271,7 +271,7 @@ func DeleteUserToken(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if err := resetUserHash(_store, user, time.Now()); err != nil {
+	if _, err := _store.UserResetSecret(user.ID, time.Now().Unix()); err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}

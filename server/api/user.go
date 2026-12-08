@@ -15,8 +15,6 @@
 package api
 
 import (
-	"encoding/base32"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,7 +22,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
-	"github.com/tink-crypto/tink-go/v2/subtle/random"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -271,48 +268,18 @@ func DeleteToken(c *gin.Context) {
 	_store := store.FromContext(c)
 
 	user := session.User(c)
-	if err := resetUserHash(_store, user, time.Now()); err != nil {
+	hash, err := _store.UserResetSecret(user.ID, time.Now().Unix())
+	if err != nil {
 		c.String(http.StatusInternalServerError, "Error revoking tokens. %s", err)
 		return
 	}
 
 	t := token.New(token.UserToken)
 	t.Set("user-id", strconv.FormatInt(user.ID, 10))
-	tokenString, err := t.Sign(user.Hash)
+	tokenString, err := t.Sign(hash)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
 	c.String(http.StatusOK, tokenString)
-}
-
-// botTokensPage is how many bot tokens resetUserHash revokes at a time.
-const botTokensPage = 100
-
-// resetUserHash gives the user a new secret, which ends their personal
-// token and their sessions, and revokes all their bot tokens at now.
-func resetUserHash(s store.Store, user *model.User, now time.Time) error {
-	user.Hash = base32.StdEncoding.EncodeToString(random.GetRandomBytes(32))
-	if err := s.UpdateUser(user); err != nil {
-		return err
-	}
-	var before int64
-	for {
-		tokens, err := s.BotTokenList(user.ID, before, botTokensPage)
-		if err != nil {
-			return fmt.Errorf("list the bot tokens of user %d: %w", user.ID, err)
-		}
-		for _, t := range tokens {
-			if t.Status(now) != model.BotTokenActive {
-				continue
-			}
-			if _, err := s.BotTokenRevoke(t.ID, now.Unix()); err != nil {
-				return fmt.Errorf("revoke bot token %d: %w", t.ID, err)
-			}
-		}
-		if len(tokens) < botTokensPage {
-			return nil
-		}
-		before = tokens[len(tokens)-1].ID
-	}
 }

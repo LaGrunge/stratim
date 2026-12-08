@@ -32,4 +32,8 @@ var (
 	// ErrBotTokenLimit is a user with as many active bot tokens as they may
 	// have.
 	ErrBotTokenLimit = errors.New("too many active bot tokens")
+
+	// ErrUserSecretChanged is a write made for a secret of a user that is
+	// not theirs anymore.
+	ErrUserSecretChanged = errors.New("the secret of the user changed")
 )

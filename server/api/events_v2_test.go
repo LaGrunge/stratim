@@ -128,7 +128,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	})
 	// a request with a token is authenticated by it, as by the server
 	e.Use(apiv2.Middleware("/api/v2/"))
-	e.Use(session.SetUser())
+	e.Use(session.SetUser(nil))
 	bots := session.NewBotRoutes("")
 	e.Use(session.AuditBot(bots))
 	e.Use(session.GuardBot(bots))
@@ -638,10 +638,8 @@ func TestEventsV2EndsWhenTheTokensAreReset(t *testing.T) {
 	c := env.connect(t, "", loggedIn)
 	require.Equal(t, "hello", c.next(t).event)
 
-	user, err := env.store.GetUser(env.user.ID)
+	_, err := env.store.UserResetSecret(env.user.ID, time.Now().Unix())
 	require.NoError(t, err)
-	user.Hash = "h1-reset"
-	require.NoError(t, env.store.UpdateUser(user))
 	f := c.next(t)
 	assert.Equal(t, "end", f.event)
 	assert.Contains(t, f.data, `"code":"unauthorized"`)

@@ -4966,7 +4966,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Creates a bot token of the user. The response carries the token, which the server never tells again.\nScopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and\nan admin's has to be.",
+                "description": "Creates a bot token of the user. The response carries the token, which the server never tells again.\nScopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and\nan admin's has to be. Requires the session of a web browser.",
                 "produces": [
                     "application/json"
                 ],

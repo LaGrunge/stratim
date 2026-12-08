@@ -290,7 +290,9 @@ func HandleAuth(c *gin.Context) {
 	user.Login = userFromForge.Login
 	user.Admin = user.Admin || server.Config.Permissions.Admins.IsAdmin(userFromForge)
 
-	if err := _store.UpdateUser(user); err != nil {
+	// only the columns of the sign in: the secret of the user may have been
+	// reset since the user was read
+	if err := _store.UpdateUserCols(user, userSignInCols...); err != nil {
 		log.Error().Err(err).Msgf("cannot update user %s", user.Login)
 		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
 		return
@@ -389,4 +391,10 @@ func GetLogout(c *gin.Context) {
 	httputil.DelCookie(c.Writer, c.Request, "user_sess")
 	httputil.DelCookie(c.Writer, c.Request, "user_last")
 	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/")
+}
+
+// userSignInCols are the columns of a user that a sign in updates.
+var userSignInCols = []string{
+	"access_token", "refresh_token", "expiry", "email", "avatar",
+	"forge_id", "forge_remote_id", "login", "admin",
 }

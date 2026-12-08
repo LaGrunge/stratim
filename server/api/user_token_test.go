@@ -40,7 +40,7 @@ func createBotTokens(t *testing.T, s store.Store, owner *model.User, n int) {
 			OwnerID: owner.ID, Name: "bot", Hash: hash, Prefix: shown, Scopes: []model.BotScope{model.BotScopeRead},
 			Created: now.Unix(), Expires: now.Add(time.Hour).Unix(),
 		}
-		require.NoError(t, s.BotTokenCreate(bot, 1000, now.Unix()))
+		require.NoError(t, s.BotTokenCreate(bot, owner.Hash, 1000, now.Unix()))
 		if i == n {
 			_, err := s.BotTokenRevoke(bot.ID, now.Unix())
 			require.NoError(t, err)
@@ -71,7 +71,7 @@ func TestDeleteTokenRevokesBotTokens(t *testing.T) {
 	require.NoError(t, s.CreateUser(user))
 	other := &model.User{Login: "other", ForgeRemoteID: "2", Hash: "other"}
 	require.NoError(t, s.CreateUser(other))
-	createBotTokens(t, s, user, botTokensPage+5)
+	createBotTokens(t, s, user, 105)
 	createBotTokens(t, s, other, 2)
 
 	tc := newTestContext(t, s)
@@ -112,6 +112,38 @@ func TestDeleteUserToken(t *testing.T) {
 	withParam("login", "nobody")(tc)
 	DeleteUserToken(tc.Ctx)
 	assert.Equal(t, http.StatusNotFound, tc.Recorder.Code)
+}
+
+// An admin names the user by their id at the forge, which wins over the
+// login; a forge id that is not a number is refused.
+func TestDeleteUserTokenQuery(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "dave", ForgeID: defaultForgeID, ForgeRemoteID: "4", Hash: "old-dave"}
+	require.NoError(t, s.CreateUser(user))
+	other := &model.User{Login: "erin", ForgeID: defaultForgeID, ForgeRemoteID: "5", Hash: "old-erin"}
+	require.NoError(t, s.CreateUser(other))
+
+	call := func(query string) int {
+		tc := newTestContext(t, s)
+		withRequest(http.MethodDelete, nil)(tc)
+		tc.Ctx.Request.URL.RawQuery = query
+		withParam("login", "erin")(tc)
+		DeleteUserToken(tc.Ctx)
+		return tc.Ctx.Writer.Status()
+	}
+	hash := func(u *model.User) string {
+		stored, err := s.GetUser(u.ID)
+		require.NoError(t, err)
+		return stored.Hash
+	}
+
+	assert.Equal(t, http.StatusNoContent, call("forge_id=1&forge_remote_id=4"))
+	assert.NotEqual(t, "old-dave", hash(user), "the user of the forge id")
+	assert.Equal(t, "old-erin", hash(other), "not the user of the login")
+
+	assert.Equal(t, http.StatusBadRequest, call("forge_id=abc"))
+	assert.Equal(t, http.StatusNotFound, call("forge_remote_id=404"))
+	assert.Equal(t, "old-erin", hash(other))
 }
 
 // A guest looks up a public org, and not a private one, without a forge.

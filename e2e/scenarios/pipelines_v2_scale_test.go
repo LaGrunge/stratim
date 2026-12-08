@@ -86,7 +86,7 @@ func TestPipelinesV2At10kPipelines(t *testing.T) {
 	t.Logf("%d pipelines stored in %s", scalePipelines, time.Since(started).Round(time.Millisecond))
 	require.NotNil(t, big)
 
-	owner := env.OwnerClient(t)
+	owner := env.OwnerBrowserClient(t)
 	token, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "scale", Scopes: []string{woodpecker.BotScopeRead}})
 	require.NoError(t, err)
 

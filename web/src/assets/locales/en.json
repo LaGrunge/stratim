@@ -523,6 +523,7 @@
         "cli_usage": "Example CLI Usage",
         "download_cli": "Download CLI",
         "reset_token": "Reset token",
+        "reset_token_confirm": "Reset your token? This also revokes all your bot tokens and signs you out. Services that use the token stop working until they get the new one.",
         "swagger_ui": "Swagger UI"
       },
       "bot_tokens": {

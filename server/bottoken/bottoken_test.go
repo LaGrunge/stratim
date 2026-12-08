@@ -83,7 +83,7 @@ func TestAuthenticateAndRecheck(t *testing.T) {
 	secret, hash, shown := model.NewBotTokenSecret()
 	now := time.Now()
 	token := &model.BotToken{OwnerID: owner.ID, Name: "bot", Hash: hash, Prefix: shown, Created: now.Unix(), Expires: now.Add(time.Hour).Unix()}
-	require.NoError(t, s.BotTokenCreate(token, 20, now.Unix()))
+	require.NoError(t, s.BotTokenCreate(token, owner.Hash, 20, now.Unix()))
 
 	got, user, err := Authenticate(s, secret, now)
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestAuthenticateAndRecheck(t *testing.T) {
 	// one that names them acts as its owner, never an admin
 	_, restrictedHash, restrictedShown := model.NewBotTokenSecret()
 	restricted := &model.BotToken{OwnerID: owner.ID, Name: "repos", Hash: restrictedHash, Prefix: restrictedShown, RepoIDs: []int64{3}, Created: now.Unix(), Expires: now.Add(time.Hour).Unix()}
-	require.NoError(t, s.BotTokenCreate(restricted, 20, now.Unix()))
+	require.NoError(t, s.BotTokenCreate(restricted, owner.Hash, 20, now.Unix()))
 	user, err = Recheck(s, restricted, now)
 	require.NoError(t, err)
 	assert.False(t, user.Admin, "a bot token is never an admin")

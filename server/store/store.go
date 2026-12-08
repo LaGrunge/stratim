@@ -36,8 +36,15 @@ type Store interface {
 	GetUserCount() (int64, error)
 	// CreateUser creates a new user account.
 	CreateUser(*model.User) error
-	// UpdateUser updates a user account.
+	// UpdateUser updates a user account, all but its secret.
 	UpdateUser(*model.User) error
+	// UpdateUserCols updates the columns of a user account, never its
+	// secret.
+	UpdateUserCols(user *model.User, cols ...string) error
+	// UserResetSecret gives a user a new secret, which ends their personal
+	// token and their sessions, and revokes their active bot tokens at now
+	// (unix seconds), at once: it returns the new secret.
+	UserResetSecret(userID, now int64) (string, error)
 	// DeleteUser deletes a user account.
 	DeleteUser(*model.User) error
 
@@ -280,8 +287,9 @@ type Store interface {
 
 	// BotToken
 	// BotTokenCreate stores a new bot token unless its owner has maxActive
-	// active ones at now (unix seconds): types.ErrBotTokenLimit then.
-	BotTokenCreate(token *model.BotToken, maxActive int, now int64) error
+	// active ones at now (unix seconds), types.ErrBotTokenLimit then, or
+	// their secret is not ownerHash, types.ErrUserSecretChanged then.
+	BotTokenCreate(token *model.BotToken, ownerHash string, maxActive int, now int64) error
 	BotTokenGet(int64) (*model.BotToken, error)
 	// BotTokenFindByHash gets the bot token whose secret has the hash.
 	BotTokenFindByHash(hash string) (*model.BotToken, error)

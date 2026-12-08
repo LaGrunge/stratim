@@ -45,6 +45,7 @@ import { useWPTitle } from '~/compositions/useWPTitle';
 
 const { rootPath, enableSwagger } = useConfig();
 
+const { t } = useI18n();
 const apiClient = useApiClient();
 const token = ref<string | undefined>();
 
@@ -67,10 +68,14 @@ const usageWithCli = `# woodpecker-cli setup --server ${address}`;
 const cliDownload = 'https://github.com/woodpecker-ci/woodpecker/releases';
 
 const resetToken = async () => {
+  // TODO: use proper dialog
+  // eslint-disable-next-line no-alert
+  if (!confirm(t('user.settings.cli_and_api.reset_token_confirm'))) {
+    return;
+  }
   token.value = await apiClient.resetToken();
   window.location.href = `${address}/logout`;
 };
 
-const { t } = useI18n();
 useWPTitle(computed(() => [t('user.settings.cli_and_api.cli_and_api'), t('user.settings.settings')]));
 </script>
