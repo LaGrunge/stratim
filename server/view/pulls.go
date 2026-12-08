@@ -22,7 +22,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -187,16 +186,16 @@ type pullRow struct {
 // open pull request.
 func readPulls(st store.Store, repo *model.Repo, src *PullSource, read treeReader) (*repoPulls, int64, error) {
 	if src == nil {
-		return &repoPulls{}, math.MaxInt64, nil
+		return &repoPulls{}, asOfNow, nil
 	}
 	pulls, err := src.Open(st, repo)
 	var stale *StaleError
 	if err != nil && !errors.As(err, &stale) {
-		return &repoPulls{err: err}, math.MaxInt64, nil
+		return &repoPulls{err: err}, asOfNow, nil
 	}
 	rp := &repoPulls{err: err, rows: make([]pullRow, 0, len(pulls))}
 	if len(pulls) == 0 {
-		return rp, math.MaxInt64, nil
+		return rp, asOfNow, nil
 	}
 	heads, err := headPipelines(st, repo.ID, pulls)
 	if err != nil {

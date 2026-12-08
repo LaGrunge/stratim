@@ -186,3 +186,19 @@ func TestBoardJoinedRead(t *testing.T) {
 	defer b.mu.Unlock()
 	assert.Equal(t, int64(5), b.repos[1].heads.seen)
 }
+
+// TestBoardKeepBound: rows made of kept trees older than the newest event
+// are kept and told as of the trees' event, not the newer one.
+func TestBoardKeepBound(t *testing.T) {
+	b, _ := newTestBoard(t, events.NewHub(events.Options{}))
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	keepHeads(b, repo)
+	b.seen = 9
+	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
+	_, seen, err := keep(b, repo, "heads", "main", of, func() ([]headRow, int64, error) { return []headRow{}, 3, nil })
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), seen)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	assert.Equal(t, int64(3), b.repos[1].heads.seen, "kept as of the trees' event")
+}

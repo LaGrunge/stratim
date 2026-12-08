@@ -15,7 +15,6 @@
 package view
 
 import (
-	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -44,25 +43,41 @@ type treeEntry struct {
 	steps int
 }
 
+// asOfNow is the event bound of what was read of the store just now: it
+// lowers no event_id it is taken the min with.
+const asOfNow int64 = math.MaxInt64
+
 // treeReader reads the workflows trees of pipelines, as WorkflowTrees
-// does, and tells the newest event they all have the changes of:
-// math.MaxInt64 if they are as of now.
+// does, and tells the newest event they all have the changes of: asOfNow
+// if they are as of now.
 type treeReader func(ids ...int64) (map[int64][]*model.Workflow, int64, error)
 
-// treesOf reads the trees kept by the board; without a board, of st.
+// treesOf reads the trees kept by the board, a stale one read within the
+// lag too; without a board, of st. For a request's view, which lowers its
+// event_id to the bound told.
 func (b *Board) treesOf(st store.Store) treeReader {
-	return func(ids ...int64) (map[int64][]*model.Workflow, int64, error) { return b.heldTrees(st, ids...) }
+	return func(ids ...int64) (map[int64][]*model.Workflow, int64, error) { return b.heldTrees(st, true, ids...) }
+}
+
+// freshTrees reads the trees kept by the board, none stale: for the rows the
+// board keeps, which answer as of the newest event while their version is
+// the newest, so they may not be made of a tree behind it.
+func (b *Board) freshTrees() treeReader {
+	return func(ids ...int64) (map[int64][]*model.Workflow, int64, error) {
+		return b.heldTrees(b.st, false, ids...)
+	}
 }
 
 // heldTrees are the workflows trees of the pipelines: those kept, or read
 // now and kept, with the newest event they all have the changes of; as of
-// now if read of st, without a board or while it takes no events. A
-// pipeline that runs is read again in the background after its events, so
-// that a request for it reads none of its steps.
-func (b *Board) heldTrees(st store.Store, ids ...int64) (map[int64][]*model.Workflow, int64, error) {
+// now if read of st, without a board or while it takes no events. A stale
+// tree read within the lag answers if behind says so. A pipeline that runs
+// and was asked for lately is read again in the background after its
+// events, so that a request for it reads none of its steps.
+func (b *Board) heldTrees(st store.Store, behind bool, ids ...int64) (map[int64][]*model.Workflow, int64, error) {
 	if b == nil {
 		trees, err := st.WorkflowTrees(ids...)
-		return trees, math.MaxInt64, err
+		return trees, asOfNow, err
 	}
 	trees := make(map[int64][]*model.Workflow, len(ids))
 	var missing []int64
@@ -73,10 +88,10 @@ func (b *Board) heldTrees(st store.Store, ids ...int64) (map[int64][]*model.Work
 		switch {
 		case live && k.fresh("", now, treeStale):
 			trees[id] = k.rows
-		case live && k.behind("", now, b.lag):
+		case live && behind && k.behind("", now, b.lag):
 			trees[id] = k.rows
 			upTo = min(upTo, k.seen)
-		default:
+		case !slices.Contains(missing, id):
 			missing = append(missing, id)
 		}
 	}
@@ -92,7 +107,7 @@ func (b *Board) heldTrees(st store.Store, ids ...int64) (map[int64][]*model.Work
 		upTo = min(upTo, seen)
 	}
 	if !live {
-		upTo = math.MaxInt64
+		upTo = asOfNow
 	}
 	return trees, upTo, nil
 }
@@ -224,18 +239,4 @@ func (b *Board) readTreeAgain(id int64) {
 	if _, _, err := b.readTrees(id); err != nil {
 		log.Warn().Err(err).Int64("pipeline", id).Msg("view: cannot read the tree of a pipeline again")
 	}
-}
-
-// keptTrees tells the pipelines whose trees are kept, by id: for tests.
-func (b *Board) keptTrees() []int64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ids := make([]int64, 0, len(b.trees))
-	for id, e := range b.trees {
-		if e.tree.has {
-			ids = append(ids, id)
-		}
-	}
-	slices.SortFunc(ids, cmp.Compare)
-	return ids
 }
