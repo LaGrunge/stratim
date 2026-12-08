@@ -293,7 +293,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes) {
 			Durations:  server.Config.Services.Durations,
 			ForgeOf:    forgeOf,
 			Host:       server.Config.Server.Host,
-			PullSource: view.NewPullSource(view.ForgePages(forgeOf), view.PullsTTL),
+			PullSource: server.Config.Services.Pulls,
+			Board:      server.Config.Services.Board,
 			OldUI:      func() bool { return !links.NextServed() },
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {

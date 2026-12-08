@@ -16,9 +16,12 @@
 package datastore
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -91,6 +94,29 @@ func TestGetRepo(t *testing.T) {
 	assert.Equal(t, repo.UserID, getrepo.UserID)
 	assert.Equal(t, repo.Owner, getrepo.Owner)
 	assert.Equal(t, repo.Name, getrepo.Name)
+
+	other, err := store.GetRepoName("BradRydzewski/test")
+	require.NoError(t, err, "in any case")
+	assert.Equal(t, repo.ID, other.ID)
+}
+
+// TestGetRepoNamePlan: on MySQL and MariaDB the lookup by full name uses the
+// index on full_name instead of reading every repo.
+func TestGetRepoNamePlan(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo))
+	defer closer()
+	if store.engine.Dialect().URI().DBType != schemas.MYSQL {
+		t.Skip("the plan is checked on MySQL and MariaDB")
+	}
+	for i := range 50 {
+		name := fmt.Sprintf("r%02d", i)
+		require.NoError(t, store.CreateRepo(&model.Repo{UserID: 1, FullName: "o/" + name, Owner: "o", Name: name, ForgeRemoteID: model.ForgeRemoteID(name)}))
+	}
+	rows, err := store.engine.QueryString("EXPLAIN SELECT * FROM repos WHERE full_name = ?", "o/r07")
+	require.NoError(t, err)
+	require.NotEmpty(t, rows)
+	assert.NotEqual(t, "ALL", rows[0]["type"], "a full scan: %v", rows)
+	assert.NotEmpty(t, rows[0]["key"], "no index: %v", rows)
 }
 
 func TestGetRepoName(t *testing.T) {

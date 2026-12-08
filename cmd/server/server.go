@@ -152,7 +152,7 @@ func run(ctx context.Context, c *cli.Command) error {
 
 	// the webhooks kept made into pipelines; waited for when the server
 	// stops, before the store is closed
-	inbox := webhook.New(_store, end, webhook.Options{})
+	inbox := webhook.New(_store, end, webhook.Options{PullChanged: server.Config.Services.Pulls.Changed})
 	serviceWaitingGroup.Go(func() error {
 		inbox.Run(ctx)
 		return nil

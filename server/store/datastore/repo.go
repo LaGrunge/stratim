@@ -21,6 +21,7 @@ import (
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -71,8 +72,15 @@ func (s storage) GetRepoName(fullName string) (*model.Repo, error) {
 	return repo, err
 }
 
+// getRepoName finds a repo by its full name in any case. On MySQL and
+// MariaDB the column's collation ignores case already, so the plain
+// comparison finds it by the index on full_name; LOWER would read every row.
+// Postgres and SQLite compare by case, and their tables of repos are small.
 func (s storage) getRepoName(e *xorm.Session, fullName string) (*model.Repo, error) {
 	repo := new(model.Repo)
+	if s.engine.Dialect().URI().DBType == schemas.MYSQL {
+		return repo, wrapGet(e.Where(builder.Eq{"full_name": fullName}).Get(repo))
+	}
 	return repo, wrapGet(e.Where("LOWER(full_name) = ?", strings.ToLower(fullName)).Get(repo))
 }
 

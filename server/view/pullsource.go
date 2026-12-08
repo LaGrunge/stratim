@@ -17,11 +17,11 @@ package view
 import (
 	"context"
 	"errors"
-	"strconv"
+	"slices"
 	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -37,45 +37,81 @@ const (
 	// may give fewer, up to its own page size.
 	pullsPerPage = 100
 	// PullsTTL is how long the open pull requests of a repo read from its
-	// forge are kept by default.
+	// forge are told before they are read again, in the background.
 	PullsTTL = time.Minute
-	// A forge that did not answer is not asked again for pullsFailTTL at
-	// most.
+	// A forge that did not answer is asked again after pullsFailTTL at the
+	// earliest.
 	pullsFailTTL = 10 * time.Second
 	// One read of the open pull requests of a repo takes pullsTimeout at
 	// most.
 	pullsTimeout = 15 * time.Second
+	// A repo nobody asked for in pullsIdle is no longer read; its pull
+	// requests are forgotten.
+	pullsIdle = 30 * time.Minute
+	// At most pullsReaders reads of forges run at once.
+	pullsReaders = 4
+	// MaxWarmRepos are the active repos read on start at most.
+	MaxWarmRepos = 200
 )
+
+// ErrWarming tells that the open pull requests of a repo are read from its
+// forge for the first time: they are told once read.
+var ErrWarming = errors.New("the open pull requests are read for the first time")
 
 // PageReader reads a page of the open pull requests of a repo, as
 // forge.Forge.PullRequests does.
 type PageReader func(ctx context.Context, st store.Store, repo *model.Repo, page, perPage int) ([]*model.PullRequest, error)
 
-// PullSource gives the open pull requests of repos read from their forges,
-// keeping them for a while: one read of a repo at a time, the readers of it
-// waiting on that one.
+// PullSource tells the open pull requests of repos from memory, never
+// waiting for a forge: they are read in the background, once a repo is
+// asked for, again after the TTL while it is asked for, and at once when a
+// webhook tells they changed. One read of a repo at a time.
 type PullSource struct {
 	read    PageReader
 	ttl     time.Duration
 	failTTL time.Duration
 	timeout time.Duration
+	idle    time.Duration
+	now     func() time.Time
+	// changed is told the repos whose open pull requests changed
+	changed func(repoID int64)
+	slots   chan struct{}
 
 	mu      sync.Mutex
-	entries map[int64]pullEntry
-	reads   singleflight.Group
+	base    context.Context
+	entries map[int64]*pullEntry
 }
 
 type pullEntry struct {
-	at    time.Time
+	repo *model.Repo
+	st   store.Store
+	// asked is when the repo was last asked for
+	asked time.Time
+	// readAt is when the last read ended; zero before one did
+	readAt time.Time
+	// ok tells pulls are of a read that succeeded; err is the last read's
+	ok    bool
 	pulls []*model.PullRequest
 	err   error
+	// reading tells a read is on its way
+	reading bool
+	// again tells the pull requests changed while it was: read once more
+	again bool
 }
 
-// NewPullSource reads with read and keeps what it read for ttl, a failure
-// for no longer than ttl and pullsFailTTL.
+// NewPullSource reads with read, again after ttl, after a failure no sooner
+// than ttl and pullsFailTTL. Until Start the reads are of the background
+// context.
 func NewPullSource(read PageReader, ttl time.Duration) *PullSource {
-	return &PullSource{read: read, ttl: ttl, failTTL: min(ttl, pullsFailTTL), timeout: pullsTimeout}
+	return &PullSource{
+		read: read, ttl: ttl, failTTL: min(ttl, pullsFailTTL), timeout: pullsTimeout, idle: pullsIdle,
+		now: time.Now, slots: make(chan struct{}, pullsReaders), base: context.Background(),
+	}
 }
+
+// OnChange tells f the repos whose open pull requests changed, as read;
+// set before Start.
+func (p *PullSource) OnChange(f func(repoID int64)) { p.changed = f }
 
 // ForgePages reads the open pull requests of a repo on its forge as the
 // user of the repo, as the forge's page of them does.
@@ -94,39 +130,172 @@ func ForgePages(forgeOf func(*model.Repo) (forge.Forge, error)) PageReader {
 	}
 }
 
-// Open are the open pull requests of the repo, MaxPullsPerRepo at most:
-// from what was kept, or read page by page. The read is the source's own:
-// a reader that leaves does not end it for the others waiting on it.
-func (p *PullSource) Open(ctx context.Context, st store.Store, repo *model.Repo) ([]*model.PullRequest, error) {
+// Start reads the open pull requests of the active repos, MaxWarmRepos of
+// them at most, and again those asked for once they are older than the
+// TTL, until ctx ends.
+func (p *PullSource) Start(ctx context.Context, st store.Store) {
 	p.mu.Lock()
-	entry, ok := p.entries[repo.ID]
+	p.base = ctx
 	p.mu.Unlock()
-	if ok {
-		age := time.Since(entry.at)
-		switch {
-		case entry.err == nil && age < p.ttl:
-			return entry.pulls, nil
-		case entry.err != nil && age < p.failTTL:
-			return nil, entry.err
+	go func() {
+		repos, err := st.RepoListAll(true, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: MaxWarmRepos}})
+		if err != nil {
+			log.Error().Err(err).Msg("view: cannot list the repos to read the pull requests of")
 		}
+		for _, repo := range repos {
+			p.touch(st, repo)
+		}
+		tick := time.NewTicker(max(p.failTTL, time.Second))
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				p.sweep()
+			}
+		}
+	}()
+}
+
+// Open are the open pull requests of the repo, MaxPullsPerRepo at most, as
+// last read; ErrWarming before the first read ended, or the error of the
+// last read when none succeeded. It never waits for the forge: a repo not
+// read yet, or read longer ago than the TTL, is read in the background.
+func (p *PullSource) Open(st store.Store, repo *model.Repo) ([]*model.PullRequest, error) {
+	e := p.touch(st, repo)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case e.ok:
+		return e.pulls, nil
+	case e.err != nil:
+		return nil, e.err
+	default:
+		return nil, ErrWarming
 	}
-	v, err, _ := p.reads.Do(strconv.FormatInt(repo.ID, 10), func() (any, error) {
-		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.timeout)
-		defer cancel()
-		pulls, err := readAllPulls(readCtx, st, p.read, repo)
-		p.mu.Lock()
-		if p.entries == nil {
-			p.entries = make(map[int64]pullEntry)
-		}
-		p.entries[repo.ID] = pullEntry{at: time.Now(), pulls: pulls, err: err}
+}
+
+// Changed tells that the open pull requests of the repo changed, as a
+// webhook tells: they are read again at once, if the repo is asked for.
+func (p *PullSource) Changed(repoID int64) {
+	p.mu.Lock()
+	e, ok := p.entries[repoID]
+	if !ok {
 		p.mu.Unlock()
-		return pulls, err
-	})
-	if err != nil {
-		return nil, err
+		return
 	}
-	pulls, _ := v.([]*model.PullRequest)
-	return pulls, nil
+	if e.reading {
+		e.again = true
+		p.mu.Unlock()
+		return
+	}
+	e.reading = true
+	p.mu.Unlock()
+	go p.refresh(e)
+}
+
+// touch records the repo asked for, and reads it in the background when
+// it is due: never read, or read longer ago than the TTL (or failTTL after a
+// failure).
+func (p *PullSource) touch(st store.Store, repo *model.Repo) *pullEntry {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.entries == nil {
+		p.entries = make(map[int64]*pullEntry)
+	}
+	e, ok := p.entries[repo.ID]
+	if !ok {
+		e = &pullEntry{}
+		p.entries[repo.ID] = e
+	}
+	e.repo, e.st, e.asked = repo, st, p.now()
+	if p.dueLocked(e) {
+		e.reading = true
+		go p.refresh(e)
+	}
+	return e
+}
+
+// dueLocked tells whether a repo is to be read now.
+func (p *PullSource) dueLocked(e *pullEntry) bool {
+	if e.reading {
+		return false
+	}
+	if e.readAt.IsZero() {
+		return true
+	}
+	ttl := p.ttl
+	if e.err != nil {
+		ttl = p.failTTL
+	}
+	return p.now().Sub(e.readAt) >= ttl
+}
+
+// sweep reads again the repos asked for that are due, and forgets those
+// nobody asked for in a while.
+func (p *PullSource) sweep() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	for id, e := range p.entries {
+		switch {
+		case now.Sub(e.asked) >= p.idle && !e.reading:
+			delete(p.entries, id)
+		case p.dueLocked(e):
+			e.reading = true
+			go p.refresh(e)
+		}
+	}
+}
+
+// refresh reads the open pull requests of a repo, pullsReaders at once,
+// and tells when they changed. It reads of the context the source started
+// with, not of a request's: the read outlives the request that asked.
+//
+//nolint:contextcheck,nolintlint // the read must outlive the request; the directive keeps contextcheck from its callers
+func (p *PullSource) refresh(e *pullEntry) {
+	p.mu.Lock()
+	base, repo, st := p.base, e.repo, e.st
+	p.mu.Unlock()
+	select {
+	case p.slots <- struct{}{}:
+	case <-base.Done():
+		p.mu.Lock()
+		e.reading = false
+		p.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(base, p.timeout)
+	pulls, err := readAllPulls(ctx, st, p.read, repo)
+	cancel()
+	<-p.slots
+
+	p.mu.Lock()
+	var changed bool
+	if err != nil {
+		log.Debug().Err(err).Int64("repo", repo.ID).Msg("view: the forge did not list the pull requests of a repo")
+		changed = !e.ok && e.err == nil // the first read failed
+	} else {
+		changed = !e.ok || !samePulls(e.pulls, pulls)
+		e.ok, e.pulls = true, pulls
+	}
+	e.err, e.readAt = err, p.now()
+	again := e.again
+	e.again = false
+	e.reading = again
+	p.mu.Unlock()
+	if changed && p.changed != nil {
+		p.changed(repo.ID)
+	}
+	if again {
+		p.refresh(e)
+	}
+}
+
+// samePulls tells whether two reads of open pull requests tell the same.
+func samePulls(a, b []*model.PullRequest) bool {
+	return slices.EqualFunc(a, b, func(x, y *model.PullRequest) bool { return *x == *y })
 }
 
 // readAllPulls reads the pages of open pull requests until one is empty,

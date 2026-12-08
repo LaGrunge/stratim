@@ -233,11 +233,23 @@ export function ActionsPage() {
 }
 
 function Errors({ list }: { list: PullList | undefined }) {
-  if (!list?.errors?.length) return null;
+  const errors = list?.errors ?? [];
+  const down = errors.filter((e) => e.code !== 'warming').map((e) => e.repo);
+  const reading = errors.filter((e) => e.code === 'warming').map((e) => e.repo);
+  if (down.length === 0 && reading.length === 0) return null;
   return (
-    <p className="act-err" role="status">
-      Not listed: the forge did not answer for {list.errors.map((e) => e.repo).join(', ')}.
-    </p>
+    <>
+      {reading.length > 0 && (
+        <p className="act-err" role="status" data-testid="pulls-warming">
+          Reading the pull requests of {reading.join(', ')}…
+        </p>
+      )}
+      {down.length > 0 && (
+        <p className="act-err" role="status">
+          Not listed: the forge did not answer for {down.join(', ')}.
+        </p>
+      )}
+    </>
   );
 }
 

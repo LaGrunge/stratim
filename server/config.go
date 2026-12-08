@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 var Config = struct {
@@ -57,6 +58,11 @@ var Config = struct {
 		// Stalls tell the steps that wrote nothing to their log for long,
 		// with step.stalled events.
 		Stalls *stall.Watchdog
+		// Pulls tell the open pull requests of repos read from their
+		// forges in the background; Board keeps the rows of /api/v2/pulls
+		// and /api/v2/heads, read again after events.
+		Pulls *view.PullSource
+		Board *view.Board
 	}
 	Server struct {
 		JWTSecret             string

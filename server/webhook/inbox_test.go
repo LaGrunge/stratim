@@ -267,6 +267,33 @@ func TestProcessSettles(t *testing.T) {
 	}
 }
 
+// TestProcessTellsPullChanges: a webhook of a pull request of the repo
+// tells that its open pull requests may have changed, whatever comes of it;
+// a push, or a webhook of another repo, does not.
+func TestProcessTellsPullChanges(t *testing.T) {
+	fx := newFixture(t)
+	var told []int64
+	fx.inbox.pullChanged = func(repoID int64) { told = append(told, repoID) }
+	other := &model.Repo{ForgeRemoteID: "other", FullName: "owner/other"}
+	closed := &model.Pipeline{Event: model.EventPullClosed, Branch: "main"}
+	fx.repo.AllowPull = false
+	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	for _, tc := range []struct {
+		guid string
+		repo *model.Repo
+		p    *model.Pipeline
+	}{
+		{"push", fx.repo, skipped()},
+		{"another repo", other, closed},
+		{"closed", fx.repo, closed},
+	} {
+		fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(tc.repo, tc.p, nil).Once()
+		fx.receive(t, tc.guid)
+		fx.run(t)
+	}
+	assert.Equal(t, []int64{fx.repo.ID}, told, "the closed pull request only, though pull requests are disabled")
+}
+
 func TestProcessInactiveRepo(t *testing.T) {
 	fx := newFixture(t)
 	fx.receive(t, "g-1")

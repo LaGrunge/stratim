@@ -22,6 +22,7 @@ import (
 	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -108,62 +109,96 @@ func (l *HeadList) ETag() string {
 	return ETagOf(c)
 }
 
+// headRow is a row of a repo as read: its view but for the schedule of a
+// cron, told by who may push.
+type headRow struct {
+	view HeadView
+	cron *model.Cron
+}
+
 // Heads are the default branches and the enabled crons of the repos the
-// user may read, with their last runs.
+// user may read, with their last runs, as the board keeps them: once kept,
+// the store is not read but for the user's repos and permissions.
 func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
-	eventID := s.head()
+	eventID, kept := s.Board.Seen()
+	if !kept {
+		eventID = s.head()
+	}
 	repos, err := scopeRepos(a, repoRefs)
 	if err != nil {
 		return nil, err
 	}
+	a.primePerms(repos)
+	list := &HeadList{Items: []HeadView{}, EventID: eventID}
+	for _, repo := range repos {
+		rows, err := s.Board.headsOf(a.Store(), repo, true)
+		if err != nil {
+			return nil, err
+		}
+		// a cron's schedule is told to those who may push, as its settings are
+		mayPush, asked := false, false
+		for _, r := range rows {
+			v := r.view
+			if r.cron != nil {
+				if !asked {
+					mayPush, asked = a.CanPush(repo), true
+				}
+				if mayPush {
+					v.Schedule, v.NextAt = r.cron.Schedule, TimeAt(r.cron.NextExec)
+				}
+			}
+			list.Items = append(list.Items, v)
+		}
+	}
+	sortHeads(list.Items)
+	return list, nil
+}
+
+// readHeads reads the rows of a repo: its default branch and its enabled
+// crons with their last runs, their workflows and causes.
+func readHeads(st store.Store, repo *model.Repo) ([]headRow, error) {
 	type row struct {
-		repo *model.Repo
 		view HeadView
+		cron *model.Cron
 		runs []*model.Pipeline // newest first
 		// of selects the runs of the row
 		of model.PipelineQuery
 	}
 	var rows []row
-	for _, repo := range repos {
-		if repo.Branch != "" {
-			of := model.PipelineQuery{Branch: repo.Branch, Events: []model.WebhookEvent{model.EventPush}}
-			q := of
-			q.Limit = headReads
-			runs, err := a.Store().PipelineFind(repo.ID, &q)
-			if err != nil {
-				return nil, err
-			}
-			rows = append(rows, row{repo: repo, runs: runs, of: of, view: HeadView{
-				Repo: repo.FullName, RepoID: repo.ID, Kind: HeadBranch, Name: repo.Branch, Branch: repo.Branch,
-			}})
-		}
-		crons, err := a.Store().CronList(repo, &model.ListOptionsWithAll{All: true})
+	if repo.Branch != "" {
+		of := model.PipelineQuery{Branch: repo.Branch, Events: []model.WebhookEvent{model.EventPush}}
+		q := of
+		q.Limit = headReads
+		runs, err := st.PipelineFind(repo.ID, &q)
 		if err != nil {
 			return nil, err
 		}
-		// a cron's schedule is told to those who may push, as its settings are
-		mayPush := len(crons) > 0 && a.CanPush(repo)
-		for _, cron := range crons {
-			if !cron.Enabled {
-				continue
-			}
-			of := model.PipelineQuery{Cron: cron.Name, Events: []model.WebhookEvent{model.EventCron}}
-			q := of
-			q.Limit = headReads
-			runs, err := a.Store().PipelineFind(repo.ID, &q)
-			if err != nil {
-				return nil, err
-			}
-			branch := cron.Branch
-			if branch == "" {
-				branch = repo.Branch
-			}
-			v := HeadView{Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch}
-			if mayPush {
-				v.Schedule, v.NextAt = cron.Schedule, TimeAt(cron.NextExec)
-			}
-			rows = append(rows, row{repo: repo, runs: runs, of: of, view: v})
+		rows = append(rows, row{runs: runs, of: of, view: HeadView{
+			Repo: repo.FullName, RepoID: repo.ID, Kind: HeadBranch, Name: repo.Branch, Branch: repo.Branch,
+		}})
+	}
+	crons, err := st.CronList(repo, &model.ListOptionsWithAll{All: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, cron := range crons {
+		if !cron.Enabled {
+			continue
 		}
+		of := model.PipelineQuery{Cron: cron.Name, Events: []model.WebhookEvent{model.EventCron}}
+		q := of
+		q.Limit = headReads
+		runs, err := st.PipelineFind(repo.ID, &q)
+		if err != nil {
+			return nil, err
+		}
+		branch := cron.Branch
+		if branch == "" {
+			branch = repo.Branch
+		}
+		rows = append(rows, row{cron: cron, runs: runs, of: of, view: HeadView{
+			Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch,
+		}})
 	}
 	// the workflows and causes of every run, in one read
 	var ids []int64
@@ -173,12 +208,12 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 			ids = append(ids, p.ID)
 		}
 	}
-	trees, err := a.Store().WorkflowTrees(ids...)
+	trees, err := st.WorkflowTrees(ids...)
 	if err != nil {
 		return nil, err
 	}
-	causes := causesOf(a.Store(), trees, ids)
-	list := &HeadList{Items: make([]HeadView, 0, len(rows)), EventID: eventID}
+	causes := causesOf(st, trees, ids)
+	out := make([]headRow, 0, len(rows))
 	for _, r := range rows {
 		for _, p := range r.runs {
 			p.Workflows = trees[p.ID]
@@ -186,14 +221,13 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 		v := newHeadView(r.view, r.runs, causes)
 		if v.RedSince != nil && v.LastGreen == nil {
 			// red as far back as the runs read: the streak is found in the store
-			if err := redStreak(a.Store(), r.repo.ID, r.of, &v); err != nil {
+			if err := redStreak(st, repo.ID, r.of, &v); err != nil {
 				return nil, err
 			}
 		}
-		list.Items = append(list.Items, v)
+		out = append(out, headRow{view: v, cron: r.cron})
 	}
-	sortHeads(list.Items)
-	return list, nil
+	return out, nil
 }
 
 // failedStatuses are those of a run that ended red.

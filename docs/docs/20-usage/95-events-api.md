@@ -338,7 +338,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
 | `green`    | succeeded                                                |
 
-The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. A repository whose forge did not answer is named in `errors` (`{"repo": "owner/name", "code": "forge_unavailable"}`); the others are still listed.
+The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. The server never waits for a forge to answer: it reads the open pull requests of each repository in the background (when one is first asked for, again every minute while it is asked for, and at once when a webhook of a pull request comes) and answers from what it read; the rows of the list are kept and read again after the events of their repository. A repository whose pull requests are read for the first time is named in `errors` with the code `warming` (ask again in a moment); one whose forge did not answer, and was never read, with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); the others are still listed.
 
 `GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
 

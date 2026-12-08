@@ -1,0 +1,188 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build test
+
+package api
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// The gates of the read path of the Actions page (U4): once the board keeps
+// a repo, a request for its pull requests or heads asks no forge, and reads
+// the store only for the user's repos and permissions.
+const (
+	// The most statements a request for the pull requests or the heads of
+	// kept repos runs: the user's repos, their newest pipelines and the
+	// user's permissions.
+	maxBoardQueries = 3
+)
+
+// boardTables are the tables a request served by the board does not read.
+var boardTables = []string{"pipelines", "workflows", "steps", "step_causes", "crons"}
+
+// withBoard serves the env's pull requests and heads from a board, with a
+// source that reads the forge again after a minute; it counts the reads of
+// the forge.
+func (env *eventsV2Env) withBoard(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	reads := new(atomic.Int32)
+	env.views.PullSource = view.NewPullSource(func(_ context.Context, _ store.Store, repo *model.Repo, page, _ int) ([]*model.PullRequest, error) {
+		if page > 1 || env.forgePulls == nil {
+			return nil, nil
+		}
+		reads.Add(1)
+		return env.forgePulls(repo)
+	}, time.Minute)
+	board := view.NewBoard(env.hub)
+	env.views.PullSource.OnChange(board.Changed)
+	ctx, stop := context.WithCancelCause(t.Context())
+	t.Cleanup(func() { stop(nil) })
+	board.Start(ctx)
+	env.views.Board = board
+	return reads
+}
+
+// readsKept tells the statements that read what the board keeps.
+func readsKept(statements []string) []string {
+	var found []string
+	for _, sql := range statements {
+		for _, table := range boardTables {
+			if strings.Contains(sql, "`"+table+"`") || strings.Contains(sql, " "+table+" ") || strings.Contains(sql, "\""+table+"\"") {
+				found = append(found, sql)
+				break
+			}
+		}
+	}
+	return found
+}
+
+func TestBoardV2PullsGate(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	forgeReads := env.withBoard(t)
+	path := "/api/v2/pulls?repo=me/mine"
+	first := env.pulls(t, path)
+	require.Len(t, first.Items, 3)
+
+	queries := datastore.CountQueries(t, env.store)
+	forgeReads.Store(0)
+	for range 3 {
+		list := fetchJSON[view.PullList](t, env, path)
+		assert.Equal(t, first.Items, list.Items, "the same rows, kept")
+		statements := queries.Take()
+		assert.LessOrEqual(t, len(statements), maxBoardQueries, "statements of a request: %v", statements)
+		assert.Empty(t, readsKept(statements), "nothing kept is read again")
+	}
+	assert.Zero(t, forgeReads.Load(), "no forge is asked in a request")
+
+	// a pipeline on the head of 11 comes: its event makes the rows stale,
+	// the next list tells it, after the event
+	pending := pullPipeline("11", "c9", model.StatusPending)
+	pending.Created, pending.Started, pending.Finished = time.Now().Unix(), 0, 0
+	p := env.makePipeline(t, env.mine, pending, wf{"build", model.StatusPending})
+	env.hub.Observe(env.mine, p)
+	head := env.hub.Head()
+	require.Eventually(t, func() bool {
+		list := fetchJSON[view.PullList](t, env, path)
+		if list.EventID < head {
+			return false
+		}
+		for _, v := range list.Items {
+			if v.Number == 11 {
+				return v.Bucket == view.BucketRunning && v.Head != nil && v.Head.ID == p.ID
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond, "the list after the event has its change")
+	assert.Zero(t, forgeReads.Load(), "an event asks no forge")
+}
+
+func TestBoardV2HeadsGate(t *testing.T) {
+	env := newEventsV2Env(t)
+	push := func(status model.StatusValue, at int64) *model.Pipeline {
+		return env.makePipeline(t, env.mine, model.Pipeline{
+			Event: model.EventPush, Branch: "main", Commit: "h" + string(status), Status: status,
+			Started: at, Finished: at + 60, Message: "push",
+		}, wf{"build", status})
+	}
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	push(model.StatusSuccess, 1000)
+	push(model.StatusFailure, 2000)
+	env.withBoard(t)
+	path := "/api/v2/heads?repo=me/mine"
+	first := fetchJSON[view.HeadList](t, env, path)
+	require.Len(t, first.Items, 1)
+	assert.Equal(t, view.HeadRed, first.Items[0].State)
+
+	queries := datastore.CountQueries(t, env.store)
+	for range 3 {
+		list := fetchJSON[view.HeadList](t, env, path)
+		assert.Equal(t, first.Items, list.Items, "the same rows, kept")
+		statements := queries.Take()
+		assert.LessOrEqual(t, len(statements), maxBoardQueries, "statements of a request: %v", statements)
+		assert.Empty(t, readsKept(statements), "nothing kept is read again")
+	}
+
+	// a new push comes and is green: pipeline.created and pipeline.finished
+	green := push(model.StatusPending, time.Now().Unix())
+	env.hub.Observe(env.mine, green)
+	green.Status = model.StatusSuccess
+	require.NoError(t, env.store.UpdatePipeline(green))
+	env.hub.Observe(env.mine, green)
+	head := env.hub.Head()
+	require.Eventually(t, func() bool {
+		list := fetchJSON[view.HeadList](t, env, path)
+		return list.EventID >= head && list.Items[0].State == view.HeadGreen
+	}, 5*time.Second, 5*time.Millisecond, "the heads after the event have its change")
+}
+
+// TestReposV2PermissionsAtOnce: the permissions of the user's private repos
+// are read in one statement, however many repos there are.
+func TestReposV2PermissionsAtOnce(t *testing.T) {
+	env := newEventsV2Env(t)
+	for i := range 12 {
+		name := "private-" + string(rune('a'+i))
+		r := &model.Repo{
+			UserID: env.user.ID, ForgeRemoteID: model.ForgeRemoteID("r-" + name), Owner: env.user.Login, Name: name,
+			FullName: env.user.Login + "/" + name, IsActive: true, Visibility: model.VisibilityPrivate,
+		}
+		require.NoError(t, env.store.CreateRepo(r))
+		env.perm(t, r, true)
+	}
+	queries := datastore.CountQueries(t, env.store)
+	list := fetchJSON[view.RepoList](t, env, "/api/v2/repos")
+	assert.Len(t, list.Items, 13, "the twelve and mine")
+	var perms []string
+	for _, sql := range queries.Take() {
+		if strings.Contains(sql, "FROM `perms`") || strings.Contains(sql, `FROM "perms"`) {
+			perms = append(perms, sql)
+		}
+	}
+	assert.Len(t, perms, 1, "one read of the permissions: %v", perms)
+}

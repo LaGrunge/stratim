@@ -60,6 +60,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 func setupStore(ctx context.Context, c *cli.Command) (store.Store, error) {
@@ -254,6 +255,13 @@ func setupEvilGlobals(ctx context.Context, c *cli.Command, s store.Store) (err e
 	if err != nil {
 		return fmt.Errorf("could not setup service manager: %w", err)
 	}
+	// the open pull requests read in the background, and the rows of the
+	// Actions page read again after events: no request waits for a forge
+	server.Config.Services.Pulls = view.NewPullSource(view.ForgePages(server.Config.Services.Manager.ForgeFromRepo), view.PullsTTL)
+	server.Config.Services.Board = view.NewBoard(server.Config.Services.Events)
+	server.Config.Services.Pulls.OnChange(server.Config.Services.Board.Changed)
+	server.Config.Services.Board.Start(ctx)
+	server.Config.Services.Pulls.Start(ctx, s)
 	statusPolicy := forgestatus.DefaultPolicy
 	statusPolicy.ResendSince = c.Duration("forge-status-resend-since")
 	statusPolicy.ResendMax = c.Int("forge-status-resend-max")

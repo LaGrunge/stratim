@@ -28,6 +28,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 )
 
 // mcpCall posts a JSON-RPC message to an MCP route with a bot token.
@@ -136,8 +137,22 @@ func TestMCPAudit(t *testing.T) {
 	env.mcpCall(t, "/api/v2/mcp", secret, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	env.mcpCall(t, "/api/v2/mcp", secret, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	env.mcpTools(t, "/api/v2/mcp", secret)
+	queries := datastore.CountQueries(t, env.store)
 	_, isError := env.mcpTool(t, "/api/v2/mcp", secret, "ci_explain", fmt.Sprintf(`{"step":%d}`, step.ID))
 	assert.False(t, isError)
+	// the audit takes the step and its pipeline as the check of the
+	// permission read them: each is read once
+	var stepReads, pipelineReads int
+	for _, sql := range queries.Take() {
+		switch {
+		case strings.Contains(sql, "FROM `steps` WHERE `id`=?"):
+			stepReads++
+		case strings.Contains(sql, "FROM `pipelines` WHERE `id`=?"):
+			pipelineReads++
+		}
+	}
+	assert.Equal(t, 1, stepReads, "the step is read once")
+	assert.Equal(t, 1, pipelineReads, "its pipeline is read once")
 
 	calls, err := env.store.BotTokenCallList(tokenID, model.BotTokenCallCursor{}, 10)
 	require.NoError(t, err)
