@@ -278,3 +278,12 @@ func TestIsRetryableEventsError(t *testing.T) {
 	assert.False(t, IsRetryableEventsError(ErrEventsFrameTooLarge))
 	assert.False(t, IsRetryableEventsError(nil))
 }
+
+func TestIsRetryableOnceServed(t *testing.T) {
+	for status, want := range map[int]bool{400: false, 401: false, 403: false, 404: true, 501: false, 502: true, 503: true, 504: true} {
+		assert.Equal(t, want, IsRetryableOnceServed(&ClientError{StatusCode: status}), strconv.Itoa(status))
+	}
+	assert.False(t, IsRetryableOnceServed(&ClientError{StatusCode: 404, Code: "not_found"}), "a 404 of API v2 is the server's answer")
+	assert.False(t, IsRetryableOnceServed(&EventsGaveUpError{Attempts: 10, Err: &ClientError{StatusCode: 404}}))
+	assert.True(t, IsRetryableOnceServed(errors.New("connection refused")))
+}

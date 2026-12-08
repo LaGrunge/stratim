@@ -330,7 +330,8 @@ func TestWatchErrors(t *testing.T) {
 		{"no v2", &fakeServer{streams: []string{"404"}}, "does not serve /api/v2/events (404)"},
 		{"login", &fakeServer{streams: []string{"401"}}, "refused the login"},
 		{"unauthorized", &fakeServer{streams: []string{"unauthorized.sse"}}, "ended the event stream: unauthorized"},
-		{"no wait", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusNotFound}}}, "does not serve /api/v2/pipelines/812/wait"},
+		{"no wait", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusNotFound, body: `{"error":{"code":"not_found","message":"no route"}}`}}}, "does not serve /api/v2/pipelines/812/wait"},
+		{"wait gone", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusNotFound}}}, "cannot read the state of the pipeline after 10 attempts in a row: the server answered 404"},
 		{"gone", &fakeServer{streams: []string{"503"}}, "gave up on the event stream after 10 attempts in a row: the server answered 503: unavailable"},
 		{"refused", &fakeServer{streams: []string{"400evil"}}, "the server refused the event stream: the server answered 400: ?[2Jboom? now"},
 		{
@@ -546,4 +547,40 @@ func TestWatchSummaryThrottled(t *testing.T) {
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	return lines[len(lines)-1]
+}
+
+// TestWatchServerRecreated: once the stream gave a frame, a 404 without an
+// error of API v2 is a proxy whose server is recreated: the watch
+// reconnects and ends with the end of the pipeline.
+func TestWatchServerRecreated(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"reconnect-1.sse", "404", "404", "reconnect-2.sse"}, hold: true}, Options{})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitFailed, got.code)
+	assert.Equal(t, "END failure", lastLine(got.out))
+	assert.Equal(t, 2, strings.Count(got.log, "reconnecting in 10ms: the server answered 404"), got.log)
+}
+
+// TestWatchCheckServerRecreated: the same for a check of the state after
+// the stream started.
+func TestWatchCheckServerRecreated(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{
+		streams: []string{"hold.sse"}, hold: true,
+		waits: []waitAnswer{{status: http.StatusNotFound}, {status: http.StatusBadGateway}, finishedAnswer("success", 3)},
+	}, Options{})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitSuccess, got.code)
+	assert.Equal(t, "END success", lastLine(got.out))
+	assert.Contains(t, got.log, "cannot read the state of the pipeline, again in 10ms: the server answered 404")
+}
+
+// TestWatchBlocked: a pipeline that waits for an approval is told once,
+// and so is the verdict of a watch that timed out meanwhile.
+func TestWatchBlocked(t *testing.T) {
+	blocked := `{"v":1,"done":false,"met":false,"reason":"timeout","until":"finished","pipeline":{"id":812,"number":345,"status":"blocked"},"summary":"#345 blocked"}`
+	got, _ := runWatch(t.Context(), t, &fakeServer{
+		streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusOK, body: blocked}},
+	}, Options{Timeout: 300 * time.Millisecond})
+	assert.Equal(t, ExitTimeout, got.code)
+	assert.Equal(t, 1, strings.Count(got.out, "blocked  the pipeline waits for the approval of a person"), got.out)
+	assert.Equal(t, "WAIT the watch timed out before the end: the pipeline is blocked, it waits for the approval of a person — watch again", lastLine(got.out))
 }

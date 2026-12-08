@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
@@ -124,6 +125,10 @@ type Target struct {
 	Name string
 	// Status is the status of the pipeline when it was looked up.
 	Status string
+	// Answered tells that the server answered the lookup: a 404 without an
+	// error of API v2 is then a proxy whose server is being recreated, tried
+	// again, not a server without the API.
+	Answered bool
 }
 
 // Error is a watch that could not run to its condition.
@@ -170,7 +175,8 @@ func exitFor(ctx context.Context, timeout time.Duration, err error) (int, error)
 
 // Watch follows the pipeline until the condition of the options is met and
 // returns the exit code. An error tells why a watch could not run to its
-// condition, with its code.
+// condition, with its code; it is printed to Err before the verdict, which
+// is the last line of both.
 func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Options) (int, error) {
 	if opt.Severity == "" {
 		opt.Severity = woodpecker.SeverityNotice
@@ -202,14 +208,19 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	ctx, cancel := withTimeout(ctx, opt.Timeout)
 	defer cancel()
 
-	w := &watcher{client: client, target: target, opt: opt, checks: make(chan checkResult, 1)}
+	w := &watcher{client: client, target: target, opt: opt, checks: make(chan checkResult, 1), status: target.Status}
+	w.served.Store(target.Answered)
 	w.header()
+	w.blockedNote()
 	code, err := w.run(ctx)
 	if err != nil || code < 0 {
 		code, err = exitFor(ctx, opt.Timeout, err)
 	}
 	if !w.decided {
-		fmt.Fprintln(opt.Out, undecided(code))
+		if err != nil && err.Error() != "" {
+			fmt.Fprintln(opt.Err, err.Error())
+		}
+		fmt.Fprintln(opt.Out, undecided(code, w.status))
 	}
 	return code, err
 }
@@ -222,6 +233,13 @@ type watcher struct {
 	endStatus string
 	decided   bool
 	opt       Options
+	// status is the status of the pipeline seen last; blockedSeen tells
+	// that it was told to be blocked.
+	status      string
+	blockedSeen bool
+	// served tells that the server answered this watch once: a 404 without
+	// an error of API v2 is a restart behind a proxy from then on.
+	served atomic.Bool
 
 	// errMu guards Err, written to by the follower too.
 	errMu sync.Mutex
@@ -273,6 +291,7 @@ func (w *watcher) run(ctx context.Context) (int, error) {
 		MaxBackoff:  w.opt.MaxBackoff,
 		IdleTimeout: w.opt.IdleTimeout,
 		Jitter:      w.opt.Jitter,
+		Retryable:   w.retryable,
 		OnReconnect: func(delay time.Duration, cause error) {
 			w.logf("reconnecting in %s: %s", delay.Round(time.Millisecond), describe(cause))
 		},
@@ -331,6 +350,7 @@ func (w *watcher) run(ctx context.Context) (int, error) {
 
 // frame handles a frame of the stream, telling whether it ends the watch.
 func (w *watcher) frame(ctx context.Context, f *woodpecker.FollowedFrame) (int, bool) {
+	w.served.Store(true)
 	switch f.Kind {
 	case woodpecker.FollowedHello:
 		// the state when the stream started: met already, or the summary
@@ -355,6 +375,9 @@ func (w *watcher) frame(ctx context.Context, f *woodpecker.FollowedFrame) (int, 
 func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, bool) {
 	if w.opt.Level == LevelLine && e.Severity.Rank() >= w.opt.Severity.Rank() {
 		w.printEvent(e)
+	}
+	if e.Type == woodpecker.PipelineCreated || e.Type == woodpecker.PipelineBlocked || e.Type == woodpecker.PipelineStarted {
+		w.seeStatus(e.Status)
 	}
 
 	if w.failed != nil {
@@ -456,7 +479,9 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 		return 0, false, w.checkFailed(res.err)
 	}
 	w.checkFailures = 0
+	w.served.Store(true)
 	r := res.result
+	w.seeStatus(r.Pipeline.Status)
 	if !r.Done {
 		// the timeout passed, or the server stops: ask again
 		w.printSummary("", r.Summary)
@@ -514,10 +539,10 @@ func (w *watcher) stopped(ctx context.Context, err error) (int, error) {
 // checkFailed takes a check that failed: one that may go away is tried
 // again after a backoff, up to MaxAttempts in a row.
 func (w *watcher) checkFailed(err error) error {
-	if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok && clientErr.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("the server does not serve /api/v2/pipelines/%d/wait (404): watch needs a server with the pipeline events API", w.target.PipelineID)
-	}
-	if !woodpecker.IsRetryableEventsError(err) {
+	if !w.retryable(err) {
+		if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok && clientErr.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("the server does not serve /api/v2/pipelines/%d/wait (404): watch needs a server with the pipeline events API", w.target.PipelineID)
+		}
 		return fmt.Errorf("cannot read the state of the pipeline: %w", err)
 	}
 	w.checkFailures++
@@ -561,13 +586,14 @@ func (w *watcher) verdict(line string, code int, status, summary string) int {
 }
 
 // undecided is the verdict of a watch that could not run to its end, by its
-// exit code: wait again after a timeout or an interrupt, else an error.
-func undecided(code int) string {
+// exit code and the status of the pipeline seen last, if any: wait again
+// after a timeout or an interrupt, else an error.
+func undecided(code int, status string) string {
 	switch code {
 	case ExitTimeout:
-		return verdict.Line(verdict.Wait, "the watch timed out before the end — watch again")
+		return verdict.WaitLine(status, "the watch timed out before the end", "watch again")
 	case ExitInterrupted:
-		return verdict.Line(verdict.Wait, "the watch was interrupted — watch again")
+		return verdict.WaitLine(status, "the watch was interrupted", "watch again")
 	default:
 		return verdict.Line(verdict.Error, "the watch could not run — see the error")
 	}
@@ -593,8 +619,41 @@ func (w *watcher) logf(format string, args ...any) {
 	fmt.Fprintf(w.opt.Err, "%s  %s\n", w.clock(w.now()), clean(fmt.Sprintf(format, args...)))
 }
 
+// retryable tells whether an error to connect to the stream, or of a check,
+// may go away on its own: once the server answered this watch, a 404
+// without an error of API v2 too.
+func (w *watcher) retryable(err error) bool {
+	if w.served.Load() {
+		return woodpecker.IsRetryableOnceServed(err)
+	}
+	return woodpecker.IsRetryableEventsError(err)
+}
+
+// seeStatus takes the status of the pipeline as seen now, and tells once
+// that it waits for an approval.
+func (w *watcher) seeStatus(status string) {
+	if status == "" {
+		return
+	}
+	w.status = status
+	w.blockedNote()
+}
+
+// blockedNote tells, once, that the pipeline is blocked: it waits for the
+// approval of a person, and the watch with it.
+func (w *watcher) blockedNote() {
+	if w.status != verdict.Blocked || w.blockedSeen {
+		return
+	}
+	w.blockedSeen = true
+	w.line(w.now(), "blocked", "", w.status, "the pipeline waits for the approval of a person; the watch goes on until it ran")
+}
+
 // streamError words an error that ended the stream for good.
 func streamError(err error) error {
+	if _, ok := errors.AsType[*woodpecker.EventsGaveUpError](err); ok {
+		return err
+	}
 	if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok {
 		switch clientErr.StatusCode {
 		case http.StatusNotFound:

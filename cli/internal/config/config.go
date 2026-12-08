@@ -47,11 +47,41 @@ func (c *Config) MergeIfNotSet(c2 *Config) {
 
 var skipSetupForCommands = []string{"setup", "help", "h", "version", "update", "lint", "exec", "decode-base64", "completion", "", "context", "ctx", "mcp"}
 
+// LoadsItself is the key of the Metadata of a command that loads the server
+// and the token itself, with LoadNow, to tell a failure its own way: Load
+// leaves it to the command.
+const LoadsItself = "stratim.loadsConfigItself"
+
+// Load sets the server and the token of the command line before a command
+// runs, unless the command needs none or loads them itself.
 func Load(ctx context.Context, c *cli.Command) error {
 	if firstArg := c.Args().First(); slices.Contains(skipSetupForCommands, firstArg) {
 		return nil
 	}
+	if loadsItself, _ := invoked(c).Metadata[LoadsItself].(bool); loadsItself {
+		return nil
+	}
+	return LoadNow(ctx, c.Root())
+}
 
+// invoked is the command the arguments of the root command name, as far as
+// they name subcommands.
+func invoked(root *cli.Command) *cli.Command {
+	cmd := root
+	for _, arg := range root.Args().Slice() {
+		sub := cmd.Command(arg)
+		if sub == nil {
+			break
+		}
+		cmd = sub
+	}
+	return cmd
+}
+
+// LoadNow sets the server and the token of the command line, for a command
+// that loads them itself.
+func LoadNow(ctx context.Context, c *cli.Command) error {
+	c = c.Root()
 	endpoint, err := Resolve(ctx, c)
 	if err != nil {
 		return err
