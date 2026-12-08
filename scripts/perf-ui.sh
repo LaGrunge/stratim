@@ -20,6 +20,8 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${PERF_OUT:-$SRC/perf-out}"
+# Absolute: the runs below change directory.
+mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 RUNS="${RUNS:-5}"
 BASE="${BASE:-main}"
 RUNS_DIR="$OUT/ui-runs"
@@ -61,6 +63,7 @@ run() {
     echo "the reload of Actions of $side failed in run $n"
 }
 
+BASE_DIR="$(cd "$BASE_DIR" && pwd)"
 prepare base "$BASE_DIR"
 prepare pr "$SRC"
 for i in $(seq "$RUNS"); do
