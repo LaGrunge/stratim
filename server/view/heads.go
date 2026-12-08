@@ -131,9 +131,13 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	a.primePerms(repos)
 	list := &HeadList{Items: []HeadView{}, EventID: eventID}
 	for _, repo := range repos {
-		rows, err := s.Board.headsOf(a.Store(), repo)
+		rows, upTo, err := s.Board.headsOf(a.Store(), repo)
 		if err != nil {
 			return nil, err
+		}
+		if kept {
+			// the list is as of the oldest event its rows have the changes of
+			list.EventID = min(list.EventID, upTo)
 		}
 		// a cron's schedule is told to those who may push, as its settings are
 		mayPush, asked := false, false

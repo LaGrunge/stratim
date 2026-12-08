@@ -40,6 +40,11 @@ const (
 	// Rows older than boardStale are read again on the request that finds
 	// them: those of a repo not asked for within boardHot.
 	boardStale = 2 * boardRefresh
+	// Rows read within boardLag answer though events of their repo came
+	// since, as up to the event they were read at: a busy repo's events
+	// keep coming faster than its rows are read again, and the UI reads a
+	// list again no sooner than 1.5 s after an event that moves it.
+	boardLag = time.Second
 	// The rows of a repo nobody asked for in boardIdle are forgotten.
 	boardIdle = 10 * time.Minute
 	// At most boardReaders repos are read again at once.
@@ -62,6 +67,7 @@ type Board struct {
 	refresh time.Duration
 	hot     time.Duration
 	stale   time.Duration
+	lag     time.Duration
 	idle    time.Duration
 	backoff time.Duration
 	now     func() time.Time
@@ -89,11 +95,20 @@ type kept[T any] struct {
 	// may tell changed, as the default branch for the heads
 	at  time.Time
 	key string
+	// seen is the newest event taken when they were read: they have the
+	// changes of the events up to it
+	seen int64
 }
 
 // fresh tells whether the rows answer a request for key at now.
 func (k *kept[T]) fresh(key string, now time.Time, stale time.Duration) bool {
 	return k.has && k.ver == k.want && k.key == key && now.Sub(k.at) < stale
+}
+
+// behind tells whether the rows, stale or not, were read of key within lag
+// before now: they answer as up to the event they were read at.
+func (k *kept[T]) behind(key string, now time.Time, lag time.Duration) bool {
+	return k.has && k.key == key && now.Sub(k.at) < lag
 }
 
 // boardEntry are the rows kept of a repo.
@@ -108,7 +123,7 @@ type boardEntry struct {
 func NewBoard(hub *events.Hub, st store.Store, src *PullSource) *Board {
 	return &Board{
 		hub: hub, st: st, src: src, settle: boardSettle, refresh: boardRefresh, hot: boardHot,
-		stale: boardStale, idle: boardIdle, backoff: boardBackoff, now: time.Now,
+		stale: boardStale, lag: boardLag, idle: boardIdle, backoff: boardBackoff, now: time.Now,
 		repos: make(map[int64]*boardEntry), dirty: make(map[int64]bool), kick: make(chan struct{}, 1),
 	}
 }
@@ -295,12 +310,12 @@ func (b *Board) readAgain(id int64) {
 		return
 	}
 	if pulls {
-		if _, err := b.readPulls(repo); err != nil {
+		if _, _, err := b.readPulls(repo); err != nil {
 			log.Warn().Err(err).Int64("repo", id).Msg("view: cannot read the pull requests of a repo again")
 		}
 	}
 	if heads {
-		if _, err := b.readHeads(repo); err != nil {
+		if _, _, err := b.readHeads(repo); err != nil {
 			log.Warn().Err(err).Int64("repo", id).Msg("view: cannot read the heads of a repo again")
 		}
 	}
@@ -326,59 +341,69 @@ func (b *Board) entry(repo *model.Repo) *boardEntry {
 }
 
 // pullsOf are the rows of the open pull requests of a repo: those kept, or
-// read now and kept. Without a board they are read of st and src.
-func (b *Board) pullsOf(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, error) {
+// read now and kept, with the newest event they have the changes of.
+// Without a board they are read of st and src, as of no event.
+func (b *Board) pullsOf(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, int64, error) {
 	if b == nil {
-		return readPulls(st, repo, src)
+		rows, err := readPulls(st, repo, src)
+		return rows, 0, err
 	}
-	b.mu.Lock()
-	e := b.entry(repo)
-	if b.live && e.pulls.fresh("", b.now(), b.stale) {
-		rows := e.pulls.rows
-		b.mu.Unlock()
-		return rows, nil
-	}
-	b.mu.Unlock()
-	return b.readPulls(repo)
+	return held(b, repo, "", func(e *boardEntry) *kept[*repoPulls] { return &e.pulls }, b.readPulls)
 }
 
 // headsOf are the rows of the default branch and the crons of a repo: those
-// kept, or read now and kept. Without a board they are read of st.
-func (b *Board) headsOf(st store.Store, repo *model.Repo) ([]headRow, error) {
+// kept, or read now and kept, with the newest event they have the changes
+// of. Without a board they are read of st, as of no event.
+func (b *Board) headsOf(st store.Store, repo *model.Repo) ([]headRow, int64, error) {
 	if b == nil {
-		return readHeads(st, repo)
+		rows, err := readHeads(st, repo)
+		return rows, 0, err
 	}
-	b.mu.Lock()
-	e := b.entry(repo)
-	if b.live && e.heads.fresh(repo.Branch, b.now(), b.stale) {
-		rows := e.heads.rows
-		b.mu.Unlock()
-		return rows, nil
-	}
-	b.mu.Unlock()
-	return b.readHeads(repo)
+	return held(b, repo, repo.Branch, func(e *boardEntry) *kept[[]headRow] { return &e.heads }, b.readHeads)
 }
 
-func (b *Board) readPulls(repo *model.Repo) (*repoPulls, error) {
+// held are the rows of a kind of a repo kept for key: fresh ones, as of the
+// newest event taken; ones read lately, as of the event they were read at;
+// else read now.
+func held[T any](b *Board, repo *model.Repo, key string, of func(*boardEntry) *kept[T], read func(*model.Repo) (T, int64, error)) (T, int64, error) {
+	b.mu.Lock()
+	k, now := of(b.entry(repo)), b.now()
+	switch {
+	case b.live && k.fresh(key, now, b.stale):
+		rows, seen := k.rows, b.seen
+		b.mu.Unlock()
+		return rows, seen, nil
+	case b.live && k.behind(key, now, b.lag):
+		rows, seen := k.rows, k.seen
+		b.mu.Unlock()
+		return rows, seen, nil
+	}
+	b.mu.Unlock()
+	return read(repo)
+}
+
+func (b *Board) readPulls(repo *model.Repo) (*repoPulls, int64, error) {
 	return keep(b, repo, "pulls", "", func(e *boardEntry) *kept[*repoPulls] { return &e.pulls }, func() (*repoPulls, error) {
 		return readPulls(b.st, repo, b.src)
 	})
 }
 
-func (b *Board) readHeads(repo *model.Repo) ([]headRow, error) {
+func (b *Board) readHeads(repo *model.Repo) ([]headRow, int64, error) {
 	return keep(b, repo, "heads", repo.Branch, func(e *boardEntry) *kept[[]headRow] { return &e.heads }, func() ([]headRow, error) {
 		return readHeads(b.st, repo)
 	})
 }
 
 // keep reads rows of a kind of a repo, one read of a version and key at a
-// time, and keeps them unless rows of a newer version are kept already.
-func keep[T any](b *Board, repo *model.Repo, kind, key string, of func(*boardEntry) *kept[T], read func() (T, error)) (T, error) {
+// time, and keeps them unless rows of a newer version are kept already. It
+// tells the newest event taken before the read: they have its changes.
+func keep[T any](b *Board, repo *model.Repo, kind, key string, of func(*boardEntry) *kept[T], read func() (T, error)) (T, int64, error) {
 	b.mu.Lock()
 	var ver uint64
 	if e, ok := b.repos[repo.ID]; ok {
 		ver = of(e).want
 	}
+	seen := b.seen
 	b.mu.Unlock()
 	at := b.now()
 	v, err, _ := b.reads.Do(kind+"/"+strconv.FormatInt(repo.ID, 10)+"/"+strconv.FormatUint(ver, 10)+"/"+key, func() (any, error) {
@@ -386,16 +411,16 @@ func keep[T any](b *Board, repo *model.Repo, kind, key string, of func(*boardEnt
 	})
 	if err != nil {
 		var none T
-		return none, err
+		return none, 0, err
 	}
 	rows, _ := v.(T)
 	b.mu.Lock()
 	if e, ok := b.repos[repo.ID]; ok {
 		k := of(e)
 		if !k.has || ver > k.ver || (ver == k.ver && !at.Before(k.at)) {
-			k.rows, k.has, k.ver, k.at, k.key = rows, true, ver, at, key
+			k.rows, k.has, k.ver, k.at, k.key, k.seen = rows, true, ver, at, key, seen
 		}
 	}
 	b.mu.Unlock()
-	return rows, nil
+	return rows, seen, nil
 }

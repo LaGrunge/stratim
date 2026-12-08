@@ -121,3 +121,41 @@ func TestPublishPipelineEventObservers(t *testing.T) {
 
 	assert.Equal(t, []string{"first:11", "second:11", "first:12", "second:12"}, log)
 }
+
+// listenedPubSub records as recordingPubSub does and tells whether anybody
+// listens.
+type listenedPubSub struct {
+	recordingPubSub
+	listened bool
+}
+
+func (l *listenedPubSub) Listened(pubsub.Topics) bool { return l.listened }
+
+// TestPublishWorkflowEvent hands the observers the pipeline with the changed
+// workflow alone, and reads the whole tree only when the WebUI listens: then
+// it gets the whole pipeline.
+func TestPublishWorkflowEvent(t *testing.T) {
+	observer := &recordingObserver{}
+	ps := &listenedPubSub{}
+	s := NewScheduler(t.Context(), nil, nil, ps, WithPipelineObserver(observer))
+	repo := &model.Repo{ID: 3, IsSCMPrivate: true}
+	changed := &model.Workflow{ID: 1}
+	trees := 0
+	tree := func() ([]*model.Workflow, error) {
+		trees++
+		return []*model.Workflow{changed, {ID: 2}}, nil
+	}
+
+	p := &model.Pipeline{ID: 11, Workflows: []*model.Workflow{changed}}
+	require.NoError(t, s.PublishWorkflowEvent(t.Context(), repo, p, tree))
+	assert.Equal(t, []int64{11}, observer.pipelines, "observed")
+	assert.Zero(t, trees, "nobody listens: no tree read")
+	assert.Empty(t, ps.messages)
+
+	ps.listened = true
+	require.NoError(t, s.PublishWorkflowEvent(t.Context(), repo, p, tree))
+	assert.Equal(t, 1, trees)
+	require.Len(t, ps.messages, 1)
+	assert.Contains(t, string(ps.messages[0].Data), `"id":2`, "the whole pipeline is published")
+	assert.Len(t, p.Workflows, 1, "the pipeline given is left as it is")
+}

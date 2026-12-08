@@ -266,9 +266,13 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	}
 	var rows []row
 	for _, repo := range repos {
-		rp, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
+		rp, upTo, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
 		if err != nil {
 			return nil, err
+		}
+		if kept {
+			// the list is as of the oldest event its rows have the changes of
+			list.EventID = min(list.EventID, upTo)
 		}
 		if rp.err != nil {
 			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: repoErrorCode(rp.err)})
