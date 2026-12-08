@@ -103,3 +103,44 @@ func TestBoardAge(t *testing.T) {
 	defer b.mu.Unlock()
 	assert.Empty(t, b.repos, "forgotten")
 }
+
+// TestBoardBehind: rows made stale by events of their repo still answer for
+// a while, as of the event they were read at; then they are read again,
+// and so are rows read of another default branch.
+func TestBoardBehind(t *testing.T) {
+	b, c := newTestBoard(t, events.NewHub(events.Options{}))
+	b.live = true
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	e := keepHeads(b, repo)
+	e.heads.seen = 7
+	reads := 0
+	read := func(*model.Repo) ([]headRow, int64, error) {
+		reads++
+		return []headRow{}, 42, nil
+	}
+	of := func(e *boardEntry) *kept[[]headRow] { return &e.heads }
+
+	b.seen = 9
+	_, upTo, err := held(b, repo, "main", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), upTo, "fresh: as of the newest event taken")
+
+	b.mu.Lock()
+	e.heads.want++ // an event of the repo
+	b.seen = 10
+	b.mu.Unlock()
+	_, upTo, err = held(b, repo, "main", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, int64(7), upTo, "behind: as of the event they were read at")
+	assert.Zero(t, reads, "nothing read")
+
+	_, _, err = held(b, repo, "dev", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, 1, reads, "another default branch is read")
+
+	c.add(b.lag)
+	_, upTo, err = held(b, repo, "main", of, read)
+	require.NoError(t, err)
+	assert.Equal(t, 2, reads, "too far behind: read again")
+	assert.Equal(t, int64(42), upTo)
+}

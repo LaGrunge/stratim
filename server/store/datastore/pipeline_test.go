@@ -30,6 +30,7 @@ import (
 	"xorm.io/xorm"
 	"xorm.io/xorm/contexts"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -525,4 +526,33 @@ func TestPipelineReusedWorkflowsLarge(t *testing.T) {
 	assert.EqualValues(t, 42, again.Finished)
 	assert.Equal(t, reused, again.ReusedWorkflows)
 	assert.Empty(t, again.Message)
+}
+
+// A config of a thousand steps without `when` warns of each: the pipeline
+// keeps the first of them and a warning that tells the rest, as the column
+// holds them on MariaDB too.
+func TestPipelineKeepsManyErrors(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+	require.NoError(t, store.CreateRepo(&model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r", ForgeRemoteID: "1"}))
+	repo, err := store.GetRepoName("o/r")
+	require.NoError(t, err)
+
+	p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusPending}
+	require.NoError(t, store.CreatePipeline(p))
+	for i := range 1000 {
+		p.Errors = append(p.Errors, &pipeline_errors.PipelineError{
+			Type: pipeline_errors.PipelineErrorTypeBadHabit, IsWarning: true,
+			Message: "Consider adding a `when` block with an `event` filter to this step or the entire workflow",
+			Data:    &pipeline_errors.BadHabitErrorData{File: "w.yaml", Field: fmt.Sprintf("steps.s%04d", i)},
+		})
+	}
+	require.NoError(t, store.UpdatePipeline(p))
+	got, err := store.GetPipeline(p.ID)
+	require.NoError(t, err)
+	assert.Len(t, got.Errors, pipeline_errors.MaxKept)
+	assert.Contains(t, got.Errors[len(got.Errors)-1].Message, "more errors and warnings are not kept")
+
+	got.Status = model.StatusFailure
+	require.NoError(t, store.UpdatePipelineStatus(got))
 }

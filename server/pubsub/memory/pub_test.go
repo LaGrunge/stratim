@@ -287,3 +287,24 @@ func waitForSubscribers(t *testing.T, broker pubsub.PubSub, n int) {
 		return len(p.subs) == n
 	}, time.Second, time.Millisecond)
 }
+
+// TestListened tells whether a subscriber has one of the topics, until it
+// is gone.
+func TestListened(t *testing.T) {
+	ps := New()
+	l, ok := ps.(pubsub.Listened)
+	assert.True(t, ok)
+	assert.False(t, l.Listened(pubsub.Topics{"a": {}}))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = ps.Subscribe(ctx, pubsub.Topics{"a": {}}, func(pubsub.Message) {})
+	}()
+	assert.Eventually(t, func() bool { return l.Listened(pubsub.Topics{"a": {}, "b": {}}) }, time.Second, time.Millisecond)
+	assert.False(t, l.Listened(pubsub.Topics{"b": {}}))
+	cancel()
+	<-done
+	assert.False(t, l.Listened(pubsub.Topics{"a": {}}), "gone with its subscriber")
+}

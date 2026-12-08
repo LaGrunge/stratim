@@ -44,6 +44,12 @@ type PubSub interface {
 	Subscribe(context.Context, Topics, Receiver) error
 }
 
+// Listened is a PubSub that tells whether anybody is subscribed to one of
+// the topics: a publisher may then spare making a message nobody gets.
+type Listened interface {
+	Listened(Topics) bool
+}
+
 // Message defines a published message.
 type Message struct {
 	// ID identifies this message.

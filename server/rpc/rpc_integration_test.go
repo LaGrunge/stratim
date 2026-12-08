@@ -144,7 +144,7 @@ func TestRPCUpdate(t *testing.T) {
 		mockStore.On("GetRepo", int64(10)).Return(repo, nil)
 		// pipeline.UpdateStepStatus calls StepUpdate
 		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
@@ -176,7 +176,7 @@ func TestRPCUpdate(t *testing.T) {
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
 		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -209,7 +209,7 @@ func TestRPCUpdate(t *testing.T) {
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
 		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1251,7 +1251,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		mockStore.On("StepByUUID", "step-uuid-commands").Return(step, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
 		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1313,7 +1313,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		mockStore.On("StepByUUID", "step-uuid-service").Return(step, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
 		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1375,7 +1375,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		mockStore.On("StepByUUID", "step-uuid-success").Return(step, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
 		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
