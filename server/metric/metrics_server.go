@@ -17,6 +17,7 @@ package metric
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -25,6 +26,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -38,7 +40,8 @@ var (
 	StepDurationRecord           *prometheus.HistogramVec = nil
 )
 
-func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Store) {
+func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Store) (wait func()) {
+	var wg sync.WaitGroup
 	detailedMetricsEnabled := c.Bool("step-level-metrics")
 	pendingSteps := promauto.NewGauge(prometheus.GaugeOpts{
 		Namespace: "woodpecker",
@@ -75,6 +78,11 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 		Name:      "repo_count",
 		Help:      "Total number of repos.",
 	})
+	jobs := promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "woodpecker",
+		Name:      "jobs",
+		Help:      "Background jobs stored, by state: pending, running or failed.",
+	}, []string{"state"})
 
 	if detailedMetricsEnabled {
 		FailurePipelineStepInfoCount = promauto.NewCounterVec(
@@ -99,7 +107,7 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 	// the scheduler is taken once: the collector must not read the global
 	// configuration while it runs, as that changes when the server stops
 	scheduler := server.Config.Services.Scheduler
-	go func() {
+	wg.Go(func() {
 		log.Info().Msg("queue metric collector started")
 
 		for {
@@ -116,8 +124,8 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 			case <-time.After(queueInfoRefreshInterval):
 			}
 		}
-	}()
-	go func() {
+	})
+	wg.Go(func() {
 		log.Info().Msg("store metric collector started")
 
 		for {
@@ -128,7 +136,14 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 			users.Set(float64(userCount))
 			repos.Set(float64(repoCount))
 
-			if err := errors.Join(repoErr, userErr, pipelineErr); err != nil {
+			jobCounts, jobsErr := _store.JobsCount()
+			if jobsErr == nil {
+				for _, state := range []model.JobState{model.JobPending, model.JobRunning, model.JobFailed} {
+					jobs.WithLabelValues(string(state)).Set(float64(jobCounts[state]))
+				}
+			}
+
+			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr); err != nil {
 				log.Error().Err(err).Msg("could not update store information for metrics")
 			}
 
@@ -139,5 +154,6 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 			case <-time.After(storeInfoRefreshInterval):
 			}
 		}
-	}()
+	})
+	return wg.Wait
 }

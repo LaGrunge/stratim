@@ -147,7 +147,8 @@ type Sender struct {
 	resendAt  time.Time      // when the next request of a resent status may go
 	page      int            // candidates read at once
 	noNotes   map[int64]bool // forges told to show no status notes, by ID
-	wg        sync.WaitGroup // senders, for tests
+	wg        sync.WaitGroup // senders, waited for by Wait
+	stopping  bool           // Wait was called: no sender starts
 
 	// paced, for tests, learns the turn of each request of a resent status
 	// as the request goes; it is set before the first mark.
@@ -226,8 +227,14 @@ func New(ctx context.Context, s Store, forgeOf func(*model.Repo) (forge.Forge, e
 	}
 }
 
-// Wait waits for the senders to end, once ctx is done.
-func (s *Sender) Wait() { s.wg.Wait() }
+// Wait waits for the senders to end, once ctx is done; none starts after
+// it was called.
+func (s *Sender) Wait() {
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+	s.wg.Wait()
+}
 
 // Pipeline marks every workflow of the pipeline. A nil sender does nothing.
 func (s *Sender) Pipeline(pipelineID int64) {
@@ -254,7 +261,7 @@ func (s *Sender) Workflow(pipelineID, workflowID int64) {
 func (s *Sender) mark(pipelineID int64, m *marks) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
+	if s.ctx.Err() != nil || s.stopping {
 		return // the server stops: nobody sends it
 	}
 	if prev, ok := s.marked[pipelineID]; ok {
@@ -349,7 +356,7 @@ func (s *Sender) retryWait(backoffWait, after time.Duration) time.Duration {
 func (s *Sender) restart(pipelineID int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m, ok := s.marked[pipelineID]; ok && !m.empty() && s.ctx.Err() == nil {
+	if m, ok := s.marked[pipelineID]; ok && !m.empty() && s.ctx.Err() == nil && !s.stopping {
 		s.wg.Add(1)
 		go s.run(pipelineID)
 		return

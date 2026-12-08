@@ -85,7 +85,7 @@ func TestStartCanceledWorkflowsSweep(t *testing.T) {
 	server.Config.Services.Logs = logging.New()
 	server.Config.Services.Statuses = nil
 
-	startCanceledWorkflowsSweep(t.Context(), setupWorkflowEnd(s, prometheus.NewRegistry()))
+	startCanceledWorkflowsSweep(t.Context(), new(background), setupWorkflowEnd(s, prometheus.NewRegistry()))
 
 	require.Eventually(t, func() bool {
 		w, err := s.WorkflowLoad(old.ID)

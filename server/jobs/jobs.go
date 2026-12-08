@@ -1,0 +1,486 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package jobs runs the work the server must not lose: each job a row of
+// the store before it is run, so that it survives a restart, taken by one
+// server at a time under a lease, retried with backoff and deleted once
+// done. A job queued is run at once, in this process; polling the store
+// is what catches the rest: jobs another server queued, retries come due,
+// leases expired.
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+const (
+	// The defaults of Options.
+	defaultWorkers = 4
+	defaultPoll    = 5 * time.Second
+	defaultDrain   = 20 * time.Second
+
+	// The defaults of a kind's Options.
+	defaultTimeout     = 2 * time.Minute
+	defaultMaxAttempts = 10
+	defaultFirstRetry  = 5 * time.Second
+	defaultMaxRetry    = 10 * time.Minute
+
+	// A lease outlasts its run's timeout by leaseMargin: a server stopped
+	// meanwhile leaves the job to the next after it.
+	leaseMargin = time.Minute
+
+	// Failed jobs are kept keepFailed to be seen, then purged.
+	keepFailed = 7 * 24 * time.Hour
+	purgeEvery = time.Hour
+	purgeBatch = 1000
+
+	// The longest error kept of a job, in bytes.
+	maxErrorLen = 1000
+
+	// How long a stopping server waits for the jobs it stopped after the
+	// drain: one that ignores its context is left to its lease.
+	stopGrace = 5 * time.Second
+
+	// The wait before a job of a kind no longer handled is looked at again.
+	unhandledDelay = time.Minute
+
+	// The longest kind.
+	maxKindLen = 50
+)
+
+// kindPattern is what a kind is made of: compared alike by every store's
+// collation.
+var kindPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// Job is a job as its handler sees it.
+type Job struct {
+	Kind string
+	// Key is its idempotency key.
+	Key string
+	// Payload is what it was queued with, JSON.
+	Payload []byte
+	// Attempt counts its runs, this one among them, from 1.
+	Attempt int
+}
+
+// Decode decodes the payload into v.
+func (j Job) Decode(v any) error {
+	if err := json.Unmarshal(j.Payload, v); err != nil {
+		return Permanent(fmt.Errorf("jobs: payload of %s %q: %w", j.Kind, j.Key, err))
+	}
+	return nil
+}
+
+// checkKind tells why a kind cannot be one.
+func checkKind(name string) error {
+	if len(name) > maxKindLen || !kindPattern.MatchString(name) {
+		return fmt.Errorf("jobs: kind %q: want at most %d of a-z, 0-9, '.', '_' and '-'", name, maxKindLen)
+	}
+	return nil
+}
+
+// Handler runs a job of its kind: nil when done, an error to try it again
+// later, a Permanent one to give it up. Its context is done at the job's
+// timeout or when the server stops after the drain.
+type Handler func(ctx context.Context, job Job) error
+
+// KindOptions tune the runs of a kind; zero values take the defaults.
+type KindOptions struct {
+	// Timeout is how long a run may take.
+	Timeout time.Duration
+	// MaxAttempts is how many runs a job gets before it is given up.
+	MaxAttempts int
+	// FirstRetry is the wait before the second run, doubling up to
+	// MaxRetry.
+	FirstRetry time.Duration
+	MaxRetry   time.Duration
+}
+
+// Options tune a Runner; zero values take the defaults.
+type Options struct {
+	// Workers is how many jobs run at once.
+	Workers int
+	// Poll is how often the store is looked at without a job queued here.
+	Poll time.Duration
+	// Drain is how long a stopping server waits for the jobs it runs
+	// before it stops them.
+	Drain time.Duration
+	// Now is the clock.
+	Now func() time.Time
+}
+
+// errDrained stops the jobs still running when the drain is over.
+var errDrained = errors.New("jobs: the server stops")
+
+type permanent struct{ err error }
+
+func (p permanent) Error() string { return p.err.Error() }
+func (p permanent) Unwrap() error { return p.err }
+
+// Permanent marks err as one trying again does not mend: the job is given
+// up at once.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanent{err}
+}
+
+type kind struct {
+	handler Handler
+	opts    KindOptions
+}
+
+// Runner runs the jobs of the kinds it handles.
+type Runner struct {
+	store   store.JobStore
+	workers int
+	poll    time.Duration
+	drain   time.Duration
+	now     func() time.Time
+
+	mu      sync.Mutex
+	kinds   map[string]kind
+	names   []string
+	running bool
+	// lease is how long a claim holds: the longest timeout of the kinds
+	// handled, and a margin
+	lease time.Duration
+
+	kick chan struct{}
+	free chan struct{}
+	wg   sync.WaitGroup
+}
+
+// New makes a Runner of the jobs of s.
+func New(s store.JobStore, opts Options) *Runner {
+	r := &Runner{
+		store:   s,
+		workers: opts.Workers,
+		poll:    opts.Poll,
+		drain:   opts.Drain,
+		now:     opts.Now,
+		kinds:   make(map[string]kind),
+		kick:    make(chan struct{}, 1),
+	}
+	if r.workers <= 0 {
+		r.workers = defaultWorkers
+	}
+	if r.poll <= 0 {
+		r.poll = defaultPoll
+	}
+	if r.drain <= 0 {
+		r.drain = defaultDrain
+	}
+	if r.now == nil {
+		r.now = time.Now
+	}
+	r.free = make(chan struct{}, r.workers)
+	for range r.workers {
+		r.free <- struct{}{}
+	}
+	return r
+}
+
+// ErrRunning is a kind handled after Run started: it would never run.
+var ErrRunning = errors.New("jobs: a kind handled after Run")
+
+// Handle has the Runner run the jobs of a kind with h. All kinds are
+// handled before Run; jobs of a kind no server handles wait.
+func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
+	if err := checkKind(name); err != nil {
+		return err
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = defaultTimeout
+	}
+	if opts.MaxAttempts <= 0 {
+		opts.MaxAttempts = defaultMaxAttempts
+	}
+	if opts.FirstRetry <= 0 {
+		opts.FirstRetry = defaultFirstRetry
+	}
+	if opts.MaxRetry <= 0 {
+		opts.MaxRetry = defaultMaxRetry
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running {
+		return ErrRunning
+	}
+	if _, ok := r.kinds[name]; !ok {
+		r.names = append(r.names, name)
+	}
+	r.kinds[name] = kind{handler: h, opts: opts}
+	r.lease = max(r.lease, opts.Timeout+leaseMargin)
+	return nil
+}
+
+// Enqueue stores a job of the kind with the key and payload, run at once
+// or, with a delay, after it; false if a job of the kind and key is stored
+// already: the same work queued twice is run once.
+func (r *Runner) Enqueue(name, key string, payload any, delay time.Duration) (bool, error) {
+	if err := checkKind(name); err != nil {
+		return false, err
+	}
+	if key == "" {
+		return false, errors.New("jobs: a job needs a key")
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return false, fmt.Errorf("jobs: payload of %s: %w", name, err)
+	}
+	now := r.now().UnixMilli()
+	created, err := r.store.JobEnqueue(&model.Job{
+		Kind: name, Key: key, Payload: data, State: model.JobPending,
+		RunAt: now + delay.Milliseconds(), Created: now, Updated: now,
+	})
+	if err != nil {
+		return false, err
+	}
+	if created && delay <= 0 {
+		r.Kick()
+	}
+	return created, nil
+}
+
+// Kick has Run look for due jobs now.
+func (r *Runner) Kick() {
+	select {
+	case r.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Run runs the jobs due until ctx is done; then it waits for the ones it
+// runs, stopping them after the drain. A job stopped is left to its lease:
+// the next server runs it again.
+func (r *Runner) Run(ctx context.Context) {
+	r.mu.Lock()
+	r.running = true
+	names := append([]string(nil), r.names...)
+	r.mu.Unlock()
+
+	poll := time.NewTicker(r.poll)
+	defer poll.Stop()
+	purge := time.NewTicker(purgeEvery)
+	defer purge.Stop()
+	// not stopped with the server at once: the jobs taken are finished
+	// within the drain rather than left to their leases
+	work, stopWork := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer stopWork(nil)
+
+	r.purge()
+	for {
+		if len(names) > 0 {
+			r.dispatch(ctx, work, names)
+		}
+		select {
+		case <-ctx.Done():
+			drained := make(chan struct{})
+			go func() {
+				r.wg.Wait()
+				close(drained)
+			}()
+			select {
+			case <-drained:
+			case <-time.After(r.drain):
+				log.Warn().Msg("jobs: stopping the jobs still running")
+				stopWork(errDrained)
+				select {
+				case <-drained:
+				case <-time.After(stopGrace):
+					// not waited for longer: the store may close under it,
+					// and the job is run again after its lease
+					log.Error().Msg("jobs: jobs ignore their stop, left to their leases")
+				}
+			}
+			return
+		case <-r.kick:
+		case <-poll.C:
+		case <-purge.C:
+			r.purge()
+		}
+	}
+}
+
+// dispatch takes as many jobs due as there are free workers and runs them.
+func (r *Runner) dispatch(ctx, work context.Context, names []string) {
+	for ctx.Err() == nil {
+		n := 0
+	take:
+		for n < r.workers {
+			select {
+			case <-r.free:
+				n++
+			default:
+				break take
+			}
+		}
+		if n == 0 {
+			return
+		}
+		now := r.now()
+		jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(r.lease).UnixMilli(), n)
+		if err != nil {
+			claimErrors.Inc()
+			log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
+		}
+		for i := len(jobs); i < n; i++ {
+			r.free <- struct{}{}
+		}
+		for _, job := range jobs {
+			r.wg.Add(1)
+			go func() {
+				defer func() {
+					r.free <- struct{}{}
+					// a worker free: more may be due
+					r.Kick()
+					r.wg.Done()
+				}()
+				r.run(work, job)
+			}()
+		}
+		if err != nil || len(jobs) < n {
+			return
+		}
+	}
+}
+
+// run runs a job and settles it: deleted when done, given up, or put back
+// to wait. A settle that finds the lease lost changes nothing: another
+// server took the job meanwhile, and its run counts.
+func (r *Runner) run(work context.Context, job *model.Job) {
+	r.mu.Lock()
+	k, ok := r.kinds[job.Kind]
+	r.mu.Unlock()
+	start := r.now()
+	var err error
+	switch {
+	case !ok:
+		// claimed by kind, so a store comparing kinds otherwise: looked at
+		// again later, not lost
+		err = fmt.Errorf("no handler of kind %q", job.Kind)
+	case job.Attempts > k.opts.MaxAttempts:
+		// its leases expired: each run it took ended the server, or ran
+		// past its lease
+		err = Permanent(fmt.Errorf("lease lost %d times: the runs never ended", job.Attempts-1))
+	default:
+		ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
+		err = call(ctx, k.handler, Job{Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts})
+		cancel()
+	}
+	now := r.now()
+
+	outcome := "done"
+	var held bool
+	var settleErr error
+	var perm permanent
+	switch {
+	case err == nil:
+		held, settleErr = r.store.JobDone(job)
+	case !ok:
+		outcome = "unhandled"
+		held, settleErr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), reason(err))
+	case work.Err() != nil:
+		// the server stops: the next runs it again at once
+		outcome = "stopped"
+		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), reason(err))
+	case errors.As(err, &perm) || job.Attempts >= k.opts.MaxAttempts:
+		outcome = "failed"
+		held, settleErr = r.store.JobFail(job, now.UnixMilli(), reason(err))
+	default:
+		outcome = "retry"
+		next := now.Add(retryDelay(k.opts, job.Attempts))
+		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), reason(err))
+	}
+	runsTotal.WithLabelValues(job.Kind, outcome).Inc()
+	runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
+
+	logger := log.With().Str("kind", job.Kind).Str("key", job.Key).Int("attempt", job.Attempts).Logger()
+	switch {
+	case settleErr != nil:
+		// left to its lease: run again after it
+		logger.Error().Err(settleErr).AnErr("run", err).Msg("jobs: cannot settle the job")
+	case !held:
+		logger.Warn().AnErr("run", err).Msg("jobs: the lease of the job was lost, another run took it")
+	case outcome == "failed":
+		logger.Error().Err(err).Msg("jobs: job given up")
+	case outcome == "retry":
+		logger.Warn().Err(err).Msg("jobs: job failed, tried again later")
+	}
+}
+
+// call runs h, a panic made an error.
+func call(ctx context.Context, h Handler, job Job) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("panic: %v\n%s", p, debug.Stack())
+		}
+	}()
+	return h(ctx, job)
+}
+
+// retryDelay is the wait after the attempt-th run failed: FirstRetry,
+// doubling up to MaxRetry.
+func retryDelay(opts KindOptions, attempt int) time.Duration {
+	d := opts.FirstRetry
+	for i := 1; i < attempt && d < opts.MaxRetry; i++ {
+		d *= 2
+	}
+	return min(d, opts.MaxRetry)
+}
+
+// reason is the error kept of a run: at most maxErrorLen bytes, cut
+// between runes, valid UTF-8 as the stores want it.
+func reason(err error) string {
+	msg := strings.ToValidUTF8(err.Error(), "?")
+	if len(msg) <= maxErrorLen {
+		return msg
+	}
+	cut := maxErrorLen
+	for cut > 0 && !utf8.RuneStart(msg[cut]) {
+		cut--
+	}
+	return msg[:cut]
+}
+
+// purge deletes the jobs failed long ago.
+func (r *Runner) purge() {
+	before := r.now().Add(-keepFailed).UnixMilli()
+	for {
+		n, err := r.store.JobsPurge(before, purgeBatch)
+		if err != nil {
+			log.Error().Err(err).Msg("jobs: cannot purge the failed jobs")
+			return
+		}
+		if n < purgeBatch {
+			return
+		}
+	}
+}
