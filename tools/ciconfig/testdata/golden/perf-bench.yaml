@@ -21,7 +21,8 @@ steps:
     token:
       from_secret: perf_github_token
   when:
-    event: pull_request
+  - event:
+    - pull_request
     status:
     - success
     - failure
@@ -34,7 +35,8 @@ steps:
     in: perf-out
     section: bench
   when:
-    event: cron
+  - event:
+    - cron
     status:
     - success
     - failure
@@ -43,6 +45,7 @@ when:
   path:
   - .woodpecker/perf.jsonnet
   - .woodpecker/ci.libsonnet
+  - .woodpecker/secrets.libsonnet
   - scripts/perf-*.sh
   - tools/perfreport/**
   - .golangci.yaml
