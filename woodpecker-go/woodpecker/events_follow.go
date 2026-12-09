@@ -162,17 +162,22 @@ func IsRetryableEventsError(err error) bool {
 }
 
 // RetryableStatus tells whether an answer of the HTTP status may go away on
-// its own. 408, 429 and a 5xx other than 501 may, always. A 404 without an
-// error of API v2 (hasAPIErrorCode false) may once the server served the
-// client before (served true): a proxy answers it while the server behind
-// it is recreated; a server that never answered does not serve the route.
-// Any other status does not. It keeps no state.
+// its own. 502, 503 and 504 may, always. 408, 429, 500 and another 5xx
+// than 501 may without an error of API v2 (hasAPIErrorCode false): a proxy
+// answers them while the server behind it restarts, its forward-auth 500
+// and its limit of the calls in flight 429; with one they are the server's
+// own answer, whose retryable flag tells. A 404 without an error of API v2
+// may once the server served the client before (served true): a proxy
+// answers it while the server behind it is recreated; a server that never
+// answered does not serve the route. Any other status does not. It keeps
+// no state.
 func RetryableStatus(status int, hasAPIErrorCode, served bool) bool {
 	switch {
-	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests:
+	case status == http.StatusBadGateway, status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
 		return true
-	case status >= http.StatusInternalServerError:
-		return status != http.StatusNotImplemented
+	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests,
+		status >= http.StatusInternalServerError && status != http.StatusNotImplemented:
+		return !hasAPIErrorCode
 	case status == http.StatusNotFound:
 		return !hasAPIErrorCode && served
 	}
