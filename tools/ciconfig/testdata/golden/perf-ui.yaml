@@ -41,6 +41,22 @@ steps:
     token:
       from_secret: perf_github_token
   when:
+    event: pull_request
+    status:
+    - success
+    - failure
+- depends_on:
+  - base
+  - runs
+  - gate
+  failure: ignore
+  image: docker.io/lagrunge/stratim-perfreport:next
+  name: report-nightly
+  settings:
+    in: perf-out
+    section: ui
+  when:
+    event: cron
     status:
     - success
     - failure
