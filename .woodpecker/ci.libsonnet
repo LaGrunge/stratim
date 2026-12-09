@@ -55,7 +55,7 @@ local images = {
     local whenOn(evs) = { when: [w + { event: evs } for w in (if std.isArray(when) then when else [when])] };
     local images = std.get(allowed, 'images', []);
     assert images == [] || std.length([i for i in images if step.image == i || std.startsWith(step.image, i + ':')]) > 0 :
-           'secret %s is not given to the image %s' % [secret, step.image];
+      'secret %s is not given to the image %s' % [secret, step.image];
     (if on == [] then [] else [step + withSecret + whenOn(on)]) +
     (if off == [] then [] else [step + { name: otherName } + whenOn(off)]),
 
