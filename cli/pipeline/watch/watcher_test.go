@@ -45,6 +45,8 @@ type waitAnswer struct {
 	status  int
 	body    string
 	summary string
+	// delay is how long the answer takes.
+	delay time.Duration
 }
 
 // fakeServer serves recorded event streams, one per connection, and the
@@ -107,6 +109,11 @@ func (s *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if len(s.waits) > 0 {
 			answer = s.waits[min(n, len(s.waits)-1)]
 		}
+		if answer.delay > 0 {
+			s.mu.Unlock()
+			time.Sleep(answer.delay)
+			s.mu.Lock()
+		}
 		if answer.status == http.StatusNoContent {
 			// a wait whose timeout passed
 			body, err := json.Marshal(map[string]any{
@@ -150,6 +157,9 @@ func runWatchSeverity(ctx context.Context, t *testing.T, srv *fakeServer, opt Op
 	opt.Now = func() time.Time { return time.Date(2026, 11, 6, 3, 9, 59, 0, time.UTC) }
 	opt.MaxBackoff = 10 * time.Millisecond
 	opt.Jitter = func(d time.Duration) time.Duration { return d }
+	if opt.RetryBudget == 0 {
+		opt.RetryBudget = 300 * time.Millisecond
+	}
 	if opt.SummaryInterval == 0 {
 		opt.SummaryInterval = time.Millisecond
 	}
@@ -330,12 +340,14 @@ func TestWatchErrors(t *testing.T) {
 		{"no v2", &fakeServer{streams: []string{"404"}}, "does not serve /api/v2/events (404)"},
 		{"login", &fakeServer{streams: []string{"401"}}, "refused the login"},
 		{"unauthorized", &fakeServer{streams: []string{"unauthorized.sse"}}, "ended the event stream: unauthorized"},
-		{"no wait", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusNotFound}}}, "does not serve /api/v2/pipelines/812/wait"},
+		{"no wait", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusNotFound, body: `{"error":{"code":"not_found","message":"no route"}}`}}}, "does not serve /api/v2/pipelines/812/wait"},
+		{"wait gone", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusNotFound}}}, "cannot read the state of the pipeline after 300ms of failures in a row: the server answered 404"},
 		{"gone", &fakeServer{streams: []string{"503"}}, "gave up on the event stream after 10 attempts in a row: the server answered 503: unavailable"},
+		{"gone once served", &fakeServer{streams: []string{"reconnect-1.sse", "503"}}, "gave up on the event stream after 300ms of failures in a row: the server answered 503: unavailable"},
 		{"refused", &fakeServer{streams: []string{"400evil"}}, "the server refused the event stream: the server answered 400: ?[2Jboom? now"},
 		{
 			"no state", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusBadGateway, body: evilBody}}},
-			"cannot read the state of the pipeline after 10 attempts in a row: the server answered 502: ?[2Jboom? now",
+			"cannot read the state of the pipeline after 300ms of failures in a row: the server answered 502: ?[2Jboom? now",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -546,4 +558,125 @@ func TestWatchSummaryThrottled(t *testing.T) {
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	return lines[len(lines)-1]
+}
+
+// TestWatchServerRecreated: once the stream gave a frame, a 404 without an
+// error of API v2 is a proxy whose server is recreated: the watch
+// reconnects and ends with the end of the pipeline.
+func TestWatchServerRecreated(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{streams: []string{"reconnect-1.sse", "404", "404", "reconnect-2.sse"}, hold: true}, Options{})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitFailed, got.code)
+	assert.Equal(t, "END failure", lastLine(got.out))
+	assert.Equal(t, 2, strings.Count(got.log, "reconnecting in 10ms: the server answered 404"), got.log)
+}
+
+// TestWatchCheckServerRecreated: the same for a check of the state after
+// the stream started.
+func TestWatchCheckServerRecreated(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{
+		streams: []string{"hold.sse"}, hold: true,
+		waits: []waitAnswer{{status: http.StatusNotFound}, {status: http.StatusBadGateway}, finishedAnswer("success", 3)},
+	}, Options{})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitSuccess, got.code)
+	assert.Equal(t, "END success", lastLine(got.out))
+	assert.Contains(t, got.log, "cannot read the state of the pipeline, again in 10ms: the server answered 404")
+}
+
+// TestWatchBlocked: a pipeline that waits for an approval is told once,
+// and so is the verdict of a watch that timed out meanwhile.
+func TestWatchBlocked(t *testing.T) {
+	blocked := `{"v":1,"done":false,"met":false,"reason":"timeout","until":"finished","pipeline":{"id":812,"number":345,"status":"blocked"},"summary":"#345 blocked"}`
+	got, _ := runWatch(t.Context(), t, &fakeServer{
+		streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusOK, body: blocked}},
+	}, Options{Timeout: 300 * time.Millisecond})
+	assert.Equal(t, ExitTimeout, got.code)
+	assert.Equal(t, 1, strings.Count(got.out, "blocked  the pipeline waits for the approval of a person"), got.out)
+	assert.Equal(t, "WAIT the watch timed out before the end: the pipeline was blocked when last seen, it waits for the approval of a person — watch again", lastLine(got.out))
+}
+
+// TestWatchBlockedStale: a check that read "blocked" before the stream told
+// that the pipeline started does not put "blocked" back.
+func TestWatchBlockedStale(t *testing.T) {
+	blocked := `{"v":1,"done":false,"met":false,"reason":"timeout","until":"finished","pipeline":{"id":812,"number":345,"status":"blocked"},"summary":"#345 blocked"}`
+	got, srv := runWatch(t.Context(), t, &fakeServer{
+		streams: []string{"started.sse"}, hold: true,
+		waits: []waitAnswer{{status: http.StatusOK, body: blocked, delay: 100 * time.Millisecond}},
+	}, Options{Timeout: 400 * time.Millisecond})
+	assert.Equal(t, ExitTimeout, got.code)
+	_, _, waits := srv.got()
+	require.NotEmpty(t, waits, "the check ran")
+	assert.NotContains(t, got.out, "approval", "no blocked line: the pipeline started since")
+	assert.Equal(t, "WAIT the watch timed out before the end — watch again", lastLine(got.out))
+}
+
+// TestWatchServedRetryBudget: once API v2 answered, the stream and the
+// checks are retried for the time of the failures in a row, beyond the
+// count of attempts; past it the watch ends with ERROR naming the time.
+func TestWatchServedRetryBudget(t *testing.T) {
+	streams := []string{"reconnect-1.sse"}
+	for range woodpecker.DefaultEventsMaxAttempts + 2 {
+		streams = append(streams, "503")
+	}
+	got, _ := runWatch(t.Context(), t, &fakeServer{streams: append(streams, "reconnect-2.sse"), hold: true}, Options{RetryBudget: time.Minute})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitFailed, got.code)
+	assert.Equal(t, "END failure", lastLine(got.out))
+	assert.Equal(t, woodpecker.DefaultEventsMaxAttempts+2, strings.Count(got.log, "the server answered 503"), got.log)
+
+	var waits []waitAnswer
+	for range woodpecker.DefaultEventsMaxAttempts + 2 {
+		waits = append(waits, waitAnswer{status: http.StatusBadGateway})
+	}
+	got, srv := runWatch(t.Context(), t, &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: append(waits, finishedAnswer("success", 3))},
+		Options{RetryBudget: time.Minute})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitSuccess, got.code)
+	assert.Equal(t, "END success", lastLine(got.out))
+	_, _, waitQueries := srv.got()
+	assert.Len(t, waitQueries, woodpecker.DefaultEventsMaxAttempts+3)
+
+	got, _ = runWatch(t.Context(), t, &fakeServer{streams: []string{"reconnect-1.sse", "503"}}, Options{RetryBudget: 200 * time.Millisecond})
+	assert.Equal(t, ExitError, got.code)
+	require.Error(t, got.err)
+	assert.Equal(t, "gave up on the event stream after 200ms of failures in a row: the server answered 503: unavailable", got.err.Error())
+	assert.Equal(t, "ERROR the watch could not run — see the error", lastLine(got.out))
+
+	got, _ = runWatch(t.Context(), t, &fakeServer{streams: []string{"reconnect-1.sse", "503"}}, Options{RetryBudget: time.Minute, Timeout: 300 * time.Millisecond})
+	assert.Equal(t, ExitTimeout, got.code, "the timeout bounds the retries")
+	assert.Equal(t, "WAIT the watch timed out before the end — watch again", lastLine(got.out))
+}
+
+// TestServedTracker: a bare 404 is retried only once API v2 answered, and
+// the failures in a row are bounded by attempts before, by time after;
+// any success starts the time again.
+func TestServedTracker(t *testing.T) {
+	s := newServedTracker(50 * time.Millisecond)
+	bare404 := &woodpecker.ClientError{StatusCode: http.StatusNotFound}
+	assert.False(t, s.retryable(bare404))
+	assert.True(t, s.retryable(&woodpecker.ClientError{StatusCode: http.StatusBadGateway}))
+	assert.False(t, s.giveUp(9, 10))
+	assert.True(t, s.giveUp(10, 10))
+
+	s.mark()
+	assert.True(t, s.retryable(bare404))
+	assert.False(t, s.retryable(&woodpecker.ClientError{StatusCode: http.StatusNotFound, Code: "not_found"}))
+	assert.False(t, s.retryable(&woodpecker.EventsGaveUpError{Attempts: 3, Err: bare404}))
+	assert.False(t, s.giveUp(100, 10), "attempts do not count once served")
+	time.Sleep(60 * time.Millisecond)
+	assert.True(t, s.giveUp(101, 10))
+	s.mark()
+	assert.False(t, s.giveUp(102, 10), "a success starts the time again")
+}
+
+func TestNothingAfterTheVerdict(t *testing.T) {
+	var out strings.Builder
+	w := &watcher{opt: Options{Out: &out, Err: &out, Now: time.Now, Location: time.UTC}}
+	w.logf("before")
+	w.verdict("END success", 0, "success", "ended")
+	w.logf("reconnecting in 2.5s: context canceled")
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	assert.Equal(t, "END success", lines[len(lines)-1])
+	assert.NotContains(t, out.String(), "reconnecting")
 }

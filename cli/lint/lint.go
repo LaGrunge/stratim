@@ -24,6 +24,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
+	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/linter"
@@ -31,7 +32,7 @@ import (
 )
 
 // Command exports the info command.
-var Command = &cli.Command{
+var Command = config.MarkLoadsItself(&cli.Command{
 	Name:      "lint",
 	Usage:     "lint a pipeline configuration file",
 	ArgsUsage: "[path/to/.woodpecker.yaml]",
@@ -60,7 +61,7 @@ var Command = &cli.Command{
 			Usage:   "treat warnings as errors",
 		},
 	},
-}
+})
 
 func lint(ctx context.Context, c *cli.Command) error {
 	return common.RunPipelineFunc(ctx, c, lintFile, lintDir)

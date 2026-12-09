@@ -28,7 +28,7 @@ import (
 )
 
 // Command exports the context command set.
-var Command = &cli.Command{
+var Command = config.MarkLoadsItself(&cli.Command{
 	Name:        "context",
 	Aliases:     []string{"ctx"},
 	Usage:       "manage contexts",
@@ -39,7 +39,7 @@ var Command = &cli.Command{
 		deleteCommand,
 		renameCommand,
 	},
-}
+})
 
 var listCommand = &cli.Command{
 	Name:    "list",

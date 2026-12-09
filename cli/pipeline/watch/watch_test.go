@@ -23,11 +23,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
@@ -40,6 +43,13 @@ import (
 // owner/name (7) and its pipeline 345 (812), whose events and waits srv
 // serves. It returns the exit code and what was printed.
 func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, string) {
+	t.Helper()
+	return runApp(t, serveFake(t, srv), args...)
+}
+
+// serveFake serves the repo owner/name (7) and its pipeline 345 (812),
+// whose events and waits srv serves, and returns the address.
+func serveFake(t *testing.T, srv *fakeServer) string {
 	t.Helper()
 	srv.t = t
 	mux := http.NewServeMux()
@@ -76,7 +86,7 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 	mux.HandleFunc("/api/repos/7/pipelines/350", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 	})
-	var lateLookups, outageLookups atomic.Int32
+	var lateLookups, outageLookups, restartLookups atomic.Int32
 	mux.HandleFunc("/api/v2/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("commit") == "late" && lateLookups.Add(1) > 2 {
@@ -93,6 +103,17 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 				q.Set("commit", "abcd")
 			}
 		}
+		if q.Get("commit") == "restart" {
+			// none yet, then a proxy whose server is recreated answers 404
+			// twice, then the pipeline came
+			switch n := restartLookups.Add(1); {
+			case n == 2 || n == 3:
+				http.Error(w, "404 page not found", http.StatusNotFound)
+				return
+			case n > 3:
+				q.Set("commit", "abcd")
+			}
+		}
 		assert.Equal(t, "1", q.Get("limit"))
 		switch {
 		case q.Get("repo") != "owner/name" && q.Get("repo") != "7":
@@ -106,36 +127,55 @@ func runCommand(t *testing.T, srv *fakeServer, args ...string) (int, string, str
 	mux.Handle("/api/v2/", srv)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
-	return runApp(t, ts.URL, args...)
+	return ts.URL
 }
 
 // runApp runs "watch" with the args against the server at the address.
 func runApp(t *testing.T, server string, args ...string) (int, string, string) {
 	t.Helper()
-	var out, errOut bytes.Buffer
-	code := -1
-	exiter := cli.OsExiter
-	cli.OsExiter = func(c int) { code = c }
-	t.Cleanup(func() { cli.OsExiter = exiter })
-	errWriter := cli.ErrWriter
-	cli.ErrWriter = &errOut
-	t.Cleanup(func() { cli.ErrWriter = errWriter })
+	var out, errOut lockedBuffer
+	code := runCLI(t.Context(), t, &out, &errOut, append([]string{"--server", server, "--token", "secret", "watch"}, args...)...)
+	return code, out.String(), errOut.String()
+}
 
+// lockedBuffer is a buffer written to from more than one goroutine.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// runCLI runs woodpecker-cli with the args, as main does, its standard
+// output and error written to out and errOut, which may be one writer as
+// with 2>&1; the global logger writes to errOut too. It returns the exit
+// code.
+func runCLI(ctx context.Context, t *testing.T, out, errOut io.Writer, args ...string) int {
+	t.Helper()
+	logger, level := log.Logger, zerolog.GlobalLevel()
+	t.Cleanup(func() {
+		log.Logger = logger
+		zerolog.SetGlobalLevel(level)
+	})
 	app := &cli.Command{
 		Name:      "woodpecker-cli",
 		Flags:     common.GlobalFlags,
 		Commands:  []*cli.Command{Command},
-		Writer:    &out,
-		ErrWriter: &errOut,
+		Writer:    out,
+		ErrWriter: errOut,
 	}
-	err := app.Run(t.Context(), append([]string{"woodpecker-cli", "--server", server, "--token", "secret", "watch"}, args...))
-	if code == -1 {
-		code = 0
-		if err != nil {
-			code = 1
-		}
-	}
-	return code, out.String(), errOut.String()
+	common.Prepare(app)
+	return common.Run(ctx, app, append([]string{"woodpecker-cli"}, args...))
 }
 
 func TestCommand(t *testing.T) {
@@ -169,7 +209,7 @@ func TestCommandCommitLate(t *testing.T) {
 	findWait = 50 * time.Millisecond
 	code, out, errOut = runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--commit", "never", "owner/name")
 	assert.Equal(t, ExitError, code)
-	assert.Contains(t, errOut, "no pipeline of commit never")
+	assert.Contains(t, errOut, "no pipeline of commit never after 50ms: CI skipped for it, or the webhook is late")
 	assert.Equal(t, "ERROR the watch could not run — see the error\n", out)
 }
 
@@ -221,9 +261,16 @@ func TestCommandErrors(t *testing.T) {
 	assert.Equal(t, ExitTimeout, code, "the timeout bounds the lookups")
 	assert.Contains(t, errOut, "the watch timed out after 200ms")
 
-	code, _, errOut = runCommand(t, &fakeServer{streams: []string{"404"}}, "owner/name", "345")
+	// the lookup by number is of the older API: the stream is the first
+	// contact with API v2, and its 404 is final
+	srv := &fakeServer{streams: []string{"404"}}
+	code, out, errOut := runCommand(t, srv, "owner/name", "345")
 	assert.Equal(t, ExitError, code)
-	assert.Contains(t, errOut, "does not serve /api/v2/events (404)")
+	assert.Contains(t, errOut, "the server does not serve /api/v2/events (404)")
+	assert.NotContains(t, errOut, "reconnecting")
+	assert.Equal(t, "ERROR the watch could not run — see the error", lastLine(out))
+	requests, _, _ := srv.got()
+	assert.Len(t, requests, 1, "not tried again")
 }
 
 // quickRetries makes a lookup that failed on the way tried again at once,
@@ -309,6 +356,118 @@ func TestTransient(t *testing.T) {
 		context.Canceled:                                               false,
 		io.ErrUnexpectedEOF:                                            true,
 	} {
-		assert.Equal(t, want, transient(err), "%v", err)
+		assert.Equal(t, want, transient(err, newServedTracker(0)), "%v", err)
+	}
+	served := newServedTracker(0)
+	served.mark()
+	assert.True(t, transient(&woodpecker.ClientError{StatusCode: 404}, served), "a proxy whose server is recreated, once API v2 answered")
+	assert.False(t, transient(&woodpecker.ClientError{StatusCode: 404, Code: "not_found"}, served), "the server's own 404")
+}
+
+// TestCommandCommitServerRecreated: once the server answered a lookup, a
+// 404 without an error of API v2 is a proxy whose server is recreated, and
+// the lookup is tried again; a 404 at the first lookup is not.
+func TestCommandCommitServerRecreated(t *testing.T) {
+	quickRetries(t)
+	transientWait = 5 * time.Second
+	findEvery, findWait = 10*time.Millisecond, 5*time.Second
+	t.Cleanup(func() { findEvery, findWait = 3*time.Second, 2*time.Minute })
+	code, out, errOut := runCommand(t, &fakeServer{streams: []string{"success.sse"}, hold: true}, "--commit", "restart", "owner/name")
+	assert.Equal(t, ExitSuccess, code, errOut)
+	assert.Equal(t, 2, strings.Count(errOut, "the server answered 404"), errOut)
+	assert.True(t, strings.HasSuffix(out, "\nEND success\n"), out)
+
+	code, _, errOut = runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--commit", "abcd", "other/repo")
+	assert.Equal(t, ExitError, code, "a 404 at the first lookup is final")
+	assert.NotContains(t, errOut, "trying again")
+}
+
+// TestCommandCombinedOutput: with stdout and stderr written to one file, as
+// 2>&1 does, the verdict is the last line on every exit, after the error,
+// and it is written once.
+func TestCommandCombinedOutput(t *testing.T) {
+	quickRetries(t)
+	commandMaxBackoff, commandRetryBudget = time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { commandMaxBackoff, commandRetryBudget = 0, 0 })
+	const errorVerdict = "ERROR the watch could not run — see the error"
+	hold := func() *fakeServer { return &fakeServer{streams: []string{"hold.sse"}, hold: true} }
+	for _, tc := range []struct {
+		name    string
+		srv     *fakeServer
+		args    []string
+		cancel  time.Duration
+		code    int
+		message string
+		verdict string
+	}{
+		{"timeout", hold(), []string{"--timeout", "200ms", "owner/name", "345"}, 0, ExitTimeout, "the watch timed out after 200ms", "WAIT the watch timed out before the end — watch again"},
+		{"lookup timeout", hold(), []string{"--timeout", "200ms", "owner/name", "348"}, 0, ExitTimeout, "the watch timed out after 200ms", "WAIT the watch timed out before the end — watch again"},
+		{"error", hold(), []string{"owner/name", "350"}, 0, ExitError, "the server answered 403", errorVerdict},
+		{"usage", hold(), []string{"--level", "chatty", "owner/name"}, 0, ExitError, "--level: want line or summary", errorVerdict},
+		{"unknown flag", hold(), []string{"--exit-onn", "failed", "owner/name"}, 0, ExitError, "flag provided but not defined: -exit-onn", errorVerdict},
+		{"interrupt", hold(), []string{"owner/name", "345"}, 200 * time.Millisecond, ExitInterrupted, "", "WAIT the watch was interrupted — watch again"},
+		{"stream refused", &fakeServer{streams: []string{"400evil"}}, []string{"owner/name", "345"}, 0, ExitError, "the server refused the event stream: the server answered 400", errorVerdict},
+		{"login refused", &fakeServer{streams: []string{"401"}}, []string{"owner/name", "345"}, 0, ExitError, "the server refused the login to the event stream (401)", errorVerdict},
+		{"gave up", &fakeServer{streams: []string{"503"}}, []string{"owner/name", "345"}, 0, ExitError, "gave up on the event stream after 10 attempts in a row", errorVerdict},
+		{
+			"gave up once served", &fakeServer{streams: []string{"reconnect-1.sse", "503"}},
+			[]string{"owner/name", "345"},
+			0, ExitError,
+			"gave up on the event stream after 200ms of failures in a row", errorVerdict,
+		},
+		{
+			"check failing", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusBadRequest, body: "bad"}}},
+			[]string{"owner/name", "345"},
+			0, ExitError, "cannot read the state of the pipeline: the server answered 400", errorVerdict,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := serveFake(t, tc.srv)
+			ctx := t.Context()
+			if tc.cancel > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.cancel)
+				defer cancel()
+			}
+			var both lockedBuffer
+			code := runCLI(ctx, t, &both, &both, append([]string{"--server", server, "--token", "secret", "watch"}, tc.args...)...)
+			assert.Equal(t, tc.code, code)
+			assert.Equal(t, tc.verdict, lastLine(both.String()), both.String())
+			assert.Equal(t, 1, strings.Count(both.String(), tc.verdict), "one verdict")
+			assert.Contains(t, both.String(), tc.message)
+		})
+	}
+}
+
+// TestCommandConfigErrors: a watch whose server or token cannot be loaded
+// ends as any watch that cannot run: the error, then the verdict ERROR as
+// the last line, and code 3, not the 1 of a failed pipeline.
+func TestCommandConfigErrors(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, name := range []string{"STRATIM_SERVER", "STRATIM_TOKEN", "STRATIM_TOKEN_FILE", "WOODPECKER_SERVER", "WOODPECKER_TOKEN"} {
+		t.Setenv(name, "")
+	}
+	for _, tc := range []struct {
+		name    string
+		env     map[string]string
+		args    []string
+		message string
+	}{
+		{"not set up", nil, nil, "woodpecker-cli is not configured"},
+		{"no token file", nil, []string{"--server", "https://ci.example.test", "--token-file", "/nonexistent/token"}, "--token-file: open /nonexistent/token"},
+		{"mixed", map[string]string{"STRATIM_TOKEN": "secret"}, []string{"--server", "https://ci.example.test"}, "the server and the token come from different places"},
+		{"log level", nil, []string{"--log-level", "bogus"}, "unknown logging level: bogus"},
+		{"log file", nil, []string{"--log-file", "/nonexistent/dir/log"}, "could not open log file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			var both lockedBuffer
+			code := runCLI(t.Context(), t, &both, &both, append(tc.args, "watch", "--commit", "abcd", "owner/name")...)
+			assert.Equal(t, ExitError, code)
+			assert.Equal(t, "ERROR the watch could not run — see the error", lastLine(both.String()), both.String())
+			assert.Contains(t, both.String(), tc.message)
+		})
 	}
 }

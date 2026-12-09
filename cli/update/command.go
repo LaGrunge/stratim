@@ -19,6 +19,8 @@ import (
 	"errors"
 
 	"github.com/urfave/cli/v3"
+
+	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 )
 
 // ErrUpdate is the answer of the update command: Stratim installs no
@@ -26,7 +28,7 @@ import (
 var ErrUpdate = errors.New("Stratim: install a new woodpecker-cli from your Stratim server's release") //nolint:staticcheck // Stratim is a name.
 
 // Command exports the update command.
-var Command = &cli.Command{
+var Command = config.MarkLoadsItself(&cli.Command{
 	Name:   "update",
 	Usage:  "tells where a new woodpecker-cli comes from: the release of your Stratim server",
 	Hidden: true,
@@ -37,7 +39,7 @@ var Command = &cli.Command{
 		},
 	},
 	Action: update,
-}
+})
 
 func update(context.Context, *cli.Command) error {
 	return ErrUpdate
