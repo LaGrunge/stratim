@@ -66,6 +66,21 @@ export interface CancelRequest {
   reason?: string;
 }
 
+export interface CommitWaitResult {
+  commit?: string;
+  done?: boolean;
+  event?: Event;
+  met?: boolean;
+  met_by?: number;
+  no_pipeline_after_s?: number;
+  pipelines?: WaitResult[];
+  reason?: string;
+  repo?: string;
+  status?: string;
+  until?: string;
+  v?: number;
+}
+
 export interface Error {
   error?: ErrorBody;
 }
@@ -843,6 +858,15 @@ export interface Paths {
       header: never;
       body: never;
       response: LogMeta;
+    };
+  };
+  '/v2/wait': {
+    get: {
+      path: never;
+      query: { repo: string; commit: string; until?: string; timeout_s?: number };
+      header: never;
+      body: never;
+      response: CommitWaitResult;
     };
   };
   '/v2/whoami': {
