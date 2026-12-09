@@ -25,6 +25,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -43,10 +44,13 @@ type fakeBackend struct {
 	statuses  map[int64]string
 	explainIn time.Duration // how long Explain takes
 	wait      func(ctx context.Context, id int64, timeout time.Duration) (*view.WaitResult, error)
-	restarts  map[string]int64
-	nextID    int64
-	canWrite  bool
-	report    *sli.Report
+	// waitCommit, if set, answers a wait for a commit once it is checked as
+	// the server checks it, with the pipelines of the commit, oldest first.
+	waitCommit func(ctx context.Context, commit string, pipelines []view.PipelineView, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error)
+	restarts   map[string]int64
+	nextID     int64
+	canWrite   bool
+	report     *sli.Report
 
 	queries []view.PipelineQuery
 }
@@ -119,12 +123,13 @@ func newFake() *fakeBackend {
 func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error) {
 	b.mu.Lock()
 	b.queries = append(b.queries, q)
+	pipelines := b.pipelines
 	b.mu.Unlock()
 	if len(q.Repos) != 1 || q.Repos[0] != "lagrunge/stratim" && q.Repos[0] != "3" {
 		return nil, view.ErrNotFound
 	}
 	page := &view.PipelinePage{Items: []view.PipelineView{}}
-	for _, p := range b.pipelines {
+	for _, p := range pipelines {
 		switch {
 		case q.PullRequest != "" && p.PullRequest != q.PullRequest,
 			q.Branch != "" && p.Branch != q.Branch,
@@ -143,7 +148,10 @@ func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error
 }
 
 func (b *fakeBackend) Pipeline(id int64) (*view.PipelineSummary, error) {
-	for _, p := range b.pipelines {
+	b.mu.Lock()
+	pipelines := b.pipelines
+	b.mu.Unlock()
+	for _, p := range pipelines {
 		if p.ID == id {
 			return &view.PipelineSummary{PipelineView: p}, nil
 		}
@@ -166,6 +174,49 @@ func (b *fakeBackend) Wait(ctx context.Context, id int64, _ events.Until, timeou
 		p.FailedSteps[i].Cause = nil
 	}
 	return &view.WaitResult{V: 1, Done: true, Met: true, Reason: "pipeline_finished", Until: "finished", Pipeline: p}, nil
+}
+
+// WaitCommit checks the commit and the repo as the server does, then tells
+// the pipelines of the commit as they are, oldest first; one not ended is
+// not done, as of a wait whose timeout passed.
+func (b *fakeBackend) WaitCommit(ctx context.Context, repo, commit string, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error) {
+	sha, err := view.FullCommit(commit)
+	if err != nil {
+		return nil, err
+	}
+	if repo != "lagrunge/stratim" && repo != "3" {
+		return nil, view.ErrNotFound
+	}
+	b.mu.Lock()
+	var pipelines []view.PipelineView
+	for _, p := range b.pipelines {
+		if p.Commit == sha {
+			pipelines = append([]view.PipelineView{p}, pipelines...)
+		}
+	}
+	b.mu.Unlock()
+	if b.waitCommit != nil {
+		return b.waitCommit(ctx, sha, pipelines, until, timeout)
+	}
+	r := &view.CommitWaitResult{
+		V: 1, Reason: view.WaitTimeout, Until: until.String(), Repo: "lagrunge/stratim", Commit: sha,
+		NoPipelineAfterS: int64(view.NoPipelineAfter / time.Second), Pipelines: []view.WaitResult{},
+	}
+	for _, p := range pipelines {
+		w := view.WaitResult{V: 1, Reason: view.WaitTimeout, Until: until.String(), Pipeline: p}
+		switch {
+		case p.FinishedAt == "":
+		case until.Kind == events.UntilFailed && model.StatusValue(p.Status).IsFailure():
+			w.Done, w.Met, w.Reason = true, true, events.ReasonStepFailed
+		case until.Kind == events.UntilStep:
+			w.Done, w.Reason = true, events.ReasonNoSuchStep
+		default:
+			w.Done, w.Met, w.Reason = true, until.Kind == events.UntilFinished, events.ReasonPipelineFinished
+		}
+		r.Pipelines = append(r.Pipelines, w)
+	}
+	r.Decide(until)
+	return r, nil
 }
 
 func (b *fakeBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {

@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -161,10 +162,33 @@ func TestStatusOfHEAD(t *testing.T) {
 
 	h.defaults.Commit = "abcdef1234"
 	text = h.ok("ci_status", make(map[string]any))
-	assert.True(t, strings.HasPrefix(text, "no pipeline for HEAD abcdef1 (not pushed?)\npipeline 48213 #1207 failure · PR 77 feat/mcp → main"), text)
+	assert.True(t, strings.HasPrefix(text, "NOT the pipeline of HEAD abcdef1: HEAD has none yet (not pushed, or not made yet); "+
+		"below is the newest of branch feat/mcp, of commit 9f3c2ab — ci_wait commit=abcdef1234 waits for the one of HEAD\n"+
+		"pipeline 48213 #1207 failure · PR 77 feat/mcp → main"), text)
 	last := h.backend.queries[len(h.backend.queries)-1]
 	assert.Equal(t, "feat/mcp", last.HeadBranch, "its pushes and the PRs from it")
 	assert.Empty(t, last.Commit)
+}
+
+// A detached HEAD with no pipeline yet: the newest of the repo, and the
+// call that waits for HEAD by its full sha; a repo with none at all is
+// not_found, with the same call.
+func TestStatusOfDetachedHEAD(t *testing.T) {
+	h := newHarness(t)
+	head := strings.Repeat("abcdef12", 5)
+	h.defaults = Defaults{Repo: "lagrunge/stratim", Commit: head}
+	text := h.ok("ci_status", nil)
+	assert.True(t, strings.HasPrefix(text, "NOT the pipeline of HEAD abcdef1: HEAD has none yet (not pushed, or not made yet); "+
+		"below is the newest of the repo, of commit 9f3c2ab — ci_wait commit="+head+" waits for the one of HEAD\n"+
+		"pipeline 48213 #1207 failure"), text)
+	last := h.backend.queries[len(h.backend.queries)-1]
+	assert.Empty(t, last.HeadBranch, "no branch: the repo")
+	assert.Empty(t, last.Commit)
+
+	h.backend.pipelines = nil
+	text, isError := h.call("ci_status", nil)
+	assert.True(t, isError)
+	assert.Equal(t, "not_found: no pipeline of HEAD abcdef1 nor of the repo in lagrunge/stratim; ci_wait commit="+head+" waits for the one of HEAD", text)
 }
 
 // A pipeline that runs, after one that failed, says so.
@@ -298,19 +322,145 @@ func TestWait(t *testing.T) {
 	text = h.ok("ci_wait", map[string]any{"pipeline": 48213, "timeout_s": 30})
 	golden(t, "wait-not-done", text, 150)
 
-	for args, want := range map[string]string{
-		`{"pipeline":1,"until":"soon"}`:                  "invalid_request: until: ",
-		`{"pipeline":1,"timeout_s":1501}`:                "invalid_request: timeout_s: want 1 to 1500",
-		`{"pipeline":1,"timeout_s":10000000000}`:         "invalid_request: timeout_s: want 1 to 1500",
-		`{"pipeline":1,"timeout_s":9223372036854775807}`: "invalid_request: timeout_s: want 1 to 1500",
-		`{}`:                                "invalid_request: pipeline: give a pipeline id",
-		`{"pipeline":1,"timeout":10}`:       `invalid_request: arguments: unknown argument "timeout"`,
-		`{"pipeline":1,"timeout_s":"soon"}`: "invalid_request: arguments: want a JSON object",
+	h.backend.wait = nil
+	full := h.backend.pipelines[0].Commit // of 48213, a PR that failed
+	h.defaults = Defaults{Repo: "lagrunge/stratim"}
+	unreadable, isError := h.call("ci_wait", map[string]any{"commit": full, "repo": "other/repo"})
+	assert.True(t, isError)
+	for _, tc := range []struct {
+		args    string
+		want    string
+		isError bool
+	}{
+		{`{"pipeline":1,"until":"soon"}`, "invalid_request: until: ", true},
+		{`{"pipeline":1,"timeout_s":1501}`, "invalid_request: timeout_s: want 1 to 1500", true},
+		{`{"pipeline":1,"timeout_s":10000000000}`, "invalid_request: timeout_s: want 1 to 1500", true},
+		{`{"pipeline":1,"timeout_s":9223372036854775807}`, "invalid_request: timeout_s: want 1 to 1500", true},
+		{`{}`, "invalid_request: pipeline: give a pipeline id", true},
+		{`{"pipeline":1,"commit":"` + full + `"}`, "invalid_request: pipeline: not with commit", true},
+		{`{"pipeline":1,"timeout":10}`, `invalid_request: arguments: unknown argument "timeout"`, true},
+		{`{"pipeline":1,"timeout_s":"soon"}`, "invalid_request: arguments: want a JSON object", true},
+		// a commit is its full sha, exactly
+		{`{"commit":"9f3"}`, "invalid_request: commit: pass the full sha, 40 or 64 hex digits, as git rev-parse HEAD prints it", true},
+		{`{"commit":"9f3c2ab"}`, "invalid_request: commit: pass the full sha", true},
+		{`{"commit":"` + strings.Repeat("g", 40) + `"}`, "invalid_request: commit: pass the full sha", true},
+		{`{"commit":"` + full[:39] + `"}`, "invalid_request: commit: pass the full sha", true},
+		{`{"repo":"lagrunge/stratim"}`, "invalid_request: pipeline: give a pipeline id, e.g. from ci_status, or commit=<full sha>", true},
+		{`{"commit":"` + full + `","repo":"other/repo"}`, unreadable, true},
+		{`{"commit":"` + strings.Repeat("ab", 20) + `","repo":"other/repo"}`, unreadable, true},
+		{`{"commit":"` + strings.ToUpper(full) + `"}`, "END failure\npipeline 48213 #1207 failure", false},
+		{`{"commit":"` + full + `","until":"failed"}`, "END failure · met failed · by pipeline 48213\n", false},
+		{`{"commit":"` + full + `","until":"step:x"}`, "END failure · step:x never came\npipeline 48213", false},
+		{`{"commit":"` + full + `","timeout_s":1}`, "END failure\n", false},
+		{`{"pipeline":48213,"repo":"lagrunge/stratim"}`, "END failure\npipeline 48213", false},
 	} {
-		text, isError := h.call("ci_wait", json.RawMessage(args))
-		assert.True(t, isError, args)
-		assert.True(t, strings.HasPrefix(text, want), "%s: %s", args, text)
+		text, isError := h.call("ci_wait", json.RawMessage(tc.args))
+		assert.Equal(t, tc.isError, isError, "%s: %s", tc.args, text)
+		assert.True(t, strings.HasPrefix(text, tc.want), "%s: %s", tc.args, text)
 	}
+	assert.True(t, strings.HasPrefix(unreadable, "not_found: "), unreadable)
+}
+
+// TestWaitCommit: ci_wait by a commit waits for every pipeline of it, push
+// and PR, in either order of their ids: final once every one ended, with
+// the worst status; WAIT while one runs, or while none came yet; NEVER once
+// none came in time.
+func TestWaitCommit(t *testing.T) {
+	const sha = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+	pr := view.PipelineView{
+		RepoID: 3, Repo: "lagrunge/stratim", Number: 1210, Trigger: "pull_request", Branch: "main", SourceBranch: "feat/x",
+		TargetBranch: "main", PullRequest: "78", Commit: sha, Status: "running", CreatedAt: rfc(time.Minute), StartedAt: rfc(time.Minute),
+	}
+	push := view.PipelineView{
+		RepoID: 3, Repo: "lagrunge/stratim", Number: 1211, Trigger: "push", Branch: "feat/x", Commit: sha, Status: "success",
+		CreatedAt: rfc(time.Minute), StartedAt: rfc(time.Minute), FinishedAt: rfc(0), StepsTotal: 3, StepsOK: 3,
+	}
+	for name, ids := range map[string][2]int64{"push first": {48302, 48301}, "PR first": {48301, 48302}} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.defaults = Defaults{Repo: "lagrunge/stratim"}
+			pr, push := pr, push
+			pr.ID, push.ID = ids[0], ids[1]
+			// newest first
+			if pr.ID > push.ID {
+				h.backend.pipelines = append([]view.PipelineView{pr, push}, h.backend.pipelines...)
+			} else {
+				h.backend.pipelines = append([]view.PipelineView{push, pr}, h.backend.pipelines...)
+			}
+			text := h.ok("ci_wait", map[string]any{"commit": sha, "timeout_s": 1})
+			assert.True(t, strings.HasPrefix(text, "WAIT 1 of 2 pipelines not ended after 1s — call ci_wait again\n2 pipelines of commit 5e5e5e5, each waited for:\n"), text)
+			assert.Contains(t, text, fmt.Sprintf("\n  pipeline %d #1210 running · PR 78 feat/x → main · 5e5e5e5", pr.ID))
+			assert.Contains(t, text, fmt.Sprintf("\n  pipeline %d #1211 success · push feat/x · 5e5e5e5", push.ID))
+			assert.Contains(t, text, "next: ci_wait commit="+sha, "the call that waits for them all")
+			assert.Equal(t, [2]int64{pr.ID, 0}, h.done[len(h.done)-1], "the one that runs")
+
+			for i := range h.backend.pipelines {
+				if p := &h.backend.pipelines[i]; p.ID == pr.ID {
+					p.Status, p.FinishedAt, p.StepsFailed = "failure", rfc(0), 1
+				}
+			}
+			text = h.ok("ci_wait", map[string]any{"commit": sha})
+			assert.True(t, strings.HasPrefix(text, "END failure\n2 pipelines of commit 5e5e5e5, each waited for:\n"), text)
+			assert.Contains(t, text, fmt.Sprintf("\npipeline %d #1210 failure · PR 78", pr.ID), "the failed one told in full")
+			assert.Equal(t, [2]int64{pr.ID, 0}, h.done[len(h.done)-1])
+		})
+	}
+
+	h := newHarness(t)
+	h.defaults = Defaults{Repo: "lagrunge/stratim"}
+	none := strings.Repeat("0", 40)
+	text := h.ok("ci_wait", map[string]any{"commit": none, "timeout_s": 1})
+	assert.Equal(t, "WAIT no pipeline of commit 0000000 yet — call ci_wait again\n"+
+		"none comes if CI is skipped for it (path filters, a skip marker in its message) or its webhook is lost; "+
+		"10m after the first call for it with none the answer is NEVER\nnext: ci_pipelines repo=lagrunge/stratim lists the newest", text)
+
+	h.backend.waitCommit = func(_ context.Context, commit string, _ []view.PipelineView, until events.Until, _ time.Duration) (*view.CommitWaitResult, error) {
+		return &view.CommitWaitResult{
+			Done: true, Reason: view.ReasonNoPipeline, Until: until.String(), Repo: "lagrunge/stratim", Commit: commit, NoPipelineAfterS: 600,
+		}, nil
+	}
+	text = h.ok("ci_wait", map[string]any{"commit": none})
+	assert.True(t, strings.HasPrefix(text, "NEVER pipeline · none for commit 0000000 in 10m: CI was skipped for it, or its webhook was lost\n"), text)
+
+	// the server stops: before it read anything, and while it waits for a
+	// pipeline that is blocked
+	h.backend.waitCommit = func(context.Context, string, []view.PipelineView, events.Until, time.Duration) (*view.CommitWaitResult, error) {
+		return nil, view.Errorf(view.Stopping, "the server stops")
+	}
+	assert.Equal(t, "WAIT the server is restarting — call ci_wait again", h.ok("ci_wait", map[string]any{"commit": none}))
+	blocked := pr
+	blocked.ID, blocked.Status = 48301, "blocked"
+	h.backend.waitCommit = func(_ context.Context, commit string, _ []view.PipelineView, until events.Until, _ time.Duration) (*view.CommitWaitResult, error) {
+		return &view.CommitWaitResult{
+			Reason: view.WaitStopping, Until: until.String(), Repo: "lagrunge/stratim", Commit: commit,
+			Pipelines: []view.WaitResult{{Reason: view.WaitStopping, Pipeline: blocked}},
+		}, nil
+	}
+	assert.True(t, strings.HasPrefix(h.ok("ci_wait", map[string]any{"commit": sha}),
+		"WAIT the server is restarting: the pipeline was blocked when last seen, it waits for the approval of a person — call ci_wait again\n"))
+
+	// until= is met by any of them, and the answer says which
+	h.backend.waitCommit = func(_ context.Context, commit string, _ []view.PipelineView, until events.Until, _ time.Duration) (*view.CommitWaitResult, error) {
+		failing := pr
+		failing.ID, failing.StepsFailed = 48302, 1
+		running := push
+		running.ID, running.Status, running.FinishedAt = 48301, "running", ""
+		r := &view.CommitWaitResult{Until: until.String(), Repo: "lagrunge/stratim", Commit: commit, Pipelines: []view.WaitResult{
+			{Reason: view.WaitTimeout, Pipeline: running},
+			{Done: true, Met: true, Reason: events.ReasonStepFailed, StepStatus: "failure", Pipeline: failing},
+		}}
+		r.Decide(until)
+		return r, nil
+	}
+	text = h.ok("ci_wait", map[string]any{"commit": sha, "until": "step:test"})
+	assert.True(t, strings.HasPrefix(text, "MET step:test · step_failed · step failure · by pipeline 48302\n"), text)
+	assert.Equal(t, [2]int64{48302, 0}, h.done[len(h.done)-1], "the one that met it")
+
+	// a pipeline asked by id, the server stopping before it read it
+	h.backend.wait = func(context.Context, int64, time.Duration) (*view.WaitResult, error) {
+		return nil, view.Errorf(view.Stopping, "the server stops")
+	}
+	assert.Equal(t, "WAIT the server is restarting — call ci_wait again", h.ok("ci_wait", map[string]any{"pipeline": 48213}))
 }
 
 func TestExplain(t *testing.T) {
@@ -476,8 +626,14 @@ func TestWaitLine(t *testing.T) {
 		{"failed before the end", view.WaitResult{Done: true, Met: true, Reason: "step_failed", Pipeline: running}, "failed", "MET failed · step_failed"},
 		{"step before the end", view.WaitResult{Done: true, Met: true, Reason: "step_finished", StepStatus: "success", Pipeline: running}, "step:build", "MET step:build · step_finished · step success"},
 		{"impossible", view.WaitResult{Done: true, Reason: "step_skipped", Pipeline: running}, "step:deploy", "NEVER step:deploy · step_skipped"},
-		{"restart", view.WaitResult{Reason: view.WaitStopping, Pipeline: running}, "finished", "WAIT the server restarts — call ci_wait again"},
+		{"restart", view.WaitResult{Reason: view.WaitStopping, Pipeline: running}, "finished", "WAIT the server is restarting — call ci_wait again"},
 		{"timeout", view.WaitResult{Reason: view.WaitTimeout, Pipeline: running}, "finished", "WAIT not ended after 50s — call ci_wait again"},
+		{
+			"blocked",
+			view.WaitResult{Reason: view.WaitTimeout, Pipeline: view.PipelineView{Status: "blocked"}},
+			"finished",
+			"WAIT not ended after 50s: the pipeline was blocked when last seen, it waits for the approval of a person — call ci_wait again",
+		},
 		// declined is final with no finish time: the end is by status, as the wait decides it
 		{"declined", view.WaitResult{Done: true, Met: true, Reason: "pipeline_finished", Pipeline: view.PipelineView{Status: "declined"}}, "finished", "END declined"},
 		{"declined, failed waited", view.WaitResult{Done: true, Reason: "pipeline_finished", Pipeline: view.PipelineView{Status: "declined"}}, "failed", "END declined · failed never came"},
