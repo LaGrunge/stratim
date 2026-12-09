@@ -15,6 +15,7 @@ steps:
     path:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -33,6 +34,7 @@ steps:
     path:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -49,6 +51,7 @@ steps:
     path:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -70,6 +73,7 @@ steps:
     path:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -84,6 +88,7 @@ when:
   path:
   - .woodpecker/docs.jsonnet
   - .woodpecker/ci.libsonnet
+  - .woodpecker/secrets.libsonnet
   - docs/**
   - cli/**
   - cmd/cli/**

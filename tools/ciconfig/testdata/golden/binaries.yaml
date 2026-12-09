@@ -95,3 +95,4 @@ when:
   - web-next/**
   - .woodpecker/binaries.jsonnet
   - .woodpecker/ci.libsonnet
+  - .woodpecker/secrets.libsonnet
