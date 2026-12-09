@@ -11,6 +11,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web/**
     - server/api/**
 - commands:
@@ -27,6 +28,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web/**
     - server/api/**
 - commands:
@@ -43,6 +45,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web/**
     - server/api/**
 - commands:
@@ -59,6 +62,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web/**
     - server/api/**
 - commands:
@@ -76,6 +80,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web/**
     - server/api/**
 - commands:
@@ -90,6 +95,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -106,6 +112,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -122,6 +129,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -138,6 +146,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -154,6 +163,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -171,6 +181,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -193,6 +204,7 @@ steps:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 when:

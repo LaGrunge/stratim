@@ -24,24 +24,20 @@ local dummyWeb = ci.goStep('dummy-web', [
   'echo "test" > web-next/dist/index.html',
 ]);
 
-// report(section, dir): the measures of dir in the pull request's comment,
-// whatever the gates said. A plugin built from main writes it: the token is
-// given to its image alone, never to a step of the pull request's own code
-// (scripts/build_images.sh builds it; without the token it only prints).
-// The secret is for pull requests alone: the nightly runs print the
-// measures with a step that has no token, as a step a run's event leaves
-// out is not compiled and its secrets are not asked for
-local reportStep(name, section, dir, event, settings={}) = {
-  name: name,
+// report(section, dir, depends_on): the measures of dir in the pull
+// request's comment, whatever the gates said. A plugin built from main
+// writes it: the token is given to its image alone, never to a step of the
+// pull request's own code (scripts/build_images.sh builds it; without the
+// token it only prints). The token is for pull requests alone: on the
+// nightly cron the step is report-nightly, without it, and only prints
+local report(section, dir, depends_on) = ci.secretStep({
+  name: 'report',
   image: 'docker.io/lagrunge/stratim-perfreport:next',
-  settings: { 'in': dir, section: section } + settings,
-  when: { event: event, status: ['success', 'failure'] },
+  settings: { 'in': dir, section: section },
+  when: { status: ['success', 'failure'] },
   failure: 'ignore',
-};
-local report(section, dir, depends_on) = [
-  reportStep('report', section, dir, 'pull_request', { token: { from_secret: 'perf_github_token' } }) + { depends_on: depends_on },
-  reportStep('report-nightly', section, dir, 'cron') + { depends_on: depends_on },
-];
+  depends_on: depends_on,
+}, { settings+: { token: { from_secret: 'perf_github_token' } } }, 'perf_github_token', ['pull_request', 'cron'], 'report-nightly');
 
 local mariadbService = {
   name: 'mariadb',

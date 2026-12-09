@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	gojsonnet "github.com/google/go-jsonnet"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -89,6 +90,8 @@ func TestWorkflowsBuild(t *testing.T) {
 		// wantWorkflows, if exact, are the workflows that run, all of them
 		wantWorkflows []string
 		exact         bool
+		// wantReports: the perf workflows must post their report
+		wantReports bool
 	}{
 		{name: "push to main", event: metadata.EventPush, changed: codeChange, wantRuns: true, wantTest: mariadbSteps},
 		{name: "push to main, docs only", event: metadata.EventPush, changed: docsChange},
@@ -96,7 +99,7 @@ func TestWorkflowsBuild(t *testing.T) {
 		{name: "push to another branch", event: metadata.EventPush, branch: "feature", changed: codeChange},
 		{name: "pull request", event: metadata.EventPull, changed: codeChange, wantRuns: true, wantTest: mariadbSteps},
 		{name: "pull request, docs only", event: metadata.EventPull, changed: docsChange, wantRuns: true},
-		{name: "pull request, no file list", event: metadata.EventPull, wantRuns: true},
+		{name: "pull request, no file list", event: metadata.EventPull, wantRuns: true, wantReports: true},
 		{name: "tag", event: metadata.EventTag, changed: codeChange},
 		{name: "cron", event: metadata.EventCron},
 		{
@@ -104,12 +107,6 @@ func TestWorkflowsBuild(t *testing.T) {
 			wantWorkflows: syntheticWorkflows, exact: true,
 		},
 		{name: "a cron of the settings", event: metadata.EventCron, cron: "synthetic", exact: true},
-		// the perf crons run without the report's secret, which pull
-		// requests alone are given
-		{name: "the perf-server cron", event: metadata.EventCron, cron: "perf-server/nightly", selected: "perf-server", wantWorkflows: []string{"perf-server"}, exact: true},
-		{name: "the perf-load cron", event: metadata.EventCron, cron: "perf-load/nightly", selected: "perf-load", wantWorkflows: []string{"perf-load"}, exact: true},
-		{name: "the perf-bench cron", event: metadata.EventCron, cron: "perf-bench/nightly", selected: "perf-bench", wantWorkflows: []string{"perf-bench"}, exact: true},
-		{name: "the perf-ui cron", event: metadata.EventCron, cron: "perf-ui/nightly", selected: "perf-ui", wantWorkflows: []string{"perf-ui"}, exact: true},
 		{name: "manual", event: metadata.EventManual},
 	}
 	for _, tt := range tests {
@@ -172,23 +169,104 @@ func TestWorkflowsBuild(t *testing.T) {
 			if tt.wantTest != nil {
 				assert.Subset(t, stepNames(items, "test"), tt.wantTest, "steps of the test workflow")
 			}
+			if tt.wantReports {
+				for _, w := range perfWorkflows {
+					assertPerfReport(t, items, w, metadata.EventPull)
+				}
+			}
 		})
 	}
 }
 
-// restrictedSecrets are the secrets the repository gives to some events
-// and plugin images only, as its settings do; a build that hands one to
-// another event or image fails, as on the server.
-var restrictedSecrets = map[string]compiler.Secret{
-	"perf_github_token": {
-		Events:         []metadata.Event{metadata.EventPull},
-		AllowedPlugins: []string{"docker.io/lagrunge/stratim-perfreport"},
-	},
+// perfWorkflows are the speed gates of perf.jsonnet.
+var perfWorkflows = []string{"perf-server", "perf-load", "perf-bench", "perf-ui"}
+
+// assertPerfReport: on a pull request a perf workflow has the report step,
+// which posts the comment with the token on the plugin's image; on its cron
+// report-nightly, without the token, and no report.
+func assertPerfReport(t *testing.T, items []*builder.Item, workflow string, event metadata.Event) {
+	t.Helper()
+	names := stepNames(items, workflow)
+	require.NotEmptyf(t, names, "%s runs", workflow)
+	if event == metadata.EventPull {
+		assert.NotContainsf(t, names, "report-nightly", "%s on a pull request", workflow)
+		step := builtStep(items, workflow, "report")
+		require.NotNilf(t, step, "%s/report is built on a pull request", workflow)
+		assert.Truef(t, strings.HasPrefix(step.Image, "docker.io/lagrunge/stratim-perfreport:"), "%s/report image %s", workflow, step.Image)
+		assert.Equalf(t, secretPlaceholder, step.Environment["PLUGIN_TOKEN"], "%s/report has the token", workflow)
+		return
+	}
+	assert.NotContainsf(t, names, "report", "%s on its cron", workflow)
+	step := builtStep(items, workflow, "report-nightly")
+	require.NotNilf(t, step, "%s/report-nightly is built on its cron", workflow)
+	assert.NotContainsf(t, step.Environment, "PLUGIN_TOKEN", "%s/report-nightly has no token", workflow)
+}
+
+// TestDeclaredCronsBuild builds every cron .woodpecker/ declares the way
+// the server runs it (its workflow selected, with its variables), with the
+// secrets restricted as secrets.libsonnet says: a secret a cron's step is
+// not given to fails the build here, not the nightly run.
+func TestDeclaredCronsBuild(t *testing.T) {
+	prev := zerolog.GlobalLevel()
+	zerolog.SetGlobalLevel(zerolog.WarnLevel) // the builder traces every variable
+	t.Cleanup(func() { zerolog.SetGlobalLevel(prev) })
+
+	yamls, secrets := readConfig(t)
+	crons, err := cronconfig.Desired(yamls, time.Now())
+	require.NoError(t, err)
+	require.NotEmpty(t, crons)
+	for _, c := range crons {
+		t.Run(c.Name, func(t *testing.T) {
+			m := metadata.Metadata{}
+			m.Repo.Owner, m.Repo.Name, m.Repo.Branch = repoOwner, repoName, defaultBranch
+			m.Curr.Event = metadata.EventCron
+			m.Curr.Commit.Branch = defaultBranch
+			m.Curr.Cron = c.Name
+			b := builder.PipelineBuilder{
+				Yamls:               yamls,
+				RepoTrusted:         &metadata.TrustedConfiguration{},
+				CompilerOptions:     []compiler.Option{compiler.WithSecret(secrets...)},
+				GetWorkflowMetadata: func(*builder.Workflow) metadata.Metadata { return m },
+				AdditionalEnvs:      c.Variables,
+				SelectedWorkflow:    c.Workflow,
+				RunSelected:         true,
+			}
+			items, err := b.Build()
+			require.False(t, pipeline_errors.HasBlockingErrors(err), "build: %v", err)
+			require.NotEmpty(t, stepNames(items, c.Workflow), "the cron's workflow runs")
+			if slices.Contains(perfWorkflows, c.Workflow) {
+				assertPerfReport(t, items, c.Workflow, metadata.EventCron)
+			}
+		})
+	}
+}
+
+// secretPlaceholder is the value of every secret in the builds here.
+const secretPlaceholder = "placeholder"
+
+// restrictedSecrets are the secrets .woodpecker/secrets.libsonnet gives to
+// some events and plugin images only, as the repository's settings do: a
+// build that hands one to another event or image fails, as on the server.
+func restrictedSecrets(t *testing.T) map[string]compiler.Secret {
+	t.Helper()
+	out, err := gojsonnet.MakeVM().EvaluateFile(filepath.Join(configDir, "secrets.libsonnet"))
+	require.NoError(t, err)
+	var declared map[string]struct {
+		Events []metadata.Event `json:"events"`
+		Images []string         `json:"images"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &declared))
+	secrets := make(map[string]compiler.Secret, len(declared))
+	for name, d := range declared {
+		require.NotEmpty(t, d.Events, "secret %s: the events it is given to", name)
+		secrets[name] = compiler.Secret{Name: name, Events: d.Events, AllowedPlugins: d.Images}
+	}
+	return secrets
 }
 
 // readConfig returns the config files and a placeholder for every secret
 // the workflows they yield read, available to every event unless
-// restrictedSecrets says otherwise.
+// secrets.libsonnet restricts it.
 func readConfig(t *testing.T) ([]*builder.YamlFile, []compiler.Secret) {
 	t.Helper()
 	var files []string
@@ -208,6 +286,7 @@ func readConfig(t *testing.T) ([]*builder.YamlFile, []compiler.Secret) {
 
 	rendered, err := jsonnet.Expand(yamls)
 	require.NoError(t, err)
+	restricted := restrictedSecrets(t)
 	seen := make(map[string]bool)
 	var secrets []compiler.Secret
 	for _, w := range rendered {
@@ -216,8 +295,8 @@ func readConfig(t *testing.T) ([]*builder.YamlFile, []compiler.Secret) {
 		for _, name := range secretNames(workflow) {
 			if !seen[name] {
 				seen[name] = true
-				secret := restrictedSecrets[name]
-				secret.Name, secret.Value = name, "placeholder"
+				secret := restricted[name]
+				secret.Name, secret.Value = name, secretPlaceholder
 				secrets = append(secrets, secret)
 			}
 		}

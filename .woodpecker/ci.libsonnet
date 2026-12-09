@@ -1,6 +1,7 @@
 // What Stratim's own workflows share. The first part is helpers any project
 // could keep; the second is this project's data.
 local s = import 'stratim.libsonnet';
+local secrets = import 'secrets.libsonnet';
 
 local images = {
   golang: 'docker.io/golang:1.27',
@@ -19,9 +20,9 @@ local images = {
 
   // config(file) is what a workflow's path filter needs to re-run it when
   // its config changes: the config itself (pass std.thisFile) and this
-  // library. So any change here re-runs every workflow that filters on
-  // paths; the price of sharing it.
-  config(file):: [file, '.woodpecker/ci.libsonnet'],
+  // library and what it imports. So any change here re-runs every workflow
+  // that filters on paths; the price of sharing it.
+  config(file):: [file, '.woodpecker/ci.libsonnet', '.woodpecker/secrets.libsonnet'],
 
   // ordered(byName, order) lists steps (or services) given by name, in
   // order: jsonnet writes an object's fields sorted, and the order of steps
@@ -39,6 +40,24 @@ local images = {
   // extra adds any other step keys.
   goStep(name, commands, extra={}):: s.step(name, images.golang, commands, extra),
   pnpmStep(name, dir, commands, extra={}):: s.step(name, images.node, self.pnpm(commands), { directory: dir } + extra),
+
+  // secretStep(step, withSecret, secret, events, otherName) is step on the
+  // events its workflow runs on (events), as the secret allows: step +
+  // withSecret (what reads the secret) on those the secret is given to
+  // (secrets.libsonnet), and step alone, named otherName, on the others.
+  // A step is compiled only on the events its when matches: on the others
+  // the secret is not asked for, and the pipeline is not refused.
+  secretStep(step, withSecret, secret, events, otherName)::
+    local allowed = secrets[secret];
+    local on = [e for e in events if std.member(allowed.events, e)];
+    local off = [e for e in events if !std.member(allowed.events, e)];
+    local when = std.get(step, 'when', {});
+    local whenOn(evs) = { when: [w + { event: evs } for w in (if std.isArray(when) then when else [when])] };
+    local images = std.get(allowed, 'images', []);
+    assert images == [] || std.length([i for i in images if step.image == i || std.startsWith(step.image, i + ':')]) > 0 :
+           'secret %s is not given to the image %s' % [secret, step.image];
+    (if on == [] then [] else [step + withSecret + whenOn(on)]) +
+    (if off == [] then [] else [step + { name: otherName } + whenOn(off)]),
 
   // ---- this project ----
 
