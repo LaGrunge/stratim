@@ -151,6 +151,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
+	bots.Handle(v2, http.MethodGet, "/wait", session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditSet}, session.MustUser(), WaitCommitV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 		session.MustUser(), RestartPipelineV2(views, NewIdempotencyKeys()))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},

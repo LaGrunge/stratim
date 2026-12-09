@@ -190,7 +190,9 @@ func TestMCPFailedPR(t *testing.T) {
 	// from it
 	later := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: bot.Token, Git: checkoutGit(repo, "feat/mcp", "abcdef12")})
 	text := later.tool("ci_status", make(map[string]any))
-	assert.True(t, strings.HasPrefix(text, fmt.Sprintf("no pipeline for HEAD abcdef1 (not pushed?)\npipeline %d #%d failure · PR 77 feat/mcp → main", created.ID, created.Number)), text)
+	assert.True(t, strings.HasPrefix(text, "NOT the pipeline of HEAD abcdef1: "), text)
+	assert.Contains(t, text, "ci_wait commit=abcdef12 waits for the one of HEAD", "and how to wait for HEAD's")
+	assert.Contains(t, text, fmt.Sprintf("\npipeline %d #%d failure · PR 77 feat/mcp → main", created.ID, created.Number))
 
 	// the read-only server never offers a restart, whoever asks
 	ro := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), ReadOnly: true, Git: checkoutGit(repo, "", "")})

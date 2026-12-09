@@ -210,7 +210,7 @@ You must configure the proxy to set `X-Forwarded` proxy headers:
 
 ### Long polls and streams
 
-`/api/v2/pipelines/{pipeline_id}/wait` answers once a condition of a pipeline is met, after up to 25 minutes, and `/api/v2/events` is a stream that stays open, sending a ping every 15 seconds. A proxy that gives up on a response after a minute, as nginx does by default, ends them with 504. Let the requests under `/api/v2/` take 26 minutes, and do not buffer their responses.
+`/api/v2/pipelines/{pipeline_id}/wait` and `/api/v2/wait` answer once a condition of a pipeline, or of the pipelines of a commit, is met, after up to 25 minutes, and `/api/v2/events` is a stream that stays open, sending a ping every 15 seconds. A proxy that gives up on a response after a minute, as nginx does by default, ends them with 504. Let the requests under `/api/v2/` take 26 minutes, and do not buffer their responses.
 
 With nginx, add a location for them next to the one above:
 

@@ -195,6 +195,26 @@ func (b *mcpBackend) Wait(ctx context.Context, id int64, until events.Until, tim
 	return out.Result, nil
 }
 
+func (b *mcpBackend) WaitCommit(ctx context.Context, repo, commit string, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error) {
+	out, err := b.deps.Views.WaitCommit(ctx, b.access, repo, commit, view.WaitOptions{
+		Until: until, Timeout: timeout, Stopping: middleware.StoppingOf(b.c),
+	})
+	switch {
+	case errors.Is(err, view.ErrNoEvents):
+		return nil, view.Errorf(view.Unavailable, "%s", err.Error())
+	case err != nil:
+		return nil, err
+	case out.ClientGone:
+		return nil, context.Canceled
+	}
+	b.trigger = out.Trigger
+	if n := len(out.Result.Pipelines); n > 0 {
+		newest := out.Result.Pipelines[n-1].Pipeline
+		session.SetBotAuditResolved(b.c, 0, newest.ID, newest.RepoID)
+	}
+	return out.Result, nil
+}
+
 func (b *mcpBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {
 	r, _, err := explainStep(b.c, ctx, b.deps.Explain, stepID)
 	return r, mcpReadError(err)

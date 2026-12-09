@@ -260,6 +260,16 @@ var stepStatusOrder = []model.StatusValue{
 	model.StatusCanceled, model.StatusDeclined, model.StatusSuccess, model.StatusSkipped,
 }
 
+// StatusRank is how much the end status of steps, or of pipelines, matters,
+// by the order of stepStatusOrder: 0 the most; a status not in it after all
+// of them.
+func StatusRank(s model.StatusValue) int {
+	if i := slices.Index(stepStatusOrder, s); i >= 0 {
+		return i
+	}
+	return len(stepStatusOrder)
+}
+
 // checkStep is met once every step of the name has ended: of a matrix, the
 // step of each of its workflows.
 func (u Until) checkStep(p *model.Pipeline) Outcome {

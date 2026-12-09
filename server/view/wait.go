@@ -121,11 +121,7 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 	if w.repo, err = a.FindRepo(strconv.FormatInt(pipeline.RepoID, 10)); err != nil {
 		return nil, err
 	}
-	timeout := o.Timeout
-	if a.bot != nil {
-		// a wait ends by the time its bot token expires
-		timeout = max(min(timeout, time.Until(time.Unix(a.bot.Expires, 0))), 0)
-	}
+	timeout := a.waitTimeout(o.Timeout)
 
 	// subscribed before the pipeline is read, no change after it is missed
 	filter := events.Filter{PipelineID: id, MinSeverity: events.Debug, Types: o.Until.Types()}
@@ -196,6 +192,15 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 			}
 		}
 	}
+}
+
+// waitTimeout is the timeout of a wait, at most until the bot token of the
+// access expires.
+func (a *Access) waitTimeout(timeout time.Duration) time.Duration {
+	if a.bot == nil {
+		return timeout
+	}
+	return max(min(timeout, time.Until(time.Unix(a.bot.Expires, 0))), 0)
 }
 
 // check tells the condition in the pipeline read after the event given, if
