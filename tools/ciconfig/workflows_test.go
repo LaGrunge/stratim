@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	gojsonnet "github.com/google/go-jsonnet"
+	go_jsonnet "github.com/google/go-jsonnet"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -249,7 +249,7 @@ const secretPlaceholder = "placeholder"
 // build that hands one to another event or image fails, as on the server.
 func restrictedSecrets(t *testing.T) map[string]compiler.Secret {
 	t.Helper()
-	out, err := gojsonnet.MakeVM().EvaluateFile(filepath.Join(configDir, "secrets.libsonnet"))
+	out, err := go_jsonnet.MakeVM().EvaluateFile(filepath.Join(configDir, "secrets.libsonnet"))
 	require.NoError(t, err)
 	var declared map[string]struct {
 		Events []metadata.Event `json:"events"`

@@ -189,6 +189,8 @@ linters:
         # stdlib
         - pkg: log
           alias: std_log
+        - pkg: github.com/google/go-jsonnet
+          alias: go_jsonnet
 
         # grpc / protobuf
         - pkg: google.golang.org/grpc/metadata
