@@ -6362,6 +6362,88 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/wait": {
+            "get": {
+                "description": "Long-polls, as the wait for a pipeline does, for every pipeline of the commit (by its full sha) in the\nrepo: those that exist and those made while it waits. Of until=finished done once every one ended, with\nthe status that matters most of theirs; of another condition done once one met it (met_by), or none can.\nA commit with no pipeline yet is not done, unless none came 10 minutes after this server was first asked\nfor it: done with the reason no_pipeline (CI skipped for it, or its webhook lost). A repo the user may not\nread is not found, whatever the commit.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Wait for the pipelines of a commit",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the repo, by full name or id",
+                        "name": "repo",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the full sha of the commit, 40 or 64 hex digits",
+                        "name": "commit",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "finished",
+                        "description": "finished, failed, stalled, or step:\u003cname\u003e (or step:\u003cworkflow\u003e/\u003cstep\u003e)",
+                        "name": "until",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "how many seconds to wait at most, at most 1500",
+                        "name": "timeout_s",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CommitWaitResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/whoami": {
             "get": {
                 "description": "The user of the request; with a bot token, its owner and the token, scopes and expiry included. Of a\nrequest made with the session of a web browser, the csrf token the web UI sends with its other\nrequests; never stored by a cache.",
@@ -6720,6 +6802,63 @@ const docTemplate = `{
                 "reason": {
                     "description": "Reason is recorded in the audit of a call made with a bot token.",
                     "type": "string"
+                }
+            }
+        },
+        "CommitWaitResult": {
+            "type": "object",
+            "properties": {
+                "commit": {
+                    "type": "string"
+                },
+                "done": {
+                    "description": "Done tells the wait is over. A wait not done may be asked again.",
+                    "type": "boolean"
+                },
+                "event": {
+                    "description": "Event is the event after which the wait ended; none when the\ncondition was so already.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Event"
+                        }
+                    ]
+                },
+                "met": {
+                    "description": "Met tells the condition is met: of until=finished, every pipeline\nended; else one met it, the one of MetBy.",
+                    "type": "boolean"
+                },
+                "met_by": {
+                    "description": "MetBy is the id of the pipeline that met a condition other than\nfinished.",
+                    "type": "integer"
+                },
+                "no_pipeline_after_s": {
+                    "description": "NoPipelineAfterS is how many seconds after the commit was first asked\nfor a wait answers that none came.",
+                    "type": "integer"
+                },
+                "pipelines": {
+                    "description": "Pipelines are the pipelines of the commit, oldest first, each as a\nwait for it alone tells it; the reason of one not done is the wait's,\nnone when the wait is done.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WaitResult"
+                    }
+                },
+                "reason": {
+                    "description": "Reason is why the wait ended: of one done, what met the condition or\nmade it impossible, or no_pipeline of a commit that had none\nNoPipelineAfter after it was first asked for; of one not done, timeout\nor server_stopping.",
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is, once every pipeline ended, the status that matters most of\ntheirs (error, failure, timeout, killed, canceled, declined, success,\nskipped).",
+                    "type": "string"
+                },
+                "until": {
+                    "description": "Until is the condition waited for.",
+                    "type": "string"
+                },
+                "v": {
+                    "type": "integer"
                 }
             }
         },

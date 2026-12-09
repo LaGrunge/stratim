@@ -17,6 +17,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -75,7 +76,8 @@ var statusTool = &Tool{
 	Name:  "ci_status",
 	Title: "CI status",
 	Description: "Status of the newest pipeline of a PR, branch or commit (or a pipeline id): failed steps and " +
-		"the first cause of the failure. Call first; with no arguments, the checkout's HEAD, else its branch.",
+		"the first cause of the failure. Call first; with no arguments, the checkout's HEAD. When HEAD has no " +
+		"pipeline yet, the first line says NOT the pipeline of HEAD and tells the newest of its branch instead.",
 	Props: []Prop{
 		{Name: "repo", Type: "string", Desc: "owner/name", Default: repoDefault},
 		{Name: "pr", Type: "string", Desc: "pull request number"},
@@ -113,7 +115,7 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 			return "", err
 		}
 		env.Target(sum.ID, 0)
-		env.status(ctx, &o, &sum.PipelineView, true)
+		env.status(ctx, &o, &sum.PipelineView, true, "")
 		return o.text(), nil
 	}
 	q, desc, err := env.query(a)
@@ -125,12 +127,14 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 	if err != nil {
 		return "", err
 	}
+	head, waitCall := "", ""
 	if len(page.Items) == 0 && a.PR == "" && a.Commit == "" && a.Branch == "" && q.Commit != "" {
-		// HEAD may not be pushed yet: the newest of its branch, or of the repo
-		o.linef("no pipeline for HEAD %s (not pushed?)", short(q.Commit))
+		// HEAD may not be pushed yet, or its pipeline not made yet: the
+		// newest of its branch, or of the repo, which is of another commit
+		head, waitCall = q.Commit, verdict.WaitTool+" commit="+q.Commit
 		q.Commit, desc = "", "the repo"
 		if env.Defaults().Branch != "" {
-			q.HeadBranch, desc = env.Defaults().Branch, "branch "+env.Defaults().Branch
+			q.HeadBranch, desc = env.Defaults().Branch, "branch "+oneLine(env.Defaults().Branch)
 		}
 		if page, err = env.Backend.Pipelines(q); err != nil {
 			return "", err
@@ -138,11 +142,18 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 	}
 	if len(page.Items) == 0 {
 		repo := q.Repos[0]
+		if head != "" {
+			return "", view.Errorf(view.NotFound, "no pipeline of HEAD %s nor of %s in %s; %s waits for the one of HEAD", short(head), desc, repo, waitCall)
+		}
 		return "", view.Errorf(view.NotFound, "no pipeline of %s in %s; ci_pipelines repo=%s lists the newest", desc, repo, repo)
 	}
 	p := &page.Items[0]
+	if head != "" {
+		o.linef("NOT the pipeline of HEAD %s: HEAD has none yet (not pushed, or not made yet); below is the newest of %s, of commit %s — %s waits for the one of HEAD",
+			short(head), desc, short(p.Commit), waitCall)
+	}
 	env.Target(p.ID, 0)
-	env.status(ctx, &o, p, true)
+	env.status(ctx, &o, p, true, waitCall)
 	if len(page.Items) > 1 && running(p) {
 		before := &page.Items[1]
 		if model.StatusValue(before.Status).IsFailure() {
@@ -193,8 +204,9 @@ func noRepo(d Defaults) error {
 }
 
 // status tells a pipeline, its failed steps and, with cause, the first
-// cause of the first of them.
-func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause bool) {
+// cause of the first of them; of one that runs, waitCall is the call that
+// waits for it, if not ci_wait of its id.
+func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause bool, waitCall string) {
 	var first *firstCause
 	if cause && len(p.FailedSteps) > 0 {
 		first = env.findFirstCause(ctx, &p.FailedSteps[0])
@@ -236,7 +248,10 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 		}
 	}
 	if running(p) {
-		next = append(next, fmt.Sprintf("ci_wait pipeline=%d", p.ID))
+		if waitCall == "" {
+			waitCall = fmt.Sprintf("ci_wait pipeline=%d", p.ID)
+		}
+		next = append(next, waitCall)
 	}
 	if len(next) > 0 {
 		o.linef("next: %s", strings.Join(next, " · "))
@@ -411,14 +426,20 @@ func callPipelines(_ context.Context, env *Env, args json.RawMessage) (string, e
 }
 
 var waitTool = &Tool{
-	Name:  "ci_wait",
+	Name:  verdict.WaitTool,
 	Title: "Wait for CI",
 	Description: "Wait until a pipeline finished (or failed, stalled, a step ended), then tell it as ci_status does. " +
-		"Use after a push instead of polling. The first line is the verdict: END <status> the pipeline ended, " +
-		"MET <until> the condition is met, NEVER <until> it can no longer be, all final; " +
-		"WAIT means not yet: call ci_wait again, until the first line is no longer WAIT.",
+		"Use after a push instead of polling, with commit=<full sha of HEAD> (git rev-parse HEAD): it waits for " +
+		"every pipeline of that commit (push and PR, one made while it waits too), from before they appear. " +
+		"The first line is the verdict: END <status> every pipeline ended, the worst status of theirs; " +
+		"MET <until> the condition is met; NEVER <until> it can no longer be, or no pipeline came " +
+		verdict.Duration(view.NoPipelineAfter) + " after the first call for the commit (CI skipped, or its webhook lost); " +
+		"all final. WAIT means not yet: call " + verdict.WaitTool + " again, until the first line is no longer WAIT. " +
+		"The lines after it name the pipelines: id, #number, event, status.",
 	Props: []Prop{
-		propPipeline,
+		{Name: "pipeline", Type: "integer", Desc: "pipeline id; or commit"},
+		{Name: "commit", Type: "string", Desc: "the full sha (git rev-parse HEAD): every pipeline of it, waited for to appear"},
+		{Name: "repo", Type: "string", Desc: "owner/name, with commit", Default: repoDefault},
 		{Name: "until", Type: "string", Desc: "finished|failed|stalled|step:<name>", Default: func(Defaults) string { return "finished" }},
 		{Name: "timeout_s", Type: "integer", Desc: "at most 1500; clients mostly cut a call at about 60", Default: func(Defaults) string { return strconv.Itoa(int(WaitDefault / time.Second)) }},
 	},
@@ -435,6 +456,8 @@ var waitTool = &Tool{
 
 type waitArgs struct {
 	Pipeline Int `json:"pipeline"`
+	Commit   Str `json:"commit"`
+	Repo     Str `json:"repo"`
 	Until    Str `json:"until"`
 	TimeoutS Int `json:"timeout_s"`
 }
@@ -451,8 +474,11 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 	if err := decode(args, &a); err != nil {
 		return "", err
 	}
-	if a.Pipeline <= 0 {
-		return "", view.InvalidError("pipeline: give a pipeline id, e.g. from ci_status")
+	switch {
+	case a.Pipeline != 0 && a.Commit != "":
+		return "", view.InvalidError("pipeline: not with commit; give one of them")
+	case a.Pipeline < 0 || a.Pipeline == 0 && a.Commit == "":
+		return "", view.InvalidError("pipeline: give a pipeline id, e.g. from ci_status, or commit=<full sha> (git rev-parse HEAD)")
 	}
 	if a.TimeoutS < 0 || a.TimeoutS > Int(WaitMax/time.Second) {
 		return "", view.InvalidError("timeout_s: want 1 to %d", int(WaitMax/time.Second))
@@ -461,15 +487,147 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 	if err != nil {
 		return "", view.InvalidError("until: %v", err)
 	}
+	window := a.timeout()
+	if a.Commit != "" {
+		return env.waitCommit(ctx, a, until, window)
+	}
 	env.Target(int64(a.Pipeline), 0)
-	r, err := env.Backend.Wait(ctx, int64(a.Pipeline), until, a.timeout())
+	r, err := env.Backend.Wait(ctx, int64(a.Pipeline), until, window)
+	if stopping(err) {
+		return waitAgain("", verdict.ServerAway(0)), nil
+	}
 	if err != nil {
 		return "", err
 	}
 	var o out
-	o.linef("%s", waitLine(r, until, a.timeout()))
-	env.status(ctx, &o, &r.Pipeline, r.Done)
+	o.linef("%s", waitLine(r, until, window))
+	env.status(ctx, &o, &r.Pipeline, r.Done, "")
 	return o.text(), nil
+}
+
+// stopping tells the error of a server that stops before it read what the
+// wait is for: as one that stops while it waits, not decided.
+func stopping(err error) bool {
+	e, ok := errors.AsType[*view.Error](err)
+	return ok && e.Kind == view.Stopping
+}
+
+// waitAgain is the verdict of every wait that is not decided: WAIT, why,
+// with the note of a blocked pipeline, and to call again.
+func waitAgain(status, why string) string {
+	return verdict.WaitLine(status, why, verdict.CallWaitAgain)
+}
+
+// waitCommit waits for the pipelines of a commit, and tells them: the
+// verdict, a line for each when there are several, then the one that
+// decided it, or the one waited for, as ci_status does.
+func (env *Env) waitCommit(ctx context.Context, a waitArgs, until events.Until, window time.Duration) (string, error) {
+	repo := string(a.Repo)
+	if repo == "" {
+		repo = env.Defaults().Repo
+	}
+	if repo == "" {
+		return "", noRepo(env.Defaults())
+	}
+	r, err := env.Backend.WaitCommit(ctx, repo, string(a.Commit), until, window)
+	if stopping(err) {
+		return waitAgain("", verdict.ServerAway(0)), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var o out
+	o.linef("%s", commitWaitLine(r, until, window))
+	focus := focusOf(r)
+	if focus == nil {
+		if !r.Done {
+			o.linef("none comes if CI is skipped for it (path filters, a skip marker in its message) or its webhook is lost; "+
+				"%s after the first call for it with none the answer is NEVER", verdict.Duration(time.Duration(r.NoPipelineAfterS)*time.Second))
+		}
+		o.linef("next: ci_pipelines repo=%s lists the newest", oneLine(r.Repo))
+		return o.text(), nil
+	}
+	if len(r.Pipelines) > 1 {
+		o.linef("%d pipelines of commit %s, each waited for:", len(r.Pipelines), short(r.Commit))
+		for i := range r.Pipelines {
+			o.linef("  %s", header(&r.Pipelines[i].Pipeline, env.Now))
+		}
+	}
+	env.Target(focus.Pipeline.ID, 0)
+	env.status(ctx, &o, &focus.Pipeline, r.Done, fmt.Sprintf("%s commit=%s", verdict.WaitTool, r.Commit))
+	return o.text(), nil
+}
+
+// focusOf is the pipeline of a commit a wait tells in full: the one that met
+// the condition, else one with the status of the end, else the newest not
+// ended, else the newest; nil when the commit has none.
+func focusOf(r *view.CommitWaitResult) *view.WaitResult {
+	if len(r.Pipelines) == 0 {
+		return nil
+	}
+	for _, match := range []func(*view.WaitResult) bool{
+		func(p *view.WaitResult) bool { return r.MetBy != 0 && p.Pipeline.ID == r.MetBy },
+		func(p *view.WaitResult) bool { return r.Status != "" && p.Pipeline.Status == r.Status },
+	} {
+		for i := range r.Pipelines {
+			if match(&r.Pipelines[i]) {
+				return &r.Pipelines[i]
+			}
+		}
+	}
+	for i := len(r.Pipelines) - 1; i >= 0; i-- {
+		if !verdict.Ended(r.Pipelines[i].Pipeline.Status) {
+			return &r.Pipelines[i]
+		}
+	}
+	return &r.Pipelines[len(r.Pipelines)-1]
+}
+
+// commitWaitLine is the first line of a wait for the pipelines of a commit:
+// END every one ended, with the worst status of theirs; MET one met the
+// condition, and which; NEVER it can be met by none, or no pipeline came;
+// WAIT not yet.
+func commitWaitLine(r *view.CommitWaitResult, until events.Until, window time.Duration) string {
+	var more []string
+	if r.MetBy != 0 {
+		for i := range r.Pipelines {
+			if p := &r.Pipelines[i]; p.Pipeline.ID == r.MetBy && p.StepStatus != "" {
+				more = append(more, "step "+p.StepStatus)
+			}
+		}
+		more = append(more, fmt.Sprintf("by pipeline %d", r.MetBy))
+	}
+	sha := short(r.Commit)
+	switch {
+	case r.Done && r.Reason == view.ReasonNoPipeline:
+		return verdict.Line(verdict.Never, "pipeline", fmt.Sprintf("none for commit %s in %s: CI was skipped for it, or its webhook was lost",
+			sha, verdict.Duration(time.Duration(r.NoPipelineAfterS)*time.Second)))
+	case r.Done && r.Status != "":
+		return verdict.EndLine(r.Status, until.String(), r.Met, more...)
+	case r.Done && r.Met:
+		return verdict.Line(verdict.Met, r.Until, append([]string{r.Reason}, more...)...)
+	case r.Done:
+		return verdict.Line(verdict.Never, r.Until, r.Reason)
+	}
+	status, open := "", 0
+	for i := range r.Pipelines {
+		if p := &r.Pipelines[i].Pipeline; !verdict.Ended(p.Status) {
+			open++
+			if p.Status == verdict.Blocked {
+				status = verdict.Blocked
+			}
+		}
+	}
+	switch {
+	case r.Reason == view.WaitStopping:
+		return waitAgain(status, verdict.ServerAway(0))
+	case len(r.Pipelines) == 0:
+		return waitAgain("", "no pipeline of commit "+sha+" yet")
+	case len(r.Pipelines) > 1:
+		return waitAgain(status, fmt.Sprintf("%d of %d pipelines not ended after %s", open, len(r.Pipelines), duration(window)))
+	default:
+		return waitAgain(status, "not ended after "+duration(window))
+	}
 }
 
 // waitLine is the first line of a wait, its verdict as package verdict words
@@ -489,9 +647,9 @@ func waitLine(r *view.WaitResult, until events.Until, window time.Duration) stri
 	case r.Done:
 		return verdict.Line(verdict.Never, r.Until, r.Reason)
 	case r.Reason == view.WaitStopping:
-		return verdict.Line(verdict.Wait, "the server restarts — call ci_wait again")
+		return waitAgain(r.Pipeline.Status, verdict.ServerAway(0))
 	default:
-		return verdict.Line(verdict.Wait, fmt.Sprintf("not ended after %s — call ci_wait again", duration(window)))
+		return waitAgain(r.Pipeline.Status, "not ended after "+duration(window))
 	}
 }
 

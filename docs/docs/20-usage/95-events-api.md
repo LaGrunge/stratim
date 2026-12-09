@@ -208,6 +208,17 @@ When the timeout passes first, the answer has `done` false and the reason `timeo
 
 The summary reads `#<number> <status> · <ok>/<steps> ok · <failed> failed · ETA <time left>`: the failed part only when a step failed, the steps only when the pipeline has them. The time left, also in `eta_s`, is how long the latest successful pipeline of the same branch and event (push, pull request, …) took minus how long this one has run, rounded up to minutes; there is none when there is no such pipeline, the pipeline has no branch, it ended, or it has run longer already.
 
+### Waiting for the pipelines of a commit
+
+`GET /api/v2/wait?repo=<owner/name or id>&commit=<full sha>` waits, as the wait for a pipeline does, for every pipeline of a commit: those that exist and those made while it waits, a push and a pull request alike. The commit is its full sha, 40 or 64 hex digits in any case; a shorter one answers 400. A repository the user cannot read answers 404, whether the commit has a pipeline there or not. `until` and `timeout_s` are as above.
+
+With `until=finished` it is done once every pipeline of the commit ended, and `status` is the worst of theirs (error, failure, timeout, killed, canceled, declined, success, skipped); with another condition it is done once one of them met it, named by `met_by`, or once none can. `pipelines` are the pipelines of the commit, oldest first, each as the wait for it alone tells it. A commit with no pipeline is not done, unless none came 10 minutes after the server was first asked for it (`no_pipeline_after_s`): then it is done with the reason `no_pipeline`, as of a commit whose CI was skipped or whose webhook was lost.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "$SERVER/api/v2/wait?repo=owner/name&commit=$(git rev-parse HEAD)&timeout_s=600"
+```
+
 ## Pipelines and their summaries
 
 `GET /api/v2/pipelines?repo=<repo>` lists the pipelines of a repository, or of several, newest first, a page at a time; `GET /api/v2/pipelines/{pipeline_id}` tells of one pipeline with its workflows and their steps. Both need a login and read access to the repository, as the stream does: a repository or pipeline the user cannot read answers 404, a malformed parameter 400.
