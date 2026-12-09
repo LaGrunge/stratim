@@ -29,6 +29,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
@@ -156,33 +158,24 @@ func (b *lockedBuffer) String() string {
 
 // runCLI runs woodpecker-cli with the args, as main does, its standard
 // output and error written to out and errOut, which may be one writer as
-// with 2>&1. It returns the exit code.
+// with 2>&1; the global logger writes to errOut too. It returns the exit
+// code.
 func runCLI(ctx context.Context, t *testing.T, out, errOut io.Writer, args ...string) int {
 	t.Helper()
-	code := -1
-	exiter := cli.OsExiter
-	cli.OsExiter = func(c int) { code = c }
-	t.Cleanup(func() { cli.OsExiter = exiter })
-	errWriter := cli.ErrWriter
-	cli.ErrWriter = errOut
-	t.Cleanup(func() { cli.ErrWriter = errWriter })
-
+	logger, level := log.Logger, zerolog.GlobalLevel()
+	t.Cleanup(func() {
+		log.Logger = logger
+		zerolog.SetGlobalLevel(level)
+	})
 	app := &cli.Command{
 		Name:      "woodpecker-cli",
 		Flags:     common.GlobalFlags,
-		Before:    common.Before,
 		Commands:  []*cli.Command{Command},
 		Writer:    out,
 		ErrWriter: errOut,
 	}
-	err := app.Run(ctx, append([]string{"woodpecker-cli"}, args...))
-	if code == -1 {
-		code = 0
-		if err != nil {
-			code = 1 // main's log.Fatal
-		}
-	}
-	return code
+	common.Prepare(app)
+	return common.Run(ctx, app, append([]string{"woodpecker-cli"}, args...))
 }
 
 func TestCommand(t *testing.T) {
@@ -267,6 +260,17 @@ func TestCommandErrors(t *testing.T) {
 	code, _, errOut := runCommand(t, &fakeServer{streams: []string{"hold.sse"}}, "--timeout", "200ms", "owner/name", "348")
 	assert.Equal(t, ExitTimeout, code, "the timeout bounds the lookups")
 	assert.Contains(t, errOut, "the watch timed out after 200ms")
+
+	// the lookup by number is of the older API: the stream is the first
+	// contact with API v2, and its 404 is final
+	srv := &fakeServer{streams: []string{"404"}}
+	code, out, errOut := runCommand(t, srv, "owner/name", "345")
+	assert.Equal(t, ExitError, code)
+	assert.Contains(t, errOut, "the server does not serve /api/v2/events (404)")
+	assert.NotContains(t, errOut, "reconnecting")
+	assert.Equal(t, "ERROR the watch could not run — see the error", lastLine(out))
+	requests, _, _ := srv.got()
+	assert.Len(t, requests, 1, "not tried again")
 }
 
 // quickRetries makes a lookup that failed on the way tried again at once,
@@ -352,10 +356,12 @@ func TestTransient(t *testing.T) {
 		context.Canceled:                                               false,
 		io.ErrUnexpectedEOF:                                            true,
 	} {
-		assert.Equal(t, want, transient(err, false), "%v", err)
+		assert.Equal(t, want, transient(err, newServedTracker(0)), "%v", err)
 	}
-	assert.True(t, transient(&woodpecker.ClientError{StatusCode: 404}, true), "a proxy whose server is recreated, once it answered")
-	assert.False(t, transient(&woodpecker.ClientError{StatusCode: 404, Code: "not_found"}, true), "the server's own 404")
+	served := newServedTracker(0)
+	served.mark()
+	assert.True(t, transient(&woodpecker.ClientError{StatusCode: 404}, served), "a proxy whose server is recreated, once API v2 answered")
+	assert.False(t, transient(&woodpecker.ClientError{StatusCode: 404, Code: "not_found"}, served), "the server's own 404")
 }
 
 // TestCommandCommitServerRecreated: once the server answered a lookup, a
@@ -377,26 +383,46 @@ func TestCommandCommitServerRecreated(t *testing.T) {
 }
 
 // TestCommandCombinedOutput: with stdout and stderr written to one file, as
-// 2>&1 does, the verdict is the last line on every exit, after the error.
+// 2>&1 does, the verdict is the last line on every exit, after the error,
+// and it is written once.
 func TestCommandCombinedOutput(t *testing.T) {
 	quickRetries(t)
-	server := serveFake(t, &fakeServer{streams: []string{"hold.sse"}, hold: true})
+	commandMaxBackoff, commandRetryBudget = time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { commandMaxBackoff, commandRetryBudget = 0, 0 })
+	const errorVerdict = "ERROR the watch could not run — see the error"
+	hold := func() *fakeServer { return &fakeServer{streams: []string{"hold.sse"}, hold: true} }
 	for _, tc := range []struct {
 		name    string
+		srv     *fakeServer
 		args    []string
 		cancel  time.Duration
 		code    int
 		message string
 		verdict string
 	}{
-		{"timeout", []string{"--timeout", "200ms", "owner/name", "345"}, 0, ExitTimeout, "the watch timed out after 200ms", "WAIT the watch timed out before the end — watch again"},
-		{"lookup timeout", []string{"--timeout", "200ms", "owner/name", "348"}, 0, ExitTimeout, "the watch timed out after 200ms", "WAIT the watch timed out before the end — watch again"},
-		{"error", []string{"owner/name", "350"}, 0, ExitError, "the server answered 403", "ERROR the watch could not run — see the error"},
-		{"usage", []string{"--level", "chatty", "owner/name"}, 0, ExitError, "--level: want line or summary", "ERROR the watch could not run — see the error"},
-		{"unknown flag", []string{"--exit-onn", "failed", "owner/name"}, 0, ExitError, "flag provided but not defined: -exit-onn", "ERROR the watch could not run — see the error"},
-		{"interrupt", []string{"owner/name", "345"}, 200 * time.Millisecond, ExitInterrupted, "", "WAIT the watch was interrupted — watch again"},
+		{"timeout", hold(), []string{"--timeout", "200ms", "owner/name", "345"}, 0, ExitTimeout, "the watch timed out after 200ms", "WAIT the watch timed out before the end — watch again"},
+		{"lookup timeout", hold(), []string{"--timeout", "200ms", "owner/name", "348"}, 0, ExitTimeout, "the watch timed out after 200ms", "WAIT the watch timed out before the end — watch again"},
+		{"error", hold(), []string{"owner/name", "350"}, 0, ExitError, "the server answered 403", errorVerdict},
+		{"usage", hold(), []string{"--level", "chatty", "owner/name"}, 0, ExitError, "--level: want line or summary", errorVerdict},
+		{"unknown flag", hold(), []string{"--exit-onn", "failed", "owner/name"}, 0, ExitError, "flag provided but not defined: -exit-onn", errorVerdict},
+		{"interrupt", hold(), []string{"owner/name", "345"}, 200 * time.Millisecond, ExitInterrupted, "", "WAIT the watch was interrupted — watch again"},
+		{"stream refused", &fakeServer{streams: []string{"400evil"}}, []string{"owner/name", "345"}, 0, ExitError, "the server refused the event stream: the server answered 400", errorVerdict},
+		{"login refused", &fakeServer{streams: []string{"401"}}, []string{"owner/name", "345"}, 0, ExitError, "the server refused the login to the event stream (401)", errorVerdict},
+		{"gave up", &fakeServer{streams: []string{"503"}}, []string{"owner/name", "345"}, 0, ExitError, "gave up on the event stream after 10 attempts in a row", errorVerdict},
+		{
+			"gave up once served", &fakeServer{streams: []string{"reconnect-1.sse", "503"}},
+			[]string{"owner/name", "345"},
+			0, ExitError,
+			"gave up on the event stream after 200ms of failures in a row", errorVerdict,
+		},
+		{
+			"check failing", &fakeServer{streams: []string{"hold.sse"}, hold: true, waits: []waitAnswer{{status: http.StatusBadRequest, body: "bad"}}},
+			[]string{"owner/name", "345"},
+			0, ExitError, "cannot read the state of the pipeline: the server answered 400", errorVerdict,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			server := serveFake(t, tc.srv)
 			ctx := t.Context()
 			if tc.cancel > 0 {
 				var cancel context.CancelFunc
@@ -407,6 +433,7 @@ func TestCommandCombinedOutput(t *testing.T) {
 			code := runCLI(ctx, t, &both, &both, append([]string{"--server", server, "--token", "secret", "watch"}, tc.args...)...)
 			assert.Equal(t, tc.code, code)
 			assert.Equal(t, tc.verdict, lastLine(both.String()), both.String())
+			assert.Equal(t, 1, strings.Count(both.String(), tc.verdict), "one verdict")
 			assert.Contains(t, both.String(), tc.message)
 		})
 	}
@@ -429,6 +456,8 @@ func TestCommandConfigErrors(t *testing.T) {
 		{"not set up", nil, nil, "woodpecker-cli is not configured"},
 		{"no token file", nil, []string{"--server", "https://ci.example.test", "--token-file", "/nonexistent/token"}, "--token-file: open /nonexistent/token"},
 		{"mixed", map[string]string{"STRATIM_TOKEN": "secret"}, []string{"--server", "https://ci.example.test"}, "the server and the token come from different places"},
+		{"log level", nil, []string{"--log-level", "bogus"}, "unknown logging level: bogus"},
+		{"log file", nil, []string{"--log-file", "/nonexistent/dir/log"}, "could not open log file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for k, v := range tc.env {

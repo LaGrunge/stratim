@@ -43,39 +43,24 @@ func TestConfigMerge(t *testing.T) {
 	assert.Equal(t, config.LogLevel, "debug")
 }
 
-// TestLoadLeavesCommand: Load leaves a command that loads the server and
-// the token itself to the command, and fails before any other.
-func TestLoadLeavesCommand(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, name := range []string{ServerEnv, TokenEnv, TokenFileEnv, "WOODPECKER_SERVER", "WOODPECKER_TOKEN"} {
-		t.Setenv(name, "")
-	}
-	var loadErr error
-	ran := ""
-	app := &cli.Command{
-		Name: "woodpecker-cli",
-		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "server"}, &cli.StringFlag{Name: "token"}, &cli.StringFlag{Name: "token-file"},
-			&cli.StringFlag{Name: "config"}, &cli.StringFlag{Name: "log-level"},
-		},
-		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) { return ctx, Load(ctx, c) },
-		Commands: []*cli.Command{{Name: "pipeline", Commands: []*cli.Command{
-			{Name: "show", Action: func(context.Context, *cli.Command) error { ran = "show"; return nil }},
-			{
-				Name: "watch", Metadata: map[string]any{LoadsItself: true},
-				Action: func(ctx context.Context, c *cli.Command) error {
-					ran, loadErr = "watch", LoadNow(ctx, c)
-					return nil
-				},
-			},
-		}}},
-	}
-	require.NoError(t, app.Run(t.Context(), []string{"woodpecker-cli", "pipeline", "watch", "owner/name"}))
-	assert.Equal(t, "watch", ran, "the command runs and loads itself")
-	assert.EqualError(t, loadErr, "woodpecker-cli is not configured")
+// TestMarkLoadsItself: a command marked loads the server and the token
+// itself, and so do the commands under it; no other does.
+func TestMarkLoadsItself(t *testing.T) {
+	sub := &cli.Command{Name: "use", Action: func(context.Context, *cli.Command) error { return nil }}
+	marked := MarkLoadsItself(&cli.Command{Name: "context", Commands: []*cli.Command{sub}})
+	other := &cli.Command{Name: "show", Metadata: map[string]any{"stratim.loadsConfigItself": true}, Action: func(context.Context, *cli.Command) error { return nil }}
+	app := &cli.Command{Name: "woodpecker-cli", Commands: []*cli.Command{marked, other}}
 
-	ran = ""
-	err := app.Run(t.Context(), []string{"woodpecker-cli", "pipeline", "show", "owner/name"})
-	assert.EqualError(t, err, "woodpecker-cli is not configured", "any other command fails before it runs")
-	assert.Empty(t, ran)
+	ran := make(map[string]bool)
+	for _, cmd := range []*cli.Command{sub, other} {
+		cmd.Action = func(_ context.Context, c *cli.Command) error {
+			ran[c.Name] = LoadsItself(c)
+			return nil
+		}
+	}
+	require.NoError(t, app.Run(t.Context(), []string{"woodpecker-cli", "context", "use"}))
+	require.NoError(t, app.Run(t.Context(), []string{"woodpecker-cli", "show"}))
+	assert.Equal(t, map[string]bool{"use": true, "show": false}, ran, "a value set by hand is no mark")
+	assert.True(t, LoadsItself(marked))
+	assert.False(t, LoadsItself(app))
 }
