@@ -17,12 +17,10 @@
 package scenarios
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 
@@ -30,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/mcp"
+	"go.woodpecker-ci.org/woodpecker/v3/e2e/agents"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
@@ -40,71 +39,40 @@ import (
 )
 
 // agentSession is an agent that speaks MCP with the server through the
-// stdio bridge of woodpecker-cli, as Claude Code does.
+// stdio bridge of woodpecker-cli, as Claude Code does, that counts what the
+// model reads.
 type agentSession struct {
-	t     *testing.T
-	in    *io.PipeWriter
-	out   *bufio.Scanner
-	id    int
-	calls int
+	t       *testing.T
+	session *agents.Session
+	calls   int
 	// bytes are those of the answers of the tools the model reads
 	bytes int
 }
 
 func startAgentSession(t *testing.T, b *mcp.Bridge) *agentSession {
 	t.Helper()
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		done <- b.Run(t.Context(), inR, outW)
-		outW.Close()
-	}()
-	t.Cleanup(func() {
-		inW.Close()
-		require.NoError(t, <-done)
-	})
-	s := &agentSession{t: t, in: inW, out: bufio.NewScanner(outR)}
-	s.out.Buffer(make([]byte, 64<<10), 1<<20)
-	s.request("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": make(map[string]any), "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
-	return s
+	session, err := agents.Start(t.Context(), b)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, session.Close()) })
+	return &agentSession{t: t, session: session}
 }
 
 func (s *agentSession) request(method string, params any) json.RawMessage {
 	s.t.Helper()
-	s.id++
-	data, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": s.id, "method": method, "params": params})
+	result, err := s.session.Request(method, params)
 	require.NoError(s.t, err)
-	_, err = s.in.Write(append(data, '\n'))
-	require.NoError(s.t, err)
-	require.True(s.t, s.out.Scan(), "an answer to %s", method)
-	var answer struct {
-		ID     int             `json:"id"`
-		Result json.RawMessage `json:"result"`
-		Error  json.RawMessage `json:"error"`
-	}
-	require.NoError(s.t, json.Unmarshal(s.out.Bytes(), &answer), s.out.Text())
-	require.Equal(s.t, s.id, answer.ID)
-	require.Empty(s.t, answer.Error, "%s", answer.Error)
-	return answer.Result
+	return result
 }
 
 // tool calls a tool as the model would, and gives what the model reads.
 func (s *agentSession) tool(name string, args map[string]any) string {
 	s.t.Helper()
-	var res struct {
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-		IsError bool `json:"isError"`
-	}
-	require.NoError(s.t, json.Unmarshal(s.request("tools/call", map[string]any{"name": name, "arguments": args}), &res))
-	require.Len(s.t, res.Content, 1)
-	require.False(s.t, res.IsError, res.Content[0].Text)
+	text, isError, err := s.session.Tool(name, args)
+	require.NoError(s.t, err)
+	require.False(s.t, isError, text)
 	s.calls++
-	s.bytes += len(res.Content[0].Text)
-	return res.Content[0].Text
+	s.bytes += len(text)
+	return text
 }
 
 func (s *agentSession) toolNames() []string {

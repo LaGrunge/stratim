@@ -284,8 +284,13 @@ func TestRetryableStatus(t *testing.T) {
 		assert.Equal(t, want, RetryableStatus(status, false, false), "%d before an answer", status)
 		assert.Equal(t, want || status == 404, RetryableStatus(status, false, true), "%d once served", status)
 	}
-	assert.False(t, RetryableStatus(404, true, true), "a 404 of API v2 is the server's answer")
-	assert.True(t, RetryableStatus(503, true, false))
+	// with an error of API v2 a status is the server's own answer, but for
+	// those of a gateway
+	for status, want := range map[int]bool{400: false, 404: false, 408: false, 429: false, 500: false, 502: true, 503: true, 504: true, 505: false} {
+		for _, served := range []bool{false, true} {
+			assert.Equal(t, want, RetryableStatus(status, true, served), "%d of API v2, served=%t", status, served)
+		}
+	}
 }
 
 // TestEventsFollowerGiveUpHook: GiveUp decides when the follower gives up,

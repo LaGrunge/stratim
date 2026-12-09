@@ -14,8 +14,10 @@ relative, log text after `|`.
 ## How to go about it
 
 1. **`ci_status` first.** In a git checkout (with the `stratim-mcp` bridge) no arguments are needed: it tells the
-   pipeline of HEAD, or of its branch when HEAD has none yet. Otherwise give `repo` and `pr`, `branch` or `commit`.
-   For a failed pipeline it already tells the failed steps and the first cause with its log lines: usually enough.
+   pipeline of HEAD. When HEAD has none yet, its first line starts with `NOT the pipeline of HEAD` and the answer is
+   about the newest pipeline of the branch, an older commit's: do not report it as the result of your push; wait
+   with `ci_wait commit=<HEAD sha>` as it says. Otherwise give `repo` and `pr`, `branch` or `commit`. For a failed
+   pipeline it already tells the failed steps and the first cause with its log lines: usually enough.
 2. **After a push, wait for the end**, never a loop of `ci_status`, never a polling loop of your own.
    - With a shell and `woodpecker-cli`: the user sets `STRATIM_SERVER` and `STRATIM_TOKEN_FILE`, a file of mode 600
      with the token, best a bot token with the `read` scope limited to the repos, so that the token is never in your
@@ -23,12 +25,17 @@ relative, log text after `|`.
      `woodpecker-cli pipeline watch <owner/name> --commit <sha> --timeout 90m > "${TMPDIR:-/tmp}/watch-<sha>.log" 2>&1`
      with `<sha>` from `git rev-parse HEAD`, in the background, and act when it exits; never write the log into the
      checkout. A commit just pushed is looked up again until its pipeline comes, and a server briefly unreachable
-     is asked again. The last line of its output is the verdict: `END <status>` the pipeline ended (exit 0 success,
-     1 failure or timeout, 2 killed, canceled, declined or error), `MET <condition>` the `--exit-on` condition came
-     first (exit 1 failed, 5 stalled), `WAIT …` the watch timed out (4) or was interrupted (130): run it again;
-     `ERROR …` it could not run (3): read the error. Do not pipe it into `tail`: the exit code is then lost.
-   - With the MCP tools only: `ci_wait`. Its first line is the verdict: `END <status>`, `MET <until>` or
-     `NEVER <until>` are final; `WAIT …` means call `ci_wait` again. Decide by the first word of the first line alone.
+     is asked again, also through a restart behind a proxy. Use `--commit`, not `--pr` or `--branch`: right after a
+     push those find the pipeline of the commit before. The last line of its output, also with `2>&1`, is the
+     verdict: `END <status>` the pipeline ended (exit 0 success, 1 failure or timeout, 2 killed, canceled, declined
+     or error), `MET <condition>` the `--exit-on` condition came first (exit 1 failed, 5 stalled), `WAIT …` the
+     watch timed out (4) or was interrupted (130): run it again; `ERROR …` it could not run (3): read the error on
+     the line before. Do not pipe it into `tail`: the exit code is then lost.
+   - With the MCP tools only: `ci_wait commit=<HEAD sha>` (or `pipeline=<id>`). `commit` takes the full sha, as
+     `git rev-parse HEAD` prints it; a shorter one is refused. It waits for every pipeline of the commit (a push and
+     a pull request, a restart), those there now and those that appear while it waits, and ends when all of them
+     ended, with the worst status. Its first line is the verdict; the lines after it name each pipeline (id,
+     #number, event, status). Decide by the first word of the first line alone, see below.
 3. **Logs in windows.** `ci_log step=N` gives the lines around the first cause (or the end of a step that did not
    fail). Narrow with `grep`/`regex` and `context`, or `around=line:N`; page with `from` only when needed. Never read
    a whole log.
@@ -46,8 +53,35 @@ relative, log text after `|`.
   (`STRATIM_TOKEN_FILE`, `.env`, setup config). Never run `env`, `set`, `printenv` or `cat` on them, and never pass
   `--token`: the CLI and the bridge read the token themselves.
 
+## The first word
+
+| First word | `ci_wait`                                    | `pipeline watch` (last line)                                                                             |
+| ---------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `END`      | the pipeline ended with the status: final    | the same, exit code by the status                                                                        |
+| `MET`      | the `until` condition came before the end    | the `--exit-on` condition came before the end                                                            |
+| `NEVER`    | the condition can no longer come: final      | —                                                                                                        |
+| `WAIT`     | not decided: call `ci_wait` again, same args | timed out or interrupted: run it again                                                                   |
+| `ERROR`    | —                                            | could not run: read the error; run again if it names a server or network failure, else fix what it names |
+
+`WAIT` also comes for a commit whose pipeline does not exist yet (`WAIT no pipeline of commit <sha> yet`: a few
+calls are normal right after a push), for a server that is restarting or cannot be reached for a while, and for a
+pipeline that is `blocked`: it waits for the approval of a person, which no wait brings about; tell the user. A
+commit with no pipeline 10 minutes after it was first asked for ends with
+`NEVER pipeline · none for commit <sha> in 10m: CI was skipped for it, or its webhook was lost`: tell the user.
+
+A tool error is no verdict: stop waiting, read it, and fix what it names or tell the user.
+
 ## Errors
 
 An error answer starts with its code: `invalid_request` (fix the argument it names), `not_found` (wrong id or no
 access), `overloaded` and `timeout` (retry after the time it says), `missing_scope` (the token cannot do it; tell
-the user).
+the user), `unavailable` (the server cannot be reached or set up: check the address and the network, then retry).
+
+While a server that answered before is away (restarting, behind a proxy that answers 404, 500, 502, 503 or 504, or
+a cut answer), the bridge asks again within the window of the `ci_wait` call and answers `WAIT … away for <time>`
+when the window is used up. After 10 minutes in a row without an answer it answers the error
+`unavailable: the server has not answered for 10m — stop waiting and tell the user`: do so, do not call again.
+
+The proxy in front of the server limits the calls of one address in flight at once; above the limit it answers
+429, and the bridge waits as its `Retry-After` says. Wait for one commit with one `ci_wait` at a time, not several
+in parallel.
