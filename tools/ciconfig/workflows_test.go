@@ -104,6 +104,12 @@ func TestWorkflowsBuild(t *testing.T) {
 			wantWorkflows: syntheticWorkflows, exact: true,
 		},
 		{name: "a cron of the settings", event: metadata.EventCron, cron: "synthetic", exact: true},
+		// the perf crons run without the report's secret, which pull
+		// requests alone are given
+		{name: "the perf-server cron", event: metadata.EventCron, cron: "perf-server/nightly", selected: "perf-server", wantWorkflows: []string{"perf-server"}, exact: true},
+		{name: "the perf-load cron", event: metadata.EventCron, cron: "perf-load/nightly", selected: "perf-load", wantWorkflows: []string{"perf-load"}, exact: true},
+		{name: "the perf-bench cron", event: metadata.EventCron, cron: "perf-bench/nightly", selected: "perf-bench", wantWorkflows: []string{"perf-bench"}, exact: true},
+		{name: "the perf-ui cron", event: metadata.EventCron, cron: "perf-ui/nightly", selected: "perf-ui", wantWorkflows: []string{"perf-ui"}, exact: true},
 		{name: "manual", event: metadata.EventManual},
 	}
 	for _, tt := range tests {
@@ -170,8 +176,19 @@ func TestWorkflowsBuild(t *testing.T) {
 	}
 }
 
+// restrictedSecrets are the secrets the repository gives to some events
+// and plugin images only, as its settings do; a build that hands one to
+// another event or image fails, as on the server.
+var restrictedSecrets = map[string]compiler.Secret{
+	"perf_github_token": {
+		Events:         []metadata.Event{metadata.EventPull},
+		AllowedPlugins: []string{"docker.io/lagrunge/stratim-perfreport"},
+	},
+}
+
 // readConfig returns the config files and a placeholder for every secret
-// the workflows they yield read, available to every event.
+// the workflows they yield read, available to every event unless
+// restrictedSecrets says otherwise.
 func readConfig(t *testing.T) ([]*builder.YamlFile, []compiler.Secret) {
 	t.Helper()
 	var files []string
@@ -199,7 +216,9 @@ func readConfig(t *testing.T) ([]*builder.YamlFile, []compiler.Secret) {
 		for _, name := range secretNames(workflow) {
 			if !seen[name] {
 				seen[name] = true
-				secrets = append(secrets, compiler.Secret{Name: name, Value: "placeholder"})
+				secret := restrictedSecrets[name]
+				secret.Name, secret.Value = name, "placeholder"
+				secrets = append(secrets, secret)
 			}
 		}
 	}

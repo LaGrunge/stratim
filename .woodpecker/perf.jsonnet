@@ -27,14 +27,21 @@ local dummyWeb = ci.goStep('dummy-web', [
 // report(section, dir): the measures of dir in the pull request's comment,
 // whatever the gates said. A plugin built from main writes it: the token is
 // given to its image alone, never to a step of the pull request's own code
-// (scripts/build_images.sh builds it; without the token it only prints)
-local report(section, dir) = {
-  name: 'report',
+// (scripts/build_images.sh builds it; without the token it only prints).
+// The secret is for pull requests alone: the nightly runs print the
+// measures with a step that has no token, as a step a run's event leaves
+// out is not compiled and its secrets are not asked for
+local reportStep(name, section, dir, event, settings={}) = {
+  name: name,
   image: 'docker.io/lagrunge/stratim-perfreport:next',
-  settings: { 'in': dir, section: section, token: { from_secret: 'perf_github_token' } },
-  when: { status: ['success', 'failure'] },
+  settings: { 'in': dir, section: section } + settings,
+  when: { event: event, status: ['success', 'failure'] },
   failure: 'ignore',
 };
+local report(section, dir, depends_on) = [
+  reportStep('report', section, dir, 'pull_request', { token: { from_secret: 'perf_github_token' } }) + { depends_on: depends_on },
+  reportStep('report-nightly', section, dir, 'cron') + { depends_on: depends_on },
+];
 
 local mariadbService = {
   name: 'mariadb',
@@ -63,8 +70,7 @@ local server = [
       environment: { STRATIM_E2E_DATASOURCE: mariadb, PERF_OUT: 'perf-out', PERF_SCALE: '${PERF_SCALE}' },
       depends_on: ['dummy-web'],
     }),
-    report('server', 'perf-out') + { depends_on: ['gates'] },
-  ], ci.paths.go, '30 3 * * *', { services: [mariadbService] }),
+  ] + report('server', 'perf-out', ['gates']), ci.paths.go, '30 3 * * *', { services: [mariadbService] }),
 
   // 50 workflows of 200 steps, 200 streams of every event, 20 waits and the
   // lists polled: their p95, memory, and no stream reset. At the PR scale
@@ -79,15 +85,13 @@ local server = [
       environment: { STRATIM_E2E_DATASOURCE: mariadb, PERF_OUT: 'perf-out' },
       depends_on: ['dummy-web'],
     }),
-    report('load', 'perf-out') + { depends_on: ['load'] },
-  ], server, '0 4 * * *', { services: [mariadbService] }),
+  ] + report('load', 'perf-out', ['load']), server, '0 4 * * *', { services: [mariadbService] }),
 
   // the microbenchmarks of main and of the pull request, in turns on one
   // runner: more than 20 % slower and not noise fails
   'perf-bench': workflow([
     ci.goStep('bench', ['./scripts/perf-bench.sh'], { environment: { PERF_OUT: 'perf-out' } }),
-    report('bench', 'perf-out') + { depends_on: ['bench'] },
-  ], ci.paths.go, '30 4 * * *'),
+  ] + report('bench', 'perf-out', ['bench']), ci.paths.go, '30 4 * * *'),
 
   // the page budgets of web-next, five runs of main's and of the pull
   // request's in turns: the medians against the budgets and against main
@@ -104,6 +108,5 @@ local server = [
     ci.goStep('gate', ['go run ./tools/perfreport ui -as-main -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr -out perf-out'], {
       depends_on: ['runs'],
     }),
-    report('ui', 'perf-out') + { depends_on: ['base', 'runs', 'gate'] },
-  ], ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'], '0 5 * * *'),
+  ] + report('ui', 'perf-out', ['base', 'runs', 'gate']), ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'], '0 5 * * *'),
 }
