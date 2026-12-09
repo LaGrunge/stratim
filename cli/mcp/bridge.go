@@ -30,13 +30,16 @@ import (
 	"net/url"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -58,6 +61,30 @@ const (
 // drainTimeout is how long the requests still running may take once the
 // agent left.
 var drainTimeout = 5 * time.Second
+
+// The retries of a ci_wait whose server is away: the first pause, longer
+// after each failure up to retryMax, all within the window of the call.
+var (
+	retryFirst = time.Second
+	retryMax   = 5 * time.Second
+)
+
+// retryGrowth is how much each pause of a retry is longer than the one before.
+const retryGrowth = 2
+
+// maxAway is how long the server may be away, in a row, before a ci_wait
+// stops asking for another call and answers an error.
+var maxAway = 10 * time.Minute
+
+// awayGap is how long without a failure ends a time the server is away.
+const awayGap = time.Minute
+
+// The window of a ci_wait without timeout_s, and the longest it takes, as the
+// server has them.
+const (
+	waitDefault = 50 * time.Second
+	waitMaxS    = 1500
+)
 
 // Bridge passes the messages of an agent to the MCP server of Stratim.
 type Bridge struct {
@@ -88,6 +115,12 @@ type Bridge struct {
 	writeMu  sync.Mutex
 	mu       sync.Mutex
 	inFlight map[string]context.CancelCauseFunc
+	// served tells that the server answered the bridge once.
+	served atomic.Bool
+	// awaySince is when the server stopped answering, zero while it
+	// answers; awayLast the last failure since.
+	awayMu              sync.Mutex
+	awaySince, awayLast time.Time
 }
 
 // message is a JSON-RPC message of the agent.
@@ -249,6 +282,10 @@ func (b *Bridge) handle(ctx context.Context, msg message, body []byte) {
 		b.write(b.unconfigured(msg, why))
 		return
 	}
+	if window, ok := waitWindow(msg); ok {
+		b.handleWait(ctx, msg, body, window)
+		return
+	}
 	answer, err := b.send(ctx, msg, body)
 	switch {
 	case ctx.Err() != nil:
@@ -259,6 +296,136 @@ func (b *Bridge) handle(ctx context.Context, msg message, body []byte) {
 	case answer != nil:
 		b.write(answer)
 	}
+}
+
+// handleWait answers a ci_wait: a server that answered before and is away
+// is asked again with a growing pause within the window of the call; when
+// the window is used up the answer is the verdict WAIT, and once the server
+// is away for maxAway in a row it is an error that ends the waiting.
+func (b *Bridge) handleWait(ctx context.Context, msg message, body []byte, window time.Duration) {
+	end := time.Now().Add(window)
+	pause := retryFirst
+	for {
+		answer, err := b.send(ctx, msg, body)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err == nil:
+			if answer != nil {
+				b.write(answer)
+			}
+			return
+		case !b.retryable(err):
+			log.Warn().Err(err).Str("method", msg.Method).Msg("mcp: the server cannot be asked")
+			b.write(b.failed(msg, err))
+			return
+		}
+		if b.away() >= maxAway {
+			b.write(toolError(msg.ID, fmt.Sprintf("unavailable: the server has not answered for %s — stop waiting and tell the user",
+				verdict.Duration(maxAway))))
+			return
+		}
+		wait := pause
+		if refusal, ok := errors.AsType[*statusError](err); ok {
+			wait = max(wait, refusal.retryAfter)
+		}
+		if left := time.Until(end); wait >= left {
+			if !sleep(ctx, left) {
+				return
+			}
+			text := verdict.WaitLine("", verdict.ServerAway(b.away()), verdict.CallWaitAgain) + "\n" + err.Error()
+			b.write(result(msg.ID, map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}}))
+			return
+		}
+		if !sleep(ctx, wait) {
+			return
+		}
+		pause = min(retryGrowth*pause, retryMax)
+		body = withTimeout(body, max(int64(time.Until(end)/time.Second), 1))
+	}
+}
+
+// sleep waits for the time given, false if the context ended first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// waitWindow is the window of a call of ci_wait: its timeout_s, else the
+// server's default; ok only for a ci_wait.
+func waitWindow(msg message) (window time.Duration, ok bool) {
+	if msg.Method != "tools/call" {
+		return 0, false
+	}
+	var call struct {
+		Name      string `json:"name"`
+		Arguments struct {
+			TimeoutS json.RawMessage `json:"timeout_s"`
+		} `json:"arguments"`
+	}
+	if json.Unmarshal(msg.Params, &call) != nil || call.Name != verdict.WaitTool {
+		return 0, false
+	}
+	var s int64
+	if json.Unmarshal(call.Arguments.TimeoutS, &s) == nil && s >= 1 && s <= waitMaxS {
+		return time.Duration(s) * time.Second, true
+	}
+	return waitDefault, true
+}
+
+// withTimeout is the message of a tool call with its timeout_s set to the
+// seconds given; the message as it is when it is not one.
+func withTimeout(body []byte, seconds int64) []byte {
+	var msg map[string]json.RawMessage
+	var params map[string]json.RawMessage
+	args := make(map[string]json.RawMessage)
+	if json.Unmarshal(body, &msg) != nil || json.Unmarshal(msg["params"], &params) != nil {
+		return body
+	}
+	if raw, ok := params["arguments"]; ok && json.Unmarshal(raw, &args) != nil {
+		return body
+	}
+	args["timeout_s"] = json.RawMessage(strconv.FormatInt(seconds, 10))
+	var err error
+	if params["arguments"], err = json.Marshal(args); err != nil {
+		return body
+	}
+	if msg["params"], err = json.Marshal(params); err != nil {
+		return body
+	}
+	out, err := json.Marshal(msg)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+// away is how long the server has not answered, from the first failure in
+// a row, which starts now if none came before, or none for awayGap: an agent
+// that did not call for a while does not know the server was away meanwhile.
+func (b *Bridge) away() time.Duration {
+	b.awayMu.Lock()
+	defer b.awayMu.Unlock()
+	now := time.Now()
+	if b.awaySince.IsZero() || now.Sub(b.awayLast) > awayGap {
+		b.awaySince = now
+	}
+	b.awayLast = now
+	return now.Sub(b.awaySince)
+}
+
+// answered tells that the server answered: it is no longer away.
+func (b *Bridge) answered() {
+	b.served.Store(true)
+	b.awayMu.Lock()
+	b.awaySince = time.Time{}
+	b.awayMu.Unlock()
 }
 
 // send sends a message to the server and gives its answer, nil if it has
@@ -286,6 +453,9 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 		return nil, &unreachableError{server: b.Server, err: err}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
+		b.answered()
+	}
 	switch {
 	case resp.StatusCode == http.StatusAccepted:
 		return nil, nil
@@ -294,9 +464,18 @@ func (b *Bridge) send(ctx context.Context, msg message, body []byte) ([]byte, er
 		return nil, redirected(b.Server, resp.Header.Get("Location"))
 	case resp.StatusCode != http.StatusOK:
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxRefusal))
-		return nil, &statusError{status: resp.StatusCode, body: data}
+		refusal := &statusError{status: resp.StatusCode, body: data}
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+			refusal.retryAfter = time.Duration(s) * time.Second
+		}
+		return nil, refusal
 	case strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream"):
-		return readEvent(resp.Body)
+		answer, err := readEvent(resp.Body)
+		if err != nil {
+			// a stream cut before its answer: the server went away
+			return nil, &unreachableError{server: b.Server, err: err}
+		}
+		return answer, nil
 	default:
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 		if err != nil {
@@ -375,9 +554,12 @@ func (e *unreachableError) Error() string {
 type statusError struct {
 	status int
 	body   []byte
+	// retryAfter is how long the server asks to wait before asking again.
+	retryAfter time.Duration
 }
 
-func (e *statusError) Error() string {
+// envelope is the error of API v2 the server answered with, if any.
+func (e *statusError) envelope() (code, message string) {
 	var envelope struct {
 		Error struct {
 			Code    string `json:"code"`
@@ -385,11 +567,16 @@ func (e *statusError) Error() string {
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(e.body, &envelope)
+	return envelope.Error.Code, envelope.Error.Message
+}
+
+func (e *statusError) Error() string {
+	code, message := e.envelope()
 	switch {
 	case e.status == http.StatusUnauthorized:
 		return "unauthorized: the server refused the token; set a valid one with woodpecker-cli setup or STRATIM_TOKEN"
-	case envelope.Error.Code != "":
-		return envelope.Error.Code + ": " + envelope.Error.Message
+	case code != "":
+		return code + ": " + message
 	case e.status == http.StatusNotFound:
 		return "not_found: the server has no MCP; is it Stratim, at the right address?"
 	}
@@ -403,6 +590,26 @@ func (b *Bridge) failed(msg message, err error) []byte {
 		return toolError(msg.ID, err.Error())
 	}
 	return rpcError(msg.ID, codeInternal, err.Error())
+}
+
+// retryable tells an error that may go away on its own, of a server that
+// answered the bridge before: one it could not be reached by, or a status
+// woodpecker.RetryableStatus tells, the rule of the CLI's watch. Before the
+// first answer such an error is more likely a wrong address, and told as it
+// is.
+func (b *Bridge) retryable(err error) bool {
+	if !b.served.Load() {
+		return false
+	}
+	if _, ok := errors.AsType[*unreachableError](err); ok {
+		return true
+	}
+	refusal, ok := errors.AsType[*statusError](err)
+	if !ok {
+		return false
+	}
+	code, _ := refusal.envelope()
+	return woodpecker.RetryableStatus(refusal.status, code != "", true)
 }
 
 // notConfigured tells how to set up the bridge.
