@@ -41,7 +41,6 @@ func newApp() *cli.Command {
 	app.Version = version.String()
 	app.Usage = "command line utility"
 	app.Flags = common.GlobalFlags
-	app.Before = common.Before
 	app.After = common.After
 	app.Suggest = true
 	app.EnableShellCompletion = true
@@ -52,22 +51,25 @@ func newApp() *cli.Command {
 	app.Commands = []*cli.Command{
 		admin.Command,
 		context.Command,
-		{
+		common.MarkLoadsItself(&cli.Command{
 			Name:   "decode-base64",
 			Usage:  "decodes a base64 string",
 			Hidden: true, // internal helper for local backend and cmd
 			Action: shared.Base64Decoder,
-		},
+		}),
 		exec.Command,
 		info.Command,
 		lint.Command,
-		mcp.Command,
+		// the bridge of MCP loads the server and the token itself
+		common.MarkLoadsItself(mcp.Command),
 		org.Command,
 		pipeline.Command,
 		repo.Command,
 		setup.Command,
 		update.Command,
 	}
+	// the logger, the server and the token are set up as a command runs
+	common.Prepare(app)
 
 	return app
 }

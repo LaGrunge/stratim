@@ -279,11 +279,29 @@ func TestIsRetryableEventsError(t *testing.T) {
 	assert.False(t, IsRetryableEventsError(nil))
 }
 
-func TestIsRetryableOnceServed(t *testing.T) {
-	for status, want := range map[int]bool{400: false, 401: false, 403: false, 404: true, 501: false, 502: true, 503: true, 504: true} {
-		assert.Equal(t, want, IsRetryableOnceServed(&ClientError{StatusCode: status}), strconv.Itoa(status))
+func TestRetryableStatus(t *testing.T) {
+	for status, want := range map[int]bool{400: false, 401: false, 403: false, 404: false, 408: true, 429: true, 500: true, 501: false, 502: true, 503: true, 504: true} {
+		assert.Equal(t, want, RetryableStatus(status, false, false), "%d before an answer", status)
+		assert.Equal(t, want || status == 404, RetryableStatus(status, false, true), "%d once served", status)
 	}
-	assert.False(t, IsRetryableOnceServed(&ClientError{StatusCode: 404, Code: "not_found"}), "a 404 of API v2 is the server's answer")
-	assert.False(t, IsRetryableOnceServed(&EventsGaveUpError{Attempts: 10, Err: &ClientError{StatusCode: 404}}))
-	assert.True(t, IsRetryableOnceServed(errors.New("connection refused")))
+	assert.False(t, RetryableStatus(404, true, true), "a 404 of API v2 is the server's answer")
+	assert.True(t, RetryableStatus(503, true, false))
+}
+
+// TestEventsFollowerGiveUpHook: GiveUp decides when the follower gives up,
+// instead of MaxAttempts.
+func TestEventsFollowerGiveUpHook(t *testing.T) {
+	srv := &streamServer{script: []scriptedStream{{status: http.StatusServiceUnavailable}}}
+	var told []int
+	f, _ := follow(t, srv, EventsFollowOptions{MaxAttempts: 2, GiveUp: func(failures int, cause error) bool {
+		assert.Error(t, cause)
+		told = append(told, failures)
+		return failures >= 5
+	}})
+	_, err := f.Next(t.Context())
+	gaveUp, ok := errors.AsType[*EventsGaveUpError](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, 5, gaveUp.Attempts)
+	assert.Equal(t, []int{1, 2, 3, 4, 5}, told)
+	assert.Len(t, srv.requests(), 5)
 }

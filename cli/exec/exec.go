@@ -30,6 +30,7 @@ import (
 	"go.uber.org/multierr"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
+	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/lint"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend"
@@ -49,13 +50,13 @@ import (
 )
 
 // Command exports the exec command.
-var Command = &cli.Command{
+var Command = config.MarkLoadsItself(&cli.Command{
 	Name:      "exec",
 	Usage:     "execute a local pipeline",
 	ArgsUsage: "[path/to/.woodpecker.yaml]",
 	Action:    run,
 	Flags:     slices.Concat(flags, docker.Flags, kubernetes.Flags, local.Flags),
-}
+})
 
 var backends = []backend_types.Backend{
 	kubernetes.New(),

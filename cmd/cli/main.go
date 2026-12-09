@@ -21,6 +21,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/dot_env"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
 )
@@ -36,8 +37,5 @@ func main() {
 		log.Info().Msg("termination signal is received, terminate cli")
 	})
 
-	app := newApp()
-	if err := app.Run(ctx, os.Args); err != nil {
-		log.Fatal().Err(err).Msg("error running cli") //nolint:forbidigo
-	}
+	os.Exit(common.Run(ctx, newApp(), os.Args))
 }

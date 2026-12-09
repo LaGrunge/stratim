@@ -27,8 +27,8 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/internal"
-	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -39,8 +39,10 @@ const defaultCauseWait = 10 * time.Second
 // maxArgs are the repository and the pipeline.
 const maxArgs = 2
 
-// Command is "pipeline watch".
-var Command = &cli.Command{
+// Command is "pipeline watch". It tells its own failures, also the ones
+// before it runs, of the logger, the server and the token or the usage: the
+// error, then the verdict.
+var Command = common.OwnFailures(&cli.Command{
 	Name:      "watch",
 	Usage:     "follow a pipeline, one line per event, and exit with how it went",
 	ArgsUsage: "<repo-id|repo-full-name> [pipeline-number|last]",
@@ -57,12 +59,9 @@ cannot be reached, does not serve /api/v2 or refuses the login; 4 --timeout pass
 5 with --exit-on stalled a step wrote nothing to its log for longer than its stall_after;
 130 interrupted. The last line of the output, also of stdout and stderr together, is the
 verdict: END, MET, WAIT or ERROR and why.`,
-	// the server and the token are loaded by run, which tells a failure as
-	// its verdict
-	Metadata: map[string]any{config.LoadsItself: true},
-	Action:   run,
+	Action: run,
 	OnUsageError: func(_ context.Context, c *cli.Command, err error, _ bool) error {
-		return failed(c, ExitError, err.Error())
+		return failedBeforeRun(c, err)
 	},
 	Flags: []cli.Flag{
 		&cli.StringFlag{
@@ -102,12 +101,14 @@ verdict: END, MET, WAIT or ERROR and why.`,
 			Value: defaultCauseWait,
 		},
 	},
+}, failedBeforeRun)
+
+// failedBeforeRun ends a watch that failed before it ran.
+func failedBeforeRun(c *cli.Command, err error) error {
+	return failed(c, ExitError, err.Error())
 }
 
 func run(ctx context.Context, c *cli.Command) error {
-	if err := config.LoadNow(ctx, c); err != nil {
-		return failed(c, ExitError, err.Error())
-	}
 	opt, err := parseOptions(c)
 	if err != nil {
 		return failed(c, ExitError, err.Error())
@@ -120,7 +121,9 @@ func run(ctx context.Context, c *cli.Command) error {
 		return failed(c, ExitError, describe(err))
 	}
 	find := Find{PullRequest: c.String("pr"), Commit: c.String("commit"), Branch: c.String("branch")}
-	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, c.Root().ErrWriter)
+	opt.MaxBackoff, opt.RetryBudget = commandMaxBackoff, commandRetryBudget
+	opt.served = newServedTracker(opt.RetryBudget)
+	target, err := resolveContext(ctx, client, c.Args().First(), c.Args().Get(1), find, opt.served, c.Root().ErrWriter)
 	if err != nil {
 		code, err := exitFor(ctx, opt.Timeout, err)
 		return failed(c, code, err.Error())
@@ -153,10 +156,10 @@ func failed(c *cli.Command, code int, msg string) error {
 // did. A lookup that failed on the way, a server that cannot be reached or
 // answers 5xx, is tried again with backoff for transientWait of failures in
 // a row at most, however long the timeout, and as the context ends sooner;
-// once the server answered a lookup, a 404 without an error of API v2 too:
-// a proxy answers it while the server behind it is recreated.
+// once API v2 answered a lookup of the pipelines, a 404 without an error of
+// API v2 too: a proxy answers it while the server behind it is recreated.
 func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipelineArg string, find Find,
-	errOut io.Writer,
+	served *servedTracker, errOut io.Writer,
 ) (Target, error) {
 	type resolved struct {
 		target Target
@@ -166,11 +169,10 @@ func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipe
 	// first lookup that found no pipeline; zero until then
 	var failingSince, findStart time.Time
 	failures := 0
-	answered := false
 	for {
 		done := make(chan resolved, 1)
 		go func() {
-			target, err := resolve(client, repoArg, pipelineArg, find)
+			target, err := resolve(client, repoArg, pipelineArg, find, served)
 			done <- resolved{target, err}
 		}()
 		var got resolved
@@ -179,19 +181,15 @@ func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipe
 			return Target{}, ctx.Err()
 		case got = <-done:
 		}
-		retry := transient(got.err, answered)
+		retry := transient(got.err, served)
 		if !retry {
 			failingSince, failures = time.Time{}, 0
 		}
 		if got.err == nil {
-			got.target.Answered = true
 			return got.target, nil
 		}
-		if errors.Is(got.err, errNoPipeline) {
-			answered = true
-			if findStart.IsZero() {
-				findStart = time.Now()
-			}
+		if errors.Is(got.err, errNoPipeline) && findStart.IsZero() {
+			findStart = time.Now()
 		}
 		var delay time.Duration
 		switch {
@@ -223,10 +221,10 @@ func resolveContext(ctx context.Context, client woodpecker.Client, repoArg, pipe
 
 // transient tells whether a lookup failed on the way and may work when tried
 // again: a server that cannot be reached, drops the connection, times out,
-// or answers 408, 429 or 5xx; once it answered, a 404 without an error of
-// API v2 too. A refusal such as 401, 403 or another 404, a redirect
-// elsewhere and a wrong usage are not.
-func transient(err error, answered bool) bool {
+// or answers 408, 429 or 5xx; once API v2 served the watch, a 404 without
+// an error of API v2 too. A refusal such as 401, 403 or another 404, a
+// redirect elsewhere and a wrong usage are not.
+func transient(err error, served *servedTracker) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
@@ -234,10 +232,7 @@ func transient(err error, answered bool) bool {
 		return false
 	}
 	if _, ok := errors.AsType[*woodpecker.ClientError](err); ok {
-		if answered {
-			return woodpecker.IsRetryableOnceServed(err)
-		}
-		return woodpecker.IsRetryableEventsError(err)
+		return served.retryable(err)
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) {
@@ -261,6 +256,13 @@ var (
 	transientEvery    = time.Second
 	transientMaxDelay = 15 * time.Second
 	transientWait     = 2 * time.Minute
+)
+
+// How the command reconnects and checks again: the defaults of Watch when
+// zero.
+var (
+	commandMaxBackoff  time.Duration
+	commandRetryBudget time.Duration
 )
 
 // minutes is a duration of whole minutes as 2m, any other as Go writes it.
@@ -320,13 +322,14 @@ func (f Find) String() string {
 }
 
 // resolve looks up the pipeline of a repository by its number, the latest
-// one with "last" or none, or the latest one find selects.
-func resolve(client woodpecker.Client, repoArg, pipelineArg string, find Find) (Target, error) {
+// one with "last" or none, or the latest one find selects. Only the lookup
+// of API v2, of find, marks the watch served.
+func resolve(client woodpecker.Client, repoArg, pipelineArg string, find Find, served *servedTracker) (Target, error) {
 	if find.set() {
 		if pipelineArg != "" {
 			return Target{}, errors.New("give a pipeline number or --pr, --commit, --branch, not both")
 		}
-		return resolveFind(client, repoArg, find)
+		return resolveFind(client, repoArg, find, served)
 	}
 	repoID, err := internal.ParseRepo(client, repoArg)
 	if err != nil {
@@ -364,8 +367,10 @@ func resolve(client woodpecker.Client, repoArg, pipelineArg string, find Find) (
 	}, nil
 }
 
-// resolveFind looks up the latest pipeline of a repository find selects.
-func resolveFind(client woodpecker.Client, repoArg string, find Find) (Target, error) {
+// resolveFind looks up the latest pipeline of a repository find selects,
+// over API v2: an answer, also one with no pipeline yet, marks the watch
+// served.
+func resolveFind(client woodpecker.Client, repoArg string, find Find, served *servedTracker) (Target, error) {
 	if repoArg == "" {
 		return Target{}, errors.New("want a repository")
 	}
@@ -375,6 +380,7 @@ func resolveFind(client woodpecker.Client, repoArg string, find Find) (Target, e
 	if err != nil {
 		return Target{}, fmt.Errorf("cannot find the latest pipeline of %s: %w", find, err)
 	}
+	served.mark()
 	if len(page.Items) == 0 {
 		return Target{}, fmt.Errorf("%w of %s", errNoPipeline, find)
 	}

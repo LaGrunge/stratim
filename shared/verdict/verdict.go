@@ -98,11 +98,11 @@ func EndLine(status, until string, met bool, more ...string) string {
 }
 
 // WaitLine is the verdict of a wait not decided yet: why, and what to do
-// next. Of a pipeline that is blocked it says that the pipeline waits for
-// the approval of a person, which no wait brings about.
+// next. Of a pipeline that was blocked when last seen it says that the
+// pipeline waits for the approval of a person, which no wait brings about.
 func WaitLine(status, why, next string) string {
 	if status == Blocked {
-		why += ": the pipeline is blocked, it waits for the approval of a person"
+		why += ": the pipeline was blocked when last seen, it waits for the approval of a person"
 	}
 	return Line(Wait, why+" — "+next)
 }

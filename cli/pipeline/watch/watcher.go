@@ -23,7 +23,6 @@ import (
 	"io"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
@@ -116,6 +115,14 @@ type Options struct {
 	MaxBackoff  time.Duration
 	IdleTimeout time.Duration
 	Jitter      func(time.Duration) time.Duration
+	// RetryBudget bounds the reconnects and the checks once API v2 served
+	// the watch: they give up after failures in a row for that long, not
+	// after MaxAttempts; 0 is 4 minutes.
+	RetryBudget time.Duration
+
+	// served tells whether API v2 served the watch, shared with the lookup
+	// of the pipeline; nil is one that has not.
+	served *servedTracker
 }
 
 // Target is the pipeline to watch.
@@ -125,10 +132,6 @@ type Target struct {
 	Name string
 	// Status is the status of the pipeline when it was looked up.
 	Status string
-	// Answered tells that the server answered the lookup: a 404 without an
-	// error of API v2 is then a proxy whose server is being recreated, tried
-	// again, not a server without the API.
-	Answered bool
 }
 
 // Error is a watch that could not run to its condition.
@@ -196,6 +199,9 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	if opt.Jitter == nil {
 		opt.Jitter = woodpecker.FullJitter
 	}
+	if opt.served == nil {
+		opt.served = newServedTracker(opt.RetryBudget)
+	}
 	if opt.SummaryInterval <= 0 {
 		opt.SummaryInterval = defaultSummaryInterval
 	}
@@ -208,8 +214,7 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	ctx, cancel := withTimeout(ctx, opt.Timeout)
 	defer cancel()
 
-	w := &watcher{client: client, target: target, opt: opt, checks: make(chan checkResult, 1), status: target.Status}
-	w.served.Store(target.Answered)
+	w := &watcher{client: client, target: target, opt: opt, served: opt.served, checks: make(chan checkResult, 1), status: target.Status}
 	w.header()
 	w.blockedNote()
 	code, err := w.run(ctx)
@@ -234,12 +239,14 @@ type watcher struct {
 	decided   bool
 	opt       Options
 	// status is the status of the pipeline seen last; blockedSeen tells
-	// that it was told to be blocked.
+	// that it was told to be blocked. statusSeq counts the statuses the
+	// stream told: a check started before the last one is older than it.
 	status      string
 	blockedSeen bool
-	// served tells that the server answered this watch once: a 404 without
-	// an error of API v2 is a restart behind a proxy from then on.
-	served atomic.Bool
+	statusSeq   int
+	// served tells whether API v2 served the watch, and since when the
+	// stream and the checks fail in a row.
+	served *servedTracker
 
 	// errMu guards Err, written to by the follower too.
 	errMu sync.Mutex
@@ -272,6 +279,8 @@ type watcher struct {
 type checkResult struct {
 	result *woodpecker.PipelineWaitResult
 	err    error
+	// statusSeq is the statusSeq of the watcher when the check started.
+	statusSeq int
 }
 
 type followed struct {
@@ -291,7 +300,10 @@ func (w *watcher) run(ctx context.Context) (int, error) {
 		MaxBackoff:  w.opt.MaxBackoff,
 		IdleTimeout: w.opt.IdleTimeout,
 		Jitter:      w.opt.Jitter,
-		Retryable:   w.retryable,
+		Retryable:   w.served.retryable,
+		GiveUp: func(failures int, _ error) bool {
+			return w.served.giveUp(failures, w.opt.MaxAttempts)
+		},
 		OnReconnect: func(delay time.Duration, cause error) {
 			w.logf("reconnecting in %s: %s", delay.Round(time.Millisecond), describe(cause))
 		},
@@ -339,7 +351,7 @@ func (w *watcher) run(ctx context.Context) (int, error) {
 			}
 		case got := <-frames:
 			if got.err != nil {
-				return w.stopped(ctx, streamError(got.err))
+				return w.stopped(ctx, w.streamError(got.err))
 			}
 			if code, end := w.frame(runCtx, got.frame); end {
 				return code, nil
@@ -350,7 +362,7 @@ func (w *watcher) run(ctx context.Context) (int, error) {
 
 // frame handles a frame of the stream, telling whether it ends the watch.
 func (w *watcher) frame(ctx context.Context, f *woodpecker.FollowedFrame) (int, bool) {
-	w.served.Store(true)
+	w.served.mark()
 	switch f.Kind {
 	case woodpecker.FollowedHello:
 		// the state when the stream started: met already, or the summary
@@ -376,7 +388,8 @@ func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, 
 	if w.opt.Level == LevelLine && e.Severity.Rank() >= w.opt.Severity.Rank() {
 		w.printEvent(e)
 	}
-	if e.Type == woodpecker.PipelineCreated || e.Type == woodpecker.PipelineBlocked || e.Type == woodpecker.PipelineStarted {
+	if (e.Type == woodpecker.PipelineCreated || e.Type == woodpecker.PipelineBlocked || e.Type == woodpecker.PipelineStarted) && e.Status != "" {
+		w.statusSeq++
 		w.seeStatus(e.Status)
 	}
 
@@ -459,12 +472,13 @@ func (w *watcher) startCheck(ctx context.Context) {
 	w.throttled = nil
 	w.lastCheck = time.Now()
 	until := w.opt.ExitOn
+	seq := w.statusSeq
 	go func() {
 		checkCtx, cancel := context.WithTimeout(ctx, checkTimeoutS*time.Second+checkSlack)
 		defer cancel()
 		res, err := w.client.PipelineWaitContext(checkCtx, w.target.PipelineID, woodpecker.PipelineWaitOptions{Until: until, TimeoutS: checkTimeoutS})
 		select {
-		case w.checks <- checkResult{res, err}:
+		case w.checks <- checkResult{result: res, err: err, statusSeq: seq}:
 		case <-ctx.Done():
 		}
 	}()
@@ -479,9 +493,13 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 		return 0, false, w.checkFailed(res.err)
 	}
 	w.checkFailures = 0
-	w.served.Store(true)
+	w.served.mark()
 	r := res.result
-	w.seeStatus(r.Pipeline.Status)
+	// a check started before the last status the stream told read an
+	// older one, which it does not overwrite
+	if res.statusSeq == w.statusSeq {
+		w.seeStatus(r.Pipeline.Status)
+	}
 	if !r.Done {
 		// the timeout passed, or the server stops: ask again
 		w.printSummary("", r.Summary)
@@ -537,16 +555,20 @@ func (w *watcher) stopped(ctx context.Context, err error) (int, error) {
 }
 
 // checkFailed takes a check that failed: one that may go away is tried
-// again after a backoff, up to MaxAttempts in a row.
+// again after a backoff, up to MaxAttempts in a row, or once API v2 served
+// the watch, for RetryBudget of failures in a row.
 func (w *watcher) checkFailed(err error) error {
-	if !w.retryable(err) {
+	if !w.served.retryable(err) {
 		if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok && clientErr.StatusCode == http.StatusNotFound {
 			return fmt.Errorf("the server does not serve /api/v2/pipelines/%d/wait (404): watch needs a server with the pipeline events API", w.target.PipelineID)
 		}
 		return fmt.Errorf("cannot read the state of the pipeline: %w", err)
 	}
 	w.checkFailures++
-	if w.checkFailures >= w.opt.MaxAttempts {
+	if w.served.giveUp(w.checkFailures, w.opt.MaxAttempts) {
+		if w.served.isServed() {
+			return fmt.Errorf("cannot read the state of the pipeline after %s of failures in a row: %w", minutes(w.served.budget), err)
+		}
 		return fmt.Errorf("cannot read the state of the pipeline after %d attempts in a row: %w", w.checkFailures, err)
 	}
 	delay := w.opt.Jitter(woodpecker.EventsBackoff(0, w.checkFailures, w.opt.MaxBackoff))
@@ -619,16 +641,6 @@ func (w *watcher) logf(format string, args ...any) {
 	fmt.Fprintf(w.opt.Err, "%s  %s\n", w.clock(w.now()), clean(fmt.Sprintf(format, args...)))
 }
 
-// retryable tells whether an error to connect to the stream, or of a check,
-// may go away on its own: once the server answered this watch, a 404
-// without an error of API v2 too.
-func (w *watcher) retryable(err error) bool {
-	if w.served.Load() {
-		return woodpecker.IsRetryableOnceServed(err)
-	}
-	return woodpecker.IsRetryableEventsError(err)
-}
-
 // seeStatus takes the status of the pipeline as seen now, and tells once
 // that it waits for an approval.
 func (w *watcher) seeStatus(status string) {
@@ -649,9 +661,13 @@ func (w *watcher) blockedNote() {
 	w.line(w.now(), "blocked", "", w.status, "the pipeline waits for the approval of a person; the watch goes on until it ran")
 }
 
-// streamError words an error that ended the stream for good.
-func streamError(err error) error {
-	if _, ok := errors.AsType[*woodpecker.EventsGaveUpError](err); ok {
+// streamError words an error that ended the stream for good: a follower
+// that gave up once API v2 served the watch by the time of the failures.
+func (w *watcher) streamError(err error) error {
+	if gaveUp, ok := errors.AsType[*woodpecker.EventsGaveUpError](err); ok {
+		if w.served.isServed() {
+			return fmt.Errorf("gave up on the event stream after %s of failures in a row: %w", minutes(w.served.budget), gaveUp.Err)
+		}
 		return err
 	}
 	if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok {

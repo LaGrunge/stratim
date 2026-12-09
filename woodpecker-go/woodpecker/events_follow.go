@@ -75,6 +75,10 @@ type EventsFollowOptions struct {
 	// Retryable tells whether an error to connect may go away on its own;
 	// nil is IsRetryableEventsError.
 	Retryable func(error) bool
+	// GiveUp tells, after each failure in a row, whether to give up, given
+	// the failures in a row and the last one; nil gives up after
+	// MaxAttempts.
+	GiveUp func(failures int, cause error) bool
 }
 
 // FollowedFrameKind tells what a FollowedFrame is.
@@ -134,9 +138,9 @@ func (e *EventsGaveUpError) Unwrap() error { return e.Err }
 
 // IsRetryableEventsError tells whether an error to connect to a stream, or
 // to wait, may go away on its own: an error of the connection, or an error
-// of API v2 the server tells retryable; without one, a timeout, 408, 429 or
-// a 5xx other than 501. A 4xx such as 401 or 404 does not, nor a feature
-// the server does not offer.
+// of API v2 the server tells retryable; without one, a status RetryableStatus
+// tells retryable for a client the server has not answered yet. A 4xx such
+// as 401 or 404 does not, nor a feature the server does not offer.
 func IsRetryableEventsError(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrEventsFrameTooLarge) {
 		return false
@@ -145,8 +149,7 @@ func IsRetryableEventsError(err error) bool {
 		if clientErr.Code != "" {
 			return clientErr.Retryable
 		}
-		return clientErr.StatusCode == http.StatusRequestTimeout || clientErr.StatusCode == http.StatusTooManyRequests ||
-			clientErr.StatusCode >= http.StatusInternalServerError && clientErr.StatusCode != http.StatusNotImplemented
+		return RetryableStatus(clientErr.StatusCode, false, false)
 	}
 	if _, ok := errors.AsType[*EventsEndedError](err); ok {
 		return false
@@ -158,20 +161,22 @@ func IsRetryableEventsError(err error) bool {
 	return true
 }
 
-// IsRetryableOnceServed tells whether an error to connect to a stream, or to
-// wait, may go away on its own once the server answered the client before:
-// one IsRetryableEventsError tells, or a 404 without an error of API v2,
-// which a proxy answers while the server behind it is recreated. A server
-// that never answered with a 404 does not serve the route.
-func IsRetryableOnceServed(err error) bool {
-	if _, ok := errors.AsType[*EventsGaveUpError](err); ok {
-		return false
-	}
-	if IsRetryableEventsError(err) {
+// RetryableStatus tells whether an answer of the HTTP status may go away on
+// its own. 408, 429 and a 5xx other than 501 may, always. A 404 without an
+// error of API v2 (hasAPIErrorCode false) may once the server served the
+// client before (served true): a proxy answers it while the server behind
+// it is recreated; a server that never answered does not serve the route.
+// Any other status does not. It keeps no state.
+func RetryableStatus(status int, hasAPIErrorCode, served bool) bool {
+	switch {
+	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests:
 		return true
+	case status >= http.StatusInternalServerError:
+		return status != http.StatusNotImplemented
+	case status == http.StatusNotFound:
+		return !hasAPIErrorCode && served
 	}
-	clientErr, ok := errors.AsType[*ClientError](err)
-	return ok && clientErr.StatusCode == http.StatusNotFound && clientErr.Code == ""
+	return false
 }
 
 // EventsBackoff is the delay before the attempt to reconnect after the
@@ -199,7 +204,8 @@ func FullJitter(d time.Duration) time.Duration {
 // EventsFollower follows a stream of pipeline events across reconnects: it
 // goes on from the last id it read, after the server's retry delay with an
 // exponential backoff and jitter, takes a stream without a frame for
-// IdleTimeout for dead, and gives up after MaxAttempts failures in a row.
+// IdleTimeout for dead, and gives up as GiveUp tells, after MaxAttempts
+// failures in a row by default.
 // It is used from one goroutine.
 type EventsFollower struct {
 	client Client
@@ -256,6 +262,10 @@ func NewEventsFollower(client Client, opt EventsFollowOptions) *EventsFollower {
 	}
 	if opt.Retryable == nil {
 		opt.Retryable = IsRetryableEventsError
+	}
+	if opt.GiveUp == nil {
+		maxAttempts := opt.MaxAttempts
+		opt.GiveUp = func(failures int, _ error) bool { return failures >= maxAttempts }
 	}
 	return &EventsFollower{client: client, opt: opt, cursor: opt.LastEventID}
 }
@@ -417,10 +427,10 @@ func (f *EventsFollower) connect(ctx context.Context) error {
 }
 
 // failed counts a failure in a row and sets the delay to reconnect after,
-// or gives up after too many.
+// or gives up as GiveUp tells.
 func (f *EventsFollower) failed(cause error) {
 	f.failures++
-	if f.failures >= f.opt.MaxAttempts {
+	if f.opt.GiveUp(f.failures, cause) {
 		f.gaveUp = &EventsGaveUpError{Attempts: f.failures, Err: cause}
 		return
 	}

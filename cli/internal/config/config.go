@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 
 	"github.com/adrg/xdg"
 	"github.com/rs/zerolog/log"
@@ -45,42 +44,37 @@ func (c *Config) MergeIfNotSet(c2 *Config) {
 	}
 }
 
-var skipSetupForCommands = []string{"setup", "help", "h", "version", "update", "lint", "exec", "decode-base64", "completion", "", "context", "ctx", "mcp"}
+// loadsItselfKey is the key of the Metadata of a command that loads the
+// server and the token itself, if it needs them; MarkLoadsItself sets it.
+const loadsItselfKey = "stratim.loadsConfigItself"
 
-// LoadsItself is the key of the Metadata of a command that loads the server
-// and the token itself, with LoadNow, to tell a failure its own way: Load
-// leaves it to the command.
-const LoadsItself = "stratim.loadsConfigItself"
+// loadsItself is the value of loadsItselfKey.
+type loadsItself struct{}
 
-// Load sets the server and the token of the command line before a command
-// runs, unless the command needs none or loads them itself.
-func Load(ctx context.Context, c *cli.Command) error {
-	if firstArg := c.Args().First(); slices.Contains(skipSetupForCommands, firstArg) {
-		return nil
+// MarkLoadsItself marks the command, and the commands under it, as ones
+// that load the server and the token themselves, if they need them: they
+// are not loaded before they run. It returns the command.
+func MarkLoadsItself(cmd *cli.Command) *cli.Command {
+	if cmd.Metadata == nil {
+		cmd.Metadata = make(map[string]any)
 	}
-	if loadsItself, _ := invoked(c).Metadata[LoadsItself].(bool); loadsItself {
-		return nil
-	}
-	return LoadNow(ctx, c.Root())
-}
-
-// invoked is the command the arguments of the root command name, as far as
-// they name subcommands.
-func invoked(root *cli.Command) *cli.Command {
-	cmd := root
-	for _, arg := range root.Args().Slice() {
-		sub := cmd.Command(arg)
-		if sub == nil {
-			break
-		}
-		cmd = sub
-	}
+	cmd.Metadata[loadsItselfKey] = loadsItself{}
 	return cmd
 }
 
-// LoadNow sets the server and the token of the command line, for a command
-// that loads them itself.
-func LoadNow(ctx context.Context, c *cli.Command) error {
+// LoadsItself tells whether the command, or a command above it, is marked
+// by MarkLoadsItself.
+func LoadsItself(cmd *cli.Command) bool {
+	for _, c := range cmd.Lineage() {
+		if _, ok := c.Metadata[loadsItselfKey].(loadsItself); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// Load sets the server and the token of the command line.
+func Load(ctx context.Context, c *cli.Command) error {
 	c = c.Root()
 	endpoint, err := Resolve(ctx, c)
 	if err != nil {

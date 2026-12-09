@@ -48,7 +48,7 @@ func TestFinal(t *testing.T) {
 
 func TestWaitLine(t *testing.T) {
 	assert.Equal(t, "WAIT not ended after 50s — call ci_wait again", WaitLine("running", "not ended after 50s", "call ci_wait again"))
-	assert.Equal(t, "WAIT not ended after 50s: the pipeline is blocked, it waits for the approval of a person — call ci_wait again",
+	assert.Equal(t, "WAIT not ended after 50s: the pipeline was blocked when last seen, it waits for the approval of a person — call ci_wait again",
 		WaitLine(Blocked, "not ended after 50s", "call ci_wait again"))
 	assert.False(t, Final(WaitLine(Blocked, "x", "y")), "a blocked pipeline is no verdict")
 }
