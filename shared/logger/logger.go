@@ -59,10 +59,14 @@ func SetupGlobalLogger(ctx context.Context, c *cli.Command, outputLvl bool) erro
 	noColor := c.Bool("nocolor")
 	logFile := c.String("log-file")
 
-	var file io.ReadWriteCloser
+	var file io.Writer
 	switch logFile {
 	case "", "stderr": // default case
+		// the error writer of the command line, os.Stderr unless set
 		file = os.Stderr
+		if w := c.Root().ErrWriter; w != nil {
+			file = w
+		}
 	case "stdout":
 		file = os.Stdout
 	default: // a file was set

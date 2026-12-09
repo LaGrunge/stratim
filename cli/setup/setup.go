@@ -28,7 +28,7 @@ import (
 )
 
 // Command exports the setup command.
-var Command = &cli.Command{
+var Command = config.MarkLoadsItself(&cli.Command{
 	Name:      "setup",
 	Usage:     "setup the woodpecker-cli for the first time",
 	ArgsUsage: "[server]",
@@ -48,7 +48,7 @@ var Command = &cli.Command{
 		},
 	},
 	Action: setup,
-}
+})
 
 func setup(ctx context.Context, c *cli.Command) error {
 	// the server and the token are checked before anything is asked

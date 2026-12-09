@@ -46,6 +46,10 @@ const (
 	maxText = 200
 )
 
+// Blocked is the status of a pipeline that waits for the approval of a
+// person before it runs.
+const Blocked = "blocked"
+
 // Words are the first words of a verdict, the final ones first.
 var Words = []string{End, Met, Never, Wait, Error}
 
@@ -91,6 +95,16 @@ func EndLine(status, until string, met bool, more ...string) string {
 		cond = until + " never came"
 	}
 	return Line(End, status, append([]string{cond}, more...)...)
+}
+
+// WaitLine is the verdict of a wait not decided yet: why, and what to do
+// next. Of a pipeline that was blocked when last seen it says that the
+// pipeline waits for the approval of a person, which no wait brings about.
+func WaitLine(status, why, next string) string {
+	if status == Blocked {
+		why += ": the pipeline was blocked when last seen, it waits for the approval of a person"
+	}
+	return Line(Wait, why+" — "+next)
 }
 
 // clean makes text one line of printable characters, unknown when empty.
