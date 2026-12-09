@@ -87,27 +87,28 @@ func TestStartCanceledWorkflowsSweep(t *testing.T) {
 
 	startCanceledWorkflowsSweep(t.Context(), new(background), setupWorkflowEnd(s, prometheus.NewRegistry()))
 
+	// the sweep ends the workflow first and its steps after it
 	require.Eventually(t, func() bool {
-		w, err := s.WorkflowLoad(old.ID)
-		require.NoError(t, err)
-		return w.State == model.StatusKilled
+		return sweptTo(s, old, model.StatusKilled)
 	}, 10*time.Second, 50*time.Millisecond, "the old one is swept")
-	steps, err := s.StepListFromWorkflowFind(old)
-	require.NoError(t, err)
-	require.Len(t, steps, 1)
-	assert.Equal(t, model.StatusKilled, steps[0].State)
 
 	require.Eventually(t, func() bool {
-		w, err := s.WorkflowLoad(polled.ID)
-		require.NoError(t, err)
-		return w.State == model.StatusKilled
-	}, 10*time.Second, 50*time.Millisecond, "the polled one is swept")
-	steps, err = s.StepListFromWorkflowFind(polled)
-	require.NoError(t, err)
-	require.Len(t, steps, 1)
-	assert.Equal(t, model.StatusCanceled, steps[0].State, "never started")
+		return sweptTo(s, polled, model.StatusCanceled)
+	}, 10*time.Second, 50*time.Millisecond, "the polled one is swept, its step canceled as never started")
 
 	w, err := s.WorkflowLoad(recent.ID)
 	require.NoError(t, err)
 	assert.Equal(t, model.StatusRunning, w.State, "the recent one is its agent's")
+}
+
+// sweptTo tells whether the workflow was killed and its one step ended in
+// stepState. It runs inside Eventually, off the test's goroutine, so it
+// reports a failed read as not yet.
+func sweptTo(s store.Store, workflow *model.Workflow, stepState model.StatusValue) bool {
+	w, err := s.WorkflowLoad(workflow.ID)
+	if err != nil || w.State != model.StatusKilled {
+		return false
+	}
+	steps, err := s.StepListFromWorkflowFind(workflow)
+	return err == nil && len(steps) == 1 && steps[0].State == stepState
 }
