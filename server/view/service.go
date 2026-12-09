@@ -74,6 +74,8 @@ type Service struct {
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group
+	// commits are when the commits waited for were first asked for
+	commits commitAsks
 }
 
 // PipelineQuery asks for a page of the pipelines of a repo, or of several

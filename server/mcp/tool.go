@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 )
 
 // Backend is what the tools read and do, as the user of the request: the
@@ -41,6 +42,10 @@ type Backend interface {
 	// Wait waits for a condition of a pipeline at most the timeout; it gives
 	// the context's error when the client went away.
 	Wait(ctx context.Context, id int64, until events.Until, timeout time.Duration) (*view.WaitResult, error)
+	// WaitCommit waits for every pipeline of a commit of a repo, given by its
+	// full sha, at most the timeout; it gives the context's error when the
+	// client went away.
+	WaitCommit(ctx context.Context, repo, commit string, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error)
 	Explain(ctx context.Context, stepID int64) (*explain.Result, error)
 	Window(ctx context.Context, stepID int64, q explain.WindowQuery) (*explain.Window, error)
 	LogMeta(ctx context.Context, stepID int64) (*explain.LogMeta, error)
@@ -253,8 +258,11 @@ func ErrorText(err error) string {
 func (s *Server) instructions(call *Call) string {
 	var b strings.Builder
 	b.WriteString("Stratim CI. ci_status first: status of the PR/branch/commit plus the first cause of a failure, usually enough. ")
-	b.WriteString("After a push, wait for the end instead of polling: ci_wait, called again while the first word of its first line is WAIT ")
-	b.WriteString("(END, MET and NEVER are final). With a shell and woodpecker-cli set up (STRATIM_SERVER and a mode-600 STRATIM_TOKEN_FILE), ")
+	b.WriteString("After a push, wait for the end instead of polling: ci_wait commit=<full sha of HEAD, git rev-parse HEAD>, called again while the first word of its first line is WAIT ")
+	fmt.Fprintf(&b, "(END, MET and NEVER are final). It waits for every pipeline of the commit (push and PR); a commit with none %s after the first ci_wait for it ",
+		verdict.Duration(view.NoPipelineAfter))
+	b.WriteString("is NEVER: CI was skipped for it, or its webhook was lost. ")
+	b.WriteString("ci_status of a branch or PR right after a push may tell the pipeline of the commit before. With a shell and woodpecker-cli set up (STRATIM_SERVER and a mode-600 STRATIM_TOKEN_FILE), ")
 	b.WriteString(`woodpecker-cli pipeline watch <owner/name> --commit <sha> --timeout 90m > "${TMPDIR:-/tmp}/watch-<sha>.log" 2>&1 `)
 	b.WriteString("in the background instead: its last line is the same verdict, its exit code how it went. ")
 	b.WriteString("Read logs in windows (ci_log grep/around), never whole. ")

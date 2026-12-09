@@ -123,6 +123,13 @@ func (env *eventsV2Env) wait(ctx context.Context, t *testing.T, id int64, query 
 // wait subscribed to the hub.
 func (env *eventsV2Env) waitAsync(ctx context.Context, t *testing.T, id int64, query string) <-chan *http.Response {
 	t.Helper()
+	return env.waitPathAsync(ctx, t, fmt.Sprintf("/api/v2/pipelines/%d/wait?%s", id, query)) //nolint:bodyclose // closed by who receives it
+}
+
+// waitPathAsync asks for the wait of the path in the background and
+// returns once the wait subscribed to the hub and read what it waits for.
+func (env *eventsV2Env) waitPathAsync(ctx context.Context, t *testing.T, path string) <-chan *http.Response {
+	t.Helper()
 	// watching once it read the pipeline: a change from then on comes to it
 	// as an event, not with its first read
 	watching := make(chan struct{}, 1)
@@ -136,7 +143,7 @@ func (env *eventsV2Env) waitAsync(ctx context.Context, t *testing.T, id int64, q
 	defer view.WaitWatching.Store(nil)
 	done := make(chan *http.Response, 1)
 	go func() {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v2/pipelines/%d/wait?%s", env.srv.URL, id, query), nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, env.srv.URL+path, nil)
 		if err != nil {
 			close(done)
 			return

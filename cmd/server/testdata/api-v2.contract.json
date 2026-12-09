@@ -1160,6 +1160,73 @@
         }
       }
     },
+    "/v2/wait": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "commit",
+            "in": "query",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "type": "string",
+            "default": "finished"
+          },
+          {
+            "name": "timeout_s",
+            "in": "query",
+            "type": "integer",
+            "default": 50
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/CommitWaitResult"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/whoami": {
       "get": {
         "produces": [
@@ -1382,6 +1449,54 @@
       "properties": {
         "reason": {
           "type": "string"
+        }
+      }
+    },
+    "CommitWaitResult": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "event": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Event"
+            }
+          ]
+        },
+        "met": {
+          "type": "boolean"
+        },
+        "met_by": {
+          "type": "integer"
+        },
+        "no_pipeline_after_s": {
+          "type": "integer"
+        },
+        "pipelines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaitResult"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "v": {
+          "type": "integer"
         }
       }
     },

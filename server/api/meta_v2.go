@@ -280,7 +280,7 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 			Frames: slices.Clone(events.Frames),
 		},
 		Wait: MetaWait{
-			Reasons: append(slices.Clone(events.Reasons), view.WaitTimeout, view.WaitStopping),
+			Reasons: append(slices.Clone(events.Reasons), view.WaitTimeout, view.WaitStopping, view.ReasonNoPipeline),
 			TimeoutS: MetaRange{
 				Default: int(WaitDefaultTimeout / time.Second), Min: 1, Max: int(WaitMaxTimeout / time.Second),
 			},
