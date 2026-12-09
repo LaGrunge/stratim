@@ -194,7 +194,7 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 		opt.MaxAttempts = woodpecker.DefaultEventsMaxAttempts
 	}
 	if opt.MaxBackoff <= 0 {
-		opt.MaxBackoff = woodpecker.DefaultEventsMaxBackoff
+		opt.MaxBackoff = DefaultMaxBackoff
 	}
 	if opt.Jitter == nil {
 		opt.Jitter = woodpecker.FullJitter
@@ -278,6 +278,12 @@ type watcher struct {
 	failedStatus, failedReason string
 	causeTimer                 <-chan time.Time
 }
+
+// DefaultMaxBackoff bounds the delay to reconnect or read the state again
+// after. It is shorter than the SDK's: a watch tells the end of a pipeline
+// to someone waiting for it, so after a server restart it comes back within
+// seconds, and one request in 5 seconds per watch is no load.
+const DefaultMaxBackoff = 5 * time.Second
 
 type checkResult struct {
 	result *woodpecker.PipelineWaitResult
