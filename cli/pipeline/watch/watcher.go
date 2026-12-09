@@ -248,8 +248,11 @@ type watcher struct {
 	// stream and the checks fail in a row.
 	served *servedTracker
 
-	// errMu guards Err, written to by the follower too.
+	// errMu guards Err, written to by the follower too, and decidedOut.
 	errMu sync.Mutex
+	// decidedOut is set when the verdict is written: nothing is written
+	// after it, so the verdict stays the last line of the combined output.
+	decidedOut bool
 
 	// summary is the summary printed last.
 	summary string
@@ -602,7 +605,10 @@ func (w *watcher) endMet(status, summary string, met bool) int {
 // verdict alone, as package verdict words it for ci_wait too.
 func (w *watcher) verdict(line string, code int, status, summary string) int {
 	w.line(w.now(), "done", "", status, fmt.Sprintf("exit %d: %s", code, summary))
+	w.errMu.Lock()
 	fmt.Fprintln(w.opt.Out, line)
+	w.decidedOut = true
+	w.errMu.Unlock()
 	w.decided = true
 	return code
 }
@@ -638,6 +644,9 @@ func (w *watcher) streamSeverity() woodpecker.EventSeverity {
 func (w *watcher) logf(format string, args ...any) {
 	w.errMu.Lock()
 	defer w.errMu.Unlock()
+	if w.decidedOut {
+		return
+	}
 	fmt.Fprintf(w.opt.Err, "%s  %s\n", w.clock(w.now()), clean(fmt.Sprintf(format, args...)))
 }
 

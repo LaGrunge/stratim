@@ -669,3 +669,14 @@ func TestServedTracker(t *testing.T) {
 	s.mark()
 	assert.False(t, s.giveUp(102, 10), "a success starts the time again")
 }
+
+func TestNothingAfterTheVerdict(t *testing.T) {
+	var out strings.Builder
+	w := &watcher{opt: Options{Out: &out, Err: &out, Now: time.Now, Location: time.UTC}}
+	w.logf("before")
+	w.verdict("END success", 0, "success", "ended")
+	w.logf("reconnecting in 2.5s: context canceled")
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	assert.Equal(t, "END success", lines[len(lines)-1])
+	assert.NotContains(t, out.String(), "reconnecting")
+}
