@@ -15,6 +15,7 @@
 package github
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -165,4 +166,7 @@ func TestHookDeliveriesRateLimited(t *testing.T) {
 	c := &client{API: defaultAPI, url: defaultURL}
 	_, err := c.HookDeliveries(ctx, &model.User{AccessToken: "token"}, &model.Repo{ForgeRemoteID: "limited", Owner: "octocat", Name: "hello-world"}, "https://ci.example.com/api/hook", time.Now())
 	assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+	limited, ok := errors.AsType[*forge_types.RateLimitError](err)
+	require.True(t, ok)
+	assert.WithinDuration(t, time.Now().Add(time.Hour), limited.Reset, time.Minute, "when the limit resets")
 }

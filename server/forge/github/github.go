@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/go-github/v93/github"
 	"github.com/rs/zerolog/log"
@@ -706,7 +707,7 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
 		case resp.StatusCode == http.StatusTooManyRequests,
 			resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0":
-			return nil, errors.Join(forge_types.ErrRateLimited, err)
+			return nil, &forge_types.RateLimitError{Reset: common.RateLimitReset(resp.Header, time.Now()), Err: err}
 		}
 		return nil, rateLimited(err)
 	}

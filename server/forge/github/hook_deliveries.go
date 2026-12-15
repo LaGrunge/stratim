@@ -130,11 +130,15 @@ func isNotFound(err error) bool {
 // rateLimited is err, telling forge_types.ErrRateLimited if GitHub limits
 // the token.
 func rateLimited(err error) error {
-	if _, ok := errors.AsType[*github.RateLimitError](err); ok {
-		return errors.Join(forge_types.ErrRateLimited, err)
+	if e, ok := errors.AsType[*github.RateLimitError](err); ok {
+		return &forge_types.RateLimitError{Reset: e.Rate.Reset.UTC(), Err: err}
 	}
-	if _, ok := errors.AsType[*github.AbuseRateLimitError](err); ok {
-		return errors.Join(forge_types.ErrRateLimited, err)
+	if e, ok := errors.AsType[*github.AbuseRateLimitError](err); ok {
+		limited := &forge_types.RateLimitError{Err: err}
+		if e.RetryAfter != nil {
+			limited.Reset = time.Now().Add(*e.RetryAfter).UTC()
+		}
+		return limited
 	}
 	return err
 }

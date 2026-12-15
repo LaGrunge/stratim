@@ -19,6 +19,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -205,6 +206,17 @@ func TestCheckoutFails(t *testing.T) {
 	_, err = resolveCheckout(t, f, nil, p(), yaml_types.Checkout{Repo: "MariaDB/server"})
 	assert.ErrorContains(t, err, "MariaDB/server: the forge limits the calls")
 	assert.Equal(t, []string{"MariaDB/server", "MariaDB/server@main"}, f.calls, "no retry when limited")
+
+	f = newCheckoutForge()
+	f.fail["MariaDB/server@main"] = []error{&forge_types.RateLimitError{Reset: time.Date(2026, 12, 15, 10, 30, 0, 0, time.FixedZone("", 3600)), Err: errors.New("403")}}
+	_, err = resolveCheckout(t, f, nil, p(), yaml_types.Checkout{Repo: "MariaDB/server"})
+	assert.EqualError(t, err, "MariaDB/server: the forge limits the calls of the repository's user until 2026-12-15T09:30:00Z: run the pipeline again after it", "the reset in UTC")
+	assert.Equal(t, []string{"MariaDB/server", "MariaDB/server@main"}, f.calls, "no retry when limited")
+
+	f = newCheckoutForge()
+	f.fail["MariaDB/server@main"] = []error{&forge_types.RateLimitError{Err: errors.New("429")}}
+	_, err = resolveCheckout(t, f, nil, p(), yaml_types.Checkout{Repo: "MariaDB/server"})
+	assert.EqualError(t, err, "MariaDB/server: the forge limits the calls of the repository's user: run the pipeline again later", "no reset told")
 
 	f = newCheckoutForge()
 	f.fail["MariaDB/server"] = []error{errors.New("502")}
