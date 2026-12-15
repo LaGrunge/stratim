@@ -7,6 +7,15 @@
 // They run on pull requests that touch what they measure, each on its own
 // so that they run in parallel, and nightly at the full scale (the big log of
 // 300 MB), one after the other so that none measures another's load.
+//
+// At night (U4e) the microbenchmarks and the page budgets are compared not
+// with main, the very commit measured, but with two bases measured in the
+// same run (scripts/perf-bases.sh): the last green night a week old or
+// older, from the Stratim API, gated as a pull request is (20 %), and the
+// anchor, scripts/perf-anchor, twice as wide (40 %). A drift of merges each
+// within the pull request's gate fails the night, naming the measure and
+// the base. The server's gates have one run a side and budgets only: they
+// stay absolute at night.
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
@@ -38,6 +47,22 @@ local report(section, dir, depends_on) = ci.secretStep({
   failure: 'ignore',
   depends_on: depends_on,
 }, { settings+: { token: { from_secret: 'perf_github_token' } } }, 'perf_github_token', ['pull_request', 'cron'], 'report-nightly');
+
+// nightly(step, cron): step, and at night step-nightly with the bases of a
+// night (PERF_NIGHT): the weekly one is read from the Stratim API, whose
+// secrets are given to crons only
+local nightly(step, cron) = ci.secretStep(step, {
+  name: step.name + '-nightly',
+  environment+: {
+    PERF_NIGHT: '1',
+    PERF_CRON: cron,
+    STRATIM_API_URL: { from_secret: 'stratim_api_url' },
+    STRATIM_API_TOKEN: { from_secret: 'stratim_api_token' },
+  },
+}, 'stratim_api_url', ['pull_request', 'cron'], step.name);
+
+// after(name): depends on the step name, of a pull request or of the night
+local after(name) = [{ name: name, optional: true }, { name: name + '-nightly', optional: true }];
 
 local mariadbService = {
   name: 'mariadb',
@@ -84,25 +109,31 @@ local server = [
   ] + report('load', 'perf-out', ['load']), server, '0 4 * * *', { services: [mariadbService] }),
 
   // the microbenchmarks of main and of the pull request, in turns on one
-  // runner: more than 20 % slower and not noise fails
-  'perf-bench': workflow([
-    ci.goStep('bench', ['./scripts/perf-bench.sh'], { environment: { PERF_OUT: 'perf-out' } }),
-  ] + report('bench', 'perf-out', ['bench']), ci.paths.go, '30 4 * * *'),
+  // runner: more than 20 % slower and not noise fails; at night those of
+  // the bases of the night
+  'perf-bench': workflow(
+    nightly(ci.goStep('bench', ['./scripts/perf-bench.sh'], { environment: { PERF_OUT: 'perf-out' } }), 'perf-bench/nightly')
+    + report('bench', 'perf-out', after('bench')), ci.paths.go, '30 4 * * *'
+  ),
 
   // the page budgets of web-next, five runs of main's and of the pull
-  // request's in turns: the medians against the budgets and against main
-  'perf-ui': workflow([
-    // the base, for the Playwright image, which has no git
-    ci.goStep('base', ['git fetch --depth=1 origin main', 'git worktree add --detach perf-base FETCH_HEAD']),
-    s.step('runs', ci.images.playwright, ci.pnpm(['./scripts/perf-ui.sh']), {
-      environment: { PERF_OUT: 'perf-out', BASE_DIR: 'perf-base' },
-      depends_on: ['base'],
-    }),
-    // -as-main: the speed of the agents varies (main's median at CPU ×4 was
-    // 155 ms in one run, 175 ms in the next): a budget fails only what main
-    // keeps within it, and the comparison with main the rest
-    ci.goStep('gate', ['go run ./tools/perfreport ui -as-main -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr -out perf-out'], {
-      depends_on: ['runs'],
-    }),
-  ] + report('ui', 'perf-out', ['base', 'runs', 'gate']), ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'], '0 5 * * *'),
+  // request's in turns: the medians against the budgets and against main;
+  // at night those of the bases of the night
+  'perf-ui': workflow(
+    // the bases, for the Playwright image, which has no git
+    nightly(ci.goStep('base', ['./scripts/perf-bases.sh perf-bases']), 'perf-ui/nightly') + [
+      s.step('runs', ci.images.playwright, ci.pnpm(['./scripts/perf-ui.sh']), {
+        environment: { PERF_OUT: 'perf-out', BASES_DIR: 'perf-bases' },
+        depends_on: after('base'),
+      }),
+      // -as-main: the speed of the agents varies (main's median at CPU ×4 was
+      // 155 ms in one run, 175 ms in the next): a budget fails only what the
+      // base keeps within it, and the comparison with the base the rest
+      ci.goStep('gate', ['go run ./tools/perfreport ui -as-main -runs perf-out/ui-runs -out perf-out'], {
+        depends_on: ['runs'],
+      }),
+    ] + report('ui', 'perf-out', after('base') + ['runs', 'gate']),
+    ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'],
+    '0 5 * * *'
+  ),
 }

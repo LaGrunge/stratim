@@ -36,6 +36,11 @@ type Metric struct {
 	Base        *float64 `json:"base,omitempty"`
 	MaxRatio    float64  `json:"max_ratio,omitempty"`
 	Significant bool     `json:"significant,omitempty"`
+	// BaseName is the base compared with, left out for main, the base of a
+	// pull request: weekly or anchor at night, each a measure of its own.
+	// BaseCommit is the base's commit, when known.
+	BaseName   string `json:"base_name,omitempty"`
+	BaseCommit string `json:"base_commit,omitempty"`
 	// AsMain excuses a measure over its budget whose base is over it too, or
 	// unknown: where the speed of the machine varies, as CI agents', the
 	// budget fails only what main keeps within it, and Regressed the rest.
@@ -59,3 +64,29 @@ func (m Metric) Excused() bool {
 
 // Failed tells whether the measure fails the build.
 func (m Metric) Failed() bool { return (m.OverBudget() && !m.Excused()) || m.Regressed() }
+
+// Point is a measure of a night as its series keeps it: the value of this
+// commit and what each base measured in the same run.
+type Point struct {
+	// At is when the night measured it, RFC 3339 in UTC.
+	At     string  `json:"at"`
+	Commit string  `json:"commit,omitempty"`
+	Group  string  `json:"group"`
+	Name   string  `json:"name"`
+	Value  float64 `json:"value"`
+	Unit   string  `json:"unit"`
+	Budget float64 `json:"budget,omitempty"`
+	// Bases are the bases the night compared it with, by name.
+	Bases map[string]PointBase `json:"bases,omitempty"`
+}
+
+// PointBase is a base's measure in a Point.
+type PointBase struct {
+	Commit      string  `json:"commit,omitempty"`
+	Value       float64 `json:"value"`
+	MaxRatio    float64 `json:"max_ratio"`
+	Significant bool    `json:"significant"`
+	// Regressed tells the measure is past the gate of the base: the line
+	// says regressed, not a word a log is read as failing on.
+	Regressed bool `json:"regressed"`
+}

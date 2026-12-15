@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 #
-# The Go microbenchmarks of the speed gates, of a base (main) and of this
-# tree, on this machine, in turns: each package's test binary of each side is
+# The Go microbenchmarks of the speed gates, of the bases and of this tree,
+# on this machine, in turns: each package's test binary of each side is
 # built once, then they run one after the other COUNT times, the order
-# swapped each time, so that the machine's drift falls on both alike.
-# perfreport compares the medians: more than 20 % slower than the base, and
+# reversed each time, so that the machine's drift falls on all alike.
+# perfreport compares the medians: more than 20 % slower than a base, and
 # not noise (a Mann-Whitney U test, p < 0.05), fails.
 #
-# A benchmark the base does not have yet is told without a base; a package
-# the base does not have is skipped there.
+# The bases are scripts/perf-bases.sh's: main on a pull request; at night
+# (PERF_NIGHT=1) the last green night a week old (20 %) and the anchor
+# (40 %), so that a drift of small steps, each within the gate, is caught.
 #
-# Needs Go and git, the base fetchable from origin. Writes $PERF_OUT/bench.json
-# and the raw outputs beside it. COUNT, BENCHTIME and BASE tune it.
+# A benchmark a base does not have yet is told without that base; a package
+# a base does not have is skipped there.
+#
+# Needs Go and git, the bases fetchable from origin. Writes $PERF_OUT/bench.json
+# and the raw outputs in $PERF_OUT/bench-runs. COUNT, BENCHTIME and BASE
+# tune it.
 
 set -euo pipefail
 
@@ -28,16 +33,20 @@ WORK="$(mktemp -d)"
 # fewer runs a side tell nothing from noise: the gate would pass anything
 [ "$COUNT" -ge 4 ] || { echo "COUNT must be 4 or more, not $COUNT" >&2; exit 2; }
 
+RUNS_DIR="$OUT/bench-runs"
+
 cleanup() {
-  git -C "$SRC" worktree remove --force "$WORK/base" >/dev/null 2>&1 || true
+  local base_tree
+  for base_tree in "$WORK"/bases/*/; do
+    git -C "$SRC" worktree remove --force "$base_tree" >/dev/null 2>&1 || true
+  done
   rm -rf "$WORK"
   git -C "$SRC" worktree prune >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-mkdir -p "$OUT"
-git -C "$SRC" fetch --quiet --depth=1 origin "$BASE"
-git -C "$SRC" worktree add --quiet --detach "$WORK/base" FETCH_HEAD
+BASE="$BASE" "$SRC/scripts/perf-bases.sh" "$WORK/bases"
+mapfile -t BASES < <(grep -v '^#' "$WORK/bases/bases" | cut -d' ' -f1)
 
 # build SIDE DIR: the test binaries of the packages of DIR
 build() {
@@ -60,23 +69,30 @@ run() {
     bin="$WORK/$side/${pkg//\//_}.test"
     [ -x "$bin" ] || continue
     (cd "$dir/$pkg" && "$bin" -test.run '^$' -test.bench "$BENCH" -test.benchmem \
-      -test.count 1 -test.benchtime "$BENCHTIME") >>"$OUT/bench-$side.txt"
+      -test.count 1 -test.benchtime "$BENCHTIME") >>"$RUNS_DIR/$side.txt"
   done
 }
 
-build base "$WORK/base"
-build pr "$SRC"
-rm -f "$OUT/bench-base.txt" "$OUT/bench-pr.txt"
+# tree SIDE: the directory of the tree of SIDE
+tree() { if [ "$1" = pr ]; then echo "$SRC"; else echo "$WORK/bases/$1"; fi; }
+
+SIDES=("${BASES[@]}" pr)
+for side in "${SIDES[@]}"; do
+  build "$side" "$(tree "$side")"
+done
+rm -rf "$RUNS_DIR"
+mkdir -p "$RUNS_DIR"
+cp "$WORK/bases/bases" "$RUNS_DIR/bases"
 for i in $(seq "$COUNT"); do
   echo "run $i of $COUNT"
-  if [ $((i % 2)) -eq 1 ]; then
-    run base "$WORK/base"
-    run pr "$SRC"
-  else
-    run pr "$SRC"
-    run base "$WORK/base"
+  order=("${SIDES[@]}")
+  if [ $((i % 2)) -eq 0 ]; then
+    mapfile -t order < <(printf '%s\n' "${SIDES[@]}" | tac)
   fi
+  for side in "${order[@]}"; do
+    run "$side" "$(tree "$side")"
+  done
 done
 
 cd "$SRC"
-go run ./tools/perfreport bench -main "$OUT/bench-base.txt" -pr "$OUT/bench-pr.txt" -out "$OUT"
+go run ./tools/perfreport bench -runs "$RUNS_DIR" -out "$OUT"

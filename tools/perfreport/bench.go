@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -69,11 +70,12 @@ func readBenchFile(path string) (map[string][]float64, []string, error) {
 }
 
 // benchMetrics are the medians of the pull request's benchmarks, against
-// main's of the same name: a new benchmark has no base.
-func benchMetrics(base, pr map[string][]float64, order []string) []metric.Metric {
-	ms := make([]metric.Metric, 0, len(order))
+// each base's of the same name: a benchmark a base does not have yet has
+// no base there.
+func benchMetrics(bases []measured, pr map[string][]float64, order []string) []metric.Metric {
+	ms := make([]metric.Metric, 0, len(order)*max(len(bases), 1))
 	for _, name := range order {
-		ms = append(ms, compared("bench", strings.TrimPrefix(name, "Benchmark"), "ns/op", 0, base[name], pr[name]))
+		ms = append(ms, against("bench", name, strings.TrimPrefix(name, "Benchmark"), "ns/op", 0, bases, pr[name])...)
 	}
 	return ms
 }
@@ -82,14 +84,32 @@ func runBench(args []string) error {
 	fs := flag.NewFlagSet("bench", flag.ExitOnError)
 	mainPath := fs.String("main", "", "go test -bench output of main (missing: no base)")
 	prPath := fs.String("pr", "", "go test -bench output of the pull request")
+	runs := fs.String("runs", "", "instead of -main and -pr: the directory of the outputs, pr.txt and <base>.txt of each base it lists in bases")
 	out := fs.String("out", "", "the directory of the measures")
 	parse(fs, args)
-	if *prPath == "" || *out == "" {
-		return errors.New("bench needs -pr and -out")
+	if *runs != "" {
+		*prPath = filepath.Join(*runs, "pr.txt")
 	}
-	base, _, err := readBenchFile(*mainPath)
-	if err != nil {
-		return err
+	if *prPath == "" || *out == "" {
+		return errors.New("bench needs -pr or -runs, and -out")
+	}
+	read := func(path string) (map[string][]float64, error) {
+		values, _, err := readBenchFile(path)
+		return values, err
+	}
+	var bases []measured
+	if *runs != "" {
+		var err error
+		bases, err = readBases(*runs, func(name string) string { return filepath.Join(*runs, name+".txt") }, read)
+		if err != nil {
+			return err
+		}
+	} else {
+		values, err := read(*mainPath)
+		if err != nil {
+			return err
+		}
+		bases = []measured{{name: baseMain, ratio: maxRatio, values: values}}
 	}
 	pr, order, err := readBenchFile(*prPath)
 	if err != nil {
@@ -98,7 +118,7 @@ func runBench(args []string) error {
 	if len(order) == 0 {
 		return fmt.Errorf("no benchmark in %s", *prPath)
 	}
-	ms := benchMetrics(base, pr, order)
+	ms := benchMetrics(bases, pr, order)
 	for _, m := range ms {
 		fmt.Println(line(m))
 	}

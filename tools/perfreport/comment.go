@@ -93,7 +93,7 @@ func verdict(m metric.Metric) string {
 	case m.OverBudget() && !m.Excused():
 		return "**over budget**"
 	case m.Regressed():
-		return "**slower than main**"
+		return "**slower than " + baseWord(m) + "**"
 	}
 	return "ok"
 }
@@ -118,7 +118,7 @@ func versus(m metric.Metric) string {
 func line(m metric.Metric) string {
 	s := fmt.Sprintf("%-8s %s: %s", verdict(m), m.Name, num(m.Value, m.Unit))
 	if v := versus(m); v != "" {
-		s += " vs main " + v
+		s += " vs " + baseLabel(m) + " " + v
 	}
 	if m.Budget > 0 {
 		s += " (budget " + num(m.Budget, m.Unit) + ")"
@@ -146,7 +146,12 @@ func section(name string, ms []metric.Metric, sha, url string) string {
 			if m.Budget > 0 {
 				budget = num(m.Budget, m.Unit)
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", verdict(m), m.Name, num(m.Value, m.Unit), versus(m), budget)
+			name := m.Name
+			if m.BaseName != "" {
+				// a night's: a row a base
+				name += " vs " + baseLabel(m)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", verdict(m), name, num(m.Value, m.Unit), versus(m), budget)
 		}
 	}
 	fmt.Fprintf(&b, "<!-- /section %s -->\n", name)

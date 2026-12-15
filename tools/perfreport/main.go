@@ -21,6 +21,15 @@
 //	perfreport ui -main DIR -pr DIR -out DIR
 //	    the BUDGET lines of web-next's page tests (BUDGETS_OUT), runs of
 //	    each: the medians, the pull request's against its budgets and main
+//	perfreport bench|ui -runs DIR -out DIR
+//	    as above, against each base scripts/perf-bases.sh listed in
+//	    DIR/bases, the runs of each in DIR beside the pull request's (pr)
+//	perfreport bases -cron NAME [-anchor FILE]
+//	    the bases of a night, as perf-bases.sh lists them: the last green
+//	    night of the cron NAME on main a week old or older, read from the
+//	    Stratim API (STRATIM_API_URL, STRATIM_API_TOKEN, CI_REPO_ID), and
+//	    the anchor, the commit of FILE (scripts/perf-anchor). Without a
+//	    weekly base it says so, and the night has the anchor only
 //	perfreport comment -in DIR -section NAME
 //	    prints the measures of DIR as Markdown and puts them in the
 //	    section NAME of the pull request's speed comment, when
@@ -32,9 +41,13 @@
 //	    it alone: a pull request, which runs its own config and code, never
 //	    has the token in a step of its own.
 //
-// Each command but comment writes one JSON file of measures (see metric)
-// and fails when one of them fails: over its budget, or more than 20 %
-// slower than main and not by noise. The comment command fails so too, after it told.
+// Each command but comment and bases writes one JSON file of measures (see
+// metric) and fails when one of them fails: over its budget, or more than
+// 20 % slower than main and not by noise; at night more than 20 % slower
+// than the weekly base, or 40 % than the anchor, each failure told on a
+// line of its own that names the measure and the base. A night's measures
+// are also printed as their series will keep them (series lines). The
+// comment command fails so too, after it told.
 package main
 
 import (
@@ -54,6 +67,8 @@ func main() {
 		err = runBench(args)
 	case "ui":
 		err = runUI(args)
+	case "bases":
+		err = runBases(args)
 	case "comment":
 		err = runComment(args)
 	case "plugin":
@@ -68,7 +83,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: perfreport bench|ui|comment [flags]; see the package's doc")
+	fmt.Fprintln(os.Stderr, "usage: perfreport bench|ui|bases|comment|plugin [flags]; see the package's doc")
 	os.Exit(exitUsage)
 }
 
@@ -76,7 +91,7 @@ func usage() {
 const exitUsage = 2
 
 // errFailed is what a command returns when a measure fails the build.
-var errFailed = errors.New("a measure failed: over its budget, or slower than main")
+var errFailed = errors.New("a measure failed: over its budget, or slower than its base")
 
 func parse(fs *flag.FlagSet, args []string) {
 	if err := fs.Parse(args); err != nil {

@@ -75,7 +75,7 @@ func TestBenchRegression(t *testing.T) {
 		}
 		return out
 	}
-	base := map[string][]float64{
+	values := map[string][]float64{
 		"BenchmarkA": ten(100, 101, 99, 100, 102),
 		"BenchmarkB": ten(100, 101, 99, 100, 102),
 		"BenchmarkC": ten(100, 40, 160, 100, 30),
@@ -86,7 +86,7 @@ func TestBenchRegression(t *testing.T) {
 		"BenchmarkC": ten(130, 50, 170, 130, 40),
 		"BenchmarkD": ten(1, 1, 1, 1, 1),
 	}
-	ms := benchMetrics(base, pr, []string{"BenchmarkA", "BenchmarkB", "BenchmarkC", "BenchmarkD"})
+	ms := benchMetrics([]measured{{name: baseMain, ratio: maxRatio, values: values}}, pr, []string{"BenchmarkA", "BenchmarkB", "BenchmarkC", "BenchmarkD"})
 	require.Len(t, ms, 4)
 	assert.True(t, ms[0].Failed(), "A: 30 %% slower")
 	assert.False(t, ms[1].Failed(), "B: 10 %% slower")

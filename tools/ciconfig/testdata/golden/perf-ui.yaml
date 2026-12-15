@@ -5,31 +5,52 @@ crons:
       PERF_SCALE: full
 steps:
 - commands:
-  - git fetch --depth=1 origin main
-  - git worktree add --detach perf-base FETCH_HEAD
+  - ./scripts/perf-bases.sh perf-bases
+  environment:
+    PERF_CRON: perf-ui/nightly
+    PERF_NIGHT: "1"
+    STRATIM_API_TOKEN:
+      from_secret: stratim_api_token
+    STRATIM_API_URL:
+      from_secret: stratim_api_url
+  image: docker.io/golang:1.27
+  name: base-nightly
+  when:
+  - event:
+    - cron
+- commands:
+  - ./scripts/perf-bases.sh perf-bases
   image: docker.io/golang:1.27
   name: base
+  when:
+  - event:
+    - pull_request
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
   - ./scripts/perf-ui.sh
   depends_on:
-  - base
+  - name: base
+    optional: true
+  - name: base-nightly
+    optional: true
   environment:
-    BASE_DIR: perf-base
+    BASES_DIR: perf-bases
     PERF_OUT: perf-out
   image: mcr.microsoft.com/playwright:v1.65.1-noble
   name: runs
 - commands:
-  - go run ./tools/perfreport ui -as-main -main perf-out/ui-runs/base -pr perf-out/ui-runs/pr
-    -out perf-out
+  - go run ./tools/perfreport ui -as-main -runs perf-out/ui-runs -out perf-out
   depends_on:
   - runs
   image: docker.io/golang:1.27
   name: gate
 - depends_on:
-  - base
+  - name: base
+    optional: true
+  - name: base-nightly
+    optional: true
   - runs
   - gate
   failure: ignore
@@ -47,7 +68,10 @@ steps:
     - success
     - failure
 - depends_on:
-  - base
+  - name: base
+    optional: true
+  - name: base-nightly
+    optional: true
   - runs
   - gate
   failure: ignore
