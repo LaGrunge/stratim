@@ -1113,8 +1113,12 @@ func callRepos(_ context.Context, env *Env, args json.RawMessage) (string, error
 		}
 		o.linef("%s", line)
 	}
-	if more {
+	switch {
+	case more:
 		o.linef("more: limit=%d", min(reposMore*limit, view.MaxRepoLimit))
+	case limit == view.MaxRepoLimit && len(items) == limit:
+		// one more than the most cannot be asked for: there may be others
+		o.linef("more: perhaps; %d repos at most are told", view.MaxRepoLimit)
 	}
 	return o.text(), nil
 }

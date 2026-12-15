@@ -17,14 +17,22 @@ woodpecker-cli mcp skill --install   # .claude/skills/stratim-ci/SKILL.md: when 
 
 `woodpecker-cli mcp` passes the messages of the agent to the server and tells it the checkout the agent works in: the repositories of its remotes `upstream` and `origin` (the server takes the first one the token can read, so a fork finds the CI of its upstream), its branch and its commit. The tools then need no arguments for "the CI of what I just pushed". It takes the server and token from one place, as the [other commands](../40-cli/20-configuration.md#server-and-token) do: the flags, `STRATIM_SERVER` with `STRATIM_TOKEN_FILE` or `STRATIM_TOKEN`, `WOODPECKER_SERVER`/`WOODPECKER_TOKEN`, or the context of `woodpecker-cli setup`; a server from one and a token from another is refused, and so is a server that is not `https://` and not on the same machine. `STRATIM_TOKEN_FILE`, a file of mode 600, keeps the token out of the agent's environment. A [bot token](96-bot-tokens.md) (`stb_…`) is the token to give an agent: the `read` scope for everything but restarts, `restart` for those, restricted to the repositories it works on. `--readonly` offers no tool that changes anything; `--repo owner/name` (`STRATIM_REPO`) names the repository instead of the remotes.
 
-The same tools run from a shell with `woodpecker-cli ci`, through the same code as the bridge: the checkout gives the defaults, and a wait is called again until its verdict is final. Without a tool it lists them and their arguments; the exit status is 1 when the tool answers an error.
+The same tools run from a shell with `woodpecker-cli ci`, through the same code as the bridge: the checkout gives the defaults, and a wait is called again until its verdict is final, `--max-wait` (2 hours unless told) at most. Without a tool it lists them and their arguments. The answer goes to stdout, a tool's error to stderr. An argument with an empty value is refused, as a command substitution that failed would give it.
 
 ```bash
 woodpecker-cli ci status pr=53
-woodpecker-cli ci wait commit=$(git rev-parse HEAD)
+sha=$(git rev-parse HEAD) || exit 1
+woodpecker-cli ci wait "commit=$sha" && echo green
 woodpecker-cli ci log step=9912 grep=FAIL
 woodpecker-cli ci --json '{"pipeline": 48213, "reason": "flaky runner"}' restart
 ```
+
+| Exit status | Means                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| 0           | done; of a wait, `END success`, or `MET` of a step or a stall                               |
+| 1           | the tool or the server answered an error                                                    |
+| 2           | a wait ended otherwise: `END` failure, killed and the like, `MET failed`, `NEVER`           |
+| 3           | a wait reached `--max-wait` (a pipeline blocked for an approval waits for a person, not CI) |
 
 Without the CLI, an HTTP client can use the server directly (stateless Streamable HTTP):
 

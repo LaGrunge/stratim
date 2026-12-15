@@ -357,7 +357,7 @@ func (b *fakeBackend) Cancel(_ context.Context, id int64, reason string) (*view.
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.canceled[id]; ok || sum.Status != "running" && sum.Status != "pending" {
+	if _, ok := b.canceled[id]; ok || sum.Status != "running" && sum.Status != "pending" && sum.Status != "blocked" {
 		return nil, view.Errorf(view.Conflict, "the pipeline is %s: only a pending, running or blocked pipeline can be canceled", sum.Status)
 	}
 	b.canceled[id] = reason

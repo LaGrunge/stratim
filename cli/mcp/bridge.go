@@ -226,7 +226,9 @@ func (b *Bridge) take(ctx context.Context, wg *sync.WaitGroup, line []byte) {
 				b.mu.Unlock()
 				reqCancel(nil)
 			}()
-			b.handle(reqCtx, msg, line)
+			if answer := b.handle(reqCtx, msg, line); answer != nil {
+				b.write(answer)
+			}
 		})
 	}
 }
@@ -281,55 +283,49 @@ func (b *Bridge) cancel(params json.RawMessage) {
 	}
 }
 
-// handle answers a request of the agent: as the server does, or, when the
-// server cannot be asked, with what to do about it.
-func (b *Bridge) handle(ctx context.Context, msg message, body []byte) {
+// handle gives the answer to a request of the agent: as the server does, or,
+// when the server cannot be asked, with what to do about it; nil when there
+// is none to write, of a notification or a canceled request.
+func (b *Bridge) handle(ctx context.Context, msg message, body []byte) []byte {
 	if why := b.problem(); why != "" {
-		b.write(b.unconfigured(msg, why))
-		return
+		return b.unconfigured(msg, why)
 	}
 	if window, ok := waitWindow(msg); ok {
-		b.handleWait(ctx, msg, body, window)
-		return
+		return b.handleWait(ctx, msg, body, window)
 	}
 	answer, err := b.send(ctx, msg, body)
 	switch {
 	case ctx.Err() != nil:
 		// canceled: the agent waits for no answer
+		return nil
 	case err != nil:
 		log.Warn().Err(err).Str("method", msg.Method).Msg("mcp: the server cannot be asked")
-		b.write(b.failed(msg, err))
-	case answer != nil:
-		b.write(answer)
+		return b.failed(msg, err)
 	}
+	return answer
 }
 
 // handleWait answers a ci_wait: a server that answered before and is away
 // is asked again with a growing pause within the window of the call; when
 // the window is used up the answer is the verdict WAIT, and once the server
 // is away for maxAway in a row it is an error that ends the waiting.
-func (b *Bridge) handleWait(ctx context.Context, msg message, body []byte, window time.Duration) {
+func (b *Bridge) handleWait(ctx context.Context, msg message, body []byte, window time.Duration) []byte {
 	end := time.Now().Add(window)
 	pause := retryFirst
 	for {
 		answer, err := b.send(ctx, msg, body)
 		switch {
 		case ctx.Err() != nil:
-			return
+			return nil
 		case err == nil:
-			if answer != nil {
-				b.write(answer)
-			}
-			return
+			return answer
 		case !b.retryable(err):
 			log.Warn().Err(err).Str("method", msg.Method).Msg("mcp: the server cannot be asked")
-			b.write(b.failed(msg, err))
-			return
+			return b.failed(msg, err)
 		}
 		if b.away() >= maxAway {
-			b.write(toolError(msg.ID, fmt.Sprintf("unavailable: the server has not answered for %s — stop waiting and tell the user",
-				verdict.Duration(maxAway))))
-			return
+			return toolError(msg.ID, fmt.Sprintf("unavailable: the server has not answered for %s — stop waiting and tell the user",
+				verdict.Duration(maxAway)))
 		}
 		wait := pause
 		if refusal, ok := errors.AsType[*statusError](err); ok {
@@ -337,14 +333,13 @@ func (b *Bridge) handleWait(ctx context.Context, msg message, body []byte, windo
 		}
 		if left := time.Until(end); wait >= left {
 			if !sleep(ctx, left) {
-				return
+				return nil
 			}
 			text := verdict.WaitLine("", verdict.ServerAway(b.away()), verdict.CallWaitAgain) + "\n" + err.Error()
-			b.write(result(msg.ID, map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}}))
-			return
+			return result(msg.ID, map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}})
 		}
 		if !sleep(ctx, wait) {
-			return
+			return nil
 		}
 		pause = min(retryGrowth*pause, retryMax)
 		body = withTimeout(body, max(int64(time.Until(end)/time.Second), 1))

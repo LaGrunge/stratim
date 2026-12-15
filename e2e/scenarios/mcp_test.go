@@ -17,17 +17,20 @@
 package scenarios
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/agents"
@@ -170,8 +173,9 @@ func TestMCPFailedPR(t *testing.T) {
 	rw := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")})
 	assert.Contains(t, rw.toolNames(), "ci_restart")
 
-	// every tool the server lists answers woodpecker-cli ci, by the code of
-	// the bridge, with a bot token that may restart and cancel
+	// every tool the server lists answers woodpecker-cli ci, by name=value
+	// pairs typed by the server's own schemas, with a bot token that may
+	// restart and cancel
 	writer, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{
 		Name: "cli", Scopes: []string{woodpecker.BotScopeRead, woodpecker.BotScopeRestart},
 	})
@@ -179,46 +183,54 @@ func TestMCPFailedPR(t *testing.T) {
 	cliBridge := &mcp.Bridge{Server: env.APIURL(t), Token: writer.Token, Git: checkoutGit(repo, "feat/mcp", "c0ffee77")}
 	tools, err := cliBridge.Tools(t.Context())
 	require.NoError(t, err)
-	args := map[string]map[string]any{
-		"ci_status":    {},
-		"ci_pipelines": {},
-		"ci_wait":      {"pipeline": created.ID, "timeout_s": 5},
-		"ci_explain":   {"step": stepID},
-		"ci_tests":     {"pipeline": created.ID},
-		"ci_log":       {"step": stepID, "lines": 3},
-		"ci_restart":   {"pipeline": created.ID, "reason": "e2e"},
-		"ci_repos":     {},
-		"ci_health":    {},
+	pid, sid := strconv.FormatInt(created.ID, 10), strconv.FormatInt(stepID, 10)
+	type want struct {
+		args []string
+		text string
+		exit int
 	}
-	want := map[string]string{
-		"ci_status": fmt.Sprintf("pipeline %d #%d", created.ID, created.Number), "ci_pipelines": repo.FullName + ", newest first:", "ci_wait": "END failure",
-		"ci_explain": "gtest", "ci_tests": fmt.Sprintf("pipeline %d", created.ID), "ci_log": fmt.Sprintf("step %d failure", stepID),
-		"ci_restart": "restarted the failed workflows of pipeline", "ci_cancel": "canceled pipeline", "ci_repos": repo.FullName,
-		"ci_health": "",
+	wants := map[string]want{
+		"status":    {nil, fmt.Sprintf("pipeline %d #%d", created.ID, created.Number), 0},
+		"pipelines": {[]string{"limit=2"}, repo.FullName + ", newest first:", 0},
+		// a red pipeline: exit 2
+		"wait":    {[]string{"pipeline=" + pid, "timeout_s=5"}, "END failure", 2},
+		"explain": {[]string{"step=" + sid}, "gtest", 0},
+		"tests":   {[]string{"pipeline=#" + pid}, "pipeline " + pid, 0},
+		"log":     {[]string{"step=" + sid, "lines=3", "grep=FAILED"}, fmt.Sprintf("step %d failure", stepID), 0},
+		"restart": {[]string{"pipeline=" + pid, "failed_only=true", "reason=e2e"}, "restarted the failed workflows of pipeline", 0},
+		"cancel":  {nil, "canceled pipeline", 0},
+		"repos":   {[]string{"limit=5"}, repo.FullName, 0},
+		"health":  {nil, "objectives in the last", 0},
 	}
-	var restarted int64
+	restarted := ""
 	called := make([]string, 0, len(tools))
 	for _, tool := range tools {
-		a := args[tool.Name]
-		if tool.Name == "ci_cancel" {
+		name := strings.TrimPrefix(tool.Name, "ci_")
+		w, ok := wants[name]
+		require.True(t, ok, "a tool the e2e of woodpecker-cli ci does not call: %s", tool.Name)
+		if name == "cancel" {
 			// the restart's pipeline, pending
-			require.NotZero(t, restarted, "ci_restart is listed before ci_cancel")
-			a = map[string]any{"pipeline": restarted, "reason": "e2e"}
+			require.NotEmpty(t, restarted, "ci_restart is listed before ci_cancel")
+			w.args = []string{"pipeline=" + restarted, "reason=e2e"}
 		}
-		require.Contains(t, want, tool.Name, "a tool the e2e of woodpecker-cli ci does not call")
-		res, err := cliBridge.CallTool(t.Context(), tool.Name, a)
-		require.NoError(t, err, tool.Name)
-		if tool.Name != "ci_health" { // the e2e server tracks no objectives
-			assert.False(t, res.IsError, "%s: %s", tool.Name, res.Text)
+		var out, errOut bytes.Buffer
+		err := mcp.CI(t.Context(), cliBridge, mcp.Call{Args: append([]string{name}, w.args...)}, &out, &errOut)
+		if w.exit == 0 {
+			require.NoError(t, err, "%s: %s", name, errOut.String())
+			assert.Contains(t, out.String(), w.text, name)
+		} else {
+			var exit cli.ExitCoder
+			require.ErrorAs(t, err, &exit, name)
+			assert.Equal(t, w.exit, exit.ExitCode(), name)
+			assert.Contains(t, out.String()+errOut.String(), w.text, name)
 		}
-		assert.Contains(t, res.Text, want[tool.Name], tool.Name)
-		if tool.Name == "ci_restart" {
-			_, err := fmt.Sscanf(res.Text[strings.Index(res.Text, " as pipeline ")+len(" as pipeline "):], "%d", &restarted)
-			require.NoError(t, err, res.Text)
+		if name == "restart" {
+			text := out.String()
+			restarted = strings.Fields(text[strings.Index(text, " as pipeline ")+len(" as pipeline "):])[0]
 		}
-		called = append(called, tool.Name)
+		called = append(called, name)
 	}
-	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), called)
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(wants)), called)
 }
 
 // The headers of MCP and of bot tokens are those of the SDK, which the

@@ -24,10 +24,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/urfave/cli/v3"
 
-	"go.woodpecker-ci.org/woodpecker/v3/cli/internal/config"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 )
 
@@ -43,33 +43,51 @@ var CICommand = &cli.Command{
 	Description: "Without a tool, lists the tools the token may call and their arguments. A tool is named with or " +
 		"without ci_, e.g. `woodpecker-cli ci status pr=53` or `woodpecker-cli ci ci_log step=9912 grep=FAIL`. " +
 		"The repo, branch and commit of the working directory's checkout are what a tool takes when not told, " +
-		"as for an agent. A wait (ci wait commit=<sha>) is called again until its verdict is final. The exit " +
-		"status is 1 when the tool answers an error. The server and token come from the same places as for " +
+		"as for an agent. A wait (ci wait commit=<sha>) is called again until its verdict is final, --max-wait " +
+		"at most. The answer goes to stdout, a tool's error to stderr. The exit status: 0 done (a wait: END " +
+		"success, or MET of a step or a stall), 1 the tool or the server answered an error, 2 a wait ended otherwise (END failure, " +
+		"killed..., MET failed, or NEVER), 3 a wait reached --max-wait. The server and token come from the same places as for " +
 		"woodpecker-cli mcp.",
-	Flags: []cli.Flag{
-		&cli.BoolFlag{Name: "readonly", Usage: "use the server that offers no tool that changes anything", Sources: cli.EnvVars("STRATIM_MCP_READONLY")},
-		&cli.StringFlag{Name: "repo", Usage: "the repo of the checkout, owner/name, instead of its remotes upstream and origin", Sources: cli.EnvVars("STRATIM_REPO")},
+	Flags: append(bridgeFlags(),
 		&cli.StringFlag{Name: "json", Usage: "the arguments as a JSON object; name=value pairs after the tool override them"},
-	},
+		&cli.DurationFlag{Name: "max-wait", Usage: "how long a wait may take in all", Value: defaultMaxWait, Sources: cli.EnvVars("STRATIM_CI_MAX_WAIT")},
+	),
 	Action: runCI,
 }
 
+// The exit statuses of ci.
+const (
+	exitError    = 1
+	exitFailed   = 2
+	exitTimedOut = 3
+)
+
+// defaultMaxWait is how long a wait of ci takes at most unless told.
+const defaultMaxWait = 2 * time.Hour
+
+// quickWait is a call of a wait that answered WAIT sooner than this: the
+// next waits a pause, so that a server that answers at once, as one that
+// stops does, is not asked again at once.
+const quickWait = 5 * time.Second
+
 func runCI(ctx context.Context, c *cli.Command) error {
-	endpoint, err := config.Resolve(ctx, c)
-	if err != nil {
-		return err
-	}
-	b := &Bridge{
-		Server: endpoint.Server, Token: endpoint.Token, ReadOnly: c.Bool("readonly"), Repo: c.String("repo"),
-		Transport: newTransport(c.Bool("skip-verify")),
-	}
-	return ci(ctx, b, c.Args().Slice(), c.String("json"), os.Stdout, os.Stderr)
+	b := newBridge(ctx, c)
+	return CI(ctx, b, Call{Args: c.Args().Slice(), JSON: c.String("json"), MaxWait: c.Duration("max-wait")}, os.Stdout, os.Stderr)
 }
 
-// ci lists the tools, or calls the one args name with the arguments after it
-// and in raw, a JSON object, and prints its answer to out; the waits of a
-// wait that is not final go to progress.
-func ci(ctx context.Context, b *Bridge, args []string, raw string, out, progress io.Writer) error {
+// Call is what ci is asked: a tool and its name=value arguments, those in
+// JSON, and how long a wait may take in all.
+type Call struct {
+	Args    []string
+	JSON    string
+	MaxWait time.Duration
+}
+
+// CI lists the tools, or calls the one the call names, and prints its
+// answer to out; a tool's error, and the waits of a wait that is not final,
+// go to errOut. A wait ends with the exit status of its verdict.
+func CI(ctx context.Context, b *Bridge, call Call, out, errOut io.Writer) error {
+	args := call.Args
 	tools, err := b.Tools(ctx)
 	if err != nil {
 		return err
@@ -90,26 +108,77 @@ func ci(ctx context.Context, b *Bridge, args []string, raw string, out, progress
 		}
 		return fmt.Errorf("no tool %s the token may call; the tools: %s", args[0], strings.Join(names, ", "))
 	}
-	call, err := toolArgs(&tools[i], args[1:], raw)
+	toolCall, err := toolArgs(&tools[i], args[1:], call.JSON)
 	if err != nil {
 		return err
 	}
+	if name != verdict.WaitTool {
+		res, err := b.CallTool(ctx, name, toolCall)
+		if err != nil {
+			return err
+		}
+		return answer(res, out, errOut)
+	}
+	return wait(ctx, b, toolCall, call.MaxWait, out, errOut)
+}
+
+// answer prints the answer of a tool: to out, or of an error to errOut and
+// exit status 1.
+func answer(res *ToolResult, out, errOut io.Writer) error {
+	if res.IsError {
+		_, _ = fmt.Fprintln(errOut, res.Text)
+		return cli.Exit("", exitError)
+	}
+	_, _ = fmt.Fprintln(out, res.Text)
+	return nil
+}
+
+// wait calls ci_wait until its verdict is final, maxWait at most, and ends
+// with the exit status of the verdict.
+func wait(ctx context.Context, b *Bridge, args map[string]any, maxWait time.Duration, out, errOut io.Writer) error {
+	if maxWait <= 0 {
+		maxWait = defaultMaxWait
+	}
+	deadline := time.Now().Add(maxWait)
+	pause := retryFirst
 	for {
-		res, err := b.CallTool(ctx, name, call)
+		started := time.Now()
+		res, err := b.CallTool(ctx, verdict.WaitTool, args)
 		if err != nil {
 			return err
 		}
 		first, _, _ := strings.Cut(res.Text, "\n")
-		if name == verdict.WaitTool && !res.IsError && strings.HasPrefix(first, verdict.Wait) {
-			_, _ = fmt.Fprintln(progress, first)
-			continue
+		if res.IsError || !verdict.IsWait(first) {
+			if err := answer(res, out, errOut); err != nil {
+				return err
+			}
+			return waitExit(first)
 		}
-		_, _ = fmt.Fprintln(out, res.Text)
-		if res.IsError {
-			return cli.Exit("", 1)
+		_, _ = fmt.Fprintln(errOut, first)
+		if !time.Now().Before(deadline) {
+			_, _ = fmt.Fprintf(errOut, "the wait took --max-wait %s and did not end\n", maxWait)
+			return cli.Exit("", exitTimedOut)
 		}
+		if time.Since(started) < quickWait {
+			if !sleep(ctx, min(pause, time.Until(deadline))) {
+				return ctx.Err()
+			}
+			pause = min(retryGrowth*pause, retryMax)
+		} else {
+			pause = retryFirst
+		}
+	}
+}
+
+// waitExit is the exit of a wait by its final verdict: none for END
+// success and a MET other than of failed, exitFailed for the others.
+func waitExit(line string) error {
+	word, rest, _ := strings.Cut(line, " ")
+	what, _, _ := strings.Cut(rest, " ")
+	if word == verdict.Met && what != "failed" || word == verdict.End && what == "success" {
 		return nil
 	}
+	return cli.Exit("", exitFailed)
 }
 
 // listTools prints each tool, without ci_, and its arguments.
@@ -145,6 +214,11 @@ func toolArgs(t *ToolInfo, pairs []string, raw string) (map[string]any, error) {
 		n, v, ok := strings.Cut(pair, "=")
 		if !ok || n == "" {
 			return nil, fmt.Errorf("%s: want name=value", pair)
+		}
+		if v == "" {
+			// an empty value is a command substitution that failed, more
+			// likely than an argument meant to be empty
+			return nil, fmt.Errorf("%s: no value; leave the argument out instead", n)
 		}
 		p, known := t.InputSchema.Properties[n]
 		if !known {

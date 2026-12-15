@@ -59,6 +59,12 @@ func Final(line string) bool {
 	return word == End || word == Met || word == Never
 }
 
+// IsWait tells whether a verdict is WAIT: not yet, ask again.
+func IsWait(line string) bool {
+	word, _, _ := strings.Cut(line, " ")
+	return word == Wait
+}
+
 // Ended tells whether a pipeline of the status ended: the statuses no
 // pipeline leaves, as model.StatusValue.IsDone has them.
 func Ended(status string) bool {

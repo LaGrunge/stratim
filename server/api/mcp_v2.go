@@ -265,6 +265,10 @@ func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.P
 	if !b.CanRestart() {
 		return nil, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
 	}
+	// a refused reason is not recorded
+	if len(reason) > cancelReasonMaxLen {
+		return nil, badRequest("reason: want at most %d bytes", cancelReasonMaxLen)
+	}
 	audit := "ci_cancel"
 	if reason != "" {
 		audit += ": " + reason

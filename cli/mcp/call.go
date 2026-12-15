@@ -15,7 +15,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -104,11 +103,7 @@ func (b *Bridge) request(ctx context.Context, method string, params any) (json.R
 	if err != nil {
 		return nil, err
 	}
-	var out bytes.Buffer
-	b.writeMu.Lock()
-	b.out = &out
-	b.writeMu.Unlock()
-	b.handle(ctx, message{ID: id, Method: method, Params: p}, body)
+	data := b.handle(ctx, message{ID: id, Method: method, Params: p}, body)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -118,7 +113,7 @@ func (b *Bridge) request(ctx context.Context, method string, params any) (json.R
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &answer); err != nil {
+	if err := json.Unmarshal(data, &answer); err != nil {
 		return nil, fmt.Errorf("the server answered what is not JSON-RPC: %w", err)
 	}
 	if answer.Error != nil {
