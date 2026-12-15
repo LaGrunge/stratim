@@ -137,7 +137,7 @@ func runUI(args []string) error {
 	if len(pr.order) == 0 {
 		return fmt.Errorf("no measure in %s", *prDir)
 	}
-	ms := make([]metric.Metric, 0, len(pr.order)*len(bases))
+	ms := make([]metric.Metric, 0, len(pr.order)*max(len(bases), 1))
 	var missing []string
 	for _, name := range pr.order {
 		for _, m := range against("ui", name, name, pr.units[name], pr.budgets[name], bases, pr.values[name]) {
@@ -150,13 +150,12 @@ func runUI(args []string) error {
 		}
 	}
 	tellMissing(ms)
-	if err := report(*out, "ui", *runs, l, ms); err != nil {
-		return err
-	}
-	err = failures(ms)
+	// the verdict first: an error writing the measures does not hide it
+	verdict := failures(ms)
+	var lost error
 	if len(missing) > 0 {
 		// a test that failed before it measured: its page broke
-		err = errors.Join(err, fmt.Errorf("measures missing: %s", strings.Join(missing, ", ")))
+		lost = fmt.Errorf("measures missing: %s", strings.Join(missing, ", "))
 	}
-	return err
+	return errors.Join(report(*out, "ui", *runs, l, ms), verdict, lost)
 }

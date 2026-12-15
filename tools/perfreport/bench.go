@@ -73,7 +73,7 @@ func readBenchFile(path string) (map[string][]float64, []string, error) {
 // each base's of the same name: a benchmark a base does not have yet has
 // no base there.
 func benchMetrics(bases []measured, pr map[string][]float64, order []string) []metric.Metric {
-	ms := make([]metric.Metric, 0, len(order)*len(bases))
+	ms := make([]metric.Metric, 0, len(order)*max(len(bases), 1))
 	for _, name := range order {
 		ms = append(ms, against("bench", name, strings.TrimPrefix(name, "Benchmark"), "ns/op", 0, bases, pr[name])...)
 	}
@@ -114,8 +114,7 @@ func runBench(args []string) error {
 	}
 	tellMissing(ms)
 	slices.SortStableFunc(ms, func(a, b metric.Metric) int { return strings.Compare(a.Name, b.Name) })
-	if err := report(*out, "bench", *runs, l, ms); err != nil {
-		return err
-	}
-	return failures(ms)
+	// the verdict first: an error writing the measures does not hide it
+	verdict := failures(ms)
+	return errors.Join(report(*out, "bench", *runs, l, ms), verdict)
 }

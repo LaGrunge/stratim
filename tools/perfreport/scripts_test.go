@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 // scriptRepo is a repository with the perf scripts of this tree and an
 // origin: commits anchor, weekly and main on main, and off on a branch.
 type scriptRepo struct {
-	src                         string
+	src, origin                 string
 	anchor, weekly, head, other string
 }
 
@@ -60,6 +60,7 @@ func newScriptRepo(t *testing.T) *scriptRepo {
 	root := t.TempDir()
 	r := &scriptRepo{src: filepath.Join(root, "src")}
 	origin := filepath.Join(root, "origin.git")
+	r.origin = origin
 	git := func(dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", args...)
@@ -77,7 +78,7 @@ func newScriptRepo(t *testing.T) *scriptRepo {
 	git(root, "init", "--quiet", "--bare", "--initial-branch=main", origin)
 	require.NoError(t, os.MkdirAll(filepath.Join(r.src, "scripts"), 0o755))
 	git(r.src, "init", "--quiet", "--initial-branch=main")
-	for _, name := range []string{"perf-bases.sh", "perf-sides.sh", "perf-anchor-check.sh"} {
+	for _, name := range []string{"perf-bases.sh", "perf-git.sh", "perf-anchor-check.sh"} {
 		data, err := os.ReadFile(filepath.Join("../../scripts", name))
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(r.src, "scripts", name), data, 0o755))
@@ -137,11 +138,23 @@ func TestPerfBasesScript(t *testing.T) {
 		return string(data)
 	}
 
+	names := func(dir string) string {
+		data, err := os.ReadFile(filepath.Join(dir, "names"))
+		require.NoError(t, err)
+		return string(data)
+	}
+
 	dir := filepath.Join(t.TempDir(), "pr")
 	out, err := r.run(t, nil, "perf-bases.sh", dir)
 	require.NoError(t, err, out)
 	assert.Equal(t, "main "+r.head+"\n", read(dir))
+	assert.Equal(t, "main\n", names(dir))
 	assert.Equal(t, r.head, head(t, filepath.Join(dir, "main")))
+
+	// a directory with something in it is refused, not checked out over
+	out, err = r.run(t, nil, "perf-bases.sh", dir)
+	require.Error(t, err)
+	assert.Contains(t, out, "is not empty")
 
 	now := time.Now()
 	nights := []woodpecker.PipelineView{}
@@ -161,6 +174,7 @@ func TestPerfBasesScript(t *testing.T) {
 	out, err = r.run(t, env, "perf-bases.sh", dir)
 	require.NoError(t, err, out)
 	assert.Equal(t, "cron perf-bench/nightly\nweekly "+r.weekly+"\nanchor "+r.anchor+"\n", read(dir))
+	assert.Equal(t, "weekly\nanchor\n", names(dir))
 	assert.Equal(t, r.weekly, head(t, filepath.Join(dir, "weekly")))
 	assert.Equal(t, r.anchor, head(t, filepath.Join(dir, "anchor")))
 
@@ -170,6 +184,7 @@ func TestPerfBasesScript(t *testing.T) {
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "warning: no weekly base: no green night of perf-bench/nightly on main a week old or older")
 	assert.Equal(t, "cron perf-bench/nightly\nnone weekly no green night of perf-bench/nightly on main a week old or older\nanchor "+r.anchor+"\n", read(dir))
+	assert.Equal(t, "anchor\n", names(dir))
 	assert.NoDirExists(t, filepath.Join(dir, "weekly"))
 
 	env["STRATIM_API_URL"] = ""
@@ -196,4 +211,45 @@ func TestPerfAnchorCheckScript(t *testing.T) {
 	out, err = r.run(t, nil, "perf-anchor-check.sh")
 	require.Error(t, err)
 	assert.Contains(t, out, "is not a whole commit")
+
+	require.NoError(t, os.WriteFile(filepath.Join(r.src, "scripts", "perf-anchor"), []byte("# only a comment\n\n"), 0o644))
+	out, err = r.run(t, nil, "perf-anchor-check.sh")
+	require.Error(t, err)
+	assert.Contains(t, out, `error: scripts/perf-anchor: "" is not a whole commit`)
+}
+
+// TestPerfScriptsShallow: in a shallow clone, as CI's, the bases and the
+// anchor are fetched, and no history the clone had is cut.
+func TestPerfScriptsShallow(t *testing.T) {
+	r := newScriptRepo(t)
+	r.setAnchor(t, r.anchor)
+	clone := filepath.Join(t.TempDir(), "clone")
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoErrorf(t, err, "git %v: %s", args, out)
+		return strings.TrimSpace(string(out))
+	}
+	git("clone", "--quiet", "--depth=1", "--branch=off", "file://"+r.origin, clone)
+	require.NoError(t, os.MkdirAll(filepath.Join(clone, "scripts"), 0o755))
+	for _, name := range []string{"perf-bases.sh", "perf-git.sh", "perf-anchor-check.sh", "perf-anchor"} {
+		data, err := os.ReadFile(filepath.Join(r.src, "scripts", name))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(clone, "scripts", name), data, 0o755))
+	}
+	before := git("-C", clone, "rev-list", "--count", "HEAD")
+	shallow := &scriptRepo{src: clone}
+
+	dir := filepath.Join(t.TempDir(), "bases")
+	out, err := shallow.run(t, nil, "perf-bases.sh", dir)
+	require.NoError(t, err, out)
+	assert.Equal(t, r.head, head(t, filepath.Join(dir, "main")))
+	assert.Equal(t, before, git("-C", clone, "rev-list", "--count", "HEAD"), "the clone's history is whole")
+	assert.Equal(t, "true", git("-C", clone, "rev-parse", "--is-shallow-repository"))
+
+	out, err = shallow.run(t, nil, "perf-anchor-check.sh")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "is a commit of main")
 }

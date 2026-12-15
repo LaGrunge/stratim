@@ -217,7 +217,9 @@ type PipelineFindOptions struct {
 	Events []string
 	// Author is the login of the author.
 	Author string
-	// Cron is the name of the cron that made the pipelines.
+	// Cron is the name of the cron that made the pipelines, matched whole;
+	// its case counts as the server database's collation tells: MariaDB
+	// and MySQL ignore it, Postgres and SQLite do not.
 	Cron string
 	// Number selects the pipeline with the number, of the one repo given:
 	// a page with it alone, or an empty one.

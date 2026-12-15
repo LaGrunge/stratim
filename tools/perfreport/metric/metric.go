@@ -69,6 +69,11 @@ func (m Metric) Excused() bool {
 // Failed tells whether the measure fails the build.
 func (m Metric) Failed() bool { return (m.OverBudget() && !m.Excused()) || m.Regressed() }
 
+// PointVersion is the version of the format of a Point: it grows when the
+// meaning of a field changes (not when a field is added), so that a series
+// tells old points from new.
+const PointVersion = 1
+
 // Spread is how the runs of a measure spread: how many there are and
 // their quartiles.
 type Spread struct {
@@ -82,6 +87,9 @@ type Spread struct {
 // run apart from another (the repo, pipeline, cron and machine) and how it
 // ran (Params). A series is of the repo, cron, group and name.
 type Point struct {
+	// V is the version of the format of the point, PointVersion when it
+	// was written.
+	V        int    `json:"v"`
 	Repo     string `json:"repo,omitempty"`
 	Pipeline int64  `json:"pipeline,omitempty"`
 	Cron     string `json:"cron,omitempty"`

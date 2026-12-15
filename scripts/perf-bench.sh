@@ -81,4 +81,5 @@ printf 'count=%s\nbenchtime=%s\nscale=%s\n' "$COUNT" "$BENCHTIME" "${PERF_SCALE:
 perf_turns "$COUNT" run
 
 cd "$SRC"
-go run ./tools/perfreport bench -runs "$RUNS_DIR" -out "$OUT"
+# the commit measured, as a night's series keeps it: this tree's
+CI_COMMIT_SHA="${CI_COMMIT_SHA:-$(git rev-parse HEAD)}" go run ./tools/perfreport bench -runs "$RUNS_DIR" -out "$OUT"

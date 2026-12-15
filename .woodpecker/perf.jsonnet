@@ -147,5 +147,5 @@ local server = [
   // the anchor of the nights, moved by a pull request: a commit of main
   'perf-anchor': s.workflow([
     ci.goStep('anchor', ['./scripts/perf-anchor-check.sh']),
-  ], { when: [s.when.pull_request() + { path: ['scripts/perf-anchor', 'scripts/perf-anchor-check.sh'] }] }),
+  ], { when: [s.when.pull_request() + { path: ['scripts/perf-anchor', 'scripts/perf-anchor-check.sh', 'scripts/perf-git.sh'] }] }),
 }

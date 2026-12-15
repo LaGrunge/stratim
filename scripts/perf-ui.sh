@@ -78,5 +78,6 @@ perf_turns "$RUNS" run
 
 if command -v go >/dev/null; then
   cd "$SRC"
-  go run ./tools/perfreport ui -runs "$RUNS_DIR" -out "$OUT"
+  # the commit measured, as a night's series keeps it: this tree's
+  CI_COMMIT_SHA="${CI_COMMIT_SHA:-$(git rev-parse HEAD)}" go run ./tools/perfreport ui -runs "$RUNS_DIR" -out "$OUT"
 fi

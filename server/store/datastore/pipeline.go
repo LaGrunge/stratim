@@ -97,7 +97,10 @@ func (s storage) PipelineCheckoutUpdate(p *model.Pipeline) error {
 // PipelineFind finds the pipelines of a repo a query selects, newest first
 // (oldest first with Oldest). Branch, Commit, PullRequest, Statuses, Events,
 // Author and Cron each have an index of (repo_id, field), Number the unique
-// one of (repo_id, number); the id of a row is in each of them too.
+// one of (repo_id, number). On MariaDB and MySQL (InnoDB) and on SQLite the
+// id of a row is in each of them too, so that newest first is an ordered
+// read of the index; on Postgres it is not, and the rows the index finds
+// are sorted by id.
 // HeadBranch has two, see pipelinesOfHeadBranch. Author is an exact match of
 // the login, as cased as the collation of the database tells: MariaDB and
 // MySQL ignore case, Postgres and sqlite do not.

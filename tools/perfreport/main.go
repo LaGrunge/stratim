@@ -26,13 +26,15 @@
 //	    each in DIR beside the pull request's (pr)
 //	perfreport bases -out FILE -main COMMIT
 //	perfreport bases -out FILE -night -cron NAME [-anchor FILE]
+//	perfreport bases -names FILE | -commit NAME FILE
 //	    writes the list of bases scripts/perf-bases.sh checks out: main of
 //	    a pull request; or a night's, the last green night of the cron
 //	    NAME on main a week old or older, read from API v2 of the Stratim
 //	    API (STRATIM_API_URL, STRATIM_API_TOKEN, CI_REPO_ID; a night
 //	    without them fails), and the anchor, the commit of FILE
 //	    (scripts/perf-anchor). Without a weekly base it warns, and the
-//	    night has the anchor only
+//	    night has the anchor only. -names and -commit print what the
+//	    scripts read of a list: the names of its bases, the commit of one
 //	perfreport comment -in DIR -section NAME
 //	    prints the measures of DIR as Markdown and puts them in the
 //	    section NAME of the pull request's speed comment, when

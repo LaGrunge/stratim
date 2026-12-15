@@ -8,3 +8,4 @@ when:
   path:
   - scripts/perf-anchor
   - scripts/perf-anchor-check.sh
+  - scripts/perf-git.sh

@@ -177,8 +177,12 @@ func compared(group, name, unit string, budget float64, b base, values, pr []flo
 }
 
 // against are the measures of the pull request's values against each
-// base's of the key, in the order of the bases.
+// base's of the key, in the order of the bases; without bases, one
+// without a base.
 func against(group, key, name, unit string, budget float64, bases []measured, pr []float64) []metric.Metric {
+	if len(bases) == 0 {
+		return []metric.Metric{compared(group, name, unit, budget, base{}, nil, pr)}
+	}
 	ms := make([]metric.Metric, 0, len(bases))
 	for _, b := range bases {
 		ms = append(ms, compared(group, name, unit, budget, b.base, b.values[key], pr))

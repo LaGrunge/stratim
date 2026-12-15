@@ -5566,7 +5566,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "the name of the cron that made the pipelines, e.g. perf-bench/nightly",
+                        "description": "the name of the cron that made the pipelines, e.g. perf-bench/nightly, matched whole; its case counts as the database's collation tells: MariaDB and MySQL ignore it, Postgres and SQLite do not",
                         "name": "cron",
                         "in": "query"
                     },
