@@ -35,8 +35,8 @@ const checkoutStepPrefix = "checkout-"
 // are tried three times. A submodule where the workflow's own repository
 // lies, or inside it, is left out, and that place must stay empty.
 const checkoutScript = `case "$CI_WORKSPACE" in
-  */"$CHECKOUT_WORKSPACE_PATH") base="${CI_WORKSPACE%/"$CHECKOUT_WORKSPACE_PATH"}" ;;
-  *) echo "checkout: this backend runs the workflow out of a workspace base; clone the repository in a step" >&2; exit 1 ;;
+	*/"$CHECKOUT_WORKSPACE_PATH") base="${CI_WORKSPACE%/"$CHECKOUT_WORKSPACE_PATH"}" ;;
+	*) echo "checkout: this backend runs the workflow out of a workspace base; clone the repository in a step" >&2; exit 1 ;;
 esac
 dir="$base/$CHECKOUT_PATH"
 mkdir -p "$dir"
@@ -51,25 +51,25 @@ retry git fetch -q --no-tags $depth origin "$CHECKOUT_SHA"
 git checkout -q --force FETCH_HEAD
 echo "$CHECKOUT_REMOTE at $(git rev-parse HEAD) in $dir"
 if [ "$CHECKOUT_SUBMODULES" = true ] && [ -f .gitmodules ]; then
-  git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d' ' -f2- >.git/checkout-submodules
-  set -f
-  set --
-  while IFS= read -r p; do
-    out=""
-    for s in $CHECKOUT_SUBMODULES_SKIP; do if [ "$s" = "$p" ]; then out=1; fi; done
-    if [ -n "$CHECKOUT_OWN" ]; then
-      case "$CHECKOUT_OWN/" in "$p"/*) out=1 ;; esac
-      case "$p/" in "$CHECKOUT_OWN"/*) out=1 ;; esac
-    fi
-    if [ -n "$out" ]; then echo "submodule $p left out"; else set -- "$@" "$p"; fi
-  done <.git/checkout-submodules
-  for s in $CHECKOUT_SUBMODULES_SKIP; do grep -qxF "$s" .git/checkout-submodules || echo "warning: $s is no submodule of the repository"; done
-  set +f
-  if [ $# -gt 0 ]; then retry git submodule update --init --recursive --jobs 4 $depth -- "$@"; fi
+	git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d' ' -f2- >.git/checkout-submodules
+	set -f
+	set --
+	while IFS= read -r p; do
+		out=""
+		for s in $CHECKOUT_SUBMODULES_SKIP; do if [ "$s" = "$p" ]; then out=1; fi; done
+		if [ -n "$CHECKOUT_OWN" ]; then
+			case "$CHECKOUT_OWN/" in "$p"/*) out=1 ;; esac
+			case "$p/" in "$CHECKOUT_OWN"/*) out=1 ;; esac
+		fi
+		if [ -n "$out" ]; then echo "submodule $p left out"; else set -- "$@" "$p"; fi
+	done <.git/checkout-submodules
+	for s in $CHECKOUT_SUBMODULES_SKIP; do grep -qxF "$s" .git/checkout-submodules || echo "warning: $s is no submodule of the repository"; done
+	set +f
+	if [ $# -gt 0 ]; then retry git submodule update --init --recursive --jobs 4 $depth -- "$@"; fi
 fi
 if [ -n "$CHECKOUT_OWN" ] && [ -n "$(ls -A "$CHECKOUT_OWN" 2>/dev/null)" ]; then
-  echo "checkout: $CHECKOUT_OWN, where the workflow's own repository goes, holds files of this one" >&2
-  exit 1
+	echo "checkout: $CHECKOUT_OWN, where the workflow's own repository goes, holds files of this one" >&2
+	exit 1
 fi`
 
 // checkoutStage is the stage that clones the workflow's checkouts that
