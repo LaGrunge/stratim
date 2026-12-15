@@ -209,6 +209,17 @@ func setupJWTSecret(_store store.Store) (string, error) {
 	return jwtSecret, nil
 }
 
+// setupJobs is the runner of the background jobs, every kind handled: a
+// kind is handled here, and its producers are given the runner as a
+// jobs.Enqueuer.
+func setupJobs(s store.Store, registerer prometheus.Registerer) (*jobs.Runner, error) {
+	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
+	if err != nil {
+		return nil, err
+	}
+	return runner, nil
+}
+
 func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s store.Store) (err error) {
 	// services
 	server.Config.Services.Logs = logging.New()
@@ -275,7 +286,9 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
 	bg.Add(server.Config.Services.Statuses.Wait)
 	// the background jobs: their kinds are handled before the server runs it
-	server.Config.Services.Jobs = jobs.New(s, jobs.Options{})
+	if server.Config.Services.Jobs, err = setupJobs(s, prometheus.DefaultRegisterer); err != nil {
+		return fmt.Errorf("could not setup the background jobs: %w", err)
+	}
 
 	// agents
 	server.Config.Agent.DisableUserRegisteredAgentRegistration = c.Bool("disable-user-agent-registration")

@@ -26,12 +26,13 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// The columns a failed job queued again takes from the new one.
-var jobRequeueCols = []string{"job_key", "payload", "state", "run_at", "attempts", "error", "updated"}
+// The columns a failed job queued again takes from the new one: its
+// failures counted anew, its attempts not, which stay a fencing token.
+var jobRequeueCols = []string{"job_key", "payload", "state", "run_at", "failures", "error", "updated"}
 
 // JobEnqueue stores a job unless one of its kind and key is stored
 // already: false then. One that failed is queued again with it instead,
-// its attempts counted anew: true.
+// its failures counted anew: true.
 func (s storage) JobEnqueue(job *model.Job) (bool, error) {
 	job.KeyHash = model.JobKeyHash(job.Key)
 	created := false
@@ -86,7 +87,7 @@ func (s storage) claimTxOptions() *sql.TxOptions {
 // JobsClaim takes at most limit jobs of kinds due at now (unix
 // milliseconds), pending ones whose turn came first, then running ones
 // whose lease expired, the earliest first, leasing them until; each counts
-// an attempt. Rows another server is taking meanwhile are skipped, not
+// an attempt, and a lease expired a failure. Rows another server is taking meanwhile are skipped, not
 // waited for.
 func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error) {
 	if len(kinds) == 0 || limit <= 0 {
@@ -147,12 +148,17 @@ func (s storage) claimState(sess *xorm.Session, state model.JobState, kinds []st
 	if err := sess.In("id", ids).Asc("run_at", "id").Find(&due); err != nil {
 		return nil, lockErr(err)
 	}
+	// a running job due lost its lease: the run that held it failed
+	failed := 0
+	if state == model.JobRunning {
+		failed = 1
+	}
 	claimed := make([]*model.Job, 0, len(due))
 	for _, job := range due {
 		// as listed: another took it since only where rows are not locked
-		res, err := sess.Exec(`UPDATE jobs SET state = ?, run_at = ?, attempts = attempts + 1, updated = ?
+		res, err := sess.Exec(`UPDATE jobs SET state = ?, run_at = ?, attempts = attempts + 1, failures = failures + ?, updated = ?
 WHERE id = ? AND state = ? AND run_at = ? AND attempts = ?`,
-			model.JobRunning, until, now, job.ID, job.State, job.RunAt, job.Attempts)
+			model.JobRunning, until, failed, now, job.ID, job.State, job.RunAt, job.Attempts)
 		if err != nil {
 			return nil, lockErr(err)
 		}
@@ -166,6 +172,7 @@ WHERE id = ? AND state = ? AND run_at = ? AND attempts = ?`,
 		job.State = model.JobRunning
 		job.RunAt = until
 		job.Attempts++
+		job.Failures += failed
 		job.Updated = now
 		claimed = append(claimed, job)
 	}
@@ -193,13 +200,14 @@ func (s storage) JobDone(job *model.Job) (bool, error) {
 }
 
 // JobRetry puts the job its attempt ran back to wait until runAt (unix
-// milliseconds), with why it failed: false if the lease was lost.
+// milliseconds), with why it failed and its failures: false if the lease
+// was lost.
 func (s storage) JobRetry(job *model.Job, runAt, now int64, reason string) (bool, error) {
 	return s.jobSettle(job, model.JobPending, runAt, now, reason)
 }
 
-// JobFail gives up the job its attempt ran, with why: false if the lease
-// was lost.
+// JobFail gives up the job its attempt ran, with why and its failures:
+// false if the lease was lost.
 func (s storage) JobFail(job *model.Job, now int64, reason string) (bool, error) {
 	return s.jobSettle(job, model.JobFailed, now, now, reason)
 }
@@ -207,8 +215,8 @@ func (s storage) JobFail(job *model.Job, now int64, reason string) (bool, error)
 func (s storage) jobSettle(job *model.Job, state model.JobState, runAt, now int64, reason string) (bool, error) {
 	held, err := s.jobHeld(func() (int64, error) {
 		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
-			Cols("state", "run_at", "error", "updated").
-			Update(&model.Job{State: state, RunAt: runAt, Error: reason, Updated: now})
+			Cols("state", "run_at", "failures", "error", "updated").
+			Update(&model.Job{State: state, RunAt: runAt, Failures: job.Failures, Error: reason, Updated: now})
 	})
 	if held {
 		job.State, job.RunAt, job.Error, job.Updated = state, runAt, reason, now

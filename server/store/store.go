@@ -382,9 +382,10 @@ type JobStore interface {
 	JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error)
 	// JobDone deletes the job its attempt ran.
 	JobDone(*model.Job) (bool, error)
-	// JobRetry puts the job back to wait until runAt, with why it failed.
+	// JobRetry puts the job back to wait until runAt, with why it failed
+	// and its Failures.
 	JobRetry(job *model.Job, runAt, now int64, reason string) (bool, error)
-	// JobFail gives the job up, with why.
+	// JobFail gives the job up, with why and its Failures.
 	JobFail(job *model.Job, now int64, reason string) (bool, error)
 	// JobsPurge deletes at most limit jobs failed before, telling how many.
 	JobsPurge(before int64, limit int) (int64, error)

@@ -16,28 +16,46 @@ package jobs
 
 import (
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-var (
+// metrics are those of a Runner.
+type metrics struct {
 	// The runs of jobs, by kind and outcome: done, retry, failed,
 	// stopped or unhandled.
-	runsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "woodpecker",
-		Name:      "job_runs_total",
-		Help:      "Runs of background jobs, by kind and outcome: done, retry, failed, stopped or unhandled.",
-	}, []string{"kind", "outcome"})
+	runsTotal *prometheus.CounterVec
 	// How long the runs of jobs took, by kind.
-	runSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: "woodpecker",
-		Name:      "job_run_duration_seconds",
-		Help:      "How long runs of background jobs took, by kind.",
-		Buckets:   []float64{.01, .05, .1, .5, 1, 5, 10, 30, 60, 120},
-	}, []string{"kind"})
+	runSeconds *prometheus.HistogramVec
 	// The claims of jobs that failed.
-	claimErrors = promauto.NewCounter(prometheus.CounterOpts{
-		Namespace: "woodpecker",
-		Name:      "job_claim_errors_total",
-		Help:      "Claims of background jobs that failed.",
-	})
-)
+	claimErrors prometheus.Counter
+}
+
+// newMetrics makes the metrics of a Runner, registered with reg unless it
+// is nil.
+func newMetrics(reg prometheus.Registerer) (*metrics, error) {
+	m := &metrics{
+		runsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "woodpecker",
+			Name:      "job_runs_total",
+			Help:      "Runs of background jobs, by kind and outcome: done, retry, failed, stopped or unhandled.",
+		}, []string{"kind", "outcome"}),
+		runSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: "woodpecker",
+			Name:      "job_run_duration_seconds",
+			Help:      "How long runs of background jobs took, by kind.",
+			Buckets:   []float64{.01, .05, .1, .5, 1, 5, 10, 30, 60, 120},
+		}, []string{"kind"}),
+		claimErrors: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "woodpecker",
+			Name:      "job_claim_errors_total",
+			Help:      "Claims of background jobs that failed.",
+		}),
+	}
+	if reg != nil {
+		for _, c := range []prometheus.Collector{m.runsTotal, m.runSeconds, m.claimErrors} {
+			if err := reg.Register(c); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return m, nil
+}

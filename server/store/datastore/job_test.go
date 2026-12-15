@@ -139,6 +139,8 @@ func TestJobLeaseExpiredTakenAgain(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, second, 1)
 	assert.Equal(t, 2, second[0].Attempts)
+	assert.Zero(t, first[0].Failures, "taken while pending")
+	assert.Equal(t, 1, second[0].Failures, "the lease expired is a failure")
 
 	// the first run's writes are fenced off
 	held, err := store.JobDone(first[0])
@@ -172,6 +174,7 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 
+	jobs[0].Failures = 1
 	held, err := store.JobRetry(jobs[0], 500, 200, "boom")
 	require.NoError(t, err)
 	require.True(t, held)
@@ -182,8 +185,10 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, 2, jobs[0].Attempts)
+	assert.Equal(t, 1, jobs[0].Failures, "kept as the retry wrote it")
 	assert.Equal(t, "boom", jobs[0].Error)
 
+	jobs[0].Failures = 2
 	held, err = store.JobFail(jobs[0], 600, "given up")
 	require.NoError(t, err)
 	require.True(t, held)
@@ -191,7 +196,8 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, none, "a failed job is not run")
 
-	// queued again: runs anew, with the new payload
+	// queued again: runs anew, with the new payload, its failures counted
+	// anew and its attempts not, the fencing token only growing
 	requeued := newJob("parse", "k", 700)
 	requeued.Payload = []byte(`{"n":2}`)
 	created, err := store.JobEnqueue(requeued)
@@ -200,7 +206,8 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	jobs, err = store.JobsClaim([]string{"parse"}, 700, 1000, 1)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
-	assert.Equal(t, 1, jobs[0].Attempts)
+	assert.Equal(t, 3, jobs[0].Attempts)
+	assert.Zero(t, jobs[0].Failures)
 	assert.JSONEq(t, `{"n":2}`, string(jobs[0].Payload))
 	assert.Empty(t, jobs[0].Error)
 	held, err = store.JobFail(jobs[0], 800, "again")

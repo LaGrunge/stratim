@@ -18,6 +18,13 @@
 // done. A job queued is run at once, in this process; polling the store
 // is what catches the rest: jobs another server queued, retries come due,
 // leases expired.
+//
+// The contract of a kind: its handler is idempotent by the job's key. A
+// job done is deleted, so the same key queued again is run again; a job
+// is queued before what it follows is written (a step's end, say), not in
+// its transaction, and its handler tells "not yet" with an error, run
+// again later. A server that stops in between leaves the job queued, which
+// is safe, and never the write without its job, which would be lost.
 package jobs
 
 import (
@@ -32,6 +39,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -113,7 +121,9 @@ type Handler func(ctx context.Context, job Job) error
 type KindOptions struct {
 	// Timeout is how long a run may take.
 	Timeout time.Duration
-	// MaxAttempts is how many runs a job gets before it is given up.
+	// MaxAttempts is how many runs of a job may fail, its handler erring
+	// or its lease expiring, before it is given up. Runs stopped with the
+	// server do not count.
 	MaxAttempts int
 	// FirstRetry is the wait before the second run, doubling up to
 	// MaxRetry.
@@ -132,6 +142,16 @@ type Options struct {
 	Drain time.Duration
 	// Now is the clock.
 	Now func() time.Time
+	// Registerer takes the metrics of the Runner; none if nil.
+	Registerer prometheus.Registerer
+}
+
+// Enqueuer queues jobs: what a producer is given, rather than the Runner.
+type Enqueuer interface {
+	// Enqueue stores a job of the kind with the key and payload, run
+	// after the delay; false if a job of the kind and key is stored
+	// already.
+	Enqueue(kind, key string, payload any, delay time.Duration) (bool, error)
 }
 
 // errDrained stops the jobs still running when the drain is over.
@@ -172,13 +192,21 @@ type Runner struct {
 	// handled, and a margin
 	lease time.Duration
 
-	kick chan struct{}
-	free chan struct{}
-	wg   sync.WaitGroup
+	kick    chan struct{}
+	free    chan struct{}
+	wg      sync.WaitGroup
+	metrics *metrics
 }
 
-// New makes a Runner of the jobs of s.
-func New(s store.JobStore, opts Options) *Runner {
+var _ Enqueuer = (*Runner)(nil)
+
+// New makes a Runner of the jobs of s; it fails only if its metrics
+// cannot be registered.
+func New(s store.JobStore, opts Options) (*Runner, error) {
+	m, err := newMetrics(opts.Registerer)
+	if err != nil {
+		return nil, err
+	}
 	r := &Runner{
 		store:   s,
 		workers: opts.Workers,
@@ -187,6 +215,7 @@ func New(s store.JobStore, opts Options) *Runner {
 		now:     opts.Now,
 		kinds:   make(map[string]kind),
 		kick:    make(chan struct{}, 1),
+		metrics: m,
 	}
 	if r.workers <= 0 {
 		r.workers = defaultWorkers
@@ -204,7 +233,7 @@ func New(s store.JobStore, opts Options) *Runner {
 	for range r.workers {
 		r.free <- struct{}{}
 	}
-	return r
+	return r, nil
 }
 
 // ErrRunning is a kind handled after Run started: it would never run.
@@ -348,7 +377,7 @@ func (r *Runner) dispatch(ctx, work context.Context, names []string) {
 		now := r.now()
 		jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(r.lease).UnixMilli(), n)
 		if err != nil {
-			claimErrors.Inc()
+			r.metrics.claimErrors.Inc()
 			log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
 		}
 		for i := len(jobs); i < n; i++ {
@@ -386,10 +415,10 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 		// claimed by kind, so a store comparing kinds otherwise: looked at
 		// again later, not lost
 		err = fmt.Errorf("no handler of kind %q", job.Kind)
-	case job.Attempts > k.opts.MaxAttempts:
-		// its leases expired: each run it took ended the server, or ran
-		// past its lease
-		err = Permanent(fmt.Errorf("lease lost %d times: the runs never ended", job.Attempts-1))
+	case job.Failures >= k.opts.MaxAttempts:
+		// the claim counted the lease of the last run expired, a run that
+		// ended the server or ran past its lease
+		err = Permanent(fmt.Errorf("%d runs failed, the last never ended: its lease expired", job.Failures))
 	default:
 		ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
 		err = call(ctx, k.handler, Job{Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts})
@@ -411,18 +440,24 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 		// the server stops: the next runs it again at once
 		outcome = "stopped"
 		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), reason(err))
-	case errors.As(err, &perm) || job.Attempts >= k.opts.MaxAttempts:
+	case errors.As(err, &perm) || job.Failures+1 >= k.opts.MaxAttempts:
 		outcome = "failed"
+		if job.Failures < k.opts.MaxAttempts {
+			// not when the claim gave it up, counted already
+			job.Failures++
+		}
 		held, settleErr = r.store.JobFail(job, now.UnixMilli(), reason(err))
 	default:
 		outcome = "retry"
-		next := now.Add(retryDelay(k.opts, job.Attempts))
+		job.Failures++
+		next := now.Add(retryDelay(k.opts, job.Failures))
 		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), reason(err))
 	}
-	runsTotal.WithLabelValues(job.Kind, outcome).Inc()
-	runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
+	r.metrics.runsTotal.WithLabelValues(job.Kind, outcome).Inc()
+	r.metrics.runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
 
-	logger := log.With().Str("kind", job.Kind).Str("key", job.Key).Int("attempt", job.Attempts).Logger()
+	logger := log.With().Str("kind", job.Kind).Str("key", job.Key).Int("attempt", job.Attempts).
+		Int("failures", job.Failures).Logger()
 	switch {
 	case settleErr != nil:
 		// left to its lease: run again after it
@@ -446,11 +481,11 @@ func call(ctx context.Context, h Handler, job Job) (err error) {
 	return h(ctx, job)
 }
 
-// retryDelay is the wait after the attempt-th run failed: FirstRetry,
+// retryDelay is the wait after the failures-th failed run: FirstRetry,
 // doubling up to MaxRetry.
-func retryDelay(opts KindOptions, attempt int) time.Duration {
+func retryDelay(opts KindOptions, failures int) time.Duration {
 	d := opts.FirstRetry
-	for i := 1; i < attempt && d < opts.MaxRetry; i++ {
+	for i := 1; i < failures && d < opts.MaxRetry; i++ {
 		d *= 2
 	}
 	return min(d, opts.MaxRetry)
