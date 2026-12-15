@@ -16,8 +16,7 @@
 // a webhook answered and made into a pipeline, a workflow waiting in the
 // queue, an agent booting, an event reaching a subscriber, a status
 // reaching the forge, a log line reaching the server, and the time of its
-// HTTP requests, RPCs and queries, and the time to tell an agent that waits
-// that a pipeline ended.
+// HTTP requests, RPCs and queries.
 //
 // The histograms are made when the package loads, so code anywhere can
 // observe them; Register exposes them in /metrics. A Tracker reads them to
@@ -27,7 +26,6 @@ package sli
 import (
 	"errors"
 	"regexp"
-	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -129,15 +127,6 @@ var (
 		"Time of queries to the store, by kind of statement: from asking for a connection to the result, or the first rows of a read.",
 		[]float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5},
 		"op")
-
-	// MCPVerdictLag is the time the server takes to tell an agent that
-	// waits that a pipeline ended: from the hub taking the pipeline's
-	// pipeline.finished event (of a commit, the last of its pipelines') to
-	// the final answer of a ci_wait call that started before it, written;
-	// both on the server's clock.
-	MCPVerdictLag = newHistogram("mcp_verdict_lag_seconds",
-		"Time from a pipeline's end published, on the server's clock, to the final answer of a ci_wait call that started before it.",
-		[]float64{.05, .1, .25, .5, 1, 2, 3, 5, 10, 30, 60, 300})
 )
 
 // collectors are the histograms a pipeline's run observes, in the order
@@ -147,15 +136,17 @@ var collectors = []prometheus.Collector{
 	StateToEvent, EventToForgeStatus, LogLag, HTTP, RPC, DB,
 }
 
-// agentCollectors are the histograms only the calls of agents observe.
-var agentCollectors = []prometheus.Collector{MCPVerdictLag}
+// Register registers the histograms with r. They can be registered with
+// several registries; one that has them already is left as it is.
+func Register(r prometheus.Registerer) error {
+	return RegisterAll(r, collectors...)
+}
 
-// Register registers the histograms with r, and the other collectors
-// given, such as those of MCP. They can be registered with several
-// registries; one that has them already is left as it is.
-func Register(r prometheus.Registerer, more ...prometheus.Collector) error {
+// RegisterAll registers the collectors with r, leaving as they are those
+// it has already.
+func RegisterAll(r prometheus.Registerer, cs ...prometheus.Collector) error {
 	var errs []error
-	for _, c := range slices.Concat(collectors, agentCollectors, more) {
+	for _, c := range cs {
 		if err := r.Register(c); err != nil {
 			if are := (prometheus.AlreadyRegisteredError{}); errors.As(err, &are) {
 				continue
@@ -170,6 +161,11 @@ func Register(r prometheus.Registerer, more ...prometheus.Collector) error {
 // start counts as none.
 func Since(h prometheus.Observer, start, now time.Time) {
 	h.Observe(max(now.Sub(start), 0).Seconds())
+}
+
+// NewHistogram makes a histogram of the server, named stratim_<name>.
+func NewHistogram(name, help string, buckets []float64) prometheus.Histogram {
+	return newHistogram(name, help, buckets)
 }
 
 func newHistogram(name, help string, buckets []float64) prometheus.Histogram {

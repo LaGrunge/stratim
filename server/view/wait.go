@@ -76,7 +76,7 @@ type WaitResult struct {
 	// has it; none when the condition was so already.
 	Event *events.Event `json:"event,omitempty"`
 	// ReadAt is when the read of the pipeline the result tells started, on
-	// the server's clock: what the store had then, it has.
+	// the clock of the events: what the store had then, it has.
 	ReadAt time.Time `json:"-"`
 } //	@name	WaitResult
 
@@ -236,7 +236,8 @@ func (w *waiter) load(seen int64) (*model.Pipeline, error) {
 	key := strconv.FormatInt(w.id, 10) + "@" + strconv.FormatInt(seen, 10)
 	store := w.access.Store()
 	v, err, _ := w.s.loads.Do(key, func() (any, error) {
-		at := time.Now()
+		// on the clock of the events, that of the ends of pipelines
+		at := w.s.Hub.Now()
 		pipeline, err := store.GetPipeline(w.id)
 		if err != nil {
 			return nil, notFoundOr(err)

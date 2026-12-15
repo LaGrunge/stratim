@@ -17,9 +17,11 @@ package pipeline
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
@@ -155,6 +157,42 @@ func TestCancelPendingPipeline(t *testing.T) {
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, pending, nil))
 	s.AssertNotCalled(t, "PipelineCanceledKilled", mock.Anything)
+}
+
+// The end of a cancel is told as of its claim: the event that tells it
+// comes after the workflows are stopped, its end is before.
+func TestCancelEndedAtTheClaim(t *testing.T) {
+	repo := &model.Repo{ID: 1}
+	pending := &model.Pipeline{ID: 1, Status: model.StatusPending}
+	workflow := &model.Workflow{ID: 2, State: model.StatusPending}
+
+	s := store_mocks.NewMockStore(t)
+	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{workflow}, nil).Twice()
+	s.EXPECT().WorkflowSkip(mock.Anything).Return(true, nil).Once()
+	var claimed time.Time
+	s.EXPECT().PipelineCancel(mock.Anything).RunAndReturn(func(*model.Pipeline) (bool, error) {
+		claimed = time.Now()
+		return true, nil
+	}).Once()
+
+	var stopping time.Time
+	scheduler := scheduler_mocks.NewMockScheduler(t)
+	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2"}, false).RunAndReturn(func(context.Context, []string, bool) ([]string, error) {
+		stopping = time.Now()
+		time.Sleep(20 * time.Millisecond) // the workflows take a while to stop
+		return nil, nil
+	}).Once()
+	var published *model.Pipeline
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, repo, mock.Anything).RunAndReturn(func(_ context.Context, _ *model.Repo, p *model.Pipeline) error {
+		published = p
+		return nil
+	}).Once()
+	withScheduler(t, scheduler)
+
+	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, pending, nil))
+	require.NotNil(t, published)
+	assert.False(t, published.EndedAt.Before(claimed), "after the claim")
+	assert.False(t, published.EndedAt.After(stopping), "before the workflows are stopped")
 }
 
 // A pipeline whose workflows all wait, one of them polled by its agent

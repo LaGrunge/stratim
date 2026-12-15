@@ -185,6 +185,10 @@ type Event struct {
 
 	// Cause is what made a step fail, on step.explained.
 	Cause *Cause `json:"cause,omitempty"`
+
+	// EndedAt is, of pipeline.finished, when the server wrote the end, on
+	// its clock, if the writer told it; not sent.
+	EndedAt time.Time `json:"-"`
 } //	@name	Event
 
 // Cause is the first cause a step failed for, as found in its log. Its title

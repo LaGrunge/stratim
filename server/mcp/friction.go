@@ -50,8 +50,8 @@ const (
 	CounterToolCalls     = "agent_tool_calls"
 	CounterToolErrors    = "agent_tool_errors"
 
-	// MissedEndMargin: a pipeline whose end was published at least this
-	// long before the read a WAIT answer tells of started was missed.
+	// MissedEndMargin: a pipeline that ended at least this long before the
+	// read a WAIT answer tells of started was missed.
 	MissedEndMargin = 100 * time.Millisecond
 	// StartTolerance: a final answer of a call that started less than this
 	// after the end tells the time to it.
@@ -69,13 +69,20 @@ const (
 	minSweep       = time.Second
 )
 
-// The metrics of agents of the server, registered with Collectors.
+// The metrics of agents of the server, registered by Setup.
 var (
+	// The time the server takes to tell an agent that waits that a
+	// pipeline ended: from the end (see EndTimes) of the pipeline, of
+	// a commit the last of its pipelines, to the final answer of a ci_wait
+	// call that started before it, written; both on the server's clock.
+	verdictLag = sli.NewHistogram("mcp_verdict_lag_seconds",
+		"Time from a pipeline's end, on the server's clock, to the final answer of a ci_wait call that started before it.",
+		[]float64{.05, .1, .25, .5, 1, 2, 3, 5, 10, 30, 60, 300})
 	waitNoVerdict = sli.NewCounter("mcp_wait_no_verdict_total",
 		"Chains of ci_wait calls of one caller still answered WAIT "+verdict.Duration(NoVerdictAfter)+" after their first call, each counted once.")
 	missedEnd = sli.NewCounter("mcp_missed_end_total",
-		"Answers WAIT of ci_wait about a pipeline whose end the server had published "+MissedEndMargin.String()+
-			" or more before the wait read it.")
+		"Answers WAIT of ci_wait about a pipeline that had ended "+MissedEndMargin.String()+
+			" or more before the wait read it, on the server's clock.")
 	toolCalls = sli.NewCounterVec("mcp_tool_calls_total",
 		"Calls of the tools of MCP, by tool and result: ok, or the code of the error; tool unknown for one refused before it ran.",
 		"tool", "result")
@@ -85,10 +92,32 @@ var (
 		"tool")
 )
 
-// Collectors are the metrics of agents, to register.
-func Collectors() []prometheus.Collector {
-	return []prometheus.Collector{waitNoVerdict, missedEnd, toolCalls, answerBytes}
+// Setup registers the metrics of agents with r, and returns the Friction
+// that measures them with the ends told, and the counters and objectives
+// a report of the server tells of them.
+func Setup(r prometheus.Registerer, ends EndTimes) (*Friction, []sli.Counter, []sli.Objective, error) {
+	if err := sli.RegisterAll(r, verdictLag, waitNoVerdict, missedEnd, toolCalls, answerBytes); err != nil {
+		return nil, nil, nil, err
+	}
+	return NewFriction(ends, DefaultFrictionMetrics()), Counters(), Objectives(), nil
 }
+
+// Objectives are the objectives of agents: the time to tell one that waits
+// that its pipeline ended.
+func Objectives() []sli.Objective {
+	return []sli.Objective{{
+		Name: "agent_learned", Description: "agent waiting told its pipeline ended",
+		Metric: "stratim_mcp_verdict_lag_seconds", Quantile: agentLearnedQuantile, Target: agentLearnedTarget,
+		Source: verdictLag,
+	}}
+}
+
+// agent_learned: 95% within agentLearnedTarget, a bound of a bucket of
+// verdictLag.
+const (
+	agentLearnedQuantile = .95
+	agentLearnedTarget   = 5 * time.Second
+)
 
 // Counters are the counters of agents a report of the objectives tells.
 func Counters() []sli.Counter {
@@ -113,11 +142,6 @@ func Counters() []sli.Counter {
 	}
 }
 
-// Observer is told of each call of a tool as its answer is written.
-type Observer interface {
-	Answered(a Answer)
-}
-
 // Answer is a call of a tool as it is answered.
 type Answer struct {
 	Tool      string
@@ -128,12 +152,12 @@ type Answer struct {
 	Bytes int
 	// Started is when the call started, Written when its answer is written.
 	Started, Written time.Time
-	// Wait is what an answer of ci_wait that succeeded told; nil of others.
-	Wait *waitAnswer
+	// wait is what an answer of ci_wait that succeeded told; nil of others
+	wait *waitAnswer
 }
 
-// EndTimes tell when the server published the end of a pipeline, on its
-// clock; false if it does not know.
+// EndTimes tell when a pipeline ended, on the server's clock: when the
+// server wrote its end, or published it; false if they do not know.
 type EndTimes interface {
 	Ended(pipelineID int64) (time.Time, bool)
 }
@@ -150,7 +174,7 @@ type FrictionMetrics struct {
 // DefaultFrictionMetrics are the metrics of the server.
 func DefaultFrictionMetrics() FrictionMetrics {
 	return FrictionMetrics{
-		VerdictLag: sli.MCPVerdictLag, WaitNoVerdict: waitNoVerdict, MissedEnd: missedEnd,
+		VerdictLag: verdictLag, WaitNoVerdict: waitNoVerdict, MissedEnd: missedEnd,
 		ToolCalls: toolCalls, AnswerBytes: answerBytes,
 	}
 }
@@ -176,7 +200,7 @@ func (f *Friction) Answered(a Answer) {
 		return
 	}
 	f.metrics.AnswerBytes.WithLabelValues(a.Tool).Observe(float64(a.Bytes))
-	if a.Wait != nil {
+	if a.wait != nil {
 		f.observeWait(a)
 	}
 }
@@ -233,10 +257,10 @@ func told(r *view.WaitResult) toldPipeline {
 // observeWait measures an answer of ci_wait: of a final one about pipelines
 // that all ended, the time from the end of the last to the answer, if the
 // call started before it; of WAIT, whether its chain goes on without a
-// verdict for too long, and whether it tells of a pipeline whose end was
-// published before the wait read it.
+// verdict for too long, and whether it tells of a pipeline that had ended
+// before the wait read it.
 func (f *Friction) observeWait(a Answer) {
-	w := a.Wait
+	w := a.wait
 	key := w.target + "|" + w.until
 	switch {
 	case verdict.Final(w.line):
@@ -278,9 +302,9 @@ func (f *Friction) lastEnd(pipelines []toldPipeline) (time.Time, bool) {
 	return last, true
 }
 
-// missed tells whether a pipeline told not ended had its end published
-// MissedEndMargin or more before the read it is told from started: the
-// store had the end before it was published.
+// missed tells whether a pipeline told not ended had ended MissedEndMargin
+// or more before the read it is told from started: the store had its end
+// by then.
 func (f *Friction) missed(pipelines []toldPipeline) bool {
 	if f.ends == nil {
 		return false

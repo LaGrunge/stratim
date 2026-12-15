@@ -17,6 +17,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -35,6 +36,8 @@ func Decline(ctx context.Context, store store.Store, pipeline *model.Pipeline, u
 	if err != nil {
 		return nil, fmt.Errorf("error updating pipeline. %w", err)
 	}
+	// the end is told as of now, not after its workflows are written
+	pipeline.EndedAt = time.Now()
 
 	if pipeline.Workflows, err = store.WorkflowGetTree(pipeline); err != nil {
 		log.Error().Err(err).Msg("cannot build tree from step list")

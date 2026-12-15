@@ -58,10 +58,10 @@ type Objective struct {
 	Selector string
 	Quantile float64
 	Target   time.Duration
-
-	source prometheus.Collector
-	// match tells the series covered by their labels; all if nil.
-	match func(labels map[string]string) bool
+	// Source is the histogram, or the vector of them.
+	Source prometheus.Collector
+	// Match tells the series covered by their labels; all if nil.
+	Match func(labels map[string]string) bool
 }
 
 // DefaultObjectives are the server's objectives.
@@ -72,55 +72,50 @@ func DefaultObjectives() []Objective {
 		{
 			Name: "webhook_ack", Description: "webhook answered",
 			Metric: "stratim_webhook_ack_seconds", Quantile: p95, Target: 200 * time.Millisecond,
-			source: WebhookAck,
+			Source: WebhookAck,
 		},
 		{
 			Name: "webhook_to_pipeline", Description: "webhook made into a pipeline",
 			Metric: "stratim_webhook_to_pipeline_seconds", Quantile: p95, Target: 1500 * time.Millisecond,
-			source: WebhookToPipeline,
+			Source: WebhookToPipeline,
 		},
 		{
 			Name: "pipeline_start_warm", Description: "first workflow started on an agent that was there",
 			Metric: "stratim_pipeline_start_seconds", Selector: `agent="warm"`, Quantile: p95, Target: 5 * time.Second,
-			source: PipelineStart, match: labelIs("agent", AgentWarm),
+			Source: PipelineStart, Match: labelIs("agent", AgentWarm),
 		},
 		{
 			Name: "pipeline_start_cold", Description: "first workflow started on an agent started for it",
 			Metric: "stratim_pipeline_start_seconds", Selector: `agent="cold"`, Quantile: p95, Target: 90 * time.Second,
-			source: PipelineStart, match: labelIs("agent", AgentCold),
+			Source: PipelineStart, Match: labelIs("agent", AgentCold),
 		},
 		{
 			Name: "state_to_event", Description: "state change written to a subscriber",
 			Metric: "stratim_state_to_event_seconds", Quantile: p95, Target: 200 * time.Millisecond,
-			source: StateToEvent,
+			Source: StateToEvent,
 		},
 		{
 			Name: "event_to_forge_status", Description: "workflow state taken by the forge",
 			Metric: "stratim_event_to_forge_status_seconds", Quantile: p95, Target: 3 * time.Second,
-			source: EventToForgeStatus,
+			Source: EventToForgeStatus,
 		},
 		{
 			Name: "log_lag", Description: "log line from the agent stored",
 			Metric: "stratim_log_lag_seconds", Quantile: p95, Target: time.Second,
-			source: LogLag,
+			Source: LogLag,
 		},
 		{
 			Name: "log_lag_p99", Description: "log line from the agent stored, nearly all of them",
 			Metric: "stratim_log_lag_seconds", Quantile: p99, Target: 3 * time.Second,
-			source: LogLag,
+			Source: LogLag,
 		},
 		{
 			Name: "api_read", Description: "API v2 read answered",
 			Metric: "stratim_http_request_duration_seconds", Selector: `method="GET",route=~".*/api/v2/.*"`,
 			Quantile: p95, Target: 100 * time.Millisecond,
-			source: HTTP, match: func(l map[string]string) bool {
+			Source: HTTP, Match: func(l map[string]string) bool {
 				return l["method"] == "GET" && strings.Contains(l["route"], "/api/v2/")
 			},
-		},
-		{
-			Name: "agent_learned", Description: "agent waiting told its pipeline ended",
-			Metric: "stratim_mcp_verdict_lag_seconds", Quantile: p95, Target: 5 * time.Second,
-			source: MCPVerdictLag,
 		},
 	}
 }
@@ -334,7 +329,7 @@ func round(f float64) float64 { return math.Round(f*roundTo) / roundTo }
 func (t *Tracker) read() []sample {
 	samples := make([]sample, len(t.objectives))
 	for i, o := range t.objectives {
-		samples[i] = collect(o.source, o.match)
+		samples[i] = collect(o.Source, o.Match)
 	}
 	return samples
 }

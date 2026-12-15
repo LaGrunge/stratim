@@ -18,6 +18,7 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
@@ -72,6 +73,10 @@ type Pipeline struct {
 	// revisions resolved when the pipeline was created; a restart keeps
 	// them.
 	Checkout []*CheckoutRepo `json:"checkout,omitempty" xorm:"json 'checkout'"`
+	// EndedAt is when this server process wrote the end of the pipeline, on
+	// its clock, for the event of the end; zero when it did not, or it is
+	// not known. It is not stored.
+	EndedAt time.Time `json:"-" xorm:"-"`
 
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`

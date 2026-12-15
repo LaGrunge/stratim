@@ -58,7 +58,7 @@ var Config = struct {
 		// /api/v2/health/slo.
 		SLO *sli.Tracker
 		// MCP measures the calls of the tools of MCP as they are answered.
-		MCP mcp.Observer
+		MCP *mcp.Friction
 		// Stalls tell the steps that wrote nothing to their log for long,
 		// with step.stalled events.
 		Stalls *stall.Watchdog

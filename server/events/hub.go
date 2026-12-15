@@ -124,6 +124,8 @@ type Options struct {
 	Enrich func(*Event)
 	// Now is the clock, time.Now by default.
 	Now func() time.Time
+	// Recorders are told of each event appended, such as an EndIndex.
+	Recorders []Recorder
 }
 
 // Hub makes the events of the pipeline snapshots it observes, keeps the
@@ -147,7 +149,7 @@ type Hub struct {
 	bufferSize int
 	queueLimit int
 	now        func() time.Time
-	ends       ends
+	recorders  []Recorder
 }
 
 // NewHub makes a hub. A buffer size beyond MaxBufferSize is cut to it.
@@ -174,6 +176,7 @@ func NewHub(o Options) *Hub {
 		bufferSize: o.BufferSize,
 		queueLimit: o.QueueLimit,
 		now:        o.Now,
+		recorders:  o.Recorders,
 	}
 }
 
@@ -210,7 +213,9 @@ func (h *Hub) Append(events ...Event) {
 		h.nextID++
 		rec := Record{Event: e, Data: data, At: h.now()}
 		h.ring.push(rec)
-		h.ends.take(&rec.Event, rec.At)
+		for _, r := range h.recorders {
+			r.Record(&rec)
+		}
 		for s := range h.subs {
 			if s.filter.Match(&rec.Event) {
 				s.enqueue(rec)
@@ -219,16 +224,8 @@ func (h *Hub) Append(events ...Event) {
 	}
 }
 
-// Ended is when the hub took the pipeline.finished event of a pipeline, on
-// the server's clock, to the nanosecond: the first moment the server told
-// of its end, after the store had it. False if the pipeline has not ended
-// since this process started, runs again, or ended over an hour ago, or
-// more than 16384 others ended since.
-func (h *Hub) Ended(pipelineID int64) (time.Time, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.ends.get(pipelineID, h.now())
-}
+// Now is the time on the clock of the hub, that of its records.
+func (h *Hub) Now() time.Time { return h.now() }
 
 // Head is the id of the newest event; the one before the first event when
 // there is none yet. A state read from the store after Head has every

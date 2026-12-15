@@ -89,9 +89,9 @@ type Server struct {
 	Tools   []*Tool
 	// Now is the clock of the answers, time.Now if nil.
 	Now func() time.Time
-	// Observer, if set, is told of each call of a tool as its answer is
-	// written, and of each refused.
-	Observer Observer
+	// Friction, if set, measures each call of a tool as its answer is
+	// written, and each refused.
+	Friction *Friction
 }
 
 // Call is one request to the server.
@@ -254,28 +254,28 @@ func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params ca
 	return res
 }
 
-// answered tells the observer of the answer of a call, as it is written.
+// answered measures the answer of a call, as it is written.
 func (s *Server) answered(call *Call, tool, result string, res toolResult, env *Env) {
-	if s.Observer == nil {
+	if s.Friction == nil {
 		return
 	}
 	bytes := 0
 	for _, c := range res.Content {
 		bytes += len(c.Text)
 	}
-	s.Observer.Answered(Answer{
+	s.Friction.Answered(Answer{
 		Tool: tool, Principal: call.Principal, Result: result, Bytes: bytes,
-		Started: env.Now, Written: s.now(), Wait: env.wait,
+		Started: env.Now, Written: s.now(), wait: env.wait,
 	})
 }
 
-// refused tells the observer of a call of a tool refused before it ran.
+// refused measures a call of a tool refused before it ran.
 func (s *Server) refused(call *Call) {
-	if s.Observer == nil {
+	if s.Friction == nil {
 		return
 	}
 	at := s.now()
-	s.Observer.Answered(Answer{
+	s.Friction.Answered(Answer{
 		Tool: ToolUnknown, Principal: call.Principal, Result: string(view.Invalid), Started: at, Written: at,
 	})
 }

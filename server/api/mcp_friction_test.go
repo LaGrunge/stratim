@@ -16,6 +16,7 @@ package api
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,19 +29,20 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// The ends the metrics of agents read are the hub's, on the server's clock,
-// as the store and the events have them: none of a pipeline that runs, of
+// The ends the metrics of agents read are those the hub's events tell, on
+// the server's clock, as the store and the events have them: none of a pipeline that runs, of
 // one done whose end the hub never published, or of one unknown; and a
 // wait tells when it read what it answers.
 func TestMCPEndTimes(t *testing.T) {
 	env := newEventsV2Env(t)
 	p := env.running(t, env.mine, 1)
-	_, ok := env.hub.Ended(p.ID)
+	_, ok := env.ends.Ended(p.ID)
 	assert.False(t, ok, "it runs")
 
 	// done in the store, the hub not told yet
+	p.Commit = strings.Repeat("ab", 20)
 	env.finish(t, p, model.StatusSuccess)
-	_, ok = env.hub.Ended(p.ID)
+	_, ok = env.ends.Ended(p.ID)
 	assert.False(t, ok, "no end published")
 
 	access := view.NewAccess(env.store, view.Principal{User: env.user})
@@ -53,14 +55,24 @@ func TestMCPEndTimes(t *testing.T) {
 	assert.False(t, out.Result.ReadAt.Before(before), "read after it was asked")
 	assert.False(t, out.Result.ReadAt.After(time.Now()))
 
+	// of a commit, each pipeline tells when it was read
+	before = time.Now()
+	commit, err := env.views.WaitCommit(t.Context(), access, env.mine.FullName, p.Commit, view.WaitOptions{Until: until, Timeout: time.Second})
+	require.NoError(t, err)
+	require.NotEmpty(t, commit.Result.Pipelines)
+	for _, r := range commit.Result.Pipelines {
+		assert.False(t, r.ReadAt.Before(before), "read after it was asked")
+		assert.False(t, r.ReadAt.After(time.Now()))
+	}
+
 	published := time.Now()
 	env.observe(t, env.mine, p.ID)
-	at, ok := env.hub.Ended(p.ID)
+	at, ok := env.ends.Ended(p.ID)
 	require.True(t, ok, "published")
 	assert.False(t, at.Before(published), "on the server's clock, as the hub took it: %s", at)
 	assert.Less(t, time.Since(at), time.Second, "to the nanosecond, not the second the agent told")
 
-	_, ok = env.hub.Ended(p.ID + 1000)
+	_, ok = env.ends.Ended(p.ID + 1000)
 	assert.False(t, ok, "not found")
 }
 

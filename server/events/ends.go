@@ -14,21 +14,34 @@
 
 package events
 
-import "time"
-
-const (
-	// The ends of at most maxEnds pipelines are kept, each for endTTL.
-	maxEnds = 16384
-	endTTL  = time.Hour
+import (
+	"sync"
+	"time"
 )
 
-// ends are when the hub took the pipeline.finished event of each pipeline
-// that ended lately, on the server's clock: the first moment the server
-// told of the end. Of this server process only.
-type ends struct {
+const (
+	// The ends of at most MaxEnds pipelines are kept, each for EndTTL.
+	MaxEnds = 16384
+	EndTTL  = time.Hour
+)
+
+// Recorder is told of each event a hub appends, in their order, with the
+// record the hub keeps of it. It must not block: the hub waits for it.
+type Recorder interface {
+	Record(rec *Record)
+}
+
+// EndIndex records when each pipeline that ended lately ended, on the
+// server's clock: when its end was written, as the writer of the end told
+// it in the event, else when the hub took the event, the first moment the
+// server told of the end. Of this server process only.
+type EndIndex struct {
+	now func() time.Time
+
+	mu sync.Mutex
 	at map[int64]time.Time
-	// order are the ends kept, oldest first; one whose pipeline ended again,
-	// or started again, since is told by at no longer having it
+	// order are the ends kept, oldest first; one whose pipeline started
+	// again since, or that was dropped, is told by at no longer having it
 	order []endStamp
 }
 
@@ -37,39 +50,66 @@ type endStamp struct {
 	at time.Time
 }
 
-// take keeps what an event tells of the end of its pipeline: its end, or
-// that it runs again; the hub took it at now, later than any before.
-func (e *ends) take(ev *Event, now time.Time) {
+// NewEndIndex returns an empty index on the clock now, time.Now if nil.
+func NewEndIndex(now func() time.Time) *EndIndex {
+	if now == nil {
+		now = time.Now
+	}
+	return &EndIndex{now: now, at: make(map[int64]time.Time)}
+}
+
+// Record keeps what an event tells of the end of its pipeline: its end, the
+// first one told, or that it runs again.
+func (e *EndIndex) Record(rec *Record) {
+	ev := &rec.Event
 	switch ev.Type {
 	case PipelineFinished:
 	case PipelineCreated, PipelineBlocked, PipelineStarted:
+		e.mu.Lock()
 		delete(e.at, ev.PipelineID)
+		e.mu.Unlock()
 		return
 	default:
 		return
 	}
-	if e.at == nil {
-		e.at = make(map[int64]time.Time)
+	at := rec.At
+	if !ev.EndedAt.IsZero() && ev.EndedAt.Before(at) {
+		at = ev.EndedAt
 	}
-	e.at[ev.PipelineID] = now
-	e.order = append(e.order, endStamp{ev.PipelineID, now})
-	// the oldest dropped: those too old, and beyond the bound
-	drop := 0
-	for drop < len(e.order) && (len(e.order)-drop > maxEnds || now.Sub(e.order[drop].at) > endTTL) {
-		if s := e.order[drop]; e.at[s.id].Equal(s.at) {
-			delete(e.at, s.id)
-		}
-		drop++
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.drop(rec.At)
+	if _, ok := e.at[ev.PipelineID]; ok {
+		// told again, as a second cancel does: the first end stands
+		return
 	}
-	// an append past the capacity copies the ones kept only
-	e.order = e.order[drop:]
+	e.at[ev.PipelineID] = at
+	e.order = append(e.order, endStamp{ev.PipelineID, at})
+	e.drop(rec.At)
 }
 
-// get is when the end of the pipeline was taken, if it is kept and not
-// older than endTTL at now.
-func (e *ends) get(id int64, now time.Time) (time.Time, bool) {
-	at, ok := e.at[id]
-	if !ok || now.Sub(at) > endTTL {
+// drop drops the oldest ends: those older than EndTTL at now, and those
+// beyond MaxEnds.
+func (e *EndIndex) drop(now time.Time) {
+	n := 0
+	for n < len(e.order) && (len(e.order)-n > MaxEnds || now.Sub(e.order[n].at) >= EndTTL) {
+		if s := e.order[n]; e.at[s.id].Equal(s.at) {
+			delete(e.at, s.id)
+		}
+		n++
+	}
+	// an append past the capacity copies the ones kept only
+	e.order = e.order[n:]
+}
+
+// Ended is when the pipeline ended, if its end is kept: it ended less than
+// EndTTL ago, after this process started, and did not run again since.
+func (e *EndIndex) Ended(pipelineID int64) (time.Time, bool) {
+	now := e.now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	at, ok := e.at[pipelineID]
+	if !ok || now.Sub(at) >= EndTTL {
 		return time.Time{}, false
 	}
 	return at, true

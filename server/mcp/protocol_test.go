@@ -169,7 +169,7 @@ func TestToolPanics(t *testing.T) {
 		panic("broken") //nolint:forbidigo // what the test is about
 	}})
 	metrics := testMetrics()
-	h.srv.Observer = NewFriction(nil, metrics)
+	h.srv.Friction = NewFriction(nil, metrics)
 	text, isError := h.call("ci_broken", nil)
 	assert.True(t, isError)
 	assert.Equal(t, "internal: the tool broke", text)

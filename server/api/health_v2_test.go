@@ -24,10 +24,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -50,7 +52,7 @@ func getSLO(t *testing.T, tracker *sli.Tracker) *httptest.ResponseRecorder {
 
 func TestSLOReportV2(t *testing.T) {
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	tracker := sli.NewTracker(sli.DefaultObjectives(), mcp.Counters(), func() time.Time { return at })
+	tracker := sli.NewTracker(slices.Concat(sli.DefaultObjectives(), mcp.Objectives()), mcp.Counters(), func() time.Time { return at })
 
 	for range 19 {
 		sli.WebhookAck.Observe(.05)
@@ -68,7 +70,9 @@ func TestSLOReportV2(t *testing.T) {
 	sli.LogLag.Observe(4)
 	sli.HTTP.WithLabelValues(http.MethodGet, "/api/v2/steps/:step_id/log", "2xx").Observe(.02)
 	sli.HTTP.WithLabelValues(http.MethodPost, "/api/v2/pipelines/:pipeline_id/restart", "2xx").Observe(3)
-	sli.MCPVerdictLag.Observe(1.5)
+	lag, ok := mcp.Objectives()[0].Source.(prometheus.Histogram)
+	require.True(t, ok)
+	lag.Observe(1.5)
 	// the calls of agents, as the server measures them
 	friction := mcp.NewFriction(nil, mcp.DefaultFrictionMetrics())
 	for _, result := range []string{mcp.ResultOK, mcp.ResultOK, mcp.ResultCanceled, "not_found"} {

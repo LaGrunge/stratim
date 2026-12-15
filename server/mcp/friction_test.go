@@ -24,6 +24,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -68,7 +69,7 @@ func newFrictionHarness(t *testing.T) *frictionHarness {
 	h := &frictionHarness{harness: newHarness(t), metrics: testMetrics(), ends: make(fakeEnds), clock: now}
 	h.principal = "bot:1"
 	h.srv.Now = func() time.Time { return h.clock }
-	h.srv.Observer = NewFriction(h.ends, h.metrics)
+	h.srv.Friction = NewFriction(h.ends, h.metrics)
 	h.backend.wait = func(context.Context, int64, time.Duration) (*view.WaitResult, error) {
 		if h.during != nil {
 			h.during()
@@ -213,10 +214,8 @@ func TestFrictionWaitNoVerdict(t *testing.T) {
 	h.ends[48213] = h.clock
 	h.clock = h.clock.Add(2 * time.Minute)
 	require.True(t, strings.HasPrefix(h.wait(), "END "))
-	f, ok := h.srv.Observer.(*Friction)
-	require.True(t, ok)
-	assert.Empty(t, f.chains.chains)
-	assert.Empty(t, f.chains.perCaller)
+	assert.Empty(t, h.srv.Friction.chains.chains)
+	assert.Empty(t, h.srv.Friction.chains.perCaller)
 }
 
 // Two callers waiting for the same pipeline are two chains, each counted.
@@ -230,6 +229,26 @@ func TestFrictionWaitNoVerdictPerCaller(t *testing.T) {
 		h.clock = h.clock.Add(time.Minute)
 	}
 	assert.InDelta(t, 2, h.noVerdict(), 0, "of no caller: no chain")
+}
+
+// The chain of a commit is the same whatever the case its repo and sha are
+// given in.
+func TestFrictionWaitNoVerdictOfCommit(t *testing.T) {
+	const sha = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+	h := newFrictionHarness(t)
+	h.backend.waitCommit = func(_ context.Context, commit string, _ []view.PipelineView, until events.Until, _ time.Duration) (*view.CommitWaitResult, error) {
+		return &view.CommitWaitResult{Reason: view.WaitTimeout, Until: until.String(), Repo: "LaGrunge/Stratim", Commit: commit}, nil
+	}
+	for i := range 11 {
+		repo, commit := "lagrunge/stratim", sha
+		if i%2 == 1 {
+			repo, commit = "LaGrunge/Stratim", strings.ToUpper(sha)
+		}
+		require.True(t, strings.HasPrefix(h.ok("ci_wait", map[string]any{"commit": commit, "repo": repo}), "WAIT "))
+		h.clock = h.clock.Add(time.Minute)
+	}
+	assert.InDelta(t, 1, h.noVerdict(), 0, "one chain, counted once")
+	assert.Len(t, h.srv.Friction.chains.chains, 1)
 }
 
 func TestWaitChainsPerCaller(t *testing.T) {
@@ -303,6 +322,16 @@ func TestFrictionMissedEnd(t *testing.T) {
 	h.wait()
 	assert.InDelta(t, 1, h.missed(), 0, "published the margin before the read")
 
+	// a read of no known time, as of a wait that read nothing: not told
+	h.backend.wait = func(context.Context, int64, time.Duration) (*view.WaitResult, error) {
+		p := h.backend.pipelines[0]
+		p.Status, p.FinishedAt = "running", ""
+		return &view.WaitResult{Reason: view.WaitTimeout, Until: "finished", Pipeline: p}, nil
+	}
+	h.ends[48213] = h.clock.Add(-time.Hour)
+	require.True(t, strings.HasPrefix(h.wait(), "WAIT "))
+	assert.InDelta(t, 1, h.missed(), 0, "no time of the read: not counted")
+
 	h.backend.wait = func(context.Context, int64, time.Duration) (*view.WaitResult, error) {
 		p := h.backend.pipelines[0]
 		p.Status, p.FinishedAt = "running", ""
@@ -373,4 +402,45 @@ func TestErrorCode(t *testing.T) {
 	assert.Equal(t, "timeout", errorCode(context.DeadlineExceeded))
 	assert.Equal(t, "canceled", errorCode(context.Canceled))
 	assert.Equal(t, "internal", errorCode(fmt.Errorf("boom")))
+}
+
+// The objective of agents names its histogram, and its target is a bound
+// of a bucket, so that the share within it is exact.
+func TestObjectives(t *testing.T) {
+	objectives := Objectives()
+	require.Len(t, objectives, 1)
+	o := objectives[0]
+	described := make(chan *prometheus.Desc, 1)
+	o.Source.Describe(described)
+	assert.Contains(t, (<-described).String(), `fqName: "`+o.Metric+`"`)
+	h, ok := o.Source.(prometheus.Histogram)
+	require.True(t, ok)
+	var m dto.Metric
+	require.NoError(t, h.Write(&m))
+	var bounds []float64
+	for _, b := range m.GetHistogram().GetBucket() {
+		bounds = append(bounds, b.GetUpperBound())
+	}
+	assert.Contains(t, bounds, o.Target.Seconds())
+}
+
+// Setup registers the metrics of agents, again too, and gives what a
+// report of the server tells of them.
+func TestSetup(t *testing.T) {
+	r := prometheus.NewRegistry()
+	f, counters, objectives, err := Setup(r, make(fakeEnds))
+	require.NoError(t, err)
+	assert.NotNil(t, f)
+	assert.Len(t, counters, 4)
+	assert.Len(t, objectives, 1)
+	again, _, _, err := Setup(r, make(fakeEnds))
+	require.NoError(t, err, "registered already: left as it is")
+	assert.NotSame(t, f, again)
+	families, err := r.Gather()
+	require.NoError(t, err)
+	names := make([]string, 0, len(families))
+	for _, f := range families {
+		names = append(names, f.GetName())
+	}
+	assert.Contains(t, names, "stratim_mcp_verdict_lag_seconds")
 }

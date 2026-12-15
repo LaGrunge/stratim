@@ -66,10 +66,10 @@ func testObjectives() (prometheus.Histogram, *prometheus.HistogramVec, []Objecti
 	ack := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "ack", Buckets: []float64{.1, .2, .5}})
 	start := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "start", Buckets: []float64{1, 5, 10}}, []string{"agent"})
 	return ack, start, []Objective{
-		{Name: "ack", Metric: "ack", Quantile: .9, Target: 200 * time.Millisecond, source: ack},
+		{Name: "ack", Metric: "ack", Quantile: .9, Target: 200 * time.Millisecond, Source: ack},
 		{
 			Name: "warm", Metric: "start", Selector: `agent="warm"`, Quantile: .5, Target: 5 * time.Second,
-			source: start, match: labelIs("agent", AgentWarm),
+			Source: start, Match: labelIs("agent", AgentWarm),
 		},
 	}
 }
@@ -202,7 +202,7 @@ func TestDefaultObjectivesTargetsAreBounds(t *testing.T) {
 func collectBounds(t *testing.T, o Objective) []float64 {
 	t.Helper()
 	// a series is made for each label value the objectives select
-	if vec, ok := o.source.(*prometheus.HistogramVec); ok {
+	if vec, ok := o.Source.(*prometheus.HistogramVec); ok {
 		labels := prometheus.Labels{}
 		switch vec {
 		case PipelineStart:
@@ -213,7 +213,7 @@ func collectBounds(t *testing.T, o Objective) []float64 {
 		_, err := vec.GetMetricWith(labels)
 		require.NoError(t, err, o.Name)
 	}
-	return collect(o.source, nil).bounds
+	return collect(o.Source, nil).bounds
 }
 
 func TestRegister(t *testing.T) {
@@ -235,7 +235,7 @@ func TestTotals(t *testing.T) {
 
 func TestObjectivesNameTheirSource(t *testing.T) {
 	for _, o := range DefaultObjectives() {
-		assert.Equal(t, o.Metric, fqName(o.source), o.Name)
+		assert.Equal(t, o.Metric, fqName(o.Source), o.Name)
 	}
 }
 

@@ -261,13 +261,21 @@ func TestMCPAgentLearned(t *testing.T) {
 	// no agent: it stays pending until it is canceled
 	created, err := pipeline.Create(t.Context(), env.Store, repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
-	learned := func() uint64 {
+	learned := func() sli.ObjectiveReport {
 		for _, o := range getSLOReport(t, env).Objectives {
 			if o.Name == "agent_learned" {
-				return o.Count
+				return o
 			}
 		}
-		return 0
+		t.Fatal("no objective agent_learned")
+		return sli.ObjectiveReport{}
+	}
+	// the observations within the target, of the objective's report
+	within := func(o sli.ObjectiveReport) float64 {
+		if o.WithinTarget == nil {
+			return 0
+		}
+		return *o.WithinTarget * float64(o.Count)
 	}
 	before := learned()
 
@@ -303,7 +311,10 @@ func TestMCPAgentLearned(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the wait did not end")
 	}
-	assert.GreaterOrEqual(t, learned(), before+1, "the end the agent waited for")
+	after := learned()
+	assert.GreaterOrEqual(t, after.Count, before.Count+1, "the end the agent waited for")
+	assert.GreaterOrEqual(t, within(after), within(before)+1-1e-6, "told within the target")
+	assert.NotEqual(t, sli.StatusBreach, after.Status)
 }
 
 // getSLOReport reads /api/v2/health/slo as the owner.

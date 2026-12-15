@@ -360,7 +360,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				session.MustUser(), api.CancelPipelineV2(views))
 
 			// MCP: a tool that restarts checks the restart scope itself
-			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools(), Observer: server.Config.Services.MCP}
+			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools(), Friction: server.Config.Services.MCP}
 			mcpDeps := api.MCPDeps{
 				Views: views, Explain: server.Config.Services.Explain, Windows: server.Config.Services.LogWindows,
 				SLO: server.Config.Services.SLO, Keys: restartKeys,
