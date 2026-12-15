@@ -33,6 +33,8 @@ overrides:
   # CVE-2026-140009
   'ws@7': '^7.5.14'
   'ws@8': '^8.23.0'
+  # CVE-2026-141399, CVE-2026-141400, CVE-2026-141401
+  css-what: '^8.1.0'
 
   # image-size is archived upstream and its last release (2.0.2) is affected by
   # CVE-2025-71329 and CVE-2025-71330 with no fixed version available.
