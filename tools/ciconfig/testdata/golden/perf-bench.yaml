@@ -5,12 +5,43 @@ crons:
       PERF_SCALE: full
 steps:
 - commands:
-  - ./scripts/perf-bench.sh
+  - ./scripts/perf-bases.sh perf-bases
   environment:
+    PERF_CRON: perf-bench/nightly
+    PERF_NIGHT: "1"
+    STRATIM_API_TOKEN:
+      from_secret: stratim_api_token
+    STRATIM_API_URL:
+      from_secret: stratim_api_url
+  image: docker.io/golang:1.27
+  name: base-nightly
+  when:
+  - event:
+    - cron
+- commands:
+  - ./scripts/perf-bases.sh perf-bases
+  image: docker.io/golang:1.27
+  name: base
+  when:
+  - event:
+    - pull_request
+- commands:
+  - ./scripts/perf-bench.sh
+  depends_on:
+  - name: base
+    optional: true
+  - name: base-nightly
+    optional: true
+  environment:
+    BASES_DIR: perf-bases
     PERF_OUT: perf-out
   image: docker.io/golang:1.27
   name: bench
 - depends_on:
+  - name: base
+    optional: true
+  - name: base-nightly
+    optional: true
   - bench
   failure: ignore
   image: docker.io/lagrunge/stratim-perfreport:next
@@ -27,6 +58,10 @@ steps:
     - success
     - failure
 - depends_on:
+  - name: base
+    optional: true
+  - name: base-nightly
+    optional: true
   - bench
   failure: ignore
   image: docker.io/lagrunge/stratim-perfreport:next

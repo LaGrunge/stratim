@@ -31,8 +31,8 @@ import (
 //	@Summary		List the pipelines of repos
 //	@Description	The pipelines of a repo, or of several repos merged, newest first, a page at a time: next_cursor
 //	@Description	asks for the next page. The filters select the pipelines of a branch, a commit (a sha or its start),
-//	@Description	a pull request (its number), of one of the statuses or events given, of an author (a login), or the
-//	@Description	pipeline with a number of the one repo given. Every repo given must be one the user can read, else
+//	@Description	a pull request (its number), of one of the statuses or events given, of an author (a login), made by
+//	@Description	a cron (its name), or the pipeline with a number of the one repo given. Every repo given must be one the user can read, else
 //	@Description	404. The page is as it was after the event event_id: the events after it, from /api/v2/events, bring
 //	@Description	it up to date. With If-None-Match and the ETag of a page that did not change, 304.
 //	@Router			/v2/pipelines [get]
@@ -51,6 +51,7 @@ import (
 //	@Param			pull_request	query	string	false	"the number of a pull request"
 //	@Param			status			query	string	false	"statuses, separated by commas"
 //	@Param			event			query	string	false	"events: push, pull_request, pull_request_closed, pull_request_metadata, tag, release, deployment, cron or manual; may repeat or be separated by commas"
+//	@Param			cron			query	string	false	"the name of the cron that made the pipelines, e.g. perf-bench/nightly, matched whole; its case counts as the database's collation tells: MariaDB and MySQL ignore it, Postgres and SQLite do not"
 //	@Param			author			query	string	false	"the login of the author, matched whole; its case counts as the database's collation tells: MariaDB and MySQL ignore it, Postgres and SQLite do not"
 //	@Param			cursor			query	string	false	"the next_cursor of the page before"
 //	@Param			limit			query	int		false	"pipelines on a page, 1 to 100"	default(20)
@@ -59,7 +60,7 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 		q := view.PipelineQuery{
 			Repos: queryList(c, "repo"), Branch: c.Query("branch"), Commit: c.Query("commit"),
 			PullRequest: c.Query("pull_request"), Events: queryList(c, "event"), Author: c.Query("author"),
-			Number: c.Query("number"), Cursor: c.Query("cursor"),
+			Number: c.Query("number"), Cron: c.Query("cron"), Cursor: c.Query("cursor"),
 		}
 		for _, value := range c.QueryArray("status") {
 			for status := range strings.SplitSeq(value, ",") {

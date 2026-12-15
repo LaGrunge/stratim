@@ -173,6 +173,7 @@ func TestWorkflowsBuild(t *testing.T) {
 				for _, w := range perfWorkflows {
 					assertPerfReport(t, items, w, metadata.EventPull)
 				}
+				assertNightBases(t, items, metadata.EventPull)
 			}
 		})
 	}
@@ -200,6 +201,43 @@ func assertPerfReport(t *testing.T, items []*builder.Item, workflow string, even
 	step := builtStep(items, workflow, "report-nightly")
 	require.NotNilf(t, step, "%s/report-nightly is built on its cron", workflow)
 	assert.NotContainsf(t, step.Environment, "PLUGIN_TOKEN", "%s/report-nightly has no token", workflow)
+}
+
+// nightBases are the perf workflows compared with the bases of a night
+// (U4e), and the step that reads the bases.
+var nightBases = map[string]string{"perf-bench": "base", "perf-ui": "base"}
+
+// assertNightBases: on a pull request the step of the bases has no API
+// secret and takes main; on its cron, step-nightly reads the weekly base
+// from the API with the cron's name, and no other step has the secret.
+func assertNightBases(t *testing.T, items []*builder.Item, event metadata.Event) {
+	t.Helper()
+	for workflow, name := range nightBases {
+		names := stepNames(items, workflow)
+		if len(names) == 0 {
+			continue // not this cron's workflow
+		}
+		if event == metadata.EventPull {
+			assert.NotContainsf(t, names, name+"-nightly", "%s on a pull request", workflow)
+			step := builtStep(items, workflow, name)
+			require.NotNilf(t, step, "%s/%s is built on a pull request", workflow, name)
+			assert.NotContainsf(t, step.Environment, "STRATIM_API_TOKEN", "%s/%s on a pull request", workflow, name)
+			assert.NotContainsf(t, step.Environment, "PERF_NIGHT", "%s/%s on a pull request", workflow, name)
+			continue
+		}
+		assert.NotContainsf(t, names, name, "%s on its cron", workflow)
+		for _, other := range names {
+			// the benchmarks and page tests never see the API's secrets
+			if s := builtStep(items, workflow, other); other != name+"-nightly" && s != nil {
+				assert.NotContainsf(t, s.Environment, "STRATIM_API_TOKEN", "%s/%s on its cron", workflow, other)
+			}
+		}
+		step := builtStep(items, workflow, name+"-nightly")
+		require.NotNilf(t, step, "%s/%s-nightly is built on its cron", workflow, name)
+		assert.Equalf(t, secretPlaceholder, step.Environment["STRATIM_API_TOKEN"], "%s/%s-nightly", workflow, name)
+		assert.Equalf(t, "1", step.Environment["PERF_NIGHT"], "%s/%s-nightly", workflow, name)
+		assert.Equalf(t, workflow+"/nightly", step.Environment["PERF_CRON"], "%s/%s-nightly", workflow, name)
+	}
 }
 
 // TestDeclaredCronsBuild builds every cron .woodpecker/ declares the way
@@ -236,6 +274,9 @@ func TestDeclaredCronsBuild(t *testing.T) {
 			require.NotEmpty(t, stepNames(items, c.Workflow), "the cron's workflow runs")
 			if slices.Contains(perfWorkflows, c.Workflow) {
 				assertPerfReport(t, items, c.Workflow, metadata.EventCron)
+			}
+			if _, ok := nightBases[c.Workflow]; ok {
+				assertNightBases(t, items, metadata.EventCron)
 			}
 		})
 	}

@@ -519,6 +519,11 @@
             "type": "string"
           },
           {
+            "name": "cron",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "author",
             "in": "query",
             "type": "string"
@@ -2563,6 +2568,9 @@
         "created_at": {
           "type": "string"
         },
+        "cron": {
+          "type": "string"
+        },
         "error": {
           "type": "string"
         },
@@ -2674,6 +2682,9 @@
           "type": "string"
         },
         "created_at": {
+          "type": "string"
+        },
+        "cron": {
           "type": "string"
         },
         "error": {

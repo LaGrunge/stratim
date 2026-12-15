@@ -16,6 +16,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -28,8 +29,46 @@ import (
 // maxRatio is how much slower than main a measure may be: +20 %.
 const maxRatio = 1.2
 
+// anchorRatio is how much slower than the anchor a measure may be at
+// night: twice the width of maxRatio, as the anchor is up to a month old.
+const anchorRatio = 1 + 2*(maxRatio-1)
+
 // alpha is the p-value under which a difference is not noise.
 const alpha = 0.05
+
+// The bases a measure is compared with: main on a pull request; at night
+// the commit of the last green night a week old or older, and the anchor,
+// a commit written in the repository (scripts/perf-anchor).
+const (
+	baseMain   = "main"
+	baseWeekly = "weekly"
+	baseAnchor = "anchor"
+)
+
+// base is what measures are compared with: its name, its commit when
+// known, and how much slower than it a measure may be.
+type base struct {
+	name, commit string
+	ratio        float64
+}
+
+// newBase is the base of the name with its gate: the drift of a week is
+// gated as a pull request is, the anchor's twice as wide.
+func newBase(name, commit string) (base, error) {
+	switch name {
+	case baseMain, baseWeekly:
+		return base{name: name, commit: commit, ratio: maxRatio}, nil
+	case baseAnchor:
+		return base{name: name, commit: commit, ratio: anchorRatio}, nil
+	}
+	return base{}, fmt.Errorf("unknown base %q: want main, weekly or anchor", name)
+}
+
+// measured is a base and the values its runs measured, by measure.
+type measured struct {
+	base
+	values map[string][]float64
+}
 
 // median of the values; 0 of none.
 //
@@ -100,20 +139,58 @@ func mannWhitney(a, b []float64) float64 {
 	return math.Erfc(z / math.Sqrt2)
 }
 
-// compared is the measure of the pull request's values, against main's if
-// there are any.
-func compared(group, name, unit string, budget float64, base, pr []float64) metric.Metric {
-	m := metric.Metric{Group: group, Name: name, Unit: unit, Value: median(pr), Budget: budget}
-	if len(base) > 0 {
-		b := median(base)
-		m.Base, m.MaxRatio = &b, maxRatio
-		m.Significant = mannWhitney(base, pr) < alpha
+// quantile is the q-th quantile (0 ≤ q ≤ 1) of the values, between the
+// nearest two; 0 of none.
+func quantile(v []float64, q float64) float64 {
+	if len(v) == 0 {
+		return 0
+	}
+	s := slices.Clone(v)
+	slices.Sort(s)
+	at := q * float64(len(s)-1)
+	lo := int(math.Floor(at))
+	hi := min(lo+1, len(s)-1)
+	return s[lo] + (s[hi]-s[lo])*(at-float64(lo))
+}
+
+// spread is how the values spread.
+//
+//nolint:mnd // quartiles
+func spread(v []float64) *metric.Spread {
+	return &metric.Spread{N: len(v), P25: quantile(v, 0.25), P75: quantile(v, 0.75)}
+}
+
+// compared is the measure of the pull request's values, against the
+// base's if there are any.
+func compared(group, name, unit string, budget float64, b base, values, pr []float64) metric.Metric {
+	m := metric.Metric{
+		Group: group, Name: name, Unit: unit, Value: median(pr), Budget: budget, BaseName: b.name, BaseCommit: b.commit,
+		Spread: spread(pr),
+	}
+	if len(values) > 0 {
+		v := median(values)
+		m.Base, m.MaxRatio = &v, b.ratio
+		m.Significant = mannWhitney(values, pr) < alpha
+		m.BaseSpread = spread(values)
 	}
 	return m
 }
 
-// write writes the measures to dir/<group>.json, and tells whether one
-// failed.
+// against are the measures of the pull request's values against each
+// base's of the key, in the order of the bases; without bases, one
+// without a base.
+func against(group, key, name, unit string, budget float64, bases []measured, pr []float64) []metric.Metric {
+	if len(bases) == 0 {
+		return []metric.Metric{compared(group, name, unit, budget, base{}, nil, pr)}
+	}
+	ms := make([]metric.Metric, 0, len(bases))
+	for _, b := range bases {
+		ms = append(ms, compared(group, name, unit, budget, b.base, b.values[key], pr))
+	}
+	return ms
+}
+
+// write writes the measures to dir/<group>.json.
 func write(dir, group string, ms []metric.Metric) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -122,13 +199,5 @@ func write(dir, group string, ms []metric.Metric) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, group+".json"), append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	for _, m := range ms {
-		if m.Failed() {
-			return errFailed
-		}
-	}
-	return nil
+	return os.WriteFile(filepath.Join(dir, group+".json"), append(data, '\n'), 0o644)
 }

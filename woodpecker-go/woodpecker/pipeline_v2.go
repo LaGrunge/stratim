@@ -37,6 +37,8 @@ type PipelineView struct {
 	Number int64  `json:"number"`
 	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
 	Trigger string `json:"trigger"`
+	// Cron is the name of the cron that made it, if one did.
+	Cron string `json:"cron,omitempty"`
 	// Branch is the branch the forge tells of the pipeline: of a pull
 	// request, the one it goes into on GitHub, Gitea and Forgejo, the one it
 	// is from on GitLab and Bitbucket. SourceBranch and TargetBranch are
@@ -198,8 +200,8 @@ type PipelinePage struct {
 
 // PipelineFindOptions select the pipelines of a repo, or of several: of a
 // branch, a commit (a sha or its start), a pull request (its number), in
-// one of the statuses, of one of the events, of an author, or the one with
-// a number; a page of Limit at most (20 if 0), after Cursor.
+// one of the statuses, of one of the events, of an author, made by a cron,
+// or the one with a number; a page of Limit at most (20 if 0), after Cursor.
 type PipelineFindOptions struct {
 	// Repo is the id or the full name of the repo.
 	Repo string
@@ -215,6 +217,10 @@ type PipelineFindOptions struct {
 	Events []string
 	// Author is the login of the author.
 	Author string
+	// Cron is the name of the cron that made the pipelines, matched whole;
+	// its case counts as the server database's collation tells: MariaDB
+	// and MySQL ignore it, Postgres and SQLite do not.
+	Cron string
 	// Number selects the pipeline with the number, of the one repo given:
 	// a page with it alone, or an empty one.
 	Number int64
@@ -234,6 +240,7 @@ func (c *client) PipelineFind(opt PipelineFindOptions) (*PipelinePage, error) {
 	for key, value := range map[string]string{
 		"branch": opt.Branch, "commit": opt.Commit, "pull_request": opt.PullRequest, "cursor": opt.Cursor,
 		"status": strings.Join(opt.Statuses, ","), "event": strings.Join(opt.Events, ","), "author": opt.Author,
+		"cron": opt.Cron,
 	} {
 		if value != "" {
 			query.Set(key, value)

@@ -100,6 +100,8 @@ type PipelineQuery struct {
 	// HeadBranch selects the work on a branch: the pushes to it and the
 	// pull requests from it.
 	HeadBranch string
+	// Cron selects the pipelines the cron with the name made.
+	Cron string
 	// Cursor is the NextCursor of the page before; "" for the first page.
 	Cursor string
 	// Limit is how many pipelines a page has at most: DefaultLimit when 0.
@@ -244,6 +246,7 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 	q.Commit = strings.ToLower(q.Commit)
 	find := &model.PipelineQuery{
 		Branch: q.Branch, HeadBranch: q.HeadBranch, Commit: q.Commit, PullRequest: q.PullRequest, Author: q.Author, Limit: q.Limit,
+		Cron: q.Cron,
 	}
 	if q.Commit != "" && !commitPattern.MatchString(q.Commit) {
 		return nil, InvalidError("commit: want a sha or its start, 4 to 64 hex digits")

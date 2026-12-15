@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 #
-# The Go microbenchmarks of the speed gates, of a base (main) and of this
-# tree, on this machine, in turns: each package's test binary of each side is
+# The Go microbenchmarks of the speed gates, of the bases and of this tree,
+# on this machine, in turns: each package's test binary of each side is
 # built once, then they run one after the other COUNT times, the order
-# swapped each time, so that the machine's drift falls on both alike.
-# perfreport compares the medians: more than 20 % slower than the base, and
+# reversed each time, so that the machine's drift falls on all alike.
+# perfreport compares the medians: more than 20 % slower than a base, and
 # not noise (a Mann-Whitney U test, p < 0.05), fails.
 #
-# A benchmark the base does not have yet is told without a base; a package
-# the base does not have is skipped there.
+# The bases are scripts/perf-bases.sh's: main on a pull request; at night
+# (PERF_NIGHT=1) the last green night a week old (20 %) and the anchor
+# (40 %), so that a drift of small steps, each within the gate, is caught.
 #
-# Needs Go and git, the base fetchable from origin. Writes $PERF_OUT/bench.json
-# and the raw outputs beside it. COUNT, BENCHTIME and BASE tune it.
+# A benchmark a base does not have yet is told without that base; a package
+# a base does not have is skipped there.
+#
+# Needs Go and git, the bases fetchable from origin, or BASES_DIR, the bases
+# perf-bases.sh checked out already. Writes $PERF_OUT/bench.json and the raw
+# outputs in $PERF_OUT/bench-runs. COUNT, BENCHTIME and BASE tune it.
 
 set -euo pipefail
 
@@ -21,23 +26,24 @@ OUT="${PERF_OUT:-$SRC/perf-out}"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)"
 COUNT="${COUNT:-8}"
 BENCHTIME="${BENCHTIME:-1s}"
-BASE="${BASE:-main}"
+export BASE="${BASE:-main}"
 BENCH="${BENCH:-^Benchmark(BoardKept|PullSourceOpen|HubFanOut|Encode|DifferObserve|Analyze|FilterWaiting|AssignToWorker|JsonnetMatrix)$}"
 PKGS=(server/view server/events server/explain server/queue pipeline/frontend/builder)
 WORK="$(mktemp -d)"
 # fewer runs a side tell nothing from noise: the gate would pass anything
 [ "$COUNT" -ge 4 ] || { echo "COUNT must be 4 or more, not $COUNT" >&2; exit 2; }
 
+RUNS_DIR="$OUT/bench-runs"
+# shellcheck source=scripts/perf-sides.sh
+source "$SRC/scripts/perf-sides.sh"
+
 cleanup() {
-  git -C "$SRC" worktree remove --force "$WORK/base" >/dev/null 2>&1 || true
+  perf_sides_cleanup
   rm -rf "$WORK"
-  git -C "$SRC" worktree prune >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-mkdir -p "$OUT"
-git -C "$SRC" fetch --quiet --depth=1 origin "$BASE"
-git -C "$SRC" worktree add --quiet --detach "$WORK/base" FETCH_HEAD
+perf_sides_init "$SRC" "$WORK"
 
 # build SIDE DIR: the test binaries of the packages of DIR
 build() {
@@ -52,31 +58,28 @@ build() {
   done
 }
 
-# run SIDE DIR: one run of each benchmark of SIDE, from its package's
-# directory (fixtures are read relative to it)
+# run SIDE: one run of each benchmark of SIDE, from its package's directory
+# (fixtures are read relative to it)
 run() {
-  local side="$1" dir="$2" pkg bin
+  local side="$1" dir pkg bin
+  dir="$(perf_tree "$side")"
   for pkg in "${PKGS[@]}"; do
     bin="$WORK/$side/${pkg//\//_}.test"
     [ -x "$bin" ] || continue
     (cd "$dir/$pkg" && "$bin" -test.run '^$' -test.bench "$BENCH" -test.benchmem \
-      -test.count 1 -test.benchtime "$BENCHTIME") >>"$OUT/bench-$side.txt"
+      -test.count 1 -test.benchtime "$BENCHTIME") >>"$RUNS_DIR/$side.txt"
   done
 }
 
-build base "$WORK/base"
-build pr "$SRC"
-rm -f "$OUT/bench-base.txt" "$OUT/bench-pr.txt"
-for i in $(seq "$COUNT"); do
-  echo "run $i of $COUNT"
-  if [ $((i % 2)) -eq 1 ]; then
-    run base "$WORK/base"
-    run pr "$SRC"
-  else
-    run pr "$SRC"
-    run base "$WORK/base"
-  fi
+for side in "${SIDES[@]}"; do
+  build "$side" "$(perf_tree "$side")"
 done
+rm -rf "$RUNS_DIR"
+mkdir -p "$RUNS_DIR"
+cp "$BASES_TREES/bases" "$RUNS_DIR/bases"
+printf 'count=%s\nbenchtime=%s\nscale=%s\n' "$COUNT" "$BENCHTIME" "${PERF_SCALE:-}" >"$RUNS_DIR/params"
+perf_turns "$COUNT" run
 
 cd "$SRC"
-go run ./tools/perfreport bench -main "$OUT/bench-base.txt" -pr "$OUT/bench-pr.txt" -out "$OUT"
+# the commit measured, as a night's series keeps it: this tree's
+CI_COMMIT_SHA="${CI_COMMIT_SHA:-$(git rev-parse HEAD)}" go run ./tools/perfreport bench -runs "$RUNS_DIR" -out "$OUT"

@@ -109,13 +109,24 @@ func runUI(args []string) error {
 	fs := flag.NewFlagSet("ui", flag.ExitOnError)
 	mainDir := fs.String("main", "", "the runs of main (missing: no base)")
 	prDir := fs.String("pr", "", "the runs of the pull request")
+	runs := fs.String("runs", "", "instead of -main and -pr: the directory of the runs, pr/ and <base>/ of each base it lists in bases")
 	out := fs.String("out", "", "the directory of the measures")
-	asMain := fs.Bool("as-main", false, "a measure over its budget fails only if main's is within it (machines of varying speed, as CI agents)")
+	asMain := fs.Bool("as-main", false, "a measure over its budget fails only if its base's is within it (machines of varying speed, as CI agents)")
 	parse(fs, args)
-	if *prDir == "" || *out == "" {
-		return errors.New("ui needs -pr and -out")
+	if *runs != "" {
+		*prDir = filepath.Join(*runs, "pr")
 	}
-	base, err := readUI(*mainDir)
+	if *prDir == "" || *out == "" {
+		return errors.New("ui needs -pr or -runs, and -out")
+	}
+	read := func(dir string) (map[string][]float64, error) {
+		r, err := readUI(dir)
+		if err != nil {
+			return nil, err
+		}
+		return r.values, nil
+	}
+	l, bases, err := sides(*runs, *mainDir, func(name string) string { return filepath.Join(*runs, name) }, read)
 	if err != nil {
 		return err
 	}
@@ -126,21 +137,25 @@ func runUI(args []string) error {
 	if len(pr.order) == 0 {
 		return fmt.Errorf("no measure in %s", *prDir)
 	}
-	ms := make([]metric.Metric, 0, len(pr.order))
+	ms := make([]metric.Metric, 0, len(pr.order)*max(len(bases), 1))
 	var missing []string
 	for _, name := range pr.order {
-		m := compared("ui", name, pr.units[name], pr.budgets[name], base.values[name], pr.values[name])
-		m.AsMain = *asMain
-		fmt.Println(line(m))
-		ms = append(ms, m)
+		for _, m := range against("ui", name, name, pr.units[name], pr.budgets[name], bases, pr.values[name]) {
+			m.AsMain = *asMain
+			fmt.Println(line(m))
+			ms = append(ms, m)
+		}
 		if n := len(pr.values[name]); n < pr.runs {
 			missing = append(missing, fmt.Sprintf("%s in %d of %d runs", name, pr.runs-n, pr.runs))
 		}
 	}
-	err = write(*out, "ui", ms)
+	tellMissing(ms)
+	// the verdict first: an error writing the measures does not hide it
+	verdict := failures(ms)
+	var lost error
 	if len(missing) > 0 {
 		// a test that failed before it measured: its page broke
-		err = errors.Join(err, fmt.Errorf("measures missing: %s", strings.Join(missing, ", ")))
+		lost = fmt.Errorf("measures missing: %s", strings.Join(missing, ", "))
 	}
-	return err
+	return errors.Join(report(*out, "ui", *runs, l, ms), verdict, lost)
 }
