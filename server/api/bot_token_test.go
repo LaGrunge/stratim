@@ -495,7 +495,9 @@ func TestWaitV2EndsWhenTheBotTokenExpires(t *testing.T) {
 	secret, hash, shown := model.NewBotTokenSecret()
 	require.NoError(t, env.store.BotTokenCreate(&model.BotToken{
 		OwnerID: env.user.ID, Name: "short", Hash: hash, Prefix: shown, Scopes: []model.BotScope{model.BotScopeRead},
-		Created: time.Now().Unix(), Expires: time.Now().Add(time.Second).Unix(),
+		// expiry is kept in whole seconds: from the start of the next second
+		// one more on, so the token lives 1 to 2 s, never a sliver of one
+		Created: time.Now().Unix(), Expires: time.Now().Truncate(time.Second).Add(2 * time.Second).Unix(),
 	}, env.user.Hash, 20, time.Now().Unix()))
 	p := env.pipeline(t, env.mine, 1)
 
@@ -503,7 +505,7 @@ func TestWaitV2EndsWhenTheBotTokenExpires(t *testing.T) {
 	status, body := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=30", p.ID), botAuth(secret), nil)
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(t, string(body), `"done":false`)
-	assert.Less(t, time.Since(started), 2500*time.Millisecond, "not the 30 s asked")
+	assert.Less(t, time.Since(started), 3500*time.Millisecond, "not the 30 s asked")
 }
 
 // TestBotTokensPaged: the tokens come a page at a time, each once.

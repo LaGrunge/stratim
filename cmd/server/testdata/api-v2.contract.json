@@ -3007,6 +3007,26 @@
         }
       }
     },
+    "SLOCounter": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        }
+      }
+    },
     "SLOObjective": {
       "type": "object",
       "properties": {
@@ -3045,6 +3065,12 @@
     "SLOReport": {
       "type": "object",
       "properties": {
+        "counters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SLOCounter"
+          }
+        },
         "objectives": {
           "type": "array",
           "items": {

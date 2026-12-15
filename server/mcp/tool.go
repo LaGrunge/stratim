@@ -86,6 +86,8 @@ type Env struct {
 	defaults func() Defaults
 	// pipeline and step are what the call is about, once it is told
 	pipeline, step int64
+	// wait is what an answer of ci_wait told, for the metrics of agents
+	wait *waitAnswer
 }
 
 // Defaults are the defaults of the call, found when first asked for.
@@ -240,8 +242,9 @@ func scalar(data []byte) (string, error) {
 // ErrorText is an error as a tool tells it: its code, what went wrong and
 // how to go on.
 func ErrorText(err error) string {
+	code := errorCode(err)
 	if e, ok := errors.AsType[*view.Error](err); ok {
-		msg := string(e.Kind) + ": " + e.Msg
+		msg := code + ": " + e.Msg
 		if e.Scope != "" {
 			msg += " (the token needs the " + e.Scope + " scope)"
 		}
@@ -250,15 +253,35 @@ func ErrorText(err error) string {
 		}
 		return msg
 	}
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return string(view.Timeout) + ": it took too long; try again"
-	case errors.Is(err, context.Canceled):
-		return "canceled"
+	switch code {
+	case string(view.Timeout):
+		return code + ": it took too long; try again"
+	case ResultCanceled:
+		return code
 	}
 	// the cause is logged, not told
 	log.Error().Err(err).Msg("mcp: internal error")
-	return string(view.Internal) + ": internal error"
+	return code + ": internal error"
+}
+
+// errorCode is the code of a tool's error, the first word of its text: one
+// of the kinds of API v2's errors, or canceled when the client went away.
+func errorCode(err error) string {
+	if e, ok := errors.AsType[*view.Error](err); ok {
+		switch e.Kind {
+		case view.Invalid, view.Unauthorized, view.Forbidden, view.MissingScope, view.NotFound, view.Conflict,
+			view.Overloaded, view.Timeout, view.Unavailable, view.Stopping, view.Internal:
+			return string(e.Kind)
+		}
+		return string(view.Internal)
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return string(view.Timeout)
+	case errors.Is(err, context.Canceled):
+		return ResultCanceled
+	}
+	return string(view.Internal)
 }
 
 // instructions are what initialize tells a client to put before the model:

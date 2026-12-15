@@ -129,7 +129,8 @@ var (
 		"op")
 )
 
-// collectors are all the histograms, in the order they are listed above.
+// collectors are the histograms a pipeline's run observes, in the order
+// they are listed above.
 var collectors = []prometheus.Collector{
 	WebhookAck, WebhookToPipeline, PipelineStart, QueueWait, AgentBoot,
 	StateToEvent, EventToForgeStatus, LogLag, HTTP, RPC, DB,
@@ -138,8 +139,14 @@ var collectors = []prometheus.Collector{
 // Register registers the histograms with r. They can be registered with
 // several registries; one that has them already is left as it is.
 func Register(r prometheus.Registerer) error {
+	return RegisterAll(r, collectors...)
+}
+
+// RegisterAll registers the collectors with r, leaving as they are those
+// it has already.
+func RegisterAll(r prometheus.Registerer, cs ...prometheus.Collector) error {
 	var errs []error
-	for _, c := range collectors {
+	for _, c := range cs {
 		if err := r.Register(c); err != nil {
 			if are := (prometheus.AlreadyRegisteredError{}); errors.As(err, &are) {
 				continue
@@ -156,6 +163,11 @@ func Since(h prometheus.Observer, start, now time.Time) {
 	h.Observe(max(now.Sub(start), 0).Seconds())
 }
 
+// NewHistogram makes a histogram of the server, named stratim_<name>.
+func NewHistogram(name, help string, buckets []float64) prometheus.Histogram {
+	return newHistogram(name, help, buckets)
+}
+
 func newHistogram(name, help string, buckets []float64) prometheus.Histogram {
 	return prometheus.NewHistogram(prometheus.HistogramOpts{
 		Namespace: namespace,
@@ -163,6 +175,23 @@ func newHistogram(name, help string, buckets []float64) prometheus.Histogram {
 		Help:      help,
 		Buckets:   buckets,
 	})
+}
+
+// NewCounter makes a counter of the server, named stratim_<name>.
+func NewCounter(name, help string) prometheus.Counter {
+	return prometheus.NewCounter(prometheus.CounterOpts{Namespace: namespace, Name: name, Help: help})
+}
+
+// NewCounterVec makes counters of the server by the labels, named
+// stratim_<name>.
+func NewCounterVec(name, help string, labels ...string) *prometheus.CounterVec {
+	return prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: namespace, Name: name, Help: help}, labels)
+}
+
+// NewHistogramVec makes histograms of the server by the labels, named
+// stratim_<name>.
+func NewHistogramVec(name, help string, buckets []float64, labels ...string) *prometheus.HistogramVec {
+	return newHistogramVec(name, help, buckets, labels...)
 }
 
 func newHistogramVec(name, help string, buckets []float64, labels ...string) *prometheus.HistogramVec {
@@ -191,7 +220,8 @@ func Totals(o prometheus.Observer) (count uint64, sum float64) {
 // fqNamePattern finds the name in a Desc's text: Desc has no getter of it.
 var fqNamePattern = regexp.MustCompile(`fqName: "([^"]+)"`)
 
-// Names are the names of the histograms, as /metrics lists them.
+// Names are the names of the histograms a pipeline's run observes, as
+// /metrics lists them.
 func Names() []string {
 	names := make([]string, 0, len(collectors))
 	for _, c := range collectors {

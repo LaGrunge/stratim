@@ -89,6 +89,9 @@ type Server struct {
 	Tools   []*Tool
 	// Now is the clock of the answers, time.Now if nil.
 	Now func() time.Time
+	// Friction, if set, measures each call of a tool as its answer is
+	// written, and each refused.
+	Friction *Friction
 }
 
 // Call is one request to the server.
@@ -99,6 +102,10 @@ type Call struct {
 	Defaults func() Defaults
 	// ReadOnly offers only the tools that change nothing.
 	ReadOnly bool
+	// Principal tells who calls, a user or a bot token, e.g. "bot:12": the
+	// waits of ci_wait of one caller for one thing make a chain, measured
+	// as one.
+	Principal string
 	// Started is called once a tool is asked for, with its name, whether it
 	// is offered or not, before it runs; Done once it succeeded, with what it
 	// was about: a pipeline, or a step, 0 for none. nil for none.
@@ -184,6 +191,7 @@ func (s *Server) handle(ctx context.Context, call *Call, req request) response {
 	case "tools/call":
 		var params callParams
 		if err := json.Unmarshal(req.Params, &params); err != nil || params.Name == "" {
+			s.refused(call)
 			return errorResponse(req.ID, codeInvalidParams, `want {"name":<tool>,"arguments":{...}}`)
 		}
 		if call.Started != nil {
@@ -191,6 +199,7 @@ func (s *Server) handle(ctx context.Context, call *Call, req request) response {
 		}
 		tool := s.tool(call, params.Name)
 		if tool == nil {
+			s.refused(call)
 			return errorResponse(req.ID, codeInvalidParams, "unknown tool "+params.Name+": see tools/list")
 		}
 		return result(req.ID, s.callTool(ctx, call, tool, params))
@@ -217,25 +226,58 @@ type textContent struct {
 
 // callTool calls a tool: what it tells, or its error, as text.
 func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params callParams) (res toolResult) {
+	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
 	defer func() {
 		if p := recover(); p != nil {
 			log.Error().Str("tool", tool.Name).Str("recovered", fmt.Sprint(p)).Msg("mcp: a tool broke")
 			res = errorResult(view.Errorf(view.Internal, "the tool broke"))
+			env.wait = nil
+			s.answered(call, tool.Name, string(view.Internal), res, env)
 		}
 	}()
 	args := params.Arguments
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
 	text, err := tool.Call(ctx, env, args)
 	if err != nil {
-		return errorResult(err)
+		res = errorResult(err)
+		env.wait = nil
+		s.answered(call, tool.Name, errorCode(err), res, env)
+		return res
 	}
 	if call.Done != nil {
 		call.Done(env.pipeline, env.step)
 	}
-	return toolResult{Content: []textContent{{Type: "text", Text: text}}}
+	res = toolResult{Content: []textContent{{Type: "text", Text: text}}}
+	s.answered(call, tool.Name, ResultOK, res, env)
+	return res
+}
+
+// answered measures the answer of a call, as it is written.
+func (s *Server) answered(call *Call, tool, result string, res toolResult, env *Env) {
+	if s.Friction == nil {
+		return
+	}
+	bytes := 0
+	for _, c := range res.Content {
+		bytes += len(c.Text)
+	}
+	s.Friction.Answered(Answer{
+		Tool: tool, Principal: call.Principal, Result: result, Bytes: bytes,
+		Started: env.Now, Written: s.now(), wait: env.wait,
+	})
+}
+
+// refused measures a call of a tool refused before it ran.
+func (s *Server) refused(call *Call) {
+	if s.Friction == nil {
+		return
+	}
+	at := s.now()
+	s.Friction.Answered(Answer{
+		Tool: ToolUnknown, Principal: call.Principal, Result: string(view.Invalid), Started: at, Written: at,
+	})
 }
 
 func errorResult(err error) toolResult {

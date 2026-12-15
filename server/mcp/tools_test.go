@@ -51,6 +51,8 @@ type harness struct {
 	backend  *fakeBackend
 	defaults Defaults
 	readOnly bool
+	// principal is who calls
+	principal string
 	// started are the tools asked for, done what those that succeeded were
 	// about
 	started []string
@@ -74,7 +76,7 @@ func (h *harness) rpc(body string, header ...string) *httptest.ResponseRecorder 
 	w := httptest.NewRecorder()
 	defaults := h.defaults
 	h.srv.ServeHTTP(w, r, &Call{
-		Backend: h.backend, Defaults: func() Defaults { return defaults }, ReadOnly: h.readOnly,
+		Backend: h.backend, Defaults: func() Defaults { return defaults }, ReadOnly: h.readOnly, Principal: h.principal,
 		Started: func(tool string) { h.started = append(h.started, tool) },
 		Done:    func(pipelineID, stepID int64) { h.done = append(h.done, [2]int64{pipelineID, stepID}) },
 	})
@@ -634,6 +636,11 @@ func TestHealth(t *testing.T) {
 			WithinTarget: new(0.91), ValueSeconds: new(1.8), Status: sli.StatusBreach,
 		},
 		{Name: "webhook_ack", Description: "a webhook is answered", Quantile: 0.99, TargetSeconds: 0.2, Status: sli.StatusNoData},
+	}, Counters: []sli.CounterReport{
+		{Name: CounterWaitNoVerdict, Count: 2},
+		{Name: CounterMissedEnd, Count: 0},
+		{Name: CounterToolCalls, Count: 314},
+		{Name: CounterToolErrors, Count: 7},
 	}}
 	golden(t, "health", h.ok("ci_health", nil), 100)
 }

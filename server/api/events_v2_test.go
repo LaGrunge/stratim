@@ -56,6 +56,7 @@ import (
 type eventsV2Env struct {
 	store     store.Store
 	hub       *events.Hub
+	ends      *events.EndIndex
 	durations *summary.Durations
 	// stop stops the server: its long polls and streams end
 	stop               context.CancelFunc
@@ -79,7 +80,9 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	s := newTestStore(t)
-	env := &eventsV2Env{store: s, hub: events.NewHub(options), durations: summary.NewDurations(0)}
+	ends := events.NewEndIndex(options.Now)
+	options.Recorders = append(options.Recorders, ends)
+	env := &eventsV2Env{store: s, hub: events.NewHub(options), ends: ends, durations: summary.NewDurations(0)}
 	stopping, stop := context.WithCancelCause(t.Context())
 	env.stop = func() { stop(nil) }
 	t.Cleanup(env.stop)

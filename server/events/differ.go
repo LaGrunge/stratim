@@ -310,6 +310,7 @@ func (b *builder) pipeline(t Type, severity Severity, at int64) {
 
 func (b *builder) pipelineFinished(severity Severity) {
 	e := b.base(PipelineFinished, severity, b.p.Finished)
+	e.EndedAt = b.p.EndedAt
 	e.Status = string(b.p.Status)
 	e.DurationS = duration(b.p.Started, b.p.Finished)
 	b.add(e, "", ended(e.Status, e.DurationS))

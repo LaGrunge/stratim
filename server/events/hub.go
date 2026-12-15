@@ -124,6 +124,8 @@ type Options struct {
 	Enrich func(*Event)
 	// Now is the clock, time.Now by default.
 	Now func() time.Time
+	// Recorders are told of each event appended, such as an EndIndex.
+	Recorders []Recorder
 }
 
 // Hub makes the events of the pipeline snapshots it observes, keeps the
@@ -147,6 +149,7 @@ type Hub struct {
 	bufferSize int
 	queueLimit int
 	now        func() time.Time
+	recorders  []Recorder
 }
 
 // NewHub makes a hub. A buffer size beyond MaxBufferSize is cut to it.
@@ -173,6 +176,7 @@ func NewHub(o Options) *Hub {
 		bufferSize: o.BufferSize,
 		queueLimit: o.QueueLimit,
 		now:        o.Now,
+		recorders:  o.Recorders,
 	}
 }
 
@@ -209,6 +213,9 @@ func (h *Hub) Append(events ...Event) {
 		h.nextID++
 		rec := Record{Event: e, Data: data, At: h.now()}
 		h.ring.push(rec)
+		for _, r := range h.recorders {
+			r.Record(&rec)
+		}
 		for s := range h.subs {
 			if s.filter.Match(&rec.Event) {
 				s.enqueue(rec)
@@ -216,6 +223,9 @@ func (h *Hub) Append(events ...Event) {
 		}
 	}
 }
+
+// Now is the time on the clock of the hub, that of its records.
+func (h *Hub) Now() time.Time { return h.now() }
 
 // Head is the id of the newest event; the one before the first event when
 // there is none yet. A state read from the store after Head has every
