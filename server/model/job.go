@@ -54,7 +54,13 @@ type Job struct {
 	RunAt int64 `xorm:"INDEX(job_due) 'run_at'"`
 	// Attempts counts the runs taken, the one running among them: the
 	// fencing token of a run, whose writes hold only while it is the same.
+	// It only grows, also when a failed job is queued again.
 	Attempts int `xorm:"'attempts'"`
+	// Failures counts the runs that failed since it was queued: the
+	// handler's errors and the leases that expired. A run the stopping
+	// server put back is not one. A job is given up when they reach its
+	// kind's MaxAttempts.
+	Failures int `xorm:"NOT NULL DEFAULT 0 'failures'"`
 	// Error is why the last run failed.
 	Error string `xorm:"TEXT 'error'"`
 	// Created and Updated are unix milliseconds.

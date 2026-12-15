@@ -1,0 +1,34 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main
+
+import (
+	"github.com/prometheus/client_golang/prometheus"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+// setupJobs is the runner of the background jobs, every kind handled: each
+// kind's package registers it here, given what it needs, and its producers
+// are given the runner as a jobs.Enqueuer, never the runner itself, which
+// only the server starts and stops.
+func setupJobs(s store.Store, registerer prometheus.Registerer) (*jobs.Runner, error) {
+	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
+	if err != nil {
+		return nil, err
+	}
+	return runner, nil
+}

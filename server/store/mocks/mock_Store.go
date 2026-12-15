@@ -4254,8 +4254,8 @@ func (_c *MockStore_JobEnqueue_Call) RunAndReturn(run func(job *model.Job) (bool
 }
 
 // JobFail provides a mock function for the type MockStore
-func (_mock *MockStore) JobFail(job *model.Job, now int64, reason string) (bool, error) {
-	ret := _mock.Called(job, now, reason)
+func (_mock *MockStore) JobFail(job *model.Job, now int64, failures int, reason string) (bool, error) {
+	ret := _mock.Called(job, now, failures, reason)
 
 	if len(ret) == 0 {
 		panic("no return value specified for JobFail")
@@ -4263,16 +4263,16 @@ func (_mock *MockStore) JobFail(job *model.Job, now int64, reason string) (bool,
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, string) (bool, error)); ok {
-		return returnFunc(job, now, reason)
+	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, int, string) (bool, error)); ok {
+		return returnFunc(job, now, failures, reason)
 	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, string) bool); ok {
-		r0 = returnFunc(job, now, reason)
+	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, int, string) bool); ok {
+		r0 = returnFunc(job, now, failures, reason)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Job, int64, string) error); ok {
-		r1 = returnFunc(job, now, reason)
+	if returnFunc, ok := ret.Get(1).(func(*model.Job, int64, int, string) error); ok {
+		r1 = returnFunc(job, now, failures, reason)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -4287,12 +4287,13 @@ type MockStore_JobFail_Call struct {
 // JobFail is a helper method to define mock.On call
 //   - job *model.Job
 //   - now int64
+//   - failures int
 //   - reason string
-func (_e *MockStore_Expecter) JobFail(job any, now any, reason any) *MockStore_JobFail_Call {
-	return &MockStore_JobFail_Call{Call: _e.mock.On("JobFail", job, now, reason)}
+func (_e *MockStore_Expecter) JobFail(job any, now any, failures any, reason any) *MockStore_JobFail_Call {
+	return &MockStore_JobFail_Call{Call: _e.mock.On("JobFail", job, now, failures, reason)}
 }
 
-func (_c *MockStore_JobFail_Call) Run(run func(job *model.Job, now int64, reason string)) *MockStore_JobFail_Call {
+func (_c *MockStore_JobFail_Call) Run(run func(job *model.Job, now int64, failures int, reason string)) *MockStore_JobFail_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Job
 		if args[0] != nil {
@@ -4302,82 +4303,9 @@ func (_c *MockStore_JobFail_Call) Run(run func(job *model.Job, now int64, reason
 		if args[1] != nil {
 			arg1 = args[1].(int64)
 		}
-		var arg2 string
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_JobFail_Call) Return(b bool, err error) *MockStore_JobFail_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *MockStore_JobFail_Call) RunAndReturn(run func(job *model.Job, now int64, reason string) (bool, error)) *MockStore_JobFail_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// JobRetry provides a mock function for the type MockStore
-func (_mock *MockStore) JobRetry(job *model.Job, runAt int64, now int64, reason string) (bool, error) {
-	ret := _mock.Called(job, runAt, now, reason)
-
-	if len(ret) == 0 {
-		panic("no return value specified for JobRetry")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, int64, string) (bool, error)); ok {
-		return returnFunc(job, runAt, now, reason)
-	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, int64, string) bool); ok {
-		r0 = returnFunc(job, runAt, now, reason)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Job, int64, int64, string) error); ok {
-		r1 = returnFunc(job, runAt, now, reason)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_JobRetry_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'JobRetry'
-type MockStore_JobRetry_Call struct {
-	*mock.Call
-}
-
-// JobRetry is a helper method to define mock.On call
-//   - job *model.Job
-//   - runAt int64
-//   - now int64
-//   - reason string
-func (_e *MockStore_Expecter) JobRetry(job any, runAt any, now any, reason any) *MockStore_JobRetry_Call {
-	return &MockStore_JobRetry_Call{Call: _e.mock.On("JobRetry", job, runAt, now, reason)}
-}
-
-func (_c *MockStore_JobRetry_Call) Run(run func(job *model.Job, runAt int64, now int64, reason string)) *MockStore_JobRetry_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Job
-		if args[0] != nil {
-			arg0 = args[0].(*model.Job)
-		}
-		var arg1 int64
-		if args[1] != nil {
-			arg1 = args[1].(int64)
-		}
-		var arg2 int64
-		if args[2] != nil {
-			arg2 = args[2].(int64)
+			arg2 = args[2].(int)
 		}
 		var arg3 string
 		if args[3] != nil {
@@ -4393,12 +4321,96 @@ func (_c *MockStore_JobRetry_Call) Run(run func(job *model.Job, runAt int64, now
 	return _c
 }
 
+func (_c *MockStore_JobFail_Call) Return(b bool, err error) *MockStore_JobFail_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_JobFail_Call) RunAndReturn(run func(job *model.Job, now int64, failures int, reason string) (bool, error)) *MockStore_JobFail_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// JobRetry provides a mock function for the type MockStore
+func (_mock *MockStore) JobRetry(job *model.Job, runAt int64, now int64, failures int, reason string) (bool, error) {
+	ret := _mock.Called(job, runAt, now, failures, reason)
+
+	if len(ret) == 0 {
+		panic("no return value specified for JobRetry")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, int64, int, string) (bool, error)); ok {
+		return returnFunc(job, runAt, now, failures, reason)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64, int64, int, string) bool); ok {
+		r0 = returnFunc(job, runAt, now, failures, reason)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Job, int64, int64, int, string) error); ok {
+		r1 = returnFunc(job, runAt, now, failures, reason)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_JobRetry_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'JobRetry'
+type MockStore_JobRetry_Call struct {
+	*mock.Call
+}
+
+// JobRetry is a helper method to define mock.On call
+//   - job *model.Job
+//   - runAt int64
+//   - now int64
+//   - failures int
+//   - reason string
+func (_e *MockStore_Expecter) JobRetry(job any, runAt any, now any, failures any, reason any) *MockStore_JobRetry_Call {
+	return &MockStore_JobRetry_Call{Call: _e.mock.On("JobRetry", job, runAt, now, failures, reason)}
+}
+
+func (_c *MockStore_JobRetry_Call) Run(run func(job *model.Job, runAt int64, now int64, failures int, reason string)) *MockStore_JobRetry_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Job
+		if args[0] != nil {
+			arg0 = args[0].(*model.Job)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
 func (_c *MockStore_JobRetry_Call) Return(b bool, err error) *MockStore_JobRetry_Call {
 	_c.Call.Return(b, err)
 	return _c
 }
 
-func (_c *MockStore_JobRetry_Call) RunAndReturn(run func(job *model.Job, runAt int64, now int64, reason string) (bool, error)) *MockStore_JobRetry_Call {
+func (_c *MockStore_JobRetry_Call) RunAndReturn(run func(job *model.Job, runAt int64, now int64, failures int, reason string) (bool, error)) *MockStore_JobRetry_Call {
 	_c.Call.Return(run)
 	return _c
 }

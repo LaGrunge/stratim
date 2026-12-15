@@ -43,7 +43,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
-	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -275,7 +274,9 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
 	bg.Add(server.Config.Services.Statuses.Wait)
 	// the background jobs: their kinds are handled before the server runs it
-	server.Config.Services.Jobs = jobs.New(s, jobs.Options{})
+	if server.Config.Services.Jobs, err = setupJobs(s, prometheus.DefaultRegisterer); err != nil {
+		return fmt.Errorf("could not setup the background jobs: %w", err)
+	}
 
 	// agents
 	server.Config.Agent.DisableUserRegisteredAgentRegistration = c.Bool("disable-user-agent-registration")

@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -56,10 +57,45 @@ func counts(t *testing.T, s store.Store) map[model.JobState]int64 {
 	return c
 }
 
+// failsSeen is a store that tells the failures of each job given up.
+type failsSeen struct {
+	store.JobStore
+	given chan int
+}
+
+func seeFails(s store.JobStore) *failsSeen {
+	return &failsSeen{JobStore: s, given: make(chan int, 10)}
+}
+
+func (f *failsSeen) JobFail(job *model.Job, now int64, failures int, reason string) (bool, error) {
+	f.given <- failures
+	return f.JobStore.JobFail(job, now, failures, reason)
+}
+
+// givenUp is the failures of the next job given up.
+func (f *failsSeen) givenUp(t *testing.T) int {
+	t.Helper()
+	select {
+	case n := <-f.given:
+		return n
+	case <-time.After(5 * time.Second):
+		t.Fatal("no job given up")
+		return 0
+	}
+}
+
+// newRunner is New, failing the test on an error.
+func newRunner(t *testing.T, s store.JobStore, opts Options) *Runner {
+	t.Helper()
+	r, err := New(s, opts)
+	require.NoError(t, err)
+	return r
+}
+
 func TestEnqueueRunsAtOnceAndDeletes(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	// polling would take an hour: the job runs on the kick
-	r := New(s, Options{Poll: time.Hour})
+	r := newRunner(t, s, Options{Poll: time.Hour})
 	got := make(chan string, 1)
 	require.NoError(t, r.Handle("echo", func(_ context.Context, job Job) error {
 		var p struct{ Msg string }
@@ -86,7 +122,7 @@ func TestEnqueueRunsAtOnceAndDeletes(t *testing.T) {
 
 func TestEnqueueOnce(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{})
+	r := newRunner(t, s, Options{})
 	created, err := r.Enqueue("echo", "k", 1, time.Hour)
 	require.NoError(t, err)
 	assert.True(t, created)
@@ -106,7 +142,7 @@ func TestEnqueueOnce(t *testing.T) {
 
 func TestRetryUntilDone(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond})
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond})
 	var runs atomic.Int32
 	var panicked atomic.Bool
 	require.NoError(t, r.Handle("flaky", func(_ context.Context, job Job) error {
@@ -131,7 +167,8 @@ func TestRetryUntilDone(t *testing.T) {
 
 func TestGivenUp(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond})
+	seen := seeFails(s)
+	r := newRunner(t, seen, Options{Poll: 5 * time.Millisecond})
 	var always, perm atomic.Int32
 	require.NoError(t, r.Handle("always", func(context.Context, Job) error {
 		always.Add(1)
@@ -145,8 +182,10 @@ func TestGivenUp(t *testing.T) {
 
 	_, err := r.Enqueue("always", "k", nil, 0)
 	require.NoError(t, err)
+	assert.Equal(t, fast.MaxAttempts, seen.givenUp(t), "MaxAttempts failures")
 	_, err = r.Enqueue("perm", "k", nil, 0)
 	require.NoError(t, err)
+	assert.Equal(t, 1, seen.givenUp(t))
 	assert.Eventually(t, func() bool { return counts(t, s)[model.JobFailed] == 2 }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, int32(3), always.Load(), "MaxAttempts runs")
 	assert.Equal(t, int32(1), perm.Load(), "a permanent error is not retried")
@@ -163,8 +202,8 @@ func TestTwoRunnersRunEachOnce(t *testing.T) {
 		mu.Unlock()
 		return nil
 	}
-	a := New(s, Options{Poll: 5 * time.Millisecond, Workers: 3})
-	b := New(s, Options{Poll: 5 * time.Millisecond, Workers: 3})
+	a := newRunner(t, s, Options{Poll: 5 * time.Millisecond, Workers: 3})
+	b := newRunner(t, s, Options{Poll: 5 * time.Millisecond, Workers: 3})
 	require.NoError(t, a.Handle("w", h, KindOptions{}))
 	require.NoError(t, b.Handle("w", h, KindOptions{}))
 	const total = 100
@@ -187,7 +226,7 @@ func TestTwoRunnersRunEachOnce(t *testing.T) {
 // as the next attempt.
 func TestLeaseExpiredRunAgain(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond})
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond})
 	attempt := make(chan int, 1)
 	require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
 		attempt <- job.Attempt
@@ -214,7 +253,7 @@ func TestLeaseExpiredRunAgain(t *testing.T) {
 // A stopping server waits for the jobs it runs.
 func TestStopWaitsForRunning(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond, Drain: 5 * time.Second})
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond, Drain: 5 * time.Second})
 	started := make(chan struct{})
 	var finished atomic.Bool
 	require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
@@ -242,7 +281,7 @@ func TestStopWaitsForRunning(t *testing.T) {
 // to run at once, not after a backoff.
 func TestStopAfterDrainLeavesForNext(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond, Drain: 50 * time.Millisecond})
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond, Drain: 50 * time.Millisecond})
 	started := make(chan struct{})
 	require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
 		close(started)
@@ -268,11 +307,154 @@ func TestStopAfterDrainLeavesForNext(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, jobs, 1, "due at once for the next server")
 	assert.Equal(t, 2, jobs[0].Attempts)
+	assert.Zero(t, jobs[0].Failures, "a run stopped with the server is no failure")
+}
+
+// The failures of a job are its handler's errors and its leases expired,
+// together: MaxAttempts of them give it up.
+func TestLeaseLostAndErrorsCountTogether(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond})
+	var runs atomic.Int32
+	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
+		runs.Add(1)
+		return errors.New("nope")
+	}, fast))
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	// the server that took it went away
+	now := time.Now().UnixMilli()
+	taken, err := s.JobsClaim([]string{"w"}, now, now, 1)
+	require.NoError(t, err)
+	require.Len(t, taken, 1)
+	start(t, r)
+	assert.Eventually(t, func() bool { return counts(t, s)[model.JobFailed] == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, int32(fast.MaxAttempts-1), runs.Load(), "the lease lost was a failure")
+}
+
+// A run stopped with the server keeps the failures counted before it.
+func TestStoppedKeepsFailures(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond, Drain: 10 * time.Millisecond})
+	started := make(chan int, 1)
+	require.NoError(t, r.Handle("w", func(ctx context.Context, job Job) error {
+		started <- job.Failures
+		<-ctx.Done()
+		return ctx.Err()
+	}, fast))
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	now := time.Now().UnixMilli()
+	_, err = s.JobsClaim([]string{"w"}, now, now, 1)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	done := make(chan struct{})
+	go func() {
+		r.Run(ctx)
+		close(done)
+	}()
+	assert.Equal(t, 1, <-started, "the lease expired, told to the handler")
+	cancel(nil)
+	<-done
+	jobs, err := s.JobsClaim([]string{"w"}, time.Now().UnixMilli(), time.Now().Add(time.Minute).UnixMilli(), 1)
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	assert.Equal(t, 1, jobs[0].Failures, "neither reset nor counted again")
+}
+
+// A job queued again after it was given up runs anew: its failures from
+// none, its attempts going on.
+func TestRequeuedAfterGivenUp(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	seen := seeFails(s)
+	r := newRunner(t, seen, Options{Poll: 5 * time.Millisecond})
+	type run struct{ attempt, failures int }
+	runs := make(chan run, 10)
+	require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
+		runs <- run{job.Attempt, job.Failures}
+		return Permanent(errors.New("no"))
+	}, fast))
+	start(t, r)
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	seen.givenUp(t)
+	created, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	require.True(t, created)
+	seen.givenUp(t)
+	assert.Equal(t, run{1, 0}, <-runs)
+	assert.Equal(t, run{2, 0}, <-runs)
+}
+
+// NotYet waits for what the job follows without a failure, until WaitFor.
+func TestNotYet(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	seen := seeFails(s)
+	clock := time.Now()
+	var mu sync.Mutex
+	// a millisecond a reading, so that a retry comes due
+	now := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(time.Millisecond)
+		return clock
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		clock = clock.Add(d)
+		mu.Unlock()
+	}
+	r := newRunner(t, seen, Options{Poll: 5 * time.Millisecond, Now: now})
+	var runs atomic.Int32
+	failures := make(chan int, 100)
+	require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
+		runs.Add(1)
+		failures <- job.Failures
+		advance(time.Second)
+		return NotYet(errors.New("the step has not ended"))
+	}, KindOptions{FirstRetry: time.Millisecond, MaxAttempts: 2, WaitFor: 10 * time.Second}))
+	start(t, r)
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, seen.givenUp(t), "given up after WaitFor, the last run its one failure")
+	assert.GreaterOrEqual(t, runs.Load(), int32(10), "more runs than MaxAttempts")
+	for range runs.Load() {
+		assert.Zero(t, <-failures, "waiting counts no failure")
+	}
+}
+
+// The metrics of a Runner go to its registerer, once.
+func TestMetricsRegistered(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	_ = newRunner(t, datastore.NewTestStore(t), Options{Registerer: reg})
+	families, err := reg.Gather()
+	require.NoError(t, err)
+	names := make([]string, 0, len(families))
+	for _, f := range families {
+		names = append(names, f.GetName())
+	}
+	assert.Contains(t, names, "woodpecker_job_claim_errors_total")
+	_, err = New(datastore.NewTestStore(t), Options{Registerer: reg})
+	assert.Error(t, err, "registered twice")
+
+	// one taken already: none of the others left behind
+	reg = prometheus.NewRegistry()
+	taken := prometheus.NewCounter(prometheus.CounterOpts{Namespace: "woodpecker", Name: "job_claim_errors_total"})
+	require.NoError(t, reg.Register(taken))
+	_, err = New(datastore.NewTestStore(t), Options{Registerer: reg})
+	require.Error(t, err)
+	r, err := New(datastore.NewTestStore(t), Options{})
+	require.NoError(t, err)
+	r.metrics.runsTotal.WithLabelValues("k", "done").Inc()
+	r.metrics.runSeconds.WithLabelValues("k").Observe(1)
+	for _, c := range []prometheus.Collector{r.metrics.runsTotal, r.metrics.runSeconds} {
+		assert.NoError(t, reg.Register(c), "not left registered by the New that failed")
+	}
 }
 
 func TestTimeout(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond})
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond})
 	var runs atomic.Int32
 	require.NoError(t, r.Handle("slow", func(ctx context.Context, _ Job) error {
 		if runs.Add(1) == 1 {
@@ -291,7 +473,7 @@ func TestTimeout(t *testing.T) {
 // it and the job ends failed, not run forever.
 func TestLongErrorKept(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond})
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond})
 	msg := "x" + strings.Repeat("ж", 750)
 	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
 		return Permanent(errors.New(msg))
@@ -312,7 +494,8 @@ func TestLongErrorKept(t *testing.T) {
 // up once past MaxAttempts, not run again forever.
 func TestLeaseLostTooOftenGivenUp(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{Poll: 5 * time.Millisecond})
+	seen := seeFails(s)
+	r := newRunner(t, seen, Options{Poll: 5 * time.Millisecond})
 	var runs atomic.Int32
 	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
 		runs.Add(1)
@@ -327,7 +510,7 @@ func TestLeaseLostTooOftenGivenUp(t *testing.T) {
 		require.Len(t, taken, 1)
 	}
 	start(t, r)
-	assert.Eventually(t, func() bool { return counts(t, s)[model.JobFailed] == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, fast.MaxAttempts, seen.givenUp(t), "the leases expired, not one more")
 	assert.Zero(t, runs.Load())
 }
 
@@ -335,7 +518,7 @@ func TestLeaseLostTooOftenGivenUp(t *testing.T) {
 // kinds otherwise gave it, is put back, not left running.
 func TestUnhandledPutBack(t *testing.T) {
 	s := datastore.NewTestStore(t)
-	r := New(s, Options{})
+	r := newRunner(t, s, Options{})
 	now := time.Now()
 	_, err := s.JobEnqueue(&model.Job{
 		Kind: "gone", Key: "k", State: model.JobRunning, Attempts: 1,
@@ -361,7 +544,7 @@ func TestRetryDelay(t *testing.T) {
 }
 
 func TestHandleAfterRunRefused(t *testing.T) {
-	r := New(datastore.NewTestStore(t), Options{Poll: time.Hour})
+	r := newRunner(t, datastore.NewTestStore(t), Options{Poll: time.Hour})
 	require.NoError(t, r.Handle("a", func(context.Context, Job) error { return nil }, KindOptions{}))
 	start(t, r)
 	assert.Eventually(t, func() bool {

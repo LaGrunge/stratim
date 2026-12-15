@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -158,4 +159,14 @@ func TestParseTrustedProxies(t *testing.T) {
 		_, err := parseTrustedProxies([]string{"127.0.0.1", invalid})
 		assert.Error(t, err, invalid)
 	}
+}
+
+func TestSetupJobs(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	runner, err := setupJobs(store_mocks.NewMockStore(t), reg)
+	require.NoError(t, err)
+	assert.NotNil(t, runner)
+	families, err := reg.Gather()
+	require.NoError(t, err)
+	assert.NotEmpty(t, families, "its metrics go to the registerer given")
 }
