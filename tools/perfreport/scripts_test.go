@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,19 +158,30 @@ func TestPerfBasesScript(t *testing.T) {
 	assert.Contains(t, out, "is not empty")
 
 	now := time.Now()
-	nights := []woodpecker.PipelineView{}
+	// the nights the fake API tells; its handler runs on the server's
+	// goroutines, so they are set under a lock
+	var mu sync.Mutex
+	var nights []woodpecker.PipelineView
+	setNights := func(n []woodpecker.PipelineView) {
+		mu.Lock()
+		defer mu.Unlock()
+		nights = n
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(woodpecker.PipelinePage{Items: nights})
+		mu.Lock()
+		page := woodpecker.PipelinePage{Items: nights}
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(page)
 	}))
 	defer srv.Close()
 	env := map[string]string{
 		"PERF_NIGHT": "1", "PERF_CRON": "perf-bench/nightly", "STRATIM_API_URL": srv.URL, "STRATIM_API_TOKEN": "tok", "CI_REPO_ID": "42",
 	}
 
-	nights = []woodpecker.PipelineView{{
+	setNights([]woodpecker.PipelineView{{
 		Number: 7, Trigger: "cron", Status: "success", Branch: "main", Cron: "perf-bench/nightly", Commit: r.weekly,
 		CreatedAt: now.Add(-7 * 24 * time.Hour),
-	}}
+	}})
 	dir = filepath.Join(t.TempDir(), "night")
 	out, err = r.run(t, env, "perf-bases.sh", dir)
 	require.NoError(t, err, out)
@@ -178,7 +190,7 @@ func TestPerfBasesScript(t *testing.T) {
 	assert.Equal(t, r.weekly, head(t, filepath.Join(dir, "weekly")))
 	assert.Equal(t, r.anchor, head(t, filepath.Join(dir, "anchor")))
 
-	nights = nil
+	setNights(nil)
 	dir = filepath.Join(t.TempDir(), "anchor-only")
 	out, err = r.run(t, env, "perf-bases.sh", dir)
 	require.NoError(t, err, out)
