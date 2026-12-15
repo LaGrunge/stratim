@@ -616,11 +616,30 @@ export interface TestCounts {
   total?: number;
 }
 
+export interface TestHistoryPage {
+  framework?: string;
+  name?: string;
+  pipeline_id?: number;
+  repo_id?: number;
+  runs?: TestRunSummary[];
+  step_id?: number;
+}
+
 export interface TestResultSummary {
   duration_ms?: number;
   line?: number;
   message?: string;
   name?: string;
+  runs?: number;
+  status?: string;
+  step_id?: number;
+}
+
+export interface TestRunSummary {
+  created_at?: string;
+  line?: number;
+  number?: number;
+  pipeline_id?: number;
   runs?: number;
   status?: string;
   step_id?: number;
@@ -918,6 +937,15 @@ export interface Paths {
       header: never;
       body: never;
       response: TestsPage;
+    };
+  };
+  '/v2/steps/{step_id}/tests/history': {
+    get: {
+      path: { step_id: number };
+      query: { name: string; limit?: number };
+      header: never;
+      body: never;
+      response: TestHistoryPage;
     };
   };
   '/v2/wait': {

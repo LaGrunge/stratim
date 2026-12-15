@@ -62,7 +62,28 @@ func TestTestsV2(t *testing.T) {
 		code, _ := env.get(t, path, true)
 		assert.Equal(t, http.StatusBadRequest, code, path)
 	}
-	code, _ := env.get(t, fmt.Sprintf("steps/%d/tests", env.theirs.ID), true)
+	// the history of a test, the step's run the first
+	code, body := env.get(t, fmt.Sprintf("steps/%d/tests/history?name=main.a", step.ID), true)
+	require.Equal(t, http.StatusOK, code, body)
+	var history view.TestHistoryPage
+	require.NoError(t, json.Unmarshal([]byte(body), &history))
+	assert.Equal(t, "mtr", history.Framework)
+	require.Len(t, history.Runs, 1)
+	assert.Equal(t, view.TestRunSummary{
+		StepID: step.ID, PipelineID: step.PipelineID, Number: history.Runs[0].Number,
+		Status: "failed", Line: 3, Created: history.Runs[0].Created,
+	}, history.Runs[0])
+	code, body = env.get(t, fmt.Sprintf("steps/%d/tests/history?name=main.zz", step.ID), true)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Contains(t, body, `"status":"passed"`, "read, and not among those that did not pass")
+	for _, q := range []string{"", "name=", "name=main.a&limit=0", "name=main.a&limit=x"} {
+		code, _ = env.get(t, fmt.Sprintf("steps/%d/tests/history?%s", step.ID, q), true)
+		assert.Equal(t, http.StatusBadRequest, code, q)
+	}
+	code, _ = env.get(t, fmt.Sprintf("steps/%d/tests/history?name=x", env.theirs.ID), true)
+	assert.Equal(t, http.StatusNotFound, code)
+
+	code, _ = env.get(t, fmt.Sprintf("steps/%d/tests", env.theirs.ID), true)
 	assert.Equal(t, http.StatusNotFound, code, "a repo the user may not read")
 	code, _ = env.get(t, fmt.Sprintf("steps/%d/tests", step.ID), false)
 	assert.Equal(t, http.StatusUnauthorized, code)

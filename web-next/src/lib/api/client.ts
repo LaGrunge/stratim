@@ -21,6 +21,8 @@ import type {
   ExplainResult,
   HeadList,
   LogMeta,
+  TestHistory,
+  TestsPage,
   PullDetail,
   PullList,
   LogWindow,
@@ -153,6 +155,15 @@ export const api = {
   repos: (signal?: AbortSignal) => get<RepoList>('api/v2/repos', signal),
   explain: (stepId: number, signal?: AbortSignal) => get<ExplainResult>(`api/v2/steps/${stepId}/explain`, signal),
   logMeta: (stepId: number, signal?: AbortSignal) => get<LogMeta>(`api/v2/steps/${stepId}/log/meta`, signal),
+  /** The tests of a step, as its log told them; status "all" lists every test that did not pass. */
+  tests: (stepId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
+    get<TestsPage>(`api/v2/steps/${stepId}/tests` + qs({ ...query }), signal),
+  /** The tests of a pipeline's steps, summed, and those of a status. */
+  pipelineTests: (pipelineId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
+    get<TestsPage>(`api/v2/pipelines/${pipelineId}/tests` + qs({ ...query }), signal),
+  /** The runs of a test in the steps of the same name, up to the step, the newest first. */
+  testHistory: (stepId: number, name: string, limit: number, signal?: AbortSignal) =>
+    get<TestHistory>(`api/v2/steps/${stepId}/tests/history` + qs({ name, limit }), signal),
   log: (
     stepId: number,
     q: {
@@ -235,6 +246,9 @@ export const keys = {
   repos: ['repos'] as const,
   explain: (stepId: number) => ['explain', stepId] as const,
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
+  tests: (stepId: number, status: string) => ['tests', stepId, status] as const,
+  pipelineTests: (pipelineId: number) => ['pipeline-tests', pipelineId] as const,
+  testHistory: (stepId: number, name: string) => ['testHistory', stepId, name] as const,
   log: (stepId: number) => ['log', stepId] as const,
   logPage: (stepId: number, page: number) => ['log', stepId, page] as const,
   allPulls: ['pulls'] as const,

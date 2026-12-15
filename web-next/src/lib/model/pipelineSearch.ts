@@ -24,6 +24,8 @@ export interface PipelineSearch {
   /** "N" or "A-B" (A < B): one line or a range, as written in the URL */
   L?: string;
   workflow?: number;
+  /** the open step's tab, when not its log: tests */
+  tab?: 'tests';
 }
 
 export interface LineRange {
@@ -62,5 +64,10 @@ export function spanLines(anchor: number, n: number): LineRange {
 
 export function validatePipelineSearch(s: Record<string, unknown>): PipelineSearch {
   const lines = parseLines(s.L);
-  return { step: posInt(s.step), L: lines && formatLines(lines), workflow: posInt(s.workflow) };
+  return {
+    step: posInt(s.step),
+    L: lines && formatLines(lines),
+    workflow: posInt(s.workflow),
+    tab: s.tab === 'tests' ? 'tests' : undefined,
+  };
 }

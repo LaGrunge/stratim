@@ -22,7 +22,7 @@ package model
 type StepTests struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
-	RepoID     int64 `xorm:"'repo_id'"`
+	RepoID     int64 `xorm:"INDEX(step_tests_repo) 'repo_id'"`
 	// Framework names what ran them: mtr, ...
 	Framework string `xorm:"pk VARCHAR(20) 'framework'"`
 	Total     int    `xorm:"'total'"`
@@ -85,4 +85,19 @@ type TestResult struct {
 // TableName return database table name for xorm.
 func (TestResult) TableName() string {
 	return "test_results"
+}
+
+// TestRun is a run of a test in a step of the same name: its history. A
+// step whose tests were read but that has no row of the test ran it and it
+// passed, or did not run it.
+type TestRun struct {
+	StepID     int64
+	PipelineID int64
+	Number     int64
+	// Status is TestPassed when the step has no row of the test.
+	Status TestStatus
+	Runs   int
+	Line   int
+	// Created is when the step's tests were read, unix seconds.
+	Created int64
 }

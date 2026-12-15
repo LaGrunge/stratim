@@ -6502,6 +6502,77 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/steps/{step_id}/tests/history": {
+            "get": {
+                "description": "The runs of the test of the name in the steps of the repo named as the step and its workflow, of\nthe step's framework, up to the step, the newest first. A run is passed when the step's tests were\nread and the test was not among those that did not pass: it passed, or did not run.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the history of a test",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the test, as the tests of the step name it",
+                        "name": "name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the most runs, 20 by default, 100 at most",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TestHistoryPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/wait": {
             "get": {
                 "description": "Long-polls, as the wait for a pipeline does, for every pipeline of the commit (by its full sha) in the\nrepo: those that exist and those made while it waits. Of until=finished done once every one ended, with\nthe status that matters most of theirs; of another condition done once one met it (met_by), or none can.\nA commit with no pipeline yet is not done, unless none came 10 minutes after this server was first asked\nfor it: done with the reason no_pipeline (CI skipped for it, or its webhook lost). A repo the user may not\nread is not found, whatever the commit.",
@@ -9928,6 +9999,32 @@ const docTemplate = `{
                 }
             }
         },
+        "TestHistoryPage": {
+            "type": "object",
+            "properties": {
+                "framework": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TestRunSummary"
+                    }
+                },
+                "step_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "TestResultSummary": {
             "type": "object",
             "properties": {
@@ -9951,6 +10048,35 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "status": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "TestRunSummary": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "line": {
+                    "description": "Line is the line of the step's log of its failure or result, 0 for\none that passed.",
+                    "type": "integer"
+                },
+                "number": {
+                    "description": "Number is the pipeline's.",
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is passed when the step's tests were read and the test was\nnot among those that did not pass: it passed, or did not run.",
                     "type": "string"
                 },
                 "step_id": {

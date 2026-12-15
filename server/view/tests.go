@@ -15,11 +15,13 @@
 package view
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // Limits of the results of a TestsQuery.
@@ -189,6 +191,96 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 		page.Results = append(page.Results, TestResultSummary{
 			StepID: r.StepID, Name: r.Name, Status: string(r.Status), Runs: r.Runs, DurationMS: r.DurationMS,
 			Line: r.Line, Message: r.Message,
+		})
+	}
+	return page, nil
+}
+
+const (
+	// DefaultTestRuns are the runs of a test's history given by default.
+	DefaultTestRuns = 20
+	// MaxTestRuns are the most runs of a test's history given.
+	MaxTestRuns = 100
+)
+
+// TestRunSummary is a run of a test in a step of the same name.
+type TestRunSummary struct {
+	StepID     int64 `json:"step_id"`
+	PipelineID int64 `json:"pipeline_id"`
+	// Number is the pipeline's.
+	Number int64 `json:"number"`
+	// Status is passed when the step's tests were read and the test was
+	// not among those that did not pass: it passed, or did not run.
+	Status string `json:"status"`
+	Runs   int    `json:"runs,omitempty"`
+	// Line is the line of the step's log of its failure or result, 0 for
+	// one that passed.
+	Line    int    `json:"line,omitempty"`
+	Created string `json:"created_at"`
+} //	@name	TestRunSummary
+
+// TestHistoryPage is the history of a test: its runs in the steps of the
+// repo named as the step and its workflow, the newest first, the step's
+// own the first.
+type TestHistoryPage struct {
+	StepID     int64            `json:"step_id"`
+	PipelineID int64            `json:"pipeline_id"`
+	RepoID     int64            `json:"repo_id"`
+	Name       string           `json:"name"`
+	Framework  string           `json:"framework"`
+	Runs       []TestRunSummary `json:"runs"`
+} //	@name	TestHistoryPage
+
+// TestHistory is the history of the test of the name, of the step's
+// framework, up to the step, for a user who may read it; limit runs at
+// most, DefaultTestRuns if 0.
+func (s *Service) TestHistory(a *Access, stepID int64, name string, limit int) (*TestHistoryPage, error) {
+	if name == "" || len(name) > 255 {
+		return nil, &Error{Kind: Invalid, Param: "name", Msg: "name: want a test's name, as tests give it"}
+	}
+	st := a.Store()
+	step, err := st.StepGet(stepID)
+	if err != nil {
+		return nil, notFoundOr(err)
+	}
+	p, err := st.GetPipeline(step.PipelineID)
+	if err != nil {
+		return nil, notFoundOr(err)
+	}
+	if _, err := a.FindRepo(strconv.FormatInt(p.RepoID, 10)); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = DefaultTestRuns
+	}
+	limit = min(limit, MaxTestRuns)
+	page := &TestHistoryPage{StepID: step.ID, PipelineID: p.ID, RepoID: p.RepoID, Name: name, Runs: []TestRunSummary{}}
+	counted, err := st.StepTestsOfStep(step.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(counted) == 0 {
+		// not read, or no tests: no history to tell
+		return page, nil
+	}
+	page.Framework = counted[0].Framework
+	// the steps of the same name in the same workflow: one of a matrix
+	// apart from the others; none for a step of no workflow
+	workflow := ""
+	switch w, err := st.WorkflowByStep(step); {
+	case err == nil:
+		workflow = w.Name
+	case !errors.Is(err, types.ErrRecordNotExist):
+		return nil, err
+	}
+	runs, err := st.TestHistory(p.RepoID, step, workflow, page.Framework, name, limit)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range runs {
+		page.Runs = append(page.Runs, TestRunSummary{
+			StepID: r.StepID, PipelineID: r.PipelineID, Number: r.Number, Status: string(r.Status), Runs: r.Runs,
+			Line: r.Line, Created: TimeAt(r.Created),
 		})
 	}
 	return page, nil

@@ -135,6 +135,41 @@ export type LogWindow = Req<Omit<G.LogWindow, 'lines' | 'step_status' | 'stopped
   untrusted: boolean;
 };
 
+/** How a test ended; the API may add new ones. */
+export type TestStatus = 'passed' | 'failed' | 'flaky' | 'skipped' | 'disabled' | (string & {});
+
+/** G.TestCounts */
+export type TestCounts = Req<
+  G.TestCounts,
+  'total' | 'passed' | 'failed' | 'flaky' | 'skipped' | 'disabled' | 'duration_ms'
+>;
+
+/** G.StepTestsSummary: the tests a framework ran in a step, counted. */
+export type StepTests = Req<
+  G.StepTestsSummary,
+  'step_id' | 'framework' | 'total' | 'passed' | 'failed' | 'flaky' | 'skipped' | 'disabled' | 'duration_ms'
+>;
+
+/** G.TestResultSummary: a test that did not pass. */
+export type TestResult = Req<Omit<G.TestResultSummary, 'status'>, 'step_id' | 'name' | 'runs' | 'line'> & {
+  status: TestStatus;
+};
+
+/** G.TestsPage: GET /api/v2/steps/{step_id}/tests */
+export type TestsPage = Req<Omit<G.TestsPage, 'steps' | 'results' | 'total'>, 'pipeline_id' | 'repo_id'> & {
+  steps: StepTests[];
+  results: TestResult[];
+  total: TestCounts;
+};
+
+/** G.TestRunSummary: a run of a test in a step of the same name. */
+export type TestRun = Req<Omit<G.TestRunSummary, 'status'>, 'step_id' | 'pipeline_id' | 'number' | 'created_at'> & {
+  status: TestStatus;
+};
+
+/** G.TestHistoryPage: GET /api/v2/steps/{step_id}/tests/history */
+export type TestHistory = Req<Omit<G.TestHistoryPage, 'runs'>, 'step_id' | 'name'> & { runs: TestRun[] };
+
 /** G.LogMeta: GET /api/v2/steps/{step_id}/log/meta */
 export type LogMeta = Req<G.LogMeta, 'step_id' | 'line_count' | 'bytes' | 'last_line_t_s'> & { step_status: Status };
 

@@ -340,6 +340,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.PipelineTestsV2(views))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/tests", read(session.BotAuditStep),
 				middleware.Gzip, session.MustUser(), api.StepTestsV2(views))
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/tests/history", read(session.BotAuditStep),
+				middleware.Gzip, session.MustUser(), api.StepTestHistoryV2(views))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/explain", read(session.BotAuditStep),
 				middleware.Gzip, session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log", read(session.BotAuditStep),

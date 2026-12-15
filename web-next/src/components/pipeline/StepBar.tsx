@@ -46,11 +46,14 @@ export const StepBar = memo(function StepBar({
   p,
   counts,
   compact = false,
+  children,
 }: {
   p: PipelineSummary;
   counts: Counts;
   /** a step is open: the bar alone, thin, without its chips */
   compact?: boolean;
+  /** after the chips: the tests entry */
+  children?: React.ReactNode;
 }) {
   const running = counts.run + counts.pend > 0 && !p.finished_at;
   const segments = running ? SEGMENTS_RUNNING : SEGMENTS;
@@ -84,6 +87,7 @@ export const StepBar = memo(function StepBar({
               </span>
             ) : null,
           )}
+          {children}
           <span className="r">
             {running ? (
               <>

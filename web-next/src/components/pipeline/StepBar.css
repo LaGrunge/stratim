@@ -86,6 +86,16 @@
     background: var(--fail-t);
     border-color: var(--fail-l);
   }
+  .chip.tests-entry {
+    margin-left: 10px;
+    gap: 6px;
+    border-color: var(--line);
+    cursor: pointer;
+  }
+  .chip.tests-entry:hover {
+    color: var(--ink);
+    border-color: var(--ink3);
+  }
   .chips .r {
     margin-left: auto;
     color: var(--ink3);

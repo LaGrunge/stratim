@@ -412,4 +412,8 @@ type TestsStore interface {
 	// TestResultsFind gives at most limit results of the steps, of the
 	// statuses if any is given, in the order of the steps and their logs.
 	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)
+	// TestHistory gives the runs of the test in the steps of the repo named
+	// as the step and its workflow, of the framework, up to the step, the
+	// newest first: at most limit.
+	TestHistory(repoID int64, step *model.Step, workflow, framework, name string, limit int) ([]*model.TestRun, error)
 }

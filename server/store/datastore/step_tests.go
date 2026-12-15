@@ -107,6 +107,51 @@ func (s storage) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, l
 	return rows, err
 }
 
+// TestHistory gives the runs of the test in the steps of the repo named as
+// the step and its workflow, of the framework, up to the step, the newest
+// first: at most limit.
+func (s storage) TestHistory(repoID int64, step *model.Step, workflow, framework, name string, limit int) ([]*model.TestRun, error) {
+	var steps []struct {
+		StepID     int64 `xorm:"'step_id'"`
+		PipelineID int64 `xorm:"'pipeline_id'"`
+		Number     int64 `xorm:"'number'"`
+		Created    int64 `xorm:"'created'"`
+	}
+	err := s.engine.Table("step_tests").Alias("t").
+		Select("t.step_id, t.pipeline_id, p.number, t.created").
+		Join("INNER", []string{"steps", "s"}, "s.id = t.step_id").
+		Join("LEFT", []string{"workflows", "w"}, "w.pipeline_id = s.pipeline_id AND w.pid = s.ppid").
+		Join("INNER", []string{"pipelines", "p"}, "p.id = t.pipeline_id").
+		Where("t.repo_id = ?", repoID).
+		And("t.framework = ? AND s.name = ? AND COALESCE(w.name, '') = ? AND t.step_id <= ?", framework, step.Name, workflow, step.ID).
+		Desc("t.step_id").Limit(limit).Find(&steps)
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]*model.TestRun, 0, len(steps))
+	if len(steps) == 0 {
+		return runs, nil
+	}
+	ids := make([]int64, len(steps))
+	byStep := make(map[int64]*model.TestRun, len(steps))
+	for i, st := range steps {
+		ids[i] = st.StepID
+		run := &model.TestRun{StepID: st.StepID, PipelineID: st.PipelineID, Number: st.Number, Status: model.TestPassed, Created: st.Created}
+		runs = append(runs, run)
+		byStep[st.StepID] = run
+	}
+	var results []*model.TestResult
+	if err := s.engine.In("step_id", ids).And("name = ?", name).Find(&results); err != nil {
+		return nil, err
+	}
+	for _, r := range results {
+		if run := byStep[r.StepID]; run != nil {
+			run.Status, run.Runs, run.Line = r.Status, r.Runs, r.Line
+		}
+	}
+	return runs, nil
+}
+
 // stepTestsDelete deletes the tests of the steps whose column, step_id or
 // pipeline_id, is id, of both tables.
 func stepTestsDelete(sess *xorm.Session, column string, id int64) error {

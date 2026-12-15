@@ -31,6 +31,7 @@ import { Header } from './Header';
 import { Navigator } from './Navigator';
 import { StepPanel } from './StepPanel';
 import { StepBar } from './StepBar';
+import { TestsEntry } from './TestsEntry';
 import { Overview } from './Overview';
 
 const route = getRouteApi('/r/$owner/$repo/p/$number');
@@ -137,6 +138,10 @@ function PipelineView({
     },
     [navigate],
   );
+  const openTests = useCallback(
+    (stepId: number) => void navigate({ search: { step: stepId, tab: 'tests' } }),
+    [navigate],
+  );
   const close = useCallback(() => void navigate({ search: {} }), [navigate]);
 
   return (
@@ -152,7 +157,11 @@ function PipelineView({
         onWarnings={open ? undefined : toggleWarnings}
       />
       {/* one that did not run has no steps: its errors come right under the header */}
-      {p.workflows.length > 0 && <StepBar p={p} counts={counts} compact={!!open} />}
+      {p.workflows.length > 0 && (
+        <StepBar p={p} counts={counts} compact={!!open}>
+          <TestsEntry p={p} onOpen={openTests} />
+        </StepBar>
+      )}
       {open ? (
         <div className={'open' + (wide ? ' wide' : '')}>
           {!wide && <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />}
@@ -165,6 +174,7 @@ function PipelineView({
             groups={groups}
             sameIn={groups.find((g) => g.steps.some((s) => s.id === open.id))?.steps ?? []}
             lines={lineParam}
+            initialTab={search.tab === 'tests' ? 'Tests' : undefined}
             onClose={close}
             wide={wide}
             onWide={() => setWide((w) => !w)}

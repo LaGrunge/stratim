@@ -1,0 +1,109 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The tests of a step as its Tests tab tells them: the counts, the tests
+// that did not pass in the order to read them (failed, flaky, then skipped
+// and disabled, each in the order of the log), a filter by name, and
+// whether the log is still being read.
+import type { TestCounts, TestResult, TestRun, TestsPage, TestStatus } from '../api/types';
+import { human, num } from './pipeline';
+
+/** The statuses the tab lists, in the order it lists them. */
+export const LISTED: readonly TestStatus[] = ['failed', 'flaky', 'skipped', 'disabled'];
+
+/** A filter of the tab: the failed and flaky ones by default. */
+export type TestFilter = 'problems' | 'failed' | 'flaky' | 'skipped' | 'disabled' | 'all';
+
+/** The status query of a filter. */
+export function statusQuery(f: TestFilter): string {
+  switch (f) {
+    case 'problems':
+      return 'failed,flaky';
+    case 'all':
+      return 'all';
+    default:
+      return f;
+  }
+}
+
+/** The results of the page in the order the tab lists them, by name if any is asked for. */
+export function listed(results: readonly TestResult[], search = ''): TestResult[] {
+  const needle = search.trim().toLowerCase();
+  const rank = (s: TestStatus) => {
+    const i = LISTED.indexOf(s);
+    return i < 0 ? LISTED.length : i;
+  };
+  return results
+    .filter((r) => !needle || r.name.toLowerCase().includes(needle))
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => rank(a.r.status) - rank(b.r.status) || a.i - b.i)
+    .map(({ r }) => r);
+}
+
+/** "467 tests · 455 passed · 1 failed · 1 flaky · 9 skipped · 1 disabled · 6m 12s": the counts not 0. */
+export function countsText(c: TestCounts): string {
+  const parts = [`${num(c.total)} ${c.total === 1 ? 'test' : 'tests'}`, `${num(c.passed)} passed`];
+  for (const [n, word] of [
+    [c.failed, 'failed'],
+    [c.flaky, 'flaky'],
+    [c.skipped, 'skipped'],
+    [c.disabled, 'disabled'],
+  ] as const) {
+    if (n > 0) parts.push(`${num(n)} ${word}`);
+  }
+  if (c.duration_ms > 0) parts.push(human(Math.round(c.duration_ms / 1000)));
+  return parts.join(' · ');
+}
+
+/** The short summary of a pipeline's tests: "Tests 467 · 1 failed · 1 flaky", or all passed. */
+export function shortCounts(c: TestCounts): string {
+  const parts = [`${num(c.total)}`];
+  if (c.failed > 0) parts.push(`${num(c.failed)} failed`);
+  if (c.flaky > 0) parts.push(`${num(c.flaky)} flaky`);
+  if (parts.length === 1) parts.push('all passed');
+  return parts.join(' · ');
+}
+
+/** How long after a step's end its log is surely read: the server reads it within seconds. */
+export const READ_WITHIN_S = 60;
+
+/**
+ * Where the tests of a step stand: still being read for a while after it
+ * ends (or while it runs), none when it ran none, else read.
+ */
+export function testsState(
+  page: TestsPage | undefined,
+  step: { status: string; finished_at?: string },
+  nowMs: number,
+  terminal: (status: string) => boolean,
+): 'running' | 'reading' | 'none' | 'read' {
+  if (page && page.steps.length > 0) return 'read';
+  if (!terminal(step.status)) return 'running';
+  const ended = step.finished_at ? Date.parse(step.finished_at) : NaN;
+  if (!Number.isFinite(ended) || nowMs - ended < READ_WITHIN_S * 1000) return 'reading';
+  return 'none';
+}
+
+/** The runs of a history, the oldest first, as dots read left to right. */
+export function historyDots(runs: readonly TestRun[]): TestRun[] {
+  return runs.slice().reverse();
+}
+
+/** "failed 3 of the last 20": how often the test did not pass in its history. */
+export function historyText(runs: readonly TestRun[]): string {
+  if (runs.length === 0) return 'no runs read before';
+  const bad = runs.filter((r) => r.status === 'failed' || r.status === 'flaky').length;
+  if (bad === 0) return `passed the last ${num(runs.length)}`;
+  return `failed or flaky in ${num(bad)} of the last ${num(runs.length)}`;
+}
