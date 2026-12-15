@@ -843,7 +843,7 @@ checkout:
     path: tools # where the pipeline clones it; none, and steps only get the variables below
 ```
 
-The revision of a repository is the commit `ref` names, taken as written (the forge is not asked whether it has it); else the head of the first branch it has of: the pipeline's branch (for a pull request its source, then its target), `fallback`, its default branch. A `ref` it has not, a repository that is not found, or a forge that does not answer stops the pipeline with an error: it never runs on another revision. Only public repositories can be checked out yet. A workflow may list 10. On GitHub, Gitea, Forgejo and GitLab a missing branch leads to the next of the rule; on Bitbucket it stops the pipeline.
+The revision of a repository is the commit `ref` names, taken as written (the forge is not asked whether it has it); else the head of the first branch it has of: the pipeline's branch (for a pull request its source, then its target), `fallback`, its default branch. A `ref` it has not, a repository that is not found, or a forge that does not answer stops the pipeline with an error: it never runs on another revision. Only public repositories can be checked out yet. A workflow may list 10. On GitHub, Gitea, Forgejo, GitLab, Bitbucket and Bitbucket Data Center a missing branch leads to the next of the rule.
 
 Every step, plugins too, gets `CI_CHECKOUT_<NAME>_SHA`, `_REF` (the branch, or the commit), `_REMOTE` (the URL to clone) and `_REPO`, `<NAME>` the `name` or the repository's name upper-cased, with `-` and `.` made `_`.
 

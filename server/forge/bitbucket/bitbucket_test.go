@@ -135,7 +135,10 @@ func TestBitbucket(t *testing.T) {
 	assert.Equal(t, "https://bitbucket.org/commitlink", branchHead.ForgeURL)
 
 	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_not_found")
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, types.ErrBranchNotFound, "a 404 is a branch not found")
+
+	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_empty")
+	assert.ErrorIs(t, err, types.ErrBranchNotFound, "no commits is a branch not found")
 
 	listOpts := model.ListOptions{
 		Page:    1,

@@ -387,22 +387,30 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 	if err != nil {
 		return nil, fmt.Errorf("unable to create bitbucket client: %w", err)
 	}
-	branches, _, err := bc.Projects.SearchBranches(ctx, r.Owner, r.Name, &bitbucket.BranchSearchOptions{Filter: b})
-	if err != nil {
-		return nil, err
-	}
-	if len(branches) == 0 {
-		return nil, fmt.Errorf("no matching branches returned")
-	}
-	for _, branch := range branches {
-		if branch.DisplayID == b {
-			return &model.Commit{
-				SHA:      branch.LatestCommit,
-				ForgeURL: fmt.Sprintf("%s/commits/%s", strings.TrimSuffix(r.ForgeURL, "/browse"), branch.LatestCommit),
-			}, nil
+	// the filter matches a substring (feat also gives feat-2): the branch
+	// is the one named exactly, looked for on every page
+	opts := &bitbucket.BranchSearchOptions{Filter: b, Limit: listLimit}
+	for {
+		branches, resp, err := bc.Projects.SearchBranches(ctx, r.Owner, r.Name, opts)
+		if bbErr, ok := errors.AsType[*bitbucket.ErrorResponse](err); ok && bbErr.Response != nil && bbErr.StatusCode == http.StatusNotFound {
+			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
 		}
+		if err != nil {
+			return nil, err
+		}
+		for _, branch := range branches {
+			if branch.DisplayID == b {
+				return &model.Commit{
+					SHA:      branch.LatestCommit,
+					ForgeURL: fmt.Sprintf("%s/commits/%s", strings.TrimSuffix(r.ForgeURL, "/browse"), branch.LatestCommit),
+				}, nil
+			}
+		}
+		if resp == nil || resp.Page == nil || resp.LastPage || len(branches) == 0 || resp.NextPageStart <= opts.Start {
+			return nil, fmt.Errorf("%w: %s", forge_types.ErrBranchNotFound, b)
+		}
+		opts.Start = resp.NextPageStart
 	}
-	return nil, fmt.Errorf("no matching branches found")
 }
 
 func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {

@@ -609,16 +609,30 @@ func TestNetrc(t *testing.T) {
 func TestBranchHead(t *testing.T) {
 	s := mock.NewMockServer(
 		mock.WithRequestMatchHandler(mock.SearchBranches, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Bitbucket filters by substring, so "main" also returns "main-old"
+			// Bitbucket filters by substring, so "feat" also returns "feat-2"
 			var branches []*bitbucket.Branch
-			if r.URL.Query().Get("filterText") == "main" {
+			switch r.URL.Query().Get("filterText") {
+			case "feat":
 				branches = []*bitbucket.Branch{
-					{DisplayID: "main-old", LatestCommit: "old"},
-					{DisplayID: "main", LatestCommit: "abc"},
+					{DisplayID: "feat-2", LatestCommit: "f2"},
+					{DisplayID: "feat", LatestCommit: "f1"},
 				}
-			}
-			if r.URL.Query().Get("filterText") == "dev" {
+			case "feat-2":
+				branches = []*bitbucket.Branch{{DisplayID: "feat-2", LatestCommit: "f2"}}
+			case "dev":
 				branches = []*bitbucket.Branch{{DisplayID: "dev-old", LatestCommit: "old"}}
+			case "paged":
+				// the branch named exactly is on the second page
+				if start := r.URL.Query().Get("start"); start == "" || start == "0" {
+					writeJSON(t, w, bitbucket.BranchList{NextPageStart: 1, Branches: []*bitbucket.Branch{{DisplayID: "paged-old", LatestCommit: "old"}}})
+					return
+				}
+				branches = []*bitbucket.Branch{{DisplayID: "paged", LatestCommit: "p1"}}
+			case "gone":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"errors":[{"message":"Repository PRJ/repo does not exist."}]}`))
+				return
 			}
 			writeJSON(t, w, bitbucket.BranchList{LastPage: true, Branches: branches})
 		})),
@@ -628,15 +642,26 @@ func TestBranchHead(t *testing.T) {
 	c := &client{urlAPI: s.URL}
 	repo := &model.Repo{Owner: "PRJ", Name: "repo", ForgeURL: "https://bitbucket.example.com/projects/PRJ/repos/repo/browse"}
 
-	commit, err := c.BranchHead(t.Context(), fakeUser, repo, "main")
+	commit, err := c.BranchHead(t.Context(), fakeUser, repo, "feat")
 	require.NoError(t, err)
-	assert.Equal(t, &model.Commit{SHA: "abc", ForgeURL: "https://bitbucket.example.com/projects/PRJ/repos/repo/commits/abc"}, commit)
+	assert.Equal(t, &model.Commit{SHA: "f1", ForgeURL: "https://bitbucket.example.com/projects/PRJ/repos/repo/commits/f1"}, commit, "the branch named exactly")
+
+	commit, err = c.BranchHead(t.Context(), fakeUser, repo, "feat-2")
+	require.NoError(t, err)
+	assert.Equal(t, "f2", commit.SHA)
+
+	commit, err = c.BranchHead(t.Context(), fakeUser, repo, "paged")
+	require.NoError(t, err)
+	assert.Equal(t, "p1", commit.SHA, "looked for on every page")
 
 	_, err = c.BranchHead(t.Context(), fakeUser, repo, "dev")
-	assert.ErrorContains(t, err, "no matching branches found")
+	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "only a longer name matches")
 
 	_, err = c.BranchHead(t.Context(), fakeUser, repo, "none")
-	assert.ErrorContains(t, err, "no matching branches returned")
+	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "no branch matches")
+
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "gone")
+	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "a 404")
 }
 
 func TestActivate(t *testing.T) {

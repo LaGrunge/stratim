@@ -138,6 +138,8 @@ func getBranchHead(c *gin.Context) {
 	switch c.Param("commit") {
 	case "branch_name":
 		c.String(http.StatusOK, branchCommitsPayload)
+	case "branch_empty":
+		c.String(http.StatusOK, `{"values": []}`)
 	default:
 		c.String(http.StatusNotFound, "")
 	}

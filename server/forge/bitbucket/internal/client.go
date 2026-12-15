@@ -218,7 +218,10 @@ func (c *Client) GetBranchHead(owner, name, branch string) (*Commit, error) {
 		return nil, err
 	}
 	if len(out.Values) == 0 {
-		return nil, fmt.Errorf("no commits in branch %s", branch)
+		// told as a branch not found: a branch has a commit at least
+		e := Error{Status: http.StatusNotFound}
+		e.Body.Message = fmt.Sprintf("no commits in branch %s", branch)
+		return nil, e
 	}
 	return out.Values[0], nil
 }

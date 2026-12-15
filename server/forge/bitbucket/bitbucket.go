@@ -404,6 +404,9 @@ func (c *config) Branches(ctx context.Context, u *model.User, r *model.Repo, p *
 // BranchHead returns the sha of the head (latest commit) of the specified branch.
 func (c *config) BranchHead(ctx context.Context, u *model.User, r *model.Repo, branch string) (*model.Commit, error) {
 	commit, err := c.newClient(ctx, u).GetBranchHead(r.Owner, r.Name, branch)
+	if bbErr, ok := errors.AsType[internal.Error](err); ok && bbErr.Status == http.StatusNotFound {
+		return nil, errors.Join(forge_types.ErrBranchNotFound, err)
+	}
 	if err != nil {
 		return nil, err
 	}
