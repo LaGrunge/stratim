@@ -1296,6 +1296,11 @@
             "required": true
           },
           {
+            "name": "framework",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "limit",
             "in": "query",
             "type": "integer"
@@ -3205,6 +3210,9 @@
       "properties": {
         "duration_ms": {
           "type": "integer"
+        },
+        "framework": {
+          "type": "string"
         },
         "line": {
           "type": "integer"

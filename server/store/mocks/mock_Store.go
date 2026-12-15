@@ -8882,8 +8882,8 @@ func (_c *MockStore_TaskSetQueued_Call) RunAndReturn(run func(id string, queued 
 }
 
 // TestHistory provides a mock function for the type MockStore
-func (_mock *MockStore) TestHistory(repoID int64, step *model.Step, workflow string, framework string, name string, limit int) ([]*model.TestRun, error) {
-	ret := _mock.Called(repoID, step, workflow, framework, name, limit)
+func (_mock *MockStore) TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error) {
+	ret := _mock.Called(key, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for TestHistory")
@@ -8891,18 +8891,18 @@ func (_mock *MockStore) TestHistory(repoID int64, step *model.Step, workflow str
 
 	var r0 []*model.TestRun
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.Step, string, string, string, int) ([]*model.TestRun, error)); ok {
-		return returnFunc(repoID, step, workflow, framework, name, limit)
+	if returnFunc, ok := ret.Get(0).(func(model.TestHistoryKey, int) ([]*model.TestRun, error)); ok {
+		return returnFunc(key, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.Step, string, string, string, int) []*model.TestRun); ok {
-		r0 = returnFunc(repoID, step, workflow, framework, name, limit)
+	if returnFunc, ok := ret.Get(0).(func(model.TestHistoryKey, int) []*model.TestRun); ok {
+		r0 = returnFunc(key, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.TestRun)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, *model.Step, string, string, string, int) error); ok {
-		r1 = returnFunc(repoID, step, workflow, framework, name, limit)
+	if returnFunc, ok := ret.Get(1).(func(model.TestHistoryKey, int) error); ok {
+		r1 = returnFunc(key, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -8915,49 +8915,25 @@ type MockStore_TestHistory_Call struct {
 }
 
 // TestHistory is a helper method to define mock.On call
-//   - repoID int64
-//   - step *model.Step
-//   - workflow string
-//   - framework string
-//   - name string
+//   - key model.TestHistoryKey
 //   - limit int
-func (_e *MockStore_Expecter) TestHistory(repoID any, step any, workflow any, framework any, name any, limit any) *MockStore_TestHistory_Call {
-	return &MockStore_TestHistory_Call{Call: _e.mock.On("TestHistory", repoID, step, workflow, framework, name, limit)}
+func (_e *MockStore_Expecter) TestHistory(key any, limit any) *MockStore_TestHistory_Call {
+	return &MockStore_TestHistory_Call{Call: _e.mock.On("TestHistory", key, limit)}
 }
 
-func (_c *MockStore_TestHistory_Call) Run(run func(repoID int64, step *model.Step, workflow string, framework string, name string, limit int)) *MockStore_TestHistory_Call {
+func (_c *MockStore_TestHistory_Call) Run(run func(key model.TestHistoryKey, limit int)) *MockStore_TestHistory_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int64
+		var arg0 model.TestHistoryKey
 		if args[0] != nil {
-			arg0 = args[0].(int64)
+			arg0 = args[0].(model.TestHistoryKey)
 		}
-		var arg1 *model.Step
+		var arg1 int
 		if args[1] != nil {
-			arg1 = args[1].(*model.Step)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
-		}
-		var arg4 string
-		if args[4] != nil {
-			arg4 = args[4].(string)
-		}
-		var arg5 int
-		if args[5] != nil {
-			arg5 = args[5].(int)
+			arg1 = args[1].(int)
 		}
 		run(
 			arg0,
 			arg1,
-			arg2,
-			arg3,
-			arg4,
-			arg5,
 		)
 	})
 	return _c
@@ -8968,7 +8944,7 @@ func (_c *MockStore_TestHistory_Call) Return(testRuns []*model.TestRun, err erro
 	return _c
 }
 
-func (_c *MockStore_TestHistory_Call) RunAndReturn(run func(repoID int64, step *model.Step, workflow string, framework string, name string, limit int) ([]*model.TestRun, error)) *MockStore_TestHistory_Call {
+func (_c *MockStore_TestHistory_Call) RunAndReturn(run func(key model.TestHistoryKey, limit int) ([]*model.TestRun, error)) *MockStore_TestHistory_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -106,7 +106,7 @@ func testsV2(c *gin.Context, views *view.Service, q view.TestsQuery) {
 //
 //	@Summary		Get the history of a test
 //	@Description	The runs of the test of the name in the steps of the repo named as the step and its workflow, of
-//	@Description	the step's framework, up to the step, the newest first. A run is passed when the step's tests were
+//	@Description	the framework (the step's first by default), up to the step, the newest first. A run is passed when the step's tests were
 //	@Description	read and the test was not among those that did not pass: it passed, or did not run.
 //	@Router			/v2/steps/{step_id}/tests/history [get]
 //	@Produce		json
@@ -119,6 +119,7 @@ func testsV2(c *gin.Context, views *view.Service, q view.TestsQuery) {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			step_id			path	int		true	"the id of the step"
 //	@Param			name			query	string	true	"the test, as the tests of the step name it"
+//	@Param			framework		query	string	false	"the framework that ran the test, as its result gives it"
 //	@Param			limit			query	int		false	"the most runs, 20 by default, 100 at most"
 func StepTestHistoryV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -134,7 +135,7 @@ func StepTestHistoryV2(views *view.Service) gin.HandlerFunc {
 				return
 			}
 		}
-		page, err := views.TestHistory(v2Access(c), id, c.Query("name"), limit)
+		page, err := views.TestHistory(v2Access(c), id, c.Query("name"), c.Query("framework"), limit)
 		if err != nil {
 			writeV2Error(c, err)
 			return

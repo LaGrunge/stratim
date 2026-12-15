@@ -162,8 +162,8 @@ export const api = {
   pipelineTests: (pipelineId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
     get<TestsPage>(`api/v2/pipelines/${pipelineId}/tests` + qs({ ...query }), signal),
   /** The runs of a test in the steps of the same name, up to the step, the newest first. */
-  testHistory: (stepId: number, name: string, limit: number, signal?: AbortSignal) =>
-    get<TestHistory>(`api/v2/steps/${stepId}/tests/history` + qs({ name, limit }), signal),
+  testHistory: (stepId: number, name: string, framework: string | undefined, limit: number, signal?: AbortSignal) =>
+    get<TestHistory>(`api/v2/steps/${stepId}/tests/history` + qs({ name, framework, limit }), signal),
   log: (
     stepId: number,
     q: {
@@ -248,7 +248,8 @@ export const keys = {
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
   tests: (stepId: number, status: string) => ['tests', stepId, status] as const,
   pipelineTests: (pipelineId: number) => ['pipeline-tests', pipelineId] as const,
-  testHistory: (stepId: number, name: string) => ['testHistory', stepId, name] as const,
+  testHistory: (stepId: number, name: string, framework?: string) =>
+    ['testHistory', stepId, name, framework ?? ''] as const,
   log: (stepId: number) => ['log', stepId] as const,
   logPage: (stepId: number, page: number) => ['log', stepId, page] as const,
   allPulls: ['pulls'] as const,

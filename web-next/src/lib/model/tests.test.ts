@@ -78,6 +78,9 @@ describe('tests', () => {
       'reading',
     );
     expect(testsState(page(0), { status: 'success', finished_at: '2026-12-15T09:00:00Z' }, now, terminal)).toBe('none');
+    // an end not told, or not a time: not asked again for ever
+    expect(testsState(page(0), { status: 'success' }, now, terminal)).toBe('none');
+    expect(testsState(page(0), { status: 'success', finished_at: 'soon' }, now, terminal)).toBe('none');
   });
 
   it('tells a history oldest first, and how often it did not pass', () => {
@@ -92,6 +95,9 @@ describe('tests', () => {
     expect(historyDots(runs).map((x) => x.number)).toEqual([1, 2, 3]);
     expect(historyText(runs)).toBe('failed or flaky in 2 of the last 3');
     expect(historyText([run(1, 'passed')])).toBe('passed the last 1');
+    expect(historyText([run(2, 'passed'), run(1, 'skipped'), run(0, 'disabled')])).toBe(
+      'passed 1 of the last 3, not run in the others',
+    );
     expect(historyText([])).toBe('no runs read before');
   });
 });

@@ -14,6 +14,8 @@
 
 package model
 
+import "xorm.io/xorm/schemas"
+
 // StepTests are the tests a framework ran in a step, as its log tells
 // them: counted, the durations of those that passed kept together, and a
 // TestResult of each that did not pass. A step has one of each framework
@@ -22,15 +24,19 @@ package model
 type StepTests struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
-	RepoID     int64 `xorm:"INDEX(step_tests_repo) 'repo_id'"`
+	RepoID     int64 `xorm:"'repo_id'"`
 	// Framework names what ran them: mtr, ...
 	Framework string `xorm:"pk VARCHAR(20) 'framework'"`
-	Total     int    `xorm:"'total'"`
-	Passed    int    `xorm:"'passed'"`
-	Failed    int    `xorm:"'failed'"`
-	Flaky     int    `xorm:"'flaky'"`
-	Skipped   int    `xorm:"'skipped'"`
-	Disabled  int    `xorm:"'disabled'"`
+	// StepName and Workflow are those of the step when it was read: the
+	// history of a test is that of the steps of the same names.
+	StepName string `xorm:"VARCHAR(255) 'step_name'"`
+	Workflow string `xorm:"VARCHAR(255) 'workflow'"`
+	Total    int    `xorm:"'total'"`
+	Passed   int    `xorm:"'passed'"`
+	Failed   int    `xorm:"'failed'"`
+	Flaky    int    `xorm:"'flaky'"`
+	Skipped  int    `xorm:"'skipped'"`
+	Disabled int    `xorm:"'disabled'"`
 	// DurationMS sums the durations told, in milliseconds.
 	DurationMS int64 `xorm:"'duration_ms'"`
 	// Durations are those of the tests that passed, JSON: {"name": ms}.
@@ -44,6 +50,14 @@ type StepTests struct {
 // TableName return database table name for xorm.
 func (StepTests) TableName() string {
 	return "step_tests"
+}
+
+// TableIndices gives the index the history of a test is read by: the
+// steps of the same names in a repo, the newest first, read to the limit.
+func (StepTests) TableIndices() []*schemas.Index {
+	idx := schemas.NewIndex("step_tests_history", schemas.IndexType)
+	idx.AddColumn("repo_id", "framework", "step_name", "workflow", "step_id")
+	return []*schemas.Index{idx}
 }
 
 // TestStatus is how a test ended.
@@ -80,11 +94,24 @@ type TestResult struct {
 	Line int `xorm:"'line'"`
 	// Message tells why it failed or did not run, if the log says.
 	Message string `xorm:"VARCHAR(255) 'message'"`
+	// Framework is that of the StepTests the result is of.
+	Framework string `xorm:"VARCHAR(20) 'framework'"`
 }
 
 // TableName return database table name for xorm.
 func (TestResult) TableName() string {
 	return "test_results"
+}
+
+// TestHistoryKey finds the history of a test: the steps of a repo named as
+// a step and its workflow, of a framework, up to the step.
+type TestHistoryKey struct {
+	RepoID    int64
+	StepID    int64
+	StepName  string
+	Workflow  string
+	Framework string
+	Name      string
 }
 
 // TestRun is a run of a test in a step of the same name: its history. A

@@ -415,5 +415,5 @@ type TestsStore interface {
 	// TestHistory gives the runs of the test in the steps of the repo named
 	// as the step and its workflow, of the framework, up to the step, the
 	// newest first: at most limit.
-	TestHistory(repoID int64, step *model.Step, workflow, framework, name string, limit int) ([]*model.TestRun, error)
+	TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error)
 }

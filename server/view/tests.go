@@ -15,13 +15,11 @@
 package view
 
 import (
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // Limits of the results of a TestsQuery.
@@ -115,6 +113,8 @@ type TestResultSummary struct {
 	Line int `json:"line"`
 	// Message tells why, if the log says: text of the log.
 	Message string `json:"message,omitempty"`
+	// Framework is the one that ran it: its history is of the same.
+	Framework string `json:"framework,omitempty"`
 } //	@name	TestResultSummary
 
 // TestsPage are the tests of a pipeline or a step: those of each step
@@ -190,7 +190,7 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 	for _, r := range results {
 		page.Results = append(page.Results, TestResultSummary{
 			StepID: r.StepID, Name: r.Name, Status: string(r.Status), Runs: r.Runs, DurationMS: r.DurationMS,
-			Line: r.Line, Message: r.Message,
+			Line: r.Line, Message: r.Message, Framework: r.Framework,
 		})
 	}
 	return page, nil
@@ -231,12 +231,18 @@ type TestHistoryPage struct {
 	Runs       []TestRunSummary `json:"runs"`
 } //	@name	TestHistoryPage
 
-// TestHistory is the history of the test of the name, of the step's
-// framework, up to the step, for a user who may read it; limit runs at
-// most, DefaultTestRuns if 0.
-func (s *Service) TestHistory(a *Access, stepID int64, name string, limit int) (*TestHistoryPage, error) {
+// maxFrameworkLen is the longest name of a framework, as step_tests keeps it.
+const maxFrameworkLen = 20
+
+// TestHistory is the history of the test of the name, of the framework
+// (the step's first if none is given), up to the step, for a user who may
+// read it; limit runs at most, DefaultTestRuns if 0.
+func (s *Service) TestHistory(a *Access, stepID int64, name, framework string, limit int) (*TestHistoryPage, error) {
 	if name == "" || len(name) > 255 {
 		return nil, &Error{Kind: Invalid, Param: "name", Msg: "name: want a test's name, as tests give it"}
+	}
+	if len(framework) > maxFrameworkLen {
+		return nil, &Error{Kind: Invalid, Param: "framework", Msg: "framework: want one tests ran by, as mtr"}
 	}
 	st := a.Store()
 	step, err := st.StepGet(stepID)
@@ -254,26 +260,30 @@ func (s *Service) TestHistory(a *Access, stepID int64, name string, limit int) (
 		limit = DefaultTestRuns
 	}
 	limit = min(limit, MaxTestRuns)
-	page := &TestHistoryPage{StepID: step.ID, PipelineID: p.ID, RepoID: p.RepoID, Name: name, Runs: []TestRunSummary{}}
+	page := &TestHistoryPage{StepID: step.ID, PipelineID: p.ID, RepoID: p.RepoID, Name: name, Framework: framework, Runs: []TestRunSummary{}}
 	counted, err := st.StepTestsOfStep(step.ID)
 	if err != nil {
 		return nil, err
 	}
-	if len(counted) == 0 {
-		// not read, or no tests: no history to tell
+	// the step's tests of the framework, in the order of frameworks: they
+	// carry the names of the step and its workflow the history is of
+	var own *model.StepTests
+	for _, t := range counted {
+		if framework == "" || t.Framework == framework {
+			own = t
+			break
+		}
+	}
+	if own == nil {
+		// not read, no tests, or none of the framework: no history to tell
 		return page, nil
 	}
-	page.Framework = counted[0].Framework
-	// the steps of the same name in the same workflow: one of a matrix
-	// apart from the others; none for a step of no workflow
-	workflow := ""
-	switch w, err := st.WorkflowByStep(step); {
-	case err == nil:
-		workflow = w.Name
-	case !errors.Is(err, types.ErrRecordNotExist):
-		return nil, err
+	page.Framework = own.Framework
+	key := model.TestHistoryKey{
+		RepoID: p.RepoID, StepID: step.ID, StepName: own.StepName, Workflow: own.Workflow,
+		Framework: own.Framework, Name: name,
 	}
-	runs, err := st.TestHistory(p.RepoID, step, workflow, page.Framework, name, limit)
+	runs, err := st.TestHistory(key, limit)
 	if err != nil {
 		return nil, err
 	}

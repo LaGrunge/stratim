@@ -627,6 +627,7 @@ export interface TestHistoryPage {
 
 export interface TestResultSummary {
   duration_ms?: number;
+  framework?: string;
   line?: number;
   message?: string;
   name?: string;
@@ -942,7 +943,7 @@ export interface Paths {
   '/v2/steps/{step_id}/tests/history': {
     get: {
       path: { step_id: number };
-      query: { name: string; limit?: number };
+      query: { name: string; framework?: string; limit?: number };
       header: never;
       body: never;
       response: TestHistoryPage;

@@ -919,6 +919,7 @@ interface FixtureTests {
     line: number;
     message?: string;
     duration_ms?: number;
+    framework?: string;
   }[];
   total: Record<string, number>;
 }
@@ -945,6 +946,7 @@ function testsOf(step: Step, spec: LogSpec | undefined): FixtureTests {
       runs: 2,
       line: spec.causeLine,
       message: 'result content mismatch',
+      framework: 'mtr',
     });
     results.push({
       step_id: step.id,

@@ -122,3 +122,52 @@ func TestParseTestStatuses(t *testing.T) {
 		assert.Error(t, err, bad)
 	}
 }
+
+// The history of a test: the limit clamped, the step's first framework or
+// the one asked for, none of a step that has no tests.
+func TestTestHistory(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	user := &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1"}
+	require.NoError(t, s.CreateUser(user))
+	r := &model.Repo{
+		UserID: user.ID, ForgeRemoteID: "r", Owner: "o", Name: "r", FullName: "o/r",
+		IsActive: true, Visibility: model.VisibilityPrivate, Branch: "main",
+	}
+	require.NoError(t, s.CreateRepo(r))
+	require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: r.ID, Pull: true, Synced: time.Now().Unix()}))
+	var last *model.Step
+	for i := range MaxTestRuns + 5 {
+		p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
+		st := &model.Step{UUID: fmt.Sprint("s", i), PID: 1, Name: "mtr", State: model.StatusFailure}
+		require.NoError(t, s.CreatePipeline(p, st))
+		require.NoError(t, s.StepTestsSave(t.Context(), st.ID, []*model.StepTests{
+			{PipelineID: p.ID, RepoID: r.ID, Framework: "mtr", Total: 1, Failed: 1},
+			{PipelineID: p.ID, RepoID: r.ID, Framework: "gtest", Total: 1, Passed: 1},
+		}, []*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: "main.a", Status: model.TestFailed, Framework: "mtr"}}))
+		last = st
+	}
+	p := &model.Pipeline{RepoID: r.ID, Status: model.StatusSuccess}
+	unread := &model.Step{UUID: "unread", PID: 1, Name: "mtr", State: model.StatusSuccess}
+	require.NoError(t, s.CreatePipeline(p, unread))
+
+	svc := &Service{}
+	a := NewAccess(s, Principal{User: user})
+	page, err := svc.TestHistory(a, last.ID, "main.a", "", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "gtest", page.Framework, "the step's first framework")
+	assert.Len(t, page.Runs, DefaultTestRuns)
+	assert.Equal(t, "passed", page.Runs[0].Status, "of gtest, not mtr's result of the same name")
+
+	page, err = svc.TestHistory(a, last.ID, "main.a", "mtr", MaxTestRuns+1)
+	require.NoError(t, err)
+	assert.Equal(t, "mtr", page.Framework)
+	assert.Len(t, page.Runs, MaxTestRuns, "the limit at most MaxTestRuns")
+	assert.Equal(t, "failed", page.Runs[0].Status)
+	assert.Equal(t, last.ID, page.Runs[0].StepID, "the step's own the first")
+
+	page, err = svc.TestHistory(a, unread.ID, "main.a", "", 0)
+	require.NoError(t, err)
+	assert.Empty(t, page.Framework)
+	assert.NotNil(t, page.Runs)
+	assert.Empty(t, page.Runs, "a step whose tests were not read")
+}

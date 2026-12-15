@@ -90,8 +90,9 @@ export function testsState(
 ): 'running' | 'reading' | 'none' | 'read' {
   if (page && page.steps.length > 0) return 'read';
   if (!terminal(step.status)) return 'running';
+  // an end not told: read by now, or never to be
   const ended = step.finished_at ? Date.parse(step.finished_at) : NaN;
-  if (!Number.isFinite(ended) || nowMs - ended < READ_WITHIN_S * 1000) return 'reading';
+  if (Number.isFinite(ended) && nowMs - ended < READ_WITHIN_S * 1000) return 'reading';
   return 'none';
 }
 
@@ -104,6 +105,9 @@ export function historyDots(runs: readonly TestRun[]): TestRun[] {
 export function historyText(runs: readonly TestRun[]): string {
   if (runs.length === 0) return 'no runs read before';
   const bad = runs.filter((r) => r.status === 'failed' || r.status === 'flaky').length;
-  if (bad === 0) return `passed the last ${num(runs.length)}`;
-  return `failed or flaky in ${num(bad)} of the last ${num(runs.length)}`;
+  const passed = runs.filter((r) => r.status === 'passed').length;
+  if (bad > 0) return `failed or flaky in ${num(bad)} of the last ${num(runs.length)}`;
+  if (passed === runs.length) return `passed the last ${num(runs.length)}`;
+  // skipped or disabled in some: did not run there
+  return `passed ${num(passed)} of the last ${num(runs.length)}, not run in the others`;
 }

@@ -33,7 +33,7 @@ import {
   type TestFilter,
 } from '../../lib/model/tests';
 import { Glyph, Icon } from '../glyphs';
-import { paint } from './LogView';
+import { paint } from '../../lib/paint';
 import './TestsTab.css';
 
 /** The tests a tab lists at most; the rest are counted. */
@@ -296,8 +296,8 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
     staleTime: Infinity,
   });
   const history = useQuery({
-    queryKey: keys.testHistory(stepId, r.name),
-    queryFn: ({ signal }) => api.testHistory(stepId, r.name, HISTORY_RUNS, signal),
+    queryKey: keys.testHistory(stepId, r.name, r.framework),
+    queryFn: ({ signal }) => api.testHistory(stepId, r.name, r.framework, HISTORY_RUNS, signal),
     staleTime: 60_000,
   });
   const { copy, state } = useCopy();

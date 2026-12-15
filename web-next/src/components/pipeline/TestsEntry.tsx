@@ -15,6 +15,7 @@
 // The pipeline page's entry to its tests: how many its steps ran, and how
 // many failed or were flaky; it opens the Tests tab of the first step with
 // a failed test, else of the first with tests.
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, keys } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
@@ -23,11 +24,17 @@ import { Glyph, Icon } from '../glyphs';
 
 export function TestsEntry({ p, onOpen }: { p: PipelineSummary; onOpen: (stepId: number) => void }) {
   const ended = !!p.finished_at;
+  // asked once the page is painted: never on the way to its first content
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setPainted(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
   const tests = useQuery({
     queryKey: keys.pipelineTests(p.id),
     // the first failed test names the step to open
     queryFn: ({ signal }) => api.pipelineTests(p.id, { status: 'failed,flaky', limit: 1 }, signal),
-    enabled: ended,
+    enabled: ended && painted,
     staleTime: 30_000,
   });
   const page = tests.data;

@@ -6504,7 +6504,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/tests/history": {
             "get": {
-                "description": "The runs of the test of the name in the steps of the repo named as the step and its workflow, of\nthe step's framework, up to the step, the newest first. A run is passed when the step's tests were\nread and the test was not among those that did not pass: it passed, or did not run.",
+                "description": "The runs of the test of the name in the steps of the repo named as the step and its workflow, of\nthe framework (the step's first by default), up to the step, the newest first. A run is passed when the step's tests were\nread and the test was not among those that did not pass: it passed, or did not run.",
                 "produces": [
                     "application/json"
                 ],
@@ -6534,6 +6534,12 @@ const docTemplate = `{
                         "name": "name",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the framework that ran the test, as its result gives it",
+                        "name": "framework",
+                        "in": "query"
                     },
                     {
                         "type": "integer",
@@ -10030,6 +10036,10 @@ const docTemplate = `{
             "properties": {
                 "duration_ms": {
                     "type": "integer"
+                },
+                "framework": {
+                    "description": "Framework is the one that ran it: its history is of the same.",
+                    "type": "string"
                 },
                 "line": {
                     "description": "Line is the line of the step's log of its first failure, or of its\nresult.",

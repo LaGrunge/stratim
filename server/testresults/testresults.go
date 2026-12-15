@@ -161,6 +161,7 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 			results = append(results, &model.TestResult{
 				StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Name: res.Name,
 				Status: status, Runs: res.Runs, DurationMS: res.DurationMS, Line: res.Line, Message: res.Message,
+				Framework: rep.Framework,
 			})
 		}
 		data, err := json.Marshal(durations)
