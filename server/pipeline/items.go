@@ -36,6 +36,11 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
+// parsePipeline builds the workflows of the pipeline's config. The
+// checkouts of its workflows that the pipeline has no revision of yet are
+// resolved on the forge, added to currentPipeline.Checkout, and, once the
+// pipeline is stored, stored at once (PipelineCheckoutUpdate): a pipeline
+// not stored yet keeps them in the row it is inserted with.
 func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, forgeYamls []*forge_types.FileMeta, envs map[string]string) (items []*builder.Item, err error) {
 	netrc, err := forge.Netrc(user, repo)
 	if err != nil {

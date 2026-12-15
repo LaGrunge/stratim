@@ -163,6 +163,14 @@ func TestLintErrors(t *testing.T) {
 			want: "`repo` must be owner/name, not \"server\"",
 		},
 		{
+			from: "checkout: [ { repo: ../server } ]\nsteps: { build: { image: golang } }",
+			want: "`repo` must be owner/name, not \"../server\"",
+		},
+		{
+			from: "checkout: [ { repo: o/.. } ]\nsteps: { build: { image: golang } }",
+			want: "`repo` must be owner/name, not \"o/..\"",
+		},
+		{
 			from: "checkout: [ { repo: a/b, name: 1x } ]\nsteps: { build: { image: golang } }",
 			want: "`name` must start with a letter and hold letters, digits and _ only, not \"1x\"",
 		},

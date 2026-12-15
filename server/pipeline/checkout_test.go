@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -64,13 +63,10 @@ func (f *checkoutForge) Repo(_ context.Context, _ *model.User, _ model.ForgeRemo
 	if _, ok := f.branches[full]; !ok {
 		return nil, errors.Join(errors.New("404"), forge_types.ErrRepoNotFound)
 	}
-	visibility := model.VisibilityPublic
-	if f.private[full] {
-		visibility = model.VisibilityPrivate
-	}
+	// as GitHub's: no Visibility, IsSCMPrivate only
 	return &model.Repo{
 		Owner: owner, Name: name, FullName: full, Branch: f.defaults[full], Clone: "https://forge/" + full + ".git",
-		IsSCMPrivate: f.private[full], Visibility: visibility,
+		IsSCMPrivate: f.private[full],
 	}, nil
 }
 
@@ -106,7 +102,7 @@ func resolveCheckout(t *testing.T, f *checkoutForge, s *store_mocks.MockStore, p
 		s.On("PipelineCheckoutBaseline", mock.Anything).Return(nil, store_types.ErrRecordNotExist).Maybe()
 	}
 	r := newCheckoutResolver(t.Context(), f, s, &model.User{ID: 1}, p)
-	resolved, err := r.Resolve(checkouts, metadata.Metadata{})
+	resolved, err := r.Resolve(checkouts)
 	if err != nil {
 		return nil, err
 	}
@@ -248,4 +244,78 @@ func TestCheckoutMoved(t *testing.T) {
 	assert.EqualValues(t, 41, byRepo["o/docs"].PrevNumber)
 	assert.False(t, byRepo["o/tools"].Moved, "new, not moved")
 	assert.Empty(t, byRepo["o/tools"].PrevSHA)
+}
+
+// TestCheckoutEvents: a tag or a cron has no branch of a pull request; a
+// tag none at all, a cron its own.
+func TestCheckoutEvents(t *testing.T) {
+	got, err := resolveCheckout(t, newCheckoutForge(), nil, &model.Pipeline{ID: 1, Event: model.EventTag, Ref: "refs/tags/v1"},
+		yaml_types.Checkout{Repo: "MariaDB/server", Fallback: "11.8"}, yaml_types.Checkout{Repo: "o/docs"})
+	require.NoError(t, err)
+	assert.Equal(t, "11.8 srv-118", got["SERVER"], "a tag: the fallback")
+	assert.Equal(t, "main docs-main", got["DOCS"], "a tag: the default branch")
+
+	got, err = resolveCheckout(t, newCheckoutForge(), nil, &model.Pipeline{ID: 1, Event: model.EventCron, Cron: "nightly", Branch: "dev"},
+		yaml_types.Checkout{Repo: "o/docs"})
+	require.NoError(t, err)
+	assert.Equal(t, "dev docs-dev", got["DOCS"], "a cron: its branch")
+}
+
+func TestCheckoutCommitUpperCase(t *testing.T) {
+	f := newCheckoutForge()
+	got, err := resolveCheckout(t, f, nil, &model.Pipeline{ID: 1, Event: model.EventPush, Branch: "main"},
+		yaml_types.Checkout{Repo: "MariaDB/server", Ref: "0123456789ABCDEF0123456789ABCDEF01234567"})
+	require.NoError(t, err)
+	assert.Equal(t, "0123456789abcdef0123456789abcdef01234567 0123456789abcdef0123456789abcdef01234567", got["SERVER"])
+	assert.Equal(t, []string{"MariaDB/server"}, f.calls, "a commit, not a branch")
+}
+
+// TestCheckoutRestartsApart: two restarts of a pipeline that each add an
+// ask do not write into the old pipeline's slice, nor each other's.
+func TestCheckoutRestartsApart(t *testing.T) {
+	f := newCheckoutForge()
+	old := &model.Pipeline{ID: 1, Event: model.EventPush, Branch: "main"}
+	_, err := resolveCheckout(t, f, nil, old, yaml_types.Checkout{Repo: "MariaDB/server"})
+	require.NoError(t, err)
+	// as read from the store, with room to append
+	old.Checkout = append(make([]*model.CheckoutRepo, 0, 4), old.Checkout...)
+
+	a, b := createNewOutOfOld(old), createNewOutOfOld(old)
+	_, err = resolveCheckout(t, f, nil, a, yaml_types.Checkout{Repo: "o/docs"})
+	require.NoError(t, err)
+	_, err = resolveCheckout(t, f, nil, b, yaml_types.Checkout{Repo: "o/tools"})
+	require.NoError(t, err)
+	require.Len(t, old.Checkout, 1)
+	require.Len(t, a.Checkout, 2)
+	require.Len(t, b.Checkout, 2)
+	assert.Equal(t, "o/docs", a.Checkout[1].Repo)
+	assert.Equal(t, "o/tools", b.Checkout[1].Repo)
+	assert.Nil(t, old.Checkout[:2][1], "the old pipeline's array is not written")
+}
+
+// TestCheckoutKeepsResolved: of a workflow whose one checkout fails, the
+// others resolved are the pipeline's, and not asked again.
+func TestCheckoutKeepsResolved(t *testing.T) {
+	f := newCheckoutForge()
+	p := &model.Pipeline{ID: 1, Event: model.EventPush, Branch: "main"}
+	_, err := resolveCheckout(t, f, nil, p, yaml_types.Checkout{Repo: "MariaDB/server"}, yaml_types.Checkout{Repo: "o/docs", Ref: "nope"})
+	require.Error(t, err)
+	require.Len(t, p.Checkout, 1)
+	assert.Equal(t, "MariaDB/server", p.Checkout[0].Repo)
+}
+
+// TestCheckoutMovedBranch: a repository the previous pipeline took from
+// another branch is compared all the same.
+func TestCheckoutMovedBranch(t *testing.T) {
+	s := store_mocks.NewMockStore(t)
+	s.On("PipelineCheckoutBaseline", mock.Anything).Return(&model.Pipeline{Number: 7, Checkout: []*model.CheckoutRepo{
+		{Repo: "MariaDB/server", Fallback: "11.8", Branch: "feat", SHA: "srv-feat", Rule: model.CheckoutRuleSameBranch},
+	}}, nil).Once()
+	p := &model.Pipeline{ID: 2, Number: 8, Event: model.EventPull, PullRequest: "3", Branch: "main", SourceBranch: "gone"}
+	_, err := resolveCheckout(t, newCheckoutForge(), s, p, yaml_types.Checkout{Repo: "MariaDB/server", Fallback: "11.8"})
+	require.NoError(t, err)
+	c := p.Checkout[0]
+	assert.Equal(t, "main", c.Branch, "the branch went: the target")
+	assert.True(t, c.Moved)
+	assert.Equal(t, "srv-feat", c.PrevSHA)
 }

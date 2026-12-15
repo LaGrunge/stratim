@@ -28,7 +28,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -37,9 +36,9 @@ import (
 )
 
 const (
-	// CheckoutBudget is the time the checkouts a workflow adds are
+	// CheckoutBaseBudget is the time checkoutParallel repositories are
 	// resolved in.
-	checkoutBudget = 10 * time.Second
+	checkoutBaseBudget = 10 * time.Second
 	// CheckoutParallel is the repositories resolved at once.
 	checkoutParallel = 4
 )
@@ -70,8 +69,9 @@ func newCheckoutResolver(ctx context.Context, forge forge.Forge, store store.Sto
 
 // Resolve gives the revisions of the checkouts, resolving on the forge
 // those the pipeline has none of yet. The builder asks for one workflow
-// at a time.
-func (r *checkoutResolver) Resolve(checkouts []yaml_types.Checkout, _ metadata.Metadata) ([]builder.ResolvedCheckout, error) {
+// at a time. Those resolved are the pipeline's even if another failed: a
+// restart asks for the others only.
+func (r *checkoutResolver) Resolve(checkouts []yaml_types.Checkout) ([]builder.ResolvedCheckout, error) {
 	var missing []*model.CheckoutRepo
 	for _, c := range checkouts {
 		if findCheckout(r.pipeline.Checkout, c) == nil && findCheckout(missing, c) == nil {
@@ -79,21 +79,28 @@ func (r *checkoutResolver) Resolve(checkouts []yaml_types.Checkout, _ metadata.M
 		}
 	}
 	if len(missing) > 0 {
-		ctx, cancel := context.WithTimeout(r.ctx, checkoutBudget)
+		ctx, cancel := context.WithTimeout(r.ctx, checkoutBudget(len(missing)))
 		defer cancel()
 		g, ctx := errgroup.WithContext(ctx)
 		g.SetLimit(checkoutParallel)
 		for _, m := range missing {
 			g.Go(func() error { return r.resolve(ctx, m) })
 		}
-		if err := g.Wait(); err != nil {
+		err := g.Wait()
+		baseline := r.readBaseline()
+		// a restart copies the pipeline: its slice is the old one's
+		checkout := slices.Clone(r.pipeline.Checkout)
+		for _, m := range missing {
+			if m.SHA != "" {
+				compareCheckout(baseline, m)
+				checkout = append(checkout, m)
+				r.added = true
+			}
+		}
+		r.pipeline.Checkout = checkout
+		if err != nil {
 			return nil, err
 		}
-		for _, m := range missing {
-			r.compare(m)
-		}
-		r.pipeline.Checkout = append(r.pipeline.Checkout, missing...)
-		r.added = true
 	}
 
 	resolved := make([]builder.ResolvedCheckout, 0, len(checkouts))
@@ -106,6 +113,12 @@ func (r *checkoutResolver) Resolve(checkouts []yaml_types.Checkout, _ metadata.M
 		resolved = append(resolved, builder.ResolvedCheckout{Name: c.EnvName(), Repo: got.Repo, Ref: ref, SHA: got.SHA, Remote: got.Remote})
 	}
 	return resolved, nil
+}
+
+// checkoutBudget is the time n repositories are resolved in: up to 5 calls
+// of the forge each, checkoutParallel at once.
+func checkoutBudget(n int) time.Duration {
+	return checkoutBaseBudget * time.Duration((n+checkoutParallel-1)/checkoutParallel)
 }
 
 func findCheckout(list []*model.CheckoutRepo, c yaml_types.Checkout) *model.CheckoutRepo {
@@ -127,7 +140,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 	})
 	// public repositories only, as the steps get no credentials of them:
 	// a private one is told as one not found
-	if errors.Is(err, forge_types.ErrRepoNotFound) || (err == nil && (repo.IsSCMPrivate || repo.Visibility != model.VisibilityPublic)) {
+	if errors.Is(err, forge_types.ErrRepoNotFound) || (err == nil && private(repo)) {
 		return fmt.Errorf("%s is not found, or is private: a private repository can not be checked out yet", c.Repo)
 	}
 	if err != nil {
@@ -135,8 +148,9 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 	}
 	c.Remote = repo.Clone
 
-	if commitSHA.MatchString(c.Ref) {
-		c.SHA, c.Rule = c.Ref, model.CheckoutRuleCommit
+	// a commit is taken as named: the forge is not asked whether it has it
+	if commitSHA.MatchString(strings.ToLower(c.Ref)) {
+		c.SHA, c.Rule = strings.ToLower(c.Ref), model.CheckoutRuleCommit
 		return nil
 	}
 
@@ -171,6 +185,12 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 	return fmt.Errorf("%s has no branch %s", c.Repo, strings.Join(tried, ", "))
 }
 
+// private tells a repository the steps could not clone without
+// credentials: a forge sets IsSCMPrivate; Visibility only some do.
+func private(repo *model.Repo) bool {
+	return repo.IsSCMPrivate || (repo.Visibility != "" && repo.Visibility != model.VisibilityPublic)
+}
+
 // retryForge calls the forge again once if it fails other than with an
 // answer: not for a missing repository or branch, nor when it limits the
 // calls.
@@ -188,33 +208,42 @@ func forgeError(repo string, err error) error {
 	case errors.Is(err, forge_types.ErrRateLimited):
 		return fmt.Errorf("%s: the forge limits the calls of the repository's user: run the pipeline again later", repo)
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("%s: the forge did not answer in %s", repo, checkoutBudget)
+		return fmt.Errorf("%s: the forge did not answer in time", repo)
 	}
 	return fmt.Errorf("%s: %w", repo, err)
 }
 
-// compare tells whether c moved since the previous pipeline of the line.
-func (r *checkoutResolver) compare(c *model.CheckoutRepo) {
-	if !r.baselineRead {
-		r.baselineRead = true
-		if r.pipeline.ID != 0 {
-			prev, err := r.store.PipelineCheckoutBaseline(r.pipeline)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				log.Error().Err(err).Int64("pipeline", r.pipeline.ID).Msg("could not read the checkout of the previous pipeline")
-			}
-			if err == nil {
-				r.baseline = prev
-			}
-		}
+// readBaseline is the previous pipeline of the line, read once; none if
+// there is none, or it can not be read.
+func (r *checkoutResolver) readBaseline() *model.Pipeline {
+	if r.baselineRead || r.pipeline.ID == 0 {
+		return r.baseline
 	}
-	if r.baseline == nil {
+	r.baselineRead = true
+	prev, err := r.store.PipelineCheckoutBaseline(r.pipeline)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Error().Err(err).Int64("pipeline", r.pipeline.ID).Msg("could not read the checkout of the previous pipeline")
+		}
+		return nil
+	}
+	r.baseline = prev
+	return prev
+}
+
+// compareCheckout tells whether c moved since the previous pipeline of the
+// line: against its revision of the same ask, else of the same repository.
+func compareCheckout(baseline *model.Pipeline, c *model.CheckoutRepo) {
+	if baseline == nil {
 		return
 	}
-	for _, prev := range r.baseline.Checkout {
-		if prev.Repo == c.Repo && prev.Branch == c.Branch && prev.Rule != model.CheckoutRuleCommit {
-			c.PrevSHA, c.PrevNumber = prev.SHA, r.baseline.Number
-			c.Moved = prev.SHA != c.SHA
-			return
-		}
+	i := slices.IndexFunc(baseline.Checkout, func(p *model.CheckoutRepo) bool { return p != nil && p.SameAsk(c.Repo, c.Ref, c.Fallback) })
+	if i < 0 {
+		i = slices.IndexFunc(baseline.Checkout, func(p *model.CheckoutRepo) bool { return p != nil && p.Repo == c.Repo })
 	}
+	if i < 0 {
+		return
+	}
+	prev := baseline.Checkout[i]
+	c.PrevSHA, c.PrevNumber, c.Moved = prev.SHA, baseline.Number, prev.SHA != c.SHA
 }

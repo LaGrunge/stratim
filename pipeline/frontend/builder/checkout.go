@@ -19,7 +19,6 @@ import (
 	"fmt"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
 
@@ -27,10 +26,12 @@ import (
 // server's resolves each repository and ref once a pipeline: every
 // workflow, matrix axis and restart of it gets the same.
 type CheckoutResolver interface {
-	Resolve(checkouts []yaml_types.Checkout, workflow metadata.Metadata) ([]ResolvedCheckout, error)
+	Resolve(checkouts []yaml_types.Checkout) ([]ResolvedCheckout, error)
 }
 
-// ResolvedCheckout is a checkout at the revision the server resolved.
+// ResolvedCheckout is a checkout at the revision the server resolved: what
+// the steps get of it. The builder knows no model of the server's, which
+// keeps more of it.
 type ResolvedCheckout struct {
 	// Name is the checkout's part of the steps' variables.
 	Name string
@@ -60,7 +61,7 @@ func CheckoutEnviron(resolved []ResolvedCheckout) map[string]string {
 
 // resolveCheckout gives the steps' variables of the workflow's checkouts;
 // none, with a warning, where no server resolves them (a local exec).
-func (b *PipelineBuilder) resolveCheckout(checkouts []yaml_types.Checkout, workflow metadata.Metadata, name string) (map[string]string, error) {
+func (b *PipelineBuilder) resolveCheckout(checkouts []yaml_types.Checkout, name string) (map[string]string, error) {
 	if len(checkouts) == 0 {
 		return nil, nil
 	}
@@ -71,7 +72,7 @@ func (b *PipelineBuilder) resolveCheckout(checkouts []yaml_types.Checkout, workf
 			Message:   fmt.Sprintf("workflow '%s': checkout is resolved by the server: its steps get no CI_CHECKOUT_ variables here", name),
 		}
 	}
-	resolved, err := b.Checkout.Resolve(checkouts, workflow)
+	resolved, err := b.Checkout.Resolve(checkouts)
 	if err != nil {
 		if perr, ok := errors.AsType[*pipeline_errors.PipelineError](err); ok {
 			return nil, perr

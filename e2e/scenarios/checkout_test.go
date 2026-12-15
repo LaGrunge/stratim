@@ -131,6 +131,36 @@ func TestCheckout(t *testing.T) {
 	assert.False(t, moved["ENGINE"].Moved)
 }
 
+// TestCheckoutRestartFailed: a restart of the failed workflows, which
+// parses the config twice, takes the pipeline's revisions, and asks the
+// forge nothing.
+func TestCheckoutRestartFailed(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker/a.yaml", Data: []byte(checkoutWorkflow("a", ""))},
+		{Name: ".woodpecker/b.yaml", Data: []byte(strings.Replace(checkoutWorkflow("b", ""), "ECHO_ENV:", "STEP_EXIT_CODE: '${CODE:-1}'\n      ECHO_ENV:", 1))},
+	})
+	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-1"})
+	env.Remotes.Set("o/tools", "main", map[string]string{"main": "tools-1"})
+	env.Remotes.Set("o/mariadb-engine", "main", map[string]string{"main": "engine-1"})
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	failed := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusFailure, 30*time.Second)
+	calls := env.Remotes.Calls()
+	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-2"})
+
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"CODE": "0"})
+	require.NoError(t, err)
+	restarted = setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusSuccess, 30*time.Second)
+	assert.Equal(t, "server-1", checkoutEnv(t, env, restarted, "b")["CI_CHECKOUT_SERVER_SHA"])
+	assert.Equal(t, calls, env.Remotes.Calls(), "the forge is not asked")
+	stored, err := env.Store.GetPipeline(restarted.ID)
+	require.NoError(t, err)
+	assert.Len(t, stored.Checkout, 3, "stored with the restart")
+}
+
 // TestCheckoutRefMissing: a ref the workflow names and the repository has
 // not stops the pipeline, which tells why.
 func TestCheckoutRefMissing(t *testing.T) {

@@ -412,7 +412,7 @@ func lintPriority(config *WorkflowConfig) error {
 }
 
 var (
-	checkoutRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	checkoutRepo = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 	checkoutName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 )
 

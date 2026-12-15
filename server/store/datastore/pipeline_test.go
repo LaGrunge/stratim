@@ -451,6 +451,29 @@ func TestPipelineCheckoutBaseline(t *testing.T) {
 	prev, err := store.PipelineCheckoutBaseline(&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventPush, Branch: "main"})
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, prev.Number)
+
+	// a copy of the row read before the checkout was stored does not clear
+	// it: the column has its own writer
+	stale := &model.Pipeline{ID: 2, RepoID: 1, Number: 2, Event: model.EventPush, Branch: "main", Status: model.StatusSuccess}
+	require.NoError(t, store.UpdatePipeline(stale))
+	got, err = store.GetPipeline(2)
+	require.NoError(t, err)
+	assert.Equal(t, co("b"), got.Checkout)
+	assert.Equal(t, model.StatusSuccess, got.Status)
+
+	// the forms of none, as stored, are skipped
+	for i, none := range []string{"", "null", "[]"} {
+		id := int64(20 + i)
+		require.NoError(t, wrapInsert(store.engine.Insert(&model.Pipeline{ID: id, RepoID: 1, Number: id, Event: model.EventPush, Branch: "main"})))
+		_, err := store.engine.Exec("UPDATE pipelines SET checkout = ? WHERE id = ?", none, id)
+		require.NoError(t, err)
+	}
+	prev, err = store.PipelineCheckoutBaseline(&model.Pipeline{RepoID: 1, Number: 30, Event: model.EventPush, Branch: "main"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, prev.Number, "past the rows without one")
+
+	_, err = store.PipelineCheckoutBaseline(&model.Pipeline{RepoID: 1, Number: 2 + checkoutBaselineWindow + 1, Event: model.EventPush, Branch: "main"})
+	assert.ErrorIs(t, err, types.ErrRecordNotExist, "not further back than the window")
 }
 
 // pipelineLockHook releases a competing transaction after the first failed

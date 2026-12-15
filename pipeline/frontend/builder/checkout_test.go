@@ -33,7 +33,7 @@ type fakeCheckout struct {
 	err   error
 }
 
-func (f *fakeCheckout) Resolve(checkouts []yaml_types.Checkout, workflow metadata.Metadata) ([]ResolvedCheckout, error) {
+func (f *fakeCheckout) Resolve(checkouts []yaml_types.Checkout) ([]ResolvedCheckout, error) {
 	f.asked = append(f.asked, checkouts)
 	if f.err != nil {
 		return nil, f.err
@@ -42,7 +42,7 @@ func (f *fakeCheckout) Resolve(checkouts []yaml_types.Checkout, workflow metadat
 	for _, c := range checkouts {
 		ref := c.Ref
 		if ref == "" {
-			ref = workflow.Curr.Commit.Branch
+			ref = "main"
 		}
 		resolved = append(resolved, ResolvedCheckout{
 			Name: c.EnvName(), Repo: c.Repo, Ref: ref, SHA: "sha-of-" + c.Repo + "@" + ref,
@@ -130,4 +130,30 @@ func TestCheckoutWithoutServer(t *testing.T) {
 	assert.False(t, pipeline_errors.HasBlockingErrors(err), "a warning: a local run goes on")
 	assert.ErrorContains(t, err, "checkout is resolved by the server")
 	assert.NotContains(t, stepsByName(items)["build"].Environment, "CI_CHECKOUT_SERVER_SHA")
+}
+
+// TestCheckoutMatrix: every axis of a matrix gets the checkout.
+func TestCheckoutMatrix(t *testing.T) {
+	t.Parallel()
+	f := &fakeCheckout{}
+	items, err := buildCheckout(t, f, `
+when:
+  event: manual
+skip_clone: true
+matrix:
+  OS: [noble, trixie]
+checkout:
+  - repo: MariaDB/server
+steps:
+  - name: build
+    image: alpine
+    commands: [echo]
+`, false)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	assert.Len(t, f.asked, 2, "asked per axis; the server's resolver answers once")
+	for _, item := range items {
+		env := item.Config.Stages[0].Steps[0].Environment
+		assert.Equal(t, "sha-of-MariaDB/server@main", env["CI_CHECKOUT_SERVER_SHA"], item.Workflow.Environ)
+	}
 }

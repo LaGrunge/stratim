@@ -463,8 +463,11 @@ func (c *Gitea) BranchHead(ctx context.Context, u *model.User, r *model.Repo, br
 		return nil, err
 	}
 
-	b, _, err := client.GetRepoBranch(r.Owner, r.Name, branch)
+	b, resp, err := client.GetRepoBranch(r.Owner, r.Name, branch)
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
+		}
 		return nil, err
 	}
 	return &model.Commit{

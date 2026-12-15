@@ -32,7 +32,7 @@
           "repo": {
             "description": "owner/name on the forge of the pipeline's repository.",
             "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$"
           },
           "name": {
             "description": "The name in the steps' variables: CI_CHECKOUT_<NAME>_SHA; the repository's name, upper-cased, if left out.",

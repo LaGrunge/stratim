@@ -842,7 +842,7 @@ checkout:
     ref: ${TOOLS_REF} # a branch or a 40-hex commit, in place of the rule
 ```
 
-The revision of a repository is the commit `ref` names; else the head of the first branch it has of: the pipeline's branch (for a pull request its source, then its target), `fallback`, its default branch. A `ref` it has not, a repository that is not found, or a forge that does not answer stops the pipeline with an error: it never runs on another revision. Only public repositories can be checked out yet. A workflow may list 10.
+The revision of a repository is the commit `ref` names, taken as written (the forge is not asked whether it has it); else the head of the first branch it has of: the pipeline's branch (for a pull request its source, then its target), `fallback`, its default branch. A `ref` it has not, a repository that is not found, or a forge that does not answer stops the pipeline with an error: it never runs on another revision. Only public repositories can be checked out yet. A workflow may list 10. On GitHub, Gitea, Forgejo and GitLab a missing branch leads to the next of the rule; on Bitbucket it stops the pipeline.
 
 Every step, plugins too, gets `CI_CHECKOUT_<NAME>_SHA`, `_REF` (the branch, or the commit), `_REMOTE` (the URL to clone) and `_REPO`, `<NAME>` the `name` or the repository's name upper-cased, with `-` and `.` made `_`. The steps clone what they need:
 
@@ -852,9 +852,12 @@ steps:
     image: alpine/git
     commands:
       - git init /src/server && cd /src/server
-      - git fetch --depth 1 "$CI_CHECKOUT_SERVER_REMOTE" "$CI_CHECKOUT_SERVER_SHA"
+      - git fetch --depth 200 "$CI_CHECKOUT_SERVER_REMOTE" "$CI_CHECKOUT_SERVER_SHA"
       - git checkout FETCH_HEAD
+      - git submodule update --init --recursive --depth 1
 ```
+
+The forge serves a commit by its SHA while a branch or tag of the repository still has it: a force-push that drops it fails the fetch, as a restart of a pipeline whose branch was rewritten does. Fetch the depth the build needs (`git describe` needs the last tag).
 
 The API v2 pipeline and `ci_status` tell each revision, and which moved since the previous pipeline of the same pull request, cron, or branch and event.
 

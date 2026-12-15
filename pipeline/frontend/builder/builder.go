@@ -211,7 +211,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 
 	var ir *backend_types.Config
 	if !b.ListOnly {
-		checkoutEnv, err := b.resolveCheckout(parsed.Checkout, workflowMetadata, workflow.Name)
+		checkoutEnv, err := b.resolveCheckout(parsed.Checkout, workflow.Name)
 		if err != nil {
 			errorsAndWarnings = multierr.Append(errorsAndWarnings, err)
 			if pipeline_errors.HasBlockingErrors(err) {
