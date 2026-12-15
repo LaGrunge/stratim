@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -167,9 +168,13 @@ func TestToolPanics(t *testing.T) {
 	h.srv.Tools = append(h.srv.Tools, &Tool{Name: "ci_broken", ReadOnly: true, Call: func(context.Context, *Env, json.RawMessage) (string, error) {
 		panic("broken") //nolint:forbidigo // what the test is about
 	}})
+	metrics := testMetrics()
+	h.srv.Observer = NewFriction(nil, metrics)
 	text, isError := h.call("ci_broken", nil)
 	assert.True(t, isError)
 	assert.Equal(t, "internal: the tool broke", text)
+	assert.InDelta(t, 1, testutil.ToFloat64(metrics.ToolCalls.WithLabelValues("ci_broken", "internal")), 0)
+	assert.Zero(t, testutil.ToFloat64(metrics.ToolCalls.WithLabelValues("ci_broken", ResultOK)))
 }
 
 // A long wait of a client that takes a stream is answered with one, kept

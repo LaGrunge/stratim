@@ -116,9 +116,9 @@ func TestTrackerCounters(t *testing.T) {
 	missed := prometheus.NewCounter(prometheus.CounterOpts{Name: "missed"})
 	calls := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "calls"}, []string{"result"})
 	counters := []Counter{
-		{Name: "missed", Metric: "missed", source: missed},
-		{Name: "calls", Metric: "calls", source: calls},
-		{Name: "errors", Metric: "calls", Selector: `result!="ok"`, source: calls, match: func(l map[string]string) bool { return l["result"] != ResultOK }},
+		{Name: "missed", Metric: "missed", Source: missed},
+		{Name: "calls", Metric: "calls", Source: calls},
+		{Name: "errors", Metric: "calls", Selector: `result!="ok"`, Source: calls, Match: func(l map[string]string) bool { return l["result"] != "ok" }},
 	}
 	missed.Inc() // before the tracker: not in its reports
 	c := &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
@@ -131,7 +131,7 @@ func TestTrackerCounters(t *testing.T) {
 	}
 
 	missed.Add(2)
-	calls.WithLabelValues(ResultOK).Add(5)
+	calls.WithLabelValues("ok").Add(5)
 	calls.WithLabelValues("not_found").Inc()
 	calls.WithLabelValues("timeout").Inc()
 	r = tracker.Report()
@@ -147,16 +147,10 @@ func TestTrackerCounters(t *testing.T) {
 		c.advance(time.Minute)
 		tracker.Snapshot()
 	}
-	calls.WithLabelValues(ResultOK).Inc()
+	calls.WithLabelValues("ok").Inc()
 	r = tracker.Report()
 	assert.Zero(t, r.Count("missed"))
 	assert.Equal(t, uint64(1), r.Count("calls"))
-}
-
-func TestDefaultCountersNameTheirSource(t *testing.T) {
-	for _, c := range DefaultCounters() {
-		assert.Equal(t, c.Metric, fqName(c.source), c.Name)
-	}
 }
 
 func TestReportBreachJustShortOfTheQuantile(t *testing.T) {

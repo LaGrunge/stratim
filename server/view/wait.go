@@ -75,6 +75,9 @@ type WaitResult struct {
 	// Event is the event after which the wait ended, as the event stream
 	// has it; none when the condition was so already.
 	Event *events.Event `json:"event,omitempty"`
+	// ReadAt is when the read of the pipeline the result tells started, on
+	// the server's clock: what the store had then, it has.
+	ReadAt time.Time `json:"-"`
 } //	@name	WaitResult
 
 // WaitOptions are what a wait waits for, and how long.
@@ -104,6 +107,14 @@ type waiter struct {
 	repo   *model.Repo
 	id     int64
 	until  events.Until
+	// readAt is when the read of the pipeline loaded last started
+	readAt time.Time
+}
+
+// read is a read of a pipeline, and when it started.
+type read struct {
+	pipeline *model.Pipeline
+	at       time.Time
 }
 
 // Wait waits until a condition of a pipeline the user may read is met, or
@@ -225,6 +236,7 @@ func (w *waiter) load(seen int64) (*model.Pipeline, error) {
 	key := strconv.FormatInt(w.id, 10) + "@" + strconv.FormatInt(seen, 10)
 	store := w.access.Store()
 	v, err, _ := w.s.loads.Do(key, func() (any, error) {
+		at := time.Now()
 		pipeline, err := store.GetPipeline(w.id)
 		if err != nil {
 			return nil, notFoundOr(err)
@@ -234,16 +246,17 @@ func (w *waiter) load(seen int64) (*model.Pipeline, error) {
 			return nil, err
 		}
 		pipeline.Workflows = trees[pipeline.ID]
-		return pipeline, nil
+		return read{pipeline: pipeline, at: at}, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	pipeline, ok := v.(*model.Pipeline)
+	r, ok := v.(read)
 	if !ok {
 		return nil, fmt.Errorf("a load of pipeline %d gave %T", w.id, v)
 	}
-	return pipeline, nil
+	w.readAt = r.at
+	return r.pipeline, nil
 }
 
 // outcome is the result of the wait, done or not; ErrNotFound if the user
@@ -284,6 +297,7 @@ func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.
 		StepStatus: string(outcome.StepStatus),
 		Pipeline:   newPipelineView(w.repo, p, pipelineInputs{links: l, typical: typical, now: now, causes: noCauses}),
 		Summary:    summary.Line(p, typical, now),
+		ReadAt:     w.readAt,
 	}
 }
 

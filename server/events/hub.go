@@ -147,6 +147,7 @@ type Hub struct {
 	bufferSize int
 	queueLimit int
 	now        func() time.Time
+	ends       ends
 }
 
 // NewHub makes a hub. A buffer size beyond MaxBufferSize is cut to it.
@@ -209,12 +210,24 @@ func (h *Hub) Append(events ...Event) {
 		h.nextID++
 		rec := Record{Event: e, Data: data, At: h.now()}
 		h.ring.push(rec)
+		h.ends.take(&rec.Event, rec.At)
 		for s := range h.subs {
 			if s.filter.Match(&rec.Event) {
 				s.enqueue(rec)
 			}
 		}
 	}
+}
+
+// Ended is when the hub took the pipeline.finished event of a pipeline, on
+// the server's clock, to the nanosecond: the first moment the server told
+// of its end, after the store had it. False if the pipeline has not ended
+// since this process started, runs again, or ended over an hour ago, or
+// more than 16384 others ended since.
+func (h *Hub) Ended(pipelineID int64) (time.Time, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.ends.get(pipelineID, h.now())
 }
 
 // Head is the id of the newest event; the one before the first event when

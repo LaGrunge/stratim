@@ -15,14 +15,12 @@
 package mcp
 
 import (
-	"context"
-	"errors"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/rs/zerolog/log"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -31,19 +29,157 @@ import (
 
 // The friction of agents is measured as the answers are written: how soon
 // a wait tells an agent that waits the end, how often waits go on without
-// a verdict, ends a wait missed, and the errors and sizes of the answers.
+// a verdict, ends a wait missed, and the results and sizes of the answers.
 
 const (
-	// At most maxWaitChains chains of waits are kept; a chain ends when
-	// its caller has not called again for waitChainIdle after an answer.
-	maxWaitChains = 4096
-	waitChainIdle = 5 * time.Minute
-	// How often the idle chains are dropped, at least.
+	// NoVerdictAfter is how long a chain of waits may be answered WAIT
+	// before it counts as one without a verdict.
+	NoVerdictAfter = 10 * time.Minute
+
+	// ResultOK is the result of a call that succeeded; ResultCanceled of
+	// one whose client went away, not an error of the tool.
+	ResultOK       = "ok"
+	ResultCanceled = "canceled"
+	// ToolUnknown is the tool of a call refused before a tool ran: one not
+	// offered, or whose params do not parse.
+	ToolUnknown = "unknown"
+
+	// The names of the counters of agents in a report.
+	CounterWaitNoVerdict = "agent_wait_no_verdict"
+	CounterMissedEnd     = "agent_missed_end"
+	CounterToolCalls     = "agent_tool_calls"
+	CounterToolErrors    = "agent_tool_errors"
+
+	// MissedEndMargin: a pipeline whose end was published at least this
+	// long before the read a WAIT answer tells of started was missed.
+	MissedEndMargin = 100 * time.Millisecond
+	// StartTolerance: a final answer of a call that started less than this
+	// after the end tells the time to it.
+	StartTolerance = 100 * time.Millisecond
+
+	// At most maxWaitChains chains of waits are kept, maxCallerChains of
+	// one caller; a chain ends when its caller has not called again within
+	// waitChainIdle of an answer.
+	maxWaitChains   = 4096
+	maxCallerChains = 256
+	waitChainIdle   = 5 * time.Minute
+	// The idle chains are dropped once a waitChainSweep, sooner but at most
+	// once a minSweep when there are too many.
 	waitChainSweep = time.Minute
-	// A pipeline that ended over missedEndAfter before a WAIT answer about
-	// it, counted from the second it ended in, was missed.
-	missedEndAfter = 2 * time.Second
+	minSweep       = time.Second
 )
+
+// The metrics of agents of the server, registered with Collectors.
+var (
+	waitNoVerdict = sli.NewCounter("mcp_wait_no_verdict_total",
+		"Chains of ci_wait calls of one caller still answered WAIT "+verdict.Duration(NoVerdictAfter)+" after their first call, each counted once.")
+	missedEnd = sli.NewCounter("mcp_missed_end_total",
+		"Answers WAIT of ci_wait about a pipeline whose end the server had published "+MissedEndMargin.String()+
+			" or more before the wait read it.")
+	toolCalls = sli.NewCounterVec("mcp_tool_calls_total",
+		"Calls of the tools of MCP, by tool and result: ok, or the code of the error; tool unknown for one refused before it ran.",
+		"tool", "result")
+	answerBytes = sli.NewHistogramVec("mcp_tool_answer_bytes",
+		"Bytes of the text of the answers of the tools of MCP, by tool.",
+		[]float64{256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536},
+		"tool")
+)
+
+// Collectors are the metrics of agents, to register.
+func Collectors() []prometheus.Collector {
+	return []prometheus.Collector{waitNoVerdict, missedEnd, toolCalls, answerBytes}
+}
+
+// Counters are the counters of agents a report of the objectives tells.
+func Counters() []sli.Counter {
+	return []sli.Counter{
+		{
+			Name: CounterWaitNoVerdict, Description: "ci_wait still answered WAIT " + verdict.Duration(NoVerdictAfter) + " after its first call",
+			Metric: "stratim_mcp_wait_no_verdict_total", Source: waitNoVerdict,
+		},
+		{
+			Name: CounterMissedEnd, Description: "ci_wait answered WAIT about a pipeline that had ended; should be 0",
+			Metric: "stratim_mcp_missed_end_total", Source: missedEnd,
+		},
+		{
+			Name: CounterToolCalls, Description: "calls of the tools of MCP",
+			Metric: "stratim_mcp_tool_calls_total", Source: toolCalls,
+		},
+		{
+			Name: CounterToolErrors, Description: "calls of the tools of MCP that answered an error, not those whose client went away",
+			Metric: "stratim_mcp_tool_calls_total", Selector: `result!~"ok|canceled"`, Source: toolCalls,
+			Match: func(l map[string]string) bool { return l["result"] != ResultOK && l["result"] != ResultCanceled },
+		},
+	}
+}
+
+// Observer is told of each call of a tool as its answer is written.
+type Observer interface {
+	Answered(a Answer)
+}
+
+// Answer is a call of a tool as it is answered.
+type Answer struct {
+	Tool      string
+	Principal string
+	// Result is ResultOK, or the code of the error.
+	Result string
+	// Bytes are those of the text of the answer.
+	Bytes int
+	// Started is when the call started, Written when its answer is written.
+	Started, Written time.Time
+	// Wait is what an answer of ci_wait that succeeded told; nil of others.
+	Wait *waitAnswer
+}
+
+// EndTimes tell when the server published the end of a pipeline, on its
+// clock; false if it does not know.
+type EndTimes interface {
+	Ended(pipelineID int64) (time.Time, bool)
+}
+
+// FrictionMetrics are what Friction observes.
+type FrictionMetrics struct {
+	VerdictLag    prometheus.Observer
+	WaitNoVerdict prometheus.Counter
+	MissedEnd     prometheus.Counter
+	ToolCalls     *prometheus.CounterVec
+	AnswerBytes   *prometheus.HistogramVec
+}
+
+// DefaultFrictionMetrics are the metrics of the server.
+func DefaultFrictionMetrics() FrictionMetrics {
+	return FrictionMetrics{
+		VerdictLag: sli.MCPVerdictLag, WaitNoVerdict: waitNoVerdict, MissedEnd: missedEnd,
+		ToolCalls: toolCalls, AnswerBytes: answerBytes,
+	}
+}
+
+// Friction measures the calls of the tools as they are answered.
+type Friction struct {
+	ends    EndTimes
+	metrics FrictionMetrics
+	chains  waitChains
+}
+
+// NewFriction measures the calls into the metrics, the ends of pipelines
+// told by ends; nil ends tells none.
+func NewFriction(ends EndTimes, metrics FrictionMetrics) *Friction {
+	return &Friction{ends: ends, metrics: metrics}
+}
+
+// Answered counts a call by its result, the size of its answer, and of
+// ci_wait what the answer tells of the waits of agents.
+func (f *Friction) Answered(a Answer) {
+	f.metrics.ToolCalls.WithLabelValues(a.Tool, a.Result).Inc()
+	if a.Tool == ToolUnknown {
+		return
+	}
+	f.metrics.AnswerBytes.WithLabelValues(a.Tool).Observe(float64(a.Bytes))
+	if a.Wait != nil {
+		f.observeWait(a)
+	}
+}
 
 // waitAnswer is what an answer of ci_wait told.
 type waitAnswer struct {
@@ -54,95 +190,106 @@ type waitAnswer struct {
 	line string
 	// stopping: the server stops, the answer is from what it read last
 	stopping bool
-	// ended is when the last of the pipelines finished, to the second, if
-	// every one did and each tells when; zero else
-	ended time.Time
-	// open are the pipelines the answer tells not ended
-	open []int64
+	// pipelines are those the answer tells
+	pipelines []toldPipeline
+}
+
+// toldPipeline is a pipeline as an answer tells it.
+type toldPipeline struct {
+	id    int64
+	ended bool
+	// readAt is when the read it is told from started
+	readAt time.Time
 }
 
 // pipelineAnswer is what an answer about one pipeline told.
-func pipelineAnswer(id int64, until, line string, p *view.PipelineView, stopping bool) *waitAnswer {
+func pipelineAnswer(id int64, until, line string, r *view.WaitResult, stopping bool) *waitAnswer {
 	w := &waitAnswer{target: "pipeline:" + strconv.FormatInt(id, 10), until: until, line: line, stopping: stopping}
-	if p != nil {
-		w.add([]*view.PipelineView{p})
+	if r != nil {
+		w.pipelines = []toldPipeline{told(r)}
 	}
 	return w
 }
 
-// commitAnswer is what an answer about the pipelines of a commit told.
+// commitAnswer is what an answer about the pipelines of a commit of a repo,
+// by its full name, told.
 func commitAnswer(repo, commit, until, line string, r *view.CommitWaitResult, stopping bool) *waitAnswer {
-	w := &waitAnswer{target: "commit:" + repo + "@" + strings.ToLower(commit), until: until, line: line, stopping: stopping}
-	if r != nil && len(r.Pipelines) > 0 {
-		pipelines := make([]*view.PipelineView, len(r.Pipelines))
+	w := &waitAnswer{
+		target: "commit:" + strings.ToLower(repo) + "@" + strings.ToLower(commit),
+		until:  until, line: line, stopping: stopping,
+	}
+	if r != nil {
 		for i := range r.Pipelines {
-			pipelines[i] = &r.Pipelines[i].Pipeline
+			w.pipelines = append(w.pipelines, told(&r.Pipelines[i]))
 		}
-		w.add(pipelines)
 	}
 	return w
 }
 
-// add tells the pipelines of the answer: those not ended, and when the last
-// ended if every one did.
-func (w *waitAnswer) add(pipelines []*view.PipelineView) {
-	var last time.Time
-	known := true
-	for _, p := range pipelines {
-		if !verdict.Ended(p.Status) {
-			w.open = append(w.open, p.ID)
-			continue
+func told(r *view.WaitResult) toldPipeline {
+	return toldPipeline{id: r.Pipeline.ID, ended: verdict.Ended(r.Pipeline.Status), readAt: r.ReadAt}
+}
+
+// observeWait measures an answer of ci_wait: of a final one about pipelines
+// that all ended, the time from the end of the last to the answer, if the
+// call started before it; of WAIT, whether its chain goes on without a
+// verdict for too long, and whether it tells of a pipeline whose end was
+// published before the wait read it.
+func (f *Friction) observeWait(a Answer) {
+	w := a.Wait
+	key := w.target + "|" + w.until
+	switch {
+	case verdict.Final(w.line):
+		if a.Principal != "" {
+			f.chains.end(a.Principal, key)
 		}
-		at, err := time.Parse(time.RFC3339, p.FinishedAt)
-		known = known && err == nil
+		if end, ok := f.lastEnd(w.pipelines); ok && a.Started.Before(end.Add(StartTolerance)) {
+			sli.Since(f.metrics.VerdictLag, end, a.Written)
+		}
+	case verdict.IsWait(w.line):
+		if a.Principal != "" && f.chains.waited(a.Principal, key, a.Started, a.Written) {
+			f.metrics.WaitNoVerdict.Inc()
+		}
+		if !w.stopping && f.missed(w.pipelines) {
+			f.metrics.MissedEnd.Inc()
+		}
+	}
+}
+
+// lastEnd is when the last of the pipelines ended, if every one did and
+// the end of each is known.
+func (f *Friction) lastEnd(pipelines []toldPipeline) (time.Time, bool) {
+	if f.ends == nil || len(pipelines) == 0 {
+		return time.Time{}, false
+	}
+	var last time.Time
+	for _, p := range pipelines {
+		if !p.ended {
+			return time.Time{}, false
+		}
+		at, ok := f.ends.Ended(p.id)
+		if !ok {
+			return time.Time{}, false
+		}
 		if at.After(last) {
 			last = at
 		}
 	}
-	if len(w.open) == 0 && known {
-		w.ended = last
-	}
+	return last, true
 }
 
-// observeWait measures an answer of ci_wait, as it is written: of a final
-// one about pipelines that ended, the time since the end, if the caller
-// waited before it; of WAIT, whether its chain goes on without a verdict for
-// too long, and whether a pipeline it tells not ended had ended.
-func (s *Server) observeWait(call *Call, env *Env) {
-	w, now := env.wait, s.now()
-	key := call.Principal + "|" + w.target + "|" + w.until
-	if verdict.Final(w.line) {
-		first, ok := s.waits.end(key, env.Now)
-		if !ok {
-			first = env.Now
-		}
-		// asked before the second it ended in was over
-		if !w.ended.IsZero() && first.Before(w.ended.Add(time.Second)) {
-			sli.Since(sli.MCPVerdictLag, w.ended, now)
-		}
-		return
+// missed tells whether a pipeline told not ended had its end published
+// MissedEndMargin or more before the read it is told from started: the
+// store had the end before it was published.
+func (f *Friction) missed(pipelines []toldPipeline) bool {
+	if f.ends == nil {
+		return false
 	}
-	if !verdict.IsWait(w.line) {
-		return
-	}
-	if s.waits.waited(key, env.Now, now) {
-		sli.MCPWaitNoVerdict.Inc()
-	}
-	if !w.stopping && missedEnd(call.Backend, w.open, now) {
-		sli.MCPMissedEnd.Inc()
-	}
-}
-
-// missedEnd tells whether one of the pipelines had ended over
-// missedEndAfter before now, as the store has it.
-func missedEnd(b Backend, ids []int64, now time.Time) bool {
-	for _, id := range ids {
-		at, err := b.Finished(id)
-		if err != nil {
-			log.Debug().Err(err).Int64("pipeline", id).Msg("mcp: cannot read when a pipeline ended")
+	for _, p := range pipelines {
+		if p.ended || p.readAt.IsZero() {
 			continue
 		}
-		if !at.IsZero() && !now.Before(at.Add(missedEndAfter)) {
+		if at, ok := f.ends.Ended(p.id); ok && !p.readAt.Before(at.Add(MissedEndMargin)) {
 			return true
 		}
 	}
@@ -155,98 +302,82 @@ func missedEnd(b Backend, ids []int64, now time.Time) bool {
 // waitChainIdle of the answer before.
 type waitChains struct {
 	mu     sync.Mutex
-	chains map[string]*waitChain
-	swept  time.Time
+	chains map[chainKey]*waitChain
+	// perCaller counts the chains of each caller
+	perCaller map[string]int
+	swept     time.Time
 }
+
+type chainKey struct{ principal, key string }
 
 type waitChain struct {
 	// first is when its first call started, last when its last answer was
 	// written
 	first, last time.Time
-	// counted: it counted in sli.MCPWaitNoVerdict
+	// counted: it counted as one without a verdict
 	counted bool
 }
 
-// waited keeps a WAIT answer written at now of a call of the chain of key
+// waited keeps a WAIT answer written at now of a call of a caller's chain
 // started at start; it tells whether the chain went on without a verdict
-// for sli.NoVerdictAfter, once of a chain. A chain not kept, as there are
-// too many, is told by the call alone.
-func (c *waitChains) waited(key string, start, now time.Time) bool {
+// for NoVerdictAfter, once of a chain. A chain not kept, as there are too
+// many, is told by the call alone.
+func (c *waitChains) waited(principal, key string, start, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sweep(now)
-	ch := c.chains[key]
+	k := chainKey{principal, key}
+	ch := c.chains[k]
 	if ch == nil || start.Sub(ch.last) > waitChainIdle {
-		if ch == nil && len(c.chains) >= maxWaitChains {
-			return now.Sub(start) >= sli.NoVerdictAfter
+		if ch == nil && (len(c.chains) >= maxWaitChains || c.perCaller[principal] >= maxCallerChains) {
+			return now.Sub(start) >= NoVerdictAfter
+		}
+		if ch == nil {
+			c.perCaller[principal]++
 		}
 		ch = &waitChain{first: start}
-		c.chains[key] = ch
+		c.chains[k] = ch
 	}
 	ch.last = now
-	if ch.counted || now.Sub(ch.first) < sli.NoVerdictAfter {
+	if ch.counted || now.Sub(ch.first) < NoVerdictAfter {
 		return false
 	}
 	ch.counted = true
 	return true
 }
 
-// end ends the chain of key with a final answer of a call started at start:
-// when its first call started, if it is kept.
-func (c *waitChains) end(key string, start time.Time) (time.Time, bool) {
+// end ends a caller's chain with a final answer.
+func (c *waitChains) end(principal, key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ch, ok := c.chains[key]
-	if !ok {
-		return time.Time{}, false
-	}
-	delete(c.chains, key)
-	if start.Sub(ch.last) > waitChainIdle {
-		return time.Time{}, false
-	}
-	return ch.first, true
+	c.drop(chainKey{principal, key})
 }
 
-// sweep drops the idle chains, at most once a waitChainSweep unless there
-// are too many.
+func (c *waitChains) drop(k chainKey) {
+	if _, ok := c.chains[k]; !ok {
+		return
+	}
+	delete(c.chains, k)
+	if c.perCaller[k.principal]--; c.perCaller[k.principal] <= 0 {
+		delete(c.perCaller, k.principal)
+	}
+}
+
+// sweep drops the idle chains once a waitChainSweep, or once a minSweep
+// while there are too many.
 func (c *waitChains) sweep(now time.Time) {
 	if c.chains == nil {
-		c.chains = make(map[string]*waitChain)
+		c.chains = make(map[chainKey]*waitChain)
+		c.perCaller = make(map[string]int)
 	}
-	if now.Sub(c.swept) < waitChainSweep && len(c.chains) < maxWaitChains {
+	since := now.Sub(c.swept)
+	if since < minSweep || since < waitChainSweep && len(c.chains) < maxWaitChains {
 		return
 	}
 	c.swept = now
-	for key, ch := range c.chains {
+	for k, ch := range c.chains {
 		if now.Sub(ch.last) > waitChainIdle {
-			delete(c.chains, key)
+			c.drop(k)
 		}
 	}
-}
-
-// observeCall counts a call of a tool by its result, and the size of its
-// answer.
-func observeCall(tool, result, text string) {
-	sli.MCPToolCalls.WithLabelValues(tool, result).Inc()
-	sli.MCPAnswerBytes.WithLabelValues(tool).Observe(float64(len(text)))
-}
-
-// errorCode is the code of a tool's error, as ErrorText tells it: one of
-// the kinds of API v2's errors, or canceled.
-func errorCode(err error) string {
-	if e, ok := errors.AsType[*view.Error](err); ok {
-		switch e.Kind {
-		case view.Invalid, view.Unauthorized, view.Forbidden, view.MissingScope, view.NotFound, view.Conflict,
-			view.Overloaded, view.Timeout, view.Unavailable, view.Stopping, view.Internal:
-			return string(e.Kind)
-		}
-		return string(view.Internal)
-	}
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return string(view.Timeout)
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	}
-	return string(view.Internal)
 }

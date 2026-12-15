@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 )
 
@@ -49,7 +50,7 @@ func getSLO(t *testing.T, tracker *sli.Tracker) *httptest.ResponseRecorder {
 
 func TestSLOReportV2(t *testing.T) {
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	tracker := sli.NewTracker(sli.DefaultObjectives(), sli.DefaultCounters(), func() time.Time { return at })
+	tracker := sli.NewTracker(sli.DefaultObjectives(), mcp.Counters(), func() time.Time { return at })
 
 	for range 19 {
 		sli.WebhookAck.Observe(.05)
@@ -68,9 +69,12 @@ func TestSLOReportV2(t *testing.T) {
 	sli.HTTP.WithLabelValues(http.MethodGet, "/api/v2/steps/:step_id/log", "2xx").Observe(.02)
 	sli.HTTP.WithLabelValues(http.MethodPost, "/api/v2/pipelines/:pipeline_id/restart", "2xx").Observe(3)
 	sli.MCPVerdictLag.Observe(1.5)
-	sli.MCPWaitNoVerdict.Inc()
-	sli.MCPToolCalls.WithLabelValues("ci_wait", sli.ResultOK).Add(3)
-	sli.MCPToolCalls.WithLabelValues("ci_log", "not_found").Inc()
+	// the calls of agents, as the server measures them
+	friction := mcp.NewFriction(nil, mcp.DefaultFrictionMetrics())
+	for _, result := range []string{mcp.ResultOK, mcp.ResultOK, mcp.ResultCanceled, "not_found"} {
+		friction.Answered(mcp.Answer{Tool: "ci_log", Result: result, Bytes: 100})
+	}
+	friction.Answered(mcp.Answer{Tool: mcp.ToolUnknown, Result: "invalid_request"})
 	at = at.Add(10 * time.Minute)
 
 	w := getSLO(t, tracker)

@@ -16,11 +16,10 @@
 // a webhook answered and made into a pipeline, a workflow waiting in the
 // queue, an agent booting, an event reaching a subscriber, a status
 // reaching the forge, a log line reaching the server, and the time of its
-// HTTP requests, RPCs and queries; and how agents fare with the tools of
-// MCP: how soon a wait tells them a pipeline ended, how often it does not,
-// and the errors and sizes of the answers.
+// HTTP requests, RPCs and queries, and the time to tell an agent that waits
+// that a pipeline ended.
 //
-// The histograms and counters are made when the package loads, so code anywhere can
+// The histograms are made when the package loads, so code anywhere can
 // observe them; Register exposes them in /metrics. A Tracker reads them to
 // tell how each objective of the server fared in the last hour.
 package sli
@@ -131,48 +130,15 @@ var (
 		[]float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5},
 		"op")
 
-	// MCPVerdictLag is the time from a pipeline ending to the agent that was
-	// waiting for it told so: from the second the pipeline, or the last of
-	// the pipelines of a commit, finished in to the final answer of ci_wait
-	// written. Only waits asked before the end count.
+	// MCPVerdictLag is the time the server takes to tell an agent that
+	// waits that a pipeline ended: from the hub taking the pipeline's
+	// pipeline.finished event (of a commit, the last of its pipelines') to
+	// the final answer of a ci_wait call that started before it, written;
+	// both on the server's clock.
 	MCPVerdictLag = newHistogram("mcp_verdict_lag_seconds",
-		"Time from a pipeline ending, from the second it finished in, to the final answer of a ci_wait asked before the end.",
-		[]float64{.25, .5, 1, 2, 3, 5, 10, 30, 60, 120, 300, 900})
-
-	// MCPWaitNoVerdict counts the waits of ci_wait still answered WAIT
-	// NoVerdictAfter after their first call: the same caller, the same
-	// pipeline or commit and condition, called again and again.
-	MCPWaitNoVerdict = newCounter("mcp_wait_no_verdict_total",
-		"Waits of ci_wait still answered WAIT 10 minutes after their first call, each counted once.")
-
-	// MCPMissedEnd counts the answers WAIT of ci_wait about a pipeline that
-	// had ended over a second before the answer was written: an end the
-	// wait missed. It should stay 0.
-	MCPMissedEnd = newCounter("mcp_missed_end_total",
-		"Answers WAIT of ci_wait about a pipeline that had ended over a second before.")
-
-	// MCPToolCalls counts the calls of the tools of MCP, by tool and result:
-	// ok, or the code of the tool's error.
-	MCPToolCalls = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: namespace,
-		Name:      "mcp_tool_calls_total",
-		Help:      "Calls of the tools of MCP, by tool and result: ok, or the code of the error.",
-	}, []string{"tool", "result"})
-
-	// MCPAnswerBytes is the size of the answers of the tools of MCP, their
-	// text, by tool.
-	MCPAnswerBytes = newHistogramVec("mcp_tool_answer_bytes",
-		"Bytes of the text of the answers of the tools of MCP, by tool.",
-		[]float64{256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536},
-		"tool")
+		"Time from a pipeline's end published, on the server's clock, to the final answer of a ci_wait call that started before it.",
+		[]float64{.05, .1, .25, .5, 1, 2, 3, 5, 10, 30, 60, 300})
 )
-
-// NoVerdictAfter is how long a wait may be answered WAIT before it counts
-// in MCPWaitNoVerdict.
-const NoVerdictAfter = 10 * time.Minute
-
-// ResultOK is the result label of MCPToolCalls of a call that succeeded.
-const ResultOK = "ok"
 
 // collectors are the histograms a pipeline's run observes, in the order
 // they are listed above.
@@ -181,18 +147,15 @@ var collectors = []prometheus.Collector{
 	StateToEvent, EventToForgeStatus, LogLag, HTTP, RPC, DB,
 }
 
-// agentCollectors are the metrics of the tools of MCP, which only the calls
-// of agents observe.
-var agentCollectors = []prometheus.Collector{
-	MCPVerdictLag, MCPWaitNoVerdict, MCPMissedEnd, MCPToolCalls, MCPAnswerBytes,
-}
+// agentCollectors are the histograms only the calls of agents observe.
+var agentCollectors = []prometheus.Collector{MCPVerdictLag}
 
-// Register registers the histograms and counters with r. They can be
-// registered with several registries; one that has them already is left as
-// it is.
-func Register(r prometheus.Registerer) error {
+// Register registers the histograms with r, and the other collectors
+// given, such as those of MCP. They can be registered with several
+// registries; one that has them already is left as it is.
+func Register(r prometheus.Registerer, more ...prometheus.Collector) error {
 	var errs []error
-	for _, c := range slices.Concat(collectors, agentCollectors) {
+	for _, c := range slices.Concat(collectors, agentCollectors, more) {
 		if err := r.Register(c); err != nil {
 			if are := (prometheus.AlreadyRegisteredError{}); errors.As(err, &are) {
 				continue
@@ -218,8 +181,21 @@ func newHistogram(name, help string, buckets []float64) prometheus.Histogram {
 	})
 }
 
-func newCounter(name, help string) prometheus.Counter {
+// NewCounter makes a counter of the server, named stratim_<name>.
+func NewCounter(name, help string) prometheus.Counter {
 	return prometheus.NewCounter(prometheus.CounterOpts{Namespace: namespace, Name: name, Help: help})
+}
+
+// NewCounterVec makes counters of the server by the labels, named
+// stratim_<name>.
+func NewCounterVec(name, help string, labels ...string) *prometheus.CounterVec {
+	return prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: namespace, Name: name, Help: help}, labels)
+}
+
+// NewHistogramVec makes histograms of the server by the labels, named
+// stratim_<name>.
+func NewHistogramVec(name, help string, buckets []float64, labels ...string) *prometheus.HistogramVec {
+	return newHistogramVec(name, help, buckets, labels...)
 }
 
 func newHistogramVec(name, help string, buckets []float64, labels ...string) *prometheus.HistogramVec {

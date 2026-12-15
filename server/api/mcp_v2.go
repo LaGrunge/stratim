@@ -303,17 +303,6 @@ func (b *mcpBackend) Health() (*sli.Report, error) {
 	return &r, nil
 }
 
-func (b *mcpBackend) Finished(id int64) (time.Time, error) {
-	p, err := b.access.Store().GetPipeline(id)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !p.Status.IsDone() || p.Finished == 0 {
-		return time.Time{}, nil
-	}
-	return time.Unix(p.Finished, 0), nil
-}
-
 func (b *mcpBackend) CanRestart() bool {
 	bot := session.Bot(b.c)
 	return bot == nil || bot.HasScope(model.BotScopeRestart)

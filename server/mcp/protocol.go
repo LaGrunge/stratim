@@ -35,7 +35,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -90,9 +89,9 @@ type Server struct {
 	Tools   []*Tool
 	// Now is the clock of the answers, time.Now if nil.
 	Now func() time.Time
-
-	// waits are the chains of calls of ci_wait not decided yet
-	waits waitChains
+	// Observer, if set, is told of each call of a tool as its answer is
+	// written, and of each refused.
+	Observer Observer
 }
 
 // Call is one request to the server.
@@ -192,6 +191,7 @@ func (s *Server) handle(ctx context.Context, call *Call, req request) response {
 	case "tools/call":
 		var params callParams
 		if err := json.Unmarshal(req.Params, &params); err != nil || params.Name == "" {
+			s.refused(call)
 			return errorResponse(req.ID, codeInvalidParams, `want {"name":<tool>,"arguments":{...}}`)
 		}
 		if call.Started != nil {
@@ -199,6 +199,7 @@ func (s *Server) handle(ctx context.Context, call *Call, req request) response {
 		}
 		tool := s.tool(call, params.Name)
 		if tool == nil {
+			s.refused(call)
 			return errorResponse(req.ID, codeInvalidParams, "unknown tool "+params.Name+": see tools/list")
 		}
 		return result(req.ID, s.callTool(ctx, call, tool, params))
@@ -225,32 +226,58 @@ type textContent struct {
 
 // callTool calls a tool: what it tells, or its error, as text.
 func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params callParams) (res toolResult) {
+	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
 	defer func() {
 		if p := recover(); p != nil {
 			log.Error().Str("tool", tool.Name).Str("recovered", fmt.Sprint(p)).Msg("mcp: a tool broke")
 			res = errorResult(view.Errorf(view.Internal, "the tool broke"))
-			observeCall(tool.Name, string(view.Internal), res.Content[0].Text)
+			env.wait = nil
+			s.answered(call, tool.Name, string(view.Internal), res, env)
 		}
 	}()
 	args := params.Arguments
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
 	text, err := tool.Call(ctx, env, args)
 	if err != nil {
 		res = errorResult(err)
-		observeCall(tool.Name, errorCode(err), res.Content[0].Text)
+		env.wait = nil
+		s.answered(call, tool.Name, errorCode(err), res, env)
 		return res
 	}
 	if call.Done != nil {
 		call.Done(env.pipeline, env.step)
 	}
-	if env.wait != nil {
-		s.observeWait(call, env)
+	res = toolResult{Content: []textContent{{Type: "text", Text: text}}}
+	s.answered(call, tool.Name, ResultOK, res, env)
+	return res
+}
+
+// answered tells the observer of the answer of a call, as it is written.
+func (s *Server) answered(call *Call, tool, result string, res toolResult, env *Env) {
+	if s.Observer == nil {
+		return
 	}
-	observeCall(tool.Name, sli.ResultOK, text)
-	return toolResult{Content: []textContent{{Type: "text", Text: text}}}
+	bytes := 0
+	for _, c := range res.Content {
+		bytes += len(c.Text)
+	}
+	s.Observer.Answered(Answer{
+		Tool: tool, Principal: call.Principal, Result: result, Bytes: bytes,
+		Started: env.Now, Written: s.now(), Wait: env.wait,
+	})
+}
+
+// refused tells the observer of a call of a tool refused before it ran.
+func (s *Server) refused(call *Call) {
+	if s.Observer == nil {
+		return
+	}
+	at := s.now()
+	s.Observer.Answered(Answer{
+		Tool: ToolUnknown, Principal: call.Principal, Result: string(view.Invalid), Started: at, Written: at,
+	})
 }
 
 func errorResult(err error) toolResult {

@@ -24,6 +24,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
@@ -56,6 +57,8 @@ var Config = struct {
 		// SLO tells how the server's objectives fared, for
 		// /api/v2/health/slo.
 		SLO *sli.Tracker
+		// MCP measures the calls of the tools of MCP as they are answered.
+		MCP mcp.Observer
 		// Stalls tell the steps that wrote nothing to their log for long,
 		// with step.stalled events.
 		Stalls *stall.Watchdog

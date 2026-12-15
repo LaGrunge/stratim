@@ -40,6 +40,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	cron_scheduler "go.woodpecker-ci.org/woodpecker/v3/server/cron"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router"
@@ -151,7 +152,7 @@ func run(ctx context.Context, c *cli.Command) error {
 	log.Info().Msgf("starting Woodpecker server with version '%s'", version.String())
 
 	bg.Add(metric.StartMetricsCollector(ctx, c, _store))
-	if err := sli.Register(prometheus.DefaultRegisterer); err != nil {
+	if err := sli.Register(prometheus.DefaultRegisterer, mcp.Collectors()...); err != nil {
 		return fmt.Errorf("register the SLI metrics: %w", err)
 	}
 	// taken now: the global configuration changes when the server stops

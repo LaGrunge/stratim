@@ -118,7 +118,7 @@ func DefaultObjectives() []Objective {
 			},
 		},
 		{
-			Name: "agent_learned", Description: "agent waiting told a pipeline ended",
+			Name: "agent_learned", Description: "agent waiting told its pipeline ended",
 			Metric: "stratim_mcp_verdict_lag_seconds", Quantile: p95, Target: 5 * time.Second,
 			source: MCPVerdictLag,
 		},
@@ -126,7 +126,7 @@ func DefaultObjectives() []Objective {
 }
 
 // Counter is a count the report tells over its window, beside the
-// objectives: how often something an agent minds happened.
+// objectives: how often something happened.
 type Counter struct {
 	Name        string
 	Description string
@@ -134,41 +134,10 @@ type Counter struct {
 	// it counted, as a reader would select them; all if empty.
 	Metric   string
 	Selector string
-
-	source prometheus.Collector
-	// match tells the series counted by their labels; all if nil.
-	match func(labels map[string]string) bool
-}
-
-// Names of the default counters, as a report tells them.
-const (
-	CounterWaitNoVerdict = "agent_wait_no_verdict"
-	CounterMissedEnd     = "agent_missed_end"
-	CounterToolCalls     = "agent_tool_calls"
-	CounterToolErrors    = "agent_tool_errors"
-)
-
-// DefaultCounters are the counts the server reports, those of agents.
-func DefaultCounters() []Counter {
-	return []Counter{
-		{
-			Name: CounterWaitNoVerdict, Description: "ci_wait still answered WAIT 10m after its first call",
-			Metric: "stratim_mcp_wait_no_verdict_total", source: MCPWaitNoVerdict,
-		},
-		{
-			Name: CounterMissedEnd, Description: "ci_wait answered WAIT about a pipeline that had ended; should be 0",
-			Metric: "stratim_mcp_missed_end_total", source: MCPMissedEnd,
-		},
-		{
-			Name: CounterToolCalls, Description: "calls of the tools of MCP",
-			Metric: "stratim_mcp_tool_calls_total", source: MCPToolCalls,
-		},
-		{
-			Name: CounterToolErrors, Description: "calls of the tools of MCP that answered an error",
-			Metric: "stratim_mcp_tool_calls_total", Selector: `result!="ok"`, source: MCPToolCalls,
-			match: func(l map[string]string) bool { return l["result"] != ResultOK },
-		},
-	}
+	// Source is the counter, or the vector of them.
+	Source prometheus.Collector
+	// Match tells the series counted by their labels; all if nil.
+	Match func(labels map[string]string) bool
 }
 
 func labelIs(name, value string) func(map[string]string) bool {
@@ -374,7 +343,7 @@ func (t *Tracker) read() []sample {
 func (t *Tracker) readCounts() []float64 {
 	counts := make([]float64, len(t.counters))
 	for i, c := range t.counters {
-		counts[i] = count(c.source, c.match)
+		counts[i] = count(c.Source, c.Match)
 	}
 	return counts
 }

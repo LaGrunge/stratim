@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -242,12 +244,66 @@ func TestMCPFailedPR(t *testing.T) {
 		objectives = append(objectives, o.Name)
 	}
 	assert.Contains(t, objectives, "agent_learned")
-	assert.GreaterOrEqual(t, report.Count(sli.CounterToolCalls), uint64(len(called)), "the calls of the tools")
-	assert.Zero(t, report.Count(sli.CounterMissedEnd), "no wait missed an end")
+	assert.GreaterOrEqual(t, report.Count("agent_tool_calls"), uint64(len(called)), "the calls of the tools")
+	assert.Zero(t, report.Count("agent_missed_end"), "no wait missed an end")
 	var out, errOut bytes.Buffer
 	require.NoError(t, mcp.CI(t.Context(), cliBridge, mcp.Call{Args: []string{"health"}}, &out, &errOut), errOut.String())
 	assert.Contains(t, out.String(), "\nagents: ")
 	assert.Contains(t, out.String(), " · 0 missed ends · ")
+}
+
+// An agent that waits for a pipeline is told of its end, and the time the
+// server took to tell it counts in the objective agent_learned.
+func TestMCPAgentLearned(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: []byte(gtestFailure)}})
+	env.AllowOwner(t, true)
+	repo := env.Fixtures.Repo
+	// no agent: it stays pending until it is canceled
+	created, err := pipeline.Create(t.Context(), env.Store, repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	learned := func() uint64 {
+		for _, o := range getSLOReport(t, env).Objectives {
+			if o.Name == "agent_learned" {
+				return o.Count
+			}
+		}
+		return 0
+	}
+	before := learned()
+
+	watching := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case watching <- struct{}{}:
+		default:
+		}
+	}
+	view.WaitWatching.Store(&signal)
+	defer view.WaitWatching.Store(nil)
+	bridge := &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")}
+	id := strconv.FormatInt(created.ID, 10)
+	waited := make(chan string, 1)
+	go func() {
+		var out, errOut bytes.Buffer
+		_ = mcp.CI(t.Context(), bridge, mcp.Call{Args: []string{"wait", "pipeline=" + id, "timeout_s=60"}}, &out, &errOut)
+		waited <- out.String() + errOut.String()
+	}()
+	select {
+	case <-watching:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wait does not watch the events")
+	}
+	view.WaitWatching.Store(nil)
+
+	var out, errOut bytes.Buffer
+	require.NoError(t, mcp.CI(t.Context(), bridge, mcp.Call{Args: []string{"cancel", "pipeline=" + id, "reason=e2e"}}, &out, &errOut), errOut.String())
+	select {
+	case text := <-waited:
+		assert.Contains(t, text, "END canceled")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the wait did not end")
+	}
+	assert.GreaterOrEqual(t, learned(), before+1, "the end the agent waited for")
 }
 
 // getSLOReport reads /api/v2/health/slo as the owner.

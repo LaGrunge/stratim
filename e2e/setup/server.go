@@ -38,6 +38,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
@@ -231,7 +232,8 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Manager = mgr
 	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
 	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
-	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), sli.DefaultCounters(), nil)
+	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), mcp.Counters(), nil)
+	server.Config.Services.MCP = mcp.NewFriction(hub, mcp.DefaultFrictionMetrics())
 	// as the server does (cmd/server): open pull requests read in the
 	// background, the rows of /pulls and /heads kept by events
 	pulls := view.NewPullSource(view.ForgePages(mgr.ForgeFromRepo), view.PullsTTL)

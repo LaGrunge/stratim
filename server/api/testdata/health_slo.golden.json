@@ -106,7 +106,7 @@
     },
     {
       "name": "agent_learned",
-      "description": "agent waiting told a pipeline ended",
+      "description": "agent waiting told its pipeline ended",
       "metric": "stratim_mcp_verdict_lag_seconds",
       "quantile": 0.95,
       "target_s": 5,
@@ -121,7 +121,7 @@
       "name": "agent_wait_no_verdict",
       "description": "ci_wait still answered WAIT 10m after its first call",
       "metric": "stratim_mcp_wait_no_verdict_total",
-      "count": 1
+      "count": 0
     },
     {
       "name": "agent_missed_end",
@@ -133,14 +133,14 @@
       "name": "agent_tool_calls",
       "description": "calls of the tools of MCP",
       "metric": "stratim_mcp_tool_calls_total",
-      "count": 4
+      "count": 5
     },
     {
       "name": "agent_tool_errors",
-      "description": "calls of the tools of MCP that answered an error",
+      "description": "calls of the tools of MCP that answered an error, not those whose client went away",
       "metric": "stratim_mcp_tool_calls_total",
-      "selector": "result!=\"ok\"",
-      "count": 1
+      "selector": "result!~\"ok|canceled\"",
+      "count": 2
     }
   ]
 }
