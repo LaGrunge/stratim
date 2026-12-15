@@ -6214,6 +6214,119 @@ func (_c *MockStore_PipelineCanceledKilled_Call) RunAndReturn(run func(pipeline 
 	return _c
 }
 
+// PipelineCheckoutBaseline provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineCheckoutBaseline(p *model.Pipeline) (*model.Pipeline, error) {
+	ret := _mock.Called(p)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineCheckoutBaseline")
+	}
+
+	var r0 *model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) (*model.Pipeline, error)); ok {
+		return returnFunc(p)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) *model.Pipeline); ok {
+		r0 = returnFunc(p)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline) error); ok {
+		r1 = returnFunc(p)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineCheckoutBaseline_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineCheckoutBaseline'
+type MockStore_PipelineCheckoutBaseline_Call struct {
+	*mock.Call
+}
+
+// PipelineCheckoutBaseline is a helper method to define mock.On call
+//   - p *model.Pipeline
+func (_e *MockStore_Expecter) PipelineCheckoutBaseline(p any) *MockStore_PipelineCheckoutBaseline_Call {
+	return &MockStore_PipelineCheckoutBaseline_Call{Call: _e.mock.On("PipelineCheckoutBaseline", p)}
+}
+
+func (_c *MockStore_PipelineCheckoutBaseline_Call) Run(run func(p *model.Pipeline)) *MockStore_PipelineCheckoutBaseline_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineCheckoutBaseline_Call) Return(pipeline *model.Pipeline, err error) *MockStore_PipelineCheckoutBaseline_Call {
+	_c.Call.Return(pipeline, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineCheckoutBaseline_Call) RunAndReturn(run func(p *model.Pipeline) (*model.Pipeline, error)) *MockStore_PipelineCheckoutBaseline_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PipelineCheckoutUpdate provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineCheckoutUpdate(p *model.Pipeline) error {
+	ret := _mock.Called(p)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineCheckoutUpdate")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) error); ok {
+		r0 = returnFunc(p)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_PipelineCheckoutUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineCheckoutUpdate'
+type MockStore_PipelineCheckoutUpdate_Call struct {
+	*mock.Call
+}
+
+// PipelineCheckoutUpdate is a helper method to define mock.On call
+//   - p *model.Pipeline
+func (_e *MockStore_Expecter) PipelineCheckoutUpdate(p any) *MockStore_PipelineCheckoutUpdate_Call {
+	return &MockStore_PipelineCheckoutUpdate_Call{Call: _e.mock.On("PipelineCheckoutUpdate", p)}
+}
+
+func (_c *MockStore_PipelineCheckoutUpdate_Call) Run(run func(p *model.Pipeline)) *MockStore_PipelineCheckoutUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineCheckoutUpdate_Call) Return(err error) *MockStore_PipelineCheckoutUpdate_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_PipelineCheckoutUpdate_Call) RunAndReturn(run func(p *model.Pipeline) error) *MockStore_PipelineCheckoutUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineConfigCreate provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineConfigCreate(pipelineConfig *model.PipelineConfig) error {
 	ret := _mock.Called(pipelineConfig)

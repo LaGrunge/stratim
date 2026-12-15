@@ -65,6 +65,29 @@ func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int6
 		Get(pipeline))
 }
 
+func (s storage) PipelineCheckoutBaseline(p *model.Pipeline) (*model.Pipeline, error) {
+	cond := builder.Eq{"repo_id": p.RepoID}.And(builder.Lt{"number": p.Number})
+	switch {
+	case p.PullRequest != "":
+		cond = cond.And(builder.Eq{"pull_request": p.PullRequest})
+	case p.Event == model.EventCron:
+		cond = cond.And(builder.Eq{"cron": p.Cron, "event": p.Event})
+	default:
+		cond = cond.And(builder.Eq{"branch": p.Branch, "event": p.Event})
+	}
+	// an empty slice is stored as null, or as nothing on a row from before
+	// the column
+	cond = cond.And(builder.NotNull{"checkout"}, builder.NotIn("checkout", "", "null", "[]"))
+	prev := new(model.Pipeline)
+	return prev, wrapGet(s.engine.Desc("number").Where(cond).Get(prev))
+}
+
+func (s storage) PipelineCheckoutUpdate(p *model.Pipeline) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(p.ID).Cols("checkout").Update(p))
+	})
+}
+
 // PipelineFind finds the pipelines of a repo a query selects, newest first
 // (oldest first with Oldest). Branch, Commit, PullRequest, Statuses, Events,
 // Author and Cron each have an index of (repo_id, field), Number the unique

@@ -110,7 +110,9 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		})
 	}
 
+	checkout := newCheckoutResolver(ctx, forge, store, user, currentPipeline)
 	b := builder.PipelineBuilder{
+		Checkout:            checkout,
 		GetWorkflowMetadata: serverMetadata.GetWorkflowMetadata,
 		Envs:                envs,
 		AdditionalEnvs:      currentPipeline.AdditionalVariables,
@@ -167,7 +169,15 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		}
 	}()
 
-	return b.Build()
+	items, err = b.Build()
+	// the revisions are the pipeline's from now on, whatever the config
+	// says of it: a restart takes them
+	if checkout.added && currentPipeline.ID != 0 {
+		if storeErr := store.PipelineCheckoutUpdate(currentPipeline); storeErr != nil {
+			return nil, fmt.Errorf("could not store the checkout of %s#%d: %w", repo.FullName, currentPipeline.Number, storeErr)
+		}
+	}
+	return items, err
 }
 
 // handleParseErrors classifies the error returned by parsePipeline. Blocking

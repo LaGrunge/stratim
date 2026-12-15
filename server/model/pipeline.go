@@ -68,6 +68,10 @@ type Pipeline struct {
 	// other events), to find the pipelines of the work on a branch: see
 	// SourceBranchOf. Pipelines created before the column have none.
 	SourceBranch string `json:"source_branch,omitempty" xorm:"NOT NULL DEFAULT '' INDEX(pipelines_repo_source_branch) 'source_branch'"`
+	// Checkout are the other repositories the workflows check out, at the
+	// revisions resolved when the pipeline was created; a restart keeps
+	// them.
+	Checkout []*CheckoutRepo `json:"checkout,omitempty" xorm:"json 'checkout'"`
 
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`
