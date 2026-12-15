@@ -1,0 +1,9 @@
+checkout:
+  - name: server
+    ref: ''
+
+steps:
+  build:
+    image: alpine
+    commands:
+      - echo

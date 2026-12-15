@@ -1,0 +1,13 @@
+checkout:
+  - repo: MariaDB/server
+    name: SERVER
+    fallback: '11.8'
+  - repo: mariadb-corporation/mariadb-columnstore-engine
+    ref: 0123456789abcdef0123456789abcdef01234567
+  - repo: o/r.x-1
+
+steps:
+  build:
+    image: alpine
+    commands:
+      - echo $CI_CHECKOUT_SERVER_SHA

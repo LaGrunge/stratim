@@ -31,6 +31,9 @@ type (
 		DependsOn   constraint.DependsOn `yaml:"depends_on,omitempty"`
 		Concurrency Concurrency          `yaml:"concurrency,omitempty"`
 		SkipClone   bool                 `yaml:"skip_clone,omitempty"`
+		// Checkout are the other repositories the workflow builds with, of
+		// revisions the server resolves when the pipeline is created.
+		Checkout []Checkout `yaml:"checkout,omitempty"`
 		// Priority orders the workflow among the queued workflows of its
 		// repository: a higher one is handed to an agent before a lower one,
 		// from MinPriority to MaxPriority; 0 if left out.
