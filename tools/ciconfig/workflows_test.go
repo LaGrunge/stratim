@@ -205,11 +205,11 @@ func assertPerfReport(t *testing.T, items []*builder.Item, workflow string, even
 
 // nightBases are the perf workflows compared with the bases of a night
 // (U4e), and the step that reads the bases.
-var nightBases = map[string]string{"perf-bench": "bench", "perf-ui": "base"}
+var nightBases = map[string]string{"perf-bench": "base", "perf-ui": "base"}
 
 // assertNightBases: on a pull request the step of the bases has no API
 // secret and takes main; on its cron, step-nightly reads the weekly base
-// from the API with the cron's name.
+// from the API with the cron's name, and no other step has the secret.
 func assertNightBases(t *testing.T, items []*builder.Item, event metadata.Event) {
 	t.Helper()
 	for workflow, name := range nightBases {
@@ -226,6 +226,12 @@ func assertNightBases(t *testing.T, items []*builder.Item, event metadata.Event)
 			continue
 		}
 		assert.NotContainsf(t, names, name, "%s on its cron", workflow)
+		for _, other := range names {
+			// the benchmarks and page tests never see the API's secrets
+			if s := builtStep(items, workflow, other); other != name+"-nightly" && s != nil {
+				assert.NotContainsf(t, s.Environment, "STRATIM_API_TOKEN", "%s/%s on its cron", workflow, other)
+			}
+		}
 		step := builtStep(items, workflow, name+"-nightly")
 		require.NotNilf(t, step, "%s/%s-nightly is built on its cron", workflow, name)
 		assert.Equalf(t, secretPlaceholder, step.Environment["STRATIM_API_TOKEN"], "%s/%s-nightly", workflow, name)

@@ -6,4 +6,4 @@
 # pull request's, so that a drift slower than a week's is caught too. A
 # pull request of its own moves it, once a month, to a commit of main whose
 # night was green.
-7ed112790e03319fa93a173fc49d9f225333fd6f
+d8ed946bd455dc4460d6cada964762958f1b9bc3

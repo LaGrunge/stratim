@@ -1,0 +1,199 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
+)
+
+// runMainEnv makes the test binary perfreport itself: the scripts run it
+// as PERFREPORT.
+const runMainEnv = "PERFREPORT_TEST_RUN_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runMainEnv) == "1" {
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// scriptRepo is a repository with the perf scripts of this tree and an
+// origin: commits anchor, weekly and main on main, and off on a branch.
+type scriptRepo struct {
+	src                         string
+	anchor, weekly, head, other string
+}
+
+func newScriptRepo(t *testing.T) *scriptRepo {
+	t.Helper()
+	for _, tool := range []string{"git", "bash", "tac"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	root := t.TempDir()
+	r := &scriptRepo{src: filepath.Join(root, "src")}
+	origin := filepath.Join(root, "origin.git")
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.test", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.test")
+		out, err := cmd.CombinedOutput()
+		require.NoErrorf(t, err, "git %v: %s", args, out)
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(msg string) string {
+		git(r.src, "commit", "--quiet", "--allow-empty", "-m", msg)
+		return git(r.src, "rev-parse", "HEAD")
+	}
+	git(root, "init", "--quiet", "--bare", "--initial-branch=main", origin)
+	require.NoError(t, os.MkdirAll(filepath.Join(r.src, "scripts"), 0o755))
+	git(r.src, "init", "--quiet", "--initial-branch=main")
+	for _, name := range []string{"perf-bases.sh", "perf-sides.sh", "perf-anchor-check.sh"} {
+		data, err := os.ReadFile(filepath.Join("../../scripts", name))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(r.src, "scripts", name), data, 0o755))
+	}
+	git(r.src, "add", ".")
+	r.anchor = commit("anchor")
+	r.weekly = commit("weekly")
+	r.head = commit("main")
+	git(r.src, "checkout", "--quiet", "-b", "off")
+	r.other = commit("off main")
+	git(r.src, "checkout", "--quiet", "main")
+	git(r.src, "remote", "add", "origin", "file://"+origin)
+	git(r.src, "push", "--quiet", "origin", "main", "off")
+	return r
+}
+
+// setAnchor writes the anchor file, as a pull request moves it.
+func (r *scriptRepo) setAnchor(t *testing.T, commit string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(r.src, "scripts", "perf-anchor"), []byte("# the anchor\n"+commit+"\n"), 0o644))
+}
+
+// run runs a script of the repository with the environment env, perfreport
+// being this test binary; its output and error.
+func (r *scriptRepo) run(t *testing.T, env map[string]string, script string, args ...string) (string, error) {
+	t.Helper()
+	self, err := os.Executable()
+	require.NoError(t, err)
+	cmd := exec.Command("bash", append([]string{filepath.Join(r.src, "scripts", script)}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", runMainEnv+"=1", "PERFREPORT="+self,
+		"STRATIM_API_URL=", "PERF_NIGHT=")
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// head is the commit checked out in dir.
+func head(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	require.NoError(t, err)
+	return strings.TrimSpace(string(out))
+}
+
+// TestPerfBasesScript runs scripts/perf-bases.sh on a repository with an
+// origin: the list it leaves and the trees it checks out, of a pull
+// request, of a night with a weekly base, of one without, and a night
+// without the API, which fails.
+func TestPerfBasesScript(t *testing.T) {
+	r := newScriptRepo(t)
+	r.setAnchor(t, r.anchor)
+	read := func(dir string) string {
+		data, err := os.ReadFile(filepath.Join(dir, "bases"))
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	dir := filepath.Join(t.TempDir(), "pr")
+	out, err := r.run(t, nil, "perf-bases.sh", dir)
+	require.NoError(t, err, out)
+	assert.Equal(t, "main "+r.head+"\n", read(dir))
+	assert.Equal(t, r.head, head(t, filepath.Join(dir, "main")))
+
+	now := time.Now()
+	nights := []woodpecker.PipelineView{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(woodpecker.PipelinePage{Items: nights})
+	}))
+	defer srv.Close()
+	env := map[string]string{
+		"PERF_NIGHT": "1", "PERF_CRON": "perf-bench/nightly", "STRATIM_API_URL": srv.URL, "STRATIM_API_TOKEN": "tok", "CI_REPO_ID": "42",
+	}
+
+	nights = []woodpecker.PipelineView{{
+		Number: 7, Trigger: "cron", Status: "success", Branch: "main", Cron: "perf-bench/nightly", Commit: r.weekly,
+		CreatedAt: now.Add(-7 * 24 * time.Hour),
+	}}
+	dir = filepath.Join(t.TempDir(), "night")
+	out, err = r.run(t, env, "perf-bases.sh", dir)
+	require.NoError(t, err, out)
+	assert.Equal(t, "cron perf-bench/nightly\nweekly "+r.weekly+"\nanchor "+r.anchor+"\n", read(dir))
+	assert.Equal(t, r.weekly, head(t, filepath.Join(dir, "weekly")))
+	assert.Equal(t, r.anchor, head(t, filepath.Join(dir, "anchor")))
+
+	nights = nil
+	dir = filepath.Join(t.TempDir(), "anchor-only")
+	out, err = r.run(t, env, "perf-bases.sh", dir)
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "warning: no weekly base: no green night of perf-bench/nightly on main a week old or older")
+	assert.Equal(t, "cron perf-bench/nightly\nnone weekly no green night of perf-bench/nightly on main a week old or older\nanchor "+r.anchor+"\n", read(dir))
+	assert.NoDirExists(t, filepath.Join(dir, "weekly"))
+
+	env["STRATIM_API_URL"] = ""
+	out, err = r.run(t, env, "perf-bases.sh", filepath.Join(t.TempDir(), "no-api"))
+	require.Error(t, err, "a night without the API")
+	assert.Contains(t, out, "STRATIM_API_URL")
+}
+
+// TestPerfAnchorCheckScript: an anchor of main passes, one off main or not
+// whole fails.
+func TestPerfAnchorCheckScript(t *testing.T) {
+	r := newScriptRepo(t)
+	r.setAnchor(t, r.anchor)
+	out, err := r.run(t, nil, "perf-anchor-check.sh")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "is a commit of main")
+
+	r.setAnchor(t, r.other)
+	out, err = r.run(t, nil, "perf-anchor-check.sh")
+	require.Error(t, err)
+	assert.Contains(t, out, "error: the anchor "+r.other+" is not a commit of main")
+
+	r.setAnchor(t, r.anchor[:12])
+	out, err = r.run(t, nil, "perf-anchor-check.sh")
+	require.Error(t, err)
+	assert.Contains(t, out, "is not a whole commit")
+}

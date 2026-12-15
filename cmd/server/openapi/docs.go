@@ -5504,7 +5504,7 @@ const docTemplate = `{
         },
         "/v2/pipelines": {
             "get": {
-                "description": "The pipelines of a repo, or of several repos merged, newest first, a page at a time: next_cursor\nasks for the next page. The filters select the pipelines of a branch, a commit (a sha or its start),\na pull request (its number), of one of the statuses or events given, of an author (a login), or the\npipeline with a number of the one repo given. Every repo given must be one the user can read, else\n404. The page is as it was after the event event_id: the events after it, from /api/v2/events, bring\nit up to date. With If-None-Match and the ETag of a page that did not change, 304.",
+                "description": "The pipelines of a repo, or of several repos merged, newest first, a page at a time: next_cursor\nasks for the next page. The filters select the pipelines of a branch, a commit (a sha or its start),\na pull request (its number), of one of the statuses or events given, of an author (a login), made by\na cron (its name), or the pipeline with a number of the one repo given. Every repo given must be one the user can read, else\n404. The page is as it was after the event event_id: the events after it, from /api/v2/events, bring\nit up to date. With If-None-Match and the ETag of a page that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -5562,6 +5562,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "events: push, pull_request, pull_request_closed, pull_request_metadata, tag, release, deployment, cron or manual; may repeat or be separated by commas",
                         "name": "event",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the name of the cron that made the pipelines, e.g. perf-bench/nightly",
+                        "name": "cron",
                         "in": "query"
                     },
                     {
@@ -8608,6 +8614,10 @@ const docTemplate = `{
                     "description": "CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each\nleft out until it is so.",
                     "type": "string"
                 },
+                "cron": {
+                    "description": "Cron is the name of the cron that made it, if one did.",
+                    "type": "string"
+                },
                 "error": {
                     "description": "Error is the first error of the pipeline itself, not of a step, cut to\n200 characters: why it did not run or stopped, as its config did not\nparse or a secret may not be used for its event; \"\u003ctype\u003e error\" when\nits text is blank. Set exactly when the pipeline has an error that is\nnot a warning. The summary tells them all, warnings too, in Errors.",
                     "type": "string"
@@ -8733,6 +8743,10 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "description": "CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each\nleft out until it is so.",
+                    "type": "string"
+                },
+                "cron": {
+                    "description": "Cron is the name of the cron that made it, if one did.",
                     "type": "string"
                 },
                 "error": {

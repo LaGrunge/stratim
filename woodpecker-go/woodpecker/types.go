@@ -135,8 +135,6 @@ type (
 		Reviewed       int64            `json:"reviewed"`
 		Workflows      []*Workflow      `json:"workflows,omitempty"`
 		Release        *Release         `json:"release,omitempty"`
-		// Cron is the name of the cron that made the pipeline, if one did.
-		Cron string `json:"cron,omitempty"`
 		// SelectedWorkflow limits a manual pipeline to this workflow and its hard dependencies.
 		SelectedWorkflow string `json:"selected_workflow,omitempty"`
 		// ReusedWorkflows are the workflows a partial restart took over from earlier pipelines.

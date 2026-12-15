@@ -73,7 +73,7 @@ func readBenchFile(path string) (map[string][]float64, []string, error) {
 // each base's of the same name: a benchmark a base does not have yet has
 // no base there.
 func benchMetrics(bases []measured, pr map[string][]float64, order []string) []metric.Metric {
-	ms := make([]metric.Metric, 0, len(order)*max(len(bases), 1))
+	ms := make([]metric.Metric, 0, len(order)*len(bases))
 	for _, name := range order {
 		ms = append(ms, against("bench", name, strings.TrimPrefix(name, "Benchmark"), "ns/op", 0, bases, pr[name])...)
 	}
@@ -84,7 +84,7 @@ func runBench(args []string) error {
 	fs := flag.NewFlagSet("bench", flag.ExitOnError)
 	mainPath := fs.String("main", "", "go test -bench output of main (missing: no base)")
 	prPath := fs.String("pr", "", "go test -bench output of the pull request")
-	runs := fs.String("runs", "", "instead of -main and -pr: the directory of the outputs, pr.txt and <base>.txt of each base it lists in bases")
+	runs := fs.String("runs", "", "instead of -main and -pr: the directory of the outputs, pr.txt and <base>.txt of each base its list bases has")
 	out := fs.String("out", "", "the directory of the measures")
 	parse(fs, args)
 	if *runs != "" {
@@ -97,19 +97,9 @@ func runBench(args []string) error {
 		values, _, err := readBenchFile(path)
 		return values, err
 	}
-	var bases []measured
-	if *runs != "" {
-		var err error
-		bases, err = readBases(*runs, func(name string) string { return filepath.Join(*runs, name+".txt") }, read)
-		if err != nil {
-			return err
-		}
-	} else {
-		values, err := read(*mainPath)
-		if err != nil {
-			return err
-		}
-		bases = []measured{{name: baseMain, ratio: maxRatio, values: values}}
+	l, bases, err := sides(*runs, *mainPath, func(name string) string { return filepath.Join(*runs, name+".txt") }, read)
+	if err != nil {
+		return err
 	}
 	pr, order, err := readBenchFile(*prPath)
 	if err != nil {
@@ -122,6 +112,10 @@ func runBench(args []string) error {
 	for _, m := range ms {
 		fmt.Println(line(m))
 	}
+	tellMissing(ms)
 	slices.SortStableFunc(ms, func(a, b metric.Metric) int { return strings.Compare(a.Name, b.Name) })
-	return write(*out, "bench", ms)
+	if err := report(*out, "bench", *runs, l, ms); err != nil {
+		return err
+	}
+	return failures(ms)
 }

@@ -54,6 +54,8 @@ type PipelineView struct {
 	Number int64  `json:"number"`
 	// Trigger is what made it: push, pull_request, tag, cron, manual, ...
 	Trigger string `json:"trigger"`
+	// Cron is the name of the cron that made it, if one did.
+	Cron string `json:"cron,omitempty"`
 	// Branch is the branch the forge tells of the pipeline: of a pull
 	// request, the one it goes into on GitHub, Gitea and Forgejo, the one it
 	// is from on GitLab and Bitbucket. SourceBranch and TargetBranch are
@@ -278,7 +280,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 	total, ok, failed := summary.StepCounts(p)
 	v := PipelineView{
 		ID: p.ID, RepoID: repo.ID, Repo: repo.FullName, Number: p.Number,
-		Trigger: string(p.Event), Branch: p.Branch, Commit: p.Commit, PullRequest: p.PullRequest,
+		Trigger: string(p.Event), Cron: p.Cron, Branch: p.Branch, Commit: p.Commit, PullRequest: p.PullRequest,
 		Title: cut(firstLine(titleOf(p))), Author: p.Author, AuthorAvatar: p.Avatar,
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),

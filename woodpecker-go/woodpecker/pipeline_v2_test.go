@@ -68,6 +68,10 @@ func TestPipelineFind(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, url.Values{"repo": {"7", "owner/name", "8"}, "event": {"push,cron"}, "author": {"alice"}}, got, "several repos")
 
+	_, err = NewClient(srv.URL, srv.Client()).PipelineFind(PipelineFindOptions{Repo: "7", Cron: "perf-bench/nightly"})
+	require.NoError(t, err)
+	assert.Equal(t, url.Values{"repo": {"7"}, "cron": {"perf-bench/nightly"}}, got, "the cron")
+
 	_, err = NewClient(srv.URL, srv.Client()).PipelineFind(PipelineFindOptions{Repos: []string{"owner/name"}, Number: 345})
 	require.NoError(t, err)
 	assert.Equal(t, url.Values{"repo": {"owner/name"}, "number": {"345"}}, got, "the repo in Repos alone")

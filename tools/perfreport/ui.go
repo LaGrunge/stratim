@@ -126,15 +126,7 @@ func runUI(args []string) error {
 		}
 		return r.values, nil
 	}
-	var bases []measured
-	var err error
-	if *runs != "" {
-		bases, err = readBases(*runs, func(name string) string { return filepath.Join(*runs, name) }, read)
-	} else {
-		var values map[string][]float64
-		values, err = read(*mainDir)
-		bases = []measured{{name: baseMain, ratio: maxRatio, values: values}}
-	}
+	l, bases, err := sides(*runs, *mainDir, func(name string) string { return filepath.Join(*runs, name) }, read)
 	if err != nil {
 		return err
 	}
@@ -157,7 +149,11 @@ func runUI(args []string) error {
 			missing = append(missing, fmt.Sprintf("%s in %d of %d runs", name, pr.runs-n, pr.runs))
 		}
 	}
-	err = write(*out, "ui", ms)
+	tellMissing(ms)
+	if err := report(*out, "ui", *runs, l, ms); err != nil {
+		return err
+	}
+	err = failures(ms)
 	if len(missing) > 0 {
 		// a test that failed before it measured: its page broke
 		err = errors.Join(err, fmt.Errorf("measures missing: %s", strings.Join(missing, ", ")))

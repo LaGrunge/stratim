@@ -37,6 +37,8 @@ import (
 const (
 	weeklySHA = "1111111111111111111111111111111111111111"
 	anchorSHA = "2222222222222222222222222222222222222222"
+	thisSHA   = "3333333333333333333333333333333333333333"
+	nightList = "cron perf-bench/nightly\nweekly " + weeklySHA + "\nanchor " + anchorSHA + "\n"
 )
 
 // noisy are eight runs around v, a per cent apart at most, as the turns of
@@ -49,25 +51,45 @@ func noisy(v float64) []float64 {
 	return out
 }
 
+// even are eight runs of v: their median is v exactly, and a side of other
+// values is told from them.
+func even(v float64) []float64 {
+	return []float64{v, v, v, v, v, v, v, v}
+}
+
 // benchFile writes runs of BenchmarkBoardKept as go test -bench prints them.
 func benchFile(t *testing.T, path string, values []float64) {
 	t.Helper()
 	var b strings.Builder
 	for _, v := range values {
-		fmt.Fprintf(&b, "BenchmarkBoardKept-8   \t 1000000\t %.2f ns/op\t 0 B/op\t 0 allocs/op\n", v)
+		fmt.Fprintf(&b, "BenchmarkBoardKept-8   \t 1000000\t %g ns/op\t 0 B/op\t 0 allocs/op\n", v)
 	}
 	require.NoError(t, os.WriteFile(path, []byte(b.String()), 0o644))
 }
 
-// night runs perfreport bench -runs over the bases listed, the runs of
-// each given, as perf-bench.sh leaves them; it returns the series lines
-// written and the error.
+// nightEnv is what a night's pipeline tells perfreport.
+func nightEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("CI_COMMIT_SHA", thisSHA)
+	t.Setenv("CI_REPO", "lagrunge/stratim")
+	t.Setenv("CI_PIPELINE_NUMBER", "812")
+	t.Setenv("CI_PIPELINE_CREATED", "1765773000") // 2025-12-15 04:30 UTC
+	t.Setenv("CI_MACHINE", "agent-1")
+}
+
+// night runs perfreport bench -runs over the list of bases, the runs of
+// each given (nil: none written), as perf-bench.sh leaves them; it returns
+// the series written and the error.
 func night(t *testing.T, list string, runs map[string][]float64) ([]metric.Point, error) {
 	t.Helper()
+	nightEnv(t)
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "bases"), []byte(list), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "params"), []byte("count=8\nbenchtime=1s\nscale=\n"), 0o644))
 	for side, values := range runs {
-		benchFile(t, filepath.Join(dir, side+".txt"), values)
+		if values != nil {
+			benchFile(t, filepath.Join(dir, side+".txt"), values)
+		}
 	}
 	out := filepath.Join(dir, "out")
 	err := runBench([]string{"-runs", dir, "-out", out})
@@ -82,6 +104,12 @@ func night(t *testing.T, list string, runs map[string][]float64) ([]metric.Point
 		}
 	}
 	return ps, err
+}
+
+// firstLine is the first line of the error, the step's failure cause.
+func firstLine(err error) string {
+	first, _, _ := strings.Cut(err.Error(), "\n")
+	return first
 }
 
 // TestNightDrift is the synthetic of U4e: three merges, each a third of the
@@ -103,112 +131,222 @@ func TestNightDrift(t *testing.T) {
 		require.NoErrorf(t, failures(ms), "the pull request gate of merge %d", k)
 	}
 
-	list := "weekly " + weeklySHA + "\nanchor " + anchorSHA + "\n"
-	ps, err := night(t, list, map[string][]float64{"pr": noisy(v[3]), "weekly": noisy(v[0]), "anchor": noisy(v[0])})
+	ps, err := night(t, nightList, map[string][]float64{"pr": noisy(v[3]), "weekly": noisy(v[0]), "anchor": noisy(v[0])})
 	require.ErrorIs(t, err, errFailed, "the night of the three merges")
-	first, _, _ := strings.Cut(err.Error(), "\n")
-	assert.Equal(t, "BoardKept failed: 21 % slower than the weekly base 1111111111, 121 ns/op against 100 ns/op, more than the 20 % allowed", first)
+	assert.Equal(t, "BoardKept failed: 21.4 % slower than the weekly base 1111111111, 121 ns/op against 100 ns/op, more than the 20.0 % allowed", firstLine(err))
 	assert.NotContains(t, err.Error(), "anchor", "within the anchor's gate")
 	require.Len(t, ps, 1, "a point a measure")
-	assert.Equal(t, "BoardKept", ps[0].Name)
-	assert.InDelta(t, v[3], ps[0].Value, 1)
-	assert.True(t, ps[0].Bases[baseWeekly].Regressed)
-	assert.Equal(t, weeklySHA, ps[0].Bases[baseWeekly].Commit)
-	assert.InDelta(t, maxRatio, ps[0].Bases[baseWeekly].MaxRatio, 1e-9)
-	assert.False(t, ps[0].Bases[baseAnchor].Regressed)
-	assert.InDelta(t, anchorRatio, ps[0].Bases[baseAnchor].MaxRatio, 1e-9)
+	p := ps[0]
+	assert.Equal(t, "BoardKept", p.Name)
+	assert.Equal(t, thisSHA, p.Commit)
+	assert.Equal(t, "lagrunge/stratim", p.Repo)
+	assert.Equal(t, int64(812), p.Pipeline)
+	assert.Equal(t, "perf-bench/nightly", p.Cron)
+	assert.Equal(t, "agent-1", p.Machine)
+	assert.Equal(t, "2025-12-15T04:30:00Z", p.At, "when the pipeline was made")
+	assert.Equal(t, map[string]string{"count": "8", "benchtime": "1s"}, p.Params, "an empty parameter left out")
+	assert.InDelta(t, v[3], p.Value, 1)
+	assert.Equal(t, 8, p.Spread.N)
+	assert.Less(t, p.Spread.P25, p.Spread.P75)
+	assert.True(t, p.Bases[baseWeekly].Regressed)
+	assert.Equal(t, weeklySHA, p.Bases[baseWeekly].Commit)
+	assert.Equal(t, 8, p.Bases[baseWeekly].Spread.N)
+	assert.InDelta(t, maxRatio, p.Bases[baseWeekly].MaxRatio, 1e-9)
+	assert.False(t, p.Bases[baseAnchor].Regressed)
+	assert.InDelta(t, anchorRatio, p.Bases[baseAnchor].MaxRatio, 1e-9)
+	assert.Empty(t, p.Missing)
 
-	// past the anchor's gate too: both told
-	_, err = night(t, list, map[string][]float64{"pr": noisy(150), "weekly": noisy(140), "anchor": noisy(100)})
+	// past the anchor's gate too: told against it
+	_, err = night(t, nightList, map[string][]float64{"pr": noisy(150), "weekly": noisy(140), "anchor": noisy(100)})
 	require.ErrorIs(t, err, errFailed)
-	assert.Contains(t, err.Error(), "BoardKept failed: 50 % slower than the anchor 2222222222")
+	assert.Contains(t, err.Error(), "BoardKept failed: 50.1 % slower than the anchor 2222222222")
 	assert.NotContains(t, err.Error(), "weekly", "7 % from the weekly base")
 
-	ps, err = night(t, list, map[string][]float64{"pr": noisy(100), "weekly": noisy(100), "anchor": noisy(100)})
+	ps, err = night(t, nightList, map[string][]float64{"pr": noisy(100), "weekly": noisy(100), "anchor": noisy(100)})
 	require.NoError(t, err, "main against itself")
 	require.Len(t, ps, 1)
 	assert.Len(t, ps[0].Bases, 2)
 }
 
+// TestNightGateBounds: at the gate a measure passes, just past it fails,
+// and the line reads more than the gate.
+func TestNightGateBounds(t *testing.T) {
+	for _, tt := range []struct {
+		weekly, anchor, pr float64
+		fails              string
+	}{
+		{weekly: 100, anchor: 100, pr: 120},
+		{weekly: 100, anchor: 100, pr: 120.04, fails: "BoardKept failed: 20.1 % slower than the weekly base 1111111111, 120 ns/op against 100 ns/op, more than the 20.0 % allowed"},
+		{weekly: 140, anchor: 100, pr: 140},
+		{weekly: 140, anchor: 100, pr: 140.04, fails: "BoardKept failed: 40.1 % slower than the anchor 2222222222, 140 ns/op against 100 ns/op, more than the 40.0 % allowed"},
+	} {
+		_, err := night(t, nightList, map[string][]float64{"pr": even(tt.pr), "weekly": even(tt.weekly), "anchor": even(tt.anchor)})
+		if tt.fails == "" {
+			require.NoErrorf(t, err, "%v at the gate", tt.pr)
+			continue
+		}
+		require.ErrorIsf(t, err, errFailed, "%v past the gate", tt.pr)
+		assert.Equal(t, tt.fails, firstLine(err))
+	}
+}
+
 // TestNightNoWeekly: without a green night a week old the night has the
-// anchor only, and says so, not a silent skip.
+// anchor only, and warns, in the list, the report and the series.
 func TestNightNoWeekly(t *testing.T) {
 	now := time.Date(2026, 12, 15, 4, 30, 0, 0, time.UTC)
-	recent := func(opt woodpecker.PipelineListOptions) ([]*woodpecker.Pipeline, error) {
-		// the API keeps to before: no night is that old
-		return nil, nil
+	none := func(woodpecker.PipelineFindOptions) (*woodpecker.PipelinePage, error) {
+		return &woodpecker.PipelinePage{}, nil
 	}
-	var b bytes.Buffer
-	require.NoError(t, bases(&b, recent, "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now))
-	assert.Equal(t, "# no weekly base: no green night of perf-bench/nightly on main a week old or older; compared with the anchor only\n"+
-		"# anchor: 2222222222, of scripts/perf-anchor\n"+
-		"anchor "+anchorSHA+"\n", b.String())
+	var told bytes.Buffer
+	l, err := nightBases(&told, none, "42", "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now)
+	require.NoError(t, err)
+	assert.Equal(t, "warning: no weekly base: no green night of perf-bench/nightly on main a week old or older; the night compares with the anchor only\n"+
+		"anchor: 2222222222, of scripts/perf-anchor\n", told.String())
+	var list bytes.Buffer
+	require.NoError(t, l.write(&list))
+	assert.Equal(t, "cron perf-bench/nightly\nnone weekly no green night of perf-bench/nightly on main a week old or older\nanchor "+anchorSHA+"\n", list.String())
 
-	b.Reset()
-	require.NoError(t, bases(&b, nil, "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now))
-	assert.Contains(t, b.String(), "# no weekly base: STRATIM_API_URL is not set")
-
-	// the list as perf-bench.sh leaves it: the anchor's runs only
-	ps, err := night(t, b.String(), map[string][]float64{"pr": noisy(110), "anchor": noisy(100)})
+	ps, err := night(t, list.String(), map[string][]float64{"pr": noisy(110), "anchor": noisy(100)})
 	require.NoError(t, err)
 	require.Len(t, ps, 1)
 	assert.Len(t, ps[0].Bases, 1)
 	assert.Contains(t, ps[0].Bases, baseAnchor)
+	assert.Equal(t, map[string]string{"weekly": "no weekly base: no green night of perf-bench/nightly on main a week old or older"}, ps[0].Missing)
+
+	// a night without the API fails: the weekly gate is never lost unsaid
+	t.Setenv("STRATIM_API_URL", "")
+	err = runBases([]string{"-night", "-cron", "perf-bench/nightly", "-anchor", "../../scripts/perf-anchor", "-out", filepath.Join(t.TempDir(), "bases")})
+	require.ErrorContains(t, err, "STRATIM_API_URL")
 }
 
-// TestWeeklyFromAPI reads the green nights from a fake Stratim API: the
-// newest of the cron, past the nights of other crons on the first page.
+// TestNightBaseMissing: a base listed that measured nothing fails the
+// night, naming it; a measure a base lacks is told, and kept in the series.
+func TestNightBaseMissing(t *testing.T) {
+	_, err := night(t, nightList, map[string][]float64{"pr": noisy(100), "anchor": noisy(100)})
+	require.ErrorContains(t, err, "the weekly base 1111111111 measured nothing")
+
+	nightEnv(t)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "bases"), []byte(nightList), 0o644))
+	benchFile(t, filepath.Join(dir, "anchor.txt"), noisy(100))
+	benchFile(t, filepath.Join(dir, "weekly.txt"), noisy(100))
+	both := "BenchmarkBoardKept-8 1000 100 ns/op\nBenchmarkNew-8 1000 50 ns/op\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "pr.txt"), []byte(strings.Repeat(both, 8)), 0o644))
+	out := filepath.Join(dir, "out")
+	require.NoError(t, runBench([]string{"-runs", dir, "-out", out}))
+	data, err := os.ReadFile(filepath.Join(out, "bench-series.jsonl"))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"missing":{"anchor":"the base has no such measure","weekly":"the base has no such measure"}`)
+}
+
+// TestBaseList refuses a list that is not whole.
+func TestBaseList(t *testing.T) {
+	l, err := parseBaseList(strings.NewReader(nightList))
+	require.NoError(t, err)
+	assert.True(t, l.night)
+	assert.Equal(t, "perf-bench/nightly", l.cron)
+	require.Len(t, l.bases, 2)
+
+	l, err = parseBaseList(strings.NewReader("main " + weeklySHA + "\n"))
+	require.NoError(t, err)
+	assert.False(t, l.night)
+
+	for list, want := range map[string]string{
+		"weekly\n":        "not a whole commit",
+		"weekly abc123\n": "not a whole commit",
+		"weekly " + weeklySHA + "\nweekly " + anchorSHA:   "the weekly base twice",
+		"none weekly gone\nweekly " + weeklySHA:           "the weekly base twice",
+		"main " + weeklySHA + "\nanchor " + anchorSHA:     "main, a pull request's base, with a night's",
+		"nightly " + weeklySHA:                            `unknown base "nightly"`,
+		"none weekly\nanchor " + anchorSHA:                "why?",
+		"cron a\ncron b\nanchor " + anchorSHA:             "one cron",
+		"cron perf-bench/nightly\nnone weekly no night\n": "no base",
+		"none main gone\nanchor " + anchorSHA:             "want weekly or anchor",
+	} {
+		_, err := parseBaseList(strings.NewReader(list))
+		assert.ErrorContainsf(t, err, want, "%q", list)
+	}
+}
+
+// TestWeeklyFromAPI reads the green nights from a fake API v2: the newest
+// of the cron a week old, past a newer night, a night of another cron the
+// server should have left out, and a page boundary.
 func TestWeeklyFromAPI(t *testing.T) {
 	now := time.Date(2026, 12, 15, 4, 30, 0, 0, time.UTC)
-	week := now.Add(-7 * 24 * time.Hour).Add(time.Minute) // its cron started a minute late
-	night := func(number int64, cron, commit string) woodpecker.Pipeline {
-		return woodpecker.Pipeline{Number: number, Event: "cron", Status: "success", Branch: "main", Cron: cron, Commit: commit, Created: week.Unix()}
+	night := func(number int64, cron, commit string, at time.Time) woodpecker.PipelineView {
+		return woodpecker.PipelineView{Number: number, Trigger: "cron", Status: "success", Branch: "main", Cron: cron, Commit: commit, CreatedAt: at}
 	}
-	var pages []string
+	week := now.Add(-7 * 24 * time.Hour).Add(time.Minute) // its cron started a minute late
+	var cursors []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "Bearer tok", r.Header.Get("Authorization"))
-		assert.Equal(t, "/api/repos/42/pipelines", r.URL.Path)
+		assert.Equal(t, "/api/v2/pipelines", r.URL.Path)
 		q := r.URL.Query()
+		assert.Equal(t, "42", q.Get("repo"))
+		assert.Equal(t, "perf-bench/nightly", q.Get("cron"))
 		assert.Equal(t, "main", q.Get("branch"))
 		assert.Equal(t, "cron", q.Get("event"))
 		assert.Equal(t, "success", q.Get("status"))
-		before, err := time.Parse(time.RFC3339, q.Get("before"))
-		require.NoError(t, err)
-		assert.True(t, before.After(week), "the night of a week ago is before it")
-		assert.True(t, before.Before(now.Add(-6*24*time.Hour)), "the night of six days ago is not")
-		pages = append(pages, q.Get("page"))
-		var ps []woodpecker.Pipeline
-		if q.Get("page") == "1" {
-			for i := range basesPageSize {
-				ps = append(ps, night(int64(200-i), "synthetic-check/nightly", weeklySHA))
+		cursors = append(cursors, q.Get("cursor"))
+		var page woodpecker.PipelinePage
+		switch q.Get("cursor") {
+		case "":
+			// a night of a day ago, and one of another cron, which the server
+			// should not have sent: neither is the base
+			page.Items = []woodpecker.PipelineView{
+				night(130, "perf-bench/nightly", thisSHA, now.Add(-24*time.Hour)),
+				night(129, "synthetic-check/nightly", anchorSHA, week.Add(-time.Hour)),
 			}
-		} else {
-			ps = append(ps, night(120, "perf-bench/nightly", "3333333333333333333333333333333333333333"), night(110, "perf-bench/nightly", weeklySHA))
+			page.NextCursor = "129"
+		case "129":
+			page.Items = []woodpecker.PipelineView{night(120, "perf-bench/nightly", weeklySHA, week), night(110, "perf-bench/nightly", anchorSHA, week.Add(-7*24*time.Hour))}
 		}
-		_ = json.NewEncoder(w).Encode(ps)
+		_ = json.NewEncoder(w).Encode(page)
 	}))
 	defer srv.Close()
 
 	env := map[string]string{"STRATIM_API_URL": srv.URL + "/", "STRATIM_API_TOKEN": "tok", "CI_REPO_ID": "42"}
-	list, err := apiLister(func(k string) string { return env[k] })
+	find, repo, err := apiFinder(func(k string) string { return env[k] })
 	require.NoError(t, err)
-	var b bytes.Buffer
-	require.NoError(t, bases(&b, list, "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now))
-	assert.Equal(t, []string{"1", "2"}, pages)
-	assert.Equal(t, "# weekly base: 3333333333, the green night #120 of perf-bench/nightly of 2026-12-08 04:31 UTC\n"+
-		"weekly 3333333333333333333333333333333333333333\n"+
-		"# anchor: 2222222222, of scripts/perf-anchor\n"+
-		"anchor "+anchorSHA+"\n", b.String())
+	var told bytes.Buffer
+	l, err := nightBases(&told, find, repo, "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "129"}, cursors)
+	assert.Equal(t, "weekly base: 1111111111, the green night #120 of perf-bench/nightly of 2026-12-08 04:31 UTC\n"+
+		"anchor: 2222222222, of scripts/perf-anchor\n", told.String())
+	var list bytes.Buffer
+	require.NoError(t, l.write(&list))
+	assert.Equal(t, nightList, list.String())
 
 	// an API that fails fails the night: not a silent skip
 	env["STRATIM_API_URL"] = "http://127.0.0.1:1"
-	list, err = apiLister(func(k string) string { return env[k] })
+	find, repo, err = apiFinder(func(k string) string { return env[k] })
 	require.NoError(t, err)
-	require.Error(t, bases(&b, list, "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now))
+	_, err = nightBases(&told, find, repo, "perf-bench/nightly", "main", anchorSHA, "scripts/perf-anchor", now)
+	require.Error(t, err)
 
 	env["CI_REPO_ID"] = ""
-	_, err = apiLister(func(k string) string { return env[k] })
-	require.Error(t, err)
+	_, _, err = apiFinder(func(k string) string { return env[k] })
+	require.ErrorContains(t, err, "CI_REPO_ID not set")
+}
+
+// TestWeeklyPageCap: a search that runs out of pages says so, not that
+// there is none.
+func TestWeeklyPageCap(t *testing.T) {
+	now := time.Date(2026, 12, 15, 4, 30, 0, 0, time.UTC)
+	pages := 0
+	recent := func(woodpecker.PipelineFindOptions) (*woodpecker.PipelinePage, error) {
+		pages++
+		return &woodpecker.PipelinePage{
+			Items:      []woodpecker.PipelineView{{Trigger: "cron", Status: "success", Branch: "main", Cron: "c", Commit: thisSHA, CreatedAt: now}},
+			NextCursor: "1",
+		}, nil
+	}
+	week, why, err := weekly(recent, "42", "c", "main", now)
+	require.NoError(t, err)
+	assert.Nil(t, week)
+	assert.Equal(t, basesMaxPages, pages)
+	assert.Equal(t, "no green night of c on main a week old or older within its newest 1000 green nights", why)
 }
 
 // TestReadAnchor reads the repository's anchor, and refuses a short one.
@@ -221,10 +359,4 @@ func TestReadAnchor(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("# the anchor\nabc123\n"), 0o644))
 	_, err = readAnchor(path)
 	require.ErrorContains(t, err, "not a whole commit")
-}
-
-// TestReadBasesUnknown refuses a base the gate has no width for.
-func TestReadBasesUnknown(t *testing.T) {
-	_, err := night(t, "nightly "+weeklySHA+"\n", map[string][]float64{"pr": noisy(100)})
-	require.ErrorContains(t, err, `unknown base "nightly"`)
 }

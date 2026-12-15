@@ -1,0 +1,10 @@
+steps:
+- commands:
+  - ./scripts/perf-anchor-check.sh
+  image: docker.io/golang:1.27
+  name: anchor
+when:
+- event: pull_request
+  path:
+  - scripts/perf-anchor
+  - scripts/perf-anchor-check.sh

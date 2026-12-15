@@ -177,6 +177,46 @@ func TestPipelinesV2Pages(t *testing.T) {
 	}
 }
 
+// TestPipelinesV2Cron: cron selects the pipelines the cron with the name
+// made, each told with its cron, with the other filters and the cursor.
+func TestPipelinesV2Cron(t *testing.T) {
+	env := newEventsV2Env(t)
+	var ids []int64
+	for _, spec := range []model.Pipeline{
+		{Event: model.EventCron, Cron: "perf-bench/nightly", Status: model.StatusSuccess},
+		{Event: model.EventCron, Cron: "perf-ui/nightly", Status: model.StatusSuccess},
+		{Event: model.EventCron, Cron: "perf-bench/nightly", Status: model.StatusFailure},
+		{Event: model.EventPush, Status: model.StatusSuccess},
+		{Event: model.EventCron, Cron: "perf-bench/nightly", Status: model.StatusSuccess},
+	} {
+		p := spec
+		p.RepoID, p.Branch, p.Commit, p.Ref = env.mine.ID, "main", "aaaa1111", "refs/heads/main"
+		require.NoError(t, env.store.CreatePipeline(&p))
+		ids = append(ids, p.ID)
+	}
+	got := func(query string) (out []int64, crons []string, next string) {
+		page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&"+query)
+		for _, item := range page.Items {
+			out, crons = append(out, item.ID), append(crons, item.Cron)
+		}
+		return out, crons, page.NextCursor
+	}
+	found, crons, _ := got("cron=perf-bench/nightly")
+	assert.Equal(t, []int64{ids[4], ids[2], ids[0]}, found)
+	assert.Equal(t, []string{"perf-bench/nightly", "perf-bench/nightly", "perf-bench/nightly"}, crons)
+	found, _, _ = got("cron=perf-bench/nightly&status=success&event=cron&branch=main")
+	assert.Equal(t, []int64{ids[4], ids[0]}, found)
+	found, _, next := got("cron=perf-bench/nightly&status=success&limit=1")
+	assert.Equal(t, []int64{ids[4]}, found)
+	found, _, next = got("cron=perf-bench/nightly&status=success&limit=1&cursor=" + next)
+	assert.Equal(t, []int64{ids[0]}, found, "the cursor keeps the cron")
+	assert.Empty(t, next)
+	found, _, _ = got("cron=nightly")
+	assert.Empty(t, found, "the whole name")
+	_, crons, _ = got("event=push")
+	assert.Equal(t, []string{""}, crons, "a push has no cron")
+}
+
 // TestPipelinesV2PageBounds: a page that is exactly full has no next page,
 // an empty one no items but [], and limits at their bounds.
 func TestPipelinesV2PageBounds(t *testing.T) {

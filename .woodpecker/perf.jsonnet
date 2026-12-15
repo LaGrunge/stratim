@@ -50,7 +50,7 @@ local report(section, dir, depends_on) = ci.secretStep({
 
 // nightly(step, cron): step, and at night step-nightly with the bases of a
 // night (PERF_NIGHT): the weekly one is read from the Stratim API, whose
-// secrets are given to crons only
+// secrets are given to crons only, and to this step alone
 local nightly(step, cron) = ci.secretStep(step, {
   name: step.name + '-nightly',
   environment+: {
@@ -112,8 +112,15 @@ local server = [
   // runner: more than 20 % slower and not noise fails; at night those of
   // the bases of the night
   'perf-bench': workflow(
-    nightly(ci.goStep('bench', ['./scripts/perf-bench.sh'], { environment: { PERF_OUT: 'perf-out' } }), 'perf-bench/nightly')
-    + report('bench', 'perf-out', after('bench')), ci.paths.go, '30 4 * * *'
+    // the bases apart: the benchmarks never see the API's secrets
+    nightly(ci.goStep('base', ['./scripts/perf-bases.sh perf-bases']), 'perf-bench/nightly') + [
+      ci.goStep('bench', ['./scripts/perf-bench.sh'], {
+        environment: { PERF_OUT: 'perf-out', BASES_DIR: 'perf-bases' },
+        depends_on: after('base'),
+      }),
+    ] + report('bench', 'perf-out', after('base') + ['bench']),
+    ci.paths.go,
+    '30 4 * * *'
   ),
 
   // the page budgets of web-next, five runs of main's and of the pull
@@ -136,4 +143,9 @@ local server = [
     ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'],
     '0 5 * * *'
   ),
+
+  // the anchor of the nights, moved by a pull request: a commit of main
+  'perf-anchor': s.workflow([
+    ci.goStep('anchor', ['./scripts/perf-anchor-check.sh']),
+  ], { when: [s.when.pull_request() + { path: ['scripts/perf-anchor', 'scripts/perf-anchor-check.sh'] }] }),
 }

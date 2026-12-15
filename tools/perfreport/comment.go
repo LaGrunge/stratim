@@ -147,7 +147,7 @@ func section(name string, ms []metric.Metric, sha, url string) string {
 				budget = num(m.Budget, m.Unit)
 			}
 			name := m.Name
-			if m.BaseName != "" {
+			if m.BaseName != "" && m.BaseName != baseMain {
 				// a night's: a row a base
 				name += " vs " + baseLabel(m)
 			}
