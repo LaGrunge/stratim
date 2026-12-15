@@ -401,6 +401,7 @@ export interface PipelineSummary {
   commit?: string;
   commit_url?: string;
   created_at?: string;
+  cron?: string;
   error?: string;
   errors?: PipelineErrorView[];
   errors_total?: number;
@@ -436,6 +437,7 @@ export interface PipelineView {
   commit?: string;
   commit_url?: string;
   created_at?: string;
+  cron?: string;
   error?: string;
   eta_s?: number;
   failed_steps?: StepView[];
@@ -827,6 +829,7 @@ export interface Paths {
         pull_request?: string;
         status?: string;
         event?: string;
+        cron?: string;
         author?: string;
         cursor?: string;
         limit?: number;
