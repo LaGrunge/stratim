@@ -54,9 +54,15 @@ type Backend interface {
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
 	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)
+	// Cancel cancels a pending, running or blocked pipeline; one that ended
+	// already is a conflict.
+	Cancel(ctx context.Context, id int64, reason string) (*view.PipelineSummary, error)
+	// Repos are the repos the user may read, the one of the newest pipeline
+	// first, limit of them at most.
+	Repos(limit int) (*view.RepoList, error)
 	Health() (*sli.Report, error)
-	// CanRestart tells whether the user may restart pipelines at all: a bot
-	// token needs its scope.
+	// CanRestart tells whether the user may restart and cancel pipelines at
+	// all: a bot token needs the restart scope.
 	CanRestart() bool
 }
 
@@ -104,7 +110,7 @@ type Tool struct {
 	Description string
 	Props       []Prop
 	// ReadOnly tools change nothing; the others are only offered to who may
-	// restart pipelines, and never read-only.
+	// restart and cancel pipelines, and never read-only.
 	ReadOnly bool
 	// Lasts, if set, is how long a call with the arguments may take.
 	Lasts func(args json.RawMessage) time.Duration

@@ -135,20 +135,7 @@ type message struct {
 // requests still running.
 func (b *Bridge) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	b.out, b.inFlight = out, make(map[string]context.CancelCauseFunc)
-	if b.Transport == nil {
-		b.Transport = newTransport(false)
-	}
-	if b.problem() == "" {
-		trans, err := woodpecker.NewTokenTransport(b.Server, b.Token, b.Transport)
-		if err != nil {
-			b.Problem = err.Error()
-		} else {
-			b.client = &http.Client{Transport: trans, CheckRedirect: woodpecker.SameOriginRedirects(b.Server)}
-		}
-	}
-	if b.Git == nil {
-		b.Git = runGit
-	}
+	b.prepare()
 	ctx, cancel := context.WithCancelCause(ctx)
 	var wg sync.WaitGroup
 	defer func() {
@@ -189,6 +176,25 @@ func (b *Bridge) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 			}
 			b.take(ctx, &wg, line)
 		}
+	}
+}
+
+// prepare sets up what the bridge asks the server with: the client, unless
+// it cannot ask, and git.
+func (b *Bridge) prepare() {
+	if b.Transport == nil {
+		b.Transport = newTransport(false)
+	}
+	if b.client == nil && b.problem() == "" {
+		trans, err := woodpecker.NewTokenTransport(b.Server, b.Token, b.Transport)
+		if err != nil {
+			b.Problem = err.Error()
+		} else {
+			b.client = &http.Client{Transport: trans, CheckRedirect: woodpecker.SameOriginRedirects(b.Server)}
+		}
+	}
+	if b.Git == nil {
+		b.Git = runGit
 	}
 }
 

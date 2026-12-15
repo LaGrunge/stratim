@@ -44,6 +44,7 @@ relative, log text after `|`.
    and log line, in one call; then `ci_log step=S around=line:L`.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
    the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`.
+   **Cancel** (`ci_cancel`) only when the user asks.
 6. **Several unrelated steps failing:** `ci_health` tells whether the CI server itself is in trouble.
 
 ## Safety

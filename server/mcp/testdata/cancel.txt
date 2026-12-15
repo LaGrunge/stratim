@@ -1,0 +1,2 @@
+canceled pipeline 48213 #1207
+killed · https://ci.example/repos/3/pipeline/1207

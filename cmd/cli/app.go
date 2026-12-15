@@ -60,7 +60,9 @@ func newApp() *cli.Command {
 		exec.Command,
 		info.Command,
 		lint.Command,
-		// the bridge of MCP loads the server and the token itself
+		// the bridge of MCP, and ci over its code, load the server and the
+		// token themselves
+		common.MarkLoadsItself(mcp.CICommand),
 		common.MarkLoadsItself(mcp.Command),
 		org.Command,
 		pipeline.Command,

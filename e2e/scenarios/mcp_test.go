@@ -21,6 +21,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,6 +169,56 @@ func TestMCPFailedPR(t *testing.T) {
 	assert.NotContains(t, ro.toolNames(), "ci_restart")
 	rw := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")})
 	assert.Contains(t, rw.toolNames(), "ci_restart")
+
+	// every tool the server lists answers woodpecker-cli ci, by the code of
+	// the bridge, with a bot token that may restart and cancel
+	writer, err := owner.BotTokenCreate(woodpecker.BotTokenCreateOptions{
+		Name: "cli", Scopes: []string{woodpecker.BotScopeRead, woodpecker.BotScopeRestart},
+	})
+	require.NoError(t, err)
+	cliBridge := &mcp.Bridge{Server: env.APIURL(t), Token: writer.Token, Git: checkoutGit(repo, "feat/mcp", "c0ffee77")}
+	tools, err := cliBridge.Tools(t.Context())
+	require.NoError(t, err)
+	args := map[string]map[string]any{
+		"ci_status":    {},
+		"ci_pipelines": {},
+		"ci_wait":      {"pipeline": created.ID, "timeout_s": 5},
+		"ci_explain":   {"step": stepID},
+		"ci_tests":     {"pipeline": created.ID},
+		"ci_log":       {"step": stepID, "lines": 3},
+		"ci_restart":   {"pipeline": created.ID, "reason": "e2e"},
+		"ci_repos":     {},
+		"ci_health":    {},
+	}
+	want := map[string]string{
+		"ci_status": fmt.Sprintf("pipeline %d #%d", created.ID, created.Number), "ci_pipelines": repo.FullName + ", newest first:", "ci_wait": "END failure",
+		"ci_explain": "gtest", "ci_tests": fmt.Sprintf("pipeline %d", created.ID), "ci_log": fmt.Sprintf("step %d failure", stepID),
+		"ci_restart": "restarted the failed workflows of pipeline", "ci_cancel": "canceled pipeline", "ci_repos": repo.FullName,
+		"ci_health": "",
+	}
+	var restarted int64
+	called := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		a := args[tool.Name]
+		if tool.Name == "ci_cancel" {
+			// the restart's pipeline, pending
+			require.NotZero(t, restarted, "ci_restart is listed before ci_cancel")
+			a = map[string]any{"pipeline": restarted, "reason": "e2e"}
+		}
+		require.Contains(t, want, tool.Name, "a tool the e2e of woodpecker-cli ci does not call")
+		res, err := cliBridge.CallTool(t.Context(), tool.Name, a)
+		require.NoError(t, err, tool.Name)
+		if tool.Name != "ci_health" { // the e2e server tracks no objectives
+			assert.False(t, res.IsError, "%s: %s", tool.Name, res.Text)
+		}
+		assert.Contains(t, res.Text, want[tool.Name], tool.Name)
+		if tool.Name == "ci_restart" {
+			_, err := fmt.Sscanf(res.Text[strings.Index(res.Text, " as pipeline ")+len(" as pipeline "):], "%d", &restarted)
+			require.NoError(t, err, res.Text)
+		}
+		called = append(called, tool.Name)
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), called)
 }
 
 // The headers of MCP and of bot tokens are those of the SDK, which the

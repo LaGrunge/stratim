@@ -84,7 +84,16 @@ func cancelPipelineV2(c *gin.Context, views *view.Service) (*view.PipelineSummar
 		return nil, badRequest("reason: want at most %d bytes", cancelReasonMaxLen)
 	}
 	session.SetBotAuditReason(c, req.Reason)
+	return cancelPipelineV2Core(c, views, id, req.Reason)
+}
 
+// cancelPipelineV2Core cancels the pipeline as the user of the request, over
+// API v2 and MCP alike; the reason is checked, not recorded: the caller
+// records it.
+func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason string) (*view.PipelineSummary, error) {
+	if len(reason) > cancelReasonMaxLen {
+		return nil, badRequest("reason: want at most %d bytes", cancelReasonMaxLen)
+	}
 	pl, repo, err := pipelineForPush(c, id, "canceling")
 	if err != nil {
 		return nil, err

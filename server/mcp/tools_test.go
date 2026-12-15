@@ -575,6 +575,37 @@ func TestRestart(t *testing.T) {
 	assert.True(t, strings.HasPrefix(whole, "restarted pipeline 48213 as pipeline 48302"), whole)
 }
 
+func TestCancel(t *testing.T) {
+	h := newHarness(t)
+	// a pipeline that ended is not canceled
+	text, isError := h.call("ci_cancel", map[string]any{"pipeline": 48213})
+	assert.True(t, isError)
+	assert.Equal(t, "conflict: the pipeline is failure: only a pending, running or blocked pipeline can be canceled", text)
+
+	h.backend.pipelines[0].Status = "running"
+	text = h.ok("ci_cancel", map[string]any{"pipeline": "48213", "reason": "a newer push"})
+	golden(t, "cancel", text, 60)
+	assert.Equal(t, "a newer push", h.backend.canceled[48213])
+	// sent again, it ended already
+	_, isError = h.call("ci_cancel", map[string]any{"pipeline": 48213})
+	assert.True(t, isError)
+
+	text, isError = h.call("ci_cancel", make(map[string]any))
+	assert.True(t, isError)
+	assert.Contains(t, text, "pipeline: give a pipeline id")
+}
+
+func TestRepos(t *testing.T) {
+	h := newHarness(t)
+	golden(t, "repos", h.ok("ci_repos", nil), 60)
+	assert.Equal(t, "lagrunge/stratim · main\nmore: limit=2", h.ok("ci_repos", map[string]any{"limit": 1}))
+	h.backend.repos = nil
+	assert.Equal(t, "no repo: the token reads none, or none is active on the server", h.ok("ci_repos", nil))
+	text, isError := h.call("ci_repos", map[string]any{"limit": 201})
+	assert.True(t, isError)
+	assert.Contains(t, text, "limit: want 1 to 200")
+}
+
 func TestHealth(t *testing.T) {
 	h := newHarness(t)
 	text, isError := h.call("ci_health", nil)

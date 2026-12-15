@@ -261,6 +261,23 @@ func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, rea
 	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, key, dedup)
 }
 
+func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {
+	if !b.CanRestart() {
+		return nil, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
+	}
+	audit := "ci_cancel"
+	if reason != "" {
+		audit += ": " + reason
+	}
+	session.SetBotAuditReason(b.c, audit)
+	//nolint:contextcheck // the cancel is of the request, as over API v2
+	return cancelPipelineV2Core(b.c, b.deps.Views, id, reason)
+}
+
+func (b *mcpBackend) Repos(limit int) (*view.RepoList, error) {
+	return b.deps.Views.Repos(b.access, limit)
+}
+
 func (b *mcpBackend) Health() (*sli.Report, error) {
 	if b.deps.SLO == nil {
 		return nil, view.Errorf(view.Unavailable, "the objectives are not tracked")
