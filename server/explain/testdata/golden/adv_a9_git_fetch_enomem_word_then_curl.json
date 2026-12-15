@@ -5,7 +5,7 @@
   "causes": [
     {
       "kind": "exit",
-      "title": "exit code 1: checking ulimit -v ... ok (test: \"Cannot allocate memory\" expected on 2G limit)",
+      "title": "exit code 1: curl: (22) The requested URL returned error: 503",
       "line": 3,
       "confidence": "low",
       "excerpt": [

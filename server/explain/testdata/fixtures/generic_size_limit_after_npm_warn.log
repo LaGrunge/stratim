@@ -1,0 +1,20 @@
+# want: exit
+# exit: 1
+# state: failure
+---
++ pnpm size
+npm warn exec The following package was not found and will be installed: get-pnpm@0.1.1
+Cannot find a config file for sh. The ENV environment variable is not set. No shell config file was changed.
+> web-next@0.0.0 size /woodpecker/src/web-next
+> pnpm build && size-limit
+dist/assets/index-DxbtQ6cj.js                        378.84 kB │ gzip: 121.89 kB
+✓ built in 492ms
+  JS of the first screen (gzip)
+  Size limit: 200 kB
+  Size:       172.13 kB gzipped
+  CSS (gzip)
+  Package size limit has exceeded by 332 B
+  Size limit: 15 kB
+  Size:       15.33 kB gzipped
+  Try to reduce size or increase limit at .size-limit.json
+[ELIFECYCLE] Command failed with exit code 1.

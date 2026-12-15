@@ -1,0 +1,31 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "exit",
+      "title": "exit code 1: mysql-test/combinations:1:2 - Unknown word (innodb)",
+      "line": 6,
+      "confidence": "low",
+      "excerpt": [
+        {
+          "n": 4,
+          "text": "server/testparse/mtr.go:12:4 - Unknown word (testparse)"
+        },
+        {
+          "n": 5,
+          "text": "server/testresults/store.go:3:9 - Unknown word (testresults)"
+        },
+        {
+          "n": 6,
+          "text": "mysql-test/combinations:1:2 - Unknown word (innodb)"
+        }
+      ]
+    }
+  ],
+  "line_count": 7,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

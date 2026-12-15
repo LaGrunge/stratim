@@ -822,24 +822,37 @@ func debhelper(in *Input) *Cause {
 }
 
 // errorWords make a line look like an error to the generic cause.
-var errorWords = []string{"error", "err!", "fatal", "failed", "failure", "exception", "cannot ", "not found", "denied", "abort"}
+var errorWords = []string{
+	"error", "err!", "fatal", "failed", "failure", "exception", "cannot ", "not found", "denied", "abort",
+	"exceeded", "unknown word",
+}
 
 // noErrors is a count of none: "0 errors", "0 tests failed".
 var noErrors = regexp.MustCompile(`\b0 (?:[a-z]+ )?(?:errors?|failed|failures?)\b`)
+
+// warning is a line a tool tells a warning on, whatever words it has: "npm
+// warn ...", "WARNING: ...", "[warn] ...", "file.c:3:1: warning: ...".
+var warning = regexp.MustCompile(`^\s*(?:npm warn\b|warn(?:ing)?\b[:!\s]|\[warn(?:ing)?\]|w: )|^\S+:\d+(?::\d+)?: warning: `)
 
 func looksLikeError(s string) bool {
 	lower := strings.ToLower(s)
 	if strings.Contains(lower, "-werror") || (strings.Contains(lower, "0 ") && noErrors.MatchString(lower)) {
 		return false
 	}
-	return containsAny(errorWords...)(lower)
+	return containsAny(errorWords...)(lower) && !warning.MatchString(lower)
 }
+
+// exitLine is a line that only tells that a command failed, or where its
+// log is, as a runner of commands ends on: the line before it says why.
+var exitLine = regexp.MustCompile(`(?i)\[elifecycle\]|command failed with exit code|^make(?:\[\d+\])?: \*\*\*|exited with (?:exit )?code \d+|process completed with exit code|^error: script returned exit code|^npm (?:err!|error) (?:a complete log of this run|code |errno |path |syscall |signal |command )`)
 
 // genericWindow are the last lines the generic cause looks at.
 const genericWindow = 200
 
 // generic is the cause when no rule matches: the exit code and the last lines
-// that look like errors, or the last lines.
+// that look like errors, or the last lines. Its title is the last of them that
+// says more than that a command failed: the error a runner of commands ends
+// on, after what it ran said or warned.
 func generic(in *Input) *Cause {
 	var excerpt []Line
 	for _, l := range in.Lines[max(len(in.Lines)-genericWindow, 0):] {
@@ -855,12 +868,19 @@ func generic(in *Input) *Cause {
 		title = "the step ended with status " + string(in.State)
 	}
 	if len(excerpt) > 0 {
-		title += ": " + strings.TrimSpace(excerpt[0].Text)
-	} else {
-		excerpt = in.lastLines()
-		if len(excerpt) == 0 {
-			title += ", the log is empty"
+		at := len(excerpt) - 1
+		for i := at; i >= 0; i-- {
+			if !exitLine.MatchString(strings.TrimSpace(excerpt[i].Text)) {
+				at = i
+				break
+			}
 		}
+		title += ": " + strings.TrimSpace(excerpt[at].Text)
+		return &Cause{Kind: GenericKind, Title: title, Line: excerpt[at].N, Confidence: Low, Excerpt: excerpt}
+	}
+	excerpt = in.lastLines()
+	if len(excerpt) == 0 {
+		title += ", the log is empty"
 	}
 	return &Cause{Kind: GenericKind, Title: title, Line: lineOf(excerpt), Confidence: Low, Excerpt: excerpt}
 }
