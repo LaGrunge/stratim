@@ -140,6 +140,13 @@ func getBranchHead(c *gin.Context) {
 		c.String(http.StatusOK, branchCommitsPayload)
 	case "branch_empty":
 		c.String(http.StatusOK, `{"values": []}`)
+	case "branch_limited":
+		c.Header("Retry-After", "120")
+		c.String(http.StatusTooManyRequests, `{"error": {"message": "Rate limit for this resource has been exceeded"}}`)
+	case "branch_limited_bare":
+		c.String(http.StatusTooManyRequests, "")
+	case "branch_broken":
+		c.String(http.StatusInternalServerError, "")
 	default:
 		c.String(http.StatusNotFound, "")
 	}

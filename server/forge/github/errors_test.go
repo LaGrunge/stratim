@@ -121,3 +121,80 @@ func TestStatusErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestRateLimited: a call GitHub limits tells forge_types.ErrRateLimited,
+// with the reset its headers tell.
+func TestRateLimited(t *testing.T) {
+	const secondary = `{"message":"You have exceeded a secondary rate limit","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`
+	primaryReset := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	tests := []struct {
+		name      string
+		reply     func(w http.ResponseWriter)
+		wantReset time.Duration // from now; 0 for none
+		repoOnly  bool          // told only by GitHub's body, which BranchHead does not read
+	}{
+		{
+			name: "secondary, retry after",
+			reply: func(w http.ResponseWriter) {
+				w.Header().Set("Retry-After", "30")
+				w.Header().Set("X-RateLimit-Remaining", "4000")
+				w.Header().Set("X-RateLimit-Reset", primaryReset)
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(secondary))
+			},
+			wantReset: 30 * time.Second,
+		},
+		{
+			name: "secondary, no retry after",
+			reply: func(w http.ResponseWriter) {
+				w.Header().Set("X-RateLimit-Remaining", "4000")
+				w.Header().Set("X-RateLimit-Reset", primaryReset)
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(secondary))
+			},
+			repoOnly: true,
+		},
+		{
+			name: "primary",
+			reply: func(w http.ResponseWriter) {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", primaryReset)
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+			},
+			wantReset: time.Hour,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				tt.reply(w)
+			}))
+			t.Cleanup(fake.Close)
+			gh, err := github.NewClient(github.WithURLs(new(fake.URL+"/"), nil), github.WithHTTPClient(fake.Client()))
+			require.NoError(t, err)
+			ctx := context.WithValue(t.Context(), githubClientKey, gh)
+			c := &client{}
+			repo := &model.Repo{Owner: "octocat", Name: "Hello-World"}
+
+			// Repo reads GitHub's errors, BranchHead the status itself
+			_, repoErr := c.Repo(ctx, fakeUser, "", repo.Owner, repo.Name)
+			errs := map[string]error{"repo": repoErr}
+			if !tt.repoOnly {
+				_, errs["branch head"] = c.BranchHead(ctx, fakeUser, repo, "main")
+			}
+			for name, err := range errs {
+				require.ErrorIs(t, err, types.ErrRateLimited, name)
+				assert.NotErrorIs(t, err, types.ErrBranchNotFound, name)
+				limited, ok := errors.AsType[*types.RateLimitError](err)
+				require.True(t, ok, name)
+				if tt.wantReset == 0 {
+					assert.True(t, limited.Reset.IsZero(), "%s: no reset told", name)
+					continue
+				}
+				assert.WithinDuration(t, time.Now().Add(tt.wantReset), limited.Reset, 5*time.Second, name)
+			}
+		})
+	}
+}

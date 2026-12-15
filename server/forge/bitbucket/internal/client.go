@@ -18,10 +18,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/bitbucket"
@@ -210,20 +212,27 @@ func (c *Client) ListBranches(owner, name string, opts *ListOpts) ([]*Branch, er
 	return out.Values, err
 }
 
+// ErrNoCommits is a revision Bitbucket lists no commits of.
+var ErrNoCommits = errors.New("no commits")
+
 func (c *Client) GetBranchHead(owner, name, branch string) (*Commit, error) {
 	out := new(CommitsResp)
-	uri := fmt.Sprintf(pathBranchCommits, c.base, owner, name, branch)
+	uri := fmt.Sprintf(pathBranchCommits, c.base, owner, name, escapeRevision(branch))
 	_, err := c.do(uri, http.MethodGet, nil, out)
 	if err != nil {
 		return nil, err
 	}
 	if len(out.Values) == 0 {
-		// told as a branch not found: a branch has a commit at least
-		e := Error{Status: http.StatusNotFound}
-		e.Body.Message = fmt.Sprintf("no commits in branch %s", branch)
-		return nil, e
+		return nil, fmt.Errorf("%w in branch %s", ErrNoCommits, branch)
 	}
 	return out.Values[0], nil
+}
+
+// escapeRevision is a revision as the last segments of a path: escaped (a
+// rel#1 is not cut at the #), its slashes kept as the names of branches have
+// them.
+func escapeRevision(revision string) string {
+	return strings.ReplaceAll(url.PathEscape(revision), "%2F", "/")
 }
 
 func (c *Client) GetUserWorkspaceMembership(workspace, user string) (string, error) {

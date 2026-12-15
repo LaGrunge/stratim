@@ -17,13 +17,16 @@ package bitbucket
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/bitbucket/fixtures"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/bitbucket/internal"
@@ -139,6 +142,25 @@ func TestBitbucket(t *testing.T) {
 
 	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_empty")
 	assert.ErrorIs(t, err, types.ErrBranchNotFound, "no commits is a branch not found")
+
+	before := time.Now()
+	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_limited")
+	assert.ErrorIs(t, err, types.ErrRateLimited)
+	assert.NotErrorIs(t, err, types.ErrBranchNotFound)
+	limited, ok := errors.AsType[*types.RateLimitError](err)
+	require.True(t, ok)
+	assert.WithinRange(t, limited.Reset, before.Add(2*time.Minute).Truncate(time.Second), time.Now().Add(2*time.Minute), "from Retry-After")
+
+	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_limited_bare")
+	assert.ErrorIs(t, err, types.ErrRateLimited)
+	limited, ok = errors.AsType[*types.RateLimitError](err)
+	require.True(t, ok)
+	assert.True(t, limited.Reset.IsZero(), "no header, no reset")
+
+	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_broken")
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, types.ErrBranchNotFound, "a 500 is not a branch not found")
+	assert.NotErrorIs(t, err, types.ErrRateLimited)
 
 	listOpts := model.ListOptions{
 		Page:    1,

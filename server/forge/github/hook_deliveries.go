@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,18 +55,18 @@ func (c *client) HookDeliveries(ctx context.Context, u *model.User, r *model.Rep
 		hookID, _ := cached.(int64)
 		deliveries, err := listDeliveries(ctx, client, r, hookID, since)
 		if !isNotFound(err) {
-			return deliveries, rateLimited(err)
+			return deliveries, rateLimited(nil, err)
 		}
 		// the webhook was replaced
 		hookIDs.Delete(key)
 	}
 	hookID, err := findHook(ctx, client, r, link)
 	if err != nil || hookID == 0 {
-		return nil, rateLimited(err)
+		return nil, rateLimited(nil, err)
 	}
 	hookIDs.Store(key, hookID)
 	deliveries, err := listDeliveries(ctx, client, r, hookID, since)
-	return deliveries, rateLimited(err)
+	return deliveries, rateLimited(nil, err)
 }
 
 // findHook finds the ID of the repo's webhook to link, 0 if it has none.
@@ -120,29 +119,6 @@ func listDeliveries(ctx context.Context, client *github.Client, r *model.Repo, h
 	return deliveries, nil
 }
 
-func isNotFound(err error) bool {
-	if e, ok := errors.AsType[*github.ErrorResponse](err); ok {
-		return e.Response != nil && e.Response.StatusCode == http.StatusNotFound
-	}
-	return false
-}
-
-// rateLimited is err, telling forge_types.ErrRateLimited if GitHub limits
-// the token.
-func rateLimited(err error) error {
-	if e, ok := errors.AsType[*github.RateLimitError](err); ok {
-		return &forge_types.RateLimitError{Reset: e.Rate.Reset.UTC(), Err: err}
-	}
-	if e, ok := errors.AsType[*github.AbuseRateLimitError](err); ok {
-		limited := &forge_types.RateLimitError{Err: err}
-		if e.RetryAfter != nil {
-			limited.Reset = time.Now().Add(*e.RetryAfter).UTC()
-		}
-		return limited
-	}
-	return err
-}
-
 // RedeliverHook has GitHub deliver d again.
 func (c *client) RedeliverHook(ctx context.Context, u *model.User, r *model.Repo, d *forge_types.HookDelivery) error {
 	hookID, deliveryID, err := parseDeliveryID(d.ID)
@@ -158,7 +134,7 @@ func (c *client) RedeliverHook(ctx context.Context, u *model.User, r *model.Repo
 		// GitHub queued it
 		return nil
 	}
-	return rateLimited(err)
+	return rateLimited(nil, err)
 }
 
 // parseDeliveryID parses the ID HookDeliveries gave: the hook's and the

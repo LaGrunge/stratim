@@ -67,3 +67,32 @@ func TestGetUserWorkspaceMembership(t *testing.T) {
 		assert.Equal(t, 2, requests)
 	})
 }
+
+func TestGetBranchHeadEscapesTheBranch(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.EscapedPath())
+		if r.URL.Query().Get("empty") != "" || r.URL.EscapedPath() == "/2.0/repositories/o/r/commits/none" {
+			_, _ = w.Write([]byte(`{"values":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"values":[{"hash":"abc"}]}`))
+	}))
+	t.Cleanup(server.Close)
+	c := NewClient(t.Context(), server.URL, http.DefaultClient)
+
+	for _, branch := range []string{"rel#1", "a?empty=1", "feature/x", "50%"} {
+		commit, err := c.GetBranchHead("o", "r", branch)
+		require.NoError(t, err, branch)
+		assert.Equal(t, "abc", commit.Hash, branch)
+	}
+	assert.Equal(t, []string{
+		"/2.0/repositories/o/r/commits/rel%231",
+		"/2.0/repositories/o/r/commits/a%3Fempty=1",
+		"/2.0/repositories/o/r/commits/feature/x",
+		"/2.0/repositories/o/r/commits/50%25",
+	}, paths, "the branch is not cut at a # or a ?, its slashes kept")
+
+	_, err := c.GetBranchHead("o", "r", "none")
+	assert.ErrorIs(t, err, ErrNoCommits)
+}
