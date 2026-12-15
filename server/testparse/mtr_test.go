@@ -195,3 +195,35 @@ func BenchmarkMTRLines(b *testing.B) {
 		_ = r.Reports()
 	}
 }
+
+// Lines of --timestamp, of --repeat and of experimental tests.
+func TestMTRForms(t *testing.T) {
+	reps := read(`261215 10:00:00 main.a 'innodb'     w1 [ pass ]   10
+261215 10:00:01 +3.25 main.b             w2 [ fail ]  timeout after 900 seconds
+main.c                                   w1 [ 1 pass ]   5
+main.c                                   w1 [ 2 fail ]
+main.d                                   w2 [ exp-fail ]  bug 123
+main.e                                   w2 [ retry-exp-fail ]
+main.f                                   w3 [ 1 pass ]   7
+main.f                                   w3 [ 2 pass ]   8`)
+	require.Len(t, reps, 1)
+	got := byName(reps[0])
+	assert.Equal(t, Passed, got["main.a 'innodb'"].Status)
+	assert.Equal(t, Failed, got["main.b"].Status)
+	assert.Equal(t, "timeout after 900 seconds", got["main.b"].Message)
+	assert.Equal(t, Failed, got["main.c"].Status, "failed in a run of --repeat")
+	assert.Equal(t, 2, got["main.c"].Runs)
+	assert.Equal(t, Skipped, got["main.d"].Status)
+	assert.Equal(t, "failed, experimental bug 123", got["main.d"].Message)
+	assert.Equal(t, Skipped, got["main.e"].Status)
+	assert.Equal(t, Passed, got["main.f"].Status)
+	assert.Equal(t, 2, got["main.f"].Runs)
+	assert.Equal(t, 6, reps[0].Count().Total)
+}
+
+// Postgres refuses NUL in text: none is kept.
+func TestMTRNoNUL(t *testing.T) {
+	reps := read("main.a   [ fail ]  bad\x00byte")
+	require.Len(t, reps, 1)
+	assert.Equal(t, "badbyte", reps[0].Results[0].Message)
+}

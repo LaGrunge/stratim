@@ -46,9 +46,9 @@ func ParseTestStatuses(s string) ([]model.TestStatus, error) {
 	if s == "" {
 		return nil, nil
 	}
-	known := []model.TestStatus{model.TestFailed, model.TestFlaky, model.TestSkipped, model.TestDisabled}
+	known := model.TestStatusesKept
 	if s == "all" {
-		return known, nil
+		return slices.Clone(known), nil
 	}
 	var statuses []model.TestStatus
 	for f := range strings.SplitSeq(s, ",") {
@@ -78,6 +78,27 @@ type StepTestsSummary struct {
 	Truncated bool `json:"truncated,omitempty"`
 } //	@name	StepTestsSummary
 
+// TestCounts are tests counted.
+type TestCounts struct {
+	Total      int   `json:"total"`
+	Passed     int   `json:"passed"`
+	Failed     int   `json:"failed"`
+	Flaky      int   `json:"flaky"`
+	Skipped    int   `json:"skipped"`
+	Disabled   int   `json:"disabled"`
+	DurationMS int64 `json:"duration_ms"`
+} //	@name	TestCounts
+
+func (c *TestCounts) add(s StepTestsSummary) {
+	c.Total += s.Total
+	c.Passed += s.Passed
+	c.Failed += s.Failed
+	c.Flaky += s.Flaky
+	c.Skipped += s.Skipped
+	c.Disabled += s.Disabled
+	c.DurationMS += s.DurationMS
+}
+
 // TestResultSummary is a test that did not pass.
 type TestResultSummary struct {
 	StepID int64 `json:"step_id"`
@@ -97,10 +118,12 @@ type TestResultSummary struct {
 // TestsPage are the tests of a pipeline or a step: those of each step
 // counted, and the results of the statuses asked for.
 type TestsPage struct {
-	PipelineID int64               `json:"pipeline_id"`
-	RepoID     int64               `json:"repo_id"`
-	Steps      []StepTestsSummary  `json:"steps"`
-	Results    []TestResultSummary `json:"results"`
+	PipelineID int64              `json:"pipeline_id"`
+	RepoID     int64              `json:"repo_id"`
+	Steps      []StepTestsSummary `json:"steps"`
+	// Total sums the counts of the steps.
+	Total   TestCounts          `json:"total"`
+	Results []TestResultSummary `json:"results"`
 	// More tells that more results than the limit are there.
 	More bool `json:"more,omitempty"`
 } //	@name	TestsPage
@@ -135,24 +158,25 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 
 	var counted []*model.StepTests
 	if q.StepID != 0 {
-		found, err := st.StepTestsFind(q.StepID)
-		if err != nil {
-			return nil, err
-		}
-		if t := found[q.StepID]; t != nil {
-			counted = append(counted, t)
-		}
-	} else if counted, err = st.StepTestsOfPipeline(p.ID); err != nil {
+		counted, err = st.StepTestsOfStep(q.StepID)
+	} else {
+		counted, err = st.StepTestsOfPipeline(p.ID)
+	}
+	if err != nil {
 		return nil, err
 	}
 	page := &TestsPage{PipelineID: p.ID, RepoID: p.RepoID, Steps: []StepTestsSummary{}, Results: []TestResultSummary{}}
 	var stepIDs []int64
 	for _, t := range counted {
-		stepIDs = append(stepIDs, t.StepID)
-		page.Steps = append(page.Steps, StepTestsSummary{
+		if len(stepIDs) == 0 || stepIDs[len(stepIDs)-1] != t.StepID {
+			stepIDs = append(stepIDs, t.StepID)
+		}
+		s := StepTestsSummary{
 			StepID: t.StepID, Framework: t.Framework, Total: t.Total, Passed: t.Passed, Failed: t.Failed, Flaky: t.Flaky,
 			Skipped: t.Skipped, Disabled: t.Disabled, DurationMS: t.DurationMS, Truncated: t.Truncated,
-		})
+		}
+		page.Steps = append(page.Steps, s)
+		page.Total.add(s)
 	}
 	results, err := st.TestResultsFind(stepIDs, statuses, limit+1)
 	if err != nil {

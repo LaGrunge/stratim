@@ -18,6 +18,7 @@ import (
 	"context"
 
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -28,7 +29,7 @@ const testResultsBatch = 200
 // StepTestsSave keeps the tests read of a step, replacing those it had:
 // none of them, tests nil, when it ran none. Nothing is kept of a step that
 // is gone.
-func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests *model.StepTests, results []*model.TestResult) error {
+func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error {
 	return retryWriteCtx(ctx, func() error {
 		sess := s.engine.NewSession().Context(ctx)
 		defer sess.Close()
@@ -38,15 +39,24 @@ func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests *model.S
 		if err := stepTestsDelete(sess, "step_id", stepID); err != nil {
 			return lockErr(err)
 		}
-		if tests != nil {
-			// the step read, still there: a step deleted meanwhile keeps
-			// nothing, its pipeline's deletion having taken its rows
-			exist, err := sess.ID(stepID).Exist(new(model.Step))
+		if len(tests) > 0 {
+			// the step read, still there, its row locked until the commit:
+			// the deletion of its pipeline, which deletes the step first,
+			// waits, then deletes these rows too
+			q := sess.ID(stepID).Cols("id")
+			switch s.engine.Dialect().URI().DBType {
+			case schemas.MYSQL, schemas.POSTGRES:
+				q = q.ForUpdate()
+			default: // sqlite: one write at a time
+			}
+			exist, err := q.Get(new(model.Step))
 			if err != nil {
 				return lockErr(err)
 			}
 			if exist {
-				tests.StepID = stepID
+				for _, t := range tests {
+					t.StepID = stepID
+				}
 				if _, err := sess.Insert(tests); err != nil {
 					return lockErr(wrapInsert(0, err))
 				}
@@ -66,26 +76,19 @@ func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests *model.S
 	})
 }
 
-// StepTestsFind gives the tests read of the steps, by step id.
-func (s storage) StepTestsFind(stepIDs ...int64) (map[int64]*model.StepTests, error) {
-	found := make(map[int64]*model.StepTests)
-	if len(stepIDs) == 0 {
-		return found, nil
-	}
-	var rows []*model.StepTests
-	if err := s.engine.In("step_id", stepIDs).Find(&rows); err != nil {
-		return nil, err
-	}
-	for _, r := range rows {
-		found[r.StepID] = r
-	}
-	return found, nil
+// StepTestsOfStep gives the tests read of the step, of each framework,
+// without their durations.
+func (s storage) StepTestsOfStep(stepID int64) ([]*model.StepTests, error) {
+	rows := []*model.StepTests{}
+	err := s.engine.Omit("durations").Where("step_id = ?", stepID).Asc("framework").Find(&rows)
+	return rows, err
 }
 
-// StepTestsOfPipeline gives the tests read of the steps of the pipeline.
+// StepTestsOfPipeline gives the tests read of the steps of the pipeline,
+// without their durations.
 func (s storage) StepTestsOfPipeline(pipelineID int64) ([]*model.StepTests, error) {
-	var rows []*model.StepTests
-	err := s.engine.Where("pipeline_id = ?", pipelineID).Asc("step_id").Find(&rows)
+	rows := []*model.StepTests{}
+	err := s.engine.Omit("durations").Where("pipeline_id = ?", pipelineID).Asc("step_id", "framework").Find(&rows)
 	return rows, err
 }
 

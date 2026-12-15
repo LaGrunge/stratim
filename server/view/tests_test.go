@@ -53,18 +53,18 @@ func TestTests(t *testing.T) {
 	p, mtr, unit := pipelineOf(mine)
 	other, otherStep, _ := pipelineOf(denied)
 	var results []*model.TestResult
-	for i := range 120 {
+	for i := range 1100 {
 		results = append(results, &model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: fmt.Sprintf("main.t%03d", i), Status: model.TestFailed, Line: i + 1})
 	}
 	results = append(results,
 		&model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: "main.flaky", Status: model.TestFlaky, Runs: 2, Line: 500},
 		&model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: "main.big", Status: model.TestSkipped, Line: 501, Message: "Need --big-test"})
 	require.NoError(t, s.StepTestsSave(t.Context(), mtr.ID,
-		&model.StepTests{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 600, Passed: 478, Failed: 120, Flaky: 1, Skipped: 1}, results))
+		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 1500, Passed: 398, Failed: 1100, Flaky: 1, Skipped: 1}}, results))
 	require.NoError(t, s.StepTestsSave(t.Context(), unit.ID,
-		&model.StepTests{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 3, Passed: 3}, nil))
+		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 3, Passed: 3}}, nil))
 	require.NoError(t, s.StepTestsSave(t.Context(), otherStep.ID,
-		&model.StepTests{PipelineID: other.ID, RepoID: denied.ID, Framework: "mtr", Total: 1, Failed: 1},
+		[]*model.StepTests{{PipelineID: other.ID, RepoID: denied.ID, Framework: "mtr", Total: 1, Failed: 1}},
 		[]*model.TestResult{{PipelineID: other.ID, RepoID: denied.ID, Name: "secret", Status: model.TestFailed}}))
 
 	svc := &Service{}
@@ -76,6 +76,7 @@ func TestTests(t *testing.T) {
 	assert.Len(t, page.Results, DefaultTests)
 	assert.True(t, page.More)
 	assert.Equal(t, "main.t000", page.Results[0].Name, "in the order of the log")
+	assert.Equal(t, TestCounts{Total: 1503, Passed: 401, Failed: 1100, Flaky: 1, Skipped: 1}, page.Total, "of the steps summed")
 
 	page, err = svc.Tests(a, TestsQuery{PipelineID: p.ID, Statuses: []model.TestStatus{model.TestFlaky, model.TestSkipped}})
 	require.NoError(t, err)
@@ -92,7 +93,13 @@ func TestTests(t *testing.T) {
 
 	page, err = svc.Tests(a, TestsQuery{PipelineID: p.ID, Limit: 5000})
 	require.NoError(t, err)
-	assert.Len(t, page.Results, 121, "failed and flaky, the limit at most MaxTests")
+	assert.Len(t, page.Results, MaxTests, "the limit at most MaxTests")
+	assert.True(t, page.More)
+
+	page, err = svc.Tests(a, TestsQuery{StepID: mtr.ID, Statuses: []model.TestStatus{model.TestFlaky, model.TestSkipped}, Limit: 2})
+	require.NoError(t, err)
+	assert.Len(t, page.Results, 2)
+	assert.False(t, page.More, "as many as the limit: no more")
 
 	for _, q := range []TestsQuery{{PipelineID: other.ID}, {StepID: otherStep.ID}, {PipelineID: 9999}, {StepID: 9999}} {
 		_, err = svc.Tests(a, q)

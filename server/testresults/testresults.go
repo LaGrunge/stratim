@@ -42,13 +42,18 @@ const (
 	readDelay = 2 * time.Second
 	// How long reading a log may take.
 	readTimeout = 2 * time.Minute
+	// The runs of a reading that may fail: each reads the whole log.
+	readAttempts = 3
+	// The wait after lines a step logged once it ended before its log is
+	// read again: lines late together are read once.
+	lateDelay = 30 * time.Second
 )
 
 // Store is what the reading needs of the store.
 type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 	GetPipeline(id int64) (*model.Pipeline, error)
-	StepTestsSave(ctx context.Context, stepID int64, tests *model.StepTests, results []*model.TestResult) error
+	StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error
 }
 
 // payload is a job's: the step whose tests are read.
@@ -60,7 +65,18 @@ type payload struct {
 // Enqueue queues the reading of the tests of a step that ends: before its
 // end is written, as the contract of the jobs asks.
 func Enqueue(q jobs.Enqueuer, step *model.Step) error {
-	_, err := q.Enqueue(Kind, fmt.Sprintf("step:%d", step.ID), payload{Pipeline: step.PipelineID, Step: step.ID}, readDelay)
+	return enqueue(q, step, readDelay)
+}
+
+// EnqueueLate queues the reading of the tests of a step that ended again,
+// for the lines it logged since: agents send lines held back up to minutes
+// after the end. Queued while its reading waits, it is that one.
+func EnqueueLate(q jobs.Enqueuer, step *model.Step) error {
+	return enqueue(q, step, lateDelay)
+}
+
+func enqueue(q jobs.Enqueuer, step *model.Step, delay time.Duration) error {
+	_, err := q.Enqueue(Kind, fmt.Sprintf("step:%d", step.ID), payload{Pipeline: step.PipelineID, Step: step.ID}, delay)
 	return err
 }
 
@@ -68,7 +84,7 @@ func Enqueue(q jobs.Enqueuer, step *model.Step) error {
 // into s.
 func Register(r *jobs.Runner, s Store, logs log.Service) error {
 	h := &reader{store: s, logs: logs, now: time.Now}
-	return r.Handle(Kind, h.handle, jobs.KindOptions{Timeout: readTimeout})
+	return r.Handle(Kind, h.handle, jobs.KindOptions{Timeout: readTimeout, MaxAttempts: readAttempts})
 }
 
 type reader struct {
@@ -108,7 +124,12 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 		r.Line(entry.Line+1, buf)
 		return nil
 	}); err != nil {
-		return fmt.Errorf("read the log of step %d: %w", step.ID, err)
+		err = fmt.Errorf("read the log of step %d: %w", step.ID, err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			// too long to read: it would be again
+			return jobs.Permanent(err)
+		}
+		return err
 	}
 	tests, results, err := kept(r.Reports(), pipeline, step, h.now().Unix())
 	if err != nil {
@@ -117,35 +138,56 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 	return h.store.StepTestsSave(ctx, step.ID, tests, results)
 }
 
-// kept is what is kept of the reports of a step: those of its first
-// framework, nil if none printed results.
-func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Step, now int64) (*model.StepTests, []*model.TestResult, error) {
-	if len(reports) == 0 {
-		return nil, nil, nil
-	}
-	rep := reports[0]
-	c := rep.Count()
-	durations := make(map[string]int64, c.Passed)
-	var results []*model.TestResult
-	for i := range rep.Results {
-		res := &rep.Results[i]
-		if res.Status == testparse.Passed {
-			durations[res.Name] = res.DurationMS
-			continue
+// kept is what is kept of the reports of a step: the tests of each
+// framework that printed results, none if none did.
+func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Step, now int64) ([]*model.StepTests, []*model.TestResult, error) {
+	var (
+		tests   []*model.StepTests
+		results []*model.TestResult
+	)
+	for _, rep := range reports {
+		c := rep.Count()
+		durations := make(map[string]int64, c.Passed)
+		for i := range rep.Results {
+			res := &rep.Results[i]
+			if res.Status == testparse.Passed {
+				durations[res.Name] = res.DurationMS
+				continue
+			}
+			status, err := statusOf(res.Status)
+			if err != nil {
+				return nil, nil, jobs.Permanent(err)
+			}
+			results = append(results, &model.TestResult{
+				StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Name: res.Name,
+				Status: status, Runs: res.Runs, DurationMS: res.DurationMS, Line: res.Line, Message: res.Message,
+			})
 		}
-		results = append(results, &model.TestResult{
-			StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Name: res.Name,
-			Status: model.TestStatus(res.Status), Runs: res.Runs, DurationMS: res.DurationMS, Line: res.Line,
-			Message: res.Message,
+		data, err := json.Marshal(durations)
+		if err != nil {
+			return nil, nil, jobs.Permanent(err)
+		}
+		tests = append(tests, &model.StepTests{
+			StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Framework: rep.Framework,
+			Total: c.Total, Passed: c.Passed, Failed: c.Failed, Flaky: c.Flaky, Skipped: c.Skipped, Disabled: c.Disabled,
+			DurationMS: c.DurationMS, Durations: data, Truncated: rep.Truncated, Created: now,
 		})
 	}
-	data, err := json.Marshal(durations)
-	if err != nil {
-		return nil, nil, jobs.Permanent(err)
+	return tests, results, nil
+}
+
+// statusOf is the status a result of a test that did not pass is kept with.
+func statusOf(s testparse.Status) (model.TestStatus, error) {
+	switch s {
+	case testparse.Failed:
+		return model.TestFailed, nil
+	case testparse.Flaky:
+		return model.TestFlaky, nil
+	case testparse.Skipped:
+		return model.TestSkipped, nil
+	case testparse.Disabled:
+		return model.TestDisabled, nil
+	default:
+		return "", fmt.Errorf("a test status kept of none: %q", s)
 	}
-	return &model.StepTests{
-		StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Framework: rep.Framework,
-		Total: c.Total, Passed: c.Passed, Failed: c.Failed, Flaky: c.Flaky, Skipped: c.Skipped, Disabled: c.Disabled,
-		DurationMS: c.DurationMS, Durations: data, Truncated: rep.Truncated, Created: now,
-	}, results, nil
 }

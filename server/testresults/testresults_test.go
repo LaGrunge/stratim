@@ -26,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 const mtrLog = "Logging: ./mtr --force\n" +
@@ -77,13 +78,12 @@ func TestRead(t *testing.T) {
 	h := &reader{store: s, logs: s, now: func() time.Time { return time.Unix(1000, 0) }}
 	require.NoError(t, h.handle(t.Context(), job(t, step)))
 
-	found, err := s.StepTestsFind(step.ID)
+	found, err := s.StepTestsOfStep(step.ID)
 	require.NoError(t, err)
-	got := found[step.ID]
-	require.NotNil(t, got)
+	require.Len(t, found, 1)
+	got := found[0]
 	assert.Equal(t, "mtr", got.Framework)
 	assert.Equal(t, []int{3, 1, 1, 0, 1}, []int{got.Total, got.Passed, got.Failed, got.Flaky, got.Skipped})
-	assert.JSONEq(t, `{"main.a":10}`, string(got.Durations))
 	assert.Equal(t, int64(1000), got.Created)
 
 	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
@@ -108,7 +108,7 @@ func TestReadNoTests(t *testing.T) {
 	s, step := setup(t, model.StatusSuccess, "go build ./...\nok\n")
 	h := &reader{store: s, logs: s, now: time.Now}
 	require.NoError(t, h.handle(t.Context(), job(t, step)))
-	found, err := s.StepTestsFind(step.ID)
+	found, err := s.StepTestsOfStep(step.ID)
 	require.NoError(t, err)
 	assert.Empty(t, found)
 }
@@ -121,7 +121,7 @@ func TestReadNotYet(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is running")
 	assert.True(t, jobs.IsNotYet(err), "waiting counts no failure")
-	found, err := s.StepTestsFind(step.ID)
+	found, err := s.StepTestsOfStep(step.ID)
 	require.NoError(t, err)
 	assert.Empty(t, found)
 }
@@ -147,4 +147,23 @@ func TestEnqueue(t *testing.T) {
 	counts, err := s.JobsCount()
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), counts[model.JobPending])
+}
+
+// What is kept of a report: the durations of the tests that passed, a row
+// of each other.
+func TestKept(t *testing.T) {
+	reports := []*testparse.Report{{Framework: "mtr", Results: []testparse.Result{
+		{Name: "main.a", Status: testparse.Passed, Runs: 1, DurationMS: 10},
+		{Name: "main.b", Status: testparse.Flaky, Runs: 2},
+	}}}
+	tests, results, err := kept(reports, &model.Pipeline{RepoID: 7}, &model.Step{ID: 3, PipelineID: 2}, 100)
+	require.NoError(t, err)
+	require.Len(t, tests, 1)
+	assert.JSONEq(t, `{"main.a":10}`, string(tests[0].Durations))
+	require.Len(t, results, 1)
+	assert.Equal(t, model.TestFlaky, results[0].Status)
+
+	_, _, err = kept([]*testparse.Report{{Framework: "x", Results: []testparse.Result{{Name: "a", Status: "timeout"}}}},
+		&model.Pipeline{}, &model.Step{}, 0)
+	assert.True(t, jobs.IsPermanent(err), "a status not kept is a bug of a parser: %v", err)
 }

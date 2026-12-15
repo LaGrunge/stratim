@@ -736,6 +736,9 @@ func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error
 		return "", view.InvalidError("pipeline: give a pipeline id, or step a step id, e.g. from ci_status")
 	}
 	q := view.TestsQuery{PipelineID: int64(a.Pipeline), StepID: int64(a.Step), Limit: TestsListed}
+	if a.Limit < 0 {
+		return "", view.InvalidError("limit: at least 1")
+	}
 	if a.Limit > 0 {
 		q.Limit = int(min(a.Limit, view.MaxTests))
 	}
@@ -760,19 +763,12 @@ func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error
 		o.linef("%s · no tests read: no step ran tests its log tells, or its log is read in a few seconds after it ends", what)
 		return o.text(), nil
 	}
-	var sum view.StepTestsSummary
-	for _, st := range page.Steps {
-		sum.Total += st.Total
-		sum.Passed += st.Passed
-		sum.Failed += st.Failed
-		sum.Flaky += st.Flaky
-		sum.Skipped += st.Skipped
-		sum.Disabled += st.Disabled
-	}
-	o.linef("%s · %s (%s)", what, testCounts(sum), DataNote)
+	o.linef("%s · %s (%s)", what, testCounts(page.Total), DataNote)
 	if len(page.Steps) > 1 {
 		for _, st := range page.Steps {
-			o.linef("step %d %s · %s", st.StepID, st.Framework, testCounts(st))
+			o.linef("step %d %s · %s", st.StepID, st.Framework, testCounts(view.TestCounts{
+				Total: st.Total, Passed: st.Passed, Failed: st.Failed, Flaky: st.Flaky, Skipped: st.Skipped, Disabled: st.Disabled,
+			}))
 		}
 	}
 	for _, st := range page.Steps {
@@ -791,8 +787,11 @@ func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error
 		}
 		o.dataLine(head, 0, text)
 	}
-	if page.More {
+	switch {
+	case page.More && q.Limit < view.MaxTests:
 		o.linef("more: limit=%d, or status= to narrow", view.MaxTests)
+	case page.More:
+		o.linef("more: status= or step= to narrow")
 	}
 	if len(page.Results) > 0 {
 		r := page.Results[0]
@@ -802,7 +801,7 @@ func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error
 }
 
 // testCounts tells the counts of tests, those that are none left out.
-func testCounts(t view.StepTestsSummary) string {
+func testCounts(t view.TestCounts) string {
 	parts := []string{fmt.Sprintf("%d tests", t.Total), fmt.Sprintf("%d passed", t.Passed)}
 	for _, c := range []struct {
 		n    int

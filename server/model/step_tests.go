@@ -16,14 +16,15 @@ package model
 
 // StepTests are the tests a framework ran in a step, as its log tells
 // them: counted, the durations of those that passed kept together, and a
-// TestResult of each that did not pass. A step read again has them
-// replaced; a step that ran no tests has none.
+// TestResult of each that did not pass. A step has one of each framework
+// its log told results of; read again, they are replaced; a step that ran
+// no tests has none.
 type StepTests struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
 	RepoID     int64 `xorm:"'repo_id'"`
 	// Framework names what ran them: mtr, ...
-	Framework string `xorm:"VARCHAR(20) 'framework'"`
+	Framework string `xorm:"pk VARCHAR(20) 'framework'"`
 	Total     int    `xorm:"'total'"`
 	Passed    int    `xorm:"'passed'"`
 	Failed    int    `xorm:"'failed'"`
@@ -33,7 +34,7 @@ type StepTests struct {
 	// DurationMS sums the durations told, in milliseconds.
 	DurationMS int64 `xorm:"'duration_ms'"`
 	// Durations are those of the tests that passed, JSON: {"name": ms}.
-	Durations []byte `xorm:"BLOB 'durations'"`
+	Durations []byte `xorm:"LONGBLOB 'durations'"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `xorm:"'truncated'"`
 	// Created is when they were read, unix seconds.
@@ -55,6 +56,10 @@ const (
 	TestSkipped  TestStatus = "skipped"
 	TestDisabled TestStatus = "disabled"
 )
+
+// TestStatusesKept are the statuses of the tests a TestResult is kept of:
+// all but passed.
+var TestStatusesKept = []TestStatus{TestFailed, TestFlaky, TestSkipped, TestDisabled}
 
 // TestResult is a test of a step that did not pass: failed, flaky, skipped
 // or disabled. Tests that passed are only counted, in StepTests.

@@ -26,9 +26,12 @@ import (
 //	main.xa 'innodb'                         w3 [ fail ]  timeout after 900 seconds
 //	columnstore/basic.mcol-5005              [ pass ]   6411
 //
-// the test, its combinations, the worker if more than one runs, the result
+// the time if --timestamp, the test, its combinations, the worker if more
+// than one runs, the result (after the run of --repeat, retry- on a retry)
 // and what follows it: the milliseconds of a pass, the reason of a skip.
-var mtrLine = regexp.MustCompile(`^\s*([\w$/-]+\.[\w$/.@+-]+)((?:\s+'[^']*')*)\s+(?:w\d+\s+)?\[ (pass|fail|retry-pass|retry-fail|skipped|disabled) \]\s*(.*)$`)
+var mtrLine = regexp.MustCompile(`^\s*(?:\d{6}\s+\d{1,2}:\d{2}:\d{2}\s+(?:\+[\d.]+\s+)?)?` +
+	`([\w$/-]+\.[\w$/.@+-]+)((?:\s+'[^']*')*)\s+(?:w\d+\s+)?` +
+	`\[ (?:\d+ )?(?:retry-)?(pass|fail|exp-fail|skipped|disabled) \]\s*(.*)$`)
 
 // mtrMessageWithin is how many lines after a failure its message is looked
 // for: "mysqltest: At line 12: query 'x' failed".
@@ -88,7 +91,7 @@ func (p *mtr) Line(n int, text []byte) {
 	rest := string(m[4])
 	res := &t.result
 	switch string(m[3]) {
-	case "pass", "retry-pass":
+	case "pass":
 		res.Runs++
 		res.DurationMS = millis(rest)
 		if t.failed {
@@ -96,7 +99,15 @@ func (p *mtr) Line(n int, text []byte) {
 		} else {
 			res.Status = Passed
 		}
-	case "fail", "retry-fail":
+	case "exp-fail":
+		// an experimental test failed: told, not a failure
+		res.Runs++
+		if !t.failed && res.Status != Passed {
+			res.Status = Skipped
+			res.Line = n
+			res.Message = clip("failed, experimental " + rest)
+		}
+	case "fail":
 		res.Runs++
 		res.Status = Failed
 		if !t.failed {

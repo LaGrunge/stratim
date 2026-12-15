@@ -18,6 +18,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/rpc"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
@@ -36,4 +38,26 @@ func setupJobs(s store.Store, logs service_log.Service, registerer prometheus.Re
 		return nil, err
 	}
 	return runner, nil
+}
+
+// stepJobs are the jobs of the steps that end: each kind's that is about a
+// step's end, so that the RPC server names none.
+type stepJobs struct {
+	queue jobs.Enqueuer
+}
+
+// newStepJobs queues on runner; nil if there is none.
+func newStepJobs(runner *jobs.Runner) rpc.StepJobs {
+	if runner == nil {
+		return nil
+	}
+	return stepJobs{queue: runner}
+}
+
+func (j stepJobs) Ended(step *model.Step) error {
+	return testresults.Enqueue(j.queue, step)
+}
+
+func (j stepJobs) Logged(step *model.Step) error {
+	return testresults.EnqueueLate(j.queue, step)
 }

@@ -161,7 +161,7 @@ func (rep *Report) Count() Counts {
 // clip is s as a report keeps it: valid UTF-8, spaces trimmed, at most
 // MaxName (or MaxMessage, the same) bytes cut between runes.
 func clip(s string) string {
-	s = strings.TrimSpace(strings.ToValidUTF8(s, string(utf8.RuneError)))
+	s = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(s, string(utf8.RuneError)), "\x00", ""))
 	if len(s) <= MaxMessage {
 		return s
 	}

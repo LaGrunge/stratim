@@ -693,7 +693,12 @@ func TestTests(t *testing.T) {
 	text = h.ok("ci_tests", map[string]any{"pipeline": 77, "limit": 1})
 	assert.Contains(t, text, "\nmore: limit=1000, or status= to narrow\n")
 
+	text = h.ok("ci_tests", map[string]any{"pipeline": 77, "status": "all", "limit": 1000})
+	assert.NotContains(t, text, "more:", "all of them listed")
+
 	_, isError := h.call("ci_tests", make(map[string]any))
+	assert.True(t, isError, "a pipeline or a step")
+	_, isError = h.call("ci_tests", map[string]any{"pipeline": 77, "limit": -1})
 	assert.True(t, isError, "a pipeline or a step")
 	_, isError = h.call("ci_tests", map[string]any{"pipeline": 77, "status": "passed"})
 	assert.True(t, isError, "tests that passed are only counted")

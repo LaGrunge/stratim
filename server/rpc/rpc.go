@@ -29,7 +29,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -38,7 +37,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
-	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
 
 type ctxKey struct{}
@@ -55,8 +53,9 @@ type RPC struct {
 	store     store.Store
 	// end follows a workflow's end, its Done's or its settle's.
 	end pipeline.WorkflowEnd
-	// jobs takes the background jobs of the steps that end; none if nil.
-	jobs jobs.Enqueuer
+	// stepJobs queues the background jobs of the steps that end; none if
+	// nil.
+	stepJobs StepJobs
 	// killedCheckInterval replaces the const of the name when set; only
 	// tests set it.
 	killedCheckInterval time.Duration
@@ -331,11 +330,15 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 		return err
 	}
 
-	if state.Exited && s.jobs != nil && !step.State.IsDone() {
+	if s.stepJobs != nil && stepEnds(state) && !step.State.IsDone() {
 		// queued before the end is written: a server that stops in between
-		// leaves the job, which waits for the end, never the end without it
-		if err := testresults.Enqueue(s.jobs, step); err != nil {
-			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the reading of the step's tests")
+		// leaves the jobs, which wait for the end, never the end without them
+		if err := s.stepJobs.Ended(step); err != nil {
+			if transient.Is(err) {
+				// the agent reports the end again
+				return fmt.Errorf("queue the jobs of the end of step %d: %w", step.ID, err)
+			}
+			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the jobs of the step's end")
 		}
 	}
 	if err := pipeline.UpdateStepStatus(c, s.store, s.end, step, state); err != nil {
@@ -607,6 +610,14 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 		return err
 	}
 
+	if s.stepJobs != nil && step.State.IsDone() {
+		// lines held back by the agent, after the step's end: what was read
+		// of its log is read again
+		if err := s.stepJobs.Logged(step); err != nil {
+			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.log: cannot queue the jobs of lines logged after the end")
+		}
+	}
+
 	var logEntries []*model.LogEntry
 
 	for _, rpcLogEntry := range rpcLogEntries {
@@ -777,6 +788,12 @@ func (s *RPC) endRestOfEnded(c context.Context, repo *model.Repo, currentPipelin
 func (s *RPC) storeSteps(steps []*model.Step) error {
 	var errs error
 	for _, step := range steps {
+		if s.stepJobs != nil && step.Started != 0 {
+			// ended by its workflow's end, it may have logged results
+			if err := s.stepJobs.Ended(step); err != nil {
+				log.Error().Err(err).Int64("step", step.ID).Msg("done: cannot queue the jobs of the step's end")
+			}
+		}
 		if _, err := s.store.StepFinish(step, model.StatusPending, model.StatusRunning); err != nil {
 			log.Error().Err(err).Msgf("done: cannot update step_id %d child state", step.ID)
 			errs = errors.Join(errs, err)
@@ -821,4 +838,17 @@ func (s *RPC) updateAgentLastWork(agent *model.Agent) error {
 	}
 
 	return nil
+}
+
+// StepJobs queues the background jobs of a step's end: Ended before its end
+// is written, Logged when it logs lines after it.
+type StepJobs interface {
+	Ended(step *model.Step) error
+	Logged(step *model.Step) error
+}
+
+// stepEnds tells that a step ends with the state, as CalcStepStatus has it,
+// having run: skipped steps logged nothing.
+func stepEnds(state rpc.StepState) bool {
+	return !state.Skipped && (state.Exited || state.Error != "" || state.Canceled)
 }

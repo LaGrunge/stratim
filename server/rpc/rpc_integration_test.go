@@ -241,15 +241,77 @@ func TestRPCUpdate(t *testing.T) {
 		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
-		rpcInst.jobs = queue
+		rpcInst.stepJobs = queue
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
 		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100}))
 		assert.Empty(t, queue.keys, "not while it runs")
 		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
-		assert.Equal(t, []string{fmt.Sprintf("tests.read step:%d", step.ID)}, queue.keys)
+		assert.Equal(t, []string{fmt.Sprintf("ended %d", step.ID)}, queue.keys)
 		assert.Equal(t, []int{0, 1}, queue.atWrite, "queued before the end was written")
 	})
+
+	// Every end CalcStepStatus writes queues the jobs, but a skip: the step
+	// ran nothing. The store away while queueing: the agent reports again.
+	for _, c := range []struct {
+		name   string
+		state  rpc.StepState
+		queued bool
+		err    error
+	}{
+		{name: "canceled", state: rpc.StepState{Started: 100, Canceled: true, TimedOut: true}, queued: true},
+		{name: "a setup error", state: rpc.StepState{Started: 100, Error: "no such image"}, queued: true},
+		{name: "skipped", state: rpc.StepState{Skipped: true}},
+		{name: "the store away", state: rpc.StepState{Started: 100, Exited: true}, err: mysql.ErrInvalidConn},
+		{name: "another error", state: rpc.StepState{Started: 100, Exited: true}, queued: true, err: errors.New("bad payload")},
+	} {
+		t.Run("the jobs of a step's end: "+c.name, func(t *testing.T) {
+			mockStore := store_mocks.NewMockStore(t)
+			mockLogStore := log_mocks.NewMockService(t)
+			origLogStore := server.Config.Services.LogStore
+			server.Config.Services.LogStore = mockLogStore
+			t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
+
+			pipeline := defaultPipeline(model.StatusRunning)
+			workflow := defaultWorkflow(model.StatusRunning)
+			step := defaultStep(model.StatusPending)
+			if !c.state.Skipped {
+				step.State = model.StatusRunning
+			}
+			queue := &recordedJobs{err: c.err}
+
+			mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
+			mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
+			mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+			mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
+			mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
+			mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil).Maybe()
+			mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+			rpcInst := newTestRPC(t, mockStore, nil)
+			rpcInst.stepJobs = queue
+			ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
+
+			c.state.StepUUID = "step-uuid-123"
+			err := rpcInst.Update(ctx, "30", c.state)
+			if c.queued || c.err == nil {
+				require.NoError(t, err)
+			}
+			if c.err != nil && !c.queued {
+				require.Error(t, err)
+				assert.True(t, transient.Is(err), "the agent tries again: %v", err)
+				mockStore.AssertNotCalled(t, "StepReport", mock.Anything, mock.Anything)
+				return
+			}
+			if c.queued {
+				assert.Len(t, queue.tried, 1)
+			} else {
+				assert.Empty(t, queue.tried)
+			}
+			assert.True(t, step.State.IsDone(), step.State)
+		})
+	}
 
 	t.Run("allow terminal step update when workflow already finished", func(t *testing.T) {
 		// When the workflow is already finished, a step update that moves the
@@ -774,10 +836,13 @@ func TestRPCDone(t *testing.T) {
 		finish := mockStore.On("PipelineFinish", mock.Anything).Return(false, mysql.ErrInvalidConn).Once()
 
 		rpcInst := newTestRPC(t, mockStore, queue.NewMemoryQueue(t.Context()))
+		jobs := &recordedJobs{}
+		rpcInst.stepJobs = jobs
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
 		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200})
 		assert.True(t, transient.Is(err), "the store failing again: the agent tries again, got %v", err)
+		assert.Contains(t, jobs.keys, "ended 7", "a step the workflow's end ended has its jobs too")
 		mockStore.AssertCalled(t, "StepFinish", mock.MatchedBy(func(s *model.Step) bool {
 			return s.ID == 7 && s.State == model.StatusSuccess && s.Finished == 200
 		}), mock.Anything)
@@ -975,10 +1040,13 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
+		jobs := &recordedJobs{}
+		rpcInst.stepJobs = jobs
 		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("late log")},
 		})
 		assert.NoError(t, err)
+		assert.Equal(t, []string{fmt.Sprintf("logged %d", step.ID)}, jobs.keys, "what was read of its log is read again")
 	})
 
 	t.Run("allow: step running even though pipeline finished stale (step takes priority)", func(t *testing.T) {
@@ -1457,14 +1525,24 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 	})
 }
 
-// recordedJobs keeps the jobs queued.
+// recordedJobs keeps the jobs of steps queued, failing them with err.
 type recordedJobs struct {
-	keys []string
+	keys  []string
+	tried []string
+	err   error
 	// atWrite are the jobs queued at each write of a step
 	atWrite []int
 }
 
-func (r *recordedJobs) Enqueue(kind, key string, _ any, _ time.Duration) (bool, error) {
-	r.keys = append(r.keys, kind+" "+key)
-	return true, nil
+func (r *recordedJobs) record(what string, step *model.Step) error {
+	key := fmt.Sprintf("%s %d", what, step.ID)
+	r.tried = append(r.tried, key)
+	if r.err != nil {
+		return r.err
+	}
+	r.keys = append(r.keys, key)
+	return nil
 }
+
+func (r *recordedJobs) Ended(step *model.Step) error  { return r.record("ended", step) }
+func (r *recordedJobs) Logged(step *model.Step) error { return r.record("logged", step) }

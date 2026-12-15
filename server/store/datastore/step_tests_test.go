@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -36,11 +37,11 @@ func TestStepTests(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	tests := func(failed int) *model.StepTests {
-		return &model.StepTests{
+	tests := func(failed int) []*model.StepTests {
+		return []*model.StepTests{{
 			PipelineID: 1, RepoID: 7, Framework: "mtr", Total: 500, Passed: 500 - failed,
 			Failed: failed, Durations: []byte(`{"main.a":10}`), Created: 100,
-		}
+		}}
 	}
 	var many []*model.TestResult
 	for i := range 450 {
@@ -53,14 +54,18 @@ func TestStepTests(t *testing.T) {
 	// not for a step that is not there
 	require.NoError(t, store.StepTestsSave(t.Context(), 999, tests(1), []*model.TestResult{{Name: "x", Status: model.TestFailed}}))
 
-	found, err := store.StepTestsFind(11, 12, 999)
+	found, err := store.StepTestsOfStep(11)
 	require.NoError(t, err)
-	require.Len(t, found, 2)
-	assert.Equal(t, 450, found[11].Failed)
-	assert.JSONEq(t, `{"main.a":10}`, string(found[11].Durations))
+	require.Len(t, found, 1)
+	assert.Equal(t, 450, found[0].Failed)
+	assert.Nil(t, found[0].Durations, "the counts read without the durations")
+	none, err := store.StepTestsOfStep(999)
+	require.NoError(t, err)
+	assert.Empty(t, none, "not kept of a step not there")
 	ofPipeline, err := store.StepTestsOfPipeline(1)
 	require.NoError(t, err)
 	assert.Len(t, ofPipeline, 2)
+	assert.Nil(t, ofPipeline[0].Durations)
 
 	results, err := store.TestResultsFind([]int64{11, 12}, nil, 1000)
 	require.NoError(t, err)
@@ -80,13 +85,14 @@ func TestStepTests(t *testing.T) {
 	results, err = store.TestResultsFind([]int64{11}, nil, 1000)
 	require.NoError(t, err)
 	assert.Len(t, results, 1)
-	found, err = store.StepTestsFind(11)
+	found, err = store.StepTestsOfStep(11)
 	require.NoError(t, err)
-	assert.Equal(t, 1, found[11].Failed)
+	require.Len(t, found, 1)
+	assert.Equal(t, 1, found[0].Failed)
 
 	// read again with none: none kept
 	require.NoError(t, store.StepTestsSave(t.Context(), 12, nil, nil))
-	found, err = store.StepTestsFind(12)
+	found, err = store.StepTestsOfStep(12)
 	require.NoError(t, err)
 	assert.Empty(t, found)
 
@@ -94,10 +100,41 @@ func TestStepTests(t *testing.T) {
 	sess := store.engine.NewSession()
 	require.NoError(t, store.workflowsDelete(sess, 1))
 	sess.Close()
-	found, err = store.StepTestsFind(11)
+	found, err = store.StepTestsOfStep(11)
 	require.NoError(t, err)
 	assert.Empty(t, found)
 	results, err = store.TestResultsFind([]int64{11}, nil, 10)
 	require.NoError(t, err)
 	assert.Empty(t, results)
+}
+
+// A step has the tests of each framework its log told, and the durations
+// of a full run, far more than 64 KiB, kept whole.
+func TestStepTestsFrameworksAndDurations(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.StepTests), new(model.TestResult))
+	defer closer()
+	_, err := store.engine.Insert(&model.Step{ID: 11, PipelineID: 1, PPID: 1, PID: 2, UUID: "s11", Name: "mtr"})
+	require.NoError(t, err)
+
+	durations := make(map[string]int64)
+	for i := range 6000 {
+		durations[fmt.Sprintf("suite_%04d.test_with_a_longer_name 'combination'", i)] = int64(i)
+	}
+	data, err := json.Marshal(durations)
+	require.NoError(t, err)
+	require.Greater(t, len(data), 64<<10)
+	require.NoError(t, store.StepTestsSave(t.Context(), 11, []*model.StepTests{
+		{PipelineID: 1, Framework: "mtr", Total: 6000, Passed: 6000, Durations: data},
+		{PipelineID: 1, Framework: "gtest", Total: 2, Passed: 2, Durations: []byte(`{}`)},
+	}, nil))
+
+	found, err := store.StepTestsOfStep(11)
+	require.NoError(t, err)
+	require.Len(t, found, 2)
+	assert.Equal(t, []string{"gtest", "mtr"}, []string{found[0].Framework, found[1].Framework})
+	var stored model.StepTests
+	ok, err := store.engine.Where("step_id = ? AND framework = ?", 11, "mtr").Get(&stored)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, data, stored.Durations, "byte for byte")
 }

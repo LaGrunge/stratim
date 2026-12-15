@@ -9902,6 +9902,32 @@ const docTemplate = `{
                 }
             }
         },
+        "TestCounts": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "integer"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "flaky": {
+                    "type": "integer"
+                },
+                "passed": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "TestResultSummary": {
             "type": "object",
             "properties": {
@@ -9956,6 +9982,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/StepTestsSummary"
                     }
+                },
+                "total": {
+                    "description": "Total sums the counts of the steps.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/TestCounts"
+                        }
+                    ]
                 }
             }
         },

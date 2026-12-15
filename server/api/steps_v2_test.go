@@ -43,6 +43,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // stepsV2Env serves the step routes of /api/v2 over a sqlite store: a user
@@ -132,6 +133,8 @@ func (env *stepsV2Env) serve(t *testing.T) {
 	e.GET("/api/v2/steps/:step_id/explain", session.MustUser(), StepExplainV2(env.explainer))
 	e.GET("/api/v2/steps/:step_id/log", session.MustUser(), StepLogV2(env.windows))
 	e.GET("/api/v2/steps/:step_id/log/meta", session.MustUser(), StepLogMetaV2(env.windows))
+	e.GET("/api/v2/steps/:step_id/tests", session.MustUser(), StepTestsV2(&view.Service{}))
+	e.GET("/api/v2/pipelines/:pipeline_id/tests", session.MustUser(), PipelineTestsV2(&view.Service{}))
 	env.srv = httptest.NewServer(e)
 	t.Cleanup(env.srv.Close)
 }

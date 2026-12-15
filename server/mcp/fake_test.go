@@ -229,10 +229,16 @@ func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
 			continue
 		}
 		out := *page
-		out.Steps, out.Results = nil, nil
+		out.Steps, out.Results, out.Total = nil, nil, view.TestCounts{}
 		for _, st := range page.Steps {
 			if q.StepID == 0 || st.StepID == q.StepID {
 				out.Steps = append(out.Steps, st)
+				out.Total.Total += st.Total
+				out.Total.Passed += st.Passed
+				out.Total.Failed += st.Failed
+				out.Total.Flaky += st.Flaky
+				out.Total.Skipped += st.Skipped
+				out.Total.Disabled += st.Disabled
 			}
 		}
 		if q.StepID != 0 && len(out.Steps) == 0 {
