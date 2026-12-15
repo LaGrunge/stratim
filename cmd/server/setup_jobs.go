@@ -18,17 +18,46 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/rpc"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
 
 // setupJobs is the runner of the background jobs, every kind handled: each
 // kind's package registers it here, given what it needs, and its producers
 // are given the runner as a jobs.Enqueuer, never the runner itself, which
 // only the server starts and stops.
-func setupJobs(s store.Store, registerer prometheus.Registerer) (*jobs.Runner, error) {
+func setupJobs(s store.Store, logs service_log.Service, registerer prometheus.Registerer) (*jobs.Runner, error) {
 	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
 	if err != nil {
 		return nil, err
 	}
+	if err := testresults.Register(runner, s, logs); err != nil {
+		return nil, err
+	}
 	return runner, nil
+}
+
+// stepJobs are the jobs of the steps that end: each kind's that is about a
+// step's end, so that the RPC server names none.
+type stepJobs struct {
+	queue jobs.Enqueuer
+}
+
+// newStepJobs queues on runner; nil if there is none.
+func newStepJobs(runner *jobs.Runner) rpc.StepJobs {
+	if runner == nil {
+		return nil
+	}
+	return stepJobs{queue: runner}
+}
+
+func (j stepJobs) Ended(step *model.Step) error {
+	return testresults.Enqueue(j.queue, step)
+}
+
+func (j stepJobs) Logged(step *model.Step) error {
+	return testresults.EnqueueLate(j.queue, step)
 }

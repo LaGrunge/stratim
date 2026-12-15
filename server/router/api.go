@@ -336,6 +336,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.LongLived, session.MustUser(), api.WaitPipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/wait", read(session.BotAuditSet),
 				middleware.LongLived, session.MustUser(), api.WaitCommitV2(views))
+			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/tests", read(session.BotAuditPipeline),
+				middleware.Gzip, session.MustUser(), api.PipelineTestsV2(views))
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/tests", read(session.BotAuditStep),
+				middleware.Gzip, session.MustUser(), api.StepTestsV2(views))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/explain", read(session.BotAuditStep),
 				middleware.Gzip, session.MustUser(), api.StepExplainV2(server.Config.Services.Explain))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log", read(session.BotAuditStep),

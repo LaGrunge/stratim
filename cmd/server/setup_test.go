@@ -163,7 +163,7 @@ func TestParseTrustedProxies(t *testing.T) {
 
 func TestSetupJobs(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	runner, err := setupJobs(store_mocks.NewMockStore(t), reg)
+	runner, err := setupJobs(store_mocks.NewMockStore(t), nil, reg)
 	require.NoError(t, err)
 	assert.NotNil(t, runner)
 	families, err := reg.Gather()

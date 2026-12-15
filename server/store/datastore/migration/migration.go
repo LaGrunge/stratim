@@ -87,6 +87,8 @@ var allBeans = []any{
 	new(model.WebhookDelivery),
 	new(model.StepCause),
 	new(model.Job),
+	new(model.StepTests),
+	new(model.TestResult),
 }
 
 // TODO: make xormigrate context aware

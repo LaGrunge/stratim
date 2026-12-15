@@ -49,6 +49,8 @@ type Backend interface {
 	Explain(ctx context.Context, stepID int64) (*explain.Result, error)
 	Window(ctx context.Context, stepID int64, q explain.WindowQuery) (*explain.Window, error)
 	LogMeta(ctx context.Context, stepID int64) (*explain.LogMeta, error)
+	// Tests are the tests of a pipeline or a step, as their logs told.
+	Tests(q view.TestsQuery) (*view.TestsPage, error)
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
 	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)

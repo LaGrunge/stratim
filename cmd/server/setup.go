@@ -274,7 +274,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
 	bg.Add(server.Config.Services.Statuses.Wait)
 	// the background jobs: their kinds are handled before the server runs it
-	if server.Config.Services.Jobs, err = setupJobs(s, prometheus.DefaultRegisterer); err != nil {
+	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, prometheus.DefaultRegisterer); err != nil {
 		return fmt.Errorf("could not setup the background jobs: %w", err)
 	}
 

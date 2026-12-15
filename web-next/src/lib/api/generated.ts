@@ -577,6 +577,19 @@ export interface StepExplanation {
   whole?: boolean;
 }
 
+export interface StepTestsSummary {
+  disabled?: number;
+  duration_ms?: number;
+  failed?: number;
+  flaky?: number;
+  framework?: string;
+  passed?: number;
+  skipped?: number;
+  step_id?: number;
+  total?: number;
+  truncated?: boolean;
+}
+
 export interface StepView {
   cause?: StepCause;
   duration_s?: number;
@@ -591,6 +604,35 @@ export interface StepView {
   status?: string;
   workflow?: string;
   workflow_id?: number;
+}
+
+export interface TestCounts {
+  disabled?: number;
+  duration_ms?: number;
+  failed?: number;
+  flaky?: number;
+  passed?: number;
+  skipped?: number;
+  total?: number;
+}
+
+export interface TestResultSummary {
+  duration_ms?: number;
+  line?: number;
+  message?: string;
+  name?: string;
+  runs?: number;
+  status?: string;
+  step_id?: number;
+}
+
+export interface TestsPage {
+  more?: boolean;
+  pipeline_id?: number;
+  repo_id?: number;
+  results?: TestResultSummary[];
+  steps?: StepTestsSummary[];
+  total?: TestCounts;
 }
 
 export interface WaitResult {
@@ -788,6 +830,15 @@ export interface Paths {
       response: PipelineSummary;
     };
   };
+  '/v2/pipelines/{pipeline_id}/tests': {
+    get: {
+      path: { pipeline_id: number };
+      query: { status?: string; limit?: number };
+      header: never;
+      body: never;
+      response: TestsPage;
+    };
+  };
   '/v2/pipelines/{pipeline_id}/wait': {
     get: {
       path: { pipeline_id: number };
@@ -858,6 +909,15 @@ export interface Paths {
       header: never;
       body: never;
       response: LogMeta;
+    };
+  };
+  '/v2/steps/{step_id}/tests': {
+    get: {
+      path: { step_id: number };
+      query: { status?: string; limit?: number };
+      header: never;
+      body: never;
+      response: TestsPage;
     };
   };
   '/v2/wait': {

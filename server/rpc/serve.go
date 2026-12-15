@@ -47,6 +47,9 @@ type ServeConfig struct {
 	// WorkflowEnd follows the end of the workflows the agents report done,
 	// or that are settled: the server's one (server.Config.Services).
 	WorkflowEnd pipeline.WorkflowEnd
+	// StepJobs queues the background jobs of the steps that end; none if
+	// nil.
+	StepJobs StepJobs
 }
 
 // errServerShutdown is the cancel cause of long-polling RPCs that got
@@ -79,7 +82,7 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 	)
 
 	proto.RegisterWoodpeckerServer(grpcServer, NewWoodpeckerServer(
-		cfg.Scheduler, cfg.Logger, cfg.Store, cfg.WorkflowEnd,
+		cfg.Scheduler, cfg.Logger, cfg.Store, cfg.WorkflowEnd, cfg.StepJobs,
 	))
 	proto.RegisterWoodpeckerAuthServer(grpcServer, NewWoodpeckerAuthServer(
 		jwtManager, cfg.AgentToken, cfg.Store,

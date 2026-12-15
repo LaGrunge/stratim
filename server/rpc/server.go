@@ -37,13 +37,17 @@ type WoodpeckerServer struct {
 }
 
 // NewWoodpeckerServer creates a WoodpeckerServer; end follows the end of
-// the workflows its agents report done, or it settles.
-func NewWoodpeckerServer(scheduler scheduler.Scheduler, logger logging.Log, store store.Store, end pipeline.WorkflowEnd) proto.WoodpeckerServer {
+// the workflows its agents report done, or it settles; stepJobs queues the
+// background jobs of the steps that end, none if nil.
+func NewWoodpeckerServer(scheduler scheduler.Scheduler, logger logging.Log, store store.Store, end pipeline.WorkflowEnd,
+	stepJobs StepJobs,
+) proto.WoodpeckerServer {
 	peer := RPC{
 		store:     store,
 		scheduler: scheduler,
 		logger:    logger,
 		end:       end,
+		stepJobs:  stepJobs,
 	}
 	if scheduler != nil {
 		scheduler.SetCanceledExpiredHandler(peer.settleCanceledWorkflow)

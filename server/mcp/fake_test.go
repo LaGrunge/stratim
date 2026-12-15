@@ -51,6 +51,8 @@ type fakeBackend struct {
 	nextID     int64
 	canWrite   bool
 	report     *sli.Report
+	// tests are the tests of each pipeline
+	tests map[int64]*view.TestsPage
 
 	queries []view.PipelineQuery
 }
@@ -217,6 +219,46 @@ func (b *fakeBackend) WaitCommit(ctx context.Context, repo, commit string, until
 	}
 	r.Decide(until)
 	return r, nil
+}
+
+func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, page := range b.tests {
+		if q.PipelineID != id && q.StepID == 0 {
+			continue
+		}
+		out := *page
+		out.Steps, out.Results, out.Total = nil, nil, view.TestCounts{}
+		for _, st := range page.Steps {
+			if q.StepID == 0 || st.StepID == q.StepID {
+				out.Steps = append(out.Steps, st)
+				out.Total.Total += st.Total
+				out.Total.Passed += st.Passed
+				out.Total.Failed += st.Failed
+				out.Total.Flaky += st.Flaky
+				out.Total.Skipped += st.Skipped
+				out.Total.Disabled += st.Disabled
+			}
+		}
+		if q.StepID != 0 && len(out.Steps) == 0 {
+			continue
+		}
+		statuses := q.Statuses
+		if len(statuses) == 0 {
+			statuses = []model.TestStatus{model.TestFailed, model.TestFlaky}
+		}
+		for _, r := range page.Results {
+			if (q.StepID == 0 || r.StepID == q.StepID) && slices.Contains(statuses, model.TestStatus(r.Status)) {
+				out.Results = append(out.Results, r)
+			}
+		}
+		if len(out.Results) > q.Limit {
+			out.Results, out.More = out.Results[:q.Limit], true
+		}
+		return &out, nil
+	}
+	return nil, view.ErrNotFound
 }
 
 func (b *fakeBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {

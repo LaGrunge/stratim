@@ -350,6 +350,8 @@ type Store interface {
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)
 
+	TestsStore
+
 	// Org
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
@@ -393,4 +395,21 @@ type JobStore interface {
 	JobsPurge(before int64, limit int) (int64, error)
 	// JobsCount tells how many jobs of each state are stored.
 	JobsCount() (map[model.JobState]int64, error)
+}
+
+// TestsStore keeps the tests read of the steps' logs.
+type TestsStore interface {
+	// StepTestsSave keeps the tests read of a step, one of each framework,
+	// replacing those it had: none of them, tests empty, when it ran none;
+	// nothing for a step that is gone.
+	StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error
+	// StepTestsOfStep gives the tests read of the step, without their
+	// durations.
+	StepTestsOfStep(stepID int64) ([]*model.StepTests, error)
+	// StepTestsOfPipeline gives the tests read of the steps of the pipeline,
+	// without their durations.
+	StepTestsOfPipeline(pipelineID int64) ([]*model.StepTests, error)
+	// TestResultsFind gives at most limit results of the steps, of the
+	// statuses if any is given, in the order of the steps and their logs.
+	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)
 }

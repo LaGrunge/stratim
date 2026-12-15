@@ -732,6 +732,61 @@
         }
       }
     },
+    "/v2/pipelines/{pipeline_id}/tests": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/TestsPage"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/pipelines/{pipeline_id}/wait": {
       "get": {
         "produces": [
@@ -1153,6 +1208,61 @@
             }
           },
           "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/steps/{step_id}/tests": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/TestsPage"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -2899,6 +3009,41 @@
         }
       }
     },
+    "StepTestsSummary": {
+      "type": "object",
+      "properties": {
+        "disabled": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "flaky": {
+          "type": "integer"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
     "StepView": {
       "type": "object",
       "properties": {
@@ -2944,6 +3089,91 @@
         },
         "workflow_id": {
           "type": "integer"
+        }
+      }
+    },
+    "TestCounts": {
+      "type": "object",
+      "properties": {
+        "disabled": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "flaky": {
+          "type": "integer"
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      }
+    },
+    "TestResultSummary": {
+      "type": "object",
+      "properties": {
+        "duration_ms": {
+          "type": "integer"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "TestsPage": {
+      "type": "object",
+      "properties": {
+        "more": {
+          "type": "boolean"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TestResultSummary"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepTestsSummary"
+          }
+        },
+        "total": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TestCounts"
+            }
+          ]
         }
       }
     },

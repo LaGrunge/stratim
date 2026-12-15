@@ -344,7 +344,7 @@ func TestRepoCrud(t *testing.T) {
 		new(model.Config),
 		new(model.Redirection),
 		new(model.Workflow),
-		new(model.ForgeStatus), new(model.StepCause))
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult))
 	defer closer()
 
 	repo := model.Repo{
@@ -411,7 +411,7 @@ func TestRepoDelete(t *testing.T) {
 		new(model.Config),
 		new(model.Redirection),
 		new(model.Workflow),
-		new(model.ForgeStatus), new(model.StepCause))
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult))
 	defer closer()
 
 	repo := model.Repo{

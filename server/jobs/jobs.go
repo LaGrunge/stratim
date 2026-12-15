@@ -185,10 +185,22 @@ func NotYet(err error) error {
 	return notYet{err}
 }
 
+// IsNotYet tells an error made by NotYet.
+func IsNotYet(err error) bool {
+	var n notYet
+	return errors.As(err, &n)
+}
+
 type permanent struct{ err error }
 
 func (p permanent) Error() string { return p.err.Error() }
 func (p permanent) Unwrap() error { return p.err }
+
+// IsPermanent tells that err was marked by Permanent.
+func IsPermanent(err error) bool {
+	var p permanent
+	return errors.As(err, &p)
+}
 
 // Permanent marks err as one trying again does not mend: the job is given
 // up at once.
