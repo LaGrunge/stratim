@@ -16,7 +16,6 @@ package common
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -53,15 +52,10 @@ func ClampRetryAfter(d time.Duration) time.Duration {
 // retryAfter is the wait a Retry-After header asks for, in seconds or until
 // a date, up to maxRetryAfter; 0 if it asks for none.
 func retryAfter(header http.Header) time.Duration {
-	v := header.Get("Retry-After")
-	if v == "" {
+	now := time.Now()
+	at, ok := retryAfterAt(header, now)
+	if !ok {
 		return 0
 	}
-	if secs, err := strconv.ParseInt(v, 10, 64); err == nil {
-		return time.Duration(min(max(secs, 0), int64(maxRetryAfter/time.Second))) * time.Second
-	}
-	if at, err := http.ParseTime(v); err == nil {
-		return ClampRetryAfter(time.Until(at))
-	}
-	return 0
+	return ClampRetryAfter(at.Sub(now))
 }

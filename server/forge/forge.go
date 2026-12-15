@@ -148,9 +148,13 @@ type Forge interface {
 	// BranchHead returns the latest commit SHA for a branch.
 	// Is essential for cron feature to work.
 	// A branch the repository has not is forge_types.ErrBranchNotFound
-	// (in the chain), a token the forge limits forge_types.ErrRateLimited:
-	// the checkout of other repositories takes the next branch of its rule
-	// on the first only. GitHub, Gitea, Forgejo and GitLab tell it.
+	// (in the chain): the checkout of other repositories takes the next
+	// branch of its rule on it only. GitHub, Gitea, Forgejo, GitLab,
+	// Bitbucket and Bitbucket Data Center tell it.
+	// A token the forge limits is forge_types.ErrRateLimited (in the chain):
+	// GitHub, Bitbucket and Bitbucket Data Center tell it, as a
+	// *forge_types.RateLimitError whose Reset is when the forge takes the
+	// calls again (zero if it did not say).
 	BranchHead(ctx context.Context, u *model.User, r *model.Repo, branch string) (*model.Commit, error)
 
 	// PullRequests returns all open pull requests.

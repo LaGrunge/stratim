@@ -38,7 +38,9 @@ import (
 )
 
 const (
-	listLimit            = 250
+	listLimit = 250
+	// The pages of a branch search BranchHead reads at most.
+	branchSearchMaxPages = 4
 	millisecondsInSecond = 1000
 )
 
@@ -387,22 +389,48 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 	if err != nil {
 		return nil, fmt.Errorf("unable to create bitbucket client: %w", err)
 	}
-	branches, _, err := bc.Projects.SearchBranches(ctx, r.Owner, r.Name, &bitbucket.BranchSearchOptions{Filter: b})
-	if err != nil {
-		return nil, err
-	}
-	if len(branches) == 0 {
-		return nil, fmt.Errorf("no matching branches returned")
-	}
-	for _, branch := range branches {
-		if branch.DisplayID == b {
-			return &model.Commit{
-				SHA:      branch.LatestCommit,
-				ForgeURL: fmt.Sprintf("%s/commits/%s", strings.TrimSuffix(r.ForgeURL, "/browse"), branch.LatestCommit),
-			}, nil
+	// the filter matches a substring (feat also gives feat-2): the branch
+	// is the one named exactly, looked for on the first pages
+	opts := &bitbucket.BranchSearchOptions{Filter: b, Limit: listLimit}
+	for page := 1; ; page++ {
+		branches, resp, err := bc.Projects.SearchBranches(ctx, r.Owner, r.Name, opts)
+		if err != nil {
+			return nil, branchSearchError(err)
 		}
+		for _, branch := range branches {
+			if branch.DisplayID == b {
+				return &model.Commit{
+					SHA:      branch.LatestCommit,
+					ForgeURL: fmt.Sprintf("%s/commits/%s", strings.TrimSuffix(r.ForgeURL, "/browse"), branch.LatestCommit),
+				}, nil
+			}
+		}
+		switch {
+		case resp != nil && resp.Page != nil && resp.LastPage:
+			return nil, fmt.Errorf("%w: %s", forge_types.ErrBranchNotFound, b)
+		case resp == nil || resp.Page == nil || resp.NextPageStart <= opts.Start:
+			return nil, fmt.Errorf("the branch search of %s/%s does not tell its next page, and branch %s is not on the ones it gave", r.Owner, r.Name, b)
+		case page == branchSearchMaxPages:
+			return nil, fmt.Errorf("the branch search of %s/%s gives more than %d branches with %s in their names, and none of the first ones is named so", r.Owner, r.Name, page*listLimit, b)
+		}
+		opts.Start = resp.NextPageStart
 	}
-	return nil, fmt.Errorf("no matching branches found")
+}
+
+// branchSearchError is err of a branch search: a 404 tells the project or
+// repository is not found, a 429 that the forge limits the calls.
+func branchSearchError(err error) error {
+	bbErr, ok := errors.AsType[*bitbucket.ErrorResponse](err)
+	if !ok || bbErr.Response == nil {
+		return err
+	}
+	switch bbErr.StatusCode {
+	case http.StatusNotFound:
+		return errors.Join(forge_types.ErrRepoNotFound, err)
+	case http.StatusTooManyRequests:
+		return &forge_types.RateLimitError{Reset: common.RateLimitReset(bbErr.Header, time.Now()), Err: err}
+	}
+	return err
 }
 
 func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {

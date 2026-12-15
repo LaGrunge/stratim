@@ -206,6 +206,10 @@ func retryForge[T any](ctx context.Context, call func() (T, error)) (T, error) {
 func forgeError(repo string, err error) error {
 	switch {
 	case errors.Is(err, forge_types.ErrRateLimited):
+		if limited, ok := errors.AsType[*forge_types.RateLimitError](err); ok && !limited.Reset.IsZero() {
+			return fmt.Errorf("%s: the forge limits the calls of the repository's user until %s: run the pipeline again after it",
+				repo, limited.Reset.UTC().Format(time.RFC3339))
+		}
 		return fmt.Errorf("%s: the forge limits the calls of the repository's user: run the pipeline again later", repo)
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("%s: the forge did not answer in time", repo)

@@ -16,6 +16,7 @@ package github
 
 import (
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/google/go-github/v93/github"
@@ -23,6 +24,47 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/common"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 )
+
+// isNotFound tells whether GitHub answered a call with a 404.
+func isNotFound(err error) bool {
+	if e, ok := errors.AsType[*github.ErrorResponse](err); ok {
+		return e.Response != nil && e.Response.StatusCode == http.StatusNotFound
+	}
+	return false
+}
+
+// rateLimited is err of a call GitHub answered with resp (nil if not known),
+// telling a *types.RateLimitError if GitHub limits the token: the client's
+// rate-limit errors, or a 429, or a 403 with no calls remaining or a
+// Retry-After (the answer of a call that reads the status itself). The
+// reset is the one its headers tell.
+func rateLimited(resp *github.Response, err error) error {
+	if err == nil {
+		return nil
+	}
+	var header http.Header
+	status := 0
+	if resp != nil && resp.Response != nil {
+		header, status = resp.Header, resp.StatusCode
+	}
+	if e, ok := errors.AsType[*github.RateLimitError](err); ok {
+		if e.Response != nil {
+			header = e.Response.Header
+		}
+		return &types.RateLimitError{Reset: common.RateLimitReset(header, time.Now()), Err: err}
+	}
+	if e, ok := errors.AsType[*github.AbuseRateLimitError](err); ok {
+		if e.Response != nil {
+			header = e.Response.Header
+		}
+		return &types.RateLimitError{Reset: common.RateLimitReset(header, time.Now()), Err: err}
+	}
+	if status == http.StatusTooManyRequests || status == http.StatusForbidden &&
+		(header.Get("X-RateLimit-Remaining") == "0" || header.Get("Retry-After") != "") {
+		return &types.RateLimitError{Reset: common.RateLimitReset(header, time.Now()), Err: err}
+	}
+	return err
+}
 
 // asStatusError tells the server whether a failed status request may pass if
 // sent again (a 5xx, a rate limit, a dropped connection), and when.

@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -789,6 +790,15 @@ func TestBranchHead(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+			case "/repos/MariaDB/server/branches/secondary":
+				w.Header().Set("Retry-After", "60")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"message":"secondary rate limit"}`))
+			case "/repos/MariaDB/server/branches/bare":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"message":"too many requests"}`))
 			default:
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusNotFound)
@@ -810,4 +820,20 @@ func TestBranchHead(t *testing.T) {
 	_, err = c.BranchHead(ctx, u, r, "limited")
 	assert.ErrorIs(t, err, forge_types.ErrRateLimited)
 	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound)
+	limited, ok := errors.AsType[*forge_types.RateLimitError](err)
+	require.True(t, ok)
+	assert.Equal(t, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), limited.Reset, "from X-RateLimit-Reset")
+
+	before := time.Now()
+	_, err = c.BranchHead(ctx, u, r, "secondary")
+	assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+	limited, ok = errors.AsType[*forge_types.RateLimitError](err)
+	require.True(t, ok)
+	assert.WithinRange(t, limited.Reset, before.Add(time.Minute).Truncate(time.Second), time.Now().Add(time.Minute), "from Retry-After")
+
+	_, err = c.BranchHead(ctx, u, r, "bare")
+	assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+	limited, ok = errors.AsType[*forge_types.RateLimitError](err)
+	require.True(t, ok)
+	assert.True(t, limited.Reset.IsZero(), "no header, no reset")
 }
