@@ -16,6 +16,7 @@ package sli
 
 import (
 	"context"
+	"iter"
 	"math"
 	"strings"
 	"sync"
@@ -57,10 +58,10 @@ type Objective struct {
 	Selector string
 	Quantile float64
 	Target   time.Duration
-
-	source prometheus.Collector
-	// match tells the series covered by their labels; all if nil.
-	match func(labels map[string]string) bool
+	// Source is the histogram, or the vector of them.
+	Source prometheus.Collector
+	// Match tells the series covered by their labels; all if nil.
+	Match func(labels map[string]string) bool
 }
 
 // DefaultObjectives are the server's objectives.
@@ -71,52 +72,67 @@ func DefaultObjectives() []Objective {
 		{
 			Name: "webhook_ack", Description: "webhook answered",
 			Metric: "stratim_webhook_ack_seconds", Quantile: p95, Target: 200 * time.Millisecond,
-			source: WebhookAck,
+			Source: WebhookAck,
 		},
 		{
 			Name: "webhook_to_pipeline", Description: "webhook made into a pipeline",
 			Metric: "stratim_webhook_to_pipeline_seconds", Quantile: p95, Target: 1500 * time.Millisecond,
-			source: WebhookToPipeline,
+			Source: WebhookToPipeline,
 		},
 		{
 			Name: "pipeline_start_warm", Description: "first workflow started on an agent that was there",
 			Metric: "stratim_pipeline_start_seconds", Selector: `agent="warm"`, Quantile: p95, Target: 5 * time.Second,
-			source: PipelineStart, match: labelIs("agent", AgentWarm),
+			Source: PipelineStart, Match: labelIs("agent", AgentWarm),
 		},
 		{
 			Name: "pipeline_start_cold", Description: "first workflow started on an agent started for it",
 			Metric: "stratim_pipeline_start_seconds", Selector: `agent="cold"`, Quantile: p95, Target: 90 * time.Second,
-			source: PipelineStart, match: labelIs("agent", AgentCold),
+			Source: PipelineStart, Match: labelIs("agent", AgentCold),
 		},
 		{
 			Name: "state_to_event", Description: "state change written to a subscriber",
 			Metric: "stratim_state_to_event_seconds", Quantile: p95, Target: 200 * time.Millisecond,
-			source: StateToEvent,
+			Source: StateToEvent,
 		},
 		{
 			Name: "event_to_forge_status", Description: "workflow state taken by the forge",
 			Metric: "stratim_event_to_forge_status_seconds", Quantile: p95, Target: 3 * time.Second,
-			source: EventToForgeStatus,
+			Source: EventToForgeStatus,
 		},
 		{
 			Name: "log_lag", Description: "log line from the agent stored",
 			Metric: "stratim_log_lag_seconds", Quantile: p95, Target: time.Second,
-			source: LogLag,
+			Source: LogLag,
 		},
 		{
 			Name: "log_lag_p99", Description: "log line from the agent stored, nearly all of them",
 			Metric: "stratim_log_lag_seconds", Quantile: p99, Target: 3 * time.Second,
-			source: LogLag,
+			Source: LogLag,
 		},
 		{
 			Name: "api_read", Description: "API v2 read answered",
 			Metric: "stratim_http_request_duration_seconds", Selector: `method="GET",route=~".*/api/v2/.*"`,
 			Quantile: p95, Target: 100 * time.Millisecond,
-			source: HTTP, match: func(l map[string]string) bool {
+			Source: HTTP, Match: func(l map[string]string) bool {
 				return l["method"] == "GET" && strings.Contains(l["route"], "/api/v2/")
 			},
 		},
 	}
+}
+
+// Counter is a count the report tells over its window, beside the
+// objectives: how often something happened.
+type Counter struct {
+	Name        string
+	Description string
+	// Metric is the name of the counter in /metrics, Selector the series of
+	// it counted, as a reader would select them; all if empty.
+	Metric   string
+	Selector string
+	// Source is the counter, or the vector of them.
+	Source prometheus.Collector
+	// Match tells the series counted by their labels; all if nil.
+	Match func(labels map[string]string) bool
 }
 
 func labelIs(name, value string) func(map[string]string) bool {
@@ -132,7 +148,29 @@ type Report struct {
 	// has run less long.
 	WindowSeconds float64           `json:"window_s"`
 	Objectives    []ObjectiveReport `json:"objectives"`
+	// Counters are counts of the same window, which do not make the status.
+	Counters []CounterReport `json:"counters,omitempty"`
 } //	@name	SLOReport
+
+// CounterReport is how many times something was counted in the window.
+type CounterReport struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Metric      string `json:"metric"`
+	Selector    string `json:"selector,omitempty"`
+	Count       uint64 `json:"count"`
+} //	@name	SLOCounter
+
+// Count is the count of the counter of the name in the report, 0 if it has
+// none such.
+func (r *Report) Count(name string) uint64 {
+	for _, c := range r.Counters {
+		if c.Name == name {
+			return c.Count
+		}
+	}
+	return 0
+}
 
 // ObjectiveReport tells how an objective fared in the window.
 type ObjectiveReport struct {
@@ -156,10 +194,11 @@ type ObjectiveReport struct {
 	Status       string   `json:"status"`
 } //	@name	SLOObjective
 
-// Tracker keeps the counts of the objectives' histograms over time, to
-// tell how they fared in the last Window.
+// Tracker keeps the counts of the objectives' histograms and of the
+// counters over time, to tell how they fared in the last Window.
 type Tracker struct {
 	objectives []Objective
+	counters   []Counter
 	now        func() time.Time
 
 	mu sync.Mutex
@@ -170,6 +209,8 @@ type Tracker struct {
 type snapshot struct {
 	at      time.Time
 	samples []sample
+	// counts are the values of the counters, in their order
+	counts []float64
 }
 
 // sample is the cumulative counts of the buckets of the series an
@@ -180,13 +221,13 @@ type sample struct {
 	count  uint64    // all observations
 }
 
-// NewTracker returns a tracker of the objectives on the clock now
-// (time.Now if nil); it keeps the counts of the moment as its first.
-func NewTracker(objectives []Objective, now func() time.Time) *Tracker {
+// NewTracker returns a tracker of the objectives and counters on the clock
+// now (time.Now if nil); it keeps the counts of the moment as its first.
+func NewTracker(objectives []Objective, counters []Counter, now func() time.Time) *Tracker {
 	if now == nil {
 		now = time.Now
 	}
-	t := &Tracker{objectives: objectives, now: now}
+	t := &Tracker{objectives: objectives, counters: counters, now: now}
 	t.Snapshot()
 	return t
 }
@@ -208,7 +249,7 @@ func (t *Tracker) Run(ctx context.Context) {
 // Snapshot keeps the counts of the moment, dropping those older than the
 // window needs.
 func (t *Tracker) Snapshot() {
-	s := snapshot{at: t.now(), samples: t.read()}
+	s := snapshot{at: t.now(), samples: t.read(), counts: t.readCounts()}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.snaps = append(t.snaps, s)
@@ -222,7 +263,7 @@ func (t *Tracker) Snapshot() {
 // least Window ago, or since the oldest kept.
 func (t *Tracker) Report() Report {
 	now := t.now()
-	current := t.read()
+	current, counts := t.read(), t.readCounts()
 	t.mu.Lock()
 	base := t.snaps[0]
 	for _, s := range t.snaps[1:] {
@@ -243,6 +284,12 @@ func (t *Tracker) Report() Report {
 			r.Status = StatusBreach
 		}
 		r.Objectives = append(r.Objectives, or)
+	}
+	for i, c := range t.counters {
+		r.Counters = append(r.Counters, CounterReport{
+			Name: c.Name, Description: c.Description, Metric: c.Metric, Selector: c.Selector,
+			Count: uint64(math.Round(max(counts[i]-base.counts[i], 0))),
+		})
 	}
 	return r
 }
@@ -282,39 +329,73 @@ func round(f float64) float64 { return math.Round(f*roundTo) / roundTo }
 func (t *Tracker) read() []sample {
 	samples := make([]sample, len(t.objectives))
 	for i, o := range t.objectives {
-		samples[i] = collect(o.source, o.match)
+		samples[i] = collect(o.Source, o.Match)
 	}
 	return samples
+}
+
+// readCounts returns the values of the counters now, in their order.
+func (t *Tracker) readCounts() []float64 {
+	counts := make([]float64, len(t.counters))
+	for i, c := range t.counters {
+		counts[i] = count(c.Source, c.Match)
+	}
+	return counts
+}
+
+// count sums the counters of c whose labels match.
+func count(c prometheus.Collector, match func(map[string]string) bool) float64 {
+	var sum float64
+	for d := range metrics(c, match) {
+		sum += d.GetCounter().GetValue()
+	}
+	return sum
 }
 
 // collect sums the histograms of c whose labels match.
 func collect(c prometheus.Collector, match func(map[string]string) bool) sample {
 	var s sample
-	if c == nil {
-		return s
-	}
-	metrics := make(chan prometheus.Metric)
-	go func() {
-		c.Collect(metrics)
-		close(metrics)
-	}()
-	for m := range metrics {
-		var d dto.Metric
-		if m.Write(&d) != nil || d.GetHistogram() == nil {
-			continue
+	for d := range metrics(c, match) {
+		if d.GetHistogram() != nil {
+			s.add(d.GetHistogram())
 		}
-		if match != nil {
-			labels := make(map[string]string, len(d.GetLabel()))
-			for _, l := range d.GetLabel() {
-				labels[l.GetName()] = l.GetValue()
-			}
-			if !match(labels) {
-				continue
-			}
-		}
-		s.add(d.GetHistogram())
 	}
 	return s
+}
+
+// metrics are the series of c whose labels match; none of a nil c.
+func metrics(c prometheus.Collector, match func(map[string]string) bool) iter.Seq[*dto.Metric] {
+	return func(yield func(*dto.Metric) bool) {
+		if c == nil {
+			return
+		}
+		ch := make(chan prometheus.Metric)
+		go func() {
+			c.Collect(ch)
+			close(ch)
+		}()
+		// read to the end, so that the collecting goroutine ends
+		stopped := false
+		for m := range ch {
+			if stopped {
+				continue
+			}
+			var d dto.Metric
+			if m.Write(&d) != nil {
+				continue
+			}
+			if match != nil {
+				labels := make(map[string]string, len(d.GetLabel()))
+				for _, l := range d.GetLabel() {
+					labels[l.GetName()] = l.GetValue()
+				}
+				if !match(labels) {
+					continue
+				}
+			}
+			stopped = !yield(&d)
+		}
+	}
 }
 
 func (s *sample) add(h *dto.Histogram) {

@@ -162,6 +162,7 @@ func (e WorkflowEnd) finishPipeline(logger zerolog.Logger, currentPipeline *mode
 		return currentPipeline, false, err
 	}
 	if won {
+		ended.EndedAt = time.Now()
 		return &ended, true, nil
 	}
 	if latest, err := e.Store.GetPipeline(currentPipeline.ID); err == nil {

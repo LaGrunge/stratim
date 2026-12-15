@@ -20,8 +20,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -607,18 +609,54 @@ func TestNetrc(t *testing.T) {
 }
 
 func TestBranchHead(t *testing.T) {
+	requests := make(map[string]int)
 	s := mock.NewMockServer(
 		mock.WithRequestMatchHandler(mock.SearchBranches, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Bitbucket filters by substring, so "main" also returns "main-old"
-			var branches []*bitbucket.Branch
-			if r.URL.Query().Get("filterText") == "main" {
-				branches = []*bitbucket.Branch{
-					{DisplayID: "main-old", LatestCommit: "old"},
-					{DisplayID: "main", LatestCommit: "abc"},
-				}
+			filter := r.URL.Query().Get("filterText")
+			requests[filter]++
+			start, _ := strconv.Atoi(r.URL.Query().Get("start"))
+			fail := func(status int) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"errors":[{"message":"failed"}]}`))
 			}
-			if r.URL.Query().Get("filterText") == "dev" {
+			// Bitbucket filters by substring, so "feat" also returns "feat-2"
+			var branches []*bitbucket.Branch
+			switch filter {
+			case "feat":
+				branches = []*bitbucket.Branch{
+					{DisplayID: "feat-2", LatestCommit: "f2"},
+					{DisplayID: "feat", LatestCommit: "f1"},
+				}
+			case "feat-2":
+				branches = []*bitbucket.Branch{{DisplayID: "feat-2", LatestCommit: "f2"}}
+			case "dev":
 				branches = []*bitbucket.Branch{{DisplayID: "dev-old", LatestCommit: "old"}}
+			case "paged":
+				// the branch named exactly is on the second page
+				if start == 0 {
+					writeJSON(t, w, bitbucket.BranchList{NextPageStart: 1, Branches: []*bitbucket.Branch{{DisplayID: "paged-old", LatestCommit: "old"}}})
+					return
+				}
+				branches = []*bitbucket.Branch{{DisplayID: "paged", LatestCommit: "p1"}}
+			case "stuck":
+				// not the last page, but no next page told
+				writeJSON(t, w, bitbucket.BranchList{Branches: []*bitbucket.Branch{{DisplayID: "stuck-old", LatestCommit: "old"}}})
+				return
+			case "many":
+				// more pages than are read
+				writeJSON(t, w, bitbucket.BranchList{NextPageStart: uint(start + 1), Branches: []*bitbucket.Branch{{DisplayID: "many-" + strconv.Itoa(start), LatestCommit: "old"}}})
+				return
+			case "gone":
+				fail(http.StatusNotFound)
+				return
+			case "broken":
+				fail(http.StatusInternalServerError)
+				return
+			case "limited":
+				w.Header().Set("Retry-After", "120")
+				fail(http.StatusTooManyRequests)
+				return
 			}
 			writeJSON(t, w, bitbucket.BranchList{LastPage: true, Branches: branches})
 		})),
@@ -628,15 +666,49 @@ func TestBranchHead(t *testing.T) {
 	c := &client{urlAPI: s.URL}
 	repo := &model.Repo{Owner: "PRJ", Name: "repo", ForgeURL: "https://bitbucket.example.com/projects/PRJ/repos/repo/browse"}
 
-	commit, err := c.BranchHead(t.Context(), fakeUser, repo, "main")
+	commit, err := c.BranchHead(t.Context(), fakeUser, repo, "feat")
 	require.NoError(t, err)
-	assert.Equal(t, &model.Commit{SHA: "abc", ForgeURL: "https://bitbucket.example.com/projects/PRJ/repos/repo/commits/abc"}, commit)
+	assert.Equal(t, &model.Commit{SHA: "f1", ForgeURL: "https://bitbucket.example.com/projects/PRJ/repos/repo/commits/f1"}, commit, "the branch named exactly")
+
+	commit, err = c.BranchHead(t.Context(), fakeUser, repo, "feat-2")
+	require.NoError(t, err)
+	assert.Equal(t, "f2", commit.SHA)
+
+	commit, err = c.BranchHead(t.Context(), fakeUser, repo, "paged")
+	require.NoError(t, err)
+	assert.Equal(t, "p1", commit.SHA, "looked for on the next page")
 
 	_, err = c.BranchHead(t.Context(), fakeUser, repo, "dev")
-	assert.ErrorContains(t, err, "no matching branches found")
+	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "only a longer name matches")
 
 	_, err = c.BranchHead(t.Context(), fakeUser, repo, "none")
-	assert.ErrorContains(t, err, "no matching branches returned")
+	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "no branch matches")
+
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "gone")
+	assert.ErrorIs(t, err, forge_types.ErrRepoNotFound, "a 404 is the project or repository not found")
+	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound)
+
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "stuck")
+	assert.ErrorContains(t, err, "does not tell its next page")
+	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound, "not all the branches were seen")
+	assert.Equal(t, 1, requests["stuck"], "stops after one request")
+
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "many")
+	assert.ErrorContains(t, err, "gives more than 1000 branches with many in their names")
+	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound, "not all the branches were seen")
+	assert.Equal(t, branchSearchMaxPages, requests["many"], "the pages are capped")
+
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "broken")
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound, "a 500 is not a branch not found")
+	assert.NotErrorIs(t, err, forge_types.ErrRateLimited)
+
+	before := time.Now()
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "limited")
+	assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+	limited, ok := errors.AsType[*forge_types.RateLimitError](err)
+	require.True(t, ok)
+	assert.WithinRange(t, limited.Reset, before.Add(2*time.Minute).Truncate(time.Second), time.Now().Add(2*time.Minute), "from Retry-After")
 }
 
 func TestActivate(t *testing.T) {

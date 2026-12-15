@@ -240,7 +240,7 @@ func (c *client) Repo(ctx context.Context, u *model.User, id model.ForgeRemoteID
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(err, forge_types.ErrRepoNotFound)
 		}
-		return nil, rateLimited(err)
+		return nil, rateLimited(resp, err)
 	}
 	return convertRepo(repo), nil
 }
@@ -700,15 +700,10 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 	if err != nil {
 		// GetBranch answers an error status with a plain error, not one
 		// of GitHub's: the status and the headers tell
-		switch {
-		case resp == nil:
-		case resp.StatusCode == http.StatusNotFound:
+		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
-		case resp.StatusCode == http.StatusTooManyRequests,
-			resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0":
-			return nil, errors.Join(forge_types.ErrRateLimited, err)
 		}
-		return nil, rateLimited(err)
+		return nil, rateLimited(resp, err)
 	}
 	return &model.Commit{
 		SHA:      b.GetCommit().GetSHA(),

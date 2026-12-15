@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 var (
@@ -30,6 +31,28 @@ var (
 	// with the same token wait.
 	ErrRateLimited = errors.New("rate limited by the forge")
 )
+
+// RateLimitError is ErrRateLimited (errors.Is tells it) of a forge that
+// said when it takes the calls again.
+type RateLimitError struct {
+	// Reset is when the forge takes the calls again; zero if it did not say.
+	Reset time.Time
+	Err   error
+}
+
+func (e *RateLimitError) Error() string {
+	if e.Err == nil {
+		return ErrRateLimited.Error()
+	}
+	return fmt.Sprintf("%s: %s", ErrRateLimited, e.Err)
+}
+
+func (e *RateLimitError) Unwrap() []error {
+	if e.Err == nil {
+		return []error{ErrRateLimited}
+	}
+	return []error{ErrRateLimited, e.Err}
+}
 
 type ErrIgnoreEvent struct {
 	Event  string

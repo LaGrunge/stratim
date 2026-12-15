@@ -20,11 +20,13 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 
@@ -38,6 +40,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
@@ -215,7 +218,10 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Logs = logging.New()
 	ps := memory.New()
 	explainer := explain.New(memStore, explain.Options{})
-	hub := events.NewHub(events.Options{})
+	// as the server does (cmd/server): the ends of pipelines kept for the
+	// metrics of agents
+	ends := events.NewEndIndex(nil)
+	hub := events.NewHub(events.Options{Recorders: []events.Recorder{ends}})
 	// as the server does (cmd/server): failed steps explained in the
 	// background
 	worker.New(hub, explainer, memStore, worker.Options{}).Start(t.Context()) //nolint:contextcheck
@@ -231,7 +237,10 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Manager = mgr
 	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
 	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
-	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
+	friction, counters, objectives, err := mcp.Setup(prometheus.NewRegistry(), ends)
+	require.NoError(t, err)
+	server.Config.Services.MCP = friction
+	server.Config.Services.SLO = sli.NewTracker(slices.Concat(sli.DefaultObjectives(), objectives), counters, nil)
 	// as the server does (cmd/server): open pull requests read in the
 	// background, the rows of /pulls and /heads kept by events
 	pulls := view.NewPullSource(view.ForgePages(mgr.ForgeFromRepo), view.PullsTTL)

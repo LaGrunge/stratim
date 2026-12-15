@@ -83,6 +83,8 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 		// canceled or ended meanwhile: that stands
 		return nil
 	}
+	// the end is told as of now, not after the workflows are stopped
+	killed.EndedAt = time.Now()
 
 	// Then cancel/evict the running and pending workflows from the queue:
 	// the ones it reports canceling run on for their finalizers, whatever

@@ -26,7 +26,7 @@ import (
 // SLOReportV2
 //
 //	@Summary		How the server's objectives fared
-//	@Description	For each objective of the server, the observations of its SLI in the last hour, up to a minute more (less while the server has run less long): how many, the share within the target, and the quantile of the objective, estimated from the histogram's buckets. An objective holds while its share within the target is at least its quantile; status is breach if one does not, no_data for one without observations.
+//	@Description	For each objective of the server, the observations of its SLI in the last hour, up to a minute more (less while the server has run less long): how many, the share within the target, and the quantile of the objective, estimated from the histogram's buckets. An objective holds while its share within the target is at least its quantile; status is breach if one does not, no_data for one without observations. Counters tell how many times something agents mind happened in the same window (chains of ci_wait calls still answered WAIT 10 minutes after their first, ends a wait missed, calls of the MCP tools and their errors, but of a client that went away); they do not make the status.
 //	@Router			/v2/health/slo [get]
 //	@Produce		json
 //	@Success		200	{object}	sli.Report

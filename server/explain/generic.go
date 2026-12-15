@@ -42,6 +42,13 @@ var warnings = []*regexp.Regexp{
 	regexp.MustCompile(`: warning(?::| c\d+)`),    // gcc a.c:3:1: warning:, Visual C++ a.c(3): warning C4101
 }
 
+// failingWarnings are the lines a tool fails on that it tells as warnings:
+// prettier --check ends on "[warn] Code style issues found ...", and on
+// nothing else but the files it would change.
+var failingWarnings = []*regexp.Regexp{
+	regexp.MustCompile(`^\[warn\] code style issues (?:were )?found\b`),
+}
+
 // lineText is a line as the generic cause reads it: lower-cased, trimmed,
 // without docker build's prefix.
 func lineText(s string) string {
@@ -52,6 +59,11 @@ func looksLikeError(s string) bool {
 	lower := lineText(s)
 	if strings.Contains(lower, "-werror") || (strings.Contains(lower, "0 ") && noErrors.MatchString(lower)) {
 		return false
+	}
+	for _, f := range failingWarnings {
+		if f.MatchString(lower) {
+			return true
+		}
 	}
 	// a command the shell traces (set -x) is not its output:
 	// + ctest --output-on-failure

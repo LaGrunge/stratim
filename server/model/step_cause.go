@@ -23,7 +23,9 @@ import (
 // explaining in the background found it: kept for the views of a pipeline,
 // which show it without reading the log. A step explained again has its
 // cause replaced; one never explained has none. NewStepCause makes one fit
-// to keep.
+// to keep. It is kept as the rules of the time found it: a later rule
+// changes the causes of the steps that fail after it, and the cause an
+// explain reads anew.
 type StepCause struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`

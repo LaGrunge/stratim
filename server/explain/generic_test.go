@@ -27,25 +27,28 @@ import (
 // TestLooksLikeError: a warning is not an error, whatever words it has.
 func TestLooksLikeError(t *testing.T) {
 	for line, want := range map[string]bool{
-		"npm warn exec The following package was not found and will be installed: x": false,
-		"WARNING: cannot find the cache, building from scratch":                      false,
-		"warning: failed to read .git/FETCH_HEAD":                                    false,
-		"  WARN something failed":                                                    false,
-		"[warn] fatal flag ignored":                                                  false,
-		"W: Failed to fetch http://deb.example.com/Release":                          false,
-		"#5 1.2 W: Failed to fetch http://deb.example.com/Release":                   false,
-		"src/a.c:3:1: warning: unused variable 'error'":                              false,
-		"my dir/a.c:3:1: warning: unused variable 'error'":                           false,
-		`a.c(3): warning C4101: 'error': unreferenced local variable`:                false,
-		"the warning count is fine, 0 errors":                                        false,
-		"warnings: 0":                                                                false,
-		"+ ctest --test-dir build --output-on-failure":                               false,
-		"Package size limit has exceeded by 332 B":                                   true,
-		"a.ts:12:4 - Unknown word (testparse)":                                       true,
-		"src/a.c:3:1: error: expected ';'":                                           true,
-		"#7 3.4 main.c:12:5: error: unknown type name 'sizet'":                       true,
-		"npm ERR! Missing script: \"build\"":                                         true,
-		"Warnings were treated as errors: the build failed":                          true,
+		"npm warn exec The following package was not found and will be installed: x":          false,
+		"WARNING: cannot find the cache, building from scratch":                               false,
+		"warning: failed to read .git/FETCH_HEAD":                                             false,
+		"  WARN something failed":                                                             false,
+		"[warn] fatal flag ignored":                                                           false,
+		"W: Failed to fetch http://deb.example.com/Release":                                   false,
+		"#5 1.2 W: Failed to fetch http://deb.example.com/Release":                            false,
+		"src/a.c:3:1: warning: unused variable 'error'":                                       false,
+		"my dir/a.c:3:1: warning: unused variable 'error'":                                    false,
+		`a.c(3): warning C4101: 'error': unreferenced local variable`:                         false,
+		"the warning count is fine, 0 errors":                                                 false,
+		"warnings: 0":                                                                         false,
+		"+ ctest --test-dir build --output-on-failure":                                        false,
+		"Package size limit has exceeded by 332 B":                                            true,
+		"a.ts:12:4 - Unknown word (testparse)":                                                true,
+		"src/a.c:3:1: error: expected ';'":                                                    true,
+		"#7 3.4 main.c:12:5: error: unknown type name 'sizet'":                                true,
+		"npm ERR! Missing script: \"build\"":                                                  true,
+		"Warnings were treated as errors: the build failed":                                   true,
+		"[warn] Code style issues found in the above file. Run Prettier with --write to fix.": true,
+		"[warn] Code style issues found in 3 files. Forgot to run Prettier?":                  true,
+		"[warn] docs/20-usage/97-mcp.md":                                                      false,
 	} {
 		assert.Equal(t, want, looksLikeError(line), line)
 	}
@@ -125,6 +128,21 @@ func TestGenericTitle(t *testing.T) {
 	c = generic(&Input{ExitCode: 1, Lines: old})
 	assert.Equal(t, "exit code 1", c.Title, "an error out of the window is not read")
 
+	// a warning just before the runner's line does not take the title from
+	// an error before it, however far
+	makeJ := append(lines("main.c:12:5: error: unknown type name 'sizet'"), make([]Line, genericGap+1)...)
+	for i := 1; i < len(makeJ); i++ {
+		makeJ[i] = Line{N: i + 1, Text: "cc -c f.c"}
+	}
+	n := len(makeJ)
+	makeJ = append(makeJ, Line{N: n + 1, Text: "util.c:3:1: warning: unused variable 'x'"}, Line{N: n + 2, Text: "make: *** [Makefile:3: all] Error 1"})
+	c = generic(&Input{ExitCode: 2, Lines: makeJ})
+	assert.Equal(t, "exit code 2: main.c:12:5: error: unknown type name 'sizet'", c.Title)
+
+	// prettier --check run straight, with no runner's line after it
+	c = generic(&Input{ExitCode: 1, Lines: lines("[warn] a.md", "[warn] Code style issues found in the above file. Run Prettier with --write to fix.")})
+	assert.Equal(t, "exit code 1: [warn] Code style issues found in the above file. Run Prettier with --write to fix.", c.Title)
+
 	c = generic(&Input{ExitCode: 1})
 	assert.Equal(t, "exit code 1, the log is empty", c.Title)
 	assert.Equal(t, 0, c.Line)
@@ -137,6 +155,8 @@ func TestGenericLogs(t *testing.T) {
 		"docker_buildkit":       "exit code 1: #7 3.4 main.c:12:5: error: unknown type name 'sizet'",
 		"ninja_compile_error":   "exit code 1: FAILED: storage/columnstore/utils/CMakeFiles/x.dir/a.cpp.o",
 		"ctest_summary":         "exit code 8: 2/3 Test #2: dataconvert ...................***Failed    0.20 sec",
+		// a check that fails on warnings alone, not the setup notice before
+		"prettier_check": "exit code 1: [warn] Code style issues found in the above file. Run Prettier with --write to fix.",
 	} {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("testdata", "generic", name+".log"))

@@ -1,0 +1,26 @@
++ npm install -g pnpm
+added 1 package in 2s
++ pnpm setup
+Packages: +1
++
+Progress: resolved 1, reused 0, downloaded 1, added 1, done
+
+dependencies:
++ pnpm file:../../../../../../../tmp/pnpm-install-pCMhbc
+
+Done in 59ms using pnpm v12.15.0
+Cannot find a config file for sh. The ENV environment variable is not set. No shell config file was changed.
+
+To start using pnpm, add these lines to your shell config file:
+export PNPM_HOME='/root/.local/share/pnpm'
+export PATH="$PNPM_HOME/bin:$PATH"
+To uninstall, delete /root/.local/share/pnpm and the lines pnpm setup added to the shell config file named above.
+See https://pnpm.io/uninstall
++ export PNPM_HOME='/root/.local/share/pnpm'
++ export PATH="$PNPM_HOME/bin:$PATH"
++ pnpm format:check
+$ prettier -c .
+Checking formatting...
+[warn] docs/20-usage/97-mcp.md
+[warn] Code style issues found in the above file. Run Prettier with --write to fix.
+[ELIFECYCLE] Command failed with exit code 1.

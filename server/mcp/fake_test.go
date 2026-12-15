@@ -194,7 +194,7 @@ func (b *fakeBackend) WaitCommit(ctx context.Context, repo, commit string, until
 	if err != nil {
 		return nil, err
 	}
-	if repo != "lagrunge/stratim" && repo != "3" {
+	if !strings.EqualFold(repo, "lagrunge/stratim") && repo != "3" {
 		return nil, view.ErrNotFound
 	}
 	b.mu.Lock()
