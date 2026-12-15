@@ -57,6 +57,9 @@ type PipelineBuilder struct {
 	RunSelected bool
 	// ListOnly reports the workflows that could run instead of building them.
 	ListOnly bool
+	// Checkout resolves the revisions of the workflows' checkouts; none
+	// outside the server.
+	Checkout CheckoutResolver
 }
 
 func (b *PipelineBuilder) Build() (items []*Item, errorsAndWarnings error) {
@@ -208,7 +211,14 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 
 	var ir *backend_types.Config
 	if !b.ListOnly {
-		ir, err = b.toInternalRepresentation(parsed, axis, params, workflowMetadata, workflow.ID)
+		checkoutEnv, err := b.resolveCheckout(parsed.Checkout, workflow.Name)
+		if err != nil {
+			errorsAndWarnings = multierr.Append(errorsAndWarnings, err)
+			if pipeline_errors.HasBlockingErrors(err) {
+				return nil, errorsAndWarnings
+			}
+		}
+		ir, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow.ID)
 		if err != nil {
 			return nil, multierr.Append(errorsAndWarnings, err)
 		}
@@ -293,7 +303,7 @@ func (b *PipelineBuilder) environmentVariables(metadata metadata.Metadata, axis 
 	return environ
 }
 
-func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params map[string]string, metadata metadata.Metadata, workflowID int64) (*backend_types.Config, error) {
+func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflowID int64) (*backend_types.Config, error) {
 	// a parameter has one value: plugins, which get no parameters, do not
 	// get a global variable of its name either
 	envs := maps.Clone(b.Envs)
@@ -308,6 +318,8 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 		compiler.WithNonPluginEnviron(b.AdditionalEnvs),
 		compiler.WithNonPluginEnviron(params),
 		compiler.WithEnviron(envs),
+		// the revisions of the checkouts: plugins clone them too
+		compiler.WithEnviron(checkout),
 		compiler.WithEscalated(b.PrivilegedPlugins...),
 		compiler.WithTrustedClonePlugins(b.TrustedClonePlugins),
 		compiler.WithPrefix(

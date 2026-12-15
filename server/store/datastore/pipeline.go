@@ -65,6 +65,35 @@ func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int6
 		Get(pipeline))
 }
 
+// checkoutBaselineWindow is how many pipelines of a repo back the previous
+// pipeline of a line with a checkout is looked for.
+const checkoutBaselineWindow = 1000
+
+func (s storage) PipelineCheckoutBaseline(p *model.Pipeline) (*model.Pipeline, error) {
+	// the last checkoutBaselineWindow pipelines of the repo only: a line
+	// that did not check out for long, or never, is not read to its start
+	cond := builder.Eq{"repo_id": p.RepoID}.And(builder.Lt{"number": p.Number}, builder.Gte{"number": p.Number - checkoutBaselineWindow})
+	switch {
+	case p.PullRequest != "":
+		cond = cond.And(builder.Eq{"pull_request": p.PullRequest})
+	case p.Event == model.EventCron:
+		cond = cond.And(builder.Eq{"cron": p.Cron, "event": p.Event})
+	default:
+		cond = cond.And(builder.Eq{"branch": p.Branch, "event": p.Event})
+	}
+	// an empty slice is stored as null, or as nothing on a row from before
+	// the column
+	cond = cond.And(builder.NotIn("checkout", "", "null", "[]"))
+	prev := new(model.Pipeline)
+	return prev, wrapGet(s.engine.Desc("number").Where(cond).Get(prev))
+}
+
+func (s storage) PipelineCheckoutUpdate(p *model.Pipeline) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(p.ID).Cols("checkout").Update(p))
+	})
+}
+
 // PipelineFind finds the pipelines of a repo a query selects, newest first
 // (oldest first with Oldest). Branch, Commit, PullRequest, Statuses, Events,
 // Author and Cron each have an index of (repo_id, field), Number the unique
@@ -321,7 +350,9 @@ func (s storage) UpdatePipeline(pipeline *model.Pipeline) error {
 	// the errors are kept as the column holds them, on MariaDB too
 	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(pipeline.ID).AllCols().Update(pipeline))
+		// the checkout has its own writer, PipelineCheckoutUpdate: a copy
+		// read before it was stored must not clear it
+		return wrapUpdate(s.engine.ID(pipeline.ID).AllCols().Omit("checkout").Update(pipeline))
 	})
 }
 

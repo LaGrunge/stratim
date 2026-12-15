@@ -159,6 +159,30 @@ func TestLintErrors(t *testing.T) {
 			want: "Invalid or missing `steps` section",
 		},
 		{
+			from: "checkout: [ { repo: server } ]\nsteps: { build: { image: golang } }",
+			want: "`repo` must be owner/name, not \"server\"",
+		},
+		{
+			from: "checkout: [ { repo: ../server } ]\nsteps: { build: { image: golang } }",
+			want: "`repo` must be owner/name, not \"../server\"",
+		},
+		{
+			from: "checkout: [ { repo: o/.. } ]\nsteps: { build: { image: golang } }",
+			want: "`repo` must be owner/name, not \"o/..\"",
+		},
+		{
+			from: "checkout: [ { repo: a/b, name: 1x } ]\nsteps: { build: { image: golang } }",
+			want: "`name` must start with a letter and hold letters, digits and _ only, not \"1x\"",
+		},
+		{
+			from: "checkout: [ { repo: a/server }, { repo: b/Server } ]\nsteps: { build: { image: golang } }",
+			want: "two checkouts are named SERVER: give one a `name`",
+		},
+		{
+			from: "checkout: [ {repo: a/b1}, {repo: a/b2}, {repo: a/b3}, {repo: a/b4}, {repo: a/b5}, {repo: a/b6}, {repo: a/b7}, {repo: a/b8}, {repo: a/b9}, {repo: a/b10}, {repo: a/b11} ]\nsteps: { build: { image: golang } }",
+			want: "`checkout` may list 10 repositories at most, not 11",
+		},
+		{
 			from: "steps: { build: { image: '' }  }",
 			want: "Invalid or missing image",
 		},

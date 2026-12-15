@@ -147,6 +147,10 @@ type Forge interface {
 
 	// BranchHead returns the latest commit SHA for a branch.
 	// Is essential for cron feature to work.
+	// A branch the repository has not is forge_types.ErrBranchNotFound
+	// (in the chain), a token the forge limits forge_types.ErrRateLimited:
+	// the checkout of other repositories takes the next branch of its rule
+	// on the first only. GitHub, Gitea, Forgejo and GitLab tell it.
 	BranchHead(ctx context.Context, u *model.User, r *model.Repo, branch string) (*model.Commit, error)
 
 	// PullRequests returns all open pull requests.

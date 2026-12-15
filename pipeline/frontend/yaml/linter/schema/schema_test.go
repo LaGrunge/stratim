@@ -163,6 +163,15 @@ func TestSchema(t *testing.T) {
 			fail:     true,
 		},
 		{
+			name:     "Checkout",
+			testFile: ".woodpecker/test-checkout.yaml",
+		},
+		{
+			name:     "Checkout without a repo, an empty ref",
+			testFile: ".woodpecker/test-checkout-invalid.yaml",
+			fail:     true,
+		},
+		{
 			name:     "Concurrency invalid",
 			testFile: ".woodpecker/test-concurrency-invalid.yaml",
 			fail:     true,

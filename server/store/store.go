@@ -83,6 +83,12 @@ type Store interface {
 	GetPipelineLastByBranch(*model.Repo, string) (*model.Pipeline, error)
 	// GetPipelineLastBefore gets the last pipeline before pipeline number N.
 	GetPipelineLastBefore(*model.Repo, string, int64) (*model.Pipeline, error)
+	// PipelineCheckoutBaseline gets the last pipeline before p of its line
+	// (the same pull request, cron, or branch and event) that checked out
+	// other repositories.
+	PipelineCheckoutBaseline(p *model.Pipeline) (*model.Pipeline, error)
+	// PipelineCheckoutUpdate stores the checkout of p only.
+	PipelineCheckoutUpdate(p *model.Pipeline) error
 	// GetPipelineList gets a list of pipelines for the repository
 	GetPipelineList(*model.Repo, *model.ListOptionsWithAll, *model.PipelineFilter) ([]*model.Pipeline, error)
 	// PipelineFind finds the pipelines of a repo a query selects, newest

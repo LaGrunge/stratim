@@ -775,3 +775,39 @@ func TestRefreshWithoutRefreshToken(t *testing.T) {
 	assert.False(t, refreshed)
 	assert.Equal(t, "token", user.AccessToken)
 }
+
+func TestBranchHead(t *testing.T) {
+	ctx := mockedContext(t, t.Context(),
+		github_mock.WithRequestMatchHandler(github_mock.GetReposBranchesByOwnerByRepoByBranch, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/repos/MariaDB/server/branches/11.8":
+				writeJSON(t, w, github.Branch{Name: new("11.8"), Commit: &github.RepositoryCommit{SHA: new("abc123")}})
+			case "/repos/MariaDB/server/branches/limited":
+				w.Header().Set("X-RateLimit-Limit", "5000")
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", "4102444800")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+			default:
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"message":"Branch not found"}`))
+			}
+		})),
+	)
+	c := &client{API: defaultAPI, url: defaultURL}
+	u := &model.User{AccessToken: "token"}
+	r := &model.Repo{Owner: "MariaDB", Name: "server"}
+
+	commit, err := c.BranchHead(ctx, u, r, "11.8")
+	require.NoError(t, err)
+	assert.Equal(t, "abc123", commit.SHA)
+
+	_, err = c.BranchHead(ctx, u, r, "nope")
+	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "a checkout takes the next branch of its rule")
+
+	_, err = c.BranchHead(ctx, u, r, "limited")
+	assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound)
+}

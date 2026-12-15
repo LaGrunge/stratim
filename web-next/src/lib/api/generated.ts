@@ -66,6 +66,17 @@ export interface CancelRequest {
   reason?: string;
 }
 
+export interface CheckoutView {
+  branch?: string;
+  moved?: boolean;
+  name?: string;
+  prev_number?: number;
+  prev_sha?: string;
+  repo?: string;
+  rule?: string;
+  sha?: string;
+}
+
 export interface CommitWaitResult {
   commit?: string;
   done?: boolean;
@@ -386,6 +397,7 @@ export interface PipelineSummary {
   author?: string;
   author_avatar?: string;
   branch?: string;
+  checkout?: CheckoutView[];
   commit?: string;
   commit_url?: string;
   created_at?: string;
@@ -420,6 +432,7 @@ export interface PipelineView {
   author?: string;
   author_avatar?: string;
   branch?: string;
+  checkout?: CheckoutView[];
   commit?: string;
   commit_url?: string;
   created_at?: string;

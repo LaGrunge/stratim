@@ -220,6 +220,25 @@ func TestStatusPipelineError(t *testing.T) {
 	assert.NotContains(t, text, "failed:")
 }
 
+// A pipeline that checks out other repositories tells their revisions,
+// and which moved since the previous pipeline of its line.
+func TestStatusCheckout(t *testing.T) {
+	h := newHarness(t)
+	p := h.backend.pipelines[1]
+	p.ID, p.Number = 48231, 1211
+	p.Checkout = []view.CheckoutView{
+		{Name: "SERVER", Repo: "MariaDB/server", Branch: "11.8", Rule: "fallback", SHA: "abc1234def", PrevSHA: "def5678abc", PrevNumber: 41, Moved: true},
+		{Name: "PINNED", Repo: "o/tools", Rule: "commit", SHA: "0123456789abcdef0123456789abcdef01234567"},
+		{Name: "DOCS", Repo: "o/docs", Branch: "main", Rule: "default", SHA: "fedcba9", PrevSHA: "fedcba9", PrevNumber: 41},
+	}
+	h.backend.pipelines = append([]view.PipelineView{p}, h.backend.pipelines...)
+	text := h.ok("ci_status", map[string]any{"pipeline": "48231"})
+	assert.Contains(t, text, "\ncheckout: SERVER MariaDB/server@11.8 abc1234 (moved from def5678 since #41) · PINNED o/tools 0123456 · DOCS o/docs@main fedcba9")
+
+	text = h.ok("ci_status", map[string]any{"pipeline": strconv.FormatInt(h.backend.pipelines[1].ID, 10)})
+	assert.NotContains(t, text, "checkout:", "none without a checkout")
+}
+
 // A cause not found in time is a hint, never an error.
 func TestStatusCauseInTime(t *testing.T) {
 	h := newHarness(t)

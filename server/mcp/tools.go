@@ -221,6 +221,9 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause 
 	if p.Warnings > 0 {
 		o.linef("config warnings: %d, listed on the pipeline's page", p.Warnings)
 	}
+	if line := checkoutLine(p.Checkout); line != "" {
+		o.linef("%s", line)
+	}
 	if len(p.FailedSteps) > 0 {
 		o.linef("failed:")
 		for i := range p.FailedSteps {

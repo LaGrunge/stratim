@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 
 	"go.uber.org/multierr"
 
@@ -112,6 +113,9 @@ func (l *Linter) lintFile(config *WorkflowConfig) error {
 		linterErr = multierr.Append(linterErr, raw.err)
 	}
 	if err := lintPriority(config); err != nil {
+		linterErr = multierr.Append(linterErr, err)
+	}
+	if err := lintCheckout(config); err != nil {
 		linterErr = multierr.Append(linterErr, err)
 	}
 	if err := l.lintCommandVariables(config, raw); err != nil {
@@ -405,6 +409,42 @@ func lintPriority(config *WorkflowConfig) error {
 		return newLinterError(msg, config.File, "priority", false)
 	}
 	return nil
+}
+
+var (
+	checkoutRepo = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	checkoutName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+)
+
+// lintCheckout fails a workflow whose checkout the server could not
+// resolve or the steps could not tell apart: the schema only warns.
+func lintCheckout(config *WorkflowConfig) error {
+	var err error
+	checkouts := config.Workflow.Checkout
+	if len(checkouts) > types.MaxCheckouts {
+		err = multierr.Append(err, newLinterError(
+			fmt.Sprintf("`checkout` may list %d repositories at most, not %d", types.MaxCheckouts, len(checkouts)),
+			config.File, "checkout", false,
+		))
+	}
+	seen := make(map[string]bool, len(checkouts))
+	for i, c := range checkouts {
+		field := fmt.Sprintf("checkout[%d]", i)
+		if !checkoutRepo.MatchString(c.Repo) {
+			err = multierr.Append(err, newLinterError("`repo` must be owner/name, not "+strconv.Quote(c.Repo), config.File, field+".repo", false))
+			continue
+		}
+		if c.Name != "" && !checkoutName.MatchString(c.Name) {
+			err = multierr.Append(err, newLinterError("`name` must start with a letter and hold letters, digits and _ only, not "+strconv.Quote(c.Name), config.File, field+".name", false))
+			continue
+		}
+		if name := c.EnvName(); seen[name] {
+			err = multierr.Append(err, newLinterError("two checkouts are named "+name+": give one a `name`", config.File, field+".name", false))
+		} else {
+			seen[name] = true
+		}
+	}
+	return err
 }
 
 func lintDeprecations(config *WorkflowConfig) error {

@@ -400,6 +400,82 @@ func TestGetPipelineLastBeforeUsesNumber(t *testing.T) {
 	assert.EqualValues(t, model.StatusFailure, previous.Status)
 }
 
+// TestPipelineCheckoutBaseline: the last pipeline before of the same pull
+// request, cron, or branch and event, that checked out other repositories.
+func TestPipelineCheckoutBaseline(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	co := func(sha string) []*model.CheckoutRepo {
+		return []*model.CheckoutRepo{{Name: "SERVER", Repo: "MariaDB/server", Branch: "main", SHA: sha}}
+	}
+	assert.NoError(t, wrapInsert(store.engine.Insert([]*model.Pipeline{
+		{ID: 1, RepoID: 1, Number: 1, Event: model.EventPush, Branch: "main", Checkout: co("a")},
+		{ID: 2, RepoID: 1, Number: 2, Event: model.EventPush, Branch: "main"},
+		{ID: 3, RepoID: 1, Number: 3, Event: model.EventPull, Branch: "main", PullRequest: "7", Checkout: co("pr")},
+		{ID: 4, RepoID: 1, Number: 4, Event: model.EventCron, Branch: "main", Cron: "nightly", Checkout: co("cron")},
+		{ID: 5, RepoID: 1, Number: 5, Event: model.EventManual, Branch: "main", Checkout: co("manual")},
+		{ID: 6, RepoID: 2, Number: 6, Event: model.EventPush, Branch: "main", Checkout: co("other repo")},
+	})))
+
+	for name, tc := range map[string]struct {
+		p    *model.Pipeline
+		want int64
+	}{
+		"a push: the push before with a checkout": {&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventPush, Branch: "main"}, 1},
+		"a pull request: its own":                 {&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventPull, Branch: "main", PullRequest: "7"}, 3},
+		"a cron: its own":                         {&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventCron, Branch: "main", Cron: "nightly"}, 4},
+		"a manual run":                            {&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventManual, Branch: "main"}, 5},
+		"before the number only":                  {&model.Pipeline{RepoID: 1, Number: 5, Event: model.EventManual, Branch: "main"}, 0},
+		"another pull request":                    {&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventPull, Branch: "main", PullRequest: "8"}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prev, err := store.PipelineCheckoutBaseline(tc.p)
+			if tc.want == 0 {
+				assert.ErrorIs(t, err, types.ErrRecordNotExist)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, prev.Number)
+			assert.Len(t, prev.Checkout, 1)
+		})
+	}
+
+	// only the column is written
+	p := &model.Pipeline{ID: 2, Checkout: co("b"), Status: model.StatusKilled}
+	require.NoError(t, store.PipelineCheckoutUpdate(p))
+	got, err := store.GetPipeline(2)
+	require.NoError(t, err)
+	assert.Equal(t, co("b"), got.Checkout)
+	assert.Empty(t, got.Status)
+	prev, err := store.PipelineCheckoutBaseline(&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventPush, Branch: "main"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, prev.Number)
+
+	// a copy of the row read before the checkout was stored does not clear
+	// it: the column has its own writer
+	stale := &model.Pipeline{ID: 2, RepoID: 1, Number: 2, Event: model.EventPush, Branch: "main", Status: model.StatusSuccess}
+	require.NoError(t, store.UpdatePipeline(stale))
+	got, err = store.GetPipeline(2)
+	require.NoError(t, err)
+	assert.Equal(t, co("b"), got.Checkout)
+	assert.Equal(t, model.StatusSuccess, got.Status)
+
+	// the forms of none, as stored, are skipped
+	for i, none := range []string{"", "null", "[]"} {
+		id := int64(20 + i)
+		require.NoError(t, wrapInsert(store.engine.Insert(&model.Pipeline{ID: id, RepoID: 1, Number: id, Event: model.EventPush, Branch: "main"})))
+		_, err := store.engine.Exec("UPDATE pipelines SET checkout = ? WHERE id = ?", none, id)
+		require.NoError(t, err)
+	}
+	prev, err = store.PipelineCheckoutBaseline(&model.Pipeline{RepoID: 1, Number: 30, Event: model.EventPush, Branch: "main"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, prev.Number, "past the rows without one")
+
+	_, err = store.PipelineCheckoutBaseline(&model.Pipeline{RepoID: 1, Number: 2 + checkoutBaselineWindow + 1, Event: model.EventPush, Branch: "main"})
+	assert.ErrorIs(t, err, types.ErrRecordNotExist, "not further back than the window")
+}
+
 // pipelineLockHook releases a competing transaction after the first failed
 // attempt, so retries can succeed without timing-dependent sleeps.
 type pipelineLockHook struct {

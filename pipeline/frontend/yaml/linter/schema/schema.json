@@ -20,6 +20,38 @@
     "skip_clone": {
       "type": "boolean"
     },
+    "checkout": {
+      "description": "Other repositories the workflow builds with. The server resolves the revision of each once, when the pipeline is created: the branch of the pipeline if the repository has it, else fallback, else its default branch; every workflow and restart of the pipeline gets the same. Steps get CI_CHECKOUT_<NAME>_SHA, _REF, _REMOTE and _REPO.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repo"],
+        "properties": {
+          "repo": {
+            "description": "owner/name on the forge of the pipeline's repository.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+          },
+          "name": {
+            "description": "The name in the steps' variables: CI_CHECKOUT_<NAME>_SHA; the repository's name, upper-cased, if left out.",
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "ref": {
+            "description": "A branch or a 40-hex commit to take in place of the rule.",
+            "type": "string",
+            "minLength": 1
+          },
+          "fallback": {
+            "description": "The branch taken when the repository has no branch of the pipeline's name, in place of its default branch.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "timeout": {
       "description": "End the workflow when it runs longer, in place of the repository's timeout, which is also its ceiling: a duration such as 90s or 1h30m, or minutes.",
       "$ref": "#/definitions/duration"
