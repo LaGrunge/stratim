@@ -20,11 +20,14 @@
 // leases expired.
 //
 // The contract of a kind: its handler is idempotent by the job's key. A
-// job done is deleted, so the same key queued again is run again; a job
-// is queued before what it follows is written (a step's end, say), not in
-// its transaction, and its handler tells "not yet" with an error, run
-// again later. A server that stops in between leaves the job queued, which
-// is safe, and never the write without its job, which would be lost.
+// job done is deleted, so the same key queued again is run again; queued
+// while its job is stored, pending or running, it is not queued twice, so
+// a key names work written once (a step's end, say): work written again
+// takes a key of its own. A job is queued before what it follows is
+// written, not in its transaction, and its handler tells the write not
+// there yet with NotYet, run again later without a failure counted. A
+// server that stops in between leaves the job queued, which is safe, and
+// never the write without its job, which would be lost.
 package jobs
 
 import (
@@ -57,6 +60,7 @@ const (
 	defaultMaxAttempts = 10
 	defaultFirstRetry  = 5 * time.Second
 	defaultMaxRetry    = 10 * time.Minute
+	defaultWaitFor     = time.Hour
 
 	// A lease outlasts its run's timeout by leaseMargin: a server stopped
 	// meanwhile leaves the job to the next after it.
@@ -92,8 +96,11 @@ type Job struct {
 	Key string
 	// Payload is what it was queued with, JSON.
 	Payload []byte
-	// Attempt counts its runs, this one among them, from 1.
+	// Attempt counts the runs the job was ever given, this one among
+	// them, from 1; queued again after it failed, it goes on counting.
 	Attempt int
+	// Failures counts its runs that failed since it was queued.
+	Failures int
 }
 
 // Decode decodes the payload into v.
@@ -113,7 +120,8 @@ func checkKind(name string) error {
 }
 
 // Handler runs a job of its kind: nil when done, an error to try it again
-// later, a Permanent one to give it up. Its context is done at the job's
+// later, a NotYet one to wait for what it follows, a Permanent one to give
+// it up. Its context is done at the job's
 // timeout or when the server stops after the drain.
 type Handler func(ctx context.Context, job Job) error
 
@@ -122,9 +130,13 @@ type KindOptions struct {
 	// Timeout is how long a run may take.
 	Timeout time.Duration
 	// MaxAttempts is how many runs of a job may fail, its handler erring
-	// or its lease expiring, before it is given up. Runs stopped with the
-	// server do not count.
+	// or its lease expiring, before it is given up. A run the stopping
+	// server stopped and put back does not count; one it could not put
+	// back, killed or past the drain, is left to its lease and counts.
 	MaxAttempts int
+	// WaitFor is how long after it was queued a job may answer NotYet
+	// before it is given up.
+	WaitFor time.Duration
 	// FirstRetry is the wait before the second run, doubling up to
 	// MaxRetry.
 	FirstRetry time.Duration
@@ -156,6 +168,22 @@ type Enqueuer interface {
 
 // errDrained stops the jobs still running when the drain is over.
 var errDrained = errors.New("jobs: the server stops")
+
+// notYet is the wait a NotYet asks for.
+type notYet struct{ err error }
+
+func (n notYet) Error() string { return n.err.Error() }
+func (n notYet) Unwrap() error { return n.err }
+
+// NotYet tells that what the job follows is not written yet: it is run
+// again after the kind's FirstRetry, no failure counted, until WaitFor
+// after it was queued.
+func NotYet(err error) error {
+	if err == nil {
+		return nil
+	}
+	return notYet{err}
+}
 
 type permanent struct{ err error }
 
@@ -256,6 +284,9 @@ func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
 	}
 	if opts.MaxRetry <= 0 {
 		opts.MaxRetry = defaultMaxRetry
+	}
+	if opts.WaitFor <= 0 {
+		opts.WaitFor = defaultWaitFor
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -410,54 +441,66 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	r.mu.Unlock()
 	start := r.now()
 	var err error
+	ran := false
 	switch {
 	case !ok:
 		// claimed by kind, so a store comparing kinds otherwise: looked at
 		// again later, not lost
 		err = fmt.Errorf("no handler of kind %q", job.Kind)
 	case job.Failures >= k.opts.MaxAttempts:
-		// the claim counted the lease of the last run expired, a run that
-		// ended the server or ran past its lease
-		err = Permanent(fmt.Errorf("%d runs failed, the last never ended: its lease expired", job.Failures))
+		// failed often enough before: as the claim counts a lease that
+		// expired, the last run ended its server or ran past its lease
+		err = Permanent(fmt.Errorf("%d runs failed, the last left to its lease", job.Failures))
 	default:
+		ran = true
 		ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
-		err = call(ctx, k.handler, Job{Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts})
+		err = call(ctx, k.handler, Job{
+			Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts, Failures: job.Failures,
+		})
 		cancel()
 	}
 	now := r.now()
 
 	outcome := "done"
+	failures := job.Failures
 	var held bool
 	var settleErr error
 	var perm permanent
+	var wait notYet
 	switch {
 	case err == nil:
 		held, settleErr = r.store.JobDone(job)
 	case !ok:
 		outcome = "unhandled"
-		held, settleErr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), reason(err))
+		held, settleErr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), failures, reason(err))
 	case work.Err() != nil:
 		// the server stops: the next runs it again at once
 		outcome = "stopped"
-		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), reason(err))
-	case errors.As(err, &perm) || job.Failures+1 >= k.opts.MaxAttempts:
-		outcome = "failed"
-		if job.Failures < k.opts.MaxAttempts {
-			// not when the claim gave it up, counted already
-			job.Failures++
-		}
-		held, settleErr = r.store.JobFail(job, now.UnixMilli(), reason(err))
+		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), failures, reason(err))
+	case errors.As(err, &wait) && now.Sub(time.UnixMilli(job.Created)) < k.opts.WaitFor:
+		outcome = "waiting"
+		held, settleErr = r.store.JobRetry(job, now.Add(k.opts.FirstRetry).UnixMilli(), now.UnixMilli(), failures, reason(err))
 	default:
+		if ran {
+			failures++
+		}
+		if errors.As(err, &wait) {
+			err = Permanent(fmt.Errorf("still waiting %s after it was queued: %w", k.opts.WaitFor, err))
+		}
+		if errors.As(err, &perm) || failures >= k.opts.MaxAttempts {
+			outcome = "failed"
+			held, settleErr = r.store.JobFail(job, now.UnixMilli(), failures, reason(err))
+			break
+		}
 		outcome = "retry"
-		job.Failures++
-		next := now.Add(retryDelay(k.opts, job.Failures))
-		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), reason(err))
+		next := now.Add(retryDelay(k.opts, failures))
+		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), failures, reason(err))
 	}
 	r.metrics.runsTotal.WithLabelValues(job.Kind, outcome).Inc()
 	r.metrics.runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
 
 	logger := log.With().Str("kind", job.Kind).Str("key", job.Key).Int("attempt", job.Attempts).
-		Int("failures", job.Failures).Logger()
+		Int("failures", failures).Logger()
 	switch {
 	case settleErr != nil:
 		// left to its lease: run again after it
@@ -468,6 +511,8 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 		logger.Error().Err(err).Msg("jobs: job given up")
 	case outcome == "retry":
 		logger.Warn().Err(err).Msg("jobs: job failed, tried again later")
+	case outcome == "waiting":
+		logger.Debug().Err(err).Msg("jobs: job waits for what it follows")
 	}
 }
 

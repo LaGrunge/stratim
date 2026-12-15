@@ -146,10 +146,10 @@ func TestJobLeaseExpiredTakenAgain(t *testing.T) {
 	held, err := store.JobDone(first[0])
 	require.NoError(t, err)
 	assert.False(t, held)
-	held, err = store.JobRetry(first[0], 5000, 1500, "late")
+	held, err = store.JobRetry(first[0], 5000, 1500, 1, "late")
 	require.NoError(t, err)
 	assert.False(t, held)
-	held, err = store.JobFail(first[0], 1500, "late")
+	held, err = store.JobFail(first[0], 1500, 1, "late")
 	require.NoError(t, err)
 	assert.False(t, held)
 	none, err := store.JobsClaim([]string{"parse"}, 1500, 5000, 1)
@@ -174,8 +174,7 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 
-	jobs[0].Failures = 1
-	held, err := store.JobRetry(jobs[0], 500, 200, "boom")
+	held, err := store.JobRetry(jobs[0], 500, 200, 1, "boom")
 	require.NoError(t, err)
 	require.True(t, held)
 	none, err := store.JobsClaim([]string{"parse"}, 400, 1000, 1)
@@ -188,8 +187,7 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	assert.Equal(t, 1, jobs[0].Failures, "kept as the retry wrote it")
 	assert.Equal(t, "boom", jobs[0].Error)
 
-	jobs[0].Failures = 2
-	held, err = store.JobFail(jobs[0], 600, "given up")
+	held, err = store.JobFail(jobs[0], 600, 2, "given up")
 	require.NoError(t, err)
 	require.True(t, held)
 	none, err = store.JobsClaim([]string{"parse"}, 10000, 20000, 1)
@@ -210,7 +208,7 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	assert.Zero(t, jobs[0].Failures)
 	assert.JSONEq(t, `{"n":2}`, string(jobs[0].Payload))
 	assert.Empty(t, jobs[0].Error)
-	held, err = store.JobFail(jobs[0], 800, "again")
+	held, err = store.JobFail(jobs[0], 800, 1, "again")
 	require.NoError(t, err)
 	require.True(t, held)
 

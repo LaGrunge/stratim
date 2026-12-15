@@ -377,16 +377,18 @@ type JobStore interface {
 	// already: false then. One that failed is queued again with it instead.
 	JobEnqueue(*model.Job) (bool, error)
 	// JobsClaim takes at most limit jobs of kinds due at now, the earliest
-	// first, leasing them until and counting an attempt of each; rows
+	// first, leasing them until and counting an attempt of each, and a
+	// failure of each whose lease expired, in the same write, so that a
+	// run that ends its server each time is still counted; rows
 	// another server is taking are skipped, not waited for.
 	JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error)
 	// JobDone deletes the job its attempt ran.
 	JobDone(*model.Job) (bool, error)
-	// JobRetry puts the job back to wait until runAt, with why it failed
-	// and its Failures.
-	JobRetry(job *model.Job, runAt, now int64, reason string) (bool, error)
-	// JobFail gives the job up, with why and its Failures.
-	JobFail(job *model.Job, now int64, reason string) (bool, error)
+	// JobRetry puts the job back to wait until runAt, with its failures
+	// and why it failed.
+	JobRetry(job *model.Job, runAt, now int64, failures int, reason string) (bool, error)
+	// JobFail gives the job up, with its failures and why.
+	JobFail(job *model.Job, now int64, failures int, reason string) (bool, error)
 	// JobsPurge deletes at most limit jobs failed before, telling how many.
 	JobsPurge(before int64, limit int) (int64, error)
 	// JobsCount tells how many jobs of each state are stored.

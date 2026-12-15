@@ -43,7 +43,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
-	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -207,17 +206,6 @@ func setupJWTSecret(_store store.Store) (string, error) {
 	}
 
 	return jwtSecret, nil
-}
-
-// setupJobs is the runner of the background jobs, every kind handled: a
-// kind is handled here, and its producers are given the runner as a
-// jobs.Enqueuer.
-func setupJobs(s store.Store, registerer prometheus.Registerer) (*jobs.Runner, error) {
-	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
-	if err != nil {
-		return nil, err
-	}
-	return runner, nil
 }
 
 func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s store.Store) (err error) {

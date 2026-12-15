@@ -200,26 +200,26 @@ func (s storage) JobDone(job *model.Job) (bool, error) {
 }
 
 // JobRetry puts the job its attempt ran back to wait until runAt (unix
-// milliseconds), with why it failed and its failures: false if the lease
+// milliseconds), with its failures and why it failed: false if the lease
 // was lost.
-func (s storage) JobRetry(job *model.Job, runAt, now int64, reason string) (bool, error) {
-	return s.jobSettle(job, model.JobPending, runAt, now, reason)
+func (s storage) JobRetry(job *model.Job, runAt, now int64, failures int, reason string) (bool, error) {
+	return s.jobSettle(job, model.JobPending, runAt, now, failures, reason)
 }
 
-// JobFail gives up the job its attempt ran, with why and its failures:
+// JobFail gives up the job its attempt ran, with its failures and why:
 // false if the lease was lost.
-func (s storage) JobFail(job *model.Job, now int64, reason string) (bool, error) {
-	return s.jobSettle(job, model.JobFailed, now, now, reason)
+func (s storage) JobFail(job *model.Job, now int64, failures int, reason string) (bool, error) {
+	return s.jobSettle(job, model.JobFailed, now, now, failures, reason)
 }
 
-func (s storage) jobSettle(job *model.Job, state model.JobState, runAt, now int64, reason string) (bool, error) {
+func (s storage) jobSettle(job *model.Job, state model.JobState, runAt, now int64, failures int, reason string) (bool, error) {
 	held, err := s.jobHeld(func() (int64, error) {
 		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
 			Cols("state", "run_at", "failures", "error", "updated").
-			Update(&model.Job{State: state, RunAt: runAt, Failures: job.Failures, Error: reason, Updated: now})
+			Update(&model.Job{State: state, RunAt: runAt, Failures: failures, Error: reason, Updated: now})
 	})
 	if held {
-		job.State, job.RunAt, job.Error, job.Updated = state, runAt, reason, now
+		job.State, job.RunAt, job.Failures, job.Error, job.Updated = state, runAt, failures, reason, now
 	}
 	return held, err
 }

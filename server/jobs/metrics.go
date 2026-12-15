@@ -51,10 +51,16 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		}),
 	}
 	if reg != nil {
+		var done []prometheus.Collector
 		for _, c := range []prometheus.Collector{m.runsTotal, m.runSeconds, m.claimErrors} {
 			if err := reg.Register(c); err != nil {
+				// none left behind: a registry tried again takes them all
+				for _, d := range done {
+					reg.Unregister(d)
+				}
 				return nil, err
 			}
+			done = append(done, c)
 		}
 	}
 	return m, nil
