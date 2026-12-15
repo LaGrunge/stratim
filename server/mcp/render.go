@@ -229,3 +229,27 @@ func stepLine(s *view.StepView) string {
 	}
 	return line
 }
+
+// checkoutLine tells the other repositories a pipeline checks out, and
+// which moved since the previous pipeline of its line:
+//
+//	checkout: SERVER MariaDB/server@11.8 abc1234 (moved from def5678 since #41) · TOOLS o/tools abc1234
+func checkoutLine(checkouts []view.CheckoutView) string {
+	if len(checkouts) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(checkouts))
+	for _, c := range checkouts {
+		// a name, a repository and a branch the forge has: no line breaks
+		part := oneLine(c.Name) + " " + oneLine(c.Repo)
+		if c.Branch != "" {
+			part += "@" + oneLine(c.Branch)
+		}
+		part += " " + short(c.SHA)
+		if c.Moved {
+			part += fmt.Sprintf(" (moved from %s since #%d)", short(c.PrevSHA), c.PrevNumber)
+		}
+		parts = append(parts, part)
+	}
+	return "checkout: " + strings.Join(parts, " · ")
+}

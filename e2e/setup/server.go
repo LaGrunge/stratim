@@ -102,8 +102,11 @@ type ServerEnv struct {
 	// them in the background and Board keeps the rows of /pulls and /heads,
 	// as the server does.
 	OpenPulls *OpenPulls
-	Pulls     *view.PullSource
-	Board     *view.Board
+	// Remotes are the other repositories of the forge, which workflows
+	// check out.
+	Remotes *Remotes
+	Pulls   *view.PullSource
+	Board   *view.Board
 
 	stopStatuses context.CancelCauseFunc
 	// stopQueue and stopGRPC stop the server's queue and its gRPC service,
@@ -179,7 +182,8 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	statuses := newStatuses(caps)
 	served := &Files{files: files}
 	openPulls := &OpenPulls{}
-	mockForge := newMockForge(t, served, statuses, openPulls)
+	remotes := &Remotes{}
+	mockForge := newMockForge(t, served, statuses, openPulls, remotes)
 	stubHook(mockForge, fixtures.Repo)
 	hooks := &Deliveries{requests: make(map[string]*hookRequest)}
 
@@ -289,6 +293,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 
 		WorkflowEnd: end,
 		OpenPulls:   openPulls,
+		Remotes:     remotes,
 		Pulls:       pulls,
 		Board:       board,
 

@@ -50,7 +50,7 @@ func (f *Files) get() []*forge_types.FileMeta {
 
 // newMockForge builds a MockForge that serves the given files for any
 // config-fetch call, records status reporting, and stubs all other methods safely.
-func newMockForge(t *testing.T, files *Files, statuses *Statuses, pulls *OpenPulls) *forge_mocks.MockForge {
+func newMockForge(t *testing.T, files *Files, statuses *Statuses, pulls *OpenPulls, remotes *Remotes) *forge_mocks.MockForge {
 	t.Helper()
 	m := forge_mocks.NewMockForge(t)
 
@@ -87,11 +87,21 @@ func newMockForge(t *testing.T, files *Files, statuses *Statuses, pulls *OpenPul
 			return pulls.page(r.ID, p.Page, p.PerPage), nil
 		}).Maybe()
 
-	// The head of a branch, for crons.
-	m.On(
-		"BranchHead",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
-	).Return(&model.Commit{SHA: "deadbeef"}, nil).Maybe()
+	// The head of a branch: of a repository the test set in remotes, else
+	// deadbeef, for crons.
+	m.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *model.User, r *model.Repo, branch string) (*model.Commit, error) {
+			if sha, err, ok := remotes.head(r.FullName, branch); ok {
+				return &model.Commit{SHA: sha}, err
+			}
+			return &model.Commit{SHA: "deadbeef"}, nil
+		}).Maybe()
+
+	// The repositories a workflow checks out, as the test set them.
+	m.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *model.User, _ model.ForgeRemoteID, owner, name string) (*model.Repo, error) {
+			return remotes.repo(owner, name)
+		}).Maybe()
 
 	return m
 }
@@ -125,4 +135,62 @@ func (o *OpenPulls) page(repoID int64, page, perPage int) []*model.PullRequest {
 		return nil
 	}
 	return all[from:min(from+perPage, len(all))]
+}
+
+// Remotes are other repositories of the mock forge, which workflows check
+// out: their default branch and the heads of their branches. A test moves
+// a branch with Set; Calls counts what the server asked.
+type Remotes struct {
+	mu       sync.Mutex
+	defaults map[string]string
+	heads    map[string]map[string]string
+	calls    int
+}
+
+// Set makes the repository full name, of the default branch def, have the
+// branches heads (branch → sha).
+func (r *Remotes) Set(full, def string, heads map[string]string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.heads == nil {
+		r.defaults, r.heads = make(map[string]string), make(map[string]map[string]string)
+	}
+	r.defaults[full], r.heads[full] = def, heads
+}
+
+// Calls are the calls the server made of the forge for the repositories.
+func (r *Remotes) Calls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
+}
+
+func (r *Remotes) repo(owner, name string) (*model.Repo, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	full := owner + "/" + name
+	r.calls++
+	if _, ok := r.heads[full]; !ok {
+		return nil, forge_types.ErrRepoNotFound
+	}
+	return &model.Repo{
+		Owner: owner, Name: name, FullName: full, Branch: r.defaults[full],
+		Clone: "https://forge.example.test/" + full + ".git", Visibility: model.VisibilityPublic,
+	}, nil
+}
+
+// head is the head of a branch of a repository the test set; not ok for
+// another repository.
+func (r *Remotes) head(full, branch string) (sha string, err error, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	heads, ok := r.heads[full]
+	if !ok {
+		return "", nil, false
+	}
+	r.calls++
+	if sha, found := heads[branch]; found {
+		return sha, nil, true
+	}
+	return "", forge_types.ErrBranchNotFound, true
 }

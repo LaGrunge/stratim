@@ -103,7 +103,33 @@ type PipelineView struct {
 	URL            string `json:"url"`
 	CommitURL      string `json:"commit_url,omitempty"`
 	PullRequestURL string `json:"pull_request_url,omitempty"`
+	// Checkout are the other repositories the workflows check out, at the
+	// revisions the server resolved when the pipeline was created.
+	Checkout []CheckoutView `json:"checkout,omitempty"`
 } //	@name	PipelineView
+
+// CheckoutView is a repository a pipeline checks out beside its own, at
+// the revision the server resolved when the pipeline was created; every
+// workflow and restart of it gets that one.
+type CheckoutView struct {
+	// Name is the name in the steps' variables: CI_CHECKOUT_<NAME>_SHA.
+	Name string `json:"name"`
+	// Repo is owner/name on the pipeline's forge.
+	Repo string `json:"repo"`
+	// Branch is the branch taken; none for a commit the workflow names.
+	Branch string `json:"branch,omitempty"`
+	// Rule is how the revision was chosen: commit or ref (the workflow names
+	// it), same_branch (the pipeline's), fallback (the workflow's fallback
+	// branch) or default (the repository's default branch); more may come.
+	Rule string `json:"rule"`
+	SHA  string `json:"sha"`
+	// PrevSHA and PrevNumber are the revision the previous pipeline of the
+	// line (the same pull request, cron, or branch and event) had of the
+	// same repository and branch; Moved tells it differs.
+	PrevSHA    string `json:"prev_sha,omitempty"`
+	PrevNumber int64  `json:"prev_number,omitempty"`
+	Moved      bool   `json:"moved,omitempty"`
+} //	@name	CheckoutView
 
 // StepView is a step as API v2 tells of it, named as the events name it.
 type StepView struct {
@@ -270,6 +296,15 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 	if p.PullRequest != "" {
 		// a forge links the pull request of a pull request pipeline
 		v.PullRequestURL = p.ForgeURL
+	}
+	for _, c := range p.Checkout {
+		if c == nil {
+			continue
+		}
+		v.Checkout = append(v.Checkout, CheckoutView{
+			Name: c.Name, Repo: c.Repo, Branch: c.Branch, Rule: c.Rule, SHA: c.SHA,
+			PrevSHA: c.PrevSHA, PrevNumber: c.PrevNumber, Moved: c.Moved,
+		})
 	}
 	for _, e := range p.Errors {
 		switch {

@@ -7022,6 +7022,40 @@ const docTemplate = `{
                 }
             }
         },
+        "CheckoutView": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is the branch taken; none for a commit the workflow names.",
+                    "type": "string"
+                },
+                "moved": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name is the name in the steps' variables: CI_CHECKOUT_\u003cNAME\u003e_SHA.",
+                    "type": "string"
+                },
+                "prev_number": {
+                    "type": "integer"
+                },
+                "prev_sha": {
+                    "description": "PrevSHA and PrevNumber are the revision the previous pipeline of the\nline (the same pull request, cron, or branch and event) had of the\nsame repository and branch; Moved tells it differs.",
+                    "type": "string"
+                },
+                "repo": {
+                    "description": "Repo is owner/name on the pipeline's forge.",
+                    "type": "string"
+                },
+                "rule": {
+                    "description": "Rule is how the revision was chosen: commit or ref (the workflow names\nit), same_branch (the pipeline's), fallback (the workflow's fallback\nbranch) or default (the repository's default branch); more may come.",
+                    "type": "string"
+                },
+                "sha": {
+                    "type": "string"
+                }
+            }
+        },
         "CommitWaitResult": {
             "type": "object",
             "properties": {
@@ -8303,6 +8337,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "checkout": {
+                    "description": "Checkout are the other repositories the workflows check out, at the\nrevisions resolved when the pipeline was created; a restart keeps\nthem.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.CheckoutRepo"
+                    }
+                },
                 "commit": {
                     "type": "string"
                 },
@@ -8550,6 +8591,13 @@ const docTemplate = `{
                     "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
                 },
+                "checkout": {
+                    "description": "Checkout are the other repositories the workflows check out, at the\nrevisions the server resolved when the pipeline was created.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CheckoutView"
+                    }
+                },
                 "commit": {
                     "type": "string"
                 },
@@ -8669,6 +8717,13 @@ const docTemplate = `{
                 "branch": {
                     "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
+                },
+                "checkout": {
+                    "description": "Checkout are the other repositories the workflows check out, at the\nrevisions the server resolved when the pipeline was created.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CheckoutView"
+                    }
                 },
                 "commit": {
                     "type": "string"
@@ -10731,6 +10786,52 @@ const docTemplate = `{
                 "RequireApprovalPullRequests",
                 "RequireApprovalAllEvents"
             ]
+        },
+        "model.CheckoutRepo": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is the branch taken; none for a commit asked for.",
+                    "type": "string"
+                },
+                "fallback": {
+                    "type": "string"
+                },
+                "moved": {
+                    "description": "Moved is a revision other than the previous pipeline's.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name is the name the steps' variables have of it, as the first\nworkflow that asked named it.",
+                    "type": "string"
+                },
+                "prev_number": {
+                    "type": "integer"
+                },
+                "prev_sha": {
+                    "description": "PrevSHA and PrevNumber are the revision of the same repository and\nbranch the previous pipeline of the line had (the same pull request,\ncron, or branch and event); none if it had none.",
+                    "type": "string"
+                },
+                "ref": {
+                    "description": "Ref and Fallback are what the workflow asked: with Repo, they are\nwhat the revision is resolved once for.",
+                    "type": "string"
+                },
+                "remote": {
+                    "description": "Remote is the URL to clone.",
+                    "type": "string"
+                },
+                "repo": {
+                    "description": "Repo is owner/name.",
+                    "type": "string"
+                },
+                "rule": {
+                    "description": "Rule is how the revision was chosen, see CheckoutRuleCommit.",
+                    "type": "string"
+                },
+                "sha": {
+                    "type": "string"
+                }
+            }
         },
         "model.ForgeType": {
             "type": "string",

@@ -829,6 +829,35 @@ By default Woodpecker is automatically adding a clone step. This clone step can 
 skip_clone: true
 ```
 
+## `checkout`
+
+Other repositories the workflow builds with, beside its own. The server resolves the revision of each once, when the pipeline is created: every workflow of the pipeline, a workflow that runs after the branch moved, an approval and a restart get the same commit. A new run takes the heads of then.
+
+```yaml
+checkout:
+  - repo: MariaDB/server # owner/name on the forge of the pipeline's repository
+    fallback: '11.8' # the branch taken when the repository has none of the pipeline's
+  - repo: mariadb-corporation/tools
+    name: tools # the name in the variables; the repository's name if left out
+    ref: ${TOOLS_REF} # a branch or a 40-hex commit, in place of the rule
+```
+
+The revision of a repository is the commit `ref` names; else the head of the first branch it has of: the pipeline's branch (for a pull request its source, then its target), `fallback`, its default branch. A `ref` it has not, a repository that is not found, or a forge that does not answer stops the pipeline with an error: it never runs on another revision. Only public repositories can be checked out yet. A workflow may list 10.
+
+Every step, plugins too, gets `CI_CHECKOUT_<NAME>_SHA`, `_REF` (the branch, or the commit), `_REMOTE` (the URL to clone) and `_REPO`, `<NAME>` the `name` or the repository's name upper-cased, with `-` and `.` made `_`. The steps clone what they need:
+
+```yaml
+steps:
+  - name: clone-server
+    image: alpine/git
+    commands:
+      - git init /src/server && cd /src/server
+      - git fetch --depth 1 "$CI_CHECKOUT_SERVER_REMOTE" "$CI_CHECKOUT_SERVER_SHA"
+      - git checkout FETCH_HEAD
+```
+
+The API v2 pipeline and `ci_status` tell each revision, and which moved since the previous pipeline of the same pull request, cron, or branch and event.
+
 ## `timeout`
 
 A workflow that runs longer than its `timeout` is stopped: it, the steps it stopped and its pipeline end as `timeout`, not `killed` as after a cancel, unless a kill or an error takes priority; steps it never started end as `canceled`. An agent from before the `timeout` status reports a workflow timeout as `killed`. It takes the place of the [repository's timeout](./75-project-settings.md#timeout), which is also its ceiling: a config can make a workflow's limit shorter, not longer. Give a long workflow room by raising the repository's timeout, and the quick ones a shorter `timeout` of their own. A duration (`90s`, `1h30m`) is rounded up to whole minutes; a number is minutes.

@@ -151,13 +151,13 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 		}
 	}
 	var tried []string
-	for _, cand := range candidates {
-		if cand.branch == "" || slices.Contains(tried, cand.branch) {
+	for _, next := range candidates {
+		if next.branch == "" || slices.Contains(tried, next.branch) {
 			continue
 		}
-		tried = append(tried, cand.branch)
+		tried = append(tried, next.branch)
 		commit, err := retryForge(ctx, func() (*model.Commit, error) {
-			return r.forge.BranchHead(ctx, r.user, repo, cand.branch)
+			return r.forge.BranchHead(ctx, r.user, repo, next.branch)
 		})
 		if errors.Is(err, forge_types.ErrBranchNotFound) {
 			continue
@@ -165,7 +165,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 		if err != nil {
 			return forgeError(c.Repo, err)
 		}
-		c.SHA, c.Branch, c.Rule = commit.SHA, cand.branch, cand.rule
+		c.SHA, c.Branch, c.Rule = commit.SHA, next.branch, next.rule
 		return nil
 	}
 	return fmt.Errorf("%s has no branch %s", c.Repo, strings.Join(tried, ", "))
