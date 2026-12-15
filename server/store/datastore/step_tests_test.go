@@ -111,7 +111,7 @@ func TestStepTests(t *testing.T) {
 // A step has the tests of each framework its log told, and the durations
 // of a full run, far more than 64 KiB, kept whole.
 func TestStepTestsFrameworksAndDurations(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Step), new(model.StepTests), new(model.TestResult))
+	store, closer := newTestStore(t, new(model.Step), new(model.StepTests), new(model.TestResult), new(model.Workflow))
 	defer closer()
 	_, err := store.engine.Insert(&model.Step{ID: 11, PipelineID: 1, PPID: 1, PID: 2, UUID: "s11", Name: "mtr"})
 	require.NoError(t, err)
@@ -137,4 +137,74 @@ func TestStepTestsFrameworksAndDurations(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, data, stored.Durations, "byte for byte")
+}
+
+// The history of a test: its runs in the steps of the repo of the same
+// step and workflow names, up to the step, the newest first; passed where
+// the step has no row of it.
+func TestTestHistory(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult))
+	defer closer()
+
+	stepOf := func(id, pipeline int64, workflow, step string) *model.Step {
+		if workflow != "" {
+			_, err := store.engine.Insert(&model.Workflow{PipelineID: pipeline, PID: 1, Name: workflow})
+			require.NoError(t, err)
+		}
+		_, err := store.engine.Insert(&model.Step{ID: id, PipelineID: pipeline, PPID: 1, PID: 2, UUID: fmt.Sprint("s", id), Name: step})
+		require.NoError(t, err)
+		return &model.Step{ID: id, PipelineID: pipeline, PPID: 1, Name: step}
+	}
+	read := func(s *model.Step, repo int64, framework string, results ...*model.TestResult) {
+		for _, r := range results {
+			r.PipelineID, r.RepoID, r.Framework = s.PipelineID, repo, framework
+		}
+		require.NoError(t, store.StepTestsSave(t.Context(), s.ID,
+			[]*model.StepTests{{PipelineID: s.PipelineID, RepoID: repo, Framework: framework, Total: 2, Created: s.ID}}, results))
+	}
+	for n := int64(1); n <= 12; n++ {
+		_, err := store.engine.Insert(&model.Pipeline{ID: n, RepoID: 7, Number: n})
+		require.NoError(t, err)
+	}
+	_, err := store.engine.Insert(&model.Pipeline{ID: 19, RepoID: 8, Number: 1})
+	require.NoError(t, err)
+
+	read(stepOf(11, 1, "ubuntu", "mtr"), 7, "mtr", &model.TestResult{Name: "main.xa", Status: model.TestFailed, Runs: 2, Line: 40})
+	read(stepOf(12, 2, "ubuntu", "mtr"), 7, "mtr")
+	read(stepOf(13, 3, "rocky", "mtr"), 7, "mtr", &model.TestResult{Name: "main.xa", Status: model.TestFailed})
+	read(stepOf(14, 4, "ubuntu", "unit"), 7, "mtr", &model.TestResult{Name: "main.xa", Status: model.TestFailed})
+	read(stepOf(15, 5, "ubuntu", "mtr"), 7, "mtr", &model.TestResult{Name: "main.xa", Status: model.TestFlaky, Runs: 2, Line: 7})
+	stepOf(16, 6, "ubuntu", "mtr") // not read
+	read(stepOf(29, 19, "ubuntu", "mtr"), 8, "mtr", &model.TestResult{Name: "main.xa", Status: model.TestFailed})
+	// steps of no workflow, and one of another framework whose test has the same name
+	read(stepOf(17, 7, "", "mtr"), 7, "mtr", &model.TestResult{Name: "main.xa", Status: model.TestFailed, Line: 3})
+	read(stepOf(18, 8, "", "mtr"), 7, "mtr")
+	read(stepOf(20, 10, "ubuntu", "mtr"), 7, "gtest", &model.TestResult{Name: "main.xa", Status: model.TestFailed, Line: 9})
+
+	saved, err := store.StepTestsOfStep(15)
+	require.NoError(t, err)
+	require.Len(t, saved, 1)
+	assert.Equal(t, []string{"mtr", "ubuntu"}, []string{saved[0].StepName, saved[0].Workflow}, "the names, kept as the step was read")
+	saved, err = store.StepTestsOfStep(17)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"mtr", ""}, []string{saved[0].StepName, saved[0].Workflow}, "no workflow")
+
+	history := func(step int64, workflow, framework string, limit int) []string {
+		runs, err := store.TestHistory(model.TestHistoryKey{
+			RepoID: 7, StepID: step, StepName: "mtr", Workflow: workflow, Framework: framework, Name: "main.xa",
+		}, limit)
+		require.NoError(t, err)
+		got := []string{}
+		for _, r := range runs {
+			got = append(got, fmt.Sprintf("#%d %s %d", r.Number, r.Status, r.Line))
+		}
+		return got
+	}
+	assert.Equal(t, []string{"#5 flaky 7", "#2 passed 0", "#1 failed 40"}, history(15, "ubuntu", "mtr", 10),
+		"the same step and workflow of the repo, up to the step, the newest first")
+	assert.Equal(t, []string{"#5 flaky 7", "#2 passed 0"}, history(15, "ubuntu", "mtr", 2), "the newest, to the limit")
+	assert.Equal(t, []string{"#5 flaky 7", "#2 passed 0", "#1 failed 40"}, history(15, "ubuntu", "mtr", 3), "the limit, all")
+	assert.Equal(t, []string{"#8 passed 0", "#7 failed 3"}, history(18, "", "mtr", 10), "steps of no workflow, of each other")
+	assert.Equal(t, []string{"#10 failed 9"}, history(20, "ubuntu", "gtest", 10), "another framework: its own results")
+	assert.Empty(t, history(12, "ubuntu", "gtest", 10), "no run of the framework up to the step")
 }

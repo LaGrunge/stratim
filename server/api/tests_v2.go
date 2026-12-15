@@ -101,3 +101,46 @@ func testsV2(c *gin.Context, views *view.Service, q view.TestsQuery) {
 	session.SetBotAuditResolved(c, q.StepID, page.PipelineID, page.RepoID)
 	writeTagged(c, page, view.ETagOf(page))
 }
+
+// StepTestHistoryV2 tells the history of a test of a step.
+//
+//	@Summary		Get the history of a test
+//	@Description	The runs of the test of the name in the steps of the repo named as the step and its workflow, of
+//	@Description	the framework (the step's first by default), up to the step, the newest first. A run is passed when the step's tests were
+//	@Description	read and the test was not among those that did not pass: it passed, or did not run.
+//	@Router			/v2/steps/{step_id}/tests/history [get]
+//	@Produce		json
+//	@Success		200	{object}	view.TestHistoryPage
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			step_id			path	int		true	"the id of the step"
+//	@Param			name			query	string	true	"the test, as the tests of the step name it"
+//	@Param			framework		query	string	false	"the framework that ran the test, as its result gives it"
+//	@Param			limit			query	int		false	"the most runs, 20 by default, 100 at most"
+func StepTestHistoryV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := stepIDParam(c)
+		if !ok {
+			return
+		}
+		limit := 0
+		if s := c.Query("limit"); s != "" {
+			var err error
+			if limit, err = strconv.Atoi(s); err != nil || limit <= 0 {
+				abortV2f(c, view.Invalid, "limit: want a number above 0")
+				return
+			}
+		}
+		page, err := views.TestHistory(v2Access(c), id, c.Query("name"), c.Query("framework"), limit)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		session.SetBotAuditResolved(c, id, page.PipelineID, page.RepoID)
+		writeTagged(c, page, view.ETagOf(page))
+	}
+}

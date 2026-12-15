@@ -1270,6 +1270,67 @@
         }
       }
     },
+    "/v2/steps/{step_id}/tests/history": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "framework",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/TestHistoryPage"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/wait": {
       "get": {
         "produces": [
@@ -3118,11 +3179,40 @@
         }
       }
     },
+    "TestHistoryPage": {
+      "type": "object",
+      "properties": {
+        "framework": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TestRunSummary"
+          }
+        },
+        "step_id": {
+          "type": "integer"
+        }
+      }
+    },
     "TestResultSummary": {
       "type": "object",
       "properties": {
         "duration_ms": {
           "type": "integer"
+        },
+        "framework": {
+          "type": "string"
         },
         "line": {
           "type": "integer"
@@ -3132,6 +3222,32 @@
         },
         "name": {
           "type": "string"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "TestRunSummary": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
         },
         "runs": {
           "type": "integer"

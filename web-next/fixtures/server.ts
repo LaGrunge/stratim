@@ -44,6 +44,7 @@ import {
   lineOf,
   logs,
   logSpec,
+  type LogSpec,
   MTR_CAUSE_TITLE,
   SHAPES,
 } from './data.ts';
@@ -770,6 +771,39 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (!p) return notFound(req, res);
     return send(req, res, 200, { ...summary(p), event_id: nextId - 1 }, { 'X-Stratim-Event-ID': String(nextId - 1) });
   }
+  if ((m = /^\/api\/v2\/pipelines\/(\d+)\/tests$/.exec(path))) {
+    const p = pipelines.get(Number(m[1]));
+    if (!p) return notFound(req, res);
+    const pages = p.workflows.flatMap((w) => w.steps).map((s) => testsOf(s, logs.get(s.id)));
+    const keys = ['total', 'passed', 'failed', 'flaky', 'skipped', 'disabled', 'duration_ms'];
+    const total = Object.fromEntries(keys.map((k) => [k, pages.reduce((a, x) => a + (x.total[k] ?? 0), 0)]));
+    const status = u.searchParams.get('status') || 'failed,flaky';
+    const want = status === 'all' ? ['failed', 'flaky', 'skipped', 'disabled'] : status.split(',');
+    const limit = Number(u.searchParams.get('limit') || 200);
+    const results = pages.flatMap((x) => x.results).filter((r) => want.includes(r.status));
+    return send(req, res, 200, {
+      pipeline_id: p.id,
+      repo_id: 1,
+      steps: pages.flatMap((x) => x.steps),
+      results: results.slice(0, limit),
+      total,
+      more: results.length > limit,
+    });
+  }
+  if ((m = /^\/api\/v2\/steps\/(\d+)\/tests(\/history)?$/.exec(path))) {
+    const step = stepById(Number(m[1]));
+    if (!step) return notFound(req, res);
+    const page = testsOf(step, logs.get(step.id));
+    if (m[2]) {
+      const name = u.searchParams.get('name') ?? '';
+      if (!name)
+        return send(req, res, 400, { error: { code: 'invalid_request', message: 'name: want a test', param: 'name' } });
+      return send(req, res, 200, testHistoryOf(step, page, name));
+    }
+    const status = u.searchParams.get('status') || 'failed,flaky';
+    const want = status === 'all' ? ['failed', 'flaky', 'skipped', 'disabled'] : status.split(',');
+    return send(req, res, 200, { ...page, results: page.results.filter((r) => want.includes(r.status)) });
+  }
   if ((m = /^\/api\/v2\/steps\/(\d+)\/(explain|log|log\/meta)$/.exec(path))) {
     const step = stepById(Number(m[1]));
     if (!step || !logs.has(step.id)) return notFound(req, res);
@@ -870,3 +904,105 @@ createServer((req, res) => {
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`fixture API on http://127.0.0.1:${PORT}${STATIC ? ` serving ${STATIC}` : ''}`);
 });
+
+// ---------- tests ----------
+
+interface FixtureTests {
+  pipeline_id: number;
+  repo_id: number;
+  steps: Record<string, unknown>[];
+  results: {
+    step_id: number;
+    name: string;
+    status: string;
+    runs: number;
+    line: number;
+    message?: string;
+    duration_ms?: number;
+    framework?: string;
+  }[];
+  total: Record<string, number>;
+}
+
+/**
+ * The tests of a step: an MTR step that ended has 467 tests, the one its
+ * cause names failed and one flaky when it failed; other steps have none.
+ */
+function testsOf(step: Step, spec: LogSpec | undefined): FixtureTests {
+  const none: FixtureTests = {
+    pipeline_id: 0,
+    repo_id: 1,
+    steps: [],
+    results: [],
+    total: { total: 0, passed: 0, failed: 0, flaky: 0, skipped: 0, disabled: 0, duration_ms: 0 },
+  };
+  if (!spec || spec.kind !== 'mtr' || step.status === 'running' || step.status === 'pending') return none;
+  const results: FixtureTests['results'] = [];
+  if (spec.causeLine) {
+    results.push({
+      step_id: step.id,
+      name: 'columnstore/bugfixes.mcol-5512',
+      status: 'failed',
+      runs: 2,
+      line: spec.causeLine,
+      message: 'result content mismatch',
+      framework: 'mtr',
+    });
+    results.push({
+      step_id: step.id,
+      name: "columnstore/basic.mcol-4740 'innodb'",
+      status: 'flaky',
+      runs: 2,
+      line: Math.max(1, spec.causeLine - 1200),
+      duration_ms: 4210,
+    });
+  }
+  for (let i = 0; i < 9; i++)
+    results.push({
+      step_id: step.id,
+      name: `columnstore/${spec.suite}.big-${String(i + 1).padStart(2, '0')}`,
+      status: 'skipped',
+      runs: 0,
+      line: 40 + i,
+      message: 'Need --big-test',
+    });
+  results.push({
+    step_id: step.id,
+    name: `columnstore/${spec.suite}.mcol-1000`,
+    status: 'disabled',
+    runs: 0,
+    line: 60,
+    message: 'MCOL-1000',
+  });
+  const failed = results.filter((r) => r.status === 'failed').length;
+  const flaky = results.filter((r) => r.status === 'flaky').length;
+  const counts = {
+    total: 467,
+    passed: 467 - failed - flaky - 10,
+    failed,
+    flaky,
+    skipped: 9,
+    disabled: 1,
+    duration_ms: spec.seconds * 1000,
+  };
+  return {
+    pipeline_id: 0,
+    repo_id: 1,
+    steps: [{ step_id: step.id, framework: 'mtr', ...counts }],
+    results,
+    total: counts,
+  };
+}
+
+/** The history of a test: twenty runs, the step's own the first, failing now and then before. */
+function testHistoryOf(step: Step, page: FixtureTests, name: string) {
+  const own = page.results.find((r) => r.name === name);
+  const runs = Array.from({ length: 20 }, (_, i) => ({
+    step_id: step.id - i * 1000,
+    pipeline_id: 0 - i,
+    number: 30 - i,
+    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : 'passed',
+    created_at: new Date(Date.now() - i * 86_400_000).toISOString(),
+  }));
+  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: 'mtr', runs };
+}

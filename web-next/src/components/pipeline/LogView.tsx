@@ -24,6 +24,7 @@ import { useQueries } from '@tanstack/react-query';
 import { LOG_PAGE, q } from '../../lib/api/client';
 import type { LogLine } from '../../lib/api/types';
 import type { LineRange } from '../../lib/model/pipelineSearch';
+import { paint, type Matcher } from '../../lib/paint';
 import { markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
 import './LogView.css';
@@ -35,8 +36,6 @@ export interface LogHandle {
   goTo: (line: number) => void;
   centerLine: () => number;
 }
-
-export type Matcher = (text: string) => [number, number] | undefined;
 
 export const pageOf = (line: number) => Math.floor((line - 1) / LOG_PAGE);
 
@@ -274,42 +273,6 @@ function ts(s: number): string {
 
 // Log text is data: drawn as text, never as markup, with a few colors for
 // what MTR, gtest and diffs print.
-const PASS = /\[ (pass|ok|OK) \]/;
-const FAIL = /\[ (fail|FAILED) \]|\[  FAILED  \]/;
-
-export function paint(text: string, match?: Matcher): React.ReactNode {
-  const m = match?.(text);
-  if (m)
-    return (
-      <>
-        {text.slice(0, m[0])}
-        <mark>{text.slice(m[0], m[1])}</mark>
-        {text.slice(m[1])}
-      </>
-    );
-  const f = FAIL.exec(text);
-  if (f)
-    return (
-      <>
-        {text.slice(0, f.index)}
-        <span className="f">{f[0]}</span>
-        {text.slice(f.index + f[0].length)}
-      </>
-    );
-  const p = PASS.exec(text);
-  if (p)
-    return (
-      <>
-        {text.slice(0, p.index)}
-        <span className="p">{p[0]}</span>
-        {text.slice(p.index + p[0].length)}
-      </>
-    );
-  if (text.startsWith('@@')) return <span className="hk">{text}</span>;
-  if (text.startsWith('-') && !text.startsWith('---')) return <span className="rm">{text}</span>;
-  if (text.startsWith('+') && !text.startsWith('+++')) return <span className="ad">{text}</span>;
-  return text;
-}
 
 const ERR = /error|mismatch|fatal/i;
 

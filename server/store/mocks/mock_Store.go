@@ -8881,6 +8881,74 @@ func (_c *MockStore_TaskSetQueued_Call) RunAndReturn(run func(id string, queued 
 	return _c
 }
 
+// TestHistory provides a mock function for the type MockStore
+func (_mock *MockStore) TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error) {
+	ret := _mock.Called(key, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TestHistory")
+	}
+
+	var r0 []*model.TestRun
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.TestHistoryKey, int) ([]*model.TestRun, error)); ok {
+		return returnFunc(key, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.TestHistoryKey, int) []*model.TestRun); ok {
+		r0 = returnFunc(key, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.TestRun)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.TestHistoryKey, int) error); ok {
+		r1 = returnFunc(key, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_TestHistory_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TestHistory'
+type MockStore_TestHistory_Call struct {
+	*mock.Call
+}
+
+// TestHistory is a helper method to define mock.On call
+//   - key model.TestHistoryKey
+//   - limit int
+func (_e *MockStore_Expecter) TestHistory(key any, limit any) *MockStore_TestHistory_Call {
+	return &MockStore_TestHistory_Call{Call: _e.mock.On("TestHistory", key, limit)}
+}
+
+func (_c *MockStore_TestHistory_Call) Run(run func(key model.TestHistoryKey, limit int)) *MockStore_TestHistory_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 model.TestHistoryKey
+		if args[0] != nil {
+			arg0 = args[0].(model.TestHistoryKey)
+		}
+		var arg1 int
+		if args[1] != nil {
+			arg1 = args[1].(int)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_TestHistory_Call) Return(testRuns []*model.TestRun, err error) *MockStore_TestHistory_Call {
+	_c.Call.Return(testRuns, err)
+	return _c
+}
+
+func (_c *MockStore_TestHistory_Call) RunAndReturn(run func(key model.TestHistoryKey, limit int) ([]*model.TestRun, error)) *MockStore_TestHistory_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TestResultsFind provides a mock function for the type MockStore
 func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error) {
 	ret := _mock.Called(stepIDs, statuses, limit)

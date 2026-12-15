@@ -26,7 +26,7 @@ import { aroundLines, aroundWindow } from '../../lib/model/around';
 import { useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { Glyph, Icon } from '../glyphs';
-import { paint } from './LogView';
+import { paint } from '../../lib/paint';
 import './CauseCard.css';
 
 /**

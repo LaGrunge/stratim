@@ -38,9 +38,10 @@ import { useCopy } from '../../lib/clipboard';
 import { useShortcuts } from '../../lib/hooks';
 import { Glyph, Icon } from '../glyphs';
 import { LogView, pageOf, type LogHandle } from './LogView';
+import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import './StepPanel.css';
 
-const TABS = ['Log', 'Details'] as const;
+const TABS = ['Log', 'Tests', 'Details'] as const;
 type Tab = (typeof TABS)[number];
 /** Lines "Copy lines" copies at most. */
 export const MAX_COPY_LINES = 5000;
@@ -53,6 +54,7 @@ export function StepPanel({
   groups,
   sameIn,
   lines,
+  initialTab,
   onClose,
   wide,
   onWide,
@@ -66,12 +68,14 @@ export function StepPanel({
   sameIn: Step[];
   /** the URL's L: a line or a range */
   lines?: string;
+  /** the tab to open at: Tests, from the pipeline's tests entry */
+  initialTab?: Tab;
   onClose: () => void;
   wide: boolean;
   onWide: () => void;
   now: number;
 }) {
-  const [tab, setTab] = useState<Tab>('Log');
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'Log');
   const kind = stepKind(step);
   const running = !TERMINAL.has(kind);
   const qc = useQueryClient();
@@ -86,6 +90,19 @@ export function StepPanel({
   }, [qc, running, step.id]);
 
   useShortcuts({ z: onWide, ...(wide ? { Escape: onClose } : {}) });
+
+  // the tests of a step that ended: the tab shows only when its log told some, or is being read
+  const tests = useStepTests(step, kind, 'problems', now);
+  const hasTests = tests.state === 'read' || tests.state === 'reading';
+  useEffect(() => {
+    if (tab === 'Tests' && !hasTests && tests.state !== 'running' && tests.q.isSuccess) setTab('Log');
+  }, [tab, hasTests, tests.state, tests.q.isSuccess]);
+  const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
+  // a test's line opens the Log tab there
+  const openLine = (n: number) => {
+    setTab('Log');
+    void navigate({ search: (s) => ({ ...s, tab: undefined, L: String(n) }) });
+  };
 
   const secs = stepSeconds(step, now);
   return (
@@ -118,7 +135,7 @@ export function StepPanel({
         </button>
       </div>
       <div className="tabs" role="tablist">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t !== 'Tests' || hasTests).map((t) => (
           <button
             key={t}
             role="tab"
@@ -127,11 +144,14 @@ export function StepPanel({
             onClick={() => setTab(t)}
           >
             {t}
+            {t === 'Tests' && <TestsLabel page={tests.q.data} reading={tests.state === 'reading'} />}
           </button>
         ))}
       </div>
       {tab === 'Details' ? (
         <Details step={step} kind={kind} cause={cause} now={now} />
+      ) : tab === 'Tests' ? (
+        <TestsTab step={step} kind={kind} now={now} onLine={openLine} />
       ) : (
         <LogTab
           p={p}

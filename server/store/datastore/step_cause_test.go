@@ -89,7 +89,7 @@ func TestStepCauses(t *testing.T) {
 }
 
 func TestStepCauseTitleFits(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult))
+	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.Workflow))
 	defer closer()
 
 	step := &model.Step{ID: 5, PipelineID: 1, UUID: "s5", Name: "test"}
@@ -106,7 +106,7 @@ func TestStepCauseTitleFits(t *testing.T) {
 }
 
 func TestStepCauseSaveEndsWithItsContext(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult))
+	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.Workflow))
 	defer closer()
 
 	ctx, cancel := context.WithCancelCause(t.Context())
