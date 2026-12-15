@@ -20,7 +20,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
 	"go.uber.org/multierr"
 
@@ -464,11 +463,11 @@ func lintCheckoutClone(config *WorkflowConfig, i int) error {
 		if !checkoutPath.MatchString(c.Path) {
 			err = multierr.Append(err, newLinterError("`path` must be relative to the workspace base, with no . or .. segments, not "+strconv.Quote(c.Path), config.File, field+".path", false))
 		}
-		if ws := path.Clean(config.Workflow.Workspace.Path); config.Workflow.Workspace.Path != "" && (ws == c.Path || strings.HasPrefix(c.Path+"/", ws+"/")) {
+		if ws := path.Clean(config.Workflow.Workspace.Path); config.Workflow.Workspace.Path != "" && types.PathWithin(c.Path, ws) {
 			err = multierr.Append(err, newLinterError("`path` "+strconv.Quote(c.Path)+" is the workspace or inside it: the workflow's own repository is cloned there", config.File, field+".path", false))
 		}
 		for j, o := range config.Workflow.Checkout[:i] {
-			if o.Path != "" && (o.Path == c.Path || strings.HasPrefix(c.Path+"/", o.Path+"/") || strings.HasPrefix(o.Path+"/", c.Path+"/")) {
+			if o.Path != "" && (types.PathWithin(c.Path, o.Path) || types.PathWithin(o.Path, c.Path)) {
 				err = multierr.Append(err, newLinterError(fmt.Sprintf("`path` %q and checkout[%d]'s %q overlap", c.Path, j, o.Path), config.File, field+".path", false))
 			}
 		}

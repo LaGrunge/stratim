@@ -102,6 +102,23 @@ func (s CheckoutSubmodules) IsZero() bool { return !s.Init && len(s.Skip) == 0 }
 
 var notEnvChar = regexp.MustCompile(`[^A-Z0-9_]`)
 
+// CheckoutPathPattern is a checkout's path, and a submodule's to skip: a
+// relative path of plain segments, without dot segments, spaces or a
+// leading slash.
+// The schema spells the same.
+const CheckoutPathPattern = `^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`
+
+// CheckoutEnvPrefix starts the steps' variables of the checkout named
+// envName: CI_CHECKOUT_<NAME>_SHA, _REF, _REMOTE and _REPO.
+func CheckoutEnvPrefix(envName string) string {
+	return "CI_CHECKOUT_" + envName + "_"
+}
+
+// PathWithin tells whether the slash path p is dir or lies inside it.
+func PathWithin(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, dir+"/")
+}
+
 // EnvName is the part of the steps' variables that names the checkout:
 // Name, or the repository's name, upper-cased, with any other character
 // than a letter, a digit or _ made _.

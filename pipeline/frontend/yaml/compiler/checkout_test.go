@@ -86,18 +86,22 @@ func TestCheckoutStage(t *testing.T) {
 	server, tools := conf.Stages[0].Steps[0], conf.Stages[0].Steps[1]
 	assert.Equal(t, backend_types.StepTypeCommands, server.Type)
 	assert.Equal(t, "git-plugin", server.Image)
-	assert.Equal(t, "/mdb/server", server.Environment["CHECKOUT_DIR"])
+	assert.Equal(t, "server", server.Environment["CHECKOUT_PATH"])
+	assert.Equal(t, "server/storage/columnstore/columnstore", server.Environment["CHECKOUT_WORKSPACE_PATH"])
+	assert.Equal(t, "/mdb/server/storage/columnstore/columnstore", server.Environment["CI_WORKSPACE"])
 	assert.Equal(t, "https://example.com/m/server.git", server.Environment["CHECKOUT_REMOTE"])
 	assert.Equal(t, serverSHA, server.Environment["CHECKOUT_SHA"])
 	assert.Equal(t, "1", server.Environment["CHECKOUT_DEPTH"])
 	assert.Equal(t, "true", server.Environment["CHECKOUT_SUBMODULES"])
-	// the workflow's own repository lies in the server: its submodule is left out
-	assert.Equal(t, "wsrep-lib storage/columnstore/columnstore", server.Environment["CHECKOUT_SUBMODULES_SKIP"])
+	assert.Equal(t, "wsrep-lib", server.Environment["CHECKOUT_SUBMODULES_SKIP"])
+	// the workflow's own repository lies in the server: the script leaves its place out
+	assert.Equal(t, "storage/columnstore/columnstore", server.Environment["CHECKOUT_OWN"])
 	// a public repository: the pipeline's credentials stay with its own clone
 	assert.NotContains(t, server.Environment, "CI_NETRC_PASSWORD")
 	assert.Contains(t, conf.Stages[1].Steps[0].Environment, "CI_NETRC_PASSWORD")
 
-	assert.Equal(t, "/mdb/tools", tools.Environment["CHECKOUT_DIR"])
+	assert.Equal(t, "tools", tools.Environment["CHECKOUT_PATH"])
+	assert.Empty(t, tools.Environment["CHECKOUT_OWN"])
 	assert.Equal(t, "0", tools.Environment["CHECKOUT_DEPTH"])
 	assert.Equal(t, "false", tools.Environment["CHECKOUT_SUBMODULES"])
 	assert.Empty(t, tools.Environment["CHECKOUT_SUBMODULES_SKIP"])
@@ -133,6 +137,18 @@ func TestCheckoutStageClones(t *testing.T) {
 			}
 		}
 	})
+	t.Run("none not resolved, as with no server", func(t *testing.T) {
+		w := checkoutWorkflow()
+		w.Checkout = append(w.Checkout[:0], yaml_types.Checkout{Repo: "o/other", Path: "other"})
+		conf, err := checkoutCompiler().Compile(w)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"clone"}, stepNames(conf.Stages[0]))
+	})
+	t.Run("a variable of a run does not name another revision", func(t *testing.T) {
+		conf, err := checkoutCompiler(WithNonPluginEnviron(map[string]string{"CI_CHECKOUT_SERVER_SHA": "other"})).Compile(checkoutWorkflow())
+		require.NoError(t, err)
+		assert.Equal(t, serverSHA, conf.Stages[2].Steps[0].Environment["CI_CHECKOUT_SERVER_SHA"])
+	})
 	t.Run("none without a path", func(t *testing.T) {
 		w := checkoutWorkflow()
 		w.Checkout = w.Checkout[2:]
@@ -144,11 +160,9 @@ func TestCheckoutStageClones(t *testing.T) {
 }
 
 func TestCheckoutStageFails(t *testing.T) {
-	t.Run("a revision not resolved", func(t *testing.T) {
-		w := checkoutWorkflow()
-		w.Checkout = append(w.Checkout, yaml_types.Checkout{Repo: "o/other", Path: "other"})
-		_, err := checkoutCompiler().Compile(w)
-		assert.EqualError(t, err, "checkout o/other: its revision is not resolved")
+	t.Run("no clone image", func(t *testing.T) {
+		_, err := checkoutCompiler(WithDefaultClonePlugin("")).Compile(checkoutWorkflow())
+		assert.EqualError(t, err, "checkout m/server: no clone image to clone it with")
 	})
 	t.Run("inside the own workspace", func(t *testing.T) {
 		w := checkoutWorkflow()
@@ -198,20 +212,72 @@ func TestCheckoutScript(t *testing.T) {
 	git(server, "add", ".")
 	git(server, "commit", "-q", "-m", "later")
 
-	into := filepath.Join(dir, "ws", "server")
-	cmd := exec.Command("sh", "-e", "-c", checkoutScript)
-	cmd.Env = append(os.Environ(), "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1",
-		"CHECKOUT_DIR="+into, "CHECKOUT_REMOTE=file://"+server, "CHECKOUT_SHA="+sha,
-		"CHECKOUT_DEPTH=1", "CHECKOUT_SUBMODULES=true",
-		"CHECKOUT_SUBMODULES_SKIP=storage/skipped storage/engine")
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
+	type run struct {
+		env  []string
+		into string
+		out  string
+		err  error
+	}
+	runScript := func(t *testing.T, name string, env ...string) run {
+		t.Helper()
+		base := filepath.Join(dir, name)
+		cmd := exec.Command("sh", "-e", "-c", checkoutScript)
+		cmd.Env = append(os.Environ(), "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1",
+			"CHECKOUT_PATH=server", "CHECKOUT_REMOTE=file://"+server, "CHECKOUT_SHA="+sha)
+		cmd.Env = append(cmd.Env, env...)
+		out, err := cmd.CombinedOutput()
+		return run{env: env, into: filepath.Join(base, "server"), out: string(out), err: err}
+	}
+	ws := func(name, own string) []string {
+		return []string{"CI_WORKSPACE=" + filepath.Join(dir, name, own), "CHECKOUT_WORKSPACE_PATH=" + own}
+	}
 
-	assert.Equal(t, sha, git(into, "rev-parse", "HEAD"))
-	assert.NoFileExists(t, filepath.Join(into, "LATER"))
-	assert.FileExists(t, filepath.Join(into, "libs/lib/lib.c"))
-	assert.NoFileExists(t, filepath.Join(into, "storage/skipped/big.c"))
-	assert.DirExists(t, filepath.Join(into, "storage/engine"))
-	assert.NoFileExists(t, filepath.Join(into, "storage/engine/big.c"))
-	assert.Contains(t, string(out), "submodule storage/engine left out")
+	t.Run("the commit, submodules but those left out", func(t *testing.T) {
+		r := runScript(t, "a", append(ws("a", "server/storage/engine"),
+			"CHECKOUT_DEPTH=1", "CHECKOUT_SUBMODULES=true", "CHECKOUT_OWN=storage/engine",
+			"CHECKOUT_SUBMODULES_SKIP=storage/skipped nope")...)
+		require.NoError(t, r.err, r.out)
+		assert.Equal(t, sha, git(r.into, "rev-parse", "HEAD"))
+		assert.Equal(t, "1", git(r.into, "rev-list", "--count", "HEAD"))
+		assert.NoFileExists(t, filepath.Join(r.into, "LATER"))
+		assert.FileExists(t, filepath.Join(r.into, "libs/lib/lib.c"))
+		assert.NoFileExists(t, filepath.Join(r.into, "storage/skipped/big.c"))
+		assert.NoFileExists(t, filepath.Join(r.into, "storage/engine/big.c"))
+		assert.Contains(t, r.out, "submodule storage/engine left out")
+		assert.Contains(t, r.out, "warning: nope is no submodule of the repository")
+	})
+	t.Run("all the history, no submodules", func(t *testing.T) {
+		r := runScript(t, "b", append(ws("b", "src/own"), "CHECKOUT_DEPTH=0", "CHECKOUT_SUBMODULES=false")...)
+		require.NoError(t, r.err, r.out)
+		assert.Equal(t, "2", git(r.into, "rev-list", "--count", "HEAD"))
+		assert.NoFileExists(t, filepath.Join(r.into, "libs/lib/lib.c"))
+	})
+	t.Run("own deeper than a submodule", func(t *testing.T) {
+		r := runScript(t, "c", append(ws("c", "server/storage/engine/sub"),
+			"CHECKOUT_DEPTH=1", "CHECKOUT_SUBMODULES=true", "CHECKOUT_OWN=storage/engine/sub")...)
+		require.NoError(t, r.err, r.out)
+		assert.Contains(t, r.out, "submodule storage/engine left out")
+		assert.FileExists(t, filepath.Join(r.into, "libs/lib/lib.c"))
+	})
+	t.Run("own above submodules", func(t *testing.T) {
+		r := runScript(t, "d", append(ws("d", "server/storage"),
+			"CHECKOUT_DEPTH=1", "CHECKOUT_SUBMODULES=true", "CHECKOUT_OWN=storage")...)
+		require.Error(t, r.err)
+		assert.Contains(t, r.out, "submodule storage/engine left out")
+		assert.Contains(t, r.out, "submodule storage/skipped left out")
+		// storage holds no file of the server but its empty submodule places
+		assert.Contains(t, r.out, "checkout: storage, where the workflow's own repository goes, holds files of this one")
+	})
+	t.Run("own on files of the checkout", func(t *testing.T) {
+		r := runScript(t, "e", append(ws("e", "server/libs"),
+			"CHECKOUT_DEPTH=1", "CHECKOUT_SUBMODULES=false", "CHECKOUT_OWN=libs")...)
+		require.Error(t, r.err)
+		assert.Contains(t, r.out, "checkout: libs, where the workflow's own repository goes, holds files of this one")
+	})
+	t.Run("a backend with no workspace base", func(t *testing.T) {
+		r := runScript(t, "f", "CI_WORKSPACE="+filepath.Join(dir, "elsewhere"), "CHECKOUT_WORKSPACE_PATH=src/own", "CHECKOUT_DEPTH=1")
+		require.Error(t, r.err)
+		assert.Contains(t, r.out, "this backend runs the workflow out of a workspace base")
+		assert.NoDirExists(t, filepath.Join(dir, "server", "server"))
+	})
 }

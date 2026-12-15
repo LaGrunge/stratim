@@ -49,6 +49,21 @@ steps:
       - make
 `,
 	}, {
+		// the default workspace path is the compiler's, which fails a checkout
+		// path that holds it: the linter does not know it
+		Title: "checkout path at the default workspace", Data: `
+when:
+  event: push
+checkout:
+  - repo: a/b
+    path: src
+steps:
+  build:
+    image: docker
+    commands:
+      - make
+`,
+	}, {
 		Title: "map", Data: `
 when:
   event: push

@@ -869,7 +869,9 @@ steps:
       - cd /src/server && cmake -B build && cmake --build build
 ```
 
-The submodule where the workflow's own repository lies is always left out. A `path` is relative to the workspace base, may not be or hold the workspace, nor overlap another checkout's. `skip_clone` and a `clone` section of the workflow's own leave the checkouts as they are. With `depth: 1` the clone has no tags: `git describe` needs a deeper one.
+The submodule where the workflow's own repository lies, and any inside it, is always left out, and the place must hold no file of the checkout. `skip` names top-level submodules: one that is none is warned of. Submodules are fetched at the same `depth`. A `path` is relative to the workspace base, may not be or hold the workspace, nor overlap another checkout's. `skip_clone` and a `clone` section of the workflow's own leave the checkouts as they are. With `depth: 1` the clone has no tags: `git describe` needs a deeper one.
+
+The clone runs `sh` and `git` in the server's clone image (`WOODPECKER_DEFAULT_CLONE_PLUGIN`, which must hold them), and fetches the commit by its SHA, as GitHub, GitLab, Gitea and Forgejo serve it. It tries a fetch three times. The `local` backend runs a workflow out of a workspace base: a checkout with a `path` stops it there, clone it in a step. Without a server (`woodpecker-cli exec`) there is no revision and no clone.
 
 The forge serves a commit by its SHA while a branch or tag of the repository still has it: a force-push that drops it fails the fetch, as a restart of a pipeline whose branch was rewritten does.
 
