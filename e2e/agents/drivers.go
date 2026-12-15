@@ -118,7 +118,7 @@ func WaitMCP(s *Session, commit string, windowS, calls int) Verdict {
 			v.Line, v.At, v.Out = first, time.Now(), text
 			return v
 		}
-		if !strings.HasPrefix(first, verdict.Wait+" ") {
+		if !verdict.IsWait(first) {
 			v.Err, v.Out = errors.New("neither a final verdict nor WAIT"), text
 			return v
 		}

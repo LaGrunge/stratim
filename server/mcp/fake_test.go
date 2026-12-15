@@ -48,6 +48,8 @@ type fakeBackend struct {
 	// the server checks it, with the pipelines of the commit, oldest first.
 	waitCommit func(ctx context.Context, commit string, pipelines []view.PipelineView, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error)
 	restarts   map[string]int64
+	canceled   map[int64]string // the reason of each canceled pipeline
+	repos      []view.RepoView
 	nextID     int64
 	canWrite   bool
 	report     *sli.Report
@@ -103,6 +105,12 @@ func newFake() *fakeBackend {
 		logs:     make(map[int64][]explain.WindowLine),
 		statuses: map[int64]string{9912: "failure", 9915: "failure", 9001: "success"},
 		restarts: make(map[string]int64),
+		canceled: make(map[int64]string),
+		repos: []view.RepoView{
+			{ID: 3, FullName: "lagrunge/stratim", DefaultBranch: "main"},
+			{ID: 4, FullName: "lagrunge/stratim-deploy", DefaultBranch: "main", Private: true},
+			{ID: 5, FullName: "lagrunge/columnstore", DefaultBranch: "stable-23.10"},
+		},
 		nextID:   48300,
 		canWrite: true,
 	}
@@ -340,6 +348,25 @@ func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _ st
 	sum.ID, sum.Number, sum.Status = newID, 1300+newID-48300, "pending"
 	sum.URL = "https://ci.example/repos/3/pipeline/" + strconv.FormatInt(sum.Number, 10)
 	return sum, replayed, nil
+}
+
+func (b *fakeBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {
+	sum, err := b.Pipeline(id)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.canceled[id]; ok || sum.Status != "running" && sum.Status != "pending" && sum.Status != "blocked" {
+		return nil, view.Errorf(view.Conflict, "the pipeline is %s: only a pending, running or blocked pipeline can be canceled", sum.Status)
+	}
+	b.canceled[id] = reason
+	sum.Status = "killed"
+	return sum, nil
+}
+
+func (b *fakeBackend) Repos(limit int) (*view.RepoList, error) {
+	return &view.RepoList{Items: b.repos[:min(limit, len(b.repos))]}, nil
 }
 
 func (b *fakeBackend) Health() (*sli.Report, error) {

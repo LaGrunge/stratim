@@ -442,7 +442,7 @@ func TestBridgeWaitRetries(t *testing.T) {
 	t.Cleanup(srv.Close)
 	b, out := waitBridge(t, srv, true)
 	msg, body := waitCall(30)
-	b.handle(t.Context(), msg, body)
+	b.handled(t.Context(), msg, body)
 
 	assert.JSONEq(t, `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"END success"}]}}`, strings.TrimSpace(out.String()))
 	bodies, at := s.requests()
@@ -464,7 +464,7 @@ func TestBridgeWaitRetryAfter(t *testing.T) {
 	t.Cleanup(srv.Close)
 	b, out := waitBridge(t, srv, true)
 	msg, body := waitCall(5)
-	b.handle(t.Context(), msg, body)
+	b.handled(t.Context(), msg, body)
 	assert.Contains(t, out.String(), "END success")
 	_, at := s.requests()
 	require.Len(t, at, 2)
@@ -483,7 +483,7 @@ func TestBridgeWaitAway(t *testing.T) {
 	b, out := waitBridge(t, srv, true)
 	msg, body := waitCall(2)
 	start := time.Now()
-	b.handle(t.Context(), msg, body)
+	b.handled(t.Context(), msg, body)
 	assert.GreaterOrEqual(t, time.Since(start), 2*time.Second, "the whole window")
 	assert.NotContains(t, out.String(), "isError")
 	assert.Regexp(t, `"text":"WAIT the server is restarting or cannot be reached, away for [12]s — call ci_wait again\\n`, out.String())
@@ -491,7 +491,7 @@ func TestBridgeWaitAway(t *testing.T) {
 	assert.Len(t, bodies, 4, "asked again within the window, after 300 ms, 600 ms and 600 ms")
 
 	out.Reset()
-	b.handle(t.Context(), msg, body)
+	b.handled(t.Context(), msg, body)
 	assert.Contains(t, out.String(), `"isError":true`)
 	assert.Contains(t, out.String(), "unavailable: the server has not answered for 3s — stop waiting and tell the user")
 }
@@ -508,7 +508,7 @@ func TestBridgeWaitCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	time.AfterFunc(100*time.Millisecond, func() { cancel(errors.New("canceled by the agent")) })
 	start := time.Now()
-	b.handle(ctx, msg, body)
+	b.handled(ctx, msg, body)
 	assert.Less(t, time.Since(start), 10*time.Second)
 	assert.Empty(t, out.String())
 }
@@ -538,7 +538,7 @@ func TestBridgeWaitNotRetried(t *testing.T) {
 			msg, body := waitCall(600)
 			msg.Params = json.RawMessage(strings.Replace(string(msg.Params), "ci_wait", c.tool, 1))
 			start := time.Now()
-			b.handle(t.Context(), msg, body)
+			b.handled(t.Context(), msg, body)
 			assert.Less(t, time.Since(start), 10*time.Second)
 			assert.Contains(t, out.String(), `"isError":true`)
 			assert.Contains(t, out.String(), c.want)
@@ -559,4 +559,11 @@ func TestBridgeAwayGap(t *testing.T) {
 	assert.Less(t, b.away(), time.Second, "after a quiet gap")
 	b.answered()
 	assert.True(t, b.awaySince.IsZero(), "the server answered")
+}
+
+// handled handles a message as Run does: the answer, if any, is written.
+func (b *Bridge) handled(ctx context.Context, msg message, body []byte) {
+	if answer := b.handle(ctx, msg, body); answer != nil {
+		b.write(answer)
+	}
 }

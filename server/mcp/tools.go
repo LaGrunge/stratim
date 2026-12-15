@@ -60,7 +60,7 @@ const (
 
 // Tools are the tools of the server.
 func Tools() []*Tool {
-	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, testsTool, logTool, restartTool, healthTool}
+	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, testsTool, logTool, restartTool, cancelTool, reposTool, healthTool}
 }
 
 func repoDefault(d Defaults) string   { return d.Repo }
@@ -1021,6 +1021,105 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	}
 	o.linef("%s · %s", sum.Status, sum.URL)
 	o.linef("next: ci_wait pipeline=%d", sum.ID)
+	return o.text(), nil
+}
+
+var cancelTool = &Tool{
+	Name:        "ci_cancel",
+	Title:       "Cancel a pipeline",
+	Description: "Cancel a pipeline that has not ended. Only when the user asks.",
+	Props: []Prop{
+		propPipeline,
+		{Name: "reason", Type: "string", Desc: "why, for the audit"},
+	},
+	Call: callCancel,
+}
+
+func callCancel(ctx context.Context, env *Env, args json.RawMessage) (string, error) {
+	var a struct {
+		Pipeline Int `json:"pipeline"`
+		Reason   Str `json:"reason"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	if a.Pipeline <= 0 {
+		return "", view.InvalidError("pipeline: give a pipeline id, e.g. from ci_status")
+	}
+	env.Target(int64(a.Pipeline), 0)
+	sum, err := env.Backend.Cancel(ctx, int64(a.Pipeline), string(a.Reason))
+	if err != nil {
+		return "", err
+	}
+	var o out
+	o.linef("canceled pipeline %d #%d", sum.ID, sum.Number)
+	o.linef("%s · %s", sum.Status, sum.URL)
+	return o.text(), nil
+}
+
+var reposTool = &Tool{
+	Name:        "ci_repos",
+	Title:       "CI repos",
+	Description: "The repos the token reads, newest pipeline first.",
+	Props: []Prop{
+		{Name: "limit", Type: "integer", Desc: "at most " + strconv.Itoa(view.MaxRepoLimit), Default: func(Defaults) string { return strconv.Itoa(ReposLimit) }},
+	},
+	ReadOnly: true,
+	Call:     callRepos,
+}
+
+// ReposLimit is how many repos ci_repos tells unless asked for another number.
+const ReposLimit = 20
+
+// reposMore is how many times more repos the more: line of ci_repos asks for.
+const reposMore = 2
+
+func callRepos(_ context.Context, env *Env, args json.RawMessage) (string, error) {
+	var a struct {
+		Limit Int `json:"limit"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	limit := int(a.Limit)
+	switch {
+	case limit == 0:
+		limit = ReposLimit
+	case limit < 0 || limit > view.MaxRepoLimit:
+		return "", view.InvalidError("limit: want 1 to %d", view.MaxRepoLimit)
+	}
+	// one more than told tells whether there are more
+	list, err := env.Backend.Repos(min(limit+1, view.MaxRepoLimit))
+	if err != nil {
+		return "", err
+	}
+	var o out
+	if len(list.Items) == 0 {
+		o.linef("no repo: the token reads none, or none is active on the server")
+		return o.text(), nil
+	}
+	items := list.Items
+	more := len(items) > limit
+	if more {
+		items = items[:limit]
+	}
+	for _, r := range items {
+		line := oneLine(r.FullName)
+		if r.DefaultBranch != "" {
+			line += " · " + oneLine(r.DefaultBranch)
+		}
+		if r.Private {
+			line += " · private"
+		}
+		o.linef("%s", line)
+	}
+	switch {
+	case more:
+		o.linef("more: limit=%d", min(reposMore*limit, view.MaxRepoLimit))
+	case limit == view.MaxRepoLimit && len(items) == limit:
+		// one more than the most cannot be asked for: there may be others
+		o.linef("more: perhaps; %d repos at most are told", view.MaxRepoLimit)
+	}
 	return o.text(), nil
 }
 

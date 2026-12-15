@@ -48,10 +48,7 @@ var Command = &cli.Command{
 		"from one place: --server with --token or --token-file, STRATIM_SERVER with STRATIM_TOKEN_FILE or STRATIM_TOKEN, " +
 		"WOODPECKER_SERVER with WOODPECKER_TOKEN, or the setup context. The server is https unless it is on this machine. " +
 		"The repo, branch and commit of the working directory's checkout are what the tools take when not told.",
-	Flags: []cli.Flag{
-		&cli.BoolFlag{Name: "readonly", Usage: "offer no tool that changes anything", Sources: cli.EnvVars("STRATIM_MCP_READONLY")},
-		&cli.StringFlag{Name: "repo", Usage: "the repo of the checkout, owner/name, instead of its remotes upstream and origin", Sources: cli.EnvVars("STRATIM_REPO")},
-	},
+	Flags:  bridgeFlags(),
 	Action: run,
 	Commands: []*cli.Command{{
 		Name:  "skill",
@@ -64,18 +61,32 @@ var Command = &cli.Command{
 	}},
 }
 
-func run(ctx context.Context, c *cli.Command) error {
-	// stdout is the agent's: every log goes to stderr
-	log.Logger = log.Logger.Output(os.Stderr)
-	// the server and the token come from one place; none is fine: the tools
-	// tell how to set them up, and why a pair was refused
+// bridgeFlags are the flags of a bridge, of mcp and ci alike.
+func bridgeFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.BoolFlag{Name: "readonly", Usage: "offer no tool that changes anything", Sources: cli.EnvVars("STRATIM_MCP_READONLY")},
+		&cli.StringFlag{Name: "repo", Usage: "the repo of the checkout, owner/name, instead of its remotes upstream and origin", Sources: cli.EnvVars("STRATIM_REPO")},
+	}
+}
+
+// newBridge is the bridge the flags tell, with the server and the token
+// from one place; when they cannot be found, its Problem tells why.
+func newBridge(ctx context.Context, c *cli.Command) *Bridge {
 	b := &Bridge{ReadOnly: c.Bool("readonly"), Repo: c.String("repo"), Transport: newTransport(c.Bool("skip-verify"))}
 	if endpoint, err := config.Resolve(ctx, c); err != nil {
 		b.Problem = err.Error()
 	} else {
 		b.Server, b.Token = endpoint.Server, endpoint.Token
 	}
-	return b.Run(ctx, os.Stdin, os.Stdout)
+	return b
+}
+
+func run(ctx context.Context, c *cli.Command) error {
+	// stdout is the agent's: every log goes to stderr
+	log.Logger = log.Logger.Output(os.Stderr)
+	// none is fine: the tools tell how to set them up, and why a pair was
+	// refused
+	return newBridge(ctx, c).Run(ctx, os.Stdin, os.Stdout)
 }
 
 func installSkill(_ context.Context, c *cli.Command) error {

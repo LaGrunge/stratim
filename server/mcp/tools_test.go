@@ -575,6 +575,52 @@ func TestRestart(t *testing.T) {
 	assert.True(t, strings.HasPrefix(whole, "restarted pipeline 48213 as pipeline 48302"), whole)
 }
 
+func TestCancel(t *testing.T) {
+	h := newHarness(t)
+	// a pipeline that ended is not canceled
+	text, isError := h.call("ci_cancel", map[string]any{"pipeline": 48213})
+	assert.True(t, isError)
+	assert.Equal(t, "conflict: the pipeline is failure: only a pending, running or blocked pipeline can be canceled", text)
+
+	h.backend.pipelines[0].Status = "running"
+	text = h.ok("ci_cancel", map[string]any{"pipeline": "48213", "reason": "a newer push"})
+	golden(t, "cancel", text, 60)
+	assert.Equal(t, "a newer push", h.backend.canceled[48213])
+	// sent again, it ended already
+	_, isError = h.call("ci_cancel", map[string]any{"pipeline": 48213})
+	assert.True(t, isError)
+
+	text, isError = h.call("ci_cancel", make(map[string]any))
+	assert.True(t, isError)
+	assert.Contains(t, text, "pipeline: give a pipeline id")
+	text, isError = h.call("ci_cancel", map[string]any{"pipeline": -1})
+	assert.True(t, isError)
+	assert.Contains(t, text, "pipeline: give a pipeline id")
+
+	// blocked, waiting for an approval, is canceled too
+	h.backend.pipelines[1].Status = "blocked"
+	assert.True(t, strings.HasPrefix(h.ok("ci_cancel", map[string]any{"pipeline": 48190}), "canceled pipeline 48190 #1203"))
+}
+
+func TestRepos(t *testing.T) {
+	h := newHarness(t)
+	golden(t, "repos", h.ok("ci_repos", nil), 60)
+	assert.Equal(t, "lagrunge/stratim · main\nmore: limit=2", h.ok("ci_repos", map[string]any{"limit": 1}))
+	h.backend.repos = nil
+	assert.Equal(t, "no repo: the token reads none, or none is active on the server", h.ok("ci_repos", nil))
+	for _, limit := range []int{201, -1} {
+		text, isError := h.call("ci_repos", map[string]any{"limit": limit})
+		assert.True(t, isError)
+		assert.Contains(t, text, "limit: want 1 to 200")
+	}
+	// at the most, a list as long may go on
+	for i := range 250 {
+		h.backend.repos = append(h.backend.repos, view.RepoView{FullName: fmt.Sprintf("o/r%d", i)})
+	}
+	text := h.ok("ci_repos", map[string]any{"limit": 200})
+	assert.True(t, strings.HasSuffix(text, "o/r199\nmore: perhaps; 200 repos at most are told"), text)
+}
+
 func TestHealth(t *testing.T) {
 	h := newHarness(t)
 	text, isError := h.call("ci_health", nil)
