@@ -185,3 +185,41 @@ steps:
 	}
 	assert.Contains(t, messages, "workflow 'woodpecker': checkout: o/server has no branch 12.0")
 }
+
+// TestCheckoutClone runs a checkout with a path as a step of its own, before
+// the workflow's own clone and steps, on the commit the server resolved.
+func TestCheckoutClone(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: []byte(`workspace:
+  path: server/storage/engine
+checkout:
+  - repo: o/server
+    fallback: '11.8'
+    path: server
+    submodules: true
+  - repo: o/tools
+steps:
+  - name: a
+    image: dummy
+    commands: [echo a]
+`)}})
+	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-main", "11.8": "server-1"})
+	env.Remotes.Set("o/tools", "main", map[string]string{"main": "tools-1"})
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusSuccess, 30*time.Second)
+
+	server := setup.WaitForStep(t, env.Store, finished, "checkout-server")
+	clone := setup.WaitForStep(t, env.Store, finished, "clone")
+	a := setup.WaitForStep(t, env.Store, finished, "a")
+	assert.Equal(t, model.StatusSuccess, server.State)
+	assert.Less(t, server.PID, clone.PID)
+	assert.Less(t, clone.PID, a.PID)
+	steps, err := env.Store.StepList(finished.ID)
+	require.NoError(t, err)
+	for _, s := range steps {
+		assert.NotEqual(t, "checkout-tools", s.Name, "a checkout without a path is not cloned")
+	}
+}

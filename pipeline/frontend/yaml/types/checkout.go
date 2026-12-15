@@ -15,8 +15,11 @@
 package types
 
 import (
+	"errors"
 	"regexp"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // MaxCheckouts is the most repositories a workflow may check out.
@@ -38,7 +41,64 @@ type Checkout struct {
 	// Fallback is the branch taken when the repository has no branch of
 	// the pipeline's name, in place of its default branch.
 	Fallback string `yaml:"fallback,omitempty"`
+	// Path, relative to the workspace base, is where the pipeline clones it
+	// at its revision, before its own repository; none, and steps only get
+	// its variables. The workflow's own repository may lie inside it.
+	Path string `yaml:"path,omitempty"`
+	// Depth is how many commits the clone fetches; 0 is all, 1 if left out.
+	Depth *int `yaml:"depth,omitempty"`
+	// Submodules are initialized after the clone when set.
+	Submodules CheckoutSubmodules `yaml:"submodules,omitempty"`
 }
+
+// DefaultCheckoutDepth is the depth of a checkout's clone that names none.
+const DefaultCheckoutDepth = 1
+
+// CloneDepth is the depth of the checkout's clone: Depth, or 1.
+func (c Checkout) CloneDepth() int {
+	if c.Depth == nil {
+		return DefaultCheckoutDepth
+	}
+	return *c.Depth
+}
+
+// CheckoutSubmodules is `submodules:` of a checkout: true, or the
+// submodules to leave out, `{skip: [path, ...]}`, which inits the rest.
+type CheckoutSubmodules struct {
+	Init bool     `yaml:"-"`
+	Skip []string `yaml:"skip,omitempty"`
+}
+
+// UnmarshalYAML takes a bool or a map with skip.
+func (s *CheckoutSubmodules) UnmarshalYAML(value *yaml.Node) error {
+	var on bool
+	if value.Kind == yaml.ScalarNode {
+		if err := value.Decode(&on); err != nil {
+			return errors.New("submodules is true, false or {skip: [paths]}")
+		}
+		*s = CheckoutSubmodules{Init: on}
+		return nil
+	}
+	var m struct {
+		Skip []string `yaml:"skip"`
+	}
+	if err := value.Decode(&m); err != nil {
+		return errors.New("submodules is true, false or {skip: [paths]}")
+	}
+	*s = CheckoutSubmodules{Init: true, Skip: m.Skip}
+	return nil
+}
+
+// MarshalYAML writes it back as it was read.
+func (s CheckoutSubmodules) MarshalYAML() (any, error) {
+	if len(s.Skip) == 0 {
+		return s.Init, nil
+	}
+	return map[string]any{"skip": s.Skip}, nil
+}
+
+// IsZero leaves submodules: false out when written.
+func (s CheckoutSubmodules) IsZero() bool { return !s.Init && len(s.Skip) == 0 }
 
 var notEnvChar = regexp.MustCompile(`[^A-Z0-9_]`)
 

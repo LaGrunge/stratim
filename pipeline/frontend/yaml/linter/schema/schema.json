@@ -21,7 +21,7 @@
       "type": "boolean"
     },
     "checkout": {
-      "description": "Other repositories the workflow builds with. The server resolves the revision of each once, when the pipeline is created: the branch of the pipeline if the repository has it, else fallback, else its default branch; every workflow and restart of the pipeline gets the same. Steps get CI_CHECKOUT_<NAME>_SHA, _REF, _REMOTE and _REPO.",
+      "description": "Other repositories the workflow builds with. The server resolves the revision of each once, when the pipeline is created: the branch of the pipeline if the repository has it, else fallback, else its default branch; every workflow and restart of the pipeline gets the same. Steps get CI_CHECKOUT_<NAME>_SHA, _REF, _REMOTE and _REPO; one with a path is cloned there.",
       "type": "array",
       "maxItems": 10,
       "items": {
@@ -48,6 +48,32 @@
             "description": "The branch taken when the repository has no branch of the pipeline's name, in place of its default branch.",
             "type": "string",
             "minLength": 1
+          },
+          "path": {
+            "description": "Where the pipeline clones it at its revision, relative to the workspace base, before its own repository, which may lie inside it. Without a path, steps only get its variables.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$"
+          },
+          "depth": {
+            "description": "How many commits the clone fetches: 1 if left out, 0 for all.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "submodules": {
+            "description": "Init its submodules after the clone: true, or {skip: [paths]} for all but those. The submodule where the workflow's own repository lies is always left out.",
+            "oneOf": [
+              { "type": "boolean" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "skip": {
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$" }
+                  }
+                }
+              }
+            ]
           }
         }
       }
