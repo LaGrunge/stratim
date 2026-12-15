@@ -83,7 +83,7 @@ func TestToolsList(t *testing.T) {
 	w := h.rpc(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	assert.LessOrEqual(t, len(w.Body.Bytes()), 6000, "tools/list takes %d bytes", len(w.Body.Bytes()))
 	golden(t, "tools-list", w.Body.String(), 1500)
-	assert.Equal(t, []string{"ci_status", "ci_pipelines", "ci_wait", "ci_explain", "ci_log", "ci_restart", "ci_health"}, toolNames(t, h))
+	assert.Equal(t, []string{"ci_status", "ci_pipelines", "ci_wait", "ci_explain", "ci_tests", "ci_log", "ci_restart", "ci_health"}, toolNames(t, h))
 
 	// repo becomes optional once the checkout tells it
 	assert.Contains(t, w.Body.String(), `"required":["repo"]`)

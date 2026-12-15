@@ -5829,6 +5829,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/tests": {
+            "get": {
+                "description": "The tests each step ran, counted, and those that failed or were flaky, in the order of the steps\nand of their logs. The logs are read shortly after each step ends; a step not read yet, or that\nran no tests, has none. status=all, or a list of failed, flaky, skipped and disabled, asks for\nother results; tests that passed are only counted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the tests of a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "failed,flaky by default; all, or a list of failed, flaky, skipped and disabled",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the most results, 100 by default, 1000 at most",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TestsPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/wait": {
             "get": {
                 "description": "Long-polls until the pipeline finished, failed, one of its steps finished, or one stalled (wrote\nnothing to its log for longer than its stall_after), at most the timeout. done tells the condition is\nmet, or that it can no longer be (met false, e.g. a pipeline that finished without failing); a wait not\ndone, whose reason is timeout or server_stopping, may be asked again. See the documentation of\n/api/v2/events.",
@@ -6355,6 +6425,76 @@ const docTemplate = `{
                     },
                     "504": {
                         "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/steps/{step_id}/tests": {
+            "get": {
+                "description": "The tests the step ran, counted, and those that failed or were flaky, as GET\n/v2/pipelines/{pipeline_id}/tests tells them for each step.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the tests of a step",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "failed,flaky by default; all, or a list of failed, flaky, skipped and disabled",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the most results, 100 by default, 1000 at most",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TestsPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -9588,6 +9728,42 @@ const docTemplate = `{
                 }
             }
         },
+        "StepTestsSummary": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "integer"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "flaky": {
+                    "type": "integer"
+                },
+                "framework": {
+                    "type": "string"
+                },
+                "passed": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "truncated": {
+                    "description": "Truncated tells that the log had more tests than were kept.",
+                    "type": "boolean"
+                }
+            }
+        },
         "StepType": {
             "type": "string",
             "enum": [
@@ -9722,6 +9898,63 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "TestResultSummary": {
+            "type": "object",
+            "properties": {
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "line": {
+                    "description": "Line is the line of the step's log of its first failure, or of its\nresult.",
+                    "type": "integer"
+                },
+                "message": {
+                    "description": "Message tells why, if the log says: text of the log.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is the test with its combination.",
+                    "type": "string"
+                },
+                "runs": {
+                    "description": "Runs are the times it ran, its retries among them.",
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "TestsPage": {
+            "type": "object",
+            "properties": {
+                "more": {
+                    "description": "More tells that more results than the limit are there.",
+                    "type": "boolean"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TestResultSummary"
+                    }
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepTestsSummary"
                     }
                 }
             }

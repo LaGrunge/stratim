@@ -1,0 +1,117 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build test
+
+package view
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+)
+
+func TestTests(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	user := &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1"}
+	require.NoError(t, s.CreateUser(user))
+	repo := func(name string, pull bool) *model.Repo {
+		r := &model.Repo{
+			UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "o", Name: name, FullName: "o/" + name,
+			IsActive: true, Visibility: model.VisibilityPrivate, Branch: "main",
+		}
+		require.NoError(t, s.CreateRepo(r))
+		require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: r.ID, Pull: pull, Synced: time.Now().Unix()}))
+		return r
+	}
+	mine, denied := repo("mine", true), repo("denied", false)
+	pipelineOf := func(r *model.Repo) (*model.Pipeline, *model.Step, *model.Step) {
+		p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
+		a := &model.Step{UUID: r.Name + "a", PID: 1, Name: "mtr", State: model.StatusFailure}
+		b := &model.Step{UUID: r.Name + "b", PID: 2, Name: "unit", State: model.StatusSuccess}
+		require.NoError(t, s.CreatePipeline(p, a, b))
+		return p, a, b
+	}
+	p, mtr, unit := pipelineOf(mine)
+	other, otherStep, _ := pipelineOf(denied)
+	var results []*model.TestResult
+	for i := range 120 {
+		results = append(results, &model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: fmt.Sprintf("main.t%03d", i), Status: model.TestFailed, Line: i + 1})
+	}
+	results = append(results,
+		&model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: "main.flaky", Status: model.TestFlaky, Runs: 2, Line: 500},
+		&model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: "main.big", Status: model.TestSkipped, Line: 501, Message: "Need --big-test"})
+	require.NoError(t, s.StepTestsSave(t.Context(), mtr.ID,
+		&model.StepTests{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 600, Passed: 478, Failed: 120, Flaky: 1, Skipped: 1}, results))
+	require.NoError(t, s.StepTestsSave(t.Context(), unit.ID,
+		&model.StepTests{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 3, Passed: 3}, nil))
+	require.NoError(t, s.StepTestsSave(t.Context(), otherStep.ID,
+		&model.StepTests{PipelineID: other.ID, RepoID: denied.ID, Framework: "mtr", Total: 1, Failed: 1},
+		[]*model.TestResult{{PipelineID: other.ID, RepoID: denied.ID, Name: "secret", Status: model.TestFailed}}))
+
+	svc := &Service{}
+	a := NewAccess(s, Principal{User: user})
+
+	page, err := svc.Tests(a, TestsQuery{PipelineID: p.ID})
+	require.NoError(t, err)
+	assert.Len(t, page.Steps, 2)
+	assert.Len(t, page.Results, DefaultTests)
+	assert.True(t, page.More)
+	assert.Equal(t, "main.t000", page.Results[0].Name, "in the order of the log")
+
+	page, err = svc.Tests(a, TestsQuery{PipelineID: p.ID, Statuses: []model.TestStatus{model.TestFlaky, model.TestSkipped}})
+	require.NoError(t, err)
+	require.Len(t, page.Results, 2)
+	assert.False(t, page.More)
+	assert.Equal(t, TestResultSummary{StepID: mtr.ID, Name: "main.flaky", Status: "flaky", Runs: 2, Line: 500}, page.Results[0])
+
+	page, err = svc.Tests(a, TestsQuery{StepID: unit.ID})
+	require.NoError(t, err)
+	require.Len(t, page.Steps, 1, "the step's alone")
+	assert.Equal(t, 3, page.Steps[0].Passed)
+	assert.Empty(t, page.Results)
+	assert.NotNil(t, page.Results, "an empty list, not null")
+
+	page, err = svc.Tests(a, TestsQuery{PipelineID: p.ID, Limit: 5000})
+	require.NoError(t, err)
+	assert.Len(t, page.Results, 121, "failed and flaky, the limit at most MaxTests")
+
+	for _, q := range []TestsQuery{{PipelineID: other.ID}, {StepID: otherStep.ID}, {PipelineID: 9999}, {StepID: 9999}} {
+		_, err = svc.Tests(a, q)
+		assert.True(t, errors.Is(err, ErrNotFound), "%+v: %v", q, err)
+	}
+}
+
+func TestParseTestStatuses(t *testing.T) {
+	got, err := ParseTestStatuses("")
+	require.NoError(t, err)
+	assert.Nil(t, got)
+	got, err = ParseTestStatuses("all")
+	require.NoError(t, err)
+	assert.Len(t, got, 4)
+	got, err = ParseTestStatuses("skipped, failed,skipped")
+	require.NoError(t, err)
+	assert.Equal(t, []model.TestStatus{model.TestSkipped, model.TestFailed}, got)
+	for _, bad := range []string{"passed", "failed,", "FAILED"} {
+		_, err = ParseTestStatuses(bad)
+		assert.Error(t, err, bad)
+	}
+}

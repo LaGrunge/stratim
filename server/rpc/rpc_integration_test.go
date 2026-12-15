@@ -17,6 +17,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +215,40 @@ func TestRPCUpdate(t *testing.T) {
 		require.NoError(t, allowAppendingLogs(pipeline, step), "a running finalizer may log")
 		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
 		assert.Equal(t, model.StatusSuccess, step.State)
+	})
+
+	t.Run("a step that ends has its tests read, queued before its end is written", func(t *testing.T) {
+		mockStore := store_mocks.NewMockStore(t)
+		mockLogStore := log_mocks.NewMockService(t)
+		origLogStore := server.Config.Services.LogStore
+		server.Config.Services.LogStore = mockLogStore
+		t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
+
+		pipeline := defaultPipeline(model.StatusRunning)
+		workflow := defaultWorkflow(model.StatusRunning)
+		step := defaultStep(model.StatusRunning)
+		queue := &recordedJobs{}
+
+		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
+		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
+		mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
+		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
+		mockStore.On("StepReport", mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+			queue.atWrite = append(queue.atWrite, len(queue.keys))
+		}).Return(true, nil)
+		mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
+		mockLogStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil)
+
+		rpcInst := newTestRPC(t, mockStore, nil)
+		rpcInst.jobs = queue
+		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
+
+		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100}))
+		assert.Empty(t, queue.keys, "not while it runs")
+		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
+		assert.Equal(t, []string{fmt.Sprintf("tests.read step:%d", step.ID)}, queue.keys)
+		assert.Equal(t, []int{0, 1}, queue.atWrite, "queued before the end was written")
 	})
 
 	t.Run("allow terminal step update when workflow already finished", func(t *testing.T) {
@@ -1420,4 +1455,16 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		require.NoError(t, err)
 		assert.Zero(t, testutil.ToFloat64(c))
 	})
+}
+
+// recordedJobs keeps the jobs queued.
+type recordedJobs struct {
+	keys []string
+	// atWrite are the jobs queued at each write of a step
+	atWrite []int
+}
+
+func (r *recordedJobs) Enqueue(kind, key string, _ any, _ time.Duration) (bool, error) {
+	r.keys = append(r.keys, kind+" "+key)
+	return true, nil
 }

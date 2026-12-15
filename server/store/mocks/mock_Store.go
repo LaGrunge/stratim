@@ -8309,6 +8309,208 @@ func (_c *MockStore_StepReport_Call) RunAndReturn(run func(step *model.Step, fro
 	return _c
 }
 
+// StepTestsFind provides a mock function for the type MockStore
+func (_mock *MockStore) StepTestsFind(stepIDs ...int64) (map[int64]*model.StepTests, error) {
+	var tmpRet mock.Arguments
+	if len(stepIDs) > 0 {
+		tmpRet = _mock.Called(stepIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepTestsFind")
+	}
+
+	var r0 map[int64]*model.StepTests
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]*model.StepTests, error)); ok {
+		return returnFunc(stepIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]*model.StepTests); ok {
+		r0 = returnFunc(stepIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]*model.StepTests)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(stepIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepTestsFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepTestsFind'
+type MockStore_StepTestsFind_Call struct {
+	*mock.Call
+}
+
+// StepTestsFind is a helper method to define mock.On call
+//   - stepIDs ...int64
+func (_e *MockStore_Expecter) StepTestsFind(stepIDs ...any) *MockStore_StepTestsFind_Call {
+	return &MockStore_StepTestsFind_Call{Call: _e.mock.On("StepTestsFind",
+		append([]any{}, stepIDs...)...)}
+}
+
+func (_c *MockStore_StepTestsFind_Call) Run(run func(stepIDs ...int64)) *MockStore_StepTestsFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepTestsFind_Call) Return(int64ToStepTests map[int64]*model.StepTests, err error) *MockStore_StepTestsFind_Call {
+	_c.Call.Return(int64ToStepTests, err)
+	return _c
+}
+
+func (_c *MockStore_StepTestsFind_Call) RunAndReturn(run func(stepIDs ...int64) (map[int64]*model.StepTests, error)) *MockStore_StepTestsFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StepTestsOfPipeline provides a mock function for the type MockStore
+func (_mock *MockStore) StepTestsOfPipeline(pipelineID int64) ([]*model.StepTests, error) {
+	ret := _mock.Called(pipelineID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepTestsOfPipeline")
+	}
+
+	var r0 []*model.StepTests
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.StepTests, error)); ok {
+		return returnFunc(pipelineID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) []*model.StepTests); ok {
+		r0 = returnFunc(pipelineID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StepTests)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(pipelineID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepTestsOfPipeline_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepTestsOfPipeline'
+type MockStore_StepTestsOfPipeline_Call struct {
+	*mock.Call
+}
+
+// StepTestsOfPipeline is a helper method to define mock.On call
+//   - pipelineID int64
+func (_e *MockStore_Expecter) StepTestsOfPipeline(pipelineID any) *MockStore_StepTestsOfPipeline_Call {
+	return &MockStore_StepTestsOfPipeline_Call{Call: _e.mock.On("StepTestsOfPipeline", pipelineID)}
+}
+
+func (_c *MockStore_StepTestsOfPipeline_Call) Run(run func(pipelineID int64)) *MockStore_StepTestsOfPipeline_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepTestsOfPipeline_Call) Return(stepTestss []*model.StepTests, err error) *MockStore_StepTestsOfPipeline_Call {
+	_c.Call.Return(stepTestss, err)
+	return _c
+}
+
+func (_c *MockStore_StepTestsOfPipeline_Call) RunAndReturn(run func(pipelineID int64) ([]*model.StepTests, error)) *MockStore_StepTestsOfPipeline_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StepTestsSave provides a mock function for the type MockStore
+func (_mock *MockStore) StepTestsSave(ctx context.Context, stepID int64, tests *model.StepTests, results []*model.TestResult) error {
+	ret := _mock.Called(ctx, stepID, tests, results)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepTestsSave")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, *model.StepTests, []*model.TestResult) error); ok {
+		r0 = returnFunc(ctx, stepID, tests, results)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_StepTestsSave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepTestsSave'
+type MockStore_StepTestsSave_Call struct {
+	*mock.Call
+}
+
+// StepTestsSave is a helper method to define mock.On call
+//   - ctx context.Context
+//   - stepID int64
+//   - tests *model.StepTests
+//   - results []*model.TestResult
+func (_e *MockStore_Expecter) StepTestsSave(ctx any, stepID any, tests any, results any) *MockStore_StepTestsSave_Call {
+	return &MockStore_StepTestsSave_Call{Call: _e.mock.On("StepTestsSave", ctx, stepID, tests, results)}
+}
+
+func (_c *MockStore_StepTestsSave_Call) Run(run func(ctx context.Context, stepID int64, tests *model.StepTests, results []*model.TestResult)) *MockStore_StepTestsSave_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 *model.StepTests
+		if args[2] != nil {
+			arg2 = args[2].(*model.StepTests)
+		}
+		var arg3 []*model.TestResult
+		if args[3] != nil {
+			arg3 = args[3].([]*model.TestResult)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepTestsSave_Call) Return(err error) *MockStore_StepTestsSave_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_StepTestsSave_Call) RunAndReturn(run func(ctx context.Context, stepID int64, tests *model.StepTests, results []*model.TestResult) error) *MockStore_StepTestsSave_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StepUpdate provides a mock function for the type MockStore
 func (_mock *MockStore) StepUpdate(step *model.Step) error {
 	ret := _mock.Called(step)
@@ -8684,6 +8886,80 @@ func (_c *MockStore_TaskSetQueued_Call) Return(err error) *MockStore_TaskSetQueu
 }
 
 func (_c *MockStore_TaskSetQueued_Call) RunAndReturn(run func(id string, queued int64) error) *MockStore_TaskSetQueued_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TestResultsFind provides a mock function for the type MockStore
+func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error) {
+	ret := _mock.Called(stepIDs, statuses, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TestResultsFind")
+	}
+
+	var r0 []*model.TestResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) ([]*model.TestResult, error)); ok {
+		return returnFunc(stepIDs, statuses, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) []*model.TestResult); ok {
+		r0 = returnFunc(stepIDs, statuses, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.TestResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, int) error); ok {
+		r1 = returnFunc(stepIDs, statuses, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_TestResultsFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TestResultsFind'
+type MockStore_TestResultsFind_Call struct {
+	*mock.Call
+}
+
+// TestResultsFind is a helper method to define mock.On call
+//   - stepIDs []int64
+//   - statuses []model.TestStatus
+//   - limit int
+func (_e *MockStore_Expecter) TestResultsFind(stepIDs any, statuses any, limit any) *MockStore_TestResultsFind_Call {
+	return &MockStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, limit)}
+}
+
+func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, limit int)) *MockStore_TestResultsFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 []model.TestStatus
+		if args[1] != nil {
+			arg1 = args[1].([]model.TestStatus)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_TestResultsFind_Call) Return(testResults []*model.TestResult, err error) *MockStore_TestResultsFind_Call {
+	_c.Call.Return(testResults, err)
+	return _c
+}
+
+func (_c *MockStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)) *MockStore_TestResultsFind_Call {
 	_c.Call.Return(run)
 	return _c
 }

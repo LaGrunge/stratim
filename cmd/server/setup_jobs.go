@@ -18,16 +18,21 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
 
 // setupJobs is the runner of the background jobs, every kind handled: each
 // kind's package registers it here, given what it needs, and its producers
 // are given the runner as a jobs.Enqueuer, never the runner itself, which
 // only the server starts and stops.
-func setupJobs(s store.Store, registerer prometheus.Registerer) (*jobs.Runner, error) {
+func setupJobs(s store.Store, logs service_log.Service, registerer prometheus.Registerer) (*jobs.Runner, error) {
 	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
 	if err != nil {
+		return nil, err
+	}
+	if err := testresults.Register(runner, s, logs); err != nil {
 		return nil, err
 	}
 	return runner, nil

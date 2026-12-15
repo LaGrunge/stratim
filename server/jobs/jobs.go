@@ -185,6 +185,12 @@ func NotYet(err error) error {
 	return notYet{err}
 }
 
+// IsNotYet tells an error made by NotYet.
+func IsNotYet(err error) bool {
+	var n notYet
+	return errors.As(err, &n)
+}
+
 type permanent struct{ err error }
 
 func (p permanent) Error() string { return p.err.Error() }

@@ -40,6 +40,8 @@ relative, log text after `|`.
    fail). Narrow with `grep`/`regex` and `context`, or `around=line:N`; page with `from` only when needed. Never read
    a whole log.
 4. **More causes:** `ci_explain step=N` for each other failed step the answer names.
+   **A test step failed:** `ci_tests pipeline=N` names the tests that failed or were flaky, with their step
+   and log line, in one call; then `ci_log step=S around=line:L`.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
    the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`.
 6. **Several unrelated steps failing:** `ci_health` tells whether the CI server itself is in trouble.

@@ -1,0 +1,83 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package model
+
+// StepTests are the tests a framework ran in a step, as its log tells
+// them: counted, the durations of those that passed kept together, and a
+// TestResult of each that did not pass. A step read again has them
+// replaced; a step that ran no tests has none.
+type StepTests struct {
+	StepID     int64 `xorm:"pk 'step_id'"`
+	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
+	RepoID     int64 `xorm:"'repo_id'"`
+	// Framework names what ran them: mtr, ...
+	Framework string `xorm:"VARCHAR(20) 'framework'"`
+	Total     int    `xorm:"'total'"`
+	Passed    int    `xorm:"'passed'"`
+	Failed    int    `xorm:"'failed'"`
+	Flaky     int    `xorm:"'flaky'"`
+	Skipped   int    `xorm:"'skipped'"`
+	Disabled  int    `xorm:"'disabled'"`
+	// DurationMS sums the durations told, in milliseconds.
+	DurationMS int64 `xorm:"'duration_ms'"`
+	// Durations are those of the tests that passed, JSON: {"name": ms}.
+	Durations []byte `xorm:"BLOB 'durations'"`
+	// Truncated tells that the log had more tests than were kept.
+	Truncated bool `xorm:"'truncated'"`
+	// Created is when they were read, unix seconds.
+	Created int64 `xorm:"'created'"`
+}
+
+// TableName return database table name for xorm.
+func (StepTests) TableName() string {
+	return "step_tests"
+}
+
+// TestStatus is how a test ended.
+type TestStatus string
+
+const (
+	TestPassed   TestStatus = "passed"
+	TestFailed   TestStatus = "failed"
+	TestFlaky    TestStatus = "flaky"
+	TestSkipped  TestStatus = "skipped"
+	TestDisabled TestStatus = "disabled"
+)
+
+// TestResult is a test of a step that did not pass: failed, flaky, skipped
+// or disabled. Tests that passed are only counted, in StepTests.
+type TestResult struct {
+	ID         int64 `xorm:"pk autoincr 'id'"`
+	StepID     int64 `xorm:"INDEX 'step_id'"`
+	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
+	// RepoID and Name find the history of a test.
+	RepoID int64 `xorm:"INDEX(test_result_name) 'repo_id'"`
+	// Name is the test with its combination: "main.xa 'innodb'".
+	Name   string     `xorm:"INDEX(test_result_name) VARCHAR(255) 'name'"`
+	Status TestStatus `xorm:"VARCHAR(10) 'status'"`
+	// Runs are the times it ran, its retries among them.
+	Runs int `xorm:"'runs'"`
+	// DurationMS is how long its last run that passed took.
+	DurationMS int64 `xorm:"'duration_ms'"`
+	// Line is the line of the log of its first failure, or of its result.
+	Line int `xorm:"'line'"`
+	// Message tells why it failed or did not run, if the log says.
+	Message string `xorm:"VARCHAR(255) 'message'"`
+}
+
+// TableName return database table name for xorm.
+func (TestResult) TableName() string {
+	return "test_results"
+}

@@ -29,6 +29,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -37,6 +38,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
 
 type ctxKey struct{}
@@ -53,6 +55,8 @@ type RPC struct {
 	store     store.Store
 	// end follows a workflow's end, its Done's or its settle's.
 	end pipeline.WorkflowEnd
+	// jobs takes the background jobs of the steps that end; none if nil.
+	jobs jobs.Enqueuer
 	// killedCheckInterval replaces the const of the name when set; only
 	// tests set it.
 	killedCheckInterval time.Duration
@@ -327,6 +331,13 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 		return err
 	}
 
+	if state.Exited && s.jobs != nil && !step.State.IsDone() {
+		// queued before the end is written: a server that stops in between
+		// leaves the job, which waits for the end, never the end without it
+		if err := testresults.Enqueue(s.jobs, step); err != nil {
+			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the reading of the step's tests")
+		}
+	}
 	if err := pipeline.UpdateStepStatus(c, s.store, s.end, step, state); err != nil {
 		log.Error().Err(err).Msg("rpc.update: cannot update step")
 	}

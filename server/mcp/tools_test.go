@@ -664,3 +664,39 @@ func TestVerdictEndedIsDone(t *testing.T) {
 		assert.Equal(t, s.IsDone(), verdict.Ended(string(s)), s)
 	}
 }
+
+func TestTests(t *testing.T) {
+	h := newHarness(t)
+	h.backend.tests = map[int64]*view.TestsPage{
+		77: {PipelineID: 77, RepoID: 1, Steps: []view.StepTestsSummary{
+			{StepID: 9912, Framework: "mtr", Total: 467, Passed: 455, Failed: 1, Flaky: 1, Skipped: 9, Disabled: 1},
+			{StepID: 9913, Framework: "mtr", Total: 3, Passed: 3},
+		}, Results: []view.TestResultSummary{
+			{StepID: 9912, Name: "main.xa 'innodb'", Status: "failed", Runs: 2, Line: 3242, Message: "At line 12: query failed"},
+			{StepID: 9912, Name: "main.flush_logs", Status: "flaky", Runs: 2, Line: 3250, DurationMS: 215},
+			{StepID: 9912, Name: "main.sp-big", Status: "skipped", Line: 3260, Message: "Need --big-test"},
+		}},
+	}
+	text := h.ok("ci_tests", map[string]any{"pipeline": 77})
+	assert.Equal(t, "pipeline 77 · 470 tests · 458 passed · 1 failed · 1 flaky · 9 skipped · 1 disabled ("+DataNote+")\n"+
+		"step 9912 mtr · 467 tests · 455 passed · 1 failed · 1 flaky · 9 skipped · 1 disabled\n"+
+		"step 9913 mtr · 3 tests · 3 passed\n"+
+		"failed · step 9912 line 3242 · runs 2| main.xa 'innodb' · At line 12: query failed\n"+
+		"flaky · step 9912 line 3250 · runs 2| main.flush_logs\n"+
+		"next: ci_log step=9912 around=line:3242", text)
+
+	text = h.ok("ci_tests", map[string]any{"step": 9912, "status": "skipped", "limit": 5})
+	assert.Equal(t, "step 9912 · 467 tests · 455 passed · 1 failed · 1 flaky · 9 skipped · 1 disabled ("+DataNote+")\n"+
+		"skipped · step 9912 line 3260| main.sp-big · Need --big-test\n"+
+		"next: ci_log step=9912 around=line:3260", text)
+
+	text = h.ok("ci_tests", map[string]any{"pipeline": 77, "limit": 1})
+	assert.Contains(t, text, "\nmore: limit=1000, or status= to narrow\n")
+
+	_, isError := h.call("ci_tests", make(map[string]any))
+	assert.True(t, isError, "a pipeline or a step")
+	_, isError = h.call("ci_tests", map[string]any{"pipeline": 77, "status": "passed"})
+	assert.True(t, isError, "tests that passed are only counted")
+	_, isError = h.call("ci_tests", map[string]any{"pipeline": 5})
+	assert.True(t, isError)
+}

@@ -60,7 +60,7 @@ const (
 
 // Tools are the tools of the server.
 func Tools() []*Tool {
-	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, logTool, restartTool, healthTool}
+	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, testsTool, logTool, restartTool, healthTool}
 }
 
 func repoDefault(d Defaults) string   { return d.Repo }
@@ -703,6 +703,116 @@ func callExplain(ctx context.Context, env *Env, args json.RawMessage) (string, e
 		o.linef("next: ci_log step=%d around=line:%d", r.StepID, c.Line)
 	}
 	return o.text(), nil
+}
+
+var testsTool = &Tool{
+	Name:        "ci_tests",
+	Title:       "Tests of a pipeline",
+	Description: "Tests a pipeline's steps ran, from their logs: counts, failed and flaky tests with step and line.",
+	Props: []Prop{
+		{Name: "pipeline", Type: "integer", Desc: "pipeline id, or step"},
+		{Name: "step", Type: "integer", Desc: "step id"},
+		{Name: "status", Type: "string", Desc: "all, or failed,flaky,skipped,disabled"},
+		{Name: "limit", Type: "integer", Desc: "at most 1000", Default: func(Defaults) string { return strconv.Itoa(TestsListed) }},
+	},
+	ReadOnly: true,
+	Call:     callTests,
+}
+
+// TestsListed are the tests ci_tests lists by default.
+const TestsListed = 20
+
+func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error) {
+	var a struct {
+		Pipeline Int    `json:"pipeline"`
+		Step     Int    `json:"step"`
+		Status   string `json:"status"`
+		Limit    Int    `json:"limit"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	if a.Pipeline <= 0 && a.Step <= 0 {
+		return "", view.InvalidError("pipeline: give a pipeline id, or step a step id, e.g. from ci_status")
+	}
+	q := view.TestsQuery{PipelineID: int64(a.Pipeline), StepID: int64(a.Step), Limit: TestsListed}
+	if a.Limit > 0 {
+		q.Limit = int(min(a.Limit, view.MaxTests))
+	}
+	var err error
+	if q.Statuses, err = view.ParseTestStatuses(a.Status); err != nil {
+		return "", err
+	}
+	if q.StepID != 0 {
+		q.PipelineID = 0
+	}
+	env.Target(q.PipelineID, q.StepID)
+	page, err := env.Backend.Tests(q)
+	if err != nil {
+		return "", err
+	}
+	var o out
+	what := fmt.Sprintf("pipeline %d", page.PipelineID)
+	if q.StepID != 0 {
+		what = fmt.Sprintf("step %d", q.StepID)
+	}
+	if len(page.Steps) == 0 {
+		o.linef("%s · no tests read: no step ran tests its log tells, or its log is read in a few seconds after it ends", what)
+		return o.text(), nil
+	}
+	var sum view.StepTestsSummary
+	for _, st := range page.Steps {
+		sum.Total += st.Total
+		sum.Passed += st.Passed
+		sum.Failed += st.Failed
+		sum.Flaky += st.Flaky
+		sum.Skipped += st.Skipped
+		sum.Disabled += st.Disabled
+	}
+	o.linef("%s · %s (%s)", what, testCounts(sum), DataNote)
+	if len(page.Steps) > 1 {
+		for _, st := range page.Steps {
+			o.linef("step %d %s · %s", st.StepID, st.Framework, testCounts(st))
+		}
+	}
+	for _, st := range page.Steps {
+		if st.Truncated {
+			o.linef("step %d printed more tests than are kept: some are not counted", st.StepID)
+		}
+	}
+	for _, r := range page.Results {
+		head := fmt.Sprintf("%s · step %d line %d", r.Status, r.StepID, r.Line)
+		if r.Runs > 1 {
+			head += fmt.Sprintf(" · runs %d", r.Runs)
+		}
+		text := r.Name
+		if r.Message != "" {
+			text += " · " + r.Message
+		}
+		o.dataLine(head, 0, text)
+	}
+	if page.More {
+		o.linef("more: limit=%d, or status= to narrow", view.MaxTests)
+	}
+	if len(page.Results) > 0 {
+		r := page.Results[0]
+		o.linef("next: ci_log step=%d around=line:%d", r.StepID, r.Line)
+	}
+	return o.text(), nil
+}
+
+// testCounts tells the counts of tests, those that are none left out.
+func testCounts(t view.StepTestsSummary) string {
+	parts := []string{fmt.Sprintf("%d tests", t.Total), fmt.Sprintf("%d passed", t.Passed)}
+	for _, c := range []struct {
+		n    int
+		name string
+	}{{t.Failed, "failed"}, {t.Flaky, "flaky"}, {t.Skipped, "skipped"}, {t.Disabled, "disabled"}} {
+		if c.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.name))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 var logTool = &Tool{

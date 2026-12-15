@@ -230,6 +230,14 @@ func (b *mcpBackend) LogMeta(ctx context.Context, stepID int64) (*explain.LogMet
 	return m, mcpReadError(err)
 }
 
+func (b *mcpBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
+	page, err := b.deps.Views.Tests(b.access, q)
+	if err == nil {
+		session.SetBotAuditResolved(b.c, q.StepID, page.PipelineID, page.RepoID)
+	}
+	return page, err
+}
+
 // mcpReadError is the error of a read of a log as a tool tells it.
 func mcpReadError(err error) error {
 	if errors.Is(err, errClientGone) {
