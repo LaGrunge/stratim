@@ -1,0 +1,9 @@
+# want: exit
+# exit: 128
+# state: failure
+---
++ git clone https://github.com/MariaDB/server /mdb
+Cloning into '/mdb'...
+error: RPC failed; curl 56 GnuTLS recv error (-9): A TLS packet with unexpected length was received.
+fatal: early EOF
+fatal: fetch-pack: invalid index-pack output

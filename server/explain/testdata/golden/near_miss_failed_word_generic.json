@@ -5,8 +5,8 @@
   "causes": [
     {
       "kind": "exit",
-      "title": "exit code 1: upload: permission denied for the repository",
-      "line": 4,
+      "title": "exit code 1: uploading the package FAILED: 0 of 1 retries left",
+      "line": 3,
       "confidence": "low",
       "excerpt": [
         {

@@ -1,0 +1,9 @@
++ docker build --progress=plain .
+#5 [2/4] RUN apt-get update
+#5 1.2 W: Failed to fetch http://deb.example.com/Release
+#7 [3/4] RUN make
+#7 3.4 main.c:12:5: error: unknown type name 'sizet'
+#7 3.4 make: *** [Makefile:7: main.o] Error 1
+#7 ERROR: process "/bin/sh -c make" did not complete successfully: exit code: 2
+------
+ERROR: failed to solve: process "/bin/sh -c make" did not complete successfully: exit code: 2

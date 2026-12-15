@@ -5,8 +5,8 @@
   "causes": [
     {
       "kind": "exit",
-      "title": "exit code 1: mysql-test/combinations:1:2 - Unknown word (innodb)",
-      "line": 6,
+      "title": "exit code 1: server/testparse/mtr.go:12:4 - Unknown word (testparse)",
+      "line": 4,
       "confidence": "low",
       "excerpt": [
         {

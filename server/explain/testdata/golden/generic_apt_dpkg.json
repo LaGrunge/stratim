@@ -1,0 +1,35 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 100,
+  "causes": [
+    {
+      "kind": "exit",
+      "title": "exit code 100: dpkg: error processing package mariadb-plugin-columnstore (--configure):",
+      "line": 4,
+      "confidence": "low",
+      "excerpt": [
+        {
+          "n": 4,
+          "text": "dpkg: error processing package mariadb-plugin-columnstore (--configure):"
+        },
+        {
+          "n": 5,
+          "text": " installed mariadb-plugin-columnstore package post-installation script subprocess returned error exit status 1"
+        },
+        {
+          "n": 6,
+          "text": "Errors were encountered while processing:"
+        },
+        {
+          "n": 8,
+          "text": "E: Sub-process /usr/bin/dpkg returned an error code (1)"
+        }
+      ]
+    }
+  ],
+  "line_count": 8,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

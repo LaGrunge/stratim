@@ -6,25 +6,21 @@
     {
       "kind": "exit",
       "title": "exit code 1: Package size limit has exceeded by 332 B",
-      "line": 12,
+      "line": 52,
       "confidence": "low",
       "excerpt": [
         {
-          "n": 3,
-          "text": "Cannot find a config file for sh. The ENV environment variable is not set. No shell config file was changed."
-        },
-        {
-          "n": 12,
+          "n": 52,
           "text": "  Package size limit has exceeded by 332 B"
         },
         {
-          "n": 16,
+          "n": 56,
           "text": "[ELIFECYCLE] Command failed with exit code 1."
         }
       ]
     }
   ],
-  "line_count": 16,
+  "line_count": 56,
   "from": 1,
   "whole": true,
   "untrusted": true

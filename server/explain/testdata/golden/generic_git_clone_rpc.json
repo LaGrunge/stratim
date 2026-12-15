@@ -1,0 +1,31 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 128,
+  "causes": [
+    {
+      "kind": "exit",
+      "title": "exit code 128: error: RPC failed; curl 56 GnuTLS recv error (-9): A TLS packet with unexpected length was received.",
+      "line": 3,
+      "confidence": "low",
+      "excerpt": [
+        {
+          "n": 3,
+          "text": "error: RPC failed; curl 56 GnuTLS recv error (-9): A TLS packet with unexpected length was received."
+        },
+        {
+          "n": 4,
+          "text": "fatal: early EOF"
+        },
+        {
+          "n": 5,
+          "text": "fatal: fetch-pack: invalid index-pack output"
+        }
+      ]
+    }
+  ],
+  "line_count": 5,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

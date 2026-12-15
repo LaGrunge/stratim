@@ -1,0 +1,12 @@
+# want: exit
+# exit: 100
+# state: failure
+---
++ apt-get install -y ./mariadb-plugin-columnstore.deb
+W: Failed to fetch http://mirror.example.com/dists/noble/InRelease  Temporary failure resolving 'mirror.example.com'
+Setting up mariadb-plugin-columnstore (11.8.2) ...
+dpkg: error processing package mariadb-plugin-columnstore (--configure):
+ installed mariadb-plugin-columnstore package post-installation script subprocess returned error exit status 1
+Errors were encountered while processing:
+ mariadb-plugin-columnstore
+E: Sub-process /usr/bin/dpkg returned an error code (1)
