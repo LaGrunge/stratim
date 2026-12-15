@@ -40,6 +40,7 @@ type checkoutForge struct {
 	mu       sync.Mutex
 	branches map[string]map[string]string // repo → branch → sha
 	defaults map[string]string
+	private  map[string]bool
 	fail     map[string][]error // repo or repo@branch → errors of the next calls
 	calls    []string
 }
@@ -63,7 +64,14 @@ func (f *checkoutForge) Repo(_ context.Context, _ *model.User, _ model.ForgeRemo
 	if _, ok := f.branches[full]; !ok {
 		return nil, errors.Join(errors.New("404"), forge_types.ErrRepoNotFound)
 	}
-	return &model.Repo{Owner: owner, Name: name, FullName: full, Branch: f.defaults[full], Clone: "https://forge/" + full + ".git"}, nil
+	visibility := model.VisibilityPublic
+	if f.private[full] {
+		visibility = model.VisibilityPrivate
+	}
+	return &model.Repo{
+		Owner: owner, Name: name, FullName: full, Branch: f.defaults[full], Clone: "https://forge/" + full + ".git",
+		IsSCMPrivate: f.private[full], Visibility: visibility,
+	}, nil
 }
 
 func (f *checkoutForge) BranchHead(_ context.Context, _ *model.User, r *model.Repo, branch string) (*model.Commit, error) {
@@ -83,7 +91,9 @@ func newCheckoutForge() *checkoutForge {
 			"MariaDB/server": {"main": "srv-main", "11.8": "srv-118", "feat": "srv-feat"},
 			"o/tools":        {"trunk": "tools-trunk"},
 			"o/docs":         {"main": "docs-main", "dev": "docs-dev"},
+			"o/secret":       {"main": "secret-main"},
 		},
+		private:  map[string]bool{"o/secret": true},
 		defaults: map[string]string{"MariaDB/server": "main", "o/tools": "trunk", "o/docs": "main"},
 		fail:     make(map[string][]error),
 	}
@@ -189,6 +199,10 @@ func TestCheckoutFails(t *testing.T) {
 
 	_, err = resolveCheckout(t, newCheckoutForge(), nil, p(), yaml_types.Checkout{Repo: "o/private"})
 	assert.EqualError(t, err, "o/private is not found, or is private: a private repository can not be checked out yet")
+	f0 := newCheckoutForge()
+	_, err = resolveCheckout(t, f0, nil, p(), yaml_types.Checkout{Repo: "o/secret"})
+	assert.EqualError(t, err, "o/secret is not found, or is private: a private repository can not be checked out yet", "as one not found")
+	assert.Equal(t, []string{"o/secret"}, f0.calls, "no branch of it is read")
 
 	f := newCheckoutForge()
 	f.fail["MariaDB/server@main"] = []error{errors.Join(forge_types.ErrRateLimited, errors.New("403"))}

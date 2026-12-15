@@ -125,7 +125,9 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 	repo, err := retryForge(ctx, func() (*model.Repo, error) {
 		return r.forge.Repo(ctx, r.user, "", owner, name)
 	})
-	if errors.Is(err, forge_types.ErrRepoNotFound) {
+	// public repositories only, as the steps get no credentials of them:
+	// a private one is told as one not found
+	if errors.Is(err, forge_types.ErrRepoNotFound) || (err == nil && (repo.IsSCMPrivate || repo.Visibility != model.VisibilityPublic)) {
 		return fmt.Errorf("%s is not found, or is private: a private repository can not be checked out yet", c.Repo)
 	}
 	if err != nil {
