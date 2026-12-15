@@ -1,0 +1,7 @@
++ cmake --build build
+[12/340] Building CXX object storage/columnstore/utils/CMakeFiles/x.dir/a.cpp.o
+FAILED: storage/columnstore/utils/CMakeFiles/x.dir/a.cpp.o
+/usr/bin/c++ -O2 -c a.cpp -o a.cpp.o
+a.cpp:10:3: error: 'foo' was not declared in this scope
+a.cpp:11:3: error: 'bar' was not declared in this scope
+ninja: build stopped: subcommand failed.

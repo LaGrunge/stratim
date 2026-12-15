@@ -1,0 +1,11 @@
+# want: exit
+# exit: 1
+# state: failure
+---
++ npx -y cspell@10.7.0 lint --no-progress --gitignore '{**,.*}/{*,.*}'
+npm warn exec The following package was not found and will be installed: cspell@10.7.0
+npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported
+server/testparse/mtr.go:12:4 - Unknown word (testparse)
+server/testresults/store.go:3:9 - Unknown word (testresults)
+mysql-test/combinations:1:2 - Unknown word (innodb)
+CSpell: Files checked: 2104, Issues found: 3 in 3 files.

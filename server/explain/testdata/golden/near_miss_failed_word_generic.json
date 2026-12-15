@@ -6,7 +6,7 @@
     {
       "kind": "exit",
       "title": "exit code 1: uploading the package FAILED: 0 of 1 retries left",
-      "line": 4,
+      "line": 3,
       "confidence": "low",
       "excerpt": [
         {

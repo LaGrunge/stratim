@@ -1,0 +1,60 @@
+# want: exit
+# exit: 1
+# state: failure
+---
++ pnpm size
+npm warn exec The following package was not found and will be installed: get-pnpm@0.1.1
+Cannot find a config file for sh. The ENV environment variable is not set. No shell config file was changed.
+> web-next@0.0.0 size /woodpecker/src/web-next
+> pnpm build && size-limit
+dist/assets/chunk-00.js                        1.00 kB │ gzip: 0.1 kB
+dist/assets/chunk-01.js                        2.01 kB │ gzip: 1.1 kB
+dist/assets/chunk-02.js                        3.02 kB │ gzip: 2.1 kB
+dist/assets/chunk-03.js                        4.03 kB │ gzip: 3.1 kB
+dist/assets/chunk-04.js                        5.04 kB │ gzip: 4.1 kB
+dist/assets/chunk-05.js                        6.05 kB │ gzip: 5.1 kB
+dist/assets/chunk-06.js                        7.06 kB │ gzip: 6.1 kB
+dist/assets/chunk-07.js                        8.07 kB │ gzip: 7.1 kB
+dist/assets/chunk-08.js                        9.08 kB │ gzip: 8.1 kB
+dist/assets/chunk-09.js                        10.09 kB │ gzip: 9.1 kB
+dist/assets/chunk-10.js                        11.10 kB │ gzip: 10.1 kB
+dist/assets/chunk-11.js                        12.11 kB │ gzip: 11.1 kB
+dist/assets/chunk-12.js                        13.12 kB │ gzip: 12.1 kB
+dist/assets/chunk-13.js                        14.13 kB │ gzip: 13.1 kB
+dist/assets/chunk-14.js                        15.14 kB │ gzip: 14.1 kB
+dist/assets/chunk-15.js                        16.15 kB │ gzip: 15.1 kB
+dist/assets/chunk-16.js                        17.16 kB │ gzip: 16.1 kB
+dist/assets/chunk-17.js                        18.17 kB │ gzip: 17.1 kB
+dist/assets/chunk-18.js                        19.18 kB │ gzip: 18.1 kB
+dist/assets/chunk-19.js                        20.19 kB │ gzip: 19.1 kB
+dist/assets/chunk-20.js                        21.20 kB │ gzip: 20.1 kB
+dist/assets/chunk-21.js                        22.21 kB │ gzip: 21.1 kB
+dist/assets/chunk-22.js                        23.22 kB │ gzip: 22.1 kB
+dist/assets/chunk-23.js                        24.23 kB │ gzip: 23.1 kB
+dist/assets/chunk-24.js                        25.24 kB │ gzip: 24.1 kB
+dist/assets/chunk-25.js                        26.25 kB │ gzip: 25.1 kB
+dist/assets/chunk-26.js                        27.26 kB │ gzip: 26.1 kB
+dist/assets/chunk-27.js                        28.27 kB │ gzip: 27.1 kB
+dist/assets/chunk-28.js                        29.28 kB │ gzip: 28.1 kB
+dist/assets/chunk-29.js                        30.29 kB │ gzip: 29.1 kB
+dist/assets/chunk-30.js                        31.30 kB │ gzip: 30.1 kB
+dist/assets/chunk-31.js                        32.31 kB │ gzip: 31.1 kB
+dist/assets/chunk-32.js                        33.32 kB │ gzip: 32.1 kB
+dist/assets/chunk-33.js                        34.33 kB │ gzip: 33.1 kB
+dist/assets/chunk-34.js                        35.34 kB │ gzip: 34.1 kB
+dist/assets/chunk-35.js                        36.35 kB │ gzip: 35.1 kB
+dist/assets/chunk-36.js                        37.36 kB │ gzip: 36.1 kB
+dist/assets/chunk-37.js                        38.37 kB │ gzip: 37.1 kB
+dist/assets/chunk-38.js                        39.38 kB │ gzip: 38.1 kB
+dist/assets/chunk-39.js                        40.39 kB │ gzip: 39.1 kB
+dist/assets/index-DxbtQ6cj.js                        378.84 kB │ gzip: 121.89 kB
+✓ built in 492ms
+  JS of the first screen (gzip)
+  Size limit: 200 kB
+  Size:       172.13 kB gzipped
+  CSS (gzip)
+  Package size limit has exceeded by 332 B
+  Size limit: 15 kB
+  Size:       15.33 kB gzipped
+  Try to reduce size or increase limit at .size-limit.json
+[ELIFECYCLE] Command failed with exit code 1.

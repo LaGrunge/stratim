@@ -6,7 +6,7 @@
     {
       "kind": "exit",
       "title": "exit code 1: npm ERR! Missing script: \"build\"",
-      "line": 7,
+      "line": 6,
       "confidence": "low",
       "excerpt": [
         {

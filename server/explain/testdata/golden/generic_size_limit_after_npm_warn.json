@@ -1,0 +1,27 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "exit",
+      "title": "exit code 1: Package size limit has exceeded by 332 B",
+      "line": 52,
+      "confidence": "low",
+      "excerpt": [
+        {
+          "n": 52,
+          "text": "  Package size limit has exceeded by 332 B"
+        },
+        {
+          "n": 56,
+          "text": "[ELIFECYCLE] Command failed with exit code 1."
+        }
+      ]
+    }
+  ],
+  "line_count": 56,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

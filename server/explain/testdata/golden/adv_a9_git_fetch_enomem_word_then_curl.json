@@ -6,7 +6,7 @@
     {
       "kind": "exit",
       "title": "exit code 1: checking ulimit -v ... ok (test: \"Cannot allocate memory\" expected on 2G limit)",
-      "line": 3,
+      "line": 2,
       "confidence": "low",
       "excerpt": [
         {
