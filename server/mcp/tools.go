@@ -497,13 +497,17 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 	env.Target(int64(a.Pipeline), 0)
 	r, err := env.Backend.Wait(ctx, int64(a.Pipeline), until, window)
 	if stopping(err) {
-		return waitAgain("", verdict.ServerAway(0)), nil
+		line := waitAgain("", verdict.ServerAway(0))
+		env.wait = pipelineAnswer(int64(a.Pipeline), until.String(), line, nil, true)
+		return line, nil
 	}
 	if err != nil {
 		return "", err
 	}
 	var o out
-	o.linef("%s", waitLine(r, until, window))
+	line := waitLine(r, until, window)
+	env.wait = pipelineAnswer(int64(a.Pipeline), until.String(), line, &r.Pipeline, r.Reason == view.WaitStopping)
+	o.linef("%s", line)
 	env.status(ctx, &o, &r.Pipeline, r.Done, "")
 	return o.text(), nil
 }
@@ -534,13 +538,17 @@ func (env *Env) waitCommit(ctx context.Context, a waitArgs, until events.Until, 
 	}
 	r, err := env.Backend.WaitCommit(ctx, repo, string(a.Commit), until, window)
 	if stopping(err) {
-		return waitAgain("", verdict.ServerAway(0)), nil
+		line := waitAgain("", verdict.ServerAway(0))
+		env.wait = commitAnswer(repo, string(a.Commit), until.String(), line, nil, true)
+		return line, nil
 	}
 	if err != nil {
 		return "", err
 	}
 	var o out
-	o.linef("%s", commitWaitLine(r, until, window))
+	line := commitWaitLine(r, until, window)
+	env.wait = commitAnswer(repo, string(a.Commit), until.String(), line, r, r.Reason == view.WaitStopping)
+	o.linef("%s", line)
 	focus := focusOf(r)
 	if focus == nil {
 		if !r.Done {
@@ -1163,6 +1171,11 @@ func callHealth(_ context.Context, env *Env, args json.RawMessage) (string, erro
 			line += fmt.Sprintf(", %g%% within of %d", round(percent(*b.WithinTarget)), b.Count)
 		}
 		o.linef("%s — %s", line, b.Description)
+	}
+	if len(r.Counters) > 0 {
+		o.linef("agents: %d waits without a verdict in %s · %d missed ends · %d tool errors of %d calls",
+			r.Count(sli.CounterWaitNoVerdict), verdict.Duration(sli.NoVerdictAfter), r.Count(sli.CounterMissedEnd),
+			r.Count(sli.CounterToolErrors), r.Count(sli.CounterToolCalls))
 	}
 	return o.text(), nil
 }

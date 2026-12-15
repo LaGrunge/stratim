@@ -61,6 +61,9 @@ type Backend interface {
 	// first, limit of them at most.
 	Repos(limit int) (*view.RepoList, error)
 	Health() (*sli.Report, error)
+	// Finished is when a pipeline ended, as the store has it now, to the
+	// second; zero while it has not.
+	Finished(id int64) (time.Time, error)
 	// CanRestart tells whether the user may restart and cancel pipelines at
 	// all: a bot token needs the restart scope.
 	CanRestart() bool
@@ -86,6 +89,8 @@ type Env struct {
 	defaults func() Defaults
 	// pipeline and step are what the call is about, once it is told
 	pipeline, step int64
+	// wait is what an answer of ci_wait told, for the metrics of agents
+	wait *waitAnswer
 }
 
 // Defaults are the defaults of the call, found when first asked for.

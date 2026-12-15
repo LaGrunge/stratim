@@ -35,6 +35,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -89,6 +90,9 @@ type Server struct {
 	Tools   []*Tool
 	// Now is the clock of the answers, time.Now if nil.
 	Now func() time.Time
+
+	// waits are the chains of calls of ci_wait not decided yet
+	waits waitChains
 }
 
 // Call is one request to the server.
@@ -99,6 +103,10 @@ type Call struct {
 	Defaults func() Defaults
 	// ReadOnly offers only the tools that change nothing.
 	ReadOnly bool
+	// Principal tells who calls, a user or a bot token, e.g. "bot:12": the
+	// waits of ci_wait of one caller for one thing make a chain, measured
+	// as one.
+	Principal string
 	// Started is called once a tool is asked for, with its name, whether it
 	// is offered or not, before it runs; Done once it succeeded, with what it
 	// was about: a pipeline, or a step, 0 for none. nil for none.
@@ -221,6 +229,7 @@ func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params ca
 		if p := recover(); p != nil {
 			log.Error().Str("tool", tool.Name).Str("recovered", fmt.Sprint(p)).Msg("mcp: a tool broke")
 			res = errorResult(view.Errorf(view.Internal, "the tool broke"))
+			observeCall(tool.Name, string(view.Internal), res.Content[0].Text)
 		}
 	}()
 	args := params.Arguments
@@ -230,11 +239,17 @@ func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params ca
 	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
 	text, err := tool.Call(ctx, env, args)
 	if err != nil {
-		return errorResult(err)
+		res = errorResult(err)
+		observeCall(tool.Name, errorCode(err), res.Content[0].Text)
+		return res
 	}
 	if call.Done != nil {
 		call.Done(env.pipeline, env.step)
 	}
+	if env.wait != nil {
+		s.observeWait(call, env)
+	}
+	observeCall(tool.Name, sli.ResultOK, text)
 	return toolResult{Content: []textContent{{Type: "text", Text: text}}}
 }
 

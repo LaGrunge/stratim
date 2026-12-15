@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,9 +90,10 @@ func MCPV2(srv *mcp.Server, deps MCPDeps, readOnly bool) gin.HandlerFunc {
 		access := v2Access(c)
 		backend := &mcpBackend{c: c, deps: deps, access: access}
 		call := &mcp.Call{
-			Backend:  backend,
-			Defaults: func() mcp.Defaults { return mcpDefaults(c, access) },
-			ReadOnly: readOnly,
+			Backend:   backend,
+			Defaults:  func() mcp.Defaults { return mcpDefaults(c, access) },
+			ReadOnly:  readOnly,
+			Principal: mcpPrincipal(c),
 			Started: func(tool string) {
 				// refused or not: a call of a tool is audited
 				session.SkipBotAudit(c, false)
@@ -105,6 +107,17 @@ func MCPV2(srv *mcp.Server, deps MCPDeps, readOnly bool) gin.HandlerFunc {
 			backend.trigger.Delivered(time.Now())
 		}
 	}
+}
+
+// mcpPrincipal tells who calls the tools: the bot token, or the user.
+func mcpPrincipal(c *gin.Context) string {
+	if bot := session.Bot(c); bot != nil {
+		return "bot:" + strconv.FormatInt(bot.ID, 10)
+	}
+	if user := session.User(c); user != nil {
+		return "user:" + strconv.FormatInt(user.ID, 10)
+	}
+	return ""
 }
 
 const (
@@ -288,6 +301,17 @@ func (b *mcpBackend) Health() (*sli.Report, error) {
 	}
 	r := b.deps.SLO.Report()
 	return &r, nil
+}
+
+func (b *mcpBackend) Finished(id int64) (time.Time, error) {
+	p, err := b.access.Store().GetPipeline(id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !p.Status.IsDone() || p.Finished == 0 {
+		return time.Time{}, nil
+	}
+	return time.Unix(p.Finished, 0), nil
 }
 
 func (b *mcpBackend) CanRestart() bool {

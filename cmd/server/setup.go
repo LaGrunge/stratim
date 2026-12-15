@@ -232,7 +232,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain)
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore, server.Config.Services.Explain)
-	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
+	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), sli.DefaultCounters(), nil)
 	server.Config.Services.Events = events.NewHub(events.Options{BufferSize: bufferSize})
 	server.Config.Services.Durations = summary.NewDurations(0)
 	if workers := c.Int("explain-workers"); workers > 0 {

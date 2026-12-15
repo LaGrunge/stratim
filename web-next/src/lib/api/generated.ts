@@ -552,6 +552,14 @@ export interface RunCell {
   title?: string;
 }
 
+export interface SLOCounter {
+  count?: number;
+  description?: string;
+  metric?: string;
+  name?: string;
+  selector?: string;
+}
+
 export interface SLOObjective {
   count?: number;
   description?: string;
@@ -566,6 +574,7 @@ export interface SLOObjective {
 }
 
 export interface SLOReport {
+  counters?: SLOCounter[];
   objectives?: SLOObjective[];
   status?: string;
   window_s?: number;

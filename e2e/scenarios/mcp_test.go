@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -231,6 +233,36 @@ func TestMCPFailedPR(t *testing.T) {
 		called = append(called, name)
 	}
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(wants)), called)
+
+	// the calls are measured as they are answered: in /api/v2/health/slo
+	// and in ci_health
+	report := getSLOReport(t, env)
+	objectives := make([]string, 0, len(report.Objectives))
+	for _, o := range report.Objectives {
+		objectives = append(objectives, o.Name)
+	}
+	assert.Contains(t, objectives, "agent_learned")
+	assert.GreaterOrEqual(t, report.Count(sli.CounterToolCalls), uint64(len(called)), "the calls of the tools")
+	assert.Zero(t, report.Count(sli.CounterMissedEnd), "no wait missed an end")
+	var out, errOut bytes.Buffer
+	require.NoError(t, mcp.CI(t.Context(), cliBridge, mcp.Call{Args: []string{"health"}}, &out, &errOut), errOut.String())
+	assert.Contains(t, out.String(), "\nagents: ")
+	assert.Contains(t, out.String(), " · 0 missed ends · ")
+}
+
+// getSLOReport reads /api/v2/health/slo as the owner.
+func getSLOReport(t *testing.T, env *setup.ServerEnv) sli.Report {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.APIURL(t)+"/api/v2/health/slo", nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+env.OwnerToken(t))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var report sli.Report
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&report))
+	return report
 }
 
 // The headers of MCP and of bot tokens are those of the SDK, which the

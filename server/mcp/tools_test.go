@@ -634,6 +634,11 @@ func TestHealth(t *testing.T) {
 			WithinTarget: new(0.91), ValueSeconds: new(1.8), Status: sli.StatusBreach,
 		},
 		{Name: "webhook_ack", Description: "a webhook is answered", Quantile: 0.99, TargetSeconds: 0.2, Status: sli.StatusNoData},
+	}, Counters: []sli.CounterReport{
+		{Name: sli.CounterWaitNoVerdict, Count: 2},
+		{Name: sli.CounterMissedEnd, Count: 0},
+		{Name: sli.CounterToolCalls, Count: 314},
+		{Name: sli.CounterToolErrors, Count: 7},
 	}}
 	golden(t, "health", h.ok("ci_health", nil), 100)
 }

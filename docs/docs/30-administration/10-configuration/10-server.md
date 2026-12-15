@@ -778,8 +778,12 @@ Besides the counts and gauges, the metrics hold histograms of how fast the serve
 | `stratim_http_request_duration_seconds{method,route,code}` | HTTP requests, but streams and long polls                                                                                                                              |
 | `stratim_rpc_duration_seconds{method,code}`                | agent RPCs, but the long polls `Next` and `Wait`                                                                                                                       |
 | `stratim_db_query_duration_seconds{op}`                    | database queries, by statement: `select`, `insert`, `update`, `delete`, `begin`, `commit`, `rollback`, `other`; to a read's first rows                                 |
+| `stratim_mcp_verdict_lag_seconds`                          | a pipeline ending, from the second it finished in, to the final answer of a `ci_wait` that waited for it ([how agents fare](../../20-usage/97-mcp.md#how-agents-fare)) |
+| `stratim_mcp_tool_answer_bytes{tool}`                      | the bytes of the answers of the MCP tools                                                                                                                              |
 
-`GET /api/v2/health/slo` tells how the server's objectives fared in the last hour (up to a minute more), from these histograms. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
+Counters of the MCP tools go with them: `stratim_mcp_tool_calls_total{tool,result}`, the calls by result (`ok` or the code of the error); `stratim_mcp_wait_no_verdict_total`, the waits of `ci_wait` still without a verdict 10 minutes after their first call; and `stratim_mcp_missed_end_total`, the answers `WAIT` about a pipeline that had ended, which should stay 0.
+
+`GET /api/v2/health/slo` tells how the server's objectives fared in the last hour (up to a minute more), from these histograms, and under `counters` how much the counters of agents grew in the same window; the counters do not make its status. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
 
 ---
 

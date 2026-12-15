@@ -231,7 +231,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Manager = mgr
 	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
 	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
-	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), nil)
+	server.Config.Services.SLO = sli.NewTracker(sli.DefaultObjectives(), sli.DefaultCounters(), nil)
 	// as the server does (cmd/server): open pull requests read in the
 	// background, the rows of /pulls and /heads kept by events
 	pulls := view.NewPullSource(view.ForgePages(mgr.ForgeFromRepo), view.PullsTTL)

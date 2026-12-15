@@ -49,7 +49,7 @@ func getSLO(t *testing.T, tracker *sli.Tracker) *httptest.ResponseRecorder {
 
 func TestSLOReportV2(t *testing.T) {
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	tracker := sli.NewTracker(sli.DefaultObjectives(), func() time.Time { return at })
+	tracker := sli.NewTracker(sli.DefaultObjectives(), sli.DefaultCounters(), func() time.Time { return at })
 
 	for range 19 {
 		sli.WebhookAck.Observe(.05)
@@ -67,6 +67,10 @@ func TestSLOReportV2(t *testing.T) {
 	sli.LogLag.Observe(4)
 	sli.HTTP.WithLabelValues(http.MethodGet, "/api/v2/steps/:step_id/log", "2xx").Observe(.02)
 	sli.HTTP.WithLabelValues(http.MethodPost, "/api/v2/pipelines/:pipeline_id/restart", "2xx").Observe(3)
+	sli.MCPVerdictLag.Observe(1.5)
+	sli.MCPWaitNoVerdict.Inc()
+	sli.MCPToolCalls.WithLabelValues("ci_wait", sli.ResultOK).Add(3)
+	sli.MCPToolCalls.WithLabelValues("ci_log", "not_found").Inc()
 	at = at.Add(10 * time.Minute)
 
 	w := getSLO(t, tracker)

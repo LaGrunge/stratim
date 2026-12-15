@@ -53,6 +53,8 @@ type fakeBackend struct {
 	nextID     int64
 	canWrite   bool
 	report     *sli.Report
+	// finished, if set, tells when a pipeline ended, as the store has it
+	finished func(id int64) (time.Time, error)
 	// tests are the tests of each pipeline
 	tests map[int64]*view.TestsPage
 
@@ -374,6 +376,18 @@ func (b *fakeBackend) Health() (*sli.Report, error) {
 		return nil, view.Errorf(view.Unavailable, "the objectives are not tracked")
 	}
 	return b.report, nil
+}
+
+// Finished is when a pipeline it holds ended, zero while it has not.
+func (b *fakeBackend) Finished(id int64) (time.Time, error) {
+	if b.finished != nil {
+		return b.finished(id)
+	}
+	sum, err := b.Pipeline(id)
+	if err != nil || sum.FinishedAt == "" {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339, sum.FinishedAt)
 }
 
 func (b *fakeBackend) CanRestart() bool { return b.canWrite }

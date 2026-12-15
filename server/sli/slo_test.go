@@ -78,7 +78,7 @@ func TestTrackerReport(t *testing.T) {
 	ack, start, objectives := testObjectives()
 	observe(ack, 5) // before the tracker: not in its reports
 	c := &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
-	tracker := NewTracker(objectives, c.now)
+	tracker := NewTracker(objectives, nil, c.now)
 
 	r := tracker.Report()
 	assert.Equal(t, StatusOK, r.Status, "nothing observed breaches nothing")
@@ -110,6 +110,55 @@ func TestTrackerReport(t *testing.T) {
 	assert.Equal(t, StatusBreach, r.Status)
 }
 
+// The counters are told by how much they grew in the window, all their
+// series or those selected summed; they do not make the status.
+func TestTrackerCounters(t *testing.T) {
+	missed := prometheus.NewCounter(prometheus.CounterOpts{Name: "missed"})
+	calls := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "calls"}, []string{"result"})
+	counters := []Counter{
+		{Name: "missed", Metric: "missed", source: missed},
+		{Name: "calls", Metric: "calls", source: calls},
+		{Name: "errors", Metric: "calls", Selector: `result!="ok"`, source: calls, match: func(l map[string]string) bool { return l["result"] != ResultOK }},
+	}
+	missed.Inc() // before the tracker: not in its reports
+	c := &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	tracker := NewTracker(nil, counters, c.now)
+
+	r := tracker.Report()
+	require.Len(t, r.Counters, 3)
+	for _, cr := range r.Counters {
+		assert.Zero(t, cr.Count, cr.Name)
+	}
+
+	missed.Add(2)
+	calls.WithLabelValues(ResultOK).Add(5)
+	calls.WithLabelValues("not_found").Inc()
+	calls.WithLabelValues("timeout").Inc()
+	r = tracker.Report()
+	assert.Equal(t, StatusOK, r.Status, "counters do not breach")
+	assert.Equal(t, uint64(2), r.Count("missed"))
+	assert.Equal(t, uint64(7), r.Count("calls"))
+	assert.Equal(t, uint64(2), r.Count("errors"))
+	assert.Equal(t, `result!="ok"`, r.Counters[2].Selector)
+	assert.Zero(t, r.Count("none"))
+
+	// out of the window an hour later
+	for range 61 {
+		c.advance(time.Minute)
+		tracker.Snapshot()
+	}
+	calls.WithLabelValues(ResultOK).Inc()
+	r = tracker.Report()
+	assert.Zero(t, r.Count("missed"))
+	assert.Equal(t, uint64(1), r.Count("calls"))
+}
+
+func TestDefaultCountersNameTheirSource(t *testing.T) {
+	for _, c := range DefaultCounters() {
+		assert.Equal(t, c.Metric, fqName(c.source), c.Name)
+	}
+}
+
 func TestReportBreachJustShortOfTheQuantile(t *testing.T) {
 	o := Objective{Name: "x", Quantile: .95, Target: time.Second}
 	// 19000 of 20001 within the target: 0.94995, told as 0.95
@@ -122,7 +171,7 @@ func TestReportBreachJustShortOfTheQuantile(t *testing.T) {
 func TestTrackerWindow(t *testing.T) {
 	ack, _, objectives := testObjectives()
 	c := &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
-	tracker := NewTracker(objectives[:1], c.now)
+	tracker := NewTracker(objectives[:1], nil, c.now)
 
 	observe(ack, .4, .4) // in the first minute
 	for range 60 {
