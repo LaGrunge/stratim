@@ -94,6 +94,13 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 
 	if !container.IsPlugin() {
 		maps.Copy(environment, c.nonPluginEnv)
+		// the revisions the server resolved are what the checkouts hold: a
+		// variable of a manual run or a cron does not name others
+		for k, v := range c.env {
+			if strings.HasPrefix(k, "CI_CHECKOUT_") {
+				environment[k] = v
+			}
+		}
 	}
 
 	environment["CI_WORKSPACE"] = path.Join(workspaceBase, c.workspacePath)

@@ -1,9 +1,18 @@
+workspace:
+  path: server/storage/columnstore/columnstore
+
 checkout:
   - repo: MariaDB/server
     name: SERVER
     fallback: '11.8'
+    path: server
+    submodules:
+      skip: [storage/rocksdb/rocksdb, wsrep-lib]
   - repo: mariadb-corporation/mariadb-columnstore-engine
     ref: 0123456789abcdef0123456789abcdef01234567
+    path: deps/engine
+    depth: 0
+    submodules: true
   - repo: o/r.x-1
 
 steps:

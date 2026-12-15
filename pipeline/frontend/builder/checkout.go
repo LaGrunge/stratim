@@ -50,7 +50,7 @@ type ResolvedCheckout struct {
 func CheckoutEnviron(resolved []ResolvedCheckout) map[string]string {
 	env := make(map[string]string, 4*len(resolved))
 	for _, c := range resolved {
-		prefix := "CI_CHECKOUT_" + c.Name + "_"
+		prefix := yaml_types.CheckoutEnvPrefix(c.Name)
 		env[prefix+"SHA"] = c.SHA
 		env[prefix+"REF"] = c.Ref
 		env[prefix+"REMOTE"] = c.Remote

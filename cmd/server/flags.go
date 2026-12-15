@@ -217,7 +217,7 @@ var flags = append([]cli.Flag{
 		Sources: cli.EnvVars("WOODPECKER_DEFAULT_CLONE_PLUGIN", "WOODPECKER_DEFAULT_CLONE_IMAGE"),
 		Name:    "default-clone-plugin",
 		Aliases: []string{"default-clone-image"},
-		Usage:   "The default docker image to be used when cloning the repo",
+		Usage:   "The default docker image to be used when cloning the repo; it also clones the checkouts with a path, by sh and git",
 		Value:   constant.DefaultClonePlugin,
 	},
 	&cli.Int64Flag{

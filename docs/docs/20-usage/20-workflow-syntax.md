@@ -840,24 +840,40 @@ checkout:
   - repo: mariadb-corporation/tools
     name: tools # the name in the variables; the repository's name if left out
     ref: ${TOOLS_REF} # a branch or a 40-hex commit, in place of the rule
+    path: tools # where the pipeline clones it; none, and steps only get the variables below
 ```
 
 The revision of a repository is the commit `ref` names, taken as written (the forge is not asked whether it has it); else the head of the first branch it has of: the pipeline's branch (for a pull request its source, then its target), `fallback`, its default branch. A `ref` it has not, a repository that is not found, or a forge that does not answer stops the pipeline with an error: it never runs on another revision. Only public repositories can be checked out yet. A workflow may list 10. On GitHub, Gitea, Forgejo and GitLab a missing branch leads to the next of the rule; on Bitbucket it stops the pipeline.
 
-Every step, plugins too, gets `CI_CHECKOUT_<NAME>_SHA`, `_REF` (the branch, or the commit), `_REMOTE` (the URL to clone) and `_REPO`, `<NAME>` the `name` or the repository's name upper-cased, with `-` and `.` made `_`. The steps clone what they need:
+Every step, plugins too, gets `CI_CHECKOUT_<NAME>_SHA`, `_REF` (the branch, or the commit), `_REMOTE` (the URL to clone) and `_REPO`, `<NAME>` the `name` or the repository's name upper-cased, with `-` and `.` made `_`.
+
+A checkout with a `path` is cloned by the pipeline itself, at its revision, into that path under the workspace base: each by a step of its own, `checkout-<name>`, side by side, before the workflow's own clone. The workflow's own repository may lie inside one, in place of a submodule:
 
 ```yaml
+workspace:
+  base: /src
+  path: server/storage/columnstore/columnstore # the workflow's own repository
+
+checkout:
+  - repo: MariaDB/server
+    ref: '11.8'
+    path: server # cloned into /src/server
+    depth: 1 # commits to fetch: 1 if left out, 0 for all
+    submodules: # true for all; false (the default) for none
+      skip: [storage/rocksdb/rocksdb, wsrep-lib]
+
 steps:
-  - name: clone-server
-    image: alpine/git
+  - name: build
+    image: gcc
     commands:
-      - git init /src/server && cd /src/server
-      - git fetch --depth 200 "$CI_CHECKOUT_SERVER_REMOTE" "$CI_CHECKOUT_SERVER_SHA"
-      - git checkout FETCH_HEAD
-      - git submodule update --init --recursive --depth 1
+      - cd /src/server && cmake -B build && cmake --build build
 ```
 
-The forge serves a commit by its SHA while a branch or tag of the repository still has it: a force-push that drops it fails the fetch, as a restart of a pipeline whose branch was rewritten does. Fetch the depth the build needs (`git describe` needs the last tag).
+The submodule where the workflow's own repository lies, and any inside it, is always left out, and the place must hold no file of the checkout. `skip` names top-level submodules: one that is none is warned of. Submodules are fetched at the same `depth`. A `path` is relative to the workspace base, may not be or hold the workspace, nor overlap another checkout's. `skip_clone` and a `clone` section of the workflow's own leave the checkouts as they are. With `depth: 1` the clone has no tags: `git describe` needs a deeper one.
+
+The clone runs `sh` and `git` in the server's clone image (`WOODPECKER_DEFAULT_CLONE_PLUGIN`, which must hold them), and fetches the commit by its SHA, as GitHub, GitLab, Gitea and Forgejo serve it. It tries a fetch three times. The `local` backend runs a workflow out of a workspace base: a checkout with a `path` stops it there, clone it in a step. Without a server (`woodpecker-cli exec`) there is no revision and no clone.
+
+The forge serves a commit by its SHA while a branch or tag of the repository still has it: a force-push that drops it fails the fetch, as a restart of a pipeline whose branch was rewritten does.
 
 The API v2 pipeline and `ci_status` tell each revision, and which moved since the previous pipeline of the same pull request, cron, or branch and event.
 

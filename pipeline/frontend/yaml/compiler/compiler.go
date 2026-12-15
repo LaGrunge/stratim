@@ -158,6 +158,16 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		c.workspacePath = path.Clean(conf.Workspace.Path)
 	}
 
+	// the checkouts with a path come first: the workflow's own repository
+	// may be cloned inside one
+	checkouts, err := c.checkoutStage(conf)
+	if err != nil {
+		return nil, err
+	}
+	if checkouts != nil {
+		config.Stages = append(config.Stages, checkouts)
+	}
+
 	// add default clone step
 	if !c.local && len(conf.Clone.ContainerList) == 0 && !conf.SkipClone && len(c.defaultClonePlugin) != 0 {
 		cloneSettings := map[string]any{"depth": "0"}

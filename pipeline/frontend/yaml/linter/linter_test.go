@@ -28,6 +28,42 @@ import (
 
 func TestLint(t *testing.T) {
 	testdatas := []struct{ Title, Data string }{{
+		Title: "checkout into a path", Data: `
+when:
+  event: push
+workspace:
+  base: /mdb
+  path: server/storage/columnstore/columnstore
+checkout:
+  - repo: MariaDB/server
+    path: server
+    submodules: { skip: [storage/rocksdb/rocksdb, wsrep-lib] }
+  - repo: o/tools
+    path: tools
+    depth: 0
+    submodules: true
+steps:
+  build:
+    image: docker
+    commands:
+      - make
+`,
+	}, {
+		// the default workspace path is the compiler's, which fails a checkout
+		// path that holds it: the linter does not know it
+		Title: "checkout path at the default workspace", Data: `
+when:
+  event: push
+checkout:
+  - repo: a/b
+    path: src
+steps:
+  build:
+    image: docker
+    commands:
+      - make
+`,
+	}, {
 		Title: "map", Data: `
 when:
   event: push
@@ -177,6 +213,34 @@ func TestLintErrors(t *testing.T) {
 		{
 			from: "checkout: [ { repo: a/server }, { repo: b/Server } ]\nsteps: { build: { image: golang } }",
 			want: "two checkouts are named SERVER: give one a `name`",
+		},
+		{
+			from: "checkout: [ { repo: a/b, path: ../b } ]\nsteps: { build: { image: golang } }",
+			want: "`path` must be relative to the workspace base, with no . or .. segments, not \"../b\"",
+		},
+		{
+			from: "checkout: [ { repo: a/b, path: /b } ]\nsteps: { build: { image: golang } }",
+			want: "`path` must be relative to the workspace base, with no . or .. segments, not \"/b\"",
+		},
+		{
+			from: "workspace: { path: src }\ncheckout: [ { repo: a/b, path: src/b } ]\nsteps: { build: { image: golang } }",
+			want: "`path` \"src/b\" is the workspace or inside it: the workflow's own repository is cloned there",
+		},
+		{
+			from: "checkout: [ { repo: a/b, path: deps }, { repo: a/c, path: deps/c } ]\nsteps: { build: { image: golang } }",
+			want: "`path` \"deps/c\" and checkout[0]'s \"deps\" overlap",
+		},
+		{
+			from: "checkout: [ { repo: a/b, depth: 5 } ]\nsteps: { build: { image: golang } }",
+			want: "`depth` and `submodules` need a `path` to clone to",
+		},
+		{
+			from: "checkout: [ { repo: a/b, path: b, depth: -1 } ]\nsteps: { build: { image: golang } }",
+			want: "`depth` must be 0 (all) or more, not -1",
+		},
+		{
+			from: "checkout: [ { repo: a/b, path: b, submodules: { skip: ['x y'] } } ]\nsteps: { build: { image: golang } }",
+			want: "a submodule to skip is a path in the repository, not \"x y\"",
 		},
 		{
 			from: "checkout: [ {repo: a/b1}, {repo: a/b2}, {repo: a/b3}, {repo: a/b4}, {repo: a/b5}, {repo: a/b6}, {repo: a/b7}, {repo: a/b8}, {repo: a/b9}, {repo: a/b10}, {repo: a/b11} ]\nsteps: { build: { image: golang } }",

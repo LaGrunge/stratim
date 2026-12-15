@@ -319,3 +319,35 @@ func TestSchemaCronName(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &s))
 	assert.Equal(t, yaml_types.CronNamePattern, s.Properties.Crons.PropertyNames.Pattern)
 }
+
+// TestSchemaCheckoutPath keeps the schema's checkout path patterns the
+// linter's.
+func TestSchemaCheckoutPath(t *testing.T) {
+	data, err := os.ReadFile("schema.json")
+	require.NoError(t, err)
+	var s struct {
+		Properties struct {
+			Checkout struct {
+				Items struct {
+					Properties struct {
+						Path       struct{ Pattern string } `json:"path"`
+						Submodules struct {
+							OneOf []struct {
+								Properties struct {
+									Skip struct {
+										Items struct{ Pattern string } `json:"items"`
+									} `json:"skip"`
+								} `json:"properties"`
+							} `json:"oneOf"`
+						} `json:"submodules"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"checkout"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(data, &s))
+	props := s.Properties.Checkout.Items.Properties
+	assert.Equal(t, yaml_types.CheckoutPathPattern, props.Path.Pattern)
+	require.Len(t, props.Submodules.OneOf, 2)
+	assert.Equal(t, yaml_types.CheckoutPathPattern, props.Submodules.OneOf[1].Properties.Skip.Items.Pattern)
+}

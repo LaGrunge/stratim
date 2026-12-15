@@ -16,6 +16,7 @@ package linter
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -414,6 +415,9 @@ func lintPriority(config *WorkflowConfig) error {
 var (
 	checkoutRepo = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 	checkoutName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+	// CheckoutPath is a relative path of plain segments, which the clone
+	// takes as written: no .., no space, no leading /.
+	checkoutPath = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
 )
 
 // lintCheckout fails a workflow whose checkout the server could not
@@ -442,6 +446,40 @@ func lintCheckout(config *WorkflowConfig) error {
 			err = multierr.Append(err, newLinterError("two checkouts are named "+name+": give one a `name`", config.File, field+".name", false))
 		} else {
 			seen[name] = true
+		}
+		err = multierr.Append(err, lintCheckoutClone(config, i))
+	}
+	return err
+}
+
+// lintCheckoutClone fails what the clone of a checkout could not do: a
+// path out of the workspace, one checkout inside another, a negative
+// depth, a submodule path the clone would not take as written.
+func lintCheckoutClone(config *WorkflowConfig, i int) error {
+	var err error
+	c := config.Workflow.Checkout[i]
+	field := fmt.Sprintf("checkout[%d]", i)
+	if c.Path != "" {
+		if !checkoutPath.MatchString(c.Path) {
+			err = multierr.Append(err, newLinterError("`path` must be relative to the workspace base, with no . or .. segments, not "+strconv.Quote(c.Path), config.File, field+".path", false))
+		}
+		if ws := path.Clean(config.Workflow.Workspace.Path); config.Workflow.Workspace.Path != "" && types.PathWithin(c.Path, ws) {
+			err = multierr.Append(err, newLinterError("`path` "+strconv.Quote(c.Path)+" is the workspace or inside it: the workflow's own repository is cloned there", config.File, field+".path", false))
+		}
+		for j, o := range config.Workflow.Checkout[:i] {
+			if o.Path != "" && (types.PathWithin(c.Path, o.Path) || types.PathWithin(o.Path, c.Path)) {
+				err = multierr.Append(err, newLinterError(fmt.Sprintf("`path` %q and checkout[%d]'s %q overlap", c.Path, j, o.Path), config.File, field+".path", false))
+			}
+		}
+	} else if c.Depth != nil || !c.Submodules.IsZero() {
+		err = multierr.Append(err, newLinterError("`depth` and `submodules` need a `path` to clone to", config.File, field+".path", false))
+	}
+	if c.Depth != nil && *c.Depth < 0 {
+		err = multierr.Append(err, newLinterError(fmt.Sprintf("`depth` must be 0 (all) or more, not %d", *c.Depth), config.File, field+".depth", false))
+	}
+	for _, p := range c.Submodules.Skip {
+		if !checkoutPath.MatchString(p) {
+			err = multierr.Append(err, newLinterError("a submodule to skip is a path in the repository, not "+strconv.Quote(p), config.File, field+".submodules.skip", false))
 		}
 	}
 	return err
