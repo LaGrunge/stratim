@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { stillCounting, validateStatsSearch } from './statsQuery';
+import { validateStatsSearch } from './statsQuery';
 
 describe('validateStatsSearch', () => {
   it('keeps what the server takes, and leaves the defaults out', () => {
@@ -26,15 +26,5 @@ describe('validateStatsSearch', () => {
 
   it('drops a period of no whole weeks, or none offered', () => {
     for (const days of ['7', '30', '91', '-28', 'x']) expect(validateStatsSearch({ days })).toEqual({});
-  });
-});
-
-describe('stillCounting', () => {
-  it('goes on until 28 days are counted, whatever the period', () => {
-    expect(stillCounting(undefined)).toBe(false);
-    expect(stillCounting({ to: '2026-12-21' })).toBe(true);
-    expect(stillCounting({ to: '2026-12-21', counted_since: '2026-12-22' })).toBe(true);
-    expect(stillCounting({ to: '2026-12-21', counted_since: '2026-11-25' })).toBe(true);
-    expect(stillCounting({ to: '2026-12-21', counted_since: '2026-11-24' })).toBe(false);
   });
 });

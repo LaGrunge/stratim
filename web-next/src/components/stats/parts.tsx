@@ -13,18 +13,8 @@
 // limitations under the License.
 
 // The small parts the cards of the statistics share.
-import { memo } from 'react';
 import type { Said } from '../../lib/model/stats';
-import { repoTag } from '../../lib/model/pipeline';
-
-export function RepoTag({ repo }: { repo: string }) {
-  const tag = repoTag(repo);
-  return (
-    <span className={'tag' + (tag === 'col' ? '' : ' n')} title={repo}>
-      {tag}
-    </span>
-  );
-}
+import { dayLabel, dayStart, hhmm } from '../../lib/model/pipelines';
 
 /** A change in words; an empty cell when the week before is not known. */
 export function Change({ said, className }: { said: Said | undefined; className: string }) {
@@ -38,37 +28,16 @@ export function Change({ said, className }: { said: Said | undefined; className:
   );
 }
 
-const W = 116;
-const H = 26;
-const LAST = 7;
-
-/**
- * A median by day: the last 7 days in the accent, those before muted. The
- * scale spans a quarter of the value at least, so that noise stays flat. A
- * day without a run is passed over.
- */
-export const Spark = memo(function Spark({ days, label }: { days: readonly (number | null)[]; label: string }) {
-  const points = days.flatMap((v, i) => (v === null ? [] : [{ i, v }]));
-  if (points.length < 2) return <span />;
-  const values = points.map((p) => p.v);
-  const [min, max] = [Math.min(...values), Math.max(...values)];
-  const span = Math.max(max - min, max * 0.25) || 1;
-  const path = (part: typeof points) =>
-    part
-      .map(({ i, v }, k) => {
-        const x = 2 + (i / (days.length - 1)) * (W - 4);
-        const y = H / 2 - ((v - (max + min) / 2) / span) * 20;
-        return `${k ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
-      .join('');
-  const split = days.length - LAST;
-  const before = points.filter((p) => p.i < split);
-  // the last week goes on from the last point before it
-  const last = [...before.slice(-1), ...points.filter((p) => p.i >= split)];
+/** The numbers shown are of an earlier read: the last one failed. */
+export function Stale({ at, error, busy, onRetry }: { at: number; error: Error; busy: boolean; onRetry: () => void }) {
+  const [day, today] = [dayStart(at), dayStart(Date.now())];
+  const when = (day === today ? '' : dayLabel(day, today) + ', ') + hhmm(new Date(at).toISOString());
   return (
-    <svg className="spk" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
-      {before.length > 1 && <path vectorEffect="non-scaling-stroke" d={path(before)} />}
-      {last.length > 1 && <path className="n" vectorEffect="non-scaling-stroke" d={path(last)} />}
-    </svg>
+    <p className="st-old" role="alert" data-testid="stats-stale">
+      These numbers were read at {when}; the last read failed: {error.message}.{' '}
+      <button type="button" aria-disabled={busy} onClick={() => !busy && onRetry()}>
+        Try again
+      </button>
+    </p>
   );
-});
+}

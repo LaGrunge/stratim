@@ -15,27 +15,31 @@
 // Whether it gets better: how long a push waits for its verdict, how often
 // the default branch is red, and how much is superseded, a line a
 // repository. A median of two repositories would tell of neither.
-import { useState, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { Strip } from '../heads/Strip';
 import { repoParams } from '../../lib/model/pipelines';
+import { count, dayName, hours, long } from '../../lib/format';
+import { useMore } from '../../lib/focus';
 import {
   activeRepos,
-  count,
-  dayName,
-  hours,
-  long,
+  daysSaid,
+  redRuns,
   redWords,
   shareOf,
-  slower,
+  shareWords,
   supersededWords,
+  TRUNK_DAYS,
+  verdictWords,
+  type Measured,
   type RepoStats,
-  type Said,
   type Stats,
 } from '../../lib/model/stats';
+import { Spark } from '../charts/Spark';
+import { RepoTag } from '../RepoTag';
 import { How, type Measure } from './How';
-import { Change, RepoTag, Spark } from './parts';
+import { Change } from './parts';
 
 /** The repositories a measure shows at once, the most agent time first. */
 const REPOS = 3;
@@ -45,29 +49,24 @@ const STRIP = 24;
 const WEEKS_H = 24;
 const WEEKS_MAX = 22;
 
-export function Waits({ s }: { s: Stats }) {
-  const [all, setAll] = useState(false);
-  const active = activeRepos(s);
+export const Waits = memo(function Waits({ s }: { s: Stats }) {
+  const { all, box, more } = useMore<HTMLDivElement>('[data-measure=verdict] .ml');
+  const active = useMemo(() => activeRepos(s), [s]);
   const repos = all || active.length <= REPOS + 1 ? active : active.slice(0, REPOS);
+  const strips = useMemo(() => new Map(active.map((r) => [r.id, stripOf(r)])), [active]);
   const days = s.dates.length;
   const share = Math.max(WEEKS_MAX, ...repos.flatMap((r) => r.superseded.map((w) => shareOf(w) ?? 0)));
-  const reds = repos
-    .flatMap((r) => r.trunk.filter((t) => t.red).map((t) => ({ ...t, r })))
-    .sort((a, b) => (a.endedAt! < b.endedAt! ? 1 : -1));
+  const reds = redRuns(s, repos);
+  const trunkDays = daysSaid(s, TRUNK_DAYS);
   return (
-    <div className="card" data-testid="waits">
-      <Measured
+    <div className="card" data-testid="waits" ref={box}>
+      <Card
         of="verdict"
         title="Push → verdict"
         days={days}
         lines={repos.map((r) => (
-          <Line
-            key={r.id}
-            r={r}
-            value={r.verdict.now === null && s.counted <= days - 7 ? 'no runs' : long(r.verdict.now)}
-            was={slower(r.verdict.now, r.verdict.before)}
-          >
-            <Spark days={r.verdict.days} label={`Median by day, now ${long(r.verdict.now)}`} />
+          <Line key={r.id} r={r} said={verdictWords(r)}>
+            <Spark days={r.verdict.days} label="Median by day" format={long} />
           </Line>
         ))}
       >
@@ -103,37 +102,22 @@ export function Waits({ s }: { s: Stats }) {
             ))}
           </tbody>
         </table>
-      </Measured>
-      <Measured
+      </Card>
+      <Card
         of="red"
         title="Red runs of the default branch"
         days={days}
-        lines={repos.map((r) => {
-          const w = redWords(r.red);
-          return (
-            <Line key={r.id} r={r} value={w.now} was={w.before}>
-              <Strip
-                repo={r.repo}
-                runs={r.trunk.map((t) => ({
-                  id: t.number,
-                  number: t.number,
-                  status: t.red ? 'failure' : 'success',
-                  // nothing ran: the least bar
-                  duration_s: t.duration ?? 0,
-                }))}
-                last={STRIP}
-                height={22}
-                bar={6}
-              />
-            </Line>
-          );
-        })}
+        lines={repos.map((r) => (
+          <Line key={r.id} r={r} said={redWords(r.red)}>
+            <Strip repo={r.repo} runs={strips.get(r.id)!} last={STRIP} height={22} bar={6} />
+          </Line>
+        ))}
       >
         {reds.length ? (
           <table>
             <thead>
               <tr>
-                <th>Red in 14 days</th>
+                <th>Red in {trunkDays}</th>
                 <th>Took</th>
                 <th>Ended</th>
                 <th>Run</th>
@@ -156,21 +140,20 @@ export function Waits({ s }: { s: Stats }) {
             </tbody>
           </table>
         ) : (
-          <p className="i3">No red run in the last 14 days.</p>
+          <p className="i3">
+            No red run {repos.length < active.length && 'of these repositories '}in {trunkDays}.
+          </p>
         )}
-      </Measured>
-      <Measured
+      </Card>
+      <Card
         of="superseded"
         title="Superseded"
         days={days}
-        lines={repos.map((r) => {
-          const w = supersededWords(r.superseded);
-          return (
-            <Line key={r.id} r={r} value={w.now} was={w.before}>
-              <Weeks r={r} max={share} />
-            </Line>
-          );
-        })}
+        lines={repos.map((r) => (
+          <Line key={r.id} r={r} said={supersededWords(r.superseded)}>
+            <Weeks r={r} max={share} />
+          </Line>
+        ))}
       >
         <table>
           <thead>
@@ -195,19 +178,29 @@ export function Waits({ s }: { s: Stats }) {
             })}
           </tbody>
         </table>
-      </Measured>
+      </Card>
       {active.length > repos.length && (
-        <button type="button" className="more" onClick={() => setAll(true)} data-testid="more-repos">
+        <button type="button" className="more" onClick={() => more(repos.length)} data-testid="more-repos">
           <Icon name="chev-d" size={14} />
           {count(active.length - repos.length, 'more repository', 'more repositories')}
         </button>
       )}
     </div>
   );
-}
+});
+
+/** The runs of the default branch as a strip draws them. */
+const stripOf = (r: RepoStats) =>
+  r.trunk.map((t) => ({
+    id: t.number,
+    number: t.number,
+    status: t.red ? 'failure' : 'success',
+    // nothing ran: the least bar
+    duration_s: t.duration ?? 0,
+  }));
 
 /** A measure: its lines, and what is behind them once it is opened. */
-function Measured({
+function Card({
   of,
   title,
   days,
@@ -241,13 +234,13 @@ function Measured({
   );
 }
 
-function Line({ r, value, was, children }: { r: RepoStats; value: string; was?: Said; children: ReactNode }) {
+function Line({ r, said, children }: { r: RepoStats; said: Measured; children: ReactNode }) {
   return (
-    <div className="ml">
+    <div className="ml" tabIndex={-1}>
       <RepoTag repo={r.repo} />
       {children}
-      <span className={'v' + (value === 'no runs' ? ' none' : '')}>{value}</span>
-      {value === 'no runs' && !was ? <span /> : <Change className="w" said={was} />}
+      <span className={'v' + (said.none ? ' none' : '') + (said.none && !said.before ? ' only' : '')}>{said.now}</span>
+      {(!said.none || said.before) && <Change className="w" said={said.before} />}
     </div>
   );
 }
@@ -255,7 +248,12 @@ function Line({ r, value, was, children }: { r: RepoStats; value: string; was?: 
 /** The superseded share of each week, the last one apart; a week not counted in full has no bar. */
 function Weeks({ r, max }: { r: RepoStats; max: number }) {
   return (
-    <span className="wks" style={{ height: WEEKS_H }}>
+    <span
+      className="wks"
+      style={{ height: WEEKS_H }}
+      role="img"
+      aria-label={`Superseded by week, the oldest first: ${r.superseded.map(shareWords).join(', ')}`}
+    >
       {r.superseded.map((w, i) => {
         const p = shareOf(w);
         return (
@@ -263,7 +261,7 @@ function Weeks({ r, max }: { r: RepoStats; max: number }) {
             key={i}
             className={p === null ? 'none' : undefined}
             style={{ height: p === null ? undefined : (p / max) * WEEKS_H }}
-            title={p === null ? (w ? 'no runs' : 'not counted in full') : `${Math.round(p)}%`}
+            title={shareWords(w)}
           />
         );
       })}

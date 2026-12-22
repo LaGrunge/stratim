@@ -13,18 +13,20 @@
 // limitations under the License.
 
 // The pull requests whose pipelines took most agent time.
-import { useState } from 'react';
+import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { splitTicket } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
-import { count, hours, type PullStats, type Stats } from '../../lib/model/stats';
+import { count, hours } from '../../lib/format';
+import { useMore } from '../../lib/focus';
+import { daysSaid, type PullStats, type Stats } from '../../lib/model/stats';
+import { RepoTag } from '../RepoTag';
 import { How } from './How';
-import { RepoTag } from './parts';
 
 /** limit are the pull requests listed at once. */
-export function Expensive({ s, limit }: { s: Stats; limit: number }) {
-  const [all, setAll] = useState(false);
+export const Expensive = memo(function Expensive({ s, limit }: { s: Stats; limit: number }) {
+  const { all, box, more } = useMore<HTMLDivElement>('.xp');
   const shown = all || s.pulls.length <= limit + 1 ? s.pulls : s.pulls.slice(0, limit);
   const rest = s.pulls.length - shown.length;
   return (
@@ -35,13 +37,13 @@ export function Expensive({ s, limit }: { s: Stats; limit: number }) {
         </h2>
         <span className="hint">{s.dates.length} days</span>
       </div>
-      <div className="card" data-testid="expensive">
-        {!s.pulls.length && <p className="tb-e">No pull request had a pipeline.</p>}
+      <div className="card" data-testid="expensive" ref={box}>
+        {!s.pulls.length && <p className="tb-e">No pull request had a pipeline in {daysSaid(s)}.</p>}
         {shown.map((p) => (
           <PullLine key={`${p.repo}#${p.number}`} p={p} />
         ))}
         {rest > 0 && (
-          <button type="button" className="more" onClick={() => setAll(true)}>
+          <button type="button" className="more" onClick={() => more(shown.length)}>
             <Icon name="chev-d" size={14} />
             {count(rest, 'more pull request')}
           </button>
@@ -49,7 +51,7 @@ export function Expensive({ s, limit }: { s: Stats; limit: number }) {
       </div>
     </>
   );
-}
+});
 
 function PullLine({ p }: { p: PullStats }) {
   const [ticket, title] = splitTicket(p.title);

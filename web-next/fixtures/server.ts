@@ -72,7 +72,7 @@ const LIVE_ID = 9119;
 const CSRF = 'fixture-csrf-token';
 /** Restart and cancel answer 403, as for a user without push access. */
 let deny = false;
-/** How far the statistics are counted: POST /__fixture/stats?mode=days|week|none|empty|error, whole until then. */
+/** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
 let statsMode: StatsMode = 'whole';
 /** Idempotency-Key → the pipeline its restart made. */
 const restarts = new Map<string, number>();

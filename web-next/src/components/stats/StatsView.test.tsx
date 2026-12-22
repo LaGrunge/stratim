@@ -21,22 +21,26 @@ import { REPO, REPO_ID } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
 import { keys } from '../../lib/api/client';
 import { readStats, reposShown } from '../../lib/model/stats';
-import { stillCounting, type StatsSearch } from '../../lib/model/statsQuery';
-import { axisTop } from './DayChart';
+import type { StatsReport } from '../../lib/api/generated';
+import type { StatsSearch } from '../../lib/model/statsQuery';
 import { HOW } from './How';
 import { StatsView } from './StatsView';
 
 const NOW = Date.parse('2026-12-22T09:00:00Z');
 
-function html(search: StatsSearch = {}, mode: StatsMode = 'whole', days = 28) {
+function html(search: StatsSearch = {}, mode: StatsMode = 'whole', days = 28, stepsMode = mode) {
+  return draw(statsReport(new Set([REPO, STR_REPO]), days, mode, NOW), search, stepsMode);
+}
+
+function draw(answer: StatsReport, search: StatsSearch = {}, mode: StatsMode = 'whole') {
+  const days = answer.total!.agent_s!.length;
   const qc = new QueryClient();
   qc.setQueryData(keys.statsSteps(REPO_ID, 'rocky9-arm64', days), statsSteps(REPO_ID, 'rocky9-arm64', days, mode, NOW));
-  const answer = statsReport(new Set([REPO, STR_REPO]), days, mode, NOW);
   const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <RouterContextProvider router={router as never}>
-        <StatsView s={readStats(answer)} counting={stillCounting(answer)} search={search} onSearch={() => {}} />
+        <StatsView s={readStats(answer)} search={search} onSearch={() => {}} />
       </RouterContextProvider>
     </QueryClientProvider>,
   );
@@ -73,17 +77,76 @@ describe('StatsView', () => {
     expect(text(h)).not.toContain('everything else');
   });
 
-  it('superseded alone: only what was superseded, by its share', () => {
-    const t = text(html({ mode: 'superseded', by: 'event' }));
-    expect(t).toContain('Of its time');
-    expect(t).toContain('Pull requests');
-    expect(t).not.toContain('Crons');
+  it('a cut without medians has shares, a workflow has them; superseded alone, its part of each', () => {
+    const H = 3600;
+    // the second week of a row: a h a day, of them s h superseded; the first week 1 h
+    const row = (a: number, s: number, runs: number) => ({
+      agent_s: [...Array<number>(7).fill(H), ...Array<number>(7).fill(a * H)],
+      superseded_s: [...Array<number>(7).fill(s ? H / 2 : 0), ...Array<number>(7).fill(s * H)],
+      runs,
+      superseded_runs: s ? 2 : 0,
+    });
+    const small: StatsReport = {
+      from: '2026-12-08',
+      to: '2026-12-21',
+      counted_since: '2026-12-08',
+      counting: false,
+      total: {
+        agent_s: Array<number>(14).fill(4 * H),
+        superseded_s: Array<number>(14).fill(0),
+        pipelines: Array<number>(14).fill(1),
+      },
+      workflows: [
+        {
+          repo_id: 1,
+          name: 'build',
+          ...row(3, 1, 9),
+          p50_s: 600,
+          p50_prev_s: 300,
+          p50_day_s: Array<null>(14).fill(null),
+        },
+      ],
+      // 14 h with 10.5 h superseded, 28 h with none
+      events: [
+        { event: 'push', ...row(3, 0, 5) },
+        { event: 'pull_request', ...row(1, 1, 7) },
+      ],
+      archs: [
+        { arch: 'arm64', ...row(3, 0, 5) },
+        { arch: 'amd64', ...row(1, 1, 7) },
+      ],
+      repos: [{ repo_id: 1, repo: 'o/build' }],
+      pulls: [],
+    };
+    /** The cells of each row: the time, the runs, the median or share, the change. */
+    const cells = (search: StatsSearch) =>
+      draw(small, search)
+        .split('data-row="')
+        .slice(1)
+        .map((r) => [
+          r.slice(0, r.indexOf('"')),
+          ...[...r.split('</button>')[0]!.matchAll(/<span class="r[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1]),
+        ]);
+    expect(cells({})).toEqual([['1/build', '28h', '9', '10m', '5m slower']]);
+    expect(cells({ mode: 'superseded' })).toEqual([['1/build', '11h', '2', '38%', '100% more']]);
+    for (const [by, a, b] of [
+      ['event', 'push', 'pull_request'],
+      ['arch', 'arm64', 'amd64'],
+    ] as const) {
+      expect(cells({ by })).toEqual([
+        [a, '28h', '5', '67%', '200% more'],
+        [b, '14h', '7', '33%', 'no change'],
+      ]);
+      expect(cells({ by, mode: 'superseded' })).toEqual([[b, '11h', '2', '75%', '100% more']]);
+    }
+    expect(text(draw(small, { mode: 'superseded' }))).toContain('Of its time');
+    expect(text(draw(small, { by: 'event' }))).toContain('Share');
   });
 
   it('a week before counted in part is neither summed as one nor compared', () => {
     const h = html({}, 'week');
     const t = text(h);
-    expect(t).toMatch(/Every pipeline since Dec 12 is counted, the days before are still being counted/);
+    expect(t).toMatch(/Every pipeline since Dec 12 is counted, those back to Nov 24 are still being counted/);
     expect(t).toMatch(/hof agent time in 7 days /);
     expect(t).not.toMatch(/week before\b(?! to compare)/);
     expect(t).toContain('No whole week before to compare with yet.');
@@ -98,9 +161,41 @@ describe('StatsView', () => {
     expect(t).not.toMatch(/\d last 7 days|h last 7 days/);
   });
 
+  it('the steps are told as far as they are counted themselves', () => {
+    const open = { open: `${REPO_ID}/rocky9-arm64` };
+    const steps = (h: string) => h.slice(h.indexOf('data-testid="steps"'), h.indexOf('shorter steps'));
+    expect(steps(html(open))).toMatch(/slower/);
+    expect(steps(html(open, 'whole', 28, 'week'))).not.toMatch(/slower|faster|no change/);
+    const part = { ...open, mode: 'superseded' as const };
+    expect(steps(html(part))).toMatch(/% (more|less)/);
+    expect(steps(html(part, 'whole', 28, 'week'))).not.toMatch(/% (more|less)|no change|none/);
+  });
+
   it('nothing counted yet, and nothing ran', () => {
-    expect(text(html({}, 'none'))).toContain('The last weeks are being counted');
+    expect(text(html({}, 'none'))).toContain('Stats go back to Nov 24.');
     expect(text(html({}, 'empty'))).toContain('No pipeline has ended in these 28 days');
+    const quiet = html({}, 'quiet');
+    expect(text(quiet)).toContain('No pipeline has ended in the 10 days counted so far');
+    expect(quiet).toContain('data-testid="stats-gap"');
+  });
+
+  it('a history that goes no further back is not still counted', () => {
+    const t = text(html({}, 'month', 84));
+    expect(t).toMatch(/Every pipeline since Nov 24 is counted, none from before/);
+    expect(t).not.toContain('still');
+  });
+
+  it('nothing slowed: of which workflows that is said', () => {
+    const a = statsReport(new Set([REPO, STR_REPO]), 28, 'whole', NOW);
+    expect(text(draw({ ...a, slowed_most: undefined }))).toContain(
+      'No workflow with 10h of agent time and 5 runs a week slowed.',
+    );
+  });
+
+  it('the weeks superseded are told in words', () => {
+    expect(html({}, 'week')).toMatch(
+      /aria-label="Superseded by week, the oldest first: not counted, not counted, not counted, \d+%"/,
+    );
   });
 
   it('twelve weeks have a sum each', () => {
@@ -108,18 +203,6 @@ describe('StatsView', () => {
     expect(h.match(/<text class="w"/g)).toHaveLength(12);
     expect(h.match(/class="dy"/g)).toHaveLength(84);
   });
-});
-
-it('the axis ends at a round number over the highest day', () => {
-  expect([0.1, 0.5, 2.4, 5, 36, 40.1, 170].map((h) => axisTop(h * 3600) / 3600)).toEqual([
-    expect.closeTo(0.2),
-    expect.closeTo(0.6),
-    4,
-    6,
-    40,
-    60,
-    200,
-  ]);
 });
 
 it('every hint has a title and tells what it counts', () => {

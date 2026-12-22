@@ -21,8 +21,6 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    --past: color-mix(in srgb, var(--accent) 45%, var(--s1));
-    --rest: color-mix(in srgb, var(--line2) 72%, var(--s1));
   }
   .st-hd .pop-anchor + .pop-anchor {
     margin-left: -6px;
@@ -63,6 +61,23 @@
     background: var(--s1);
     color: var(--ink2);
   }
+  .st-old {
+    margin-bottom: 14px;
+    color: var(--fail-ink);
+  }
+  .stp .st-old {
+    margin: 0;
+    padding: 6px 20px 8px 52px;
+    font-size: 13px;
+  }
+  .st-old button {
+    color: var(--accent);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .st-body:focus {
+    outline: 0;
+  }
   .st-sk {
     padding: 28px 24px;
     display: flex;
@@ -100,64 +115,6 @@
   }
   .st-ax span {
     flex: 1;
-  }
-  .st .d-ok {
-    color: var(--ok-ink);
-  }
-  .st .d-bad {
-    color: var(--fail-ink);
-  }
-  .st .vh {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  /* what is counted, by each heading */
-  .st .how {
-    display: inline-block;
-    position: relative;
-    flex: none;
-  }
-  .st .how > button {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    color: var(--ink3);
-    cursor: pointer;
-  }
-  .st .how > button:is(:hover, [aria-expanded='true']) {
-    color: var(--ink);
-    background: var(--s2);
-  }
-  .st .how .pop {
-    width: 372px;
-    min-width: 0;
-    max-height: none;
-    padding: 14px 16px;
-    font: 400 13.5px/20px var(--sans);
-    letter-spacing: 0;
-    color: var(--ink2);
-  }
-  .st .how .pop b {
-    display: block;
-    color: var(--ink);
-    font-weight: 600;
-    margin-bottom: 6px;
-  }
-  .st .how .pop .p {
-    display: block;
-  }
-  .st .how .pop .p + .p {
-    margin-top: 8px;
-    font-size: 13px;
-  }
-  .st .how .pop .i3 {
-    color: var(--ink3);
   }
   /* in the narrow column it opens inside the card */
   .st-r .how {
@@ -214,7 +171,7 @@
     color: var(--ink);
     font-size: 13.5px;
   }
-  .st .ans-m .nb {
+  .st .nb {
     white-space: nowrap;
   }
   .st .ans-m .tag {
@@ -224,134 +181,10 @@
     font-weight: 600;
     color: var(--ink);
   }
-  .st .ch {
-    margin-top: 16px;
-    position: relative;
-  }
-  .st .ch svg {
-    display: block;
-    width: 100%;
-    overflow: visible;
-  }
-  .st .ch text {
-    font: 400 12.5px var(--sans);
-    fill: var(--ink3);
-  }
-  .st .ch text.w {
-    font-size: 13px;
-    fill: var(--ink2);
-  }
-  .st .ch text.w tspan {
-    fill: var(--ink);
-    font-weight: 650;
-  }
-  .st .ch .gl {
-    stroke: var(--line);
-  }
-  .st .ch .past {
-    fill: var(--past);
-  }
-  .st .ch .now {
-    fill: var(--accent);
-  }
-  .st .ch :is(.rest, .none) {
-    fill: var(--rest);
-  }
-  .st .ch .hx {
-    fill: url(#st-hatch);
-    stroke: var(--ink2);
-  }
-  .st .ch .hx.on {
-    stroke: var(--ink);
-  }
-  .st .ch .hit {
-    fill: transparent;
-  }
-  .st .ch .dy:hover .hit {
-    fill: var(--ink);
-    fill-opacity: 0.05;
-  }
-  .st .lg {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    color: var(--ink3);
-    font-size: 13px;
-    margin-top: 8px;
-    min-height: 24px;
-    white-space: nowrap;
-  }
-  .st .lg > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .st .lg .nm {
-    min-width: 0;
-  }
-  .st .lg .nm span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .st .lg i {
-    width: 11px;
-    height: 11px;
-    border-radius: 3px;
-    background: var(--accent);
-    flex: none;
-  }
-  .st .lg i.p {
-    background: var(--past);
-  }
-  .st .lg i.r {
-    background: var(--rest);
-  }
-  .st .lg .end {
-    margin-left: auto;
-  }
-  .st .lg button {
-    color: var(--accent);
-    cursor: pointer;
-    font: 500 13px/20px var(--sans);
-  }
-  .st :is(.lg, .sx-bar) i.h {
+  .st .sx-bar i.h {
     background: repeating-linear-gradient(135deg, var(--ink2) 0 1.5px, transparent 1.5px 4px);
     box-shadow: inset 0 0 0 1px var(--ink2);
   }
-  .st-tip {
-    position: fixed;
-    z-index: 40;
-    pointer-events: none;
-    background: var(--s1);
-    border: 1px solid var(--line2);
-    border-radius: 10px;
-    padding: 10px 12px;
-    font-size: 13px;
-    color: var(--ink2);
-    box-shadow: var(--card-shadow);
-    min-width: 170px;
-    max-width: 240px;
-  }
-  .st-tip div {
-    display: flex;
-    justify-content: space-between;
-    gap: 20px;
-  }
-  .st-tip .hd {
-    display: block;
-    color: var(--ink3);
-    margin-bottom: 2px;
-  }
-  .st-tip .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .st-tip b {
-    color: var(--ink);
-    font-weight: 600;
-  }
-
   /* where it goes */
   .st .sec-h {
     align-items: center;
@@ -367,30 +200,6 @@
     margin-left: auto;
     display: flex;
     gap: 10px;
-  }
-  .st-seg {
-    display: flex;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    height: 32px;
-    padding: 2px;
-    gap: 2px;
-    flex: none;
-  }
-  .st-seg button {
-    padding: 0 10px;
-    border-radius: 6px;
-    color: var(--ink2);
-    font: 500 13.5px/20px var(--sans);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .st-seg button:hover {
-    color: var(--ink);
-  }
-  .st-seg button.on {
-    background: var(--s3);
-    color: var(--ink);
   }
   .st :is(.tb-h, .tr) {
     display: grid;
@@ -482,23 +291,6 @@
   }
   .st .sx-bar i:last-child {
     border-radius: 1px 4px 4px 1px;
-  }
-  .st .spk {
-    display: block;
-    width: 100%;
-    height: 26px;
-    overflow: visible;
-  }
-  .st .spk path {
-    fill: none;
-    stroke: var(--ink3);
-    stroke-width: 1.5;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-  }
-  .st .spk path.n {
-    stroke: var(--accent);
-    stroke-width: 2;
   }
   .st .stp {
     background: var(--inset);
@@ -606,8 +398,12 @@
     text-align: right;
   }
   .st .ml .v.none {
+    justify-self: end;
     font: 400 13px/20px var(--sans);
     color: var(--ink3);
+  }
+  .st .ml .v.only {
+    grid-column: 3 / 5;
   }
   .st .ml .w {
     font-size: 13px;
@@ -676,6 +472,9 @@
     text-align: right;
     height: 34px;
     white-space: nowrap;
+  }
+  .st .ms-x :is(th, td) + :is(th, td) {
+    padding-left: 12px;
   }
   .st .ms-x :is(th, td):first-child {
     text-align: left;
@@ -782,9 +581,6 @@
     }
     .st .stp-n {
       padding-left: 42px;
-    }
-    .st .lg .xx {
-      display: none;
     }
   }
 }

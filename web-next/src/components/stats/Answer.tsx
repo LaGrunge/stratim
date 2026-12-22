@@ -15,10 +15,13 @@
 // The first card: how much agent time the last 7 days took, whether by more
 // runs or by dearer ones, what slowed most, and the days it is made of.
 import { useMemo } from 'react';
-import { answer, slowedWords, type Row, type Stats } from '../../lib/model/stats';
-import { DayChart } from './DayChart';
+import { count, hours } from '../../lib/format';
+import { answer, BOUNDS, slowedWords, type Row, type Stats } from '../../lib/model/stats';
+import { DayChart, type Axis } from '../charts/DayChart';
+import { RepoTag } from '../RepoTag';
 import { How } from './How';
-import { RepoTag } from './parts';
+
+const HOURS: Axis = { unit: 3600, least: 0.2, label: (s) => (s ? `${Number((s / 3600).toFixed(2))}h` : '0') };
 
 export interface AnswerProps {
   s: Stats;
@@ -34,11 +37,19 @@ export function Answer({ s, row, superseded, onClear }: AnswerProps) {
     if (superseded)
       return {
         name: row ? row.name + ', superseded' : 'superseded',
-        s: (row ?? s.total).superseded,
-        superseded: true,
+        values: (row ?? s.total).superseded,
+        hatched: true,
       };
-    return row && { name: row.name, s: row.agent, superseded: false };
+    return row && { name: row.name, values: row.agent, hatched: false };
   }, [s, row, superseded]);
+  const series = useMemo(
+    () => ({
+      whole: { name: 'Agent time', values: s.total.agent },
+      hatched: { name: 'Superseded', values: s.total.superseded },
+      also: { name: 'Pipelines', values: s.total.pipelines },
+    }),
+    [s],
+  );
   return (
     <section className="card ans" aria-label="Agent time">
       <div className="ans-t">
@@ -69,15 +80,8 @@ export function Answer({ s, row, superseded, onClear }: AnswerProps) {
           <SlowedMost s={s} />
         </div>
       </div>
-      <DayChart
-        dates={s.dates}
-        counted={s.counted}
-        agent={s.total.agent}
-        superseded={s.total.superseded}
-        pipelines={s.total.pipelines}
-        part={part}
-      />
-      <div className="lg">
+      <DayChart dates={s.dates} counted={s.counted} {...series} part={part} format={hours} axis={HOURS} />
+      <div className="dc-lg">
         {part ? (
           <>
             <span className="nm">
@@ -121,7 +125,9 @@ function SlowedMost({ s }: { s: Stats }) {
     const compared = s.counted <= s.dates.length - 14;
     return (
       <p className="ans-m">
-        {compared ? 'No workflow slowed noticeably.' : 'No whole week before to compare with yet.'}
+        {compared
+          ? `No workflow with ${hours(BOUNDS.agent)} of agent time and ${count(BOUNDS.runs, 'run')} a week slowed.`
+          : 'No whole week before to compare with yet.'}
       </p>
     );
   }

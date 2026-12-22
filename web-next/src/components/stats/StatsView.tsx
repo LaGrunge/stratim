@@ -17,8 +17,11 @@
 // the right. What is chosen comes from the URL (StatsPage).
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
-import { dayName, gapWords, weeksOf, type Stats } from '../../lib/model/stats';
+import { focusRow } from '../../lib/focus';
+import { dayName } from '../../lib/format';
+import { daysSaid, gapWords, type Stats } from '../../lib/model/stats';
 import type { StatsSearch } from '../../lib/model/statsQuery';
+import { WEEK } from '../../lib/model/weeks';
 import { Answer } from './Answer';
 import { Expensive } from './Expensive';
 import { Waits } from './Waits';
@@ -27,37 +30,45 @@ import './StatsPage.css';
 
 export interface StatsViewProps {
   s: Stats;
-  /** the server still counts the days from before it began to */
-  counting: boolean;
   search: StatsSearch;
   onSearch: (patch: Partial<StatsSearch>) => void;
   /** a tall window: more rows at once */
   tall?: boolean;
 }
 
-export function StatsView({ s, counting, search, onSearch, tall = false }: StatsViewProps) {
+export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps) {
   const { by = 'workflow', open } = search;
   const superseded = search.mode === 'superseded';
   const ran = s.total.pipelines.some((n) => n > 0);
-  if (counting && s.counted >= s.dates.length) return <Counting />;
-  if (!ran) return <Empty s={s} counting={counting} />;
+  if (s.counting && s.counted >= s.dates.length) return <Counting from={s.historyFrom} />;
+  const words = gapWords(s);
+  const gap = words && (
+    <p className="st-gap" role="status" data-testid="stats-gap">
+      <Icon name="clock" size={15} />
+      {words}
+    </p>
+  );
+  if (!ran)
+    return (
+      <>
+        {gap}
+        <Empty s={s} />
+      </>
+    );
   const row = open === undefined ? undefined : rowsOf(s, by, superseded).find((r) => r.key === open);
-  const gap = gapWords(s, counting);
   return (
     <>
-      {gap && (
-        <p className="st-gap" role="status" data-testid="stats-gap">
-          <Icon name="clock" size={15} />
-          {gap}
-        </p>
-      )}
+      {gap}
       <div className="st-cols">
         <div>
           <Answer
             s={s}
             row={row}
             superseded={superseded}
-            onClear={() => onSearch({ open: undefined, mode: undefined })}
+            onClear={() => {
+              focusRow(row?.key);
+              onSearch({ open: undefined, mode: undefined });
+            }}
           />
           <Where
             s={s}
@@ -86,35 +97,34 @@ const PipelinesLink = () => (
   </Link>
 );
 
-function Counting() {
+function Counting({ from }: { from?: string }) {
   return (
     <div className="card st-e" role="status" data-testid="stats-counting">
       <h2>The last weeks are being counted</h2>
       <p>
-        Stats go back 28 days: the pipelines of those days are counted now, the newest first. The first full day appears
-        here by itself; a week is compared once the one before it is counted in full.
+        {from && `Stats go back to ${dayName(from)}. `}The pipelines from before today are counted now, the newest
+        first. The first full day appears here by itself; a week is compared once the one before it is counted in full.
       </p>
       <PipelinesLink />
     </div>
   );
 }
 
-function Empty({ s, counting }: { s: Stats; counting: boolean }) {
+function Empty({ s }: { s: Stats }) {
   const n = s.dates.length;
   return (
     <div className="card st-e" data-testid="stats-empty">
-      <h2>No pipeline has ended in these {n} days</h2>
+      <h2>No pipeline has ended in {daysSaid(s)}</h2>
       <p>
         Stats count a pipeline once all of it has ended, on the day it was created; today is not in them yet. The first
         one shows its agent time here; after 14 days a week can be compared with the one before.
-        {counting && ' The days before are still being counted.'}
       </p>
       <PipelinesLink />
       <div className="st-ax" aria-hidden="true">
-        {weeksOf(s.total.agent, 0).map((w) => (
-          <span key={w.first}>
-            {dayName(s.dates[w.first]!)}
-            {n <= 28 && ` – ${dayName(s.dates[w.first + 6]!)}`}
+        {Array.from({ length: n / WEEK }, (_, i) => i * WEEK).map((first) => (
+          <span key={first}>
+            {dayName(s.dates[first]!)}
+            {n <= 28 && ` – ${dayName(s.dates[first + WEEK - 1]!)}`}
           </span>
         ))}
       </div>

@@ -15,18 +15,20 @@
 // Stats: how much agent time the pipelines took, where it went, and whether
 // the waits get better. By whole days up to yesterday, so no event of the
 // stream has it read again.
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
+import { moveRow } from '../../lib/focus';
 import { useShortcuts } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import { readStats } from '../../lib/model/stats';
-import { DEFAULT_DAYS, stillCounting, type StatsSearch } from '../../lib/model/statsQuery';
+import { DEFAULT_DAYS, type StatsSearch } from '../../lib/model/statsQuery';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
-import { useKeep } from '../../lib/routeData';
+import { useKeepReport } from '../../lib/routeData';
 import { Period, Repos } from './Menus';
+import { Stale } from './parts';
 import { StatsView } from './StatsView';
 import './StatsPage.css';
 
@@ -39,14 +41,6 @@ function subscribeTall(l: () => void) {
   return () => m.removeEventListener('change', l);
 }
 
-/** Moves the focus over the rows of the list; Enter is the focused row's own. */
-function moveRow(delta: number) {
-  const rows = [...document.querySelectorAll<HTMLElement>('[data-row]')];
-  const at = rows.indexOf(document.activeElement as HTMLElement);
-  const to = at < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + delta));
-  rows[to]?.focus();
-}
-
 export function StatsPage() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -55,7 +49,7 @@ export function StatsPage() {
   const options = q.stats({ repo: search.repo ?? scope ?? [], days });
   const { data, dataUpdatedAt, error, isPlaceholderData, isFetching, refetch } = useQuery(options);
   // what stands in for another query's answer is not kept as its own
-  useKeep(options.queryKey, isPlaceholderData ? undefined : data, dataUpdatedAt);
+  useKeepReport(options.queryKey, isPlaceholderData ? undefined : data, dataUpdatedAt);
   const s = useMemo(() => data && readStats(data), [data]);
   const tall = useSyncExternalStore(subscribeTall, () => window.matchMedia(TALL).matches);
   const live = useLive();
@@ -69,6 +63,12 @@ export function StatsPage() {
     markPainted('stats:content');
   }, [hasData]);
 
+  // the button goes once the answer is in: the focus is on the page meanwhile
+  const body = useRef<HTMLDivElement>(null);
+  const again = () => {
+    body.current?.focus();
+    void refetch();
+  };
   const onSearch = (patch: Partial<StatsSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
   useShortcuts({
@@ -96,14 +96,22 @@ export function StatsPage() {
           <span>open</span>
         </div>
       </header>
-      <div className={'st-body' + (isPlaceholderData ? ' was' : '')} aria-busy={isPlaceholderData || !s}>
+      <div
+        className={'st-body' + (isPlaceholderData ? ' was' : '')}
+        aria-busy={isPlaceholderData || (!s && !error)}
+        ref={body}
+        tabIndex={-1}
+      >
         {s ? (
-          <StatsView s={s} counting={stillCounting(data)} search={search} onSearch={onSearch} tall={tall} />
+          <>
+            {error && <Stale at={dataUpdatedAt} error={error} busy={isFetching} onRetry={again} />}
+            <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />
+          </>
         ) : error ? (
           <div className="card st-e" role="alert" data-testid="stats-error">
             <h2>The statistics could not be read</h2>
             <p>{error.message}</p>
-            <button type="button" className="btn sm mv" disabled={isFetching} onClick={() => void refetch()}>
+            <button type="button" className="btn sm mv" disabled={isFetching} onClick={again}>
               Try again
             </button>
           </div>

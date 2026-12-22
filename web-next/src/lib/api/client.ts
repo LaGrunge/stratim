@@ -15,7 +15,6 @@
 // A typed client of API v2 and the TanStack Query keys and options built on it.
 import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
-import { stillCounting } from '../model/statsQuery';
 import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
@@ -36,6 +35,7 @@ import type {
   Whoami,
 } from './types';
 import type { StatsReport, StatsSteps } from './generated';
+import { sawCount, statsHold } from './statsHold';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -149,16 +149,6 @@ const WARMING_MS = 1000;
 
 /** How often a restart is read again while a workflow it took over runs. */
 const TAKEN_OVER_MS = 10_000;
-
-/**
- * The statistics are of whole days up to yesterday: read again once an hour,
- * for the new day and what ended late, and sooner only while the server still
- * counts the days from before it began to.
- */
-const STATS_MS = 3600_000;
-const STATS_COUNTING_MS = 15_000;
-const statsHold = (q: { state: { data?: StatsReport | StatsSteps } }) =>
-  stillCounting(q.state.data) ? STATS_COUNTING_MS : STATS_MS;
 
 const awaitsOthers = (p?: PipelineSummary) =>
   !!p?.reused?.some((r) => r.status === 'running' || r.status === 'pending');
@@ -403,18 +393,22 @@ export const q = {
   stats: (query: StatsQuery) =>
     queryOptions({
       queryKey: keys.stats(query),
-      queryFn: ({ signal }) => api.stats(query, signal),
+      queryFn: async ({ signal }): Promise<StatsReport> => sawCount(await api.stats(query, signal)),
       staleTime: statsHold,
       refetchInterval: statsHold,
+      // a tab in the background does not read: once it is back, if it is time
+      refetchOnWindowFocus: true,
       // another period or other repositories: the page stands as it was until they are in
       placeholderData: keepPreviousData,
     }),
   statsSteps: (repo: number, workflow: string, days: number) =>
     queryOptions({
       queryKey: keys.statsSteps(repo, workflow, days),
-      queryFn: ({ signal }) => api.statsSteps(repo, workflow, days, signal),
+      queryFn: async ({ signal }): Promise<StatsSteps> => sawCount(await api.statsSteps(repo, workflow, days, signal)),
       staleTime: statsHold,
       refetchInterval: statsHold,
+      // a tab in the background does not read: once it is back, if it is time
+      refetchOnWindowFocus: true,
     }),
   /** A page of the log: final once the step ended; a running step's last page still grows. */
   logPage: (stepId: number, page: number, running = false) =>

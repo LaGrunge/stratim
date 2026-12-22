@@ -439,7 +439,7 @@ test.describe('stats', () => {
       () =>
         new Promise<number>((done) => {
           const where = document.querySelector('[data-testid=where]')!;
-          const button = [...document.querySelectorAll<HTMLElement>('.st-seg button')].find(
+          const button = [...document.querySelectorAll<HTMLElement>('.segs button')].find(
             (b) => b.textContent === 'Event',
           )!;
           const start = performance.now();

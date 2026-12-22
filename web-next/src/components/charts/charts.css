@@ -1,0 +1,173 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The charts by day, their legend and the line of a value. */
+@layer components {
+  .dc,
+  .dc-lg {
+    --past: color-mix(in srgb, var(--accent) 45%, var(--s1));
+    --rest: color-mix(in srgb, var(--line2) 72%, var(--s1));
+  }
+  .dc {
+    margin-top: 16px;
+    position: relative;
+  }
+  .dc svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  .dc text {
+    font: 400 12.5px var(--sans);
+    fill: var(--ink3);
+  }
+  .dc text.w {
+    font-size: 13px;
+    fill: var(--ink2);
+  }
+  .dc text.w tspan {
+    fill: var(--ink);
+    font-weight: 650;
+  }
+  .dc .gl {
+    stroke: var(--line);
+  }
+  .dc .past {
+    fill: var(--past);
+  }
+  .dc .now {
+    fill: var(--accent);
+  }
+  .dc :is(.rest, .none) {
+    fill: var(--rest);
+  }
+  .dc .hx {
+    stroke: var(--ink2);
+  }
+  .dc .hx.on {
+    stroke: var(--ink);
+  }
+  .dc .hit {
+    fill: transparent;
+  }
+  .dc .dy:is(:hover, .on) .hit {
+    fill: var(--ink);
+    fill-opacity: 0.05;
+  }
+  .dc-lg {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    color: var(--ink3);
+    font-size: 13px;
+    margin-top: 8px;
+    min-height: 24px;
+    white-space: nowrap;
+  }
+  .dc-lg > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .dc-lg .nm {
+    min-width: 0;
+  }
+  .dc-lg .nm span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dc-lg i {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    background: var(--accent);
+    flex: none;
+  }
+  .dc-lg i.p {
+    background: var(--past);
+  }
+  .dc-lg i.r {
+    background: var(--rest);
+  }
+  .dc-lg .end {
+    margin-left: auto;
+  }
+  .dc-lg button {
+    color: var(--accent);
+    cursor: pointer;
+    font: 500 13px/20px var(--sans);
+  }
+  .dc-lg i.h {
+    background: repeating-linear-gradient(135deg, var(--ink2) 0 1.5px, transparent 1.5px 4px);
+    box-shadow: inset 0 0 0 1px var(--ink2);
+  }
+  .dc-tip {
+    position: fixed;
+    z-index: 40;
+    pointer-events: none;
+    background: var(--s1);
+    border: 1px solid var(--line2);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--ink2);
+    box-shadow: var(--card-shadow);
+    min-width: 170px;
+    max-width: 240px;
+  }
+  .dc-tip div {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .dc-tip .hd {
+    display: block;
+    color: var(--ink3);
+    margin-bottom: 2px;
+  }
+  .dc-tip .nm {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dc-tip b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .spk {
+    display: block;
+    width: 100%;
+    height: 26px;
+    overflow: visible;
+  }
+  .spk path {
+    fill: none;
+    stroke: var(--ink3);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .spk path.n {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  @media (max-width: 1700px) {
+    .dc-lg .xx {
+      display: none;
+    }
+  }
+}

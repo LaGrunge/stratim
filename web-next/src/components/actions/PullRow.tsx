@@ -19,12 +19,13 @@ import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
-import { human, kindOf, repoTag, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
+import { human, kindOf, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
 import { firstCause, repoParams } from '../../lib/model/pipelines';
 import { BUCKET_META, nextMove, type MoveTone } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { Avatar } from '../avatar';
 import { StoppedCause } from '../StoppedCause';
 
@@ -82,10 +83,7 @@ export const PullRow = memo(function PullRow({
       <div className="t">
         <div className="a">
           <span className="id">
-            <span className={'tag' + (repoTag(p.repo) === 'col' ? '' : ' n')} title={p.repo}>
-              {repoTag(p.repo)}
-            </span>
-            #{p.number}
+            <RepoTag repo={p.repo} />#{p.number}
           </span>
           <Link {...toPull} className="tt">
             {key && <span className="k">{key} </span>}

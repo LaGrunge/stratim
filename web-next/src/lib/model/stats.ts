@@ -15,11 +15,12 @@
 // The statistics (Stats) as data: the answers of GET /api/v2/stats and
 // /api/v2/stats/steps read into what the page draws, and the words it says
 // about them. All that knows the shape of the answers is in readStats and
-// readSteps (and stillCounting, statsQuery.ts). Pure, so it is tested without a browser.
+// readSteps. Pure, so it is tested without a browser.
 import type { StatsEvent, StatsReport, StatsStep, StatsSteps } from '../api/generated';
+import { count, dayName, hours, long, longPair } from '../format';
 import { repoTag } from './pipeline';
+import { lastWeeks, sum, WEEK, weeksOf } from './weeks';
 
-const WEEK = 7;
 const DAY_MS = 86_400_000;
 
 // ---------- the answers, read ----------
@@ -88,6 +89,9 @@ export interface Stats {
   counted: number;
   /** that day, YYYY-MM-DD; undefined when there is none yet */
   since?: string;
+  /** the server still counts days from before it began to, back to historyFrom */
+  counting: boolean;
+  historyFrom?: string;
   total: { agent: number[]; superseded: number[]; pipelines: number[] };
   slowed?: {
     repo: string;
@@ -103,7 +107,6 @@ export interface Stats {
   pulls: PullStats[];
 }
 
-const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
 const orNull = (v: number | null | undefined) => v ?? null;
 
 /** The key of a workflow's row, and what its steps are asked by. */
@@ -159,6 +162,8 @@ export function readStats(r: StatsReport): Stats {
     dates,
     counted,
     since: r.counted_since || undefined,
+    counting: !!r.counting,
+    historyFrom: r.history_from || undefined,
     total: {
       agent: r.total?.agent_s ?? [],
       superseded: r.total?.superseded_s ?? [],
@@ -223,72 +228,19 @@ export function readStats(r: StatsReport): Stats {
   };
 }
 
-export function readSteps(r: StatsSteps): Row[] {
+/** The steps of a workflow, and from which day on they are counted: read apart from the report, it may be another. */
+export function readSteps(r: StatsSteps): { rows: Row[]; counted: number } {
   const counted = countedFrom(datesOf(r.from, r.to), r.counted_since);
-  return (r.steps ?? []).map((s) => ({
+  const rows = (r.steps ?? []).map((s) => ({
     key: s.name ?? '',
     name: s.name ?? '',
     ...sumsOf(s),
     medians: mediansOf(s, counted),
   }));
-}
-
-// ---------- weeks ----------
-
-export interface Week {
-  /** the index of its first day */
-  first: number;
-  /** its days counted in full: 7, fewer, or none */
-  days: number;
-  /** the seconds of those days */
-  s: number;
-}
-
-/** The weeks of a series, the oldest first: only the days counted in full are summed. */
-export function weeksOf(series: readonly number[], counted: number): Week[] {
-  const out: Week[] = [];
-  for (let first = 0; first < series.length; first += WEEK) {
-    const from = Math.min(first + WEEK, Math.max(first, counted));
-    out.push({ first, days: first + WEEK - from, s: sum(series.slice(from, first + WEEK)) });
-  }
-  return out;
-}
-
-/** The last week and the one before it; null for one not counted in full. */
-export function lastWeeks(series: readonly number[], counted: number): [number | null, number | null] {
-  const whole = weeksOf(series, counted).map((w) => (w.days === WEEK ? w.s : null));
-  return [whole.at(-1) ?? null, whole.at(-2) ?? null];
+  return { rows, counted };
 }
 
 // ---------- words ----------
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-/** 2026-12-02 → Dec 2 */
-export function dayName(date: string): string {
-  return `${MONTHS[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`;
-}
-export const weekday = (date: string) => DOW[new Date(date).getUTCDay()]!;
-
-/** Agent time: 168h, 9.4h, 12m */
-export function hours(s: number): string {
-  if (s >= 9.95 * 3600) return Math.round(s / 3600) + 'h';
-  if (s >= 59.5 * 60) return (s / 3600).toFixed(1) + 'h';
-  return s > 0 && s < 30 ? '<1m' : Math.round(s / 60) + 'm';
-}
-
-/** How long a run takes: 1h 47m, 45m, 6m 47s, 12s; none is – */
-export function long(s: number | null | undefined): string {
-  if (s === null || s === undefined) return '–';
-  const r = Math.round(s);
-  const m = Math.round(r / 60);
-  if (m >= 60) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-  if (r >= 600) return m + 'm';
-  return r >= 60 ? `${Math.floor(r / 60)}m ${String(r % 60).padStart(2, '0')}s` : r + 's';
-}
-
-export const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export interface Said {
   text: string;
@@ -296,9 +248,23 @@ export interface Said {
 }
 export const SAME: Said = { text: 'no change' };
 
-/** From when a change of a median is told: the server's own bounds for what slowed most. */
-const MEDIAN_PART = 0.05;
-const MEDIAN_S = 10;
+/**
+ * The server's own bounds (server/view/stats.go; the test compares them): from
+ * when a median has changed, of which workflows it tells the one that slowed
+ * most, and how many pull requests. Times in seconds.
+ */
+export const BOUNDS = { part: 0.05, seconds: 10, agent: 10 * 3600, runs: 5, pulls: 20 } as const;
+/** The days the runs of a default branch are told of. */
+export const TRUNK_DAYS = 14;
+
+/** The last n days (all without it) as far as they are counted: these 28 days, the last 14 days, the 3 days counted so far. */
+export function daysSaid(s: Pick<Stats, 'dates' | 'counted' | 'counting'>, n = s.dates.length): string {
+  const all = s.dates.length;
+  const whole = Math.min(n, all - s.counted);
+  if (whole < n) return `the ${count(whole, 'day')} counted${s.counting ? ' so far' : ''}`;
+  return n < all ? `the last ${n} days` : `these ${n} days`;
+}
+
 /** From when a change of a sum is told. */
 const SUM_PART = 0.03;
 
@@ -306,7 +272,7 @@ const SUM_PART = 0.03;
 export function slower(now: number | null, before: number | null): Said | undefined {
   if (now === null || before === null) return undefined;
   const d = Math.abs(now - before);
-  if (d < MEDIAN_S || d < MEDIAN_PART * before) return SAME;
+  if (d < BOUNDS.seconds || d < BOUNDS.part * before) return SAME;
   // the difference of two minutes and more in whole ones
   const text = d >= 120 && d < 3570 ? Math.round(d / 60) + 'm' : long(d);
   return now > before ? { text: text + ' slower', tone: 'bad' } : { text: text + ' faster', tone: 'ok' };
@@ -319,7 +285,9 @@ export function more(now: number | null, before: number | null): Said | undefine
   if (now === 0) return { text: 'none now' };
   const part = (now - before) / before;
   if (Math.abs(part) < SUM_PART) return SAME;
-  return { text: `${Math.round(Math.abs(part) * 100)}% ${part > 0 ? 'more' : 'less'}` };
+  const percent = Math.round(Math.abs(part) * 100);
+  // something is left: never 100% less
+  return { text: part > 0 ? `${percent}% more` : `${Math.min(99, percent)}% less` };
 }
 
 export interface Answer {
@@ -334,14 +302,14 @@ export interface Answer {
 
 /** The answer on top: what the last 7 days took, how that differs from the 7 before, and whether by runs or by cost. */
 export function answer(s: Stats): Answer {
-  const last = weeksOf(s.total.agent, s.counted).at(-1) ?? { first: 0, days: 0, s: 0 };
+  const last = weeksOf(s.total.agent, s.counted).at(-1) ?? { first: 0, days: 0, sum: 0 };
   const [now, before] = lastWeeks(s.total.agent, s.counted);
   const pipelines = weeksOf(s.total.pipelines, s.counted);
-  const n = pipelines.at(-1)?.s ?? 0;
+  const n = pipelines.at(-1)?.sum ?? 0;
   const [, was] = lastWeeks(s.total.pipelines, s.counted);
-  const [, value, unit] = /^(<?[\d.]+)(\w)$/.exec(hours(last.s))!;
+  const [, value, unit] = /^(<?[\d.]+)(\w)$/.exec(hours(last.sum))!;
   let title = 'of agent time in 7 days';
-  if (now === null) title = `of agent time in the ${count(last.days, 'day')} counted so far`;
+  if (now === null) title = `of agent time in ${daysSaid(s, WEEK)}`;
   else if (before === 0) title += ', none in the week before';
   else if (now === 0) title += `, ${hours(before!)} in the week before`;
   else if (before !== null) {
@@ -350,12 +318,16 @@ export function answer(s: Stats): Answer {
   }
   const a: Answer = { value: value!, unit: unit!, title, pipelines: { now: n, before: was ?? undefined } };
   if (n) {
-    const each = last.s / n;
+    const each = last.sum / n;
     a.each = { now: long(each) };
     if (before && was) {
-      const said = more(each, before / was)!;
-      a.each.before = long(before / was);
-      if (said !== SAME) a.each.said = { ...said, tone: each > before / was ? 'bad' : 'ok' };
+      const eachWas = before / was;
+      const said = more(each, eachWas)!;
+      a.each.before = long(eachWas);
+      if (said !== SAME) {
+        [a.each.now, a.each.before] = longPair(each, eachWas);
+        a.each.said = { ...said, tone: each > eachWas ? 'bad' : 'ok' };
+      }
     }
   }
   return a;
@@ -365,54 +337,89 @@ export function answer(s: Stats): Answer {
 export function slowedWords(s: Stats): { workflow: string; step?: string; now: string; before: string } | undefined {
   if (!s.slowed) return undefined;
   const { workflow, step } = s.slowed;
-  const { now, before } = step ?? s.slowed;
-  return { workflow, step: step?.name, now: long(now), before: long(before) };
+  const [now, before] = longPair((step ?? s.slowed).now, (step ?? s.slowed).before);
+  return { workflow, step: step?.name, now, before };
+}
+
+/** A measure of a repository: its number, or in words (none) why there is not one, and what it was. */
+export interface Measured {
+  now: string;
+  none?: boolean;
+  before?: Said;
+}
+const none = (now: string): Measured => ({ now, none: true });
+
+/** How long the pushes of a repository wait: 53m, 4m slower. */
+export function verdictWords({ verdict: v, superseded }: RepoStats): Measured {
+  if (v.now !== null) return { now: long(v.now), before: slower(v.now, v.before) };
+  const week = superseded.at(-1);
+  return week ? none(week.ofRuns ? 'no verdict' : 'no runs') : { now: '–' };
 }
 
 /** 2 of 10, was 2 of 9: worse or better from 5 points of the share on, less than one run in ten. */
-export function redWords(red: RepoStats['red']): { now: string; before?: Said } {
+export function redWords(red: RepoStats['red']): Measured {
   if (!red.now) return { now: '–' };
-  const now = red.now[1] ? `${red.now[0]} of ${red.now[1]}` : 'no runs';
-  if (!red.before) return { now };
-  if (!red.before[1]) return { now, before: { text: 'no runs before' } };
+  const now: Measured = red.now[1] ? { now: `${red.now[0]} of ${red.now[1]}` } : none('no runs');
+  if (!red.before) return now;
+  if (!red.before[1]) return { ...now, before: { text: 'no runs before' } };
   const d = red.now[1] ? red.now[0] / red.now[1] - red.before[0] / red.before[1] : 0;
   return {
-    now,
+    ...now,
     before: { text: `was ${red.before[0]} of ${red.before[1]}`, tone: d > 0.05 ? 'bad' : d < -0.05 ? 'ok' : undefined },
   };
 }
 
+type RepoWeek = RepoStats['superseded'][number] | undefined;
+
 /** The share of a week's agent time that was superseded, in percent; null when not counted, or nothing ran. */
-export const shareOf = (w: RepoStats['superseded'][number] | undefined) => (w && w.of ? (w.s / w.of) * 100 : null);
+export const shareOf = (w: RepoWeek) => (w && w.of ? (w.s / w.of) * 100 : null);
+
+/** The share of a week, or why it has none: 4%, no runs, no agent time, not counted. */
+export function shareWords(w: RepoWeek): string {
+  const share = shareOf(w);
+  if (share !== null) return Math.round(share) + '%';
+  return !w ? 'not counted' : w.ofRuns ? 'no agent time' : 'no runs';
+}
 
 /** 4%, was 8%: worse or better from 2 points on. */
-export function supersededWords(weeks: RepoStats['superseded']): { now: string; before?: Said } {
-  const last = weeks.at(-1);
+export function supersededWords(weeks: RepoStats['superseded']): Measured {
+  const [last, prev] = [weeks.at(-1), weeks.at(-2)];
   if (!last) return { now: '–' };
-  const [now, before] = [shareOf(last), shareOf(weeks.at(-2))];
-  if (now === null) return { now: 'no runs' };
-  const text = Math.round(now) + '%';
-  if (before === null) return { now: text, before: weeks.at(-2) ? { text: 'no runs before' } : undefined };
+  const [now, before] = [shareOf(last), shareOf(prev)];
+  if (now === null) return none(shareWords(last));
+  const text = shareWords(last);
+  if (before === null) return { now: text, before: prev ? { text: 'none before' } : undefined };
   const d = Math.round(now) - Math.round(before);
-  return {
-    now: text,
-    before: { text: `was ${Math.round(before)}%`, tone: d >= 2 ? 'bad' : d <= -2 ? 'ok' : undefined },
-  };
+  return { now: text, before: { text: `was ${shareWords(prev)}`, tone: d >= 2 ? 'bad' : d <= -2 ? 'ok' : undefined } };
 }
 
 /** What is not counted in full, said once on top of the page; nothing when all is. */
-export function gapWords(s: Stats, counting: boolean): string | undefined {
+export function gapWords(s: Stats): string | undefined {
   if (s.counted === 0 || !s.since) return undefined;
-  const more = counting ? ', the days before are still being counted' : '';
+  const from = s.historyFrom && dayName(s.historyFrom);
+  const before = s.counting
+    ? `those ${from ? `back to ${from}` : 'before'} are still being counted`
+    : 'none from before';
   return (
-    `Every pipeline since ${dayName(s.since)} is counted${more}. ` +
+    `Every pipeline since ${dayName(s.since)} is counted, ${before}. ` +
     `Sums over the ${s.dates.length} days hold only what is counted; a week not counted in full is not compared.`
   );
 }
 
 /** The repositories that ran anything, the most agent time first, as the server orders them. */
-export const activeRepos = (s: Stats) =>
-  s.repos.filter((r) => r.superseded.some((w) => w === null || w.ofRuns > 0) || r.trunk.length > 0);
+export const activeRepos = (s: Stats) => {
+  const worked = new Set(s.workflows.map((w) => w.repoId));
+  // a week not counted tells nothing
+  return s.repos.filter((r) => worked.has(r.id) || r.trunk.length > 0 || r.superseded.some((w) => w && w.ofRuns > 0));
+};
+
+/** The red runs of the default branches, the newest first, of the days counted. */
+export const redRuns = (s: Stats, repos: readonly RepoStats[]) =>
+  repos
+    .flatMap((r) =>
+      r.trunk.filter((t) => t.red && (!s.since || (t.endedAt ?? '') >= s.since)).map((t) => ({ ...t, r })),
+    )
+    .sort((a, b) => ((a.endedAt ?? '') < (b.endedAt ?? '') ? 1 : -1));
 
 /** The tags of up to three repositories, or how many they are. */
 export function reposShown(repos: readonly string[]): string {

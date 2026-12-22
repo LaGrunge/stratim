@@ -15,7 +15,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { DEFAULT_DAYS, validateStatsSearch } from '../lib/model/statsQuery';
-import { askedRepos, loadKept } from '../lib/routeData';
+import { askedRepos, openReport } from '../lib/routeData';
 import { StatsPage } from '../components/stats/StatsPage';
 
 // What the pipelines took, by whole days; the period, the repositories and what is open in the URL.
@@ -26,7 +26,7 @@ export const Route = createFileRoute('/stats')({
   loaderDeps: ({ search }) => ({ repo: search.repo, days: search.days }),
   loader: ({ context, deps }) => {
     const query = q.stats({ repo: deps.repo ?? askedRepos(), days: deps.days ?? DEFAULT_DAYS });
-    loadKept(context.queryClient, query).catch(() => undefined);
+    void openReport(context.queryClient, query);
   },
   component: StatsPage,
 });

@@ -15,14 +15,20 @@
 // Where the time goes: the agent time by workflow, event or architecture,
 // the most first. A workflow opens its steps, read then; a row that is open
 // is told apart in the chart above.
-import { useState } from 'react';
+import { useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Icon, type IconName } from '../glyphs';
 import { q } from '../../lib/api/client';
-import { count, hours, lastWeeks, long, more, readSteps, slower, type Row, type Stats } from '../../lib/model/stats';
+import { focusRow, useMore } from '../../lib/focus';
+import { count, hours, long } from '../../lib/format';
+import { daysSaid, more, readSteps, slower, type Row, type Stats } from '../../lib/model/stats';
 import type { Cut } from '../../lib/model/statsQuery';
+import { lastWeeks } from '../../lib/model/weeks';
+import { Spark } from '../charts/Spark';
+import { RepoTag } from '../RepoTag';
+import { Segments } from '../Segments';
 import { How } from './How';
-import { Change, RepoTag, Spark } from './parts';
+import { Change, Stale } from './parts';
 
 /** The steps listed at once; the rest behind a line that sums them. */
 const STEPS = 7;
@@ -55,14 +61,19 @@ const sum = (rows: readonly Row[], superseded: boolean) =>
   rows.reduce((a, r) => a + (superseded ? r.supersededTotal : r.total), 0);
 
 export function Where({ s, by, superseded, open, limit, onCut, onMode, onOpen }: WhereProps) {
-  const [all, setAll] = useState(false);
+  const { all, box, more: showAll } = useMore<HTMLDivElement>('[data-row]');
   const rows = rowsOf(s, by, superseded);
   const n = s.dates.length;
   const workflows = by === 'workflow';
   // one row more is shown rather than a line that says so; an open one always is
   const cut = !workflows || all || rows.length <= limit + 1 ? rows.length : limit;
   const at = open === undefined ? -1 : rows.findIndex((r) => r.key === open);
-  const shown = rows.slice(0, Math.max(cut, at + 1));
+  // one opened below the cut stays once it is closed: the focus is on it
+  const view = by + superseded;
+  const reach = useRef({ view, n: 0 });
+  if (reach.current.view !== view) reach.current = { view, n: 0 };
+  reach.current.n = Math.max(reach.current.n, at + 1);
+  const shown = rows.slice(0, Math.max(cut, reach.current.n));
   const rest = rows.slice(shown.length);
   const whole = sum(rows, superseded);
   const max = rows[0] ? (superseded ? rows[0].supersededTotal : rows[0].total) : 0;
@@ -94,7 +105,7 @@ export function Where({ s, by, superseded, open, limit, onCut, onMode, onOpen }:
           />
         </div>
       </div>
-      <div className="card tb" data-testid="where">
+      <div className="card tb" data-testid="where" ref={box}>
         <div className="tb-h" aria-hidden="true">
           <span />
           <span>{HEAD[by]}</span>
@@ -106,7 +117,9 @@ export function Where({ s, by, superseded, open, limit, onCut, onMode, onOpen }:
           <span className="r">Change</span>
         </div>
         {!rows.length && (
-          <p className="tb-e">{superseded ? `Nothing was superseded in these ${n} days.` : 'No workflow ran.'}</p>
+          <p className="tb-e">
+            {superseded ? `Nothing was superseded in ${daysSaid(s)}.` : `No workflow ran in ${daysSaid(s)}.`}
+          </p>
         )}
         {shown.map((r) => {
           const on = r.key === open;
@@ -128,12 +141,12 @@ export function Where({ s, by, superseded, open, limit, onCut, onMode, onOpen }:
                 </span>
                 <Cells r={r} max={max} superseded={superseded} whole={whole} counted={s.counted} />
               </button>
-              {on && workflows && <Steps row={r} days={n} counted={s.counted} superseded={superseded} />}
+              {on && workflows && <Steps row={r} days={n} superseded={superseded} />}
             </div>
           );
         })}
         {rest.length > 0 && (
-          <button type="button" className="more" onClick={() => setAll(true)} data-testid="more-workflows">
+          <button type="button" className="more" onClick={() => showAll(shown.length)} data-testid="more-workflows">
             <Icon name="chev-d" size={14} />
             {count(rest.length, 'more workflow')} <span className="i3">{hours(sum(rest, superseded))}</span>
           </button>
@@ -164,9 +177,7 @@ function Cells({
       <Bar r={r} max={max} superseded={superseded} />
       <span className="r h">{hours(superseded ? r.supersededTotal : r.total)}</span>
       <span className="r m x">{superseded ? r.supersededRuns : r.runs}</span>
-      <span className="x">
-        {m && !superseded && <Spark days={m.days} label={`Median by day, now ${long(m.now)}`} />}
-      </span>
+      <span className="x">{m && !superseded && <Spark days={m.days} label="Median by day" format={long} />}</span>
       <span className="r m">
         {superseded ? percent(r.supersededTotal, r.total) : m ? long(m.now) : percent(r.total, whole)}
       </span>
@@ -201,12 +212,17 @@ function Bar({ r, max, superseded }: { r: Row; max: number; superseded: boolean 
   );
 }
 
-function Steps({ row, days, counted, superseded }: { row: Row; days: number; counted: number; superseded: boolean }) {
-  const [all, setAll] = useState(false);
-  const { data, error, isPending, refetch } = useQuery({
+function Steps({ row, days, superseded }: { row: Row; days: number; superseded: boolean }) {
+  const { all, box, more: showAll } = useMore<HTMLDivElement>('.tr');
+  const { data, dataUpdatedAt, error, isPending, isFetching, refetch } = useQuery({
     ...q.statsSteps(row.repoId ?? 0, row.name, days),
     select: readSteps,
   });
+  // the button goes once they are read: the focus is on the row meanwhile
+  const again = () => {
+    focusRow(row.key);
+    void refetch();
+  };
   if (isPending)
     return (
       <div className="stp" aria-busy="true">
@@ -215,69 +231,41 @@ function Steps({ row, days, counted, superseded }: { row: Row; days: number; cou
     );
   if (!data)
     return (
-      <div className="stp" role="alert">
+      <div className="stp" role="alert" data-under={row.key}>
         <p className="stp-n">
           The steps could not be read: {error.message}{' '}
-          <button type="button" onClick={() => void refetch()}>
+          <button type="button" onClick={again}>
             Try again
           </button>
         </p>
       </div>
     );
-  const steps = superseded ? mostSuperseded(data) : data;
+  const steps = superseded ? mostSuperseded(data.rows) : data.rows;
   const shown = all || steps.length <= STEPS + 1 ? steps : steps.slice(0, STEPS);
   const rest = steps.slice(shown.length);
   const max = steps[0] ? (superseded ? steps[0].supersededTotal : steps[0].total) : 0;
   return (
-    <div className="stp" data-testid="steps">
+    <div className="stp" data-testid="steps" data-under={row.key} ref={box}>
+      {error && <Stale at={dataUpdatedAt} error={error} busy={isFetching} onRetry={again} />}
       {!steps.length && <p className="stp-n">{superseded ? 'No step was superseded.' : 'No step ran.'}</p>}
       {shown.map((s) => (
-        <div key={s.key} className="tr">
+        <div key={s.key} className="tr" tabIndex={-1}>
           <span />
           <span className="nm">
             <span className="mono" title={s.name}>
               {s.name}
             </span>
           </span>
-          <Cells r={s} max={max} superseded={superseded} whole={0} counted={counted} />
+          <Cells r={s} max={max} superseded={superseded} whole={0} counted={data.counted} />
         </div>
       ))}
       {rest.length > 0 && (
         <p className="stp-n">
-          <button type="button" onClick={() => setAll(true)}>
+          <button type="button" onClick={() => showAll(shown.length)}>
             {count(rest.length, 'shorter step')} · {hours(sum(rest, superseded))}
           </button>
         </p>
       )}
-    </div>
-  );
-}
-
-function Segments<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="st-seg" role="radiogroup" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={v === value}
-          className={v === value ? 'on' : undefined}
-          onClick={() => onChange(v)}
-        >
-          {text}
-        </button>
-      ))}
     </div>
   );
 }

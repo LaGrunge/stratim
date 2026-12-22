@@ -12,13 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What is asked for on Stats: its address, and how long an answer holds.
-// Apart from stats.ts, as the first screen of any page loads this.
-import type { StatsReport } from '../api/generated';
+// What is asked for on Stats: its address. Apart from stats.ts, as the first
+// screen of any page loads this.
 import { firstOf } from '../search';
 import { parseRepos } from './repos';
-
-const DAY_MS = 86_400_000;
 
 /** The periods offered, in days: whole weeks, as the server takes them. */
 export const PERIODS = [14, 28, 56, 84] as const;
@@ -51,13 +48,4 @@ export function validateStatsSearch(raw: Record<string, unknown>): StatsSearch {
   const open = firstOf(raw.open);
   if (typeof open === 'string' && open) s.open = open;
   return s;
-}
-
-/**
- * Whether the server still counts the pipelines from before it began to: it
- * goes back 28 days, so until that many are counted there are more to come.
- */
-export function stillCounting(r: Pick<StatsReport, 'counted_since' | 'to'> | undefined): boolean {
-  if (!r) return false;
-  return !r.counted_since || Date.parse(r.counted_since) > Date.parse(r.to ?? '') - 27 * DAY_MS;
 }

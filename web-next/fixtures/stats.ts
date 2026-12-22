@@ -20,8 +20,8 @@ import type { StatsPull, StatsReport, StatsStep, StatsSteps } from '../src/lib/a
 import { REPO, REPO_ID } from './data.ts';
 import { ME, STR_REPO, STR_REPO_ID } from './history.ts';
 
-/** How far the count is: whole, still going (3 days of the last week, or 10 days), or no day yet; and no pipeline at all. */
-export type StatsMode = 'whole' | 'days' | 'week' | 'none' | 'empty' | 'error';
+/** How far the count is: whole, of 28 days and no more to come, still going (3 days of the last week, or 10 days), or no day yet; and no pipeline at all, or none in 10 days. */
+export type StatsMode = 'whole' | 'month' | 'days' | 'week' | 'none' | 'empty' | 'quiet' | 'error';
 
 const ALL = 84;
 const DAY_MS = 86_400_000;
@@ -284,11 +284,11 @@ function windowOf(days: number, mode: StatsMode, now: number) {
   const today = Math.floor(now / DAY_MS) * DAY_MS;
   if (made?.today !== today) made = { today, runs: makeRuns(today) };
   const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const back = { whole: ALL, days: 3, week: 10, none: 0, empty: ALL, error: 0 }[mode];
+  const back = { whole: ALL, month: 28, days: 3, week: 10, none: 0, empty: ALL, quiet: 10, error: 0 }[mode];
   // the day being counted has a part of its pipelines already
   const from = Math.max(days - back - 1, 0);
   const runs =
-    mode === 'empty' || mode === 'none'
+    mode === 'empty' || mode === 'quiet' || mode === 'none'
       ? []
       : made.runs.map((r) => ({ ...r, day: r.day - (ALL - days) })).filter((r) => r.day >= from);
   return {
@@ -300,6 +300,8 @@ function windowOf(days: number, mode: StatsMode, now: number) {
       from: date(today - days * DAY_MS),
       to: date(today - DAY_MS),
       counted_since: back ? date(today - back * DAY_MS) : undefined,
+      counting: back < 28,
+      history_from: date(today - Math.max(back, 28) * DAY_MS),
     },
     endedAt: (r: Run) => new Date(today - (days - r.day) * DAY_MS + 15 * 3600_000 + r.verdict * 1000).toISOString(),
   };

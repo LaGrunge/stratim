@@ -22,11 +22,14 @@ const ROW = '2/rocky9-arm64';
 
 const row = (page: Page, key: string) => page.locator(`[data-row="${key}"]`);
 const mode = (page: Page, m: string) => page.request.post('/__fixture/stats?mode=' + m);
-/** The reads of the statistics so far. */
-const reads = (page: Page) =>
-  page.evaluate(
-    () => performance.getEntriesByType('resource').filter((e) => /\/api\/v2\/stats(\?|$)/.test(e.name)).length,
-  );
+/** Counts the reads of the statistics from now on. */
+function counted(page: Page): () => number {
+  let n = 0;
+  page.on('request', (r) => {
+    if (/\/api\/v2\/stats(\?|$)/.test(r.url())) n++;
+  });
+  return () => n;
+}
 
 test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset');
@@ -41,9 +44,9 @@ test('the rail leads to it; a week, what it is made of, and the steps of a workf
   const steps = page.waitForRequest((r) => r.url().includes('/api/v2/stats/steps'));
   await row(page, ROW).click();
   expect(new URL((await steps).url()).searchParams.get('workflow')).toBe('rocky9-arm64');
-  await expect(page.getByTestId('steps')).toContainText('mtr: columnstore/devregression');
+  await expect(page.getByTestId('steps')).toContainText('mtr: columnstore/autopilot');
   await expect(page).toHaveURL(/open=2\/rocky9-arm64/);
-  await expect(page.locator('.lg')).toContainText('rocky9-arm64');
+  await expect(page.locator('.dc-lg')).toContainText('rocky9-arm64');
   await page.getByRole('button', { name: /shorter steps/ }).click();
   await expect(page.getByTestId('steps')).toContainText('publish-logs');
   await page.getByRole('button', { name: 'Show everything' }).click();
@@ -93,18 +96,32 @@ test('a hint opens and closes; a measure opens its table; a day tells its number
   await page.getByRole('button', { name: 'Details of Push → verdict' }).click();
   await expect(page.locator('[data-measure=verdict] table a').first()).toHaveAttribute('href', /\/p\/\d+$/);
   await page.locator('g.dy').nth(26).hover();
-  await expect(page.locator('.st-tip')).toContainText(/Agent time[\d.]+[hm]/);
+  await expect(page.locator('.dc-tip')).toContainText(/Agent time[\d.]+[hm]/);
 });
 
 test('events of pipelines do not have it read again', async ({ page }) => {
+  await page.clock.install();
+  const reads = counted(page);
+  const heads = (r: { url(): string }) => r.url().includes('/api/v2/heads');
+  const first = page.waitForResponse(heads);
   await page.goto('/stats');
+  await first;
   await expect(page.getByTestId('live')).toHaveClass(/\blive live\b/);
+  await expect(page.getByTestId('answer')).toBeVisible();
+  // the rail follows the event: it has come
+  const rail = page.waitForRequest(heads);
   await page.request.post('/__fixture/create?repo=LaGrunge/stratim');
-  await page.waitForTimeout(3500);
-  expect(await reads(page)).toBe(1);
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await Promise.race([rail, page.waitForTimeout(50).then(() => Promise.reject(new Error('no event yet')))]);
+  }).toPass();
+  await page.clock.runFor(60_000);
+  expect(reads()).toBe(1);
 });
 
 test('a history still being counted: no whole week is made of a part', async ({ page }) => {
+  await page.clock.install();
+  const reads = counted(page);
   await mode(page, 'days');
   await page.goto('/stats');
   await expect(page.getByTestId('answer')).toHaveText('of agent time in the 3 days counted so far');
@@ -112,8 +129,123 @@ test('a history still being counted: no whole week is made of a part', async ({ 
   await expect(page.locator('main')).not.toContainText(/slower|faster|than the week before/);
   // and the page follows the count by itself
   await mode(page, 'whole');
-  await expect(page.getByTestId('answer')).toContainText('the week before', { timeout: 25_000 });
+  await page.clock.runFor(14_000);
+  expect(reads()).toBe(1);
+  await page.clock.runFor(2000);
+  await expect(page.getByTestId('answer')).toContainText('the week before');
   await expect(page.getByTestId('stats-gap')).toHaveCount(0);
+});
+
+test('a tab left open overnight has the new day when it is looked at', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-21T22:00:00Z') });
+  const reads = counted(page);
+  await page.goto('/stats');
+  await expect(page.getByTestId('answer')).toBeVisible();
+  const show = (state: string) =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    }, state);
+  await show('hidden');
+  await page.clock.fastForward('30:00');
+  await show('visible');
+  await page.clock.runFor(1000);
+  expect(reads()).toBe(1); // half an hour old: not yet
+  await show('hidden');
+  await page.clock.fastForward('02:00:00');
+  expect(reads()).toBe(1); // nothing is read for a tab nobody sees
+  await show('visible');
+  await expect.poll(reads).toBe(2);
+});
+
+test('a kept report is read again on opening; a read that failed is told beside the numbers', async ({ page }) => {
+  const reads = counted(page);
+  await page.goto('/stats');
+  await expect(page.locator('g.dy')).toHaveCount(28);
+  // kept once the login is known
+  await expect
+    .poll(() => page.evaluate(() => Object.keys(sessionStorage).some((k) => k.includes('"stats"'))))
+    .toBe(true);
+  await page.reload();
+  await expect(page.locator('g.dy')).toHaveCount(28);
+  await expect.poll(reads).toBe(2);
+  await mode(page, 'error');
+  await page.reload();
+  await expect(page.getByTestId('stats-stale')).toContainText('the store does not answer');
+  await expect(page.locator('g.dy')).toHaveCount(28);
+  await mode(page, 'whole');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('stats-stale')).toHaveCount(0);
+  await expect(page.locator('.st-body')).toBeFocused();
+});
+
+test('repositories chosen one after another are asked for once', async ({ page }) => {
+  await page.goto('/stats');
+  await expect(page.getByTestId('answer')).toBeVisible();
+  const asked: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/v2/stats?') && asked.push(r.url()));
+  await page.locator('[data-filter=repo]').click();
+  await page.getByRole('menuitemcheckbox', { name: COL }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'LaGrunge/stratim' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'LaGrunge/stratim' }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: COL })).toHaveAttribute('aria-checked', 'true');
+  // closing does not wait
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/repo=/);
+  await expect(page.locator('[data-measure=verdict] .ml')).toHaveCount(1);
+  expect(asked.map((u) => new URL(u).searchParams.getAll('repo'))).toEqual([[COL]]);
+});
+
+test('the focus is never lost, and the arrows are of what has it', async ({ page }) => {
+  await page.goto('/stats');
+  await page.getByTestId('where').waitFor();
+  const last = page.locator('[data-filter=last]');
+  await last.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitemradio', { name: /14 days/ })).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(page.getByRole('menuitemradio', { name: /14 days/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/days=84/);
+  await expect(last).toBeFocused();
+
+  await page.getByRole('radio', { name: 'Workflow' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Event' })).toBeFocused();
+  await expect(row(page, 'push')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(page, ROW)).toBeVisible();
+
+  const listed = await page.locator('[data-row]').count();
+  await page.getByTestId('more-workflows').click();
+  await expect(page.locator('[data-row]').nth(listed)).toBeFocused();
+
+  await row(page, ROW).click();
+  await page.getByRole('button', { name: /shorter steps/ }).click();
+  await expect(page.getByTestId('steps').locator('.tr').nth(7)).toBeFocused();
+  const rows = await page.locator('[data-row]').evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.row!));
+  await page.keyboard.press('j');
+  await expect(row(page, rows[rows.indexOf(ROW) + 1]!)).toBeFocused();
+  await page.getByRole('button', { name: 'Show everything' }).click();
+  await expect(row(page, ROW)).toBeFocused();
+});
+
+test('Left and Right go over the days', async ({ page }) => {
+  await page.goto('/stats');
+  const chart = page.getByTestId('day-chart');
+  await chart.focus();
+  await page.keyboard.press('ArrowLeft');
+  const yesterday = await page.locator('.dc-tip .hd').textContent();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.dc-tip .hd')).not.toHaveText(yesterday!);
+  await expect(chart.getByRole('status')).toContainText(/: Agent time [\d.]+[hm], Superseded .*, Pipelines \d+/);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.dc-tip')).toHaveCount(0);
 });
 
 test('nothing counted, nothing ran, and a read that failed and is tried again', async ({ page }) => {
