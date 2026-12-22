@@ -10196,16 +10196,16 @@ func (_c *MockStore_WebhookDeliveryUpdate_Call) RunAndReturn(run func(webhookDel
 }
 
 // WorkflowBuiltCommit provides a mock function for the type MockStore
-func (_mock *MockStore) WorkflowBuiltCommit(id int64, commit string) error {
-	ret := _mock.Called(id, commit)
+func (_mock *MockStore) WorkflowBuiltCommit(id int64, commit string, first bool) error {
+	ret := _mock.Called(id, commit, first)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WorkflowBuiltCommit")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, string) error); ok {
-		r0 = returnFunc(id, commit)
+	if returnFunc, ok := ret.Get(0).(func(int64, string, bool) error); ok {
+		r0 = returnFunc(id, commit, first)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -10220,11 +10220,12 @@ type MockStore_WorkflowBuiltCommit_Call struct {
 // WorkflowBuiltCommit is a helper method to define mock.On call
 //   - id int64
 //   - commit string
-func (_e *MockStore_Expecter) WorkflowBuiltCommit(id any, commit any) *MockStore_WorkflowBuiltCommit_Call {
-	return &MockStore_WorkflowBuiltCommit_Call{Call: _e.mock.On("WorkflowBuiltCommit", id, commit)}
+//   - first bool
+func (_e *MockStore_Expecter) WorkflowBuiltCommit(id any, commit any, first any) *MockStore_WorkflowBuiltCommit_Call {
+	return &MockStore_WorkflowBuiltCommit_Call{Call: _e.mock.On("WorkflowBuiltCommit", id, commit, first)}
 }
 
-func (_c *MockStore_WorkflowBuiltCommit_Call) Run(run func(id int64, commit string)) *MockStore_WorkflowBuiltCommit_Call {
+func (_c *MockStore_WorkflowBuiltCommit_Call) Run(run func(id int64, commit string, first bool)) *MockStore_WorkflowBuiltCommit_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -10234,9 +10235,14 @@ func (_c *MockStore_WorkflowBuiltCommit_Call) Run(run func(id int64, commit stri
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -10247,7 +10253,7 @@ func (_c *MockStore_WorkflowBuiltCommit_Call) Return(err error) *MockStore_Workf
 	return _c
 }
 
-func (_c *MockStore_WorkflowBuiltCommit_Call) RunAndReturn(run func(id int64, commit string) error) *MockStore_WorkflowBuiltCommit_Call {
+func (_c *MockStore_WorkflowBuiltCommit_Call) RunAndReturn(run func(id int64, commit string, first bool) error) *MockStore_WorkflowBuiltCommit_Call {
 	_c.Call.Return(run)
 	return _c
 }

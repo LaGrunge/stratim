@@ -40,10 +40,10 @@ type Workflow struct {
 	SupersededBy int64 `json:"superseded_by,omitempty" xorm:"NOT NULL DEFAULT 0 'superseded_by'"`
 	// BuiltCommit is the commit the workflow's clone left checked out, as its
 	// agent read it: for a pull request maybe a merge commit, which the
-	// pipeline's Commit is not. "" is not known (no clone yet or none at all,
-	// a backend that can not tell, a row or an agent from before it), never
-	// the same as another's: see SameCode. It has its own writer,
-	// WorkflowBuiltCommit.
+	// pipeline's Commit is not. "" is not told (no clone yet or none at all, a
+	// backend that does not tell, a row or an agent from before it),
+	// BuiltCommitUnknown stays. Neither is the same as another's: see
+	// BuiltCode. It has its own writer, WorkflowBuiltCommit.
 	BuiltCommit string  `json:"-"                  xorm:"varchar(64) NOT NULL DEFAULT '' 'built_commit'"`
 	Children    []*Step `json:"children,omitempty" xorm:"-"`
 }

@@ -18,6 +18,7 @@ import (
 	"maps"
 	"slices"
 
+	"xorm.io/builder"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -200,9 +201,26 @@ func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	})
 }
 
-func (s storage) WorkflowBuiltCommit(id int64, commit string) error {
+func (s storage) WorkflowBuiltCommit(id int64, commit string, first bool) error {
+	// each write tells by the row itself, not by a copy read before
+	write := func(cond builder.Cond, commit string) (int64, error) {
+		affected, err := s.engine.ID(id).Where(cond).Cols("built_commit").Update(&model.Workflow{BuiltCommit: commit})
+		return affected, lockErr(err)
+	}
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(id).Cols("built_commit").Update(&model.Workflow{BuiltCommit: commit}))
+		keep := []string{model.BuiltCommitUnknown, commit}
+		if first {
+			if commit != "" {
+				if affected, err := write(builder.Eq{"built_commit": ""}, commit); err != nil || affected > 0 {
+					return err
+				}
+			}
+			keep = append(keep, "")
+		} else if commit == "" {
+			keep = keep[:1]
+		}
+		_, err := write(builder.NotIn("built_commit", keep), model.BuiltCommitUnknown)
+		return err
 	})
 }
 

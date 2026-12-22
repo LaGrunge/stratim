@@ -317,3 +317,43 @@ func TestStallAfterOfSteps(t *testing.T) {
 		"own": 90, "short": 1, "default": 0, "detached": model.StallNever, "service": model.StallNever,
 	}, got)
 }
+
+// Clones that leave a commit which does not tell the code are unknown from
+// the start; the steps of a checkout are none of them.
+func TestWorkflowBuiltCommitAtStart(t *testing.T) {
+	const (
+		clone = backend_types.StepTypeClone
+		other = backend_types.StepTypeCommands
+	)
+	step := func(stepType backend_types.StepType, env ...string) *backend_types.Step {
+		s := &backend_types.Step{Type: stepType, Environment: make(map[string]string)}
+		for i := 0; i < len(env); i += 2 {
+			s.Environment[env[i]] = env[i+1]
+		}
+		return s
+	}
+	for name, c := range map[string]struct {
+		steps []*backend_types.Step
+		want  string
+	}{
+		"skip_clone":             {[]*backend_types.Step{step(other)}, ""},
+		"a clone":                {[]*backend_types.Step{step(clone), step(other)}, ""},
+		"checkouts and a clone":  {[]*backend_types.Step{step(other), step(other), step(clone)}, ""},
+		"two clones":             {[]*backend_types.Step{step(clone), step(clone)}, model.BuiltCommitUnknown},
+		"submodule":              {[]*backend_types.Step{step(clone, "PLUGIN_SUBMODULE_UPDATE_REMOTE", "true")}, model.BuiltCommitUnknown},
+		"submodules":             {[]*backend_types.Step{step(clone, "PLUGIN_SUBMODULES_UPDATE_REMOTE", "1")}, model.BuiltCommitUnknown},
+		"submodule, off":         {[]*backend_types.Step{step(clone, "PLUGIN_SUBMODULE_UPDATE_REMOTE", "false")}, ""},
+		"submodule, not a clone": {[]*backend_types.Step{step(clone), step(other, "PLUGIN_SUBMODULE_UPDATE_REMOTE", "true")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// each in a stage of its own, as clones are
+			config := &backend_types.Config{}
+			for _, s := range c.steps {
+				config.Stages = append(config.Stages, &backend_types.Stage{Steps: []*backend_types.Step{s}})
+			}
+			workflows := workflowsFromPipelineBuilder(&model.Pipeline{}, []*builder.Item{{Workflow: &builder.Workflow{PID: 1}, Config: config}})
+			require.Len(t, workflows, 1)
+			assert.Equal(t, c.want, workflows[0].BuiltCommit)
+		})
+	}
+}

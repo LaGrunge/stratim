@@ -341,12 +341,19 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the jobs of the step's end")
 		}
 	}
-	updateErr := pipeline.UpdateStepStatus(c, s.store, s.end, step, state)
-	if updateErr != nil {
-		log.Error().Err(updateErr).Msg("rpc.update: cannot update step")
+	if step.Type == model.StepTypeClone && state.Exited && state.ExitCode == 0 {
+		// before the end too: an ended clone has its commit, and a report
+		// tried again finds the step not ended
+		if err := s.storeBuiltCommit(workflow.ID, state.BuiltCommit, !step.State.IsDone()); err != nil {
+			if transient.Is(err) {
+				// the agent reports the end again
+				return fmt.Errorf("store the commit built by workflow %d: %w", workflow.ID, err)
+			}
+			log.Error().Err(err).Int64("workflow", workflow.ID).Msg("rpc.update: cannot store the commit the workflow builds")
+		}
 	}
-	if step.Type == model.StepTypeClone && state.Exited {
-		s.storeBuiltCommit(workflow, state.BuiltCommit, updateErr == nil)
+	if err := pipeline.UpdateStepStatus(c, s.store, s.end, step, state); err != nil {
+		log.Error().Err(err).Msg("rpc.update: cannot update step")
 	}
 
 	if metric.FailurePipelineStepInfoCount != nil &&
@@ -384,22 +391,13 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 	})
 }
 
-// storeBuiltCommit stores the commit a clone step of the workflow reported to
-// have left; the last one of several stands. Taken tells that the step's end
-// was: a workflow that ran again, its clone ended before, on another commit
-// has steps of both, and its commit is not known any more.
-func (s *RPC) storeBuiltCommit(workflow *model.Workflow, commit string, taken bool) {
-	if !model.IsFullCommit(commit) || (!taken && commit != workflow.BuiltCommit) {
-		commit = ""
+// storeBuiltCommit stores the commit a clone step that passed reported, see
+// WorkflowBuiltCommit; what is no commit is one not known.
+func (s *RPC) storeBuiltCommit(workflowID int64, commit string, first bool) error {
+	if commit != "" && !model.IsFullCommit(commit) {
+		commit = model.BuiltCommitUnknown
 	}
-	if commit == workflow.BuiltCommit {
-		return
-	}
-	if err := s.store.WorkflowBuiltCommit(workflow.ID, commit); err != nil {
-		log.Error().Err(err).Int64("workflow", workflow.ID).Msg("rpc.update: cannot store the commit the workflow builds")
-		return
-	}
-	workflow.BuiltCommit = commit
+	return s.store.WorkflowBuiltCommit(workflowID, commit, first)
 }
 
 // Init signals the workflow is initialized.

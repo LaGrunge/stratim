@@ -15,6 +15,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,59 +30,96 @@ func TestSameCode(t *testing.T) {
 		merge  = strings.Repeat("c", 40)
 		merge2 = strings.Repeat("d", 40)
 	)
-	push := func(commit string) *Pipeline { return &Pipeline{Event: EventPush, Commit: commit} }
-	cron := func(commit string) *Pipeline { return &Pipeline{Event: EventCron, Commit: commit} }
-	pull := func(commit string) *Pipeline {
-		return &Pipeline{Event: EventPull, Commit: commit, Ref: "refs/pull/7/merge"}
-	}
-	fork := func(commit string) *Pipeline {
-		return &Pipeline{Event: EventPull, Commit: commit, Ref: "refs/pull/7/merge", FromFork: true}
-	}
-	restartOf := func(p *Pipeline) *Pipeline {
-		restarted := *p
-		restarted.Parent = 1
-		return &restarted
-	}
-	checkout := func(p *Pipeline, sha string) *Pipeline {
-		p.Checkout = []*CheckoutRepo{{Repo: "a/b", Ref: "main", SHA: sha}}
-		return p
-	}
 	built := func(commit string) *Workflow { return &Workflow{BuiltCommit: commit} }
 
-	for name, c := range map[string]struct {
-		a    *Pipeline
-		aRun *Workflow
-		b    *Pipeline
-		bRun *Workflow
+	runs := map[string]struct {
+		a, b string
 		want SameCodeAnswer
 	}{
-		"push":                                   {push(head), built(head), push(head), built(head), SameCodeYes},
-		"push, another commit":                   {push(head), built(head), push(head2), built(head2), SameCodeNo},
-		"push, old rows":                         {push(head), built(""), push(head), built(""), SameCodeYes},
-		"push, an old row and a new one":         {push(head), built(""), push(head), built(head), SameCodeYes},
-		"push, its clone took a later commit":    {push(head), built(head), push(head), built(head2), SameCodeNo},
-		"push and cron of one commit":            {push(head), built(""), cron(head), built(""), SameCodeYes},
-		"push, no commit":                        {push(""), built(""), push(""), built(""), SameCodeUnknown},
-		"push, a short commit":                   {push(head[:8]), built(""), push(head), built(""), SameCodeUnknown},
-		"pull request, same base":                {pull(head), built(merge), pull(head), built(merge), SameCodeYes},
-		"pull request, base moved":               {pull(head), built(merge), pull(head), built(merge2), SameCodeNo},
-		"pull request, restarted":                {pull(head), built(merge), restartOf(pull(head)), built(merge), SameCodeYes},
-		"pull request, restarted, base moved":    {pull(head), built(merge), restartOf(pull(head)), built(merge2), SameCodeNo},
-		"pull request, its head built":           {pull(head), built(head), pull(head), built(head), SameCodeYes},
-		"pull request, head and merge":           {pull(head), built(head), pull(head), built(merge), SameCodeNo},
-		"pull request, old rows":                 {pull(head), built(""), pull(head), built(""), SameCodeUnknown},
-		"pull request, an old row and a new one": {pull(head), built(""), pull(head), built(head), SameCodeUnknown},
-		"pull request and push of its head":      {pull(head), built(head), push(head), built(""), SameCodeYes},
-		"fork, same base":                        {fork(head), built(merge), fork(head), built(merge), SameCodeYes},
-		"fork, base moved":                       {fork(head), built(merge), fork(head), built(merge2), SameCodeNo},
-		"fork, old rows":                         {fork(head), built(""), fork(head), built(""), SameCodeUnknown},
-		"same checkout":                          {checkout(push(head), merge), built(head), checkout(push(head), merge), built(head), SameCodeYes},
-		"a checkout moved":                       {checkout(push(head), merge), built(head), checkout(push(head), merge2), built(head), SameCodeUnknown},
-		"a checkout only one has":                {push(head), built(head), checkout(push(head), merge), built(head), SameCodeUnknown},
+		"same commit":                   {head, head, SameCodeYes},
+		"another commit":                {head, head2, SameCodeNo},
+		"merged with the same base":     {merge, merge, SameCodeYes},
+		"merged with a base that moved": {merge, merge2, SameCodeNo},
+		"the head and a merge":          {head, merge, SameCodeNo},
+		"SHA-256":                       {strings.Repeat("a", 64), strings.Repeat("a", 64), SameCodeYes},
+		"none told, as of old rows":     {"", "", SameCodeUnknown},
+		"one not told":                  {"", head, SameCodeUnknown},
+		"both unknown":                  {BuiltCommitUnknown, BuiltCommitUnknown, SameCodeUnknown},
+		"one unknown":                   {BuiltCommitUnknown, head, SameCodeUnknown},
+	}
+	// the event changes nothing: no commit told is unknown on each
+	pipelines := map[string]*Pipeline{
+		"fork":            {Event: EventPull, Commit: head, FromFork: true},
+		"restart of pull": {Event: EventPull, Commit: head, Parent: 1},
+	}
+	for _, event := range []WebhookEvent{
+		EventPush, EventCron, EventDeploy, EventManual, EventTag, EventRelease, EventPull, EventPullClosed, EventPullMetadata,
+	} {
+		pipelines[string(event)] = &Pipeline{Event: event, Commit: head}
+	}
+	for pipelineName, p := range pipelines {
+		for runName, c := range runs {
+			t.Run(pipelineName+"/"+runName, func(t *testing.T) {
+				assert.Equal(t, c.want, SameCode(p, built(c.a), p, built(c.b)))
+				assert.Equal(t, c.want, SameCode(p, built(c.b), p, built(c.a)), "the other way round")
+			})
+		}
+	}
+}
+
+func TestBuiltCodeCommit(t *testing.T) {
+	keys := make(map[string]string)
+	for _, commit := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("a", 64)} {
+		key, known := BuiltCode(&Pipeline{}, &Workflow{BuiltCommit: commit})
+		assert.True(t, known, commit)
+		assert.Len(t, key, 64)
+		assert.Empty(t, keys[key], "the key of another")
+		keys[key] = commit
+	}
+	for _, commit := range []string{
+		"", BuiltCommitUnknown, strings.Repeat("a", 39), strings.Repeat("a", 41), strings.Repeat("a", 63), strings.Repeat("a", 65),
+		strings.Repeat("g", 40), strings.Repeat("a", 40) + "\n",
+	} {
+		key, known := BuiltCode(&Pipeline{Event: EventPush, Commit: strings.Repeat("a", 40)}, &Workflow{BuiltCommit: commit})
+		assert.False(t, known, "%q", commit)
+		assert.Empty(t, key, "%q", commit)
+	}
+}
+
+func TestBuiltCodeCheckouts(t *testing.T) {
+	sha, sha2 := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	x := CheckoutRepo{Name: "X", Repo: "o/x", Ref: "main", Fallback: "dev", SHA: sha}
+	y := CheckoutRepo{Name: "Y", Repo: "o/y", Ref: "main", SHA: sha2}
+	changed := func(c CheckoutRepo, change func(*CheckoutRepo)) *CheckoutRepo {
+		change(&c)
+		return &c
+	}
+	run := &Workflow{BuiltCommit: strings.Repeat("a", 40)}
+	list := func(c ...*CheckoutRepo) *Pipeline { return &Pipeline{Checkout: c} }
+	of := list(&x, &y)
+
+	for name, c := range map[string]struct {
+		p    *Pipeline
+		want SameCodeAnswer
+	}{
+		"the same":           {list(&x, &y), SameCodeYes},
+		"in another order":   {list(&y, &x), SameCodeYes},
+		"named otherwise":    {list(changed(x, func(c *CheckoutRepo) { c.Name = "Z" }), &y), SameCodeYes},
+		"another revision":   {list(changed(x, func(c *CheckoutRepo) { c.SHA = sha2 }), &y), SameCodeNo},
+		"another repository": {list(changed(x, func(c *CheckoutRepo) { c.Repo = "o/z" }), &y), SameCodeNo},
+		"another ref":        {list(changed(x, func(c *CheckoutRepo) { c.Ref = "stable" }), &y), SameCodeNo},
+		"another fallback":   {list(changed(x, func(c *CheckoutRepo) { c.Fallback = "" }), &y), SameCodeNo},
+		"revisions swapped": {list(changed(x, func(c *CheckoutRepo) { c.SHA = sha2 }),
+			changed(y, func(c *CheckoutRepo) { c.SHA = sha })), SameCodeNo},
+		"one less":         {list(&x), SameCodeNo},
+		"none":             {list(), SameCodeNo},
+		"without revision": {list(&x, changed(y, func(c *CheckoutRepo) { c.SHA = "" })), SameCodeUnknown},
+		"nil":              {list(&x, nil), SameCodeUnknown},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, c.want, SameCode(c.a, c.aRun, c.b, c.bRun))
-			assert.Equal(t, c.want, SameCode(c.b, c.bRun, c.a, c.aRun), "the other way round")
+			before := slices.Clone(c.p.Checkout)
+			assert.Equal(t, c.want, SameCode(of, run, c.p, run))
+			assert.Equal(t, before, c.p.Checkout, "not sorted in place")
 		})
 	}
 }

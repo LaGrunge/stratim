@@ -40,7 +40,8 @@ type (
 		// skipped step never timed out.
 		TimedOut bool `json:"timed_out"`
 		// BuiltCommit is the commit a clone step that passed left checked out,
-		// "" if it is not known, as from an older agent.
+		// or backend_types.BuiltCommitUnknown; "" is not told, as by an older
+		// agent.
 		BuiltCommit string `json:"built_commit,omitempty"`
 	}
 

@@ -129,25 +129,51 @@ func TestWorkflowBuiltCommit(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Step), new(model.Pipeline), new(model.Workflow))
 	defer closer()
 
-	wf := &model.Workflow{PipelineID: 1, PID: 1, Name: "build", State: model.StatusRunning}
-	other := &model.Workflow{PipelineID: 1, PID: 2, Name: "test"}
-	assert.NoError(t, store.WorkflowsCreate([]*model.Workflow{wf, other}))
+	const unknown = model.BuiltCommitUnknown
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 40)
+	pid := 0
+	create := func(commit string) *model.Workflow {
+		pid++
+		wf := &model.Workflow{PipelineID: 1, PID: pid, State: model.StatusRunning, BuiltCommit: commit}
+		assert.NoError(t, store.WorkflowsCreate([]*model.Workflow{wf}))
+		return wf
+	}
 	stored := func(id int64) string {
 		got, err := store.WorkflowLoad(id)
 		assert.NoError(t, err)
 		return got.BuiltCommit
 	}
-	assert.Empty(t, stored(wf.ID))
-
-	commit := strings.Repeat("a", 64)
-	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, commit))
-	assert.Equal(t, commit, stored(wf.ID))
-	assert.Empty(t, stored(other.ID))
+	other := create("")
+	for _, c := range []struct {
+		name, stored, commit string
+		first                bool
+		want                 string
+	}{
+		{"told", "", a, true, a},
+		{"told again", a, a, true, a},
+		{"told again, the step ended", a, a, false, a},
+		{"another commit", a, b, true, unknown},
+		{"another commit, the step ended", a, b, false, unknown},
+		{"not read", "", unknown, true, unknown},
+		{"told, then not read", a, unknown, true, unknown},
+		{"none told", "", "", true, ""},
+		{"told, then none", a, "", true, unknown},
+		{"told, then none, the step ended", a, "", false, unknown},
+		{"none told, then one, the step ended", "", a, false, unknown},
+		{"none told twice, the step ended", "", "", false, unknown},
+		{"unknown stays", unknown, a, true, unknown},
+		{"unknown stays, the step ended", unknown, a, false, unknown},
+		{"unknown stays, none told", unknown, "", true, unknown},
+	} {
+		wf := create(c.stored)
+		assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, c.commit, c.first), c.name)
+		assert.Equal(t, c.want, stored(wf.ID), c.name)
+	}
+	assert.Empty(t, stored(other.ID), "the others are not written")
 
 	// a copy read before does not clear it
+	wf := create("")
+	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, a, true))
 	assert.NoError(t, store.WorkflowUpdate(wf))
-	assert.Equal(t, commit, stored(wf.ID))
-
-	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, ""))
-	assert.Empty(t, stored(wf.ID))
+	assert.Equal(t, a, stored(wf.ID))
 }

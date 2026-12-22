@@ -21,7 +21,9 @@ import (
 	"path"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/common"
@@ -32,21 +34,31 @@ import (
 const builtCommitTimeout = 5 * time.Second
 
 // builtCommit is the commit a clone step that ended left checked out in the
-// workspace, read out of its stopped container; "" if it can not be told.
+// workspace, read out of its stopped container.
 func (e *docker) builtCommit(ctx context.Context, step *backend_types.Step) string {
 	workspace := step.Environment["CI_WORKSPACE"]
 	if workspace == "" {
-		return ""
+		return backend_types.BuiltCommitUnknown
 	}
-	ctx, cancel := context.WithTimeout(ctx, builtCommitTimeout)
+	readCtx, cancel := context.WithTimeout(ctx, builtCommitTimeout)
 	defer cancel()
-	return common.HeadCommit(func(name string) (string, bool) {
-		content, err := e.readFile(ctx, toContainerName(step), path.Join(workspace, ".git", name))
+	commit := common.HeadCommit(func(name string) (string, bool) {
+		content, err := e.readFile(readCtx, toContainerName(step), path.Join(workspace, ".git", name))
 		if err != nil {
-			log.Debug().Err(err).Str("stepUUID", step.UUID).Msgf("cannot read %s of the clone", name)
+			// a clone may leave no repository there, and a cancel may stop
+			// the read; anything else is the daemon's
+			level := zerolog.WarnLevel
+			if errdefs.IsNotFound(err) || ctx.Err() != nil {
+				level = zerolog.DebugLevel
+			}
+			log.WithLevel(level).Err(err).Str("stepUUID", step.UUID).Msgf("cannot read %s of the clone", name)
 		}
 		return content, err == nil
 	})
+	if commit == "" {
+		return backend_types.BuiltCommitUnknown
+	}
+	return commit
 }
 
 // readFile reads the start of a regular file of a container.

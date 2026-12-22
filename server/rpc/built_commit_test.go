@@ -16,6 +16,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -28,64 +29,94 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// The commit a clone step reports, on the wire, is its workflow's.
+type builtCommitWrite struct {
+	commit string
+	first  bool
+}
+
+// updateStep reports state of a step to a server whose store answers the
+// write of the built commit with storeErr, and returns that write, if any,
+// and whether the step's end was written after it.
+func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusValue, state *proto.StepState, storeErr error) (write *builtCommitWrite, ended bool, err error) {
+	t.Helper()
+	mockStore := store_mocks.NewMockStore(t)
+	logStore := log_mocks.NewMockService(t)
+	logStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil).Maybe()
+	origLogStore := server.Config.Services.LogStore
+	server.Config.Services.LogStore = logStore
+	t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
+
+	workflow := defaultWorkflow(model.StatusRunning)
+	step := defaultStep(stepState)
+	step.Type = stepType
+	mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
+	mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
+	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+	mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
+	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
+	mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil).Maybe()
+	mockStore.EXPECT().WorkflowBuiltCommit(int64(30), mock.Anything, mock.Anything).RunAndReturn(func(_ int64, commit string, first bool) error {
+		assert.False(t, ended, "written before the step's end")
+		write = &builtCommitWrite{commit, first}
+		return storeErr
+	}).Maybe()
+	mockStore.EXPECT().StepReport(mock.Anything, mock.Anything).RunAndReturn(func(*model.Step, model.StatusValue) (bool, error) {
+		ended = true
+		return true, nil
+	}).Maybe()
+
+	state.StepUuid, state.Started = "step-uuid-123", 100
+	srv := &WoodpeckerServer{peer: newTestRPC(t, mockStore, nil)}
+	_, err = srv.Update(context.WithValue(t.Context(), agentIDKey, int64(1)), &proto.UpdateRequest{Id: "30", State: state})
+	return write, ended, err
+}
+
+// The commit a clone step reports, on the wire, is written to its workflow.
 func TestUpdateStoresBuiltCommit(t *testing.T) {
-	one, two := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	const (
+		clone   = model.StepTypeClone
+		running = model.StatusRunning
+	)
+	sha := strings.Repeat("a", 40)
 	for name, c := range map[string]struct {
 		stepType model.StepType
 		step     model.StatusValue
-		stored   string
-		reported string
-		running  bool
-		want     *string
+		state    *proto.StepState
+		want     *builtCommitWrite
 	}{
-		"a clone":                      {stepType: model.StepTypeClone, step: model.StatusRunning, reported: one, want: &one},
-		"a second clone":               {stepType: model.StepTypeClone, step: model.StatusRunning, stored: one, reported: two, want: &two},
-		"a second clone, not known":    {stepType: model.StepTypeClone, step: model.StatusRunning, stored: one, want: new(string)},
-		"an older agent":               {stepType: model.StepTypeClone, step: model.StatusRunning},
-		"not a commit":                 {stepType: model.StepTypeClone, step: model.StatusRunning, reported: "main"},
-		"the clone starts":             {stepType: model.StepTypeClone, step: model.StatusPending, reported: one, running: true},
-		"not a clone":                  {stepType: model.StepTypeCommands, step: model.StatusRunning, reported: one},
-		"reported again":               {stepType: model.StepTypeClone, step: model.StatusSuccess, stored: one, reported: one},
-		"run again, on another commit": {stepType: model.StepTypeClone, step: model.StatusSuccess, stored: one, reported: two, want: new(string)},
+		"a clone":          {clone, running, &proto.StepState{Exited: true, BuiltCommit: sha}, &builtCommitWrite{sha, true}},
+		"not told":         {clone, running, &proto.StepState{Exited: true}, &builtCommitWrite{"", true}},
+		"unknown":          {clone, running, &proto.StepState{Exited: true, BuiltCommit: "unknown"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
+		"not a commit":     {clone, running, &proto.StepState{Exited: true, BuiltCommit: "main"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
+		"ended before":     {clone, model.StatusSuccess, &proto.StepState{Exited: true, BuiltCommit: sha}, &builtCommitWrite{sha, false}},
+		"the clone starts": {clone, model.StatusPending, &proto.StepState{BuiltCommit: sha}, nil},
+		"the clone failed": {clone, running, &proto.StepState{Exited: true, ExitCode: 1}, nil},
+		"not a clone":      {model.StepTypeCommands, running, &proto.StepState{Exited: true, BuiltCommit: sha}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			mockStore := store_mocks.NewMockStore(t)
-			logStore := log_mocks.NewMockService(t)
-			logStore.On("StepFinished", mock.Anything, mock.Anything).Return(nil).Maybe()
-			origLogStore := server.Config.Services.LogStore
-			server.Config.Services.LogStore = logStore
-			t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
-
-			workflow := defaultWorkflow(model.StatusRunning)
-			workflow.BuiltCommit = c.stored
-			step := defaultStep(c.step)
-			step.Type = c.stepType
-			mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
-			mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
-			mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
-			mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
-			mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-			mockStore.On("StepReport", mock.Anything, mock.Anything).Return(true, nil).Maybe()
-			mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil)
-			if c.want != nil {
-				// the mock fails a call not expected, and one expected not made
-				mockStore.On("WorkflowBuiltCommit", int64(30), *c.want).Return(nil).Once()
-			}
-
-			peer := newTestRPC(t, mockStore, nil)
-			srv := &WoodpeckerServer{peer: peer}
-			state := &proto.StepState{StepUuid: "step-uuid-123", Started: 100, BuiltCommit: c.reported}
-			if !c.running {
-				state.Finished, state.Exited = 110, true
-			}
-			_, err := srv.Update(context.WithValue(t.Context(), agentIDKey, int64(1)), &proto.UpdateRequest{Id: "30", State: state})
+			got, _, err := updateStep(t, c.stepType, c.step, c.state, nil)
 			require.NoError(t, err)
-			if c.want != nil {
-				assert.Equal(t, *c.want, workflow.BuiltCommit)
-			}
+			assert.Equal(t, c.want, got)
 		})
 	}
+}
+
+// The store away for a while: the agent is to report again, and the step has
+// not ended meanwhile. Another error does not hold the workflow up.
+func TestUpdateBuiltCommitNotStored(t *testing.T) {
+	report := func(storeErr error) (bool, error) {
+		_, ended, err := updateStep(t, model.StepTypeClone, model.StatusRunning,
+			&proto.StepState{Exited: true, BuiltCommit: strings.Repeat("a", 40)}, storeErr)
+		return ended, err
+	}
+	ended, err := report(types.ErrDatabaseLocked)
+	require.ErrorIs(t, err, types.ErrDatabaseLocked)
+	assert.False(t, ended)
+
+	ended, err = report(errors.New("no such column"))
+	require.NoError(t, err)
+	assert.True(t, ended)
 }

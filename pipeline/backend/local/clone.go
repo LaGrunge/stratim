@@ -118,14 +118,13 @@ func (e *local) execClone(ctx context.Context, step *types.Step, state *workflow
 	return cmd.Start()
 }
 
-// builtCommit is the commit a clone step left checked out in the workspace, ""
-// if it can not be told.
+// builtCommit is the commit a clone step left checked out in the workspace.
 func (e *local) builtCommit(taskUUID string) string {
 	state, err := e.getWorkflowState(taskUUID)
 	if err != nil {
-		return ""
+		return types.BuiltCommitUnknown
 	}
-	return common.HeadCommit(func(name string) (string, bool) {
+	commit := common.HeadCommit(func(name string) (string, bool) {
 		file := filepath.Join(state.workspaceDir, ".git", filepath.FromSlash(name))
 		// only a regular file: another may block the read, or never end
 		info, err := os.Lstat(file)
@@ -135,6 +134,10 @@ func (e *local) builtCommit(taskUUID string) string {
 		content, err := os.ReadFile(file)
 		return string(content), err == nil
 	})
+	if commit == "" {
+		return types.BuiltCommitUnknown
+	}
+	return commit
 }
 
 // writeNetRC write a netrc file into the home dir of a given workflow state.

@@ -15,9 +15,18 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"slices"
 )
+
+// BuiltCommitUnknown is the BuiltCommit of a workflow known not to be known:
+// it could not be read, does not tell all the code, or changed as the
+// workflow ran again. Nothing told later replaces it. An agent reports one it
+// could not read with the same word.
+const BuiltCommitUnknown = "unknown"
 
 // SameCodeAnswer tells whether two runs built the same code.
 type SameCodeAnswer string
@@ -35,53 +44,55 @@ func IsFullCommit(commit string) bool {
 	return fullCommit.MatchString(commit)
 }
 
-// SameCode tells whether two runs of one workflow of a repository, each with
-// the pipeline it ran in, built the same code: the same commit, and the same
-// revisions of the other repositories the pipelines check out.
+// BuiltCode is the key of the code a run of a workflow built, 64 hex digits:
+// the runs of one repository with the same key built the same code. It is of
+// the commit its clone left and the revisions of the other repositories its
+// pipeline checks out. It is not known, and "", without a commit told: the
+// pipeline's Commit does not stand in for it, as a clone may take another.
 //
-// No is another commit, even if its files are the same, as those of a merge
-// made anew are. Unknown is not yes: a run of a pull request whose built
-// commit is not stored may have built a merge with any state of the target
-// branch, so its head tells nothing.
+// The checkouts are the pipeline's, as it is not stored which workflow asked
+// for which: one that moved changes the key of the workflows without it too.
+// Their runs are then not told the same, which misses a flake but makes none
+// up. Telling them apart takes the names of its checkouts stored with each
+// workflow, a column written as the workflow is.
+func BuiltCode(p *Pipeline, run *Workflow) (key string, known bool) {
+	if !IsFullCommit(run.BuiltCommit) {
+		return "", false
+	}
+	// what was asked is of the key: two asks for one repository, their
+	// revisions swapped, are other code
+	checkouts := make([][]string, 0, len(p.Checkout))
+	for _, c := range p.Checkout {
+		if c == nil || !IsFullCommit(c.SHA) {
+			return "", false
+		}
+		checkouts = append(checkouts, []string{c.Repo, c.Ref, c.Fallback, c.SHA})
+	}
+	slices.SortFunc(checkouts, slices.Compare)
+	// JSON keeps the values apart, whatever they hold
+	code, err := json.Marshal(struct {
+		Commit    string
+		Checkouts [][]string
+	}{run.BuiltCommit, checkouts})
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(code)
+	return hex.EncodeToString(sum[:]), true
+}
+
+// SameCode compares the BuiltCode of two runs of one workflow of a
+// repository, each with the pipeline it ran in. No is another commit or
+// checkout, even if the files are the same, as those of a merge made anew
+// are. Unknown is not yes.
 func SameCode(a *Pipeline, aRun *Workflow, b *Pipeline, bRun *Workflow) SameCodeAnswer {
-	aCommit, bCommit := builtCommit(a, aRun), builtCommit(b, bRun)
+	aKey, aKnown := BuiltCode(a, aRun)
+	bKey, bKnown := BuiltCode(b, bRun)
 	switch {
-	case aCommit == "" || bCommit == "":
+	case !aKnown || !bKnown:
 		return SameCodeUnknown
-	case aCommit != bCommit:
+	case aKey != bKey:
 		return SameCodeNo
-	case !sameCheckouts(a.Checkout, b.Checkout):
-		// not told which of the pipeline's workflows use the one that differs
-		return SameCodeUnknown
 	}
 	return SameCodeYes
-}
-
-// builtCommit is the commit a run built, "" if it is not known: without a
-// stored one, the pipeline's, which a clone takes but for a pull request.
-func builtCommit(p *Pipeline, run *Workflow) string {
-	commit := run.BuiltCommit
-	if commit == "" && !p.IsPullRequest() {
-		commit = p.Commit
-	}
-	if !IsFullCommit(commit) {
-		return ""
-	}
-	return commit
-}
-
-// sameCheckouts tells whether two pipelines asked for the same repositories
-// and got the same revisions, in any order.
-func sameCheckouts(a, b []*CheckoutRepo) bool {
-	within := func(a, b []*CheckoutRepo) bool {
-		for _, x := range a {
-			if !slices.ContainsFunc(b, func(y *CheckoutRepo) bool {
-				return x.SameAsk(y.Repo, y.Ref, y.Fallback) && x.SHA == y.SHA
-			}) {
-				return false
-			}
-		}
-		return true
-	}
-	return within(a, b) && within(b, a)
 }

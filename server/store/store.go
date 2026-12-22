@@ -260,9 +260,13 @@ type Store interface {
 	// WorkflowsSupersedeUndo gives the workflows by restarted what they had
 	// before it.
 	WorkflowsSupersedeUndo(was map[int64]int64, by int64) error
-	// WorkflowBuiltCommit writes the commit the workflow builds, "" for one
-	// not known.
-	WorkflowBuiltCommit(id int64, commit string) error
+	// WorkflowBuiltCommit writes the commit a clone step of the workflow left,
+	// model.BuiltCommitUnknown, or "" for one that passed and told none. First
+	// tells that the step had not ended before. A workflow that has another
+	// commit already, or whose step ended before without one, has run again,
+	// its steps maybe on both: it gets model.BuiltCommitUnknown, which stays.
+	// The same commit told again changes nothing.
+	WorkflowBuiltCommit(id int64, commit string, first bool) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never

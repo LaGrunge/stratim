@@ -16,13 +16,19 @@ package docker
 
 import (
 	"archive/tar"
+	"bytes"
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/moby/moby/client"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -73,7 +79,7 @@ func TestWaitStepBuiltCommit(t *testing.T) {
 		"a commit the branch was reset to": {backend_types.StepTypeClone, "0", map[string]string{
 			"/w/src/.git/HEAD": "ref: refs/heads/main\n", "/w/src/.git/refs/heads/main": sha + "\n",
 		}, sha, 2},
-		"no repository":      {backend_types.StepTypeClone, "0", nil, "", 1},
+		"no repository":      {backend_types.StepTypeClone, "0", nil, backend_types.BuiltCommitUnknown, 1},
 		"a clone failed":     {backend_types.StepTypeClone, "1", head, "", 0},
 		"a step not a clone": {backend_types.StepTypeCommands, "0", head, "", 0},
 	} {
@@ -93,4 +99,64 @@ func TestWaitStepBuiltCommit(t *testing.T) {
 			assert.Len(t, daemon.read, c.reads)
 		})
 	}
+}
+
+// Only what a clone or a cancel explains is told quietly: the daemon failing,
+// or not answering in time, is warned of with the step.
+func TestBuiltCommitWarns(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		cancel bool
+		level  string
+	}{
+		"no file":          {http.StatusNotFound, false, "debug"},
+		"canceled":         {http.StatusInternalServerError, true, "debug"},
+		"the daemon fails": {http.StatusInternalServerError, false, "warn"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			logger, level := log.Logger, zerolog.GlobalLevel()
+			log.Logger = zerolog.New(&out)
+			zerolog.SetGlobalLevel(zerolog.DebugLevel)
+			t.Cleanup(func() { log.Logger = logger; zerolog.SetGlobalLevel(level) })
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(c.status) }))
+			defer srv.Close()
+			cl, err := client.New(client.WithHost("tcp://"+srv.Listener.Addr().String()), client.WithAPIVersion("1.51"))
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			if c.cancel {
+				cancel(nil)
+			}
+			step := &backend_types.Step{UUID: "clone-uuid", Environment: map[string]string{"CI_WORKSPACE": "/w"}}
+			assert.Equal(t, backend_types.BuiltCommitUnknown, (&docker{client: cl}).builtCommit(ctx, step))
+			assert.Contains(t, out.String(), `"level":"`+c.level+`"`)
+			assert.Contains(t, out.String(), `"stepUUID":"clone-uuid"`)
+		})
+	}
+}
+
+func TestBuiltCommitTimeoutWarns(t *testing.T) {
+	var out bytes.Buffer
+	logger := log.Logger
+	log.Logger = zerolog.New(&out)
+	t.Cleanup(func() { log.Logger = logger })
+	synctest.Test(t, func(t *testing.T) {
+		cl, err := client.New(client.WithAPIVersion("1.51"), client.WithHTTPClient(&http.Client{Transport: hangingDaemon{}}))
+		require.NoError(t, err)
+		start := time.Now()
+		step := &backend_types.Step{UUID: "clone-uuid", Environment: map[string]string{"CI_WORKSPACE": "/w"}}
+		assert.Equal(t, backend_types.BuiltCommitUnknown, (&docker{client: cl}).builtCommit(t.Context(), step))
+		assert.Equal(t, builtCommitTimeout, time.Since(start))
+	})
+	assert.Contains(t, out.String(), `"level":"warn"`)
+}
+
+// hangingDaemon answers no request.
+type hangingDaemon struct{}
+
+func (hangingDaemon) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
 }

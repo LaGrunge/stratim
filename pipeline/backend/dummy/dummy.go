@@ -44,6 +44,9 @@ const (
 	EnvKeyStepExitCode    = "STEP_EXIT_CODE"
 	EnvKeyStepTailFail    = "STEP_TAIL_FAIL"
 	EnvKeyStepOOMKilled   = "STEP_OOM_KILLED"
+	// EnvKeyStepBuiltCommit is the commit a clone step that passes tells it
+	// left; without it, the backend is one that does not tell.
+	EnvKeyStepBuiltCommit = "STEP_BUILT_COMMIT"
 	// EnvKeyStepWaitFail makes WaitStep return an error instead of a state,
 	// like the kubernetes backend on an image pull failure or the docker
 	// backend when ContainerWait/ContainerInspect fail.
@@ -234,11 +237,17 @@ func (e *dummy) WaitStep(ctx context.Context, step *backend_types.Step, taskUUID
 		stateErr = fmt.Errorf("expected step state error")
 	}
 
+	builtCommit := ""
+	if step.Type == backend_types.StepTypeClone && exitCode == 0 {
+		builtCommit = step.Environment[EnvKeyStepBuiltCommit]
+	}
+
 	return &backend_types.State{
-		ExitCode:  exitCode,
-		Exited:    true,
-		OOMKilled: oomKilled,
-		Error:     stateErr,
+		ExitCode:    exitCode,
+		Exited:      true,
+		OOMKilled:   oomKilled,
+		BuiltCommit: builtCommit,
+		Error:       stateErr,
 	}, nil
 }
 

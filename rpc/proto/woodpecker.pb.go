@@ -47,7 +47,7 @@ type StepState struct {
 	Canceled      bool                   `protobuf:"varint,7,opt,name=canceled,proto3" json:"canceled,omitempty"`
 	Skipped       bool                   `protobuf:"varint,8,opt,name=skipped,proto3" json:"skipped,omitempty"`
 	TimedOut      bool                   `protobuf:"varint,9,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`          // ended by its own or its workflow's timeout
-	BuiltCommit   string                 `protobuf:"bytes,10,opt,name=built_commit,json=builtCommit,proto3" json:"built_commit,omitempty"` // the commit a clone step left checked out; empty if not known, or from an older agent
+	BuiltCommit   string                 `protobuf:"bytes,10,opt,name=built_commit,json=builtCommit,proto3" json:"built_commit,omitempty"` // the commit a clone step left checked out, "unknown" if it could not be read; empty from a backend or an older agent that does not tell
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
