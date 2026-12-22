@@ -16,7 +16,7 @@
 // status has its own shape (ring, disc, half disc, ring with a dot, struck
 // ring, dash) so that it reads without color.
 import { useState } from 'react';
-import type { Kind } from '../lib/model/pipeline';
+import type { Kind } from '../lib/model/kind';
 
 /** The period of the running glyph's beat: here only, the glyph sets its duration from it. */
 export const BEAT_MS = 2400;

@@ -9,10 +9,16 @@
     "node"
   ],
   "words": [
+    "blobtest",
+    "presign",
+    "Truef",
     "uvarints",
     "segs",
     "norun",
     "perfreport",
+    "noci",
+    "retarget",
+    "unrequested",
     "baselist",
     "microbenchmarks",
     "benchstat",

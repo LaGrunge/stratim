@@ -477,30 +477,44 @@ func (c *Gitea) BranchHead(ctx context.Context, u *model.User, r *model.Repo, br
 }
 
 func (c *Gitea) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
+	pulls, _, err := c.PullRequestPage(ctx, u, r, p)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*model.PullRequest, len(pulls))
+	for i, pr := range pulls {
+		result[i] = &pr.PullRequest
+	}
+	return result, nil
+}
+
+// PullRequestPage is PullRequests with the repo each is of, and whether another
+// page may follow (forge.PullRequestLister).
+func (c *Gitea) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
 	token := common.UserToken(ctx, r, u)
 	client, err := c.newClientToken(ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	pullRequests, resp, err := client.ListRepoPullRequests(r.Owner, r.Name, gitea.ListPullRequestsOptions{
 		Page: p.Page, PageSize: p.PerPage,
 		State: gitea.StateOpen,
 	})
-	if err != nil {
-		// Repositories without commits return empty list with status code 404
-		if pullRequests != nil && resp != nil && resp.StatusCode == http.StatusNotFound {
-			err = nil
-		} else {
-			return nil, err
-		}
+	// Repositories without commits return empty list with status code 404
+	if err != nil && (pullRequests == nil || resp == nil || resp.StatusCode != http.StatusNotFound) {
+		return nil, false, err
 	}
 
-	result := make([]*model.PullRequest, len(pullRequests))
+	result := make([]*forge_types.PullRequest, len(pullRequests))
 	for i, pr := range pullRequests {
-		result[i] = toPullRequest(pr)
+		result[i] = &forge_types.PullRequest{PullRequest: *toPullRequest(pr), State: model.PullOpen}
+		if pr.Base != nil && pr.Base.RepoID != 0 {
+			result[i].BaseRepoID = model.ForgeRemoteID(strconv.FormatInt(pr.Base.RepoID, 10))
+		}
 	}
-	return result, err
+	more := resp != nil && common.MorePages(resp.Header, p.Page, resp.NextPage, len(result))
+	return result, more, nil
 }
 
 // toPullRequest is an open pull request as the forge lists it, the parts it

@@ -17,8 +17,10 @@
 import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
-import { ago, countSteps, human, kindOf, runPhrase, spanSeconds } from '../../lib/model/pipeline';
+import { ago, countSteps, human, runPhrase, spanSeconds } from '../../lib/model/pipeline';
+import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
+import { Began } from '../Began';
 import { Glyph, Icon } from '../glyphs';
 
 const TRIGGER_WORD: Record<string, string> = {
@@ -136,13 +138,13 @@ export function Runs({
               aria-current={cur ? 'page' : undefined}
               data-testid={'run-' + r.number}
             >
+              <Began run={r} now={now} />
               <Glyph kind={kindOf(r.status)} size={14} label={r.status} />
               <span className="num">#{r.number}</span>
               <span className="t">
                 <span className="mono i3">{r.commit.slice(0, 7)}</span> · {runPhrase(r, now)}
                 {cur && <span className="i3"> · this run</span>}
               </span>
-              <span className="when">{ago(r.finished_at ?? r.started_at ?? r.created_at, now)}</span>
               <span className="chev">
                 <Icon name="chev-r" />
               </span>

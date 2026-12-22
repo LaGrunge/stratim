@@ -31,15 +31,15 @@ export interface Budget {
 
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
-  [ENTRY]: { name: 'every page', js: 131, css: 5.6 },
-  routes: { name: 'Actions', js: 8.8, css: 1.8 },
-  pulls: { name: 'Pull requests', js: 22, css: 2.9 },
-  'r._owner._repo.pull._number': { name: 'a pull request', js: 5, css: 1.5 },
-  main: { name: 'Main', js: 4.2, css: 0.9 },
-  pipelines: { name: 'Pipelines', js: 18, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 36.3, css: 4.7 },
-  flakes: { name: 'Flakes', js: 23.2, css: 6 },
-  stats: { name: 'Stats', js: 17.8, css: 4.2 },
+  [ENTRY]: { name: 'every page', js: 124.3, css: 5.7 },
+  routes: { name: 'Actions', js: 15.5, css: 1.9 },
+  pulls: { name: 'Pull requests', js: 30.4, css: 2.9 },
+  'r._owner._repo.pull._number': { name: 'a pull request', js: 11.7, css: 1.5 },
+  main: { name: 'Main', js: 10.8, css: 0.95 },
+  pipelines: { name: 'Pipelines', js: 23.2, css: 2.2 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 41.4, css: 4.7 },
+  flakes: { name: 'Flakes', js: 30.3, css: 6.1 },
+  stats: { name: 'Stats', js: 22, css: 4.3 },
   _section: { name: 'a screen to come', js: 0.3 },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
 };

@@ -267,12 +267,18 @@ type PullRequestResp struct {
 	Page    uint           `json:"page"`
 	PageLen uint           `json:"pagelen"`
 	Size    uint           `json:"size"`
+	Next    *string        `json:"next"`
 	Values  []*PullRequest `json:"values"`
 }
 
 type PullRequest struct {
-	ID    uint   `json:"id"`
-	Title string `json:"title"`
+	ID          uint   `json:"id"`
+	Title       string `json:"title"`
+	Destination struct {
+		Repository struct {
+			UUID string `json:"uuid"`
+		} `json:"repository"`
+	} `json:"destination"`
 }
 
 type CommitsResp struct {

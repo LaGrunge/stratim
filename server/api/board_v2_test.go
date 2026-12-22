@@ -19,7 +19,6 @@ package api
 import (
 	"context"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,28 +42,28 @@ const (
 )
 
 // boardTables are the tables a request served by the board does not read.
-var boardTables = []string{"pipelines", "workflows", "steps", "step_causes", "crons"}
+var boardTables = []string{"pipelines", "workflows", "steps", "step_causes", "crons", "pulls", "pull_syncs"}
 
-// withBoard serves the env's pull requests and heads from a board, with a
-// source that reads the forge again after a minute; it counts the reads of
-// the forge.
-func (env *eventsV2Env) withBoard(t *testing.T) *atomic.Int32 {
+// unlistedRepos is a store that lists no repos: a board of it reads none on its
+// own as it starts, only those asked for.
+type unlistedRepos struct{ store.Store }
+
+func (unlistedRepos) RepoListAll(bool, *model.ListOptionsWithAll) ([]*model.Repo, error) {
+	return nil, nil
+}
+
+// withBoard serves the env's pull requests and heads from a board. It counts
+// the statements from before the board starts: a counter is not added to a
+// store that is read meanwhile.
+func (env *eventsV2Env) withBoard(t *testing.T) *datastore.QueryCounter {
 	t.Helper()
-	reads := new(atomic.Int32)
-	env.views.PullSource = view.NewPullSource(func(_ context.Context, _ store.Store, repo *model.Repo, page, _ int) ([]*model.PullRequest, error) {
-		if page > 1 || env.forgePulls == nil {
-			return nil, nil
-		}
-		reads.Add(1)
-		return env.forgePulls(repo)
-	}, time.Minute)
-	board := view.NewBoard(env.hub, env.store, env.views.PullSource)
-	env.views.PullSource.OnChange(board.Changed)
+	queries := datastore.CountQueries(t, env.store)
+	board := view.NewBoard(env.hub, unlistedRepos{env.store})
 	ctx, stop := context.WithCancelCause(t.Context())
 	t.Cleanup(func() { stop(nil) })
 	board.Start(ctx)
 	env.views.Board = board
-	return reads
+	return queries
 }
 
 // readsKept tells the statements that read what the board keeps.
@@ -84,13 +83,19 @@ func readsKept(statements []string) []string {
 func TestBoardV2PullsGate(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
-	forgeReads := env.withBoard(t)
+	forgeReads := 0
+	list := env.forgePulls
+	env.forgePulls = func(repo *model.Repo) ([]*model.PullRequest, error) {
+		forgeReads++
+		return list(repo)
+	}
+	queries := env.withBoard(t)
 	path := "/api/v2/pulls?repo=me/mine"
 	first := env.pulls(t, path)
 	require.Len(t, first.Items, 3)
 
-	queries := datastore.CountQueries(t, env.store)
-	forgeReads.Store(0)
+	queries.Take()
+	forgeReads = 0
 	for range 3 {
 		list := fetchJSON[view.PullList](t, env, path)
 		assert.Equal(t, first.Items, list.Items, "the same rows, kept")
@@ -98,7 +103,7 @@ func TestBoardV2PullsGate(t *testing.T) {
 		assert.LessOrEqual(t, len(statements), maxBoardQueries, "statements of a request: %v", statements)
 		assert.Empty(t, readsKept(statements), "nothing kept is read again")
 	}
-	assert.Zero(t, forgeReads.Load(), "no forge is asked in a request")
+	assert.Zero(t, forgeReads, "no forge is asked in a request")
 
 	// a pipeline on the head of 11 comes: its event makes the rows stale,
 	// the next list tells it, after the event
@@ -119,7 +124,7 @@ func TestBoardV2PullsGate(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 5*time.Millisecond, "the list after the event has its change")
-	assert.Zero(t, forgeReads.Load(), "an event asks no forge")
+	assert.Zero(t, forgeReads, "an event asks no forge")
 }
 
 func TestBoardV2HeadsGate(t *testing.T) {
@@ -134,13 +139,13 @@ func TestBoardV2HeadsGate(t *testing.T) {
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	push(model.StatusSuccess, 1000)
 	push(model.StatusFailure, 2000)
-	env.withBoard(t)
+	queries := env.withBoard(t)
 	path := "/api/v2/heads?repo=me/mine"
 	first := fetchJSON[view.HeadList](t, env, path)
 	require.Len(t, first.Items, 1)
 	assert.Equal(t, view.HeadRed, first.Items[0].State)
 
-	queries := datastore.CountQueries(t, env.store)
+	queries.Take()
 	for range 3 {
 		list := fetchJSON[view.HeadList](t, env, path)
 		assert.Equal(t, first.Items, list.Items, "the same rows, kept")

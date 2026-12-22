@@ -15,8 +15,8 @@
 package view
 
 // The open pull requests of repos with the CI of their head commits, as the
-// Actions page of the UI groups them, before the server keeps pull requests
-// of its own: what the forge lists, joined with the pipelines of the store.
+// Actions page of the UI groups them: the pull requests the store keeps
+// (server/pulls), joined with its pipelines.
 
 import (
 	"cmp"
@@ -26,9 +26,12 @@ import (
 	"strconv"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // Bucket is what a pull request waits for, as its CI tells it.
@@ -58,9 +61,11 @@ const (
 	MaxPullPipelines = 60
 	// MaxChipWorkflows are the workflows a row of the list tells of.
 	MaxChipWorkflows = 12
+	// A list reads pullsReaders repos at once.
+	pullsReaders = 8
 )
 
-// PullView is an open pull request with the CI of its head commit.
+// PullView is a pull request with the CI of its head commit.
 type PullView struct {
 	Repo   string `json:"repo"`
 	RepoID int64  `json:"repo_id"`
@@ -80,10 +85,14 @@ type PullView struct {
 	URL       string `json:"url,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
 	UpdatedAt string `json:"updated_at,omitempty"`
-	// State is told by the page of one pull request only: open when the
-	// forge lists it open, unknown when only its pipelines tell of it.
-	State  string `json:"state,omitempty"`
-	Bucket Bucket `json:"bucket"`
+	// State is open, closed or merged, as its forge tells; unknown when only
+	// its pipelines tell of it, or it was open when its repo was last active.
+	// Those of a list are open.
+	State string `json:"state,omitempty"`
+	// SyncedAt is when its forge last told of it as it is here. A new one
+	// alone does not change an ETag.
+	SyncedAt string `json:"synced_at,omitempty"`
+	Bucket   Bucket `json:"bucket"`
 	// Since is when it came to its bucket: when its head pipeline finished,
 	// or was made; when it was updated if no pipeline ran on its head.
 	Since string `json:"since,omitempty"`
@@ -131,10 +140,11 @@ func (c *PullCounts) add(b Bucket) {
 // RepoError tells of a repo whose pull requests are not listed.
 type RepoError struct {
 	Repo string `json:"repo"`
-	// Code is forge_unavailable when its forge did not answer, warming
-	// while they are read for the first time: ask again in a moment; stale
-	// when its forge has not answered for a while: they are listed still,
-	// as last read.
+	// Code is warming while they are read for the first time: ask again in
+	// a moment; forge_unavailable when they were never read, its forge not
+	// answering; stale when they, or some of them, were not read for a while:
+	// they are listed still, as last read; inactive when the repo is not
+	// active: its pull requests are not read.
 	Code string `json:"code"`
 } //	@name	RepoError
 
@@ -151,6 +161,10 @@ type PullList struct {
 func (l *PullList) ETag() string {
 	c := *l
 	c.EventID = 0
+	c.Items = slices.Clone(l.Items)
+	for i := range c.Items {
+		c.Items[i].SyncedAt = ""
+	}
 	return ETagOf(c)
 }
 
@@ -163,47 +177,72 @@ type PullQuery struct {
 }
 
 // repoPulls are the open pull requests of a repo with the newest pipelines
-// on their heads, as read from the source and the store.
+// on their heads, as read from the store.
 type repoPulls struct {
-	// err is why the source told none: ErrWarming, or the forge's
-	err  error
+	// sync tells how far they follow the forge, nil when they were not read
+	// from it yet
+	sync *model.PullSync
 	rows []pullRow
 	// causes are those of the failed steps of the heads
 	causes Causes
 }
 
+// troubleInactive tells of a repo that is not active: its pull requests are
+// not read, and those kept are of before, so none is told open.
+const troubleInactive pulls.Trouble = "inactive"
+
+// trouble is what a list tells of the pull requests of the repo at now, none
+// when they are as its forge tells them. One that the lists leave out while
+// the forge does not tell of it is stale by itself.
+func (rp *repoPulls) trouble(repo *model.Repo, now time.Time) pulls.Trouble {
+	if !repo.IsActive {
+		return troubleInactive
+	}
+	t := pulls.TroubleOf(rp.sync, now)
+	if t == "" && slices.ContainsFunc(rp.rows, func(r pullRow) bool {
+		return r.pull.UnlistedAt != 0 && pulls.IsStale(pulls.SyncedOf(r.pull, rp.sync), now)
+	}) {
+		return pulls.Stale
+	}
+	return t
+}
+
 // pullRow is an open pull request with the newest pipeline on its head,
 // nil when none ran there, and how many did.
 type pullRow struct {
-	pull *model.PullRequest
+	pull *model.Pull
 	head *model.Pipeline
 	n    int
 }
 
-// readPulls reads the open pull requests of a repo from the source, none
-// without one, and their head pipelines with their workflows and causes
-// from the store: the reads are four at most, none when the repo has no
+// readPulls reads the open pull requests of a repo, none until they were read
+// whole from its forge, and their head pipelines with their workflows and
+// causes from the store: the reads are six at most, two when the repo has no
 // open pull request.
-func readPulls(st store.Store, repo *model.Repo, src *PullSource, read treeReader) (*repoPulls, int64, error) {
-	if src == nil {
-		return &repoPulls{}, asOfNow, nil
-	}
-	pulls, err := src.Open(st, repo)
-	var stale *StaleError
-	if err != nil && !errors.As(err, &stale) {
-		return &repoPulls{err: err}, asOfNow, nil
-	}
-	rp := &repoPulls{err: err, rows: make([]pullRow, 0, len(pulls))}
-	if len(pulls) == 0 {
-		return rp, asOfNow, nil
-	}
-	heads, err := headPipelines(st, repo.ID, pulls)
+func readPulls(st store.Store, repo *model.Repo, read treeReader) (*repoPulls, int64, error) {
+	sync, err := pullSyncOf(st, repo.ID)
 	if err != nil {
 		return nil, 0, err
 	}
+	rp := &repoPulls{sync: sync}
+	if sync == nil || sync.SeededAt == 0 {
+		return rp, asOfNow, nil
+	}
+	open, err := st.PullsOpen(repo.ID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(open) == 0 {
+		return rp, asOfNow, nil
+	}
+	heads, err := headPipelines(st, repo.ID, open)
+	if err != nil {
+		return nil, 0, err
+	}
+	rp.rows = make([]pullRow, 0, len(open))
 	var ids []int64
-	for _, pr := range pulls {
-		h := heads[string(pr.Index)]
+	for _, pr := range open {
+		h := heads[pr.Number]
 		rp.rows = append(rp.rows, pullRow{pull: pr, head: h.newest, n: h.attempts})
 		if h.newest != nil {
 			ids = append(ids, h.newest.ID)
@@ -222,33 +261,21 @@ func readPulls(st store.Store, repo *model.Repo, src *PullSource, read treeReade
 	return rp, upTo, nil
 }
 
-// openPulls are the open pull requests of the repo as the source last read
-// them, none without a source; never waiting for the forge.
-func (s *Service) openPulls(a *Access, repo *model.Repo) ([]*model.PullRequest, error) {
-	if s.PullSource == nil {
+// pullSyncOf tells how far the pull requests of the repo follow its forge,
+// nil when they were not read from it yet.
+func pullSyncOf(st store.Store, repoID int64) (*model.PullSync, error) {
+	sync, err := st.PullSyncGet(repoID)
+	if errors.Is(err, types.ErrRecordNotExist) {
 		return nil, nil
 	}
-	return s.PullSource.Open(a.Store(), repo)
-}
-
-// repoErrorCode is how a list tells why the source told no pull requests
-// of a repo.
-func repoErrorCode(err error) string {
-	var stale *StaleError
-	switch {
-	case errors.Is(err, ErrWarming):
-		return "warming"
-	case errors.As(err, &stale):
-		return "stale"
-	}
-	return "forge_unavailable"
+	return sync, err
 }
 
 // Pulls are the open pull requests of the repos the user may read, with
 // the CI of their head commits, as the board keeps them: no forge is asked
 // and, once kept, the store is not read but for the user's repos. A repo
-// whose forge does not answer, or whose pull requests are read for the
-// first time, is told in Errors, the others still are.
+// whose pull requests are not told, or not as they are now, is told in
+// Errors, the others still are.
 func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, error) {
 	eventID, kept := s.Board.Seen()
 	if !kept {
@@ -261,43 +288,56 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	list := &PullList{Items: []PullView{}, EventID: eventID}
 	type row struct {
 		repo   *model.Repo
+		sync   *model.PullSync
 		causes Causes
 		pullRow
 	}
 	var rows []row
-	for _, repo := range repos {
-		rp, upTo, err := s.Board.pullsOf(a.Store(), repo, s.PullSource)
-		if err != nil {
-			return nil, err
-		}
+	now := time.Now()
+	read := make([]*repoPulls, len(repos))
+	upTo := make([]int64, len(repos))
+	// at once: what is not kept is read of the store
+	var reads errgroup.Group
+	reads.SetLimit(pullsReaders)
+	for i, repo := range repos {
+		reads.Go(func() (err error) {
+			read[i], upTo[i], err = s.Board.pullsOf(a.Store(), repo)
+			return err
+		})
+	}
+	if err := reads.Wait(); err != nil {
+		return nil, err
+	}
+	for i, repo := range repos {
+		rp := read[i]
 		if kept {
 			// the list is as of the oldest event its rows have the changes of
-			list.EventID = min(list.EventID, upTo)
+			list.EventID = min(list.EventID, upTo[i])
 		}
-		if rp.err != nil {
-			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: repoErrorCode(rp.err)})
-			if len(rp.rows) == 0 {
+		if trouble := rp.trouble(repo, now); trouble != "" {
+			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: string(trouble)})
+			if trouble == troubleInactive {
 				continue
 			}
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.head))
 			if q.Author == "" || r.pull.Author == q.Author {
-				rows = append(rows, row{repo: repo, causes: rp.causes, pullRow: r})
+				rows = append(rows, row{repo: repo, sync: rp.sync, causes: rp.causes, pullRow: r})
 			}
 		}
 	}
-	in := pipelineInputs{now: time.Now()}
+	in := pipelineInputs{now: now}
 	linksOf := make(map[int64]repoLinks)
 	for _, r := range rows {
 		if _, ok := linksOf[r.repo.ID]; !ok {
 			linksOf[r.repo.ID] = s.links(r.repo)
 		}
 		in.links, in.causes = linksOf[r.repo.ID], r.causes
-		v := newPullView(r.repo, r.pull)
+		v := newPullView(r.repo, r.pull, r.sync)
 		v.Attempt = r.n
 		v.Bucket = bucketOf(r.head)
-		v.Since = TimeAt(r.pull.UpdatedAt)
+		v.Since = TimeAt(r.pull.ForgeUpdatedAt)
 		v.Workflows = []WorkflowChip{}
 		if r.head != nil {
 			in.typical, _ = s.Durations.Cached(r.repo, r.head)
@@ -329,11 +369,11 @@ var pullEvents = []model.WebhookEvent{model.EventPull}
 // leave out the others: one count for those whose head the forge told, of
 // their heads only, one for the others, whose newest commit with pipelines
 // stands for the head; then one read of the newest of each.
-func headPipelines(s StorePipelines, repoID int64, pulls []*model.PullRequest) (map[string]headOf, error) {
+func headPipelines(s StorePipelines, repoID int64, open []*model.Pull) (map[int64]headOf, error) {
 	var withSHA, shas, without []string
-	shaOf := make(map[string]string, len(pulls))
-	for _, pr := range pulls {
-		number := string(pr.Index)
+	shaOf := make(map[string]string, len(open))
+	for _, pr := range open {
+		number := strconv.FormatInt(pr.Number, 10)
 		if pr.HeadSHA != "" {
 			withSHA = append(withSHA, number)
 			shas = append(shas, pr.HeadSHA)
@@ -346,7 +386,7 @@ func headPipelines(s StorePipelines, repoID int64, pulls []*model.PullRequest) (
 		newest int64
 		n      int
 	}
-	newest := make(map[string]head, len(pulls))
+	newest := make(map[string]head, len(open))
 	if len(withSHA) > 0 {
 		groups, err := s.PipelineGroups(repoID, &model.PipelineQuery{PullRequests: withSHA, Commits: shas, Events: pullEvents})
 		if err != nil {
@@ -370,7 +410,7 @@ func headPipelines(s StorePipelines, repoID int64, pulls []*model.PullRequest) (
 			}
 		}
 	}
-	heads := make(map[string]headOf, len(newest))
+	heads := make(map[int64]headOf, len(newest))
 	if len(newest) == 0 {
 		return heads, nil
 	}
@@ -383,7 +423,9 @@ func headPipelines(s StorePipelines, repoID int64, pulls []*model.PullRequest) (
 		return nil, err
 	}
 	for _, p := range found {
-		heads[p.PullRequest] = headOf{newest: p, attempts: newest[p.PullRequest].n}
+		if number, err := strconv.ParseInt(p.PullRequest, 10, 64); err == nil {
+			heads[number] = headOf{newest: p, attempts: newest[p.PullRequest].n}
+		}
 	}
 	return heads, nil
 }
@@ -400,16 +442,16 @@ func bucketOf(p *model.Pipeline) Bucket {
 	if p == nil {
 		return BucketRerunCI
 	}
-	switch {
-	case summary.Failed(p.Status):
+	switch pulls.CIOf(p.Status) {
+	case pulls.CIRed:
 		return BucketFixCI
-	case p.Status == model.StatusBlocked:
+	case pulls.CIBlocked:
 		return BucketApprove
-	case p.Status == model.StatusPending || p.Status == model.StatusRunning || p.Status == model.StatusCreated:
+	case pulls.CIRunning:
 		return BucketRunning
-	case p.Status == model.StatusSuccess:
+	case pulls.CIGreen:
 		return BucketGreen
-	default: // killed, canceled, declined, skipped
+	default:
 		return BucketRerunCI
 	}
 }
@@ -495,14 +537,19 @@ func (v *PullView) adoptHeadAvatar(head *PipelineView) {
 	v.AuthorAvatar = head.AuthorAvatar
 }
 
-// newPullView is the view of a pull request the forge told of, without its
-// CI.
-func newPullView(repo *model.Repo, pr *model.PullRequest) PullView {
-	number, _ := strconv.ParseInt(string(pr.Index), 10, 64)
+// newPullView is the view of a pull request without its CI, those of its repo
+// read as sync tells. Whether one is open still is unknown once its repo is
+// not active.
+func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullView {
+	state := string(pr.State)
+	if !repo.IsActive && pr.State == model.PullOpen {
+		state = PullStateUnknown
+	}
 	return PullView{
-		Repo: repo.FullName, RepoID: repo.ID, Number: number,
+		Repo: repo.FullName, RepoID: repo.ID, Number: pr.Number,
 		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, Draft: pr.Draft,
-		SourceBranch: pr.SourceBranch, TargetBranch: pr.TargetBranch, HeadSHA: pr.HeadSHA, URL: pr.URL,
-		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.UpdatedAt),
+		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
+		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
+		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)),
 	}
 }

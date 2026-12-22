@@ -148,12 +148,10 @@ test('the brief is shown and copied', async ({ page, context }) => {
 });
 
 test('the filters, the order and the view live in the URL', async ({ page }) => {
-  await page.goto('/flakes');
+  await page.goto('/flakes?repo=' + COL);
   await page.locator('[data-filter=last]').click();
   await page.getByRole('menuitemradio', { name: /84 days/ }).click();
-  await page.locator('[data-filter=repo]').click();
-  await page.getByRole('menuitemcheckbox', { name: COL }).click();
-  await page.keyboard.press('Escape');
+  await expect(row(page, 1)).toBeVisible();
   await expect(row(page, 8)).toHaveCount(0);
   await page.getByRole('switch', { name: 'With manual runs' }).click();
   await page.getByRole('button', { name: 'Lost', exact: true }).click();
@@ -415,13 +413,22 @@ for (const [what, search] of [
     await expect(page.locator('[data-row]:focus')).toHaveCount(1);
   });
 
-test('another repository closes the step', async ({ page }) => {
-  await page.goto('/flakes?workflow=web&step=8&tab=failures&day=2026-12-10');
+test('a repository taken out of the address closes the step', async ({ page }) => {
+  await page.goto('/flakes?repo=LaGrunge/stratim&workflow=web&step=8&tab=failures&day=2026-12-10');
   await expect(panel(page)).toBeVisible();
-  await page.locator('[data-filter=repo]').click();
-  await page.getByRole('menuitemcheckbox', { name: COL }).click();
-  await expect.poll(() => params(page)).toEqual({ repo: COL });
+  await expect(row(page, 1)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Take out LaGrunge/stratim' }).click();
+  await expect.poll(() => params(page)).toEqual({});
   await expect(panel(page)).toHaveCount(0);
+  await expect(row(page, 1)).toBeVisible();
+  await expect(page.locator('[data-filter=repo]')).toHaveCount(0);
+});
+
+test('an empty page of a repository of the address leads back to those in scope', async ({ page }) => {
+  await mode(page, 'quiet');
+  await page.goto('/flakes?repo=' + COL);
+  await page.getByTestId('flakes-empty').getByRole('button', { name: 'Show the repositories in scope' }).click();
+  await expect.poll(() => params(page)).toEqual({});
 });
 
 test('so do other repositories in scope, unless the URL names its own', async ({ page }) => {

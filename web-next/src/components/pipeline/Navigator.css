@@ -17,7 +17,7 @@
 /* The navigator of an open pipeline: needs attention and the tree. */
 @layer components {
   /* ===== open state ===== */
-  .open {
+  .ppl .open {
     display: grid;
     grid-template-columns: minmax(380px, 0.42fr) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -26,7 +26,7 @@
     min-height: 0;
     padding-bottom: 20px;
   }
-  .tree {
+  .ppl .tree {
     background: var(--s1);
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -35,14 +35,14 @@
     min-height: 0;
     overflow: hidden;
   }
-  .na {
+  .ppl .na {
     padding: 6px 0 8px;
     border-bottom: 1px solid var(--line);
     max-height: 40%;
     overflow: auto;
     flex: none;
   }
-  .nah {
+  .ppl .nah {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -51,21 +51,21 @@
     color: var(--ink3);
     width: 100%;
   }
-  .nah .h {
+  .ppl .nah .h {
     font: 650 14px/20px var(--sans);
     color: var(--ink);
   }
-  .nah .c {
+  .ppl .nah .c {
     font-size: 13px;
   }
-  .nah .pin {
+  .ppl .nah .pin {
     margin-left: auto;
     font: 500 12px/18px var(--mono);
     border: 1px solid var(--line2);
     border-radius: 5px;
     padding: 0 6px;
   }
-  .nr {
+  .ppl .nr {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -77,37 +77,37 @@
     text-align: left;
     cursor: pointer;
   }
-  .nr .t {
+  .ppl .nr .t {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .nr .t b {
+  .ppl .nr .t b {
     color: var(--ink);
     font-weight: 600;
   }
-  .nr .cnt {
+  .ppl .nr .cnt {
     font: 500 12.5px/18px var(--mono);
     color: var(--ink3);
   }
-  .nr .d {
+  .ppl .nr .d {
     font: 450 13px/20px var(--mono);
     color: var(--ink3);
     width: 48px;
     text-align: right;
   }
-  .nr.cz {
+  .ppl .nr.cz {
     background: var(--gold-t);
   }
-  .nr.cz .t b {
+  .ppl .nr.cz .t b {
     color: var(--gold-ink);
   }
-  .nr.sub {
+  .ppl .nr.sub {
     padding-left: 56px;
     font-size: 13.5px;
   }
-  .nr.sel {
+  .ppl .nr.sel {
     background: var(--sel-bg);
     outline: 1px solid var(--accent);
     outline-offset: -1px;
@@ -118,14 +118,14 @@
     padding-right: 4px;
     color: var(--ink);
   }
-  .tf {
+  .ppl .tf {
     display: flex;
     gap: 8px;
     padding: 10px 12px;
     border-bottom: 1px solid var(--line);
     flex: none;
   }
-  .grep {
+  .ppl .grep {
     height: 32px;
     flex: 1;
     min-width: 0;
@@ -139,17 +139,17 @@
     color: var(--ink3);
     font-size: 13.5px;
   }
-  .grep input {
+  .ppl .grep input {
     flex: 1;
     min-width: 0;
     background: transparent;
     color: var(--ink);
     outline: none;
   }
-  .grep input::placeholder {
+  .ppl .grep input::placeholder {
     color: var(--ink3);
   }
-  .seg {
+  .ppl .seg {
     display: flex;
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -158,7 +158,7 @@
     gap: 2px;
     flex: none;
   }
-  .seg button {
+  .ppl .seg button {
     padding: 0 10px;
     border-radius: 6px;
     display: flex;
@@ -169,11 +169,11 @@
     font-weight: 500;
     cursor: pointer;
   }
-  .seg button.on {
+  .ppl .seg button.on {
     background: var(--s3);
     color: var(--ink);
   }
-  .tsc {
+  .ppl .tsc {
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -181,8 +181,8 @@
     outline: none;
     contain: strict;
   }
-  .tn,
-  .ts {
+  .ppl .tn,
+  .ppl .ts {
     position: absolute;
     left: 0;
     right: 0;
@@ -191,39 +191,39 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .tn {
+  .ppl .tn {
     gap: 9px;
     height: 38px;
     padding: 0 12px 0 10px;
   }
-  .tn .nm {
+  .ppl .tn .nm {
     font-weight: 600;
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .tn .cnt {
+  .ppl .tn .cnt {
     color: var(--ink3);
     font-size: 13px;
   }
-  .tn .d,
-  .ts .d {
+  .ppl .tn .d,
+  .ppl .ts .d {
     font: 450 13.5px/20px var(--mono);
     color: var(--ink3);
     width: 56px;
     text-align: right;
   }
-  .tn .d {
+  .ppl .tn .d {
     color: var(--ink2);
   }
-  .tn .chev {
+  .ppl .tn .chev {
     color: var(--ink3);
   }
-  .tn.wfn {
+  .ppl .tn.wfn {
     padding-left: 10px;
   }
-  .ts {
+  .ppl .ts {
     gap: 10px;
     height: 30px;
     padding: 0 12px 0 16px;
@@ -231,19 +231,19 @@
     border-left: 1px solid var(--line2);
     color: var(--ink2);
   }
-  .ts .nm {
+  .ppl .ts .nm {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ts.bad {
+  .ppl .ts.bad {
     color: var(--ink);
   }
-  .ts.bad .nm {
+  .ppl .ts.bad .nm {
     font-weight: 600;
   }
-  .ts.sel {
+  .ppl .ts.sel {
     background: var(--sel-bg);
     outline: 1px solid var(--accent);
     outline-offset: -1px;
@@ -252,14 +252,14 @@
     padding-right: 4px;
     color: var(--ink);
   }
-  .tn.cur,
-  .ts.cur {
+  .ppl .tn.cur,
+  .ppl .ts.cur {
     background: var(--s2);
   }
-  .ts.sel.cur {
+  .ppl .ts.sel.cur {
     background: var(--sel-bg);
   }
-  .tfoot {
+  .ppl .tfoot {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -271,7 +271,7 @@
     white-space: nowrap;
     flex: none;
   }
-  .tfoot button {
+  .ppl .tfoot button {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -283,7 +283,7 @@
     font-size: 12.5px;
     cursor: pointer;
   }
-  .open.wide {
+  .ppl .open.wide {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -12,23 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pull request in the list of them all: its state, what it is, what CI says
-// of it in one line, its branches, author and checks, and since when. Opened,
+// A pull request in the list of them all: whose it is and for how long it is
+// so, its state, what it is, what CI says of it in one line, its branches and
+// checks. Opened,
 // its details follow under it. No moves here: those are on Actions and on the
 // page of the pull request.
 import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
 import { pullLink } from '../../lib/links';
-import { human, KIND_WORD, kindOf, splitTicket } from '../../lib/model/pipeline';
-import {
-  etaLeft,
-  MAX_LISTED_CHECKS,
-  SORT_META,
-  STATE_META,
-  type PullItem,
-  type PullSort,
-} from '../../lib/model/pullList';
+import { human, KIND_WORD, splitTicket } from '../../lib/model/pipeline';
+import { kindOf } from '../../lib/model/kind';
+import { etaLeft, MAX_LISTED_CHECKS, SORT_META, STATE_META, type PullItem } from '../../lib/model/pullList';
+import { type PullSort } from '../../lib/model/pullsSearch';
 import type { HeadLine } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
@@ -63,6 +59,7 @@ export const PullsRow = memo(function PullsRow({
   const { p } = it;
   const [ticket, title] = splitTicket(p.title);
   const toPull = pullLink(p.repo, p.number);
+  const age = shortAge(p[SORT_META[sort].time], now);
   return (
     <div
       className={'it' + (selected ? ' sel' : '') + (open ? ' open' : '')}
@@ -78,6 +75,17 @@ export const PullsRow = memo(function PullsRow({
           void navigate(toPull);
         }}
       >
+        <div className="au">
+          <Avatar login={it.author} me={me} size={28} src={it.avatar} />
+          <div className="wo">
+            <div className="nm" title={it.author}>
+              {it.author}
+            </div>
+            <div className="ag" title={SORT_META[sort].column}>
+              {age}
+            </div>
+          </div>
+        </div>
         <Glyph kind={it.kind} size={16} label={it.state ? STATE_META[it.state].label : p.bucket} />
         <span className="id">
           <RepoTag repo={p.repo} />#{p.number}
@@ -102,10 +110,6 @@ export const PullsRow = memo(function PullsRow({
             </div>
           )}
         </div>
-        <div className="au">
-          <Avatar login={it.author} me={me} size={24} src={it.avatar} />
-          <span className="nm">{it.author}</span>
-        </div>
         <div>
           <Checks checks={p.workflows} />
           <div className="sh">
@@ -113,7 +117,7 @@ export const PullsRow = memo(function PullsRow({
             {p.attempt > 1 && ` · try ${p.attempt}`}
           </div>
         </div>
-        <span className="ag">{shortAge(p[SORT_META[sort].time], now)}</span>
+        <span className="ag r">{age}</span>
         <button
           type="button"
           className="xp"

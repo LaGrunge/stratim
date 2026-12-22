@@ -17,6 +17,7 @@
 // the right. What is chosen comes from the URL (StatsPage).
 import { useLayoutEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
+import { ShowScope } from '../filters/OnlyRepos';
 import { Icon } from '../glyphs';
 import { focusRow } from '../../lib/focus';
 import { dayName } from '../../lib/format';
@@ -49,7 +50,7 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
     back.current = undefined;
   }, [open, superseded]);
   const ran = s.total.pipelines.some((n) => n > 0);
-  if (s.counting && s.counted >= s.dates.length) return <Counting from={s.historyFrom} />;
+  if (s.counting && s.counted >= s.dates.length) return <Counting from={s.historyFrom} repo={search.repo} />;
   const words = gapWords(s);
   const gap = words && (
     <p className="rp-gap" role="status" data-testid="stats-gap">
@@ -61,7 +62,7 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
     return (
       <>
         {gap}
-        <Empty s={s} />
+        <Empty s={s} repo={search.repo} onRepo={(repo) => onSearch({ repo, open: undefined })} />
       </>
     );
   const row = open === undefined ? undefined : rowsOf(s, by, superseded).find((r) => r.key === open);
@@ -99,14 +100,14 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
   );
 }
 
-const PipelinesLink = () => (
-  <Link to="/pipelines" className="btn sm mv">
+const PipelinesLink = ({ repo }: { repo: string[] | undefined }) => (
+  <Link to="/pipelines" search={{ repo }} className="btn sm mv">
     <Icon name="pipes" size={14} />
     Open Pipelines
   </Link>
 );
 
-function Counting({ from }: { from?: string }) {
+function Counting({ from, repo }: { from?: string; repo: string[] | undefined }) {
   return (
     <div className="card rp-e" role="status" data-testid="stats-counting">
       <h2>The last weeks are being counted</h2>
@@ -114,12 +115,20 @@ function Counting({ from }: { from?: string }) {
         {from && `Stats go back to ${dayName(from)}. `}The pipelines from before today are counted now, the newest
         first. The first full day appears here by itself; a week is compared once the one before it is counted in full.
       </p>
-      <PipelinesLink />
+      <PipelinesLink repo={repo} />
     </div>
   );
 }
 
-function Empty({ s }: { s: Stats }) {
+function Empty({
+  s,
+  repo,
+  onRepo,
+}: {
+  s: Stats;
+  repo: string[] | undefined;
+  onRepo: (repo: string[] | undefined) => void;
+}) {
   const n = s.dates.length;
   return (
     <div className="card rp-e" data-testid="stats-empty">
@@ -128,7 +137,7 @@ function Empty({ s }: { s: Stats }) {
         Stats count a pipeline once all of it has ended, on the day it was created; today is not in them yet. The first
         one shows its agent time here; after 14 days a week can be compared with the one before.
       </p>
-      <PipelinesLink />
+      <PipelinesLink repo={repo} /> <ShowScope repos={repo} onChange={onRepo} />
       <div className="st-ax" aria-hidden="true">
         {Array.from({ length: n / WEEK }, (_, i) => i * WEEK).map((first) => (
           <span key={first}>

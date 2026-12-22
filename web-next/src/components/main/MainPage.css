@@ -17,54 +17,50 @@
 /* Main (mockup H/main): a row per default branch and cron, its last 30 runs as a strip. */
 @layer components {
   .mn {
+    /* the strips are the widest thing here: their green stands out from the card */
+    --ok-q: color-mix(in srgb, var(--ok) var(--q-wide), transparent);
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
   }
-  .mn-hd p .red {
+  .mn .mn-hd p .red {
     color: var(--fail-ink);
     font-weight: 650;
   }
-  .mn-cols {
+  .mn .mn-cols {
     grid-template-columns: minmax(0, 1fr) clamp(320px, 24vw, 460px);
   }
   /* a row needs its width before the crons to come stand beside it */
   @media (max-width: 1799px) {
-    .mn-cols {
+    .mn .mn-cols {
       grid-template-columns: minmax(0, 1fr);
       align-content: start;
     }
   }
-  .mn-list.sk {
-    height: 280px;
-  }
-  .mn-empty {
+  .mn .mn-empty {
     padding: 18px 20px;
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--s1);
     color: var(--ink2);
   }
-  .mn-empty b {
+  .mn .mn-empty b {
     color: var(--ink);
   }
   .mn .hr {
     display: grid;
-    grid-template-columns: 18px minmax(200px, 1fr) 170px 360px 130px;
+    grid-template-columns: 22px 260px 170px minmax(360px, 1fr) 130px;
     column-gap: 16px;
     row-gap: 8px;
     align-items: center;
     padding: 12px 18px;
-    min-height: 66px;
+    min-height: 76px;
     border-top: 1px solid var(--line);
   }
-  @media (max-width: 1279px) {
+  @media (max-width: 1360px) {
     .mn .hr {
-      grid-template-columns: 18px minmax(0, 1fr) 170px 130px;
-    }
-    .mn .hr .strip {
-      grid-area: 2 / 2 / auto / -1;
+      grid-template-columns: 22px minmax(180px, 1fr) 170px minmax(240px, 1.2fr) 130px;
     }
   }
   .mn .hr:first-child {
@@ -80,40 +76,40 @@
   .mn .hr .nm {
     min-width: 0;
   }
-  .mn .hr .nm .a {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
   /* a long name takes another line: what tells crons apart is often its end */
-  .mn .hr .nm .a b,
-  .mn-r .ns .nm {
+  .mn .hr .nm b,
+  .mn .mn-r .ns .nm {
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .mn .hr .nm .a b {
-    font-weight: 650;
+  .mn .hr .nm b {
+    display: block;
+    font: 650 16px/22px var(--sans);
   }
-  .mn .hr .nm .a .i3 {
-    flex: none;
-    font-size: 13px;
+  /* what has no room beside the name of a repository goes under it */
+  .mn .hr .nm .s:has(.repo-n) {
+    flex-wrap: wrap;
   }
   .mn .hr .nm .s {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
     color: var(--ink2);
-    font-size: 13px;
+    font-size: 13.5px;
     margin-top: 3px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
+  /* thirty runs fill the column, the newest on the right */
   .mn .hr .strip {
-    justify-self: end;
+    justify-content: flex-end;
+  }
+  .mn .hr .sb {
+    width: min(28px, (100% - 87px) / 30);
   }
   .mn .hr .st {
     display: flex;
     flex-direction: column;
     font-weight: 600;
-    white-space: nowrap;
+    min-width: 0;
   }
   .mn .hr .st small,
   .mn .hr .nw small {
@@ -172,10 +168,10 @@
     margin-left: auto;
     flex: none;
   }
-  .mn-r {
+  .mn .mn-r {
     padding-top: 18px;
   }
-  .mn-r .ns {
+  .mn .mn-r .ns {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -183,16 +179,16 @@
     min-height: 46px;
     border-top: 1px solid var(--line);
   }
-  .mn-r .ns:first-child {
+  .mn .mn-r .ns:first-child {
     border-top: 0;
   }
-  .mn-r .ns .ic {
+  .mn .mn-r .ns .ic {
     color: var(--ink3);
   }
-  .mn-r .ns .nm {
+  .mn .mn-r .ns .nm {
     font-weight: 600;
   }
-  .mn-r .ns .w {
+  .mn .mn-r .ns .w {
     margin-left: auto;
     flex: none;
     color: var(--ink2);

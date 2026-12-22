@@ -16,7 +16,7 @@ import { defineConfig } from '@playwright/test';
 
 // The budget tests run the production build against the fixture server.
 const PORT = 8788;
-/** In CI (next-e2e) the step has built dist-fixtures/ right before. */
+/** In CI (next-e2e-…) the step has built dist-fixtures/ right before. */
 const CI = !!process.env.CI;
 
 export default defineConfig({

@@ -111,6 +111,8 @@ export interface PipelinePage {
 export interface PipelinesQuery {
   repo: string[];
   branch?: string;
+  /** a part of the name of the branch, whatever its case; of a pull request, of the one it is from */
+  branch_contains?: string;
   status?: string[];
   event?: string[];
   author?: string;
@@ -255,8 +257,8 @@ export type PullView = Req<
   head?: Pipeline | null;
   /** of head, worst first, max 12 */
   workflows: PullCheck[];
-  /** PullDetail only: open, or unknown when the forge no longer lists it */
-  state?: 'open' | 'unknown' | (string & {});
+  /** unknown when only its pipelines tell of it; those of a list are open */
+  state?: 'open' | 'closed' | 'merged' | 'unknown' | (string & {});
 };
 
 /** G.PullList: GET /api/v2/pulls */

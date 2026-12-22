@@ -223,10 +223,19 @@ func TestFlakesV2Empty(t *testing.T) {
 	assert.NotNil(t, r.NeverFlaked)
 	assert.NotNil(t, r.Latest)
 	assert.NotNil(t, r.Workflows)
+	byDay := func() [][]*int64 {
+		return [][]*int64{r.Total.FlakesDay, r.Total.PipelinesDay, r.Total.PipelinesKnownDay}
+	}
+	for _, days := range byDay() {
+		assert.Equal(t, make([]*int64, 28), days, "none is counted")
+	}
 
 	env.flakesSince(t, statsNow.Truncate(24*time.Hour))
 	r = fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes")
 	assert.Equal(t, "2026-12-02", r.CountedSince, "today is of the days")
+	for _, days := range byDay() {
+		assert.Equal(t, append(make([]*int64, 27), new(int64)), days, "but today")
+	}
 	assert.Nil(t, r.Weeks[3].Flakes, "not all of the week")
 }
 
@@ -405,6 +414,21 @@ func TestFlakesV2OfStep(t *testing.T) {
 	assert.Empty(t, r.Steps)
 }
 
+// The failures of the other steps of its workflow are not those of a step.
+func TestFlakesV2OfStepAlone(t *testing.T) {
+	env := newStatsEnv(t)
+	env.flaked(t, flakeRun{0, "test- other-", model.FlakeWorkflow{Code: "c"}}, flakeRun{0, "test- other-", model.FlakeWorkflow{}})
+	r := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes?step=100")
+	assert.Equal(t, [2]int64{1, 1}, [2]int64{r.Total.Real, r.Total.UnknownFailures})
+	require.Len(t, r.NeverFlaked, 1)
+	assert.Equal(t, "test", r.NeverFlaked[0].Name)
+	assert.Equal(t, 1, r.NeverFlakedTotal)
+
+	// nor is a day counted before the history is
+	brief := fetchJSON[view.FlakyStepBrief](t, env, fmt.Sprintf("/api/v2/flakes/steps/%d/brief", r.Asked.FlakyStepID))
+	assert.Contains(t, brief.Text, "\n- No day of these is counted whole yet: there may be more\n")
+}
+
 // What ended and is not counted is told, of the days all others are counted.
 func TestFlakesV2Uncounted(t *testing.T) {
 	env := newFlakedEnv(t)
@@ -423,6 +447,15 @@ func TestFlakesV2Uncounted(t *testing.T) {
 	path := fmt.Sprintf("/api/v2/flakes/steps/%d", r.Steps[0].ID)
 	assert.Equal(t, int64(2), fetchJSON[view.FlakyStepReport](t, env, path).UncountedPipelines)
 	assert.Contains(t, fetchJSON[view.FlakyStepBrief](t, env, path+"/brief").Text, "2 pipelines that ended are not counted")
+
+	// counted anew, once kept
+	for i, left := range []int64{1, 0} {
+		_, err = env.store.FlakesAdd(t.Context(), &model.FlakeRun{Workflow: &model.FlakeWorkflow{WorkflowID: int64(900 + i), RepoID: env.mine.ID}})
+		require.NoError(t, err)
+		_, err = env.store.FlakesLeft(t.Context(), statsNow.Unix()-84*model.DaySeconds, statsNow.Unix(), 0)
+		require.NoError(t, err)
+		assert.Equal(t, left, fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes").UncountedPipelines)
+	}
 }
 
 func TestFlakesV2Refused(t *testing.T) {

@@ -16,7 +16,7 @@
 
 /* The overview: its columns, sections and rows (Overview.tsx, RunDetails.tsx). */
 @layer components {
-  .cols {
+  .ppl .cols {
     display: grid;
     grid-template-columns: minmax(0, 1.5fr) minmax(440px, 1fr);
     gap: 28px;
@@ -25,8 +25,8 @@
     overflow: auto;
     padding-bottom: 24px;
   }
-  .colL,
-  .colR {
+  .ppl .colL,
+  .ppl .colR {
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -34,29 +34,29 @@
   }
 
   /* lists */
-  .sec h2 {
+  .ppl .sec h2 {
     font: 650 15px/20px var(--sans);
     display: flex;
     align-items: baseline;
     gap: 8px;
     padding: 0 4px 10px;
   }
-  .sec h2 .c {
+  .ppl .sec h2 .c {
     font: 500 13px/20px var(--sans);
     color: var(--ink3);
   }
-  .sec h2 .r {
+  .ppl .sec h2 .r {
     margin-left: auto;
     font: 400 13px/20px var(--sans);
     color: var(--ink3);
   }
-  .rows {
+  .ppl .rows {
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--s1);
     overflow: hidden;
   }
-  .row {
+  .ppl .row {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -67,46 +67,46 @@
     text-align: left;
     cursor: pointer;
   }
-  .row:first-child {
+  .ppl .row:first-child {
     border-top: 0;
   }
-  .row:hover {
+  .ppl .row:hover {
     background: var(--s2);
   }
-  .row .t {
+  .ppl .row .t {
     flex: 1;
     min-width: 0;
   }
-  .row .t .a {
+  .ppl .row .t .a {
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .row .t .s {
+  .ppl .row .t .s {
     color: var(--ink3);
     font-size: 13.5px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .row .d {
+  .ppl .row .d {
     font: 450 14px/20px var(--mono);
     color: var(--ink2);
     width: 60px;
     text-align: right;
     flex: none;
   }
-  .row .chev {
+  .ppl .row .chev {
     color: var(--ink3);
   }
-  .row .kind {
+  .ppl .row .kind {
     font-weight: 500;
     color: var(--ink3);
   }
-  .wf .row {
+  .ppl .wf .row {
     min-height: 46px;
     gap: 10px;
   }
-  .wf .nm {
+  .ppl .wf .nm {
     font-weight: 600;
     width: 150px;
     flex: none;
@@ -114,7 +114,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .st {
+  .ppl .wf .st {
     display: flex;
     align-items: flex-end;
     flex: 1;
@@ -122,42 +122,42 @@
     gap: 2px;
     height: 20px;
   }
-  .st i {
+  .ppl .wf .st i {
     display: block;
     flex: 1 1 3px;
     max-width: 12px;
     border-radius: 1.5px;
     background: var(--ok-q);
   }
-  .st i.fail {
+  .ppl .wf .st i.fail {
     background: var(--fail);
   }
-  .st i.flaky {
+  .ppl .wf .st i.flaky {
     background: var(--flaky);
   }
-  .st i.killed {
+  .ppl .wf .st i.killed {
     background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 4px);
     outline: 1px solid var(--ink);
     outline-offset: -1px;
   }
-  .st i.skip,
-  .st i.pend {
+  .ppl .wf .st i.skip,
+  .ppl .wf .st i.pend {
     background: var(--ink3);
     opacity: 0.45;
   }
-  .st i.run {
+  .ppl .wf .st i.run {
     background: var(--run);
   }
-  .det .row {
+  .ppl .det .row {
     min-height: 42px;
     cursor: default;
   }
-  .det .row .k {
+  .ppl .det .row .k {
     width: 86px;
     flex: none;
     font-weight: 600;
   }
-  .det .row .v {
+  .ppl .det .row .v {
     flex: 1;
     color: var(--ink2);
     font-size: 13.5px;
@@ -167,45 +167,39 @@
   }
 
   /* a selected row (a workflow a link named, the current run): an accent outline and a faint tint */
-  .rows .row.sel {
+  .ppl .rows .row.sel {
     background: var(--sel-bg);
     box-shadow: inset 0 0 0 1px var(--sel-line);
     border-radius: 10px;
     border-top-color: transparent;
   }
-  .rows .row.sel + .row {
+  .ppl .rows .row.sel + .row {
     border-top-color: transparent;
   }
-  .det .row .v .lnk {
+  .ppl .det .row .v .lnk {
     color: var(--ink);
   }
 
   /* runs of the pull request, or of the branch */
-  .runs .row {
+  .ppl .runs .row {
     min-height: 46px;
     gap: 12px;
     color: var(--ink);
   }
-  .runs .num {
+  .ppl .runs .num {
     font-weight: 650;
     width: 52px;
     flex: none;
   }
-  .runs .t {
+  .ppl .runs .t {
     color: var(--ink2);
     font-size: 13.5px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .runs .when {
-    color: var(--ink3);
-    font-size: 13.5px;
-    white-space: nowrap;
-    flex: none;
-  }
   /* no step bar (nothing ran): the header's rule and spacing, then the errors */
-  .phead + .cols {
+  .ppl .phead + .cols {
     margin-top: 18px;
     padding-top: 18px;
     border-top: 1px solid var(--line);

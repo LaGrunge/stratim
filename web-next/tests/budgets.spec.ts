@@ -111,6 +111,12 @@ test('pipeline page: first contentful render, ≤ 2 requests before content', as
   expect(content).toBeLessThan(1500);
 });
 
+test('the code of the pipeline page asks to be compiled as it loads', async ({ page }) => {
+  const code = page.waitForResponse((r) => /\/r\._owner\._repo\.p\.[^/]*\.js$/.test(r.url()));
+  await page.goto(P4518);
+  expect(await (await code).text()).toMatch(/^\/\/# allFunctionsCalledOnLoad\n/);
+});
+
 test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
   await page.goto(REPO);
   await markAt(page, 'list:content');

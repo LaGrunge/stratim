@@ -43,8 +43,6 @@ type JudgedResult[K comparable] struct {
 type FlakeJudgment struct {
 	// Outcome is FlakeOutcomeFlake or FlakeOutcomeReal.
 	Outcome FlakeOutcome
-	// Run is which of the runs of the thing it was, from 1.
-	Run int
 	// Passed is the id of the result that passed, of the run PassedRun: the
 	// first one after it, else the last before; 0 if none did.
 	Passed, PassedRun int64
@@ -60,7 +58,6 @@ func JudgeFlakes[K comparable](runs []JudgedRun[K]) map[int64]*FlakeJudgment {
 		return cmp.Or(cmp.Compare(a.Started, b.Started), cmp.Compare(a.ID, b.ID))
 	})
 	type past struct {
-		runs              int
 		passed, passedRun int64            // the last pass so far
 		waiting           []*FlakeJudgment // for the first pass after them
 	}
@@ -73,9 +70,8 @@ func JudgeFlakes[K comparable](runs []JudgedRun[K]) map[int64]*FlakeJudgment {
 				of = new(past)
 				pasts[result.Of] = of
 			}
-			of.runs++
 			if result.Failed {
-				j := &FlakeJudgment{Outcome: FlakeOutcomeReal, Run: of.runs}
+				j := &FlakeJudgment{Outcome: FlakeOutcomeReal}
 				if of.passedRun != 0 {
 					j.passed(of.passed, of.passedRun)
 				}

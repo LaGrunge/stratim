@@ -31,6 +31,7 @@ import {
   type Nothing,
 } from '../../lib/model/flakes';
 import type { FlakesSearch } from '../../lib/model/flakesQuery';
+import { ShowScope } from '../filters/OnlyRepos';
 import { Icon } from '../glyphs';
 import { Segments } from '../Segments';
 import { HeatMap } from './HeatMap';
@@ -49,9 +50,11 @@ export interface FlakesViewProps {
   asked: Asked;
   now: number;
   onSearch: (patch: Partial<FlakesSearch>) => void;
+  /** the repositories of the address were changed */
+  onRepo: (repo: string[] | undefined) => void;
 }
 
-export function FlakesView({ f, search, asked, now, onSearch }: FlakesViewProps) {
+export function FlakesView({ f, search, asked, now, onSearch, onRepo }: FlakesViewProps) {
   const { view, step: open, sort } = search;
   const steps = useMemo(() => listed(f.steps, search.q, sort === 'lost'), [f.steps, search.q, sort]);
   const none = nothing(f, asked);
@@ -87,7 +90,14 @@ export function FlakesView({ f, search, asked, now, onSearch }: FlakesViewProps)
         <div className="fk-m">
           {(!none || none.kind === 'none') && <Week f={f} />}
           {none ? (
-            <Empty none={none} real={f.total.real} repo={search.repo} asked={asked} onSearch={onSearch} />
+            <Empty
+              none={none}
+              real={f.total.real}
+              repo={search.repo}
+              asked={asked}
+              onSearch={onSearch}
+              onRepo={onRepo}
+            />
           ) : (
             <>
               <div className="sec-h">
@@ -164,7 +174,8 @@ function Empty({
   repo,
   asked: { workflow, manual },
   onSearch,
-}: { none: Nothing; real: number; repo?: string[] } & Pick<FlakesViewProps, 'asked' | 'onSearch'>) {
+  onRepo,
+}: { none: Nothing; real: number; repo?: string[] } & Pick<FlakesViewProps, 'asked' | 'onSearch' | 'onRepo'>) {
   return (
     <section
       className={'card rp-e' + (none.kind === 'none' ? ' under' : '')}
@@ -180,6 +191,7 @@ function Empty({
           <Icon name="pipes" size={14} />
           Failed pipelines
         </Link>
+        <ShowScope repos={repo} onChange={onRepo} />
         {workflow && (
           <button type="button" className="btn sm" onClick={() => onSearch({ workflow: undefined })}>
             All workflows

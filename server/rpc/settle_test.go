@@ -225,6 +225,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockQueue := queue_mocks.NewMockQueue(t)
 		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusKilled), nil)
+		mockStore.EXPECT().WorkflowGetTree(mock.Anything).Return(nil, nil).Once() // told as it is
 		mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{}, nil)
 		mockStore.EXPECT().GetPipeline(int64(20)).RunAndReturn(func(int64) (*model.Pipeline, error) { return killedPipeline(), nil })
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)

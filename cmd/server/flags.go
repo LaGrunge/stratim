@@ -514,6 +514,54 @@ var flags = append([]cli.Flag{
 		Name:    "log-store-file-path",
 		Usage:   "directory used for file based log storage or addon executable file path",
 	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE"),
+		Name:    "blob-store",
+		Usage:   "where to keep the files of the server ('file' or 's3')",
+		Value:   "file",
+	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_FILE_PATH"),
+		Name:    "blob-store-file-path",
+		Usage:   "directory of the file blob store",
+		Value:   blobStoreFilePathDefault(),
+	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_BUCKET"),
+		Name:    "blob-store-s3-bucket",
+		Usage:   "bucket of the s3 blob store",
+	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_PREFIX"),
+		Name:    "blob-store-s3-prefix",
+		Usage:   "what the names of the objects of the s3 blob store start with",
+	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_REGION"),
+		Name:    "blob-store-s3-region",
+		Usage:   "region of the bucket, by default that of the AWS configuration",
+	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_ENDPOINT"),
+		Name:    "blob-store-s3-endpoint",
+		Usage:   "URL of a service compatible with S3, for one other than AWS",
+	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_LINKS_ENDPOINT"),
+		Name:    "blob-store-s3-links-endpoint",
+		Usage:   "URL browsers and agents reach the service at, if not that of the server",
+	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_LINKS"),
+		Name:    "blob-store-s3-links",
+		Usage:   "have browsers and agents read and write objects of the bucket by links of their own",
+		Value:   true,
+	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_PATH_STYLE"),
+		Name:    "blob-store-s3-path-style",
+		Usage:   "have the bucket in the path of the URLs, not in their host name",
+	},
 	//
 	// backend options for pipeline compiler
 	//

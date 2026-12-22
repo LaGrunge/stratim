@@ -15,7 +15,7 @@
 // Stats: how much agent time the pipelines took, where it went, and whether
 // the waits get better. By whole days up to yesterday, so no event of the
 // stream has it read again.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { moveRow } from '../../lib/focus';
@@ -25,8 +25,10 @@ import { DEFAULT_DAYS } from '../../lib/model/reportQuery';
 import type { StatsSearch } from '../../lib/model/statsQuery';
 import { useChosenScope } from '../../lib/prefs';
 import { useReport } from '../../lib/useReport';
-import { Period, Repos } from '../filters/ReportMenus';
+import { OnlyRepos } from '../filters/OnlyRepos';
+import { Period } from '../filters/Period';
 import { ReportBody } from '../Report';
+import { ScreenTitle } from '../Sign';
 import { StatsView } from './StatsView';
 import './StatsPage.css';
 
@@ -48,6 +50,14 @@ export function StatsPage() {
   const tall = useSyncExternalStore(subscribeTall, () => window.matchMedia(TALL).matches);
   const onSearch = (patch: Partial<StatsSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
+  // the row opened is of the repositories before
+  const scopeKey = scope?.join();
+  const wasScope = useRef(scopeKey);
+  useEffect(() => {
+    if (wasScope.current === scopeKey) return;
+    wasScope.current = scopeKey;
+    if (search.open !== undefined) onSearch({ open: undefined });
+  });
   useShortcuts({
     j: () => moveRow(1),
     k: () => moveRow(-1),
@@ -56,15 +66,11 @@ export function StatsPage() {
   });
 
   return (
-    <div className="st">
+    <div className="stats">
       <header className="phd st-hd">
-        <h1>Stats</h1>
+        <ScreenTitle icon="stats">Stats</ScreenTitle>
         <Period days={days} onChange={(d) => onSearch({ days: d })} />
-        <Repos
-          value={search.repo}
-          shown={report.data?.repos.map((r) => r.repo) ?? scope ?? []}
-          onChange={(repo) => onSearch({ repo, open: undefined })}
-        />
+        <OnlyRepos repos={search.repo} onChange={(repo) => onSearch({ repo, open: undefined })} />
         <div className="keys" aria-hidden="true">
           <kbd>j</kbd>
           <kbd>k</kbd>

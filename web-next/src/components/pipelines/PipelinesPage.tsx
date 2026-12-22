@@ -15,7 +15,7 @@
 // The pipelines list (mockup H): live counts, the filters (all in the URL),
 // then Running and Queued and a card a day, newest first, loading older
 // pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -25,17 +25,18 @@ import { useClock, useMe, typing } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import {
   listCounts,
-  listQuery,
   listRows,
   moveSelection,
-  repoParams,
+  noneText,
   scopeFilter,
   uniqueItems,
   type ListRow,
-  type ListSearch,
-} from '../../lib/model/pipelines';
+} from '../../lib/model/pipelineList';
+import { listQuery, repoParams, type ListSearch } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
+import { ScreenTitle } from '../Sign';
+import { ShowScope } from '../filters/OnlyRepos';
 import { FilterBar } from './FilterBar';
 import { PipelineRow } from './PipelineRow';
 import './PipelinesPage.css';
@@ -87,12 +88,14 @@ export function PipelinesPage() {
 
   return (
     <div className="pls">
-      <div className="pls-hd">
-        <h1>Pipelines</h1>
-        <p aria-live="polite">
-          <span className="run">{counts.running} running</span> · {counts.queued} queued · <b>{counts.finishedToday}</b>{' '}
-          finished today{counts.redToday ? `, ${counts.redToday} red` : ''}
-        </p>
+      <div className="phd pls-hd">
+        <ScreenTitle icon="pipes">Pipelines</ScreenTitle>
+        {hasData && (
+          <p aria-live="polite">
+            <span className="run">{counts.running} running</span> · {counts.queued} queued ·{' '}
+            <b>{counts.finishedToday}</b> finished today{counts.redToday ? `, ${counts.redToday} red` : ''}
+          </p>
+        )}
         <div className="keys" aria-hidden="true">
           <kbd>j</kbd>
           <kbd>k</kbd>
@@ -103,27 +106,51 @@ export function PipelinesPage() {
           <span>filter</span>
         </div>
       </div>
-      <FilterBar search={search} scope={scope} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
+      <FilterBar search={search} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
       {query === undefined && search.scope !== 'mine' ? (
         <div className="pls-empty">
           <b>No repositories in scope.</b> {scopeState.auto ? 'You have no active repositories yet. ' : ''}Add one with
-          the repository switcher at the bottom of the rail, or with the Repo filter.
+          the repository switcher at the bottom of the rail.
         </div>
       ) : list.isError ? (
         <div className="pls-empty">
-          <b>The pipelines could not be read.</b> {list.error.message}
+          <b>The pipelines could not be read.</b> {list.error.message}{' '}
+          <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
         </div>
       ) : (
         <ListBody
           rows={rows}
+          loading={list.isLoading}
           accentRepo={(search.repo ?? scope)[0]}
           more={() => {
             if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
           }}
           onFilter={() => filterRef.current?.focus()}
-          me={me}
+          none={
+            <>
+              {noneText(search)}
+              <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
+            </>
+          }
         />
       )}
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="card sk" aria-hidden="true">
+      {[62, 48, 70, 55, 40, 66, 52, 60].map((w, i) => (
+        <div key={i} className="prow">
+          <i style={{ width: 44 }} />
+          <i className="o" style={{ width: 16, height: 16 }} />
+          <i />
+          <i style={{ width: `${w}%` }} />
+          <i />
+          <i />
+        </div>
+      ))}
     </div>
   );
 }
@@ -141,18 +168,22 @@ const estimate = (r: ListRow | undefined) =>
           ? 82
           : 61;
 
+/** Stays while other repositories are read: its keys work, and the selection is kept. */
 function ListBody({
   rows,
+  loading,
   accentRepo,
   more,
   onFilter,
-  me,
+  none,
 }: {
   rows: ListRow[];
+  loading: boolean;
   accentRepo: string | undefined;
   more: () => void;
   onFilter: () => void;
-  me?: string;
+  /** in place of the rows when there are none */
+  none: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -177,6 +208,7 @@ function ListBody({
       if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'j' || e.key === 'k') {
         e.preventDefault();
+        if (loading) return;
         const next = moveSelection(rows, sel, e.key === 'j' ? 1 : -1);
         setSel(next);
         const i = rows.findIndex((r) => r.t === 'pipe' && r.p.id === next);
@@ -200,61 +232,66 @@ function ListBody({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rows, sel, v, navigate, onFilter]);
+  }, [rows, loading, sel, v, navigate, onFilter]);
 
   return (
     <div className="pls-body" ref={scroller} data-testid="list-scroll">
-      <div className="pls-inner" style={{ height: v.getTotalSize() }}>
-        {vitems.map((it) => {
-          const r = rows[it.index]!;
-          const prev = rows[it.index - 1];
-          const next = rows[it.index + 1];
-          const cardStart = r.t === 'head' && r.first;
-          const cardEnd = r.t === 'pipe' && r.last && next?.t !== 'pipe' && (next?.t !== 'head' || next.first);
-          return (
-            <div
-              key={it.key}
-              data-index={it.index}
-              ref={v.measureElement}
-              className={'vr' + (cardStart && it.index > 0 ? ' gap' : '')}
-              style={{ transform: `translateY(${it.start}px)` }}
-            >
+      {loading ? (
+        <Skeleton />
+      ) : (
+        <div className="pls-inner" style={{ height: v.getTotalSize() }}>
+          {vitems.map((it) => {
+            const r = rows[it.index]!;
+            const prev = rows[it.index - 1];
+            const next = rows[it.index + 1];
+            const cardStart = r.t === 'head' && r.first;
+            const cardEnd = r.t === 'pipe' && r.last && next?.t !== 'pipe' && (next?.t !== 'head' || next.first);
+            return (
               <div
-                className={'cs-seg' + (cardStart ? ' cs' : '') + (cardEnd ? ' ce' : '') + (r.t === 'tail' ? ' tl' : '')}
+                key={it.key}
+                data-index={it.index}
+                ref={v.measureElement}
+                className={'vr' + (cardStart && it.index > 0 ? ' gap' : '')}
+                style={{ transform: `translateY(${it.start}px)` }}
               >
-                {r.t === 'head' ? (
-                  <div className={'grp' + (r.first ? ' first' : '')}>
-                    <b>{r.label}</b>
-                    {r.count !== undefined && <span>{r.count}</span>}
-                    {r.sub && <span>{r.sub}</span>}
-                    {r.note && <span className="r">{r.note}</span>}
-                  </div>
-                ) : r.t === 'pipe' ? (
-                  <PipelineRow
-                    p={r.p}
-                    section={r.section}
-                    selected={r.p.id === sel}
-                    afterSelected={prev?.t === 'pipe' && prev.p.id === sel}
-                    accentRepo={accentRepo}
-                    inLine={r.inLine}
-                    me={me}
-                  />
-                ) : (
-                  <div className="tail">
-                    {r.state === 'loading'
-                      ? 'Loading…'
-                      : r.state === 'more'
-                        ? 'Older pipelines load as you scroll'
-                        : r.state === 'end'
-                          ? 'That is all of them'
-                          : 'No pipelines match these filters'}
-                  </div>
-                )}
+                <div
+                  className={
+                    'cs-seg' + (cardStart ? ' cs' : '') + (cardEnd ? ' ce' : '') + (r.t === 'tail' ? ' tl' : '')
+                  }
+                >
+                  {r.t === 'head' ? (
+                    <div className={'grp' + (r.first ? ' first' : '')}>
+                      <b>{r.label}</b>
+                      {r.count !== undefined && <span>{r.count}</span>}
+                      {r.sub && <span>{r.sub}</span>}
+                      {r.note && <span className="r">{r.note}</span>}
+                    </div>
+                  ) : r.t === 'pipe' ? (
+                    <PipelineRow
+                      p={r.p}
+                      section={r.section}
+                      selected={r.p.id === sel}
+                      afterSelected={prev?.t === 'pipe' && prev.p.id === sel}
+                      accentRepo={accentRepo}
+                      inLine={r.inLine}
+                    />
+                  ) : (
+                    <div className="tail">
+                      {r.state === 'loading'
+                        ? 'Loading…'
+                        : r.state === 'more'
+                          ? 'Older pipelines load as you scroll'
+                          : r.state === 'end'
+                            ? 'That is all of them'
+                            : none}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

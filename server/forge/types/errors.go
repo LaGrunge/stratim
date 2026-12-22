@@ -27,6 +27,9 @@ var (
 	ErrRepoNotFound   = errors.New("repo not found")
 	// ErrBranchNotFound is a repository without the branch asked for.
 	ErrBranchNotFound = errors.New("branch not found")
+	// ErrPullRequestNotFound is a repository without the pull request asked
+	// for, or one that does not tell of it.
+	ErrPullRequestNotFound = errors.New("pull request not found")
 	// ErrRateLimited is a forge refusing calls for a while: the ones made
 	// with the same token wait.
 	ErrRateLimited = errors.New("rate limited by the forge")

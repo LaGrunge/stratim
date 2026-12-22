@@ -14,7 +14,7 @@
 
 // What the page of a report by days (Stats, Flakes) shows of its read.
 import type { ReactNode } from 'react';
-import { dayLabel, dayStart, hhmm } from '../lib/model/pipelines';
+import { dayLabel, dayStart, hhmm } from '../lib/model/pipelineList';
 import type { Report } from '../lib/useReport';
 import './Report.css';
 

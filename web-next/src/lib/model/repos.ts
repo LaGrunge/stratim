@@ -17,7 +17,6 @@
 // (the one of the newest pipeline first). Pure, so it is tested without a
 // browser; lib/scope.ts wires it to the query cache and the preferences.
 import type { Repo, RepoList } from '../api/types';
-import { repoTag } from './pipeline';
 import { MAX_REPOS, REPO_RE } from './pipelines';
 
 /** How many of the user's repositories a list shows: as many as one API query takes. */
@@ -59,10 +58,4 @@ export function defaultBranches(repos: readonly Repo[] | undefined): Map<string,
   const m = new Map<string, string>();
   for (const r of repos ?? []) if (r.default_branch) m.set(r.full_name, r.default_branch);
   return m;
-}
-
-/** The tags of up to three repositories, or how many they are. */
-export function reposShown(repos: readonly string[]): string {
-  if (!repos.length) return 'mine';
-  return repos.length > 3 ? `${repos.length} repositories` : repos.map(repoTag).join(' + ');
 }

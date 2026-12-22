@@ -14,7 +14,8 @@
 
 // Where the rows of the pages lead, as the router's Link and navigate take it.
 import type { PullView } from './api/types';
-import { firstCause, repoParams } from './model/pipelines';
+import { firstCause } from './model/pipelineList';
+import { repoParams } from './model/pipelines';
 import { stopError } from './model/pulls';
 
 export const pullLink = (repo: string, number: number) => ({

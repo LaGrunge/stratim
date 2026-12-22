@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { repoTag } from '../lib/model/pipeline';
+import { repoTag } from '../lib/model/kind';
 
 /** The short tag of a repository, its full name in the hint. */
 export function RepoTag({ repo }: { repo: string }) {
@@ -21,5 +21,17 @@ export function RepoTag({ repo }: { repo: string }) {
     <span className={'tag' + (tag === 'col' ? '' : ' n')} title={repo}>
       {tag}
     </span>
+  );
+}
+
+/** The name of a repository whose tag another one of the list has too (sameTagged); nothing for the others. */
+export function RepoName({ repo, names }: { repo: string; names: ReadonlyMap<string, string> }) {
+  const name = names.get(repo);
+  return (
+    name && (
+      <span className="repo-n" title={repo}>
+        {name}
+      </span>
+    )
   );
 }

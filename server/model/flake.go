@@ -126,9 +126,6 @@ func (FlakeStep) TableName() string { return "flake_steps" }
 // failed.
 type FlakeVerdict struct {
 	Outcome FlakeOutcome `xorm:"INDEX(flake_failures_repo) VARCHAR(16) 'outcome'"`
-	// Run is which of the runs of the step on the code it was, from 1; 0 when
-	// the code is not known.
-	Run int `xorm:"'run'"`
 	// PassedStepID is the step that passed on the code, in the pipeline
 	// PassedPipelineID: the first one after it, else the last before.
 	PassedStepID     int64 `xorm:"'passed_step_id'"`
@@ -249,6 +246,13 @@ type FlakeFailuresQuery struct {
 	BeforeFinished int64
 	BeforeStepID   int64
 	Limit          int
+}
+
+// FlakeRunAt is which of the runs of its step on its code, under its conditions,
+// one was, from 1 by when they started, and how many there are.
+type FlakeRunAt struct {
+	Run  int `xorm:"'nth'"`
+	Runs int `xorm:"'runs'"`
 }
 
 // FlakeStepRun is a run of a step, with the pipeline it ran in.

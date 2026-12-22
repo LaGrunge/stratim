@@ -1,0 +1,133 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package model
+
+// PullState is the state of a pull request on its forge.
+type PullState string
+
+const (
+	PullOpen   PullState = "open"
+	PullClosed PullState = "closed"
+	PullMerged PullState = "merged"
+)
+
+// Pull is a pull request of a repo as its forge last told it, kept after it
+// ended. Times are unix seconds, 0 when not told.
+type Pull struct {
+	ID     int64     `xorm:"pk autoincr 'id'"`
+	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) 'repo_id'"`
+	Number int64     `xorm:"NOT NULL UNIQUE(pull_number) 'number'"`
+	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) 'state'"`
+	Title  string    `xorm:"TEXT 'title'"`
+	// Author is the forge login of who opened it; AuthorAvatar the URL of
+	// their picture.
+	Author       string `xorm:"VARCHAR(255) 'author'"`
+	AuthorAvatar string `xorm:"TEXT 'author_avatar'"`
+	Draft        bool   `xorm:"'draft'"`
+	// URL is its page on the forge.
+	URL string `xorm:"TEXT 'url'"`
+	// HeadSHA is the sha of the newest commit of HeadRef, its source branch;
+	// BaseRef is its target branch.
+	HeadSHA string `xorm:"VARCHAR(255) 'head_sha'"`
+	HeadRef string `xorm:"TEXT 'head_ref'"`
+	BaseRef string `xorm:"TEXT 'base_ref'"`
+	// CreatedAt, ForgeUpdatedAt, ClosedAt and MergedAt are of the forge's
+	// clock; ClosedAt is told of one merged too. What the forge tells of an
+	// older ForgeUpdatedAt is not taken.
+	CreatedAt      int64 `xorm:"'created_at'"`
+	ForgeUpdatedAt int64 `xorm:"'forge_updated_at'"`
+	ClosedAt       int64 `xorm:"'closed_at'"`
+	MergedAt       int64 `xorm:"'merged_at'"`
+	// SyncedAt is when the row was last written of what the forge told.
+	SyncedAt int64 `xorm:"'synced_at'"`
+	// UnlistedAt is, of one open that the last list of the open ones left
+	// out, when the forge last told of it; 0 for the others.
+	UnlistedAt int64 `xorm:"NOT NULL DEFAULT 0 'unlisted_at'"`
+	// Rev counts the writes of the row: one holds only on the row as read. 0
+	// for a row not stored yet.
+	Rev int64 `xorm:"NOT NULL DEFAULT 0 'rev'"`
+}
+
+// TableName returns the database table name for xorm.
+func (Pull) TableName() string {
+	return "pulls"
+}
+
+// PullSync tells how far the pull requests of a repo follow its forge. Times
+// are unix seconds.
+type PullSync struct {
+	RepoID int64 `xorm:"pk 'repo_id'"`
+	// SeededAt is when its open pull requests were first read whole; 0 until
+	// then. ListSyncedAt is when they last were.
+	SeededAt     int64 `xorm:"NOT NULL DEFAULT 0 'seeded_at'"`
+	ListSyncedAt int64 `xorm:"NOT NULL DEFAULT 0 'list_synced_at'"`
+	// Error is why the last read failed, empty when it did not; ErrorAt is
+	// when the reads began to.
+	Error   string `xorm:"TEXT 'error'"`
+	ErrorAt int64  `xorm:"NOT NULL DEFAULT 0 'error_at'"`
+	// DueAt is when they are read next. Asks counts the times they were asked
+	// to be read at once: a read that finds it grown is of before the last.
+	DueAt int64 `xorm:"NOT NULL DEFAULT 0 'due_at'"`
+	Asks  int64 `xorm:"NOT NULL DEFAULT 0 'asks'"`
+	// TriedAt is when they were last read or tried to, 0 for never; Calls the
+	// calls of the forge that took.
+	TriedAt int64 `xorm:"NOT NULL DEFAULT 0 'tried_at'"`
+	Calls   int64 `xorm:"NOT NULL DEFAULT 0 'calls'"`
+	// Reads counts the reads that began, the number of the last: what an
+	// earlier one writes since is refused.
+	Reads int64 `xorm:"NOT NULL DEFAULT 0 'read_no'"`
+}
+
+// TableName returns the database table name for xorm.
+func (PullSync) TableName() string {
+	return "pull_syncs"
+}
+
+// PullAsk is a pull request a webhook told of, to be asked for by its number
+// unless the next list of the open ones has it.
+type PullAsk struct {
+	ID     int64 `xorm:"pk autoincr 'id'"`
+	RepoID int64 `xorm:"NOT NULL UNIQUE(pull_ask) 'repo_id'"`
+	Number int64 `xorm:"NOT NULL UNIQUE(pull_ask) 'number'"`
+	// Asks counts the webhooks; AskedAt is when the last came, unix seconds.
+	Asks    int64 `xorm:"NOT NULL DEFAULT 0 'asks'"`
+	AskedAt int64 `xorm:"NOT NULL DEFAULT 0 'asked_at'"`
+	// Closed tells the webhook told it was closed or merged; UpdatedAt is when
+	// it was last updated by then, by the forge's clock, 0 if not told. A forge
+	// that tells of it as it was before is asked again.
+	Closed    bool  `xorm:"NOT NULL DEFAULT false 'closed'"`
+	UpdatedAt int64 `xorm:"NOT NULL DEFAULT 0 'updated_at'"`
+}
+
+// TableName returns the database table name for xorm.
+func (PullAsk) TableName() string {
+	return "pull_asks"
+}
+
+// PullLimit is a user with whose token the forge is not asked for the pull
+// requests until then, unix seconds: it takes no more calls, or did not answer
+// since DownSince. A user is of one forge.
+type PullLimit struct {
+	UserID int64 `xorm:"pk 'user_id'"`
+	Until  int64 `xorm:"NOT NULL DEFAULT 0 'until'"`
+	// DownSince is 0 for a forge that answers. One read at a time asks one
+	// that does not, the others wait for it.
+	DownSince int64 `xorm:"NOT NULL DEFAULT 0 'down_since'"`
+}
+
+// TableName returns the database table name for xorm.
+func (PullLimit) TableName() string {
+	return "pull_limits"
+}

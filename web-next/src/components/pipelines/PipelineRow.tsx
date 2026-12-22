@@ -12,18 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A row of the pipelines list: status, number, repository, title, what
-// triggered it, its steps, the first cause of a failure, its duration and
-// when. Memoised on its pipeline object: an event re-renders only its row;
+// A row of the pipelines list: when it began, status, number, repository,
+// title, what triggered it and who, the first cause of a failure, its steps
+// and its duration. Memoised on its pipeline object: an event re-renders only its row;
 // running rows alone take the 1 s clock.
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline } from '../../lib/api/types';
-import { clock, kindOf, splitTicket, repoTag, spanSeconds, human } from '../../lib/model/pipeline';
-import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, repoParams, type Section } from '../../lib/model/pipelines';
+import { clock, splitTicket, spanSeconds, human } from '../../lib/model/pipeline';
+import { kindOf, repoTag } from '../../lib/model/kind';
+import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, type Section } from '../../lib/model/pipelineList';
+import { repoParams } from '../../lib/model/pipelines';
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
-import { Avatar } from '../avatar';
+import { shortAge, shortAgo } from '../../lib/time';
 import { StoppedCause } from '../StoppedCause';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './PipelineRow.css';
@@ -49,8 +51,6 @@ export interface RowProps {
   /** the first repository of the scope gets the accent tag, the others a calm one */
   accentRepo: string | undefined;
   inLine?: number;
-  /** the signed-in user: their initials in the accent */
-  me?: string;
 }
 
 export const PipelineRow = memo(function PipelineRow({
@@ -60,7 +60,6 @@ export const PipelineRow = memo(function PipelineRow({
   afterSelected,
   accentRepo,
   inLine,
-  me,
 }: RowProps) {
   const kind = kindOf(p.status);
   const running = kind === 'run';
@@ -89,6 +88,7 @@ export const PipelineRow = memo(function PipelineRow({
       aria-current={selected ? 'true' : undefined}
       onClick={() => mark('nav:start')}
     >
+      <When p={p} now={now} section={section} inLine={inLine} />
       <Glyph kind={kind} size={16} label={p.status} />
       <span className="num">#{p.number}</span>
       <div className="m">
@@ -104,21 +104,21 @@ export const PipelineRow = memo(function PipelineRow({
         <div className="s">
           <Icon name={icon} size={14} />
           <span>
-            {word}
+            <span className={p.trigger === 'pull_request' ? 'pw' : undefined}>{word}</span>
             {pr && <b> #{pr}</b>}
           </span>
           {branch && (
             <>
               <span className="d">·</span>
-              <span className="mono">{branch}</span>
+              <span className="mono br">{branch}</span>
             </>
           )}
-          <span className="d">·</span>
-          <span className="mono">{p.commit.slice(0, 7)}</span>
+          <span className="d cm">·</span>
+          <span className="mono cm">{p.commit.slice(0, 7)}</span>
           {p.author && (
             <>
               <span className="d">·</span>
-              <span>{p.author}</span>
+              <span className="who">{p.author}</span>
             </>
           )}
         </div>
@@ -147,12 +147,8 @@ export const PipelineRow = memo(function PipelineRow({
           </div>
         )}
       </div>
-      <span className="who">
-        <Avatar login={p.author} me={me} src={p.author_avatar} size={24} />
-      </span>
       <Steps p={p} queued={queued} />
       <Duration p={p} now={now} queued={queued} />
-      <When p={p} now={now} queued={queued} inLine={inLine} />
       <span className="chev">
         <Icon name="chev-r" />
       </span>
@@ -210,25 +206,34 @@ function Duration({ p, now, queued }: { p: Pipeline; now: number; queued: boolea
   );
 }
 
-function When({ p, now, queued, inLine }: { p: Pipeline; now: number; queued: boolean; inLine?: number }) {
-  if (queued)
-    return (
-      <div className="wh">
-        queued {agoLong(p.created_at, now).replace(' ago', '')}
-        {inLine ? <small>#{inLine} in line</small> : null}
-      </div>
-    );
-  if (kindOf(p.status) === 'run')
-    return (
-      <div className="wh">
-        started {hhmm(p.started_at)}
-        <small>{agoLong(p.started_at, now)}</small>
-      </div>
-    );
+/**
+ * When it began, by the clock, and how long ago. A day's row whose start came
+ * on another day has the time of its group's day, when it was created. One in
+ * the queue: when it was queued, or how long it is there, and its place.
+ */
+function When({ p, now, section, inLine }: { p: Pipeline; now: number; section: Section; inLine?: number }) {
+  const { created_at: created, started_at: started } = p;
+  const day = (iso?: string) => iso && new Date(iso).toDateString();
+  const ago = (word: string, iso?: string) => `${word} ${hhmm(iso)}, ${agoLong(iso, now)}`;
+  const finished = p.finished_at && `finished ${agoLong(p.finished_at, now)}`;
+  let at: ReactNode = hhmm(started ?? created);
+  let sub = shortAgo(started ?? created, now);
+  let title = finished;
+  if (section === 'queued') {
+    if (created && day(created) !== day(new Date(now).toISOString()))
+      at = <span className="lng">queued {shortAge(created, now)}</span>;
+    else at = hhmm(created);
+    if (inLine) sub = `#${inLine} in line`;
+    title = ago('queued', created);
+  } else if (section === 'day' && started && created && day(started) !== day(created)) {
+    at = hhmm(created);
+    sub = `started ${shortAge(started, now)}`;
+    title = [ago('queued', created), ago('started', started), finished].filter(Boolean).join('; ');
+  }
   return (
-    <div className="wh">
-      {agoLong(p.finished_at ?? p.started_at, now)}
-      <small>started {hhmm(p.started_at)}</small>
+    <div className="wh" title={title}>
+      {at}
+      <small>{sub}</small>
     </div>
   );
 }

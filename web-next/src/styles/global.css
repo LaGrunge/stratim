@@ -92,6 +92,7 @@
   --tint: 14%;
   --fail-tint: 14%;
   --q: 50%;
+  --q-wide: 60%;
   --move-tint: 14%;
   --sel-tint: 30%;
   --card-shadow: none;
@@ -150,6 +151,7 @@
   --tint: 9%;
   --fail-tint: 7%;
   --q: 72%;
+  --q-wide: 72%;
   --move-tint: 9%;
   --sel-tint: 16%;
   --card-shadow: 0 1px 2px rgb(30 25 20 / 5%), 0 1px 1px rgb(30 25 20 / 3%);
@@ -183,6 +185,7 @@
   --tint: 9%;
   --fail-tint: 7%;
   --q: 72%;
+  --q-wide: 72%;
   --move-tint: 9%;
   --sel-tint: 16%;
   --card-shadow: 0 1px 2px rgb(30 25 20 / 5%), 0 1px 1px rgb(30 25 20 / 3%);
@@ -325,6 +328,15 @@ body {
     background: var(--s2);
     color: var(--ink2);
   }
+  /* the name beside a tag that two repositories of the list have */
+  .repo-n {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--ink2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* for a screen reader only */
   .vh {
     position: absolute;
@@ -425,6 +437,29 @@ body {
   .crumbs a {
     color: var(--ink2);
   }
+  /* the sign of a screen: before its title, and smaller in the crumbs */
+  .sign {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    background: var(--s2);
+    border: 1px solid var(--line2);
+    color: var(--ink);
+  }
+  .sign .ic {
+    stroke-width: 1.2;
+  }
+  .sign.sm {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+  .sign.sm .ic {
+    stroke-width: 1.5;
+  }
   .head {
     display: flex;
     align-items: center;
@@ -486,6 +521,11 @@ body {
     flex: none;
   }
   .phd h1 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    white-space: nowrap;
     font: 650 24px/32px var(--sans);
     letter-spacing: -0.015em;
   }
@@ -493,9 +533,14 @@ body {
     color: var(--ink2);
     font-size: 15px;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .phd .keys {
     margin-left: auto;
+    flex: none;
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -563,6 +608,22 @@ body {
     border-radius: 12px;
     box-shadow: var(--card-shadow);
     overflow: hidden;
+  }
+  /* when a run began, first in its line */
+  .bgn {
+    width: 40px;
+    flex: none;
+    font: 450 13.5px/20px var(--mono);
+    color: var(--ink2);
+  }
+  /* before the first answer: bars where the rows will have their parts */
+  .sk i {
+    height: 12px;
+    border-radius: 6px;
+    background: var(--s2);
+  }
+  .sk i.o {
+    border-radius: 50%;
   }
 
   /* run strips: height is duration, colour is status */

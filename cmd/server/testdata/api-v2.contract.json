@@ -758,6 +758,11 @@
             "type": "string"
           },
           {
+            "name": "branch_contains",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "commit",
             "in": "query",
             "type": "string"
@@ -3822,6 +3827,9 @@
           "type": "string"
         },
         "state": {
+          "type": "string"
+        },
+        "synced_at": {
           "type": "string"
         },
         "target_branch": {

@@ -21,16 +21,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { api, HttpError, keys, q } from '../../lib/api/client';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
-import {
-  human,
-  num,
-  statusWord,
-  stepKind,
-  stepSeconds,
-  TERMINAL,
-  type AttentionGroup,
-  type Kind,
-} from '../../lib/model/pipeline';
+import { human, num, statusWord, stepKind, stepSeconds, type AttentionGroup } from '../../lib/model/pipeline';
+import { TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
 import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
 import { buildBrief } from '../../lib/model/brief';

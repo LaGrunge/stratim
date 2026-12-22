@@ -17,6 +17,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,24 +29,70 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// pulls fetches a list of pull requests once the source read them: the
-// repos asked for the first time are told as warming, and read meanwhile.
+// listForge is a forge that lists the open pull requests of a repo as told,
+// and ended ones by number.
+type listForge struct {
+	forge.Forge
+	open  func(*model.Repo) ([]*model.PullRequest, error)
+	ended map[int64]*forge_types.PullRequest
+}
+
+func (f *listForge) PullRequests(_ context.Context, _ *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
+	if f.open == nil || p.Page > 1 {
+		return nil, nil
+	}
+	return f.open(r)
+}
+
+func (f *listForge) Repo(context.Context, *model.User, model.ForgeRemoteID, string, string) (*model.Repo, error) {
+	return new(model.Repo), nil
+}
+
+func (f *listForge) PullRequest(_ context.Context, _ *model.User, _ *model.Repo, number int64) (*forge_types.PullRequest, error) {
+	if pr, ok := f.ended[number]; ok {
+		return pr, nil
+	}
+	return nil, errors.New("the forge fails")
+}
+
+// syncPulls takes the pull requests the forge tells of every repo into the
+// store, as the server does in the background.
+func (env *eventsV2Env) syncPulls(t *testing.T, ended map[int64]*forge_types.PullRequest) {
+	t.Helper()
+	f := &listForge{open: env.forgePulls, ended: ended}
+	var changed func(int64)
+	if env.views.Board != nil {
+		changed = env.views.Board.Changed
+	}
+	syncer := pulls.New(env.store, func(*model.Repo) (forge.Forge, error) { return f, nil }, changed)
+	repos, err := env.store.RepoListAll(true, &model.ListOptionsWithAll{All: true})
+	require.NoError(t, err)
+	for _, repo := range repos {
+		_, err := env.store.PullSyncAsk(&model.PullAsk{RepoID: repo.ID, Number: 0, AskedAt: time.Now().Unix()}, 0) // due now
+		require.NoError(t, err)
+		_, err = syncer.Sync(t.Context(), repo.ID)
+		require.NoError(t, err)
+	}
+}
+
+// pulls takes the pull requests of the forge and fetches a list of them; a
+// board may tell those it read just before for a moment.
 func (env *eventsV2Env) pulls(t *testing.T, path string) view.PullList {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		list := fetchJSON[view.PullList](t, env, path)
-		warming := slices.ContainsFunc(list.Errors, func(e view.RepoError) bool { return e.Code == "warming" })
-		if !warming {
-			return list
-		}
-		require.True(t, time.Now().Before(deadline), "the pull requests of %s are never read", path)
-		time.Sleep(5 * time.Millisecond)
-	}
+	env.syncPulls(t, nil)
+	var list view.PullList
+	require.Eventually(t, func() bool {
+		list = fetchJSON[view.PullList](t, env, path)
+		return !slices.ContainsFunc(list.Errors, func(e view.RepoError) bool { return e.Code == "warming" })
+	}, 5*time.Second, 5*time.Millisecond, "the pull requests of %s are never told", path)
+	return list
 }
 
 // wf is a workflow of a pipeline made for a test: its one step has its
@@ -207,9 +254,133 @@ func TestPullsV2BusyPull(t *testing.T) {
 func TestPullsV2ForgeDown(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
-	list := env.pulls(t, "/api/v2/pulls?repo=me/mine&repo=other/open")
+	path := "/api/v2/pulls?repo=me/mine&repo=other/open"
+	list := fetchJSON[view.PullList](t, env, path)
+	assert.Empty(t, list.Items)
+	assert.Equal(t, []view.RepoError{{Repo: "me/mine", Code: "warming"}, {Repo: "other/open", Code: "warming"}}, list.Errors, "not read yet")
+
+	list = env.pulls(t, path)
 	assert.Len(t, list.Items, 3, "the repos that answered")
-	assert.Equal(t, []view.RepoError{{Repo: "other/open", Code: "forge_unavailable"}}, list.Errors)
+	assert.Equal(t, []view.RepoError{{Repo: "other/open", Code: "forge_unavailable"}}, list.Errors, "never read")
+
+	// the forge of both fails once they were read: they are told as read
+	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) { return nil, errors.New("forge down") }
+	list = env.pulls(t, "/api/v2/pulls?repo=me/mine")
+	assert.Len(t, list.Items, 3)
+	assert.Empty(t, list.Errors)
+	sync, err := env.store.PullSyncGet(env.mine.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "forge down", sync.Error)
+}
+
+// keepPull stores a pull request of me/mine, its open ones last read at.
+func (env *eventsV2Env) keepPull(t *testing.T, pr model.Pull, at int64) {
+	t.Helper()
+	saved, err := env.store.PullSave(env.mine, &pr, 0)
+	require.NoError(t, err)
+	require.True(t, saved)
+	_, err = env.store.PullSyncSave(env.mine, &model.PullSync{SeededAt: at, ListSyncedAt: at})
+	require.NoError(t, err)
+}
+
+func TestPullsV2Stale(t *testing.T) {
+	env := newEventsV2Env(t)
+	at := time.Now().Add(-pulls.StaleAfter).Unix()
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, Title: "Kept"}, at)
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	assert.Equal(t, []view.RepoError{{Repo: "me/mine", Code: "stale"}}, list.Errors, "not read for long")
+	require.Len(t, list.Items, 1, "still told")
+	assert.Equal(t, view.TimeAt(at), list.Items[0].SyncedAt)
+	assert.Equal(t, "open", list.Items[0].State)
+}
+
+// TestPullsV2ETag: a read of the forge that tells nothing new changes no
+// ETag, only when the pull requests were last read.
+func TestPullsV2ETag(t *testing.T) {
+	env := newEventsV2Env(t)
+	at := time.Now().Add(-5 * time.Minute).Unix()
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, Title: "Kept"}, at)
+	get := func(path, tag string) (int, string) {
+		header := userAuth(t, env.user)
+		header.Set("If-None-Match", tag)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.srv.URL+path, nil)
+		require.NoError(t, err)
+		req.Header = header
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		return resp.StatusCode, resp.Header.Get("ETag")
+	}
+	paths := []string{"/api/v2/pulls?repo=me/mine", "/api/v2/pulls/me/mine/3"}
+	tags := make(map[string]string)
+	for _, path := range paths {
+		var status int
+		status, tags[path] = get(path, "")
+		require.Equal(t, http.StatusOK, status)
+	}
+	_, err := env.store.PullSyncSave(env.mine, &model.PullSync{SeededAt: at, ListSyncedAt: at + 60})
+	require.NoError(t, err)
+	for _, path := range paths {
+		status, _ := get(path, tags[path])
+		assert.Equal(t, http.StatusNotModified, status, path)
+	}
+}
+
+// TestPullsV2NotActive: the pull requests of a repo not active are not read:
+// it is told so, not as warming, which it would be for ever, and those kept
+// are not told open.
+func TestPullsV2NotActive(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, Title: "Kept"}, time.Now().Unix())
+	env.keepPull(t, model.Pull{Number: 4, State: model.PullMerged, Title: "Ended"}, time.Now().Unix())
+	env.mine.IsActive = false
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	assert.Empty(t, list.Items)
+	assert.Zero(t, list.Counts.Total)
+	assert.Equal(t, []view.RepoError{{Repo: "me/mine", Code: "inactive"}}, list.Errors)
+	assert.Equal(t, "unknown", fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3").Pull.State)
+	assert.Equal(t, "merged", fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/4").Pull.State)
+}
+
+// TestPullsV2Unlisted: a pull request the lists leave out while the forge does
+// not tell how it ended keeps the time it was last told of, and makes the list
+// stale once that is long ago.
+func TestPullsV2Unlisted(t *testing.T) {
+	env := newEventsV2Env(t)
+	now := time.Now().Unix()
+	last := now - 5*60
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, Title: "Listed", SyncedAt: 1}, now)
+	env.keepPull(t, model.Pull{Number: 4, State: model.PullOpen, Title: "Left out", SyncedAt: 1, UnlistedAt: last}, now)
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	require.Len(t, list.Items, 2)
+	synced := map[int64]string{list.Items[0].Number: list.Items[0].SyncedAt, list.Items[1].Number: list.Items[1].SyncedAt}
+	assert.Equal(t, map[int64]string{3: view.TimeAt(now), 4: view.TimeAt(last)}, synced)
+	assert.Empty(t, list.Errors)
+
+	old := now - int64(pulls.StaleAfter/time.Second)
+	env.keepPull(t, model.Pull{Number: 5, State: model.PullOpen, Title: "Left out long ago", UnlistedAt: old}, now)
+	list = fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	assert.Len(t, list.Items, 3, "still told")
+	assert.Equal(t, []view.RepoError{{Repo: "me/mine", Code: "stale"}}, list.Errors)
+}
+
+// TestPullsV2PermissionTaken: the pull requests kept are told by the user's
+// permission of now, whatever they read before.
+func TestPullsV2PermissionTaken(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, Title: "Kept"}, time.Now().Unix())
+	env.withBoard(t)
+	require.Len(t, fetchJSON[view.PullList](t, env, "/api/v2/pulls").Items, 1)
+	fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3")
+
+	env.perm(t, env.mine, false)
+	assert.Empty(t, fetchJSON[view.PullList](t, env, "/api/v2/pulls").Items)
+	for _, path := range []string{"/api/v2/pulls?repo=me/mine", "/api/v2/pulls/me/mine/3"} {
+		resp := env.fetch(t, path)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, path)
+	}
 }
 
 func TestPullsV2OfTheUsersRepos(t *testing.T) {
@@ -305,6 +476,38 @@ func TestPullV2NotOpen(t *testing.T) {
 	}
 }
 
+// TestPullV2Ended: a pull request that was open keeps its page once it is
+// not, with how it ended, and leaves the list.
+func TestPullV2Ended(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	require.Len(t, env.pulls(t, "/api/v2/pulls?repo=me/mine").Items, 3)
+
+	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) { return nil, nil }
+	env.syncPulls(t, map[int64]*forge_types.PullRequest{
+		10: {PullRequest: model.PullRequest{Index: "10", Title: "Fix the join", HeadSHA: "c3", UpdatedAt: 600}, State: model.PullMerged, MergedAt: 600, ClosedAt: 600},
+		11: {PullRequest: model.PullRequest{Index: "11", Title: "Bump a pin", HeadSHA: "c9", UpdatedAt: 600}, State: model.PullClosed, ClosedAt: 600},
+	})
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	require.Len(t, list.Items, 1)
+	assert.EqualValues(t, 12, list.Items[0].Number, "the forge does not tell how it ended: open still")
+	for number, state := range map[int]string{10: "merged", 11: "closed", 12: "open"} {
+		d := fetchJSON[view.PullDetail](t, env, fmt.Sprintf("/api/v2/pulls/me/mine/%d", number))
+		assert.Equal(t, state, d.Pull.State, number)
+		assert.NotEmpty(t, d.Pull.SyncedAt, number)
+	}
+	merged := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/10")
+	assert.Len(t, merged.Commits, 3, "with its pipelines")
+
+	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) {
+		return []*model.PullRequest{{Index: "12", Title: "Spill", Author: "me", Draft: true, HeadSHA: "d1", UpdatedAt: 700}}, nil
+	}
+	env.syncPulls(t, nil)
+	draft := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/12")
+	assert.Equal(t, "open", draft.Pull.State)
+	assert.True(t, draft.Pull.Draft)
+}
+
 // TestPullV2NestedOwner: the owner of a repo may hold slashes, as GitLab's
 // groups do.
 func TestPullV2NestedOwner(t *testing.T) {
@@ -317,9 +520,6 @@ func TestPullV2NestedOwner(t *testing.T) {
 	env.perm(t, nested, true)
 	ok := model.StatusSuccess
 	p := env.makePipeline(t, nested, pullPipeline("5", "n1", ok), wf{"build", ok})
-	env.forgePulls = func(*model.Repo) ([]*model.PullRequest, error) {
-		return []*model.PullRequest{{Index: "5", Author: "me", HeadSHA: "n1"}}, nil
-	}
 	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/grp/sub/proj/5")
 	assert.Equal(t, "grp/sub/proj", d.Pull.Repo)
 	require.NotNil(t, d.Pull.Head)

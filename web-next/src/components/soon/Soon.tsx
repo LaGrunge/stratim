@@ -16,6 +16,7 @@
 // and the page of an address that leads nowhere.
 import { Link } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
+import { ScreenTitle } from '../Sign';
 import './Soon.css';
 
 export const SECTIONS = {
@@ -39,8 +40,8 @@ export function Soon({ section }: { section: SectionKey }) {
   const s = SECTIONS[section];
   return (
     <div className="soon">
-      <div className="soon-hd">
-        <h1>{s.title}</h1>
+      <div className="phd">
+        <ScreenTitle icon={s.icon}>{s.title}</ScreenTitle>
       </div>
       <div className="soon-card">
         <span className="soon-ic">

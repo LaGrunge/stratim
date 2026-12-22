@@ -27,9 +27,11 @@ import { useChosenScope } from '../../lib/prefs';
 import { useReport } from '../../lib/useReport';
 import { Find, useUrlText } from '../filters/Find';
 import { Pick } from '../filters/Pick';
-import { Period, Repos } from '../filters/ReportMenus';
+import { OnlyRepos } from '../filters/OnlyRepos';
+import { Period } from '../filters/Period';
 import { Icon } from '../glyphs';
 import { ReportBody } from '../Report';
+import { ScreenTitle } from '../Sign';
 import { FlakesView } from './FlakesView';
 import { How } from './How';
 
@@ -59,6 +61,7 @@ export function FlakesPage() {
   const now = useClock(30_000);
   const onSearch = (patch: Partial<FlakesSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
+  const onRepo = (repo: string[] | undefined) => onSearch({ repo, ...NO_CHOICE });
   // the switcher of the rail chose others: what was chosen among those before is not of these
   const shown = useRef(scope);
   const named = search.repo !== undefined;
@@ -87,7 +90,7 @@ export function FlakesPage() {
   return (
     <div className="fk">
       <header className="phd">
-        <h1>Flakes</h1>
+        <ScreenTitle icon="flakes">Flakes</ScreenTitle>
         <p>Steps that failed and passed on the same code</p>
         <How of="rule" />
         <div className="keys" aria-hidden="true">
@@ -102,7 +105,7 @@ export function FlakesPage() {
       </header>
       <div className="filter-bar" role="toolbar" aria-label="Filters">
         <Period days={days} onChange={(d) => onSearch({ days: d, day: undefined })} />
-        <Repos value={search.repo} shown={scope ?? []} onChange={(repo) => onSearch({ repo, ...NO_CHOICE })} />
+        <OnlyRepos repos={search.repo} onChange={onRepo} />
         <Pick
           label="Workflow"
           value={workflow}
@@ -139,7 +142,7 @@ export function FlakesPage() {
         className="fk-body"
         testid="flakes"
       >
-        {(f) => <FlakesView f={f} search={search} asked={asked} now={now} onSearch={onSearch} />}
+        {(f) => <FlakesView f={f} search={search} asked={asked} now={now} onSearch={onSearch} onRepo={onRepo} />}
       </ReportBody>
     </div>
   );

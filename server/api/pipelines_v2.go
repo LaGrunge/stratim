@@ -46,7 +46,8 @@ import (
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo			query	string	true	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
 //	@Param			number			query	int		false	"the number of a pipeline, of the one repo given"
-//	@Param			branch			query	string	false	"the branch"
+//	@Param			branch			query	string	false	"the branch, by its whole name, as the forge tells it: of a pull request, the one it goes into on GitHub, Gitea and Forgejo"
+//	@Param			branch_contains	query	string	false	"a part of the name of a branch, whatever its case: the pull requests from the branches with it, and the pipelines of them that are not of a pull request"
 //	@Param			commit			query	string	false	"a sha or its start, 4 hex digits at least"
 //	@Param			pull_request	query	string	false	"the number of a pull request"
 //	@Param			status			query	string	false	"statuses, separated by commas"
@@ -61,6 +62,7 @@ func PipelinesV2(views *view.Service) gin.HandlerFunc {
 			Repos: queryList(c, "repo"), Branch: c.Query("branch"), Commit: c.Query("commit"),
 			PullRequest: c.Query("pull_request"), Events: queryList(c, "event"), Author: c.Query("author"),
 			Number: c.Query("number"), Cron: c.Query("cron"), Cursor: c.Query("cursor"),
+			BranchContains: strings.TrimSpace(c.Query("branch_contains")),
 		}
 		for _, value := range c.QueryArray("status") {
 			for status := range strings.SplitSeq(value, ",") {

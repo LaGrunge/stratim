@@ -38,6 +38,22 @@ services:
     - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
+- environment:
+    ROOT_ACCESS_KEY: test
+    ROOT_SECRET_KEY: test-secret
+    VGW_BACKEND: posix
+    VGW_BACKEND_ARG: /srv
+  image: docker.io/versity/versitygw:v1.12.0
+  name: s3
+  ports:
+  - "7070"
+  when:
+  - path:
+    - .woodpecker/test.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - server/blob/**
+    - go.*
 steps:
 - commands:
   - go mod vendor
@@ -159,6 +175,24 @@ steps:
   - vendor
   image: docker.io/golang:1.27
   name: test
+  when:
+  - path:
+    - .woodpecker/test.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - .golangci.yaml
+    - '**/*.go'
+    - go.*
+    - pipeline/schema/**
+    - cmd/server/testdata/**
+    - Makefile
+    - codecov.yaml
+- commands:
+  - go test -timeout 300s -tags test ./server/pulls
+  depends_on:
+  - vendor
+  image: docker.io/golang:1.27
+  name: test-pull-rules
   when:
   - path:
     - .woodpecker/test.jsonnet
@@ -301,6 +335,26 @@ steps:
     - cmd/server/testdata/**
     - Makefile
     - codecov.yaml
+- commands:
+  - timeout 120 bash -c 'until (exec 3<>/dev/tcp/s3/7070) 2>/dev/null; do sleep 1;
+    done'
+  - go test -race -timeout 120s -tags test ./server/blob/...
+  depends_on:
+  - vendor
+  environment:
+    AWS_ACCESS_KEY_ID: test
+    AWS_SECRET_ACCESS_KEY: test-secret
+    STRATIM_TEST_S3_ENDPOINT: http://s3:7070
+    STRATIM_TEST_SMALL_DIR: /dev/shm
+  image: docker.io/golang:1.27
+  name: test-blob-s3
+  when:
+  - path:
+    - .woodpecker/test.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - server/blob/**
+    - go.*
 - depends_on:
   - test
   - mariadb

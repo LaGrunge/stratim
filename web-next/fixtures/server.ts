@@ -529,6 +529,7 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
   const triggers = new Set(all_('event'));
   for (const t of triggers) if (!TRIGGERS.includes(t)) return bad('event');
   const branch = q.get('branch') ?? '';
+  const contains = (q.get('branch_contains') ?? '').trim().toLowerCase();
   const author = q.get('author') ?? '';
   const pr = q.get('pull_request') ?? '';
   const number = q.get('number');
@@ -542,7 +543,11 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
         (number === null || p.number === Number(number)) &&
         (!statuses.size || statuses.has(p.status)) &&
         (!triggers.size || triggers.has(p.trigger)) &&
-        (!branch || p.branch === branch || p.source_branch === branch) &&
+        (!branch || p.branch === branch) &&
+        (!contains ||
+          ((p.trigger.startsWith('pull_request') ? p.source_branch : p.branch) ?? '')
+            .toLowerCase()
+            .includes(contains)) &&
         (!author || p.author === author) &&
         (!pr || p.pull_request === pr),
     )

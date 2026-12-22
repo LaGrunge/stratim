@@ -1,0 +1,164 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// A screen looks the same whatever was open before it: the stylesheets of a
+// screen stay after it is left, and must say nothing about the others. For
+// every two screens the computed style of every element after the way from one
+// to the other is compared with that of the screen opened by its address.
+import { test, expect, type Page } from '@playwright/test';
+
+const P = '/r/mariadb-corporation/mariadb-columnstore-engine';
+/** The failed step of #4518 with an MTR log: it has the Tests tab. */
+const STEP = `${P}/p/4518?step=${9118000 + 36 + 12}`;
+
+const SCREENS: { name: string; at: string; tab?: string; ready: string }[] = [
+  { name: 'Actions', at: '/', ready: '.act .pr .btn' },
+  { name: 'Pull requests', at: '/pulls', ready: '.pulls .it' },
+  { name: 'Main', at: '/main', ready: '.mn .hr' },
+  { name: 'Pipelines', at: '/pipelines', ready: '.prow .num' },
+  { name: 'Flakes', at: '/flakes', ready: '.fk .rk button.r' },
+  { name: 'the map of Flakes', at: '/flakes?view=map&step=1', ready: '.fk .cls button.cl' },
+  { name: 'Stats', at: '/stats', ready: '.ans' },
+  { name: 'a pull request', at: P + '/pull/3312', ready: '.mx' },
+  { name: 'a pipeline', at: P + '/p/4518', ready: '.wf .st i' },
+  { name: 'the log of a step', at: STEP, tab: 'Log', ready: '.ln .x' },
+  { name: 'the tests of a step', at: STEP, tab: 'Tests', ready: '.tt-row' },
+  { name: 'the details of a step', at: STEP, tab: 'Details', ready: '.step-details' },
+  { name: 'a screen to come', at: '/team', ready: '.soon-card' },
+];
+
+type Answer = { status: number; body: Buffer; contentType: string | undefined };
+/** The answers of the server, the same for every visit: what is compared differs by the way alone. */
+const answers = new Map<string, Answer>();
+const NOW = Date.now();
+
+async function still(page: Page) {
+  await page.clock.setFixedTime(NOW);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/v2/**', async (route) => {
+    const url = route.request().url();
+    if (url.includes('/events')) return route.abort();
+    let a = answers.get(url);
+    if (!a) {
+      const r = await route.fetch();
+      a = { status: r.status(), body: await r.body(), contentType: r.headers()['content-type'] };
+      answers.set(url, a);
+    }
+    await route.fulfill(a);
+  });
+}
+
+/** Opens a screen: by its address, or from the page that is open. */
+async function open(page: Page, s: (typeof SCREENS)[number], inApp: boolean) {
+  if (inApp) await page.evaluate((to) => history.pushState({}, '', to), s.at);
+  else await page.goto(s.at);
+  if (s.tab) await page.getByRole('tab', { name: s.tab }).click();
+  await page.mouse.move(0, 0);
+  await page.locator(s.ready).first().waitFor();
+  // nothing moves, nothing is under the mouse or in focus, all is read
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    (document.activeElement as HTMLElement | null)?.blur();
+    let was = '';
+    for (let same = 0; same < 3; ) {
+      await new Promise((r) => setTimeout(r, 20));
+      document.getAnimations().forEach((a) => a.finish());
+      const is = document.body.innerHTML;
+      same = is === was ? same + 1 : 0;
+      was = is;
+    }
+  });
+}
+
+/** Every element with its computed style, and those of what CSS puts in it: in full, or as a number of each. */
+const styles = (page: Page, full: boolean) =>
+  page.evaluate((full) => {
+    const hash = (s: string) => {
+      let h = 0;
+      for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+      return String(h);
+    };
+    const names = [...getComputedStyle(document.body)]
+      // the place of a breath in its beat is the moment's (glyphs.tsx)
+      .filter((name) => name !== 'animation-delay');
+    const out: { of: string; css: string }[] = [];
+    for (const e of document.body.querySelectorAll('*')) {
+      const of = e.tagName.toLowerCase() + [...e.classList].map((c) => '.' + c).join('');
+      for (const part of [undefined, '::before', '::after']) {
+        const cs = getComputedStyle(e, part);
+        if (part && cs.content === 'none') continue;
+        // not cssText: of a computed style it is empty
+        let css = '';
+        // the place of a breath in its beat is the moment's (glyphs.tsx)
+        for (const name of names) css += name + ': ' + cs.getPropertyValue(name) + ';\n';
+        out.push({ of: of + (part ?? ''), css: full ? css : hash(css) });
+      }
+    }
+    return out;
+  }, full);
+
+type Styles = Awaited<ReturnType<typeof styles>>;
+
+/** What differs, in words: the element, and its properties by the way and by the address. */
+function differences(way: Styles, address: Styles): string[] {
+  const out: string[] = [];
+  if (way.map((e) => e.of).join() !== address.map((e) => e.of).join())
+    out.push(`other elements: ${way.length} by the way, ${address.length} by the address`);
+  way.forEach((e, i) => {
+    const want = address[i];
+    if (!want || want.of !== e.of || want.css === e.css) return;
+    const of = (css: string) => new Set(css.split(';\n'));
+    const [a, b] = [of(e.css), of(want.css)];
+    out.push(`${e.of}: ${[...a].filter((d) => !b.has(d)).join('; ')} | ${[...b].filter((d) => !a.has(d)).join('; ')}`);
+  });
+  return out;
+}
+
+const direct = new Map<string, Styles>();
+/** The stylesheets of the screens that were left: the tabs of a step share theirs, and one of them does. */
+const left = new Set<string>();
+
+test.describe('a screen looks as when opened by its address', () => {
+  test.beforeAll(async ({ browser }) => {
+    const page = await browser.newPage();
+    await page.request.post('/__fixture/reset');
+    await still(page);
+    for (const s of SCREENS) {
+      await open(page, s, false);
+      direct.set(s.name, await styles(page, false));
+      expect((await styles(page, true))[0]!.css).toContain('display: ');
+    }
+    await page.close();
+  });
+
+  for (const from of SCREENS)
+    test('after ' + from.name, async ({ page }) => {
+      await still(page);
+      await open(page, from, false);
+      const sheets = await page.evaluate(() => [...document.styleSheets].map((x) => x.href).join());
+      test.skip(left.has(sheets), 'its stylesheets are those of a screen before');
+      left.add(sheets);
+      for (const to of SCREENS.filter((s) => s !== from)) {
+        await open(page, from, false);
+        await open(page, to, true);
+        const way = await styles(page, false);
+        if (JSON.stringify(way) === JSON.stringify(direct.get(to.name))) continue;
+        // both once more, in full, to say what differs
+        const inFull = await styles(page, true);
+        await open(page, to, false);
+        const differs = differences(inFull, await styles(page, true));
+        expect.soft(differs.slice(0, 12), `${from.name} → ${to.name}, ${differs.length} in all`).toEqual([]);
+      }
+    });
+});

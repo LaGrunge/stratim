@@ -679,6 +679,7 @@ export interface PullView {
   since?: string;
   source_branch?: string;
   state?: string;
+  synced_at?: string;
   target_branch?: string;
   title?: string;
   updated_at?: string;
@@ -1186,6 +1187,7 @@ export interface Paths {
         repo: string;
         number?: number;
         branch?: string;
+        branch_contains?: string;
         commit?: string;
         pull_request?: string;
         status?: string;

@@ -134,7 +134,7 @@ func (s *Service) flakeFailures(from store.Store, failures []*model.FlakeFailure
 		v := FlakeFailureView{
 			FlakyStepID: f.SeriesID, RepoID: repo.ID, Repo: repo.FullName, Workflow: of.Workflow, Matrix: of.Matrix, Name: of.Step, Outcome: string(f.Outcome),
 			FailedAt: TimeAt(f.Finished), Trigger: string(f.Event), PullRequest: f.PullRequest, Branch: f.Branch, Commit: f.Commit,
-			Run: f.Run, Runs: runs[f.StepID],
+			Run: runs[f.StepID].Run, Runs: runs[f.StepID].Runs,
 		}
 		line := 0
 		if cause := causes[f.StepID]; cause != nil {

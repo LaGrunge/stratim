@@ -55,7 +55,7 @@ function draw(
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <RouterContextProvider router={router as never}>
-        <FlakesView f={f} search={search} asked={asked} now={NOW} onSearch={() => {}} />
+        <FlakesView f={f} search={search} asked={asked} now={NOW} onSearch={() => {}} onRepo={() => {}} />
       </RouterContextProvider>
     </QueryClientProvider>,
   );
