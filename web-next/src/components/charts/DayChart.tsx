@@ -279,28 +279,31 @@ function Tip({ d, x, y, ...p }: DayChartProps & { d: number; x: number; y: numbe
 const DayTable = memo(function DayTable(p: DayChartProps) {
   const heads = linesOf(p, 0).map(([name]) => name);
   return (
-    <table className="vh">
-      <caption>{p.whole.name} by day</caption>
-      <thead>
-        <tr>
-          <th>Day</th>
-          {heads.map((h) => (
-            <th key={h}>{h}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {p.dates.map((date, d) => (
-          <tr key={date}>
-            <th>{dayName(date)}</th>
-            {d < p.counted ? (
-              <td colSpan={heads.length}>not counted in full</td>
-            ) : (
-              linesOf(p, d).map(([name, v]) => <td key={name}>{v}</td>)
-            )}
+    // hidden by a box around it: the caption is outside of the box of its table
+    <div className="vh">
+      <table>
+        <caption>{p.whole.name} by day</caption>
+        <thead>
+          <tr>
+            <th>Day</th>
+            {heads.map((h) => (
+              <th key={h}>{h}</th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {p.dates.map((date, d) => (
+            <tr key={date}>
+              <th>{dayName(date)}</th>
+              {d < p.counted ? (
+                <td colSpan={heads.length}>not counted in full</td>
+              ) : (
+                linesOf(p, d).map(([name, v]) => <td key={name}>{v}</td>)
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 });

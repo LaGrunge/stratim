@@ -58,6 +58,7 @@ export function Avatar({
         src={url}
         width={px}
         height={px}
+        style={size ? { width: size, height: size } : undefined}
         alt=""
         title={login}
         loading="lazy"

@@ -25,6 +25,7 @@
     border-bottom: 1px solid var(--line);
     flex: none;
     min-width: 0;
+    flex-wrap: wrap;
   }
   .fl {
     height: 34px;
@@ -64,7 +65,9 @@
     color: var(--run-ink);
   }
   .fb-url {
-    margin-left: auto;
+    /* what room is left, never a line of its own */
+    flex: 1 1 0;
+    justify-content: flex-end;
     font: 450 13px/18px var(--mono);
     color: var(--ink3);
     display: flex;
