@@ -1,0 +1,47 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "dh_install",
+      "title": "dh_install: 1 file not found: usr/lib/a.so",
+      "line": 11,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 11,
+          "text": "dh_install: warning: Cannot find (any matches for) \"usr/lib/a.so\" (tried in ., debian/tmp)"
+        },
+        {
+          "n": 12,
+          "text": "dh_install: error: missing files, aborting"
+        }
+      ]
+    },
+    {
+      "kind": "debhelper",
+      "title": "dh_install: error: missing files, aborting",
+      "line": 12,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 10,
+          "text": "+ dh_install"
+        },
+        {
+          "n": 11,
+          "text": "dh_install: warning: Cannot find (any matches for) \"usr/lib/a.so\" (tried in ., debian/tmp)"
+        },
+        {
+          "n": 12,
+          "text": "dh_install: error: missing files, aborting"
+        }
+      ]
+    }
+  ],
+  "line_count": 12,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

@@ -51,9 +51,22 @@ export function listed(results: readonly TestResult[], search = ''): TestResult[
     .map(({ r }) => r);
 }
 
-/** "467 tests · 455 passed · 1 failed · 1 flaky · 9 skipped · 1 disabled · 6m 12s": the counts not 0. */
+/**
+ * The name of a test in two: its suite, or the package of a Go test, and
+ * the test. A Go package has dots and slashes, and so do names of subtests;
+ * a package that failed itself has no test.
+ */
+export function splitName(r: Pick<TestResult, 'name' | 'framework'>): [string, string] {
+  const go = r.framework === 'gotest';
+  const i = go ? r.name.search(/\.(Test|Example|Fuzz|Benchmark)/) : r.name.lastIndexOf('.');
+  return i > 0 ? [r.name.slice(0, i + 1), r.name.slice(i + 1)] : ['', r.name];
+}
+
+/** "467 tests · 455 passed · 1 failed · 1 flaky · 9 skipped · 1 disabled · 6m 12s": the counts not 0; of a log that does not list all that passed, no total. */
 export function countsText(c: TestCounts): string {
   const parts = [`${num(c.total)} ${c.total === 1 ? 'test' : 'tests'}`, `${num(c.passed)} passed`];
+  if (c.passed_unlisted) parts.splice(0, 2, ...(c.passed ? [`${num(c.passed)} listed as passed`] : []));
+  if (c.passed_unlisted && !c.failed) parts.push('none failed');
   for (const [n, word] of [
     [c.failed, 'failed'],
     [c.flaky, 'flaky'],
@@ -108,6 +121,9 @@ export function historyText(runs: readonly TestRun[]): string {
   const passed = runs.filter((r) => r.status === 'passed').length;
   if (bad > 0) return `failed or flaky in ${num(bad)} of the last ${num(runs.length)}`;
   if (passed === runs.length) return `passed the last ${num(runs.length)}`;
+  const unknown = runs.filter((r) => r.status === 'unknown').length;
+  if (unknown === runs.length) return `not known to have run in the last ${num(runs.length)}`;
+  if (unknown > 0) return `passed ${num(passed)} of the last ${num(runs.length)}, not known to have run in the others`;
   // skipped or disabled in some: did not run there
   return `passed ${num(passed)} of the last ${num(runs.length)}, not run in the others`;
 }

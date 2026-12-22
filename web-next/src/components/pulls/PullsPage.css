@@ -39,31 +39,8 @@
     max-width: min(320px, 100%);
   }
   .pulls .find {
-    height: 34px;
     flex: 0 1 clamp(260px, 24vw, 420px);
     min-width: 180px;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 0 8px 0 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--inset);
-    color: var(--ink3);
-  }
-  .pulls .find:focus-within {
-    border-color: var(--accent);
-  }
-  .pulls .find input {
-    flex: 1;
-    min-width: 0;
-    outline: 0;
-    color: var(--ink);
-    font-size: 13.5px;
-  }
-  .pulls .find input::placeholder {
-    color: var(--ink3);
-    opacity: 1;
   }
   .pulls .pop-i {
     min-height: 34px;
@@ -110,15 +87,7 @@
   }
   .pulls .note .lnk {
     margin-left: auto;
-  }
-  .pulls .lnk {
-    color: var(--run-ink);
     white-space: nowrap;
-    cursor: pointer;
-  }
-  .pulls .lnk:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
 
   .pulls .tbl {
@@ -195,7 +164,7 @@
   /* a row, and the names of the columns over them */
   .pulls .rw {
     display: grid;
-    grid-template-columns: 18px 92px minmax(0, 1fr) 214px 132px 122px 54px 32px;
+    grid-template-columns: 144px 18px 92px minmax(0, 1fr) 214px 122px 32px;
     column-gap: 16px;
     align-items: center;
     padding: 0 10px 0 18px;
@@ -207,7 +176,9 @@
     border-top: 1px solid var(--line);
     white-space: nowrap;
   }
-  .pulls .cols .r {
+  /* since when has a column of its own only where the name has no room */
+  .pulls .rw .r {
+    display: none;
     text-align: right;
   }
   .pulls .rows {
@@ -303,6 +274,14 @@
     white-space: nowrap;
     overflow: hidden;
   }
+  .pulls .it .s .repo-n {
+    flex: none;
+    max-width: 30%;
+  }
+  .pulls .it .s .repo-n ~ span:not([class]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pulls .it .s .cl {
     color: var(--gold-ink);
     font-weight: 600;
@@ -357,18 +336,18 @@
     color: var(--ink3);
     margin-top: 3px;
   }
+  /* a row begins with a person: whose it is, and for how long it is so */
   .pulls .it .au {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 12px;
     min-width: 0;
-    color: var(--ink2);
-    font-size: 13.5px;
   }
-  .pulls .it .au .av {
-    flex: none;
+  .pulls .it .wo {
+    min-width: 0;
   }
-  .pulls .it .au .nm {
+  .pulls .it .nm {
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -388,7 +367,9 @@
   .pulls .it .ag {
     font: 450 13.5px/20px var(--mono);
     color: var(--ink3);
-    text-align: right;
+  }
+  .pulls .it .wo .ag {
+    margin-top: 3px;
   }
   .pulls .it .xp {
     width: 32px;
@@ -555,16 +536,13 @@
   .pulls .sk .rw + .rw {
     border-top: 1px solid var(--line);
   }
-  .pulls .sk i {
-    grid-column: 3 / -1;
-    height: 12px;
-    border-radius: 6px;
-    background: var(--s2);
+  .pulls .sk .t {
+    grid-column: 4 / -1;
   }
 
   @media (max-width: 1700px) {
     .pulls .rw {
-      grid-template-columns: 18px 88px minmax(0, 1fr) 176px 104px 114px 52px 32px;
+      grid-template-columns: 136px 18px 88px minmax(0, 1fr) 176px 114px 32px;
       column-gap: 14px;
     }
     /* no room for both: the cause says more than its step, which the title and the details tell */
@@ -589,11 +567,18 @@
   /* narrower: the author is a picture, whose title is the name */
   @media (max-width: 1360px) {
     .pulls .rw {
-      grid-template-columns: 18px 84px minmax(0, 1fr) 136px 24px 114px 46px 32px;
+      grid-template-columns: 28px 18px 84px minmax(0, 1fr) 136px 114px 46px 32px;
       column-gap: 12px;
     }
-    .pulls .it .au .nm {
+    .pulls .it .wo {
       display: none;
+    }
+    /* the count and the ETA say it */
+    .pulls .it .s .repo-n ~ .pb {
+      display: none;
+    }
+    .pulls .rw .r {
+      display: block;
     }
     .pulls .cols .au {
       visibility: hidden;

@@ -1,0 +1,51 @@
+# want: gotest
+# exit: 1
+# state: failure
+---
++ go test ./slow
+panic: test timed out after 1s
+	running tests:
+		TestSlow (1s)
+		TestSlow/inner (1s)
+
+goroutine 17 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2959 +0x34a
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x1726eba38008, {0x554bc7?, 0x1726eb97aaa0?}, 0x6db370)
+	/usr/local/go/src/testing/testing.go:2266 +0x4f2
+testing.runTests.func1(0x1726eba38008)
+	/usr/local/go/src/testing/testing.go:2742 +0x37
+testing.tRunner(0x1726eba38008, 0x1726eb97abc8)
+	/usr/local/go/src/testing/testing.go:2193 +0xea
+testing.runTests({0x55678b, 0xe}, {0x55801f, 0x13}, 0x1726eb8ac138, {0x6f69b0, 0x2, 0x2}, {0xc2c2cae4b2bf8d88, 0x3b9d0f95, ...})
+	/usr/local/go/src/testing/testing.go:2740 +0x510
+testing.(*M).Run(0x1726eba0a1e0)
+	/usr/local/go/src/testing/testing.go:2600 +0x6af
+main.main()
+	_testmain.go:48 +0x9b
+
+goroutine 8 [chan receive]:
+testing.(*T).Run(0x1726eba38488, {0x5543ae?, 0x4ed993?}, 0x6db418)
+	/usr/local/go/src/testing/testing.go:2266 +0x4f2
+example.com/ci/slow.TestSlow(0x1726eba38488?)
+	/src/slow/p_test.go:4 +0x26
+testing.tRunner(0x1726eba38488, 0x6db370)
+	/usr/local/go/src/testing/testing.go:2193 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2258 +0x4d4
+
+goroutine 9 [sleep]:
+time.Sleep(0xdf8475800)
+	/usr/local/go/src/runtime/time.go:368 +0x165
+example.com/ci/slow.TestSlow.func1(0x1726eba386c8?)
+	/src/slow/p_test.go:4 +0x1d
+testing.tRunner(0x1726eba386c8, 0x6db418)
+	/usr/local/go/src/testing/testing.go:2193 +0xea
+created by testing.(*T).Run in goroutine 8
+	/usr/local/go/src/testing/testing.go:2258 +0x4d4
+FAIL	example.com/ci/slow	1.005s
+FAIL

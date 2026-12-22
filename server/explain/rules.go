@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 // The rules match on plain substrings and prefixes; the few regular
@@ -42,6 +43,7 @@ var rules = []rule{
 	{"timeout", timeout},
 	{"error", stepError},
 	{"mtr", mtr},
+	{testparse.GoTest, goTest},
 	{"panic", goPanic},
 	{"gtest", gtest},
 	{"crash", crash},
@@ -294,6 +296,7 @@ func mtr(in *Input) *Cause {
 			}
 		}
 	}
+	flaky := in.flaky("mtr")
 	first := -1
 	for i, l := range in.Lines {
 		if allPassed {
@@ -307,6 +310,11 @@ func mtr(in *Input) *Cause {
 			continue
 		}
 		if passedOnRetry(in, i) {
+			continue
+		}
+		// the lines looked at may lack the retry; of a test the run lists as
+		// failing there was none, though a later run may have passed it
+		if len(failing) == 0 && flaky[mtrTest(l.Text)] {
 			continue
 		}
 		first = i
@@ -351,10 +359,13 @@ func mtr(in *Input) *Cause {
 }
 
 // passedOnRetry tells whether the MTR test that failed at line i passed when
-// it was run again.
+// it was run again, in the same run of MTR.
 func passedOnRetry(in *Input, i int) bool {
 	test := mtrTest(in.Lines[i].Text)
 	for _, l := range in.Lines[i+1:] {
+		if mtrRunStart(l.Text) || strings.HasPrefix(l.Text, "Completed: ") {
+			return false
+		}
 		if strings.Contains(l.Text, "[ retry-pass ]") && mtrTest(l.Text) == test {
 			return true
 		}
@@ -400,6 +411,106 @@ func lastIndex(in *Input, match func(string) bool) int {
 		}
 	}
 	return -1
+}
+
+// goTest is the first test of go test that failed, as the tests of a step
+// are read, with the first assertion that failed of it: a package that did
+// not build is one too. A test that passed when run again is no cause. Of a
+// log not read through whose tests are not in the store yet, the lines
+// looked at tell it, less surely.
+func goTest(in *Input) *Cause {
+	rep, confidence := in.report(testparse.GoTest), High
+	if !in.TestsRead {
+		p := testparse.NewGoTest()
+		var buf []byte
+		for _, l := range in.Lines {
+			buf = append(buf[:0], l.Text...)
+			p.Line(l.N, buf)
+		}
+		rep, confidence = p.Report(), Medium
+	}
+	if rep == nil {
+		return nil
+	}
+	var first *testparse.Result
+	failed := 0
+	for i := range rep.Results {
+		if rep.Results[i].Status == testparse.Failed {
+			failed++
+			if first == nil {
+				first = &rep.Results[i]
+			}
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	title := "go test: " + goShortName(first.Name) + " failed" + more(failed-1)
+	if first.Message != "" {
+		// what testify says of every error leaves the error no room
+		title += ": " + strings.Replace(first.Message, "Received unexpected error: ", "", 1)
+	}
+	return &Cause{Title: title, Line: first.Line, Confidence: confidence, Excerpt: goExcerpt(in, first)}
+}
+
+// goExcerpt are the lines that show a failed test: its result, then its
+// message on, without what it logged before it. A message far from what
+// looks like a cause is not in the lines kept of a long log: it is then
+// given as the test's results tell it.
+func goExcerpt(in *Input, res *testparse.Result) []Line {
+	var excerpt []Line
+	from := res.Line
+	if res.MessageLine > 0 {
+		if i, ok := in.at(res.Line); ok {
+			excerpt = append(excerpt, in.Lines[i])
+		}
+		from = res.MessageLine
+	}
+	at, ok := in.at(from)
+	if !ok {
+		if res.Message != "" && !in.TestsKept {
+			excerpt = append(excerpt, Line{N: from, Text: res.Message})
+		}
+		return excerpt
+	}
+	excerpt = append(excerpt, in.Lines[at])
+	// of the output of a test that comes before its result, as with -v,
+	// the result ends it
+	indented := res.MessageLine > 0 && strings.HasPrefix(in.Lines[at].Text, " ")
+	verbose := res.MessageLine == 0 && strings.HasPrefix(in.Lines[at].Text, " ") && !goResult(in.Lines[at].Text)
+	for i := at + 1; i < len(in.Lines) && len(excerpt) < maxExcerptLines; i++ {
+		t := in.Lines[i].Text
+		if strings.HasPrefix(t, "{") || strings.TrimSpace(t) == "" {
+			continue // of the log of a server the tests run
+		}
+		if goResult(t) {
+			if verbose {
+				excerpt = append(excerpt, in.Lines[i])
+			}
+			break
+		}
+		if indented && t[0] != ' ' && t[0] != '\t' {
+			continue // not of the test, whose output is indented
+		}
+		excerpt = append(excerpt, in.Lines[i])
+	}
+	return excerpt
+}
+
+// goResult tells a line of go test about another test, or a package.
+var goResult = containsAny("--- FAIL: ", "--- PASS: ", "--- SKIP: ", "=== RUN ", "FAIL\t", "ok  \t")
+
+// goShortName is a test of go test with the last part of its package's path
+// alone: "store.TestA/x" of "example.com/ci/store.TestA/x".
+func goShortName(name string) string {
+	pkg, test, _ := testparse.CutGoTest(name)
+	if test == "" {
+		return pkg // a package that failed is told whole
+	}
+	if base := path.Base(pkg); pkg != "" {
+		return base + "." + test
+	}
+	return test
 }
 
 // goroutineWithin tells whether a goroutine trace starts within n lines

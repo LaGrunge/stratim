@@ -17,58 +17,58 @@
 /* The step bar of the pipeline page (StepBar.tsx). */
 @layer components {
   /* step summary bar */
-  .sum {
+  .ppl .sum {
     margin-top: 18px;
     padding: 16px 0 18px;
     border-top: 1px solid var(--line);
   }
   /* a step is open: the bar alone, thin, under the one-line header */
-  .sum.compact {
+  .ppl .sum.compact {
     margin-top: 10px;
     padding: 0 0 10px;
     border-top: 0;
   }
-  .sum.compact .bar {
+  .ppl .sum.compact .bar {
     height: 4px;
   }
-  .bar {
+  .ppl .bar {
     display: flex;
     gap: 3px;
     height: 8px;
   }
-  .bar i {
+  .ppl .bar i {
     display: block;
     border-radius: 2px;
     background: var(--ok-q);
     transition: flex-grow 0.3s;
   }
-  .bar i.fail {
+  .ppl .bar i.fail {
     background: var(--fail);
   }
-  .bar i.killed {
+  .ppl .bar i.killed {
     background: var(--ink);
   }
-  .bar i.flaky {
+  .ppl .bar i.flaky {
     background: var(--flaky);
   }
-  .bar i.skip {
+  .ppl .bar i.skip {
     background: var(--ink3);
     opacity: 0.5;
   }
-  .bar i.run {
+  .ppl .bar i.run {
     background: var(--run);
   }
-  .bar i.pend,
-  .bar i.unknown {
+  .ppl .bar i.pend,
+  .ppl .bar i.unknown {
     background: var(--line2);
   }
-  .chips {
+  .ppl .chips {
     display: flex;
     gap: 6px;
     margin-top: 12px;
     align-items: center;
   }
-  .chip {
+  .ppl .chip {
     height: 30px;
     padding: 0 11px 0 9px;
     border-radius: 8px;
@@ -78,25 +78,25 @@
     color: var(--ink2);
     border: 1px solid transparent;
   }
-  .chip b {
+  .ppl .chip b {
     color: var(--ink);
     font-weight: 650;
   }
-  .chip.on {
+  .ppl .chip.on {
     background: var(--fail-t);
     border-color: var(--fail-l);
   }
-  .chip.tests-entry {
+  .ppl .chip.tests-entry {
     margin-left: 10px;
     gap: 6px;
     border-color: var(--line);
     cursor: pointer;
   }
-  .chip.tests-entry:hover {
+  .ppl .chip.tests-entry:hover {
     color: var(--ink);
     border-color: var(--ink3);
   }
-  .chips .r {
+  .ppl .chips .r {
     margin-left: auto;
     color: var(--ink3);
     font-size: 13.5px;

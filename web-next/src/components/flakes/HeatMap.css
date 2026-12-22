@@ -1,0 +1,217 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The steps by days. */
+@layer components {
+  .fk .hm {
+    --name: 280px;
+    --tot: 76px;
+    padding: 14px 20px;
+  }
+  .fk .hr {
+    contain: content; /* a day drawn again is not the whole map painted again */
+    display: grid;
+    grid-template-columns: var(--name) minmax(0, 1fr) var(--tot);
+    column-gap: 14px;
+    align-items: center;
+    min-height: 48px;
+    border-radius: 10px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    text-align: left;
+  }
+  .fk button.hr {
+    width: calc(100% + 16px);
+    cursor: pointer;
+  }
+  .fk button.hr:hover {
+    background: color-mix(in srgb, var(--s2) 40%, transparent);
+  }
+  .fk .hr.on {
+    background: var(--sel-bg);
+    box-shadow: inset 0 0 0 1px var(--sel-line);
+  }
+  .fk .hh {
+    min-height: 46px;
+    font-size: 13px;
+    color: var(--ink3);
+    align-items: end;
+    padding-bottom: 6px;
+  }
+  .fk .hh b {
+    font-weight: 500;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .fk .hh s {
+    text-decoration: none;
+  }
+  .fk .ws {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .fk :is(.ds, .wc) {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .fk .ds i {
+    font: 450 12.5px/18px var(--mono);
+    color: var(--ink2);
+    text-align: center;
+  }
+  .fk .ds .we {
+    color: var(--ink3);
+  }
+  .fk .wc i {
+    height: 38px;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    position: relative;
+  }
+  .fk .wc i.at {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .fk .wc b {
+    font: 650 14px/1 var(--sans);
+  }
+  .fk .wc .c-f3 {
+    color: var(--on-accent);
+  }
+  :root:is([data-theme='porcelain'], [data-theme='linen']) .fk .wc .c-f2 {
+    color: var(--on-accent);
+  }
+  .fk .wc b + .g {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    stroke: var(--s1);
+  }
+  .fk .tot {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .fk .tot b {
+    font: 650 16px/1 var(--sans);
+  }
+  .fk .tot small {
+    font-size: 13px;
+    color: var(--ink3);
+    width: 36px;
+    text-align: right;
+  }
+  .fk .lgd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    font-size: 13px;
+    color: var(--ink2);
+    padding-top: 14px;
+    margin-top: 8px;
+    border-top: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .fk .lgd span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .fk .lgd i {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+  }
+  .fk .lgd em {
+    margin-left: auto;
+    font-style: normal;
+    color: var(--ink3);
+  }
+  @container (max-width: 1100px) {
+    .fk .hm {
+      --name: 230px;
+      --tot: 40px;
+    }
+    .fk .hr {
+      column-gap: 9px;
+    }
+    .fk .ws {
+      gap: 9px;
+    }
+    .fk :is(.ds, .wc) {
+      gap: 2px;
+    }
+    .fk .ds i {
+      font-size: 11px;
+    }
+    .fk .wc b {
+      font-size: 12.5px;
+    }
+    .fk :is(.tot small, .lgd em) {
+      display: none;
+    }
+    .fk .wc b + .g {
+      right: 1px;
+      top: 1px;
+      width: 7px;
+      height: 7px;
+    }
+  }
+  @container (max-width: 760px) {
+    .fk .hm {
+      --name: 190px;
+      --tot: 26px;
+    }
+    .fk .hr {
+      column-gap: 6px;
+    }
+    .fk .ws {
+      gap: 6px;
+    }
+    .fk :is(.ds, .hh > .num, .hh s, .wc b, .hr .nm .tag) {
+      display: none;
+    }
+    .fk .hh {
+      min-height: 30px;
+    }
+    .fk .lgd {
+      column-gap: 12px;
+    }
+  }
+  /* more weeks: the days narrow, and lose their dates and numbers */
+  .fk .many .ws {
+    gap: 6px;
+  }
+  .fk .many :is(.ds, .wc) {
+    gap: 1px;
+  }
+  .fk .many :is(.ds, .hh s, .wc b) {
+    display: none;
+  }
+  .fk .many .wc i {
+    border-radius: 2px;
+  }
+  .fk .many .wc .g {
+    width: 6px;
+    height: 6px;
+  }
+}

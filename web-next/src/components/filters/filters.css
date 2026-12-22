@@ -64,6 +64,12 @@
   .fl.set b {
     color: var(--run-ink);
   }
+  .fb-only {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
   .fb-url {
     /* what room is left, never a line of its own */
     flex: 1 1 0;
@@ -96,8 +102,45 @@
       display: none;
     }
   }
+  .fb-hint {
+    max-width: 260px;
+    margin: 0;
+    padding: 6px 10px 8px;
+    color: var(--ink3);
+    font: 400 12.5px/17px var(--sans);
+  }
   .fb-pop .pop-add:first-child {
     border-top: 0;
     margin-top: 0;
+  }
+  /* the search by text */
+  .find {
+    height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 8px 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--inset);
+    color: var(--ink3);
+  }
+  .find:focus-within {
+    border-color: var(--accent);
+  }
+  .find input {
+    flex: 1;
+    min-width: 0;
+    outline: 0;
+    color: var(--ink);
+    font-size: 13.5px;
+  }
+  .find input::placeholder {
+    color: var(--ink3);
+    opacity: 1;
+  }
+  .fb-note {
+    margin-left: 6px;
+    font-weight: 400;
   }
 }

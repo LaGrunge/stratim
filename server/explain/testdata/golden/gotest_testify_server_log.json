@@ -1,0 +1,43 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gotest",
+      "title": "go test: datastore.TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout failed (+3 more): pipeline_test.go:438: PipelineCheckoutBaseline: pq: o…",
+      "line": 15,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 15,
+          "text": "    --- FAIL: TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout (0.00s)"
+        },
+        {
+          "n": 16,
+          "text": "        pipeline_test.go:438:"
+        },
+        {
+          "n": 17,
+          "text": "            \tError Trace:\t/src/server/store/datastore/pipeline_test.go:438"
+        },
+        {
+          "n": 18,
+          "text": "            \tError:      \tReceived unexpected error:"
+        },
+        {
+          "n": 19,
+          "text": "            \t            \tPipelineCheckoutBaseline: pq: operator does not exist: json \u003c\u003e json at column 682 (42883)"
+        },
+        {
+          "n": 20,
+          "text": "            \tTest:       \tTestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout"
+        }
+      ]
+    }
+  ],
+  "line_count": 62,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

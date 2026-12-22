@@ -26,10 +26,12 @@ package explain
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 // Confidence tells how sure a rule is of a cause: high, medium or low. The
@@ -76,6 +78,44 @@ type Input struct {
 	State    model.StatusValue
 	// Error is the error the step ended with, if any.
 	Error string
+	// Tests are the reports of the tests of the whole log, as the tests of
+	// the step are read, once TestsRead: a line that clears a failure, or
+	// tells it is a quote, may be one Lines do not have.
+	Tests     []*testparse.Report
+	TestsRead bool
+	// TestsKept tells that Tests are those the store has of the step, of
+	// a log not read through here: a result may be at a line Lines do not
+	// have, and has no MessageLine.
+	TestsKept bool
+}
+
+// report is that of the framework in the whole log, nil if it has none.
+func (in *Input) report(framework string) *testparse.Report {
+	for _, rep := range in.Tests {
+		if rep.Framework == framework {
+			return rep
+		}
+	}
+	return nil
+}
+
+// flaky are the tests of the framework that failed, then passed, in the
+// whole log.
+func (in *Input) flaky(framework string) map[string]bool {
+	names := make(map[string]bool)
+	if rep := in.report(framework); rep != nil {
+		for i := range rep.Results {
+			if rep.Results[i].Status == testparse.Flaky {
+				names[rep.Results[i].Name] = true
+			}
+		}
+	}
+	return names
+}
+
+// at is the index of the line n in Lines, false if they do not have it.
+func (in *Input) at(n int) (int, bool) {
+	return slices.BinarySearchFunc(in.Lines, n, func(l Line, n int) int { return l.N - n })
 }
 
 const (

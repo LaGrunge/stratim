@@ -30,7 +30,8 @@ import (
 //	@Description	The tests each step ran, counted, and those that failed or were flaky, in the order of the steps
 //	@Description	and of their logs. The logs are read shortly after each step ends; a step not read yet, or that
 //	@Description	ran no tests, has none. status=all, or a list of failed, flaky, skipped and disabled, asks for
-//	@Description	other results; tests that passed are only counted.
+//	@Description	other results; tests that passed are only counted, and not even that where passed_unlisted: the log
+//	@Description	of go test without -v lists only the tests that failed, and the counts are of those.
 //	@Router			/v2/pipelines/{pipeline_id}/tests [get]
 //	@Produce		json
 //	@Success		200	{object}	view.TestsPage
@@ -106,8 +107,9 @@ func testsV2(c *gin.Context, views *view.Service, q view.TestsQuery) {
 //
 //	@Summary		Get the history of a test
 //	@Description	The runs of the test of the name in the steps of the repo named as the step and its workflow, of
-//	@Description	the framework (the step's first by default), up to the step, the newest first. A run is passed when the step's tests were
-//	@Description	read and the test was not among those that did not pass: it passed, or did not run.
+//	@Description	the framework (the step's first by default), up to the step, the newest first. A run is failed when a
+//	@Description	subtest of the test failed, and unknown when the log does not tell whether the test ran: it lists only
+//	@Description	the tests that failed, the package of the test failed whole, or the test is not among those it lists.
 //	@Router			/v2/steps/{step_id}/tests/history [get]
 //	@Produce		json
 //	@Success		200	{object}	view.TestHistoryPage

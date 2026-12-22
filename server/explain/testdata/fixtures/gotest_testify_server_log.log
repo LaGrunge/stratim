@@ -1,0 +1,66 @@
+# want: gotest
+# exit: 1
+# state: failure
+---
+go test -p 1 -timeout 300s -tags 'test ' -run TestMigrate go.woodpecker-ci.org/woodpecker/v3/server/store/...
+?   	go.woodpecker-ci.org/woodpecker/v3/server/store	[no test files]
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/datastore	0.006s [no tests to run]
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/migration	3.067s
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/testdb	0.003s [no tests to run]
+?   	go.woodpecker-ci.org/woodpecker/v3/server/store/mocks	[no test files]
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/transient	0.002s [no tests to run]
+?   	go.woodpecker-ci.org/woodpecker/v3/server/store/types	[no test files]
+go test -p 1 -race -timeout 300s -tags 'test ' -skip TestMigrate go.woodpecker-ci.org/woodpecker/v3/server/store/...
+?   	go.woodpecker-ci.org/woodpecker/v3/server/store	[no test files]
+{"level":"error","error":"on insert duplicate based on constraints was detected","time":"2026-12-22T17:24:44Z","message":"could not store log entries to db"}
+{"level":"error","error":"context deadline exceeded","time":"2026-12-22T17:24:44Z","message":"could not store log entries to db"}
+{"level":"error","error":"on insert duplicate based on constraints was detected","time":"2026-12-22T17:24:44Z","message":"could not store log entries to db"}
+--- FAIL: TestPipelineCheckoutBaseline (0.16s)
+    --- FAIL: TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout (0.00s)
+        pipeline_test.go:438:
+            	Error Trace:	/src/server/store/datastore/pipeline_test.go:438
+            	Error:      	Received unexpected error:
+            	            	PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 682 (42883)
+            	Test:       	TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout
+    --- FAIL: TestPipelineCheckoutBaseline/a_pull_request:_its_own (0.00s)
+        pipeline_test.go:438:
+            	Error Trace:	/src/server/store/datastore/pipeline_test.go:438
+            	Error:      	Received unexpected error:
+            	            	PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 675 (42883)
+            	Test:       	TestPipelineCheckoutBaseline/a_pull_request:_its_own
+    --- FAIL: TestPipelineCheckoutBaseline/before_the_number_only (0.00s)
+        pipeline_test.go:435:
+            	Error Trace:	/src/server/store/datastore/pipeline_test.go:435
+            	Error:      	Target error should be in err chain:
+            	            	expected: "sql: no rows in result set"
+            	            	in chain: "PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 682 (42883)"
+            	            		"pq: operator does not exist: json <> json at column 682 (42883)"
+            	Test:       	TestPipelineCheckoutBaseline/before_the_number_only
+    --- FAIL: TestPipelineCheckoutBaseline/another_pull_request (0.00s)
+        pipeline_test.go:435:
+            	Error Trace:	/src/server/store/datastore/pipeline_test.go:435
+            	Error:      	Target error should be in err chain:
+            	            	expected: "sql: no rows in result set"
+            	            	in chain: "PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 675 (42883)"
+            	            		"pq: operator does not exist: json <> json at column 675 (42883)"
+            	Test:       	TestPipelineCheckoutBaseline/another_pull_request
+    pipeline_test.go:452:
+        	Error Trace:	/src/server/store/datastore/pipeline_test.go:452
+        	Error:      	Received unexpected error:
+        	            	PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 682 (42883)
+        	Test:       	TestPipelineCheckoutBaseline
+{"level":"info","since":"2026-11-24","time":"2026-12-22T17:24:44Z","message":"backfill: begins with the pipelines that ended before"}
+{"level":"info","day":"2026-12-22","time":"2026-12-22T17:24:44Z","message":"backfill: a day is done"}
+{"level":"info","day":"2026-12-21","time":"2026-12-22T17:24:44Z","message":"backfill: a day is done"}
+{"level":"info","day":"2026-12-20","time":"2026-12-22T17:24:44Z","message":"backfill: a day is done"}
+{"level":"info","since":"2026-11-24","time":"2026-12-22T17:24:44Z","message":"backfill: done"}
+{"level":"info","time":"2026-12-22T17:24:44Z","message":"Initializing Schema"}
+FAIL
+FAIL	go.woodpecker-ci.org/woodpecker/v3/server/store/datastore	54.039s
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/migration	1.533s
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/testdb	1.011s
+?   	go.woodpecker-ci.org/woodpecker/v3/server/store/mocks	[no test files]
+ok  	go.woodpecker-ci.org/woodpecker/v3/server/store/transient	1.010s
+?   	go.woodpecker-ci.org/woodpecker/v3/server/store/types	[no test files]
+FAIL
+make: *** [Makefile:208: test-server-datastore] Error 1

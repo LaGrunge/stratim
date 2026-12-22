@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/ansi"
 )
 
@@ -93,13 +95,26 @@ type Explainer struct {
 	whole  bool
 	cache  *cache
 	now    func() time.Time
+	tests  TestsStore
 }
+
+// TestsStore has the tests read of the steps that ended.
+type TestsStore interface {
+	StepTestsOfStep(stepID int64) ([]*model.StepTests, error)
+	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)
+}
+
+// maxKeptResults are the most results read of the tests of a step.
+const maxKeptResults = 1000
 
 // Options configure an explainer; zero fields take the defaults.
 type Options struct {
 	CacheSize int
 	// Now is the clock, time.Now by default.
 	Now func() time.Time
+	// Tests are asked for the tests of a log not read through in time;
+	// none are if nil.
+	Tests TestsStore
 }
 
 // New makes an explainer of the steps' logs.
@@ -110,7 +125,7 @@ func New(logs Logs, o Options) *Explainer {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now}
+	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now, tests: o.Tests}
 }
 
 // errPanicked is the error of an explanation that panicked.
@@ -171,11 +186,11 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 	}
 
 	found := x.now()
-	lines, from, last, whole, err := x.read(ctx, step)
+	in := &Input{ExitCode: step.ExitCode, State: step.State, Error: step.Error}
+	from, last, whole, err := x.read(ctx, step, in)
 	if err != nil {
 		return nil, err
 	}
-	in := &Input{Lines: lines, ExitCode: step.ExitCode, State: step.State, Error: step.Error}
 	causes, err := Analyze(ctx, in)
 	if err != nil {
 		return nil, err
@@ -219,15 +234,18 @@ const headShare = 0.75
 
 // read reads what the rules look at of a step's log: its end, as ReadTail
 // reads it, and of a step that failed the lines before it that look like
-// causes, the first ones first, as head keeps them. It gives the lines, the
-// first line of the end, the line of the log's last entry (-1 when it has
-// none), and whether the start was read through in time. Of a store that
-// reads a log only whole, the log is read once.
-func (x *Explainer) read(ctx context.Context, step *model.Step) (lines []Line, from, last int, whole bool, err error) {
-	failing := failed(&Input{ExitCode: step.ExitCode, State: step.State})
+// causes, the first ones first, as head keeps them; every line of it is given
+// to the parsers of tests, whose reports a log not read through in time has
+// none of. It sets the lines and the tests of in, and gives the first line of
+// the end, the line of the log's last entry (-1 when it has none), and
+// whether the log was read through in time. Of a store that reads a log only
+// whole, the log is read once.
+func (x *Explainer) read(ctx context.Context, step *model.Step, in *Input) (from, last int, whole bool, err error) {
+	failing := failed(in)
 	var h *head
+	var tests *testparse.Reader
 	if failing {
-		h = &head{}
+		h, tests = &head{}, testparse.NewReader()
 	}
 	// of a store that reads a log only whole, the lines before the end are
 	// those the tail lets go; of another, they are read after it
@@ -235,29 +253,72 @@ func (x *Explainer) read(ctx context.Context, step *model.Step) (lines []Line, f
 	if !x.whole {
 		evicted = nil
 	}
-	tail, last, err := readTail(ctx, x.logs, step, evicted)
+	tail, last, all, err := readTail(ctx, x.logs, step, evicted, tests)
 	if err != nil {
-		return nil, 0, 0, false, err
+		return 0, 0, false, err
 	}
 	if len(tail) > 0 {
 		from = tail[0].N
 	}
 	whole = true
 	if failing && !x.whole && from > 1 {
-		whole, err = readHead(ctx, x.logs, step, from-1, h)
+		rest := tests
+		if all {
+			rest = nil // read with the end: a short log of long lines
+		}
+		whole, err = readHead(ctx, x.logs, step, from-1, last, h, rest)
 		if err != nil {
-			return nil, 0, 0, false, err
+			return 0, 0, false, err
 		}
 	}
-	if h == nil || len(h.lines) == 0 {
-		return tail, from, last, whole, nil
+	in.Lines = tail
+	if failing {
+		in.Lines = slices.Concat(h.lines, tail)
+		if whole || all {
+			in.Tests, in.TestsRead = tests.Reports(), true
+		} else {
+			x.keptTests(step, in)
+		}
 	}
-	return append(h.lines, tail...), from, last, whole, nil
+	return from, last, whole, nil
 }
 
-// readHead reads the lines of a log before the line end into h, for at most
-// headShare of the time left: false when that is not enough.
-func readHead(ctx context.Context, logs Logs, step *model.Step, end int, h *head) (bool, error) {
+// keptTests sets the tests of in to those the store has of the step, if they
+// were read: the failed and the flaky ones.
+func (x *Explainer) keptTests(step *model.Step, in *Input) {
+	if x.tests == nil {
+		return
+	}
+	read, err := x.tests.StepTestsOfStep(step.ID)
+	if err != nil || len(read) == 0 {
+		if err != nil {
+			log.Warn().Err(err).Int64("step", step.ID).Msg("explain: cannot load the tests of the step")
+		}
+		return
+	}
+	results, err := x.tests.TestResultsFind([]int64{step.ID}, []model.TestStatus{model.TestFailed, model.TestFlaky}, maxKeptResults)
+	if err != nil {
+		log.Warn().Err(err).Int64("step", step.ID).Msg("explain: cannot load the tests of the step")
+		return
+	}
+	for _, st := range read {
+		rep := &testparse.Report{Framework: st.Framework}
+		for _, r := range results {
+			if r.Framework == st.Framework {
+				rep.Results = append(rep.Results, testparse.Result{
+					Name: r.Name, Status: testparse.Status(r.Status), Runs: r.Runs, Line: r.Line, Message: r.Message,
+				})
+			}
+		}
+		in.Tests = append(in.Tests, rep)
+	}
+	in.TestsRead, in.TestsKept = true, true
+}
+
+// readHead reads the lines of a log before the line end into h, and those up
+// to the line last into tests, if set, for at most headShare of the time
+// left: false when that is not enough.
+func readHead(ctx context.Context, logs Logs, step *model.Step, end, last int, h *head, tests *testparse.Reader) (bool, error) {
 	headCtx := ctx
 	if deadline, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
@@ -269,11 +330,16 @@ func readHead(ctx context.Context, logs Logs, step *model.Step, end int, h *head
 		if headCtx.Err() != nil {
 			return errLogTooSlow
 		}
-		if entry.Line >= end || h.full {
+		if entry.Line > last || (tests == nil && (entry.Line >= end || h.full)) {
 			return errHeadRead
 		}
 		buf = ansi.StripLine(buf[:0], entry.Data)
-		h.add(entry.Line+1, buf)
+		if entry.Line < end {
+			h.add(entry.Line+1, buf)
+		}
+		if tests != nil {
+			tests.Line(entry.Line+1, buf)
+		}
 		return nil
 	})
 	switch {
@@ -293,25 +359,26 @@ func readHead(ctx context.Context, logs Logs, step *model.Step, end int, h *head
 // only whole, the log is read once. It also gives the line of the log's last
 // entry, -1 when it has none.
 func ReadTail(ctx context.Context, logs Logs, step *model.Step) ([]Line, int, error) {
-	return readTail(ctx, logs, step, nil)
+	tail, last, _, err := readTail(ctx, logs, step, nil, nil)
+	return tail, last, err
 }
 
 // readTail is ReadTail that, of a store that reads a log only whole, gives
-// h, if set, the lines before the end as they are read.
-func readTail(ctx context.Context, logs Logs, step *model.Step, h *head) ([]Line, int, error) {
+// h, if set, the lines before the end as they are read. When it reads the
+// log from its first line, which all tells, it gives tests, if set, every
+// line.
+func readTail(ctx context.Context, logs Logs, step *model.Step, h *head, tests *testparse.Reader) (tail []Line, seen int, all bool, err error) {
 	from, last := 0, math.MaxInt
 	if !service_log.ReadsWhole(logs) {
-		var err error
 		if last, err = logs.LogLastLine(ctx, step); err != nil || last < 0 {
-			return nil, -1, err
+			return nil, -1, true, err
 		}
 		from = max(last-TailLines+1, 0)
 	}
-	seen := -1
-	var tail []Line
+	seen, all = -1, from == 0
 	var size int
 	var buf []byte
-	err := logs.LogStreamFrom(ctx, step, from, func(entry *model.LogEntry) error {
+	err = logs.LogStreamFrom(ctx, step, from, func(entry *model.LogEntry) error {
 		if ctx.Err() != nil {
 			return errLogTooSlow
 		}
@@ -320,6 +387,9 @@ func readTail(ctx context.Context, logs Logs, step *model.Step, h *head) ([]Line
 		}
 		seen = max(seen, entry.Line)
 		buf = ansi.StripLine(buf[:0], entry.Data)
+		if all && tests != nil {
+			tests.Line(entry.Line+1, buf)
+		}
 		text := truncateBytes(string(buf), MaxLineBytes)
 		tail = append(tail, Line{N: entry.Line + 1, Text: text})
 		size += len(text)
@@ -337,9 +407,9 @@ func readTail(ctx context.Context, logs Logs, step *model.Step, h *head) ([]Line
 		err = ctx.Err()
 	}
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, all, err
 	}
-	return tail, seen, nil
+	return tail, seen, all, nil
 }
 
 // cache keeps the latest results by step, the least recently used dropped

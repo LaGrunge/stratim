@@ -758,6 +758,11 @@
             "type": "string"
           },
           {
+            "name": "branch_contains",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "commit",
             "in": "query",
             "type": "string"
@@ -4533,6 +4538,9 @@
         "passed": {
           "type": "integer"
         },
+        "passed_unlisted": {
+          "type": "boolean"
+        },
         "skipped": {
           "type": "integer"
         },
@@ -4612,6 +4620,9 @@
         },
         "passed": {
           "type": "integer"
+        },
+        "passed_unlisted": {
+          "type": "boolean"
         },
         "skipped": {
           "type": "integer"
