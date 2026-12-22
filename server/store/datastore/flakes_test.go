@@ -420,6 +420,9 @@ func TestFlakesHistoryAlone(t *testing.T) {
 		assert.True(t, history.Done)
 		assert.Equal(t, since, history.Whole)
 		assert.Equal(t, want, flakesKept(t, s))
+		left, err := s.FlakesUnkept(t.Context(), since, 1<<40, time.Now().Unix(), 10)
+		require.NoError(t, err)
+		assert.Empty(t, left, "one of which nothing ran is not looked for for ever")
 		require.NoError(t, s.ServerConfigDelete(model.FlakesHistory))
 	}
 }
