@@ -16,8 +16,11 @@ package pulls
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 var (
@@ -27,6 +30,11 @@ var (
 	botName  = User{Login: "helper[bot]"}
 	deleted  = User{}
 )
+
+// fold reads a review at now.
+func fold(r Review) (Activity, []string) {
+	return Fold(r, time.Unix(now, 0))
+}
 
 const report = "<!-- ci-report -->\n# CI"
 
@@ -38,9 +46,9 @@ func reportedByReviewer() Review {
 		Events: []Event{
 			{Kind: EventPush, At: 100},
 			{Kind: EventRequested, At: 200, Actor: author, Subject: reviewer},
-			{Kind: EventReview, At: 210, Actor: botName, State: ReviewCommented},
+			{Kind: EventReview, At: 210, Actor: botName, State: model.PullReviewCommented},
 			{Kind: EventComment, At: 300, Actor: reviewer, Body: report},
-			{Kind: EventReview, At: 400, Actor: reviewer, State: ReviewChangesRequested},
+			{Kind: EventReview, At: 400, Actor: reviewer, State: model.PullReviewChangesRequested},
 			{Kind: EventComment, At: 500, Actor: reviewer, Body: "<!-- coverage-report -->\n# Coverage"},
 		},
 	}
@@ -49,10 +57,10 @@ func reportedByReviewer() Review {
 func TestReporterIsLearned(t *testing.T) {
 	t.Parallel()
 	r := reportedByReviewer()
-	_, learned := Fold(r)
+	_, learned := fold(r)
 	assert.Equal(t, []string{"r1"}, learned)
 	r.Automation = learned
-	_, learned = Fold(r)
+	_, learned = fold(r)
 	assert.Empty(t, learned, "known already")
 }
 
@@ -60,16 +68,16 @@ func TestReviewOfReporterCounts(t *testing.T) {
 	t.Parallel()
 	r := reportedByReviewer()
 	r.Automation = []string{"r1"}
-	a, _ := Fold(r)
+	a, _ := fold(r)
 	assert.Equal(t, []Reviewer{{
-		Login: "r1", RequestedAt: 200, State: ReviewChangesRequested, ReviewedAt: 400, StateAt: 400,
+		Login: "r1", RequestedAt: 200, State: model.PullReviewChangesRequested, ReviewedAt: 400, StateAt: 400,
 	}}, a.Reviewers)
 	assert.False(t, (&Facts{Activity: a}).approved())
 }
 
 func TestReportIsNoFeedback(t *testing.T) {
 	t.Parallel()
-	a, _ := Fold(reportedByReviewer())
+	a, _ := fold(reportedByReviewer())
 	assert.EqualValues(t, 400, a.LastFeedback, "the review is, the report after it is not")
 }
 
@@ -79,16 +87,16 @@ func TestCommentOfReporterIsNoFeedback(t *testing.T) {
 		Author: "author", Automation: []string{"r1"},
 		Events: []Event{{Kind: EventComment, At: 100, Actor: reviewer, Body: "3 commits pushed"}},
 	}
-	a, _ := Fold(r)
+	a, _ := fold(r)
 	assert.Zero(t, a.LastFeedback)
-	r.Automation = nil
-	a, _ = Fold(r)
-	assert.EqualValues(t, 100, a.LastFeedback, "of anybody else it is")
+	r.Automation, r.Requested = nil, []User{reviewer}
+	a, _ = fold(r)
+	assert.EqualValues(t, 100, a.LastFeedback, "of any other reviewer it is")
 }
 
 func TestThreadOfReporterIsOpen(t *testing.T) {
 	t.Parallel()
-	a, _ := Fold(Review{
+	a, _ := fold(Review{
 		Author: "author", Automation: []string{"r1"},
 		Threads: []Thread{{Comments: []Comment{{Author: reviewer, At: 100}}}},
 	})
@@ -98,17 +106,17 @@ func TestThreadOfReporterIsOpen(t *testing.T) {
 func TestBotsAndDeletedUsersDoNotCount(t *testing.T) {
 	t.Parallel()
 	for _, u := range []User{bot, botName, deleted} {
-		a, learned := Fold(Review{
+		a, learned := fold(Review{
 			Author: "author", Requested: []User{u},
 			Events: []Event{
 				{Kind: EventRequested, At: 50, Actor: author, Subject: u},
-				{Kind: EventReview, At: 100, Actor: u, State: ReviewApproved},
+				{Kind: EventReview, At: 100, Actor: u, State: model.PullReviewApproved},
 				{Kind: EventComment, At: 200, Actor: u, Body: "hello"},
 				{Kind: EventComment, At: 300, Actor: u, Body: report},
 			},
 			Threads: []Thread{{Comments: []Comment{{Author: u, At: 100}}}},
 		})
-		assert.Equal(t, Activity{}, a, "%+v", u)
+		assert.Equal(t, Activity{LastAuthor: 50}, a, "%+v", u)
 		assert.Empty(t, learned)
 	}
 }
@@ -116,10 +124,10 @@ func TestBotsAndDeletedUsersDoNotCount(t *testing.T) {
 // The deleted author of a pull request is not every deleted user.
 func TestDeletedAuthorIsNotEveryDeletedUser(t *testing.T) {
 	t.Parallel()
-	a, _ := Fold(Review{Events: []Event{
+	a, _ := fold(Review{Events: []Event{
 		{Kind: EventPush, At: 100},
 		{Kind: EventReady, At: 200, Actor: deleted},
-		{Kind: EventReview, At: 300, Actor: deleted, State: ReviewApproved},
+		{Kind: EventReview, At: 300, Actor: deleted, State: model.PullReviewApproved},
 		{Kind: EventComment, At: 400, Actor: deleted, Body: "bye"},
 	}})
 	assert.Equal(t, Activity{LastPush: 100, LastAuthor: 100, ReadySince: 200}, a)
@@ -127,9 +135,9 @@ func TestDeletedAuthorIsNotEveryDeletedUser(t *testing.T) {
 
 func TestAuthorReviewsOwn(t *testing.T) {
 	t.Parallel()
-	a, _ := Fold(Review{
+	a, _ := fold(Review{
 		Author: "author", Requested: []User{author},
-		Events: []Event{{Kind: EventReview, At: 100, Actor: author, State: ReviewCommented}},
+		Events: []Event{{Kind: EventReview, At: 100, Actor: author, State: model.PullReviewCommented}},
 	})
 	assert.Equal(t, Activity{LastAuthor: 100}, a, "it is an answer")
 }
@@ -137,7 +145,7 @@ func TestAuthorReviewsOwn(t *testing.T) {
 // The push of a bot is a move of its pull request, its comments are none.
 func TestBotAsAuthor(t *testing.T) {
 	t.Parallel()
-	a, _ := Fold(Review{Author: botName.Login, Events: []Event{
+	a, _ := fold(Review{Author: botName.Login, Events: []Event{
 		{Kind: EventPush, At: 100, Actor: botName},
 		{Kind: EventComment, At: 200, Actor: botName, Body: "rebased"},
 	}})
@@ -146,7 +154,7 @@ func TestBotAsAuthor(t *testing.T) {
 
 func TestVerdictOfReviewer(t *testing.T) {
 	t.Parallel()
-	review := func(at int64, state ReviewState) Event {
+	review := func(at int64, state model.PullReviewState) Event {
 		return Event{Kind: EventReview, At: at, Actor: reviewer, State: state}
 	}
 	tests := map[string]struct {
@@ -154,43 +162,95 @@ func TestVerdictOfReviewer(t *testing.T) {
 		want   Reviewer
 	}{
 		"a comment leaves an approval": {
-			[]Event{review(1, ReviewApproved), review(2, ReviewCommented)},
-			Reviewer{Login: "r1", State: ReviewApproved, ReviewedAt: 2, StateAt: 1},
+			[]Event{review(1, model.PullReviewApproved), review(2, model.PullReviewCommented)},
+			Reviewer{Login: "r1", State: model.PullReviewApproved, ReviewedAt: 2, StateAt: 1},
 		},
 		"an approval takes back a request": {
-			[]Event{review(1, ReviewChangesRequested), review(2, ReviewApproved)},
-			Reviewer{Login: "r1", State: ReviewApproved, ReviewedAt: 2, StateAt: 2},
+			[]Event{review(1, model.PullReviewChangesRequested), review(2, model.PullReviewApproved)},
+			Reviewer{Login: "r1", State: model.PullReviewApproved, ReviewedAt: 2, StateAt: 2},
 		},
 		"an approval after a comment": {
-			[]Event{review(1, ReviewCommented), review(2, ReviewApproved)},
-			Reviewer{Login: "r1", State: ReviewApproved, ReviewedAt: 2, StateAt: 2},
+			[]Event{review(1, model.PullReviewCommented), review(2, model.PullReviewApproved)},
+			Reviewer{Login: "r1", State: model.PullReviewApproved, ReviewedAt: 2, StateAt: 2},
 		},
 		"a review not submitted does not count": {
-			[]Event{review(1, ReviewApproved), review(2, "pending")},
-			Reviewer{Login: "r1", State: ReviewApproved, ReviewedAt: 1, StateAt: 1},
+			[]Event{review(1, model.PullReviewApproved), review(2, "pending")},
+			Reviewer{Login: "r1", State: model.PullReviewApproved, ReviewedAt: 1, StateAt: 1},
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			a, _ := Fold(Review{Author: "author", Events: tt.events})
+			a, _ := fold(Review{Author: "author", Events: tt.events})
 			assert.Equal(t, []Reviewer{tt.want}, a.Reviewers)
 		})
 	}
 }
 
+// A maintainer who pushes to the pull request of a bot moves it, but not for
+// the bot.
+func TestPushOfPersonToBot(t *testing.T) {
+	t.Parallel()
+	a, _ := fold(Review{Author: botName.Login, Opened: 100, Events: []Event{{Kind: EventPush, At: 200, Actor: reviewer}}})
+	assert.Equal(t, Activity{LastPush: 200, LastAuthor: 100}, a)
+}
+
+func TestNothingHappensAfterNow(t *testing.T) {
+	t.Parallel()
+	later := now + day
+	a, _ := fold(Review{
+		Author: "author", Opened: later, Requested: []User{reviewer},
+		Events: []Event{
+			{Kind: EventRequested, At: later, Actor: author, Subject: reviewer},
+			{Kind: EventReady, At: later, Actor: author},
+			{Kind: EventReview, At: later, Actor: reviewer, State: model.PullReviewChangesRequested},
+		},
+		Threads: []Thread{{Comments: []Comment{{author, later}, {reviewer, later}}}},
+	})
+	assert.Equal(t, Activity{
+		Reviewers: []Reviewer{{
+			Login: "r1", Requested: true, RequestedAt: now, State: model.PullReviewChangesRequested, ReviewedAt: now, StateAt: now,
+		}},
+		LastAuthor: now, LastFeedback: now, ReadySince: now, Threads: 1, OpenThreads: 1, FirstOpenThreadAt: now,
+	}, a)
+}
+
+// A push cannot be later than what followed it.
+func TestPushIsBeforeWhatFollows(t *testing.T) {
+	t.Parallel()
+	review := Event{Kind: EventReview, At: 200, Actor: reviewer, State: model.PullReviewChangesRequested}
+	for at, want := range map[int64]int64{100: 100, 200: 200, 300: 199, now + day: 199} {
+		a, _ := fold(Review{Author: "author", Events: []Event{
+			{Kind: EventPush, At: at, Actor: author}, {Kind: EventReady}, review, // when it was made ready is not known
+		}})
+		assert.Equal(t, want, a.LastPush, at)
+	}
+}
+
+func TestNoise(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{report, "\n " + report, "/retest", " /ok-to-test", "/rebase now", "/lgtm\nthanks"} {
+		assert.True(t, isNoise(body), body)
+	}
+	for _, body := range []string{
+		"", "see " + report, "> " + report, "/etc/hosts is missing", "// a comment", "/ 2", "see /retest", "/2", "/a.txt",
+	} {
+		assert.False(t, isNoise(body), body)
+	}
+}
+
 func TestSlashCommandIsNoAnswer(t *testing.T) {
 	t.Parallel()
-	a, _ := Fold(Review{Author: "author", Events: []Event{{Kind: EventComment, At: 1, Actor: author, Body: " /retest"}}})
+	a, _ := fold(Review{Author: "author", Events: []Event{{Kind: EventComment, At: 1, Actor: author, Body: " /retest"}}})
 	assert.Zero(t, a.LastAuthor)
 }
 
 func TestDraftForgetsWhenItWasReady(t *testing.T) {
 	t.Parallel()
 	events := []Event{{Kind: EventReady, At: 1, Actor: author}, {Kind: EventDraft, At: 2, Actor: author}}
-	a, _ := Fold(Review{Author: "author", Events: events})
+	a, _ := fold(Review{Author: "author", Events: events})
 	assert.Zero(t, a.ReadySince)
-	a, _ = Fold(Review{Author: "author", Events: append(events, Event{Kind: EventReady, At: 3, Actor: reviewer})})
+	a, _ = fold(Review{Author: "author", Events: append(events, Event{Kind: EventReady, At: 3, Actor: reviewer})})
 	assert.Equal(t, Activity{ReadySince: 3, LastAuthor: 1}, a)
 }
 
@@ -200,10 +260,10 @@ func TestRequestWithdrawnAndMadeAnew(t *testing.T) {
 		{Kind: EventRequested, At: 1, Subject: reviewer},
 		{Kind: EventUnrequested, At: 2, Subject: reviewer},
 	}
-	a, _ := Fold(Review{Author: "author", Events: events})
+	a, _ := fold(Review{Author: "author", Events: events})
 	assert.Empty(t, a.Reviewers)
 	events = append(events, Event{Kind: EventRequested, At: 3, Subject: reviewer})
-	a, _ = Fold(Review{Author: "author", Events: events, Requested: []User{reviewer}})
+	a, _ = fold(Review{Author: "author", Events: events, Requested: []User{reviewer}})
 	assert.Equal(t, []Reviewer{{Login: "r1", Requested: true, RequestedAt: 3}}, a.Reviewers)
 }
 
@@ -247,22 +307,22 @@ func TestResolvedThreadIsClosedWithoutAnswer(t *testing.T) {
 	r := Review{
 		Author: "author",
 		Events: []Event{
-			{Kind: EventReview, At: now - 3*hour, Actor: reviewer, State: ReviewApproved},
+			{Kind: EventReview, At: now - 3*hour, Actor: reviewer, State: model.PullReviewApproved},
 			{Kind: EventPush, At: now - 2*hour},
 		},
 		Threads: []Thread{{Comments: []Comment{{Author: reviewer, At: now - 3*hour}}}},
 	}
-	group := func() (Group, Activity) {
-		a, _ := Fold(r)
-		f := Facts{Author: "author", CI: CIGreen, Mergeable: MergeableYes, ReviewKnown: true, Activity: a}
+	group := func() (model.PullGroup, Activity) {
+		a, _ := fold(r)
+		f := Facts{Author: "author", CI: CIGreen, Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady, Reviews: ReviewsRead, Activity: a}
 		return classifyAt(f, now).Group, a
 	}
 	g, _ := group()
-	assert.Equal(t, GroupAwaitingAuthor, g)
+	assert.Equal(t, model.PullGroupAwaitingAuthor, g)
 
 	r.Threads[0].Resolved = true
 	g, a := group()
-	assert.Equal(t, GroupApprovedMerge, g)
+	assert.Equal(t, model.PullGroupApprovedMerge, g)
 	assert.Equal(t, 1, a.Threads)
 	assert.Zero(t, a.OpenThreads)
 	assert.Zero(t, a.FirstOpenThreadAt)

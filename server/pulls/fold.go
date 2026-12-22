@@ -15,9 +15,12 @@
 package pulls
 
 import (
+	"cmp"
 	"regexp"
-	"slices"
 	"strings"
+	"time"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 // User is an account of the forge. One that is deleted has no login.
@@ -35,7 +38,8 @@ func (u User) person() bool {
 type EventKind string
 
 const (
-	// EventPush: a commit, or a forced push.
+	// EventPush: Actor pushed commits, forced or not. Without an Actor it is
+	// taken for the author's.
 	EventPush EventKind = "push"
 	// EventReady: it stopped being a draft.
 	EventReady EventKind = "ready"
@@ -53,12 +57,18 @@ const (
 
 // Event is an event of the timeline of a pull request.
 type Event struct {
-	Kind    EventKind
+	Kind EventKind
+	// At is by the clock of the forge or the server. For a push it is when
+	// one of them first saw the head, not the date of a commit: that is set
+	// where the commit was made, and may be long before the push.
 	At      int64
 	Actor   User
 	Subject User
-	State   ReviewState
-	Body    string
+	State   model.PullReviewState
+	// Body is the text of a comment or a review. A review without one has
+	// only comments on lines, and its threads speak for it: who reads a
+	// forge must not leave the text out.
+	Body string
 }
 
 // Comment is a comment on a line of the code.
@@ -89,7 +99,7 @@ func (t Thread) last() (Comment, bool) {
 // not resolved, and the last word is another person's.
 func (t Thread) Open(author string) (since int64, open bool) {
 	last, found := t.last()
-	if !found || t.Resolved || last.Author.Login == author {
+	if !found || t.Resolved || sameLogin(last.Author.Login, author) {
 		return 0, false
 	}
 	return last.At, true
@@ -98,8 +108,13 @@ func (t Thread) Open(author string) (since int64, open bool) {
 // Review is the review of a pull request as the forge has it.
 type Review struct {
 	Author string
+	// Opened is when the author opened it, their first move.
+	Opened int64
 	// Requested are whose reviews are requested now.
 	Requested []User
+	// Maintainers are the logins of who maintains the repo, if known: their
+	// comments count though nobody asked them.
+	Maintainers []string
 	// Events are the timeline, the oldest first.
 	Events  []Event
 	Threads []Thread
@@ -107,67 +122,94 @@ type Review struct {
 	Automation []string
 }
 
-// reportMarker is in the comments CI reports with.
-var reportMarker = regexp.MustCompile(`<!-- [\w-]+-report -->`)
+var (
+	// The comments CI reports with begin with reportMarker.
+	reportMarker = regexp.MustCompile(`^\s*<!-- [\w-]+-report -->`)
+	// A comment for a bot begins with slashCommand. A path is none.
+	slashCommand = regexp.MustCompile(`^\s*/[A-Za-z][\w-]*(\s|$)`)
+)
 
-// Fold makes a review into its Activity, and tells the logins it found CI to
-// report with that Automation does not have.
+// Fold makes a review, read at now, into its Activity, and tells the logins
+// it found CI to report with that Automation does not have.
 //
 // Bots do not count, nor do reports and slash commands. CI may report with
 // the token of a person: then their plain comments are taken for those of
 // CI, but their reviews, threads and requests are their own.
-func Fold(r Review) (Activity, []string) {
+//
+// What a person pushes to the pull request of a bot is a push, not a move of
+// its author.
+func Fold(r Review, now time.Time) (Activity, []string) {
 	learned := learnAutomation(r)
 	var a Activity
+	authorMoved := func(at int64) { a.LastAuthor = max(a.LastAuthor, min(at, now.Unix())) }
+	asksAuthor := func(at int64) { a.LastFeedback = max(a.LastFeedback, at) }
+	authorMoved(r.Opened)
+
 	reviewers := make(map[string]*Reviewer)
 	of := func(login string) *Reviewer {
-		if reviewers[login] == nil {
-			reviewers[login] = &Reviewer{Login: login}
+		key := loginKey(login)
+		if reviewers[key] == nil {
+			reviewers[key] = &Reviewer{Login: login}
 		}
-		return reviewers[login]
+		return reviewers[key]
 	}
+	// the last comment of each person but the author
+	commented := make(map[string]int64)
 
-	for _, e := range r.Events {
-		byAuthor := e.Actor.Login != "" && e.Actor.Login == r.Author
+	times := timesOf(r.Events, now.Unix())
+	for i, e := range r.Events {
+		at := times[i]
+		byAuthor := e.Actor.Login != "" && sameLogin(e.Actor.Login, r.Author)
+		if byAuthor && (e.Kind == EventPush || e.Kind == EventReady || e.Kind == EventRequested) {
+			authorMoved(at)
+		}
 		switch e.Kind {
 		case EventPush:
-			a.LastPush = max(a.LastPush, e.At)
-		case EventReady:
-			a.ReadySince = e.At
-			if byAuthor {
-				a.LastAuthor = max(a.LastAuthor, e.At)
+			a.LastPush = max(a.LastPush, at)
+			if e.Actor.Login == "" {
+				authorMoved(at)
 			}
+		case EventReady:
+			a.ReadySince = at
 		case EventDraft:
 			a.ReadySince = 0
 		case EventRequested:
-			of(e.Subject.Login).RequestedAt = e.At
+			of(e.Subject.Login).RequestedAt = at
 		case EventUnrequested:
 			of(e.Subject.Login).RequestedAt = 0
 		case EventReview:
 			switch {
-			case !e.Actor.person() || !e.State.submitted():
+			case !e.Actor.person() || !submitted(e.State):
 			case byAuthor:
-				a.LastAuthor = max(a.LastAuthor, e.At)
+				authorMoved(at)
 			default:
-				of(e.Actor.Login).review(e)
-				a.LastFeedback = max(a.LastFeedback, e.At)
+				of(e.Actor.Login).review(e.State, at)
+				if asks(e) {
+					asksAuthor(at)
+				}
 			}
 		case EventComment:
 			switch {
 			case !e.Actor.person() || isNoise(e.Body) ||
-				slices.Contains(r.Automation, e.Actor.Login) || slices.Contains(learned, e.Actor.Login):
+				hasLogin(r.Automation, e.Actor.Login) || hasLogin(learned, e.Actor.Login):
 			case byAuthor:
-				a.LastAuthor = max(a.LastAuthor, e.At)
+				authorMoved(at)
 			default:
-				a.LastFeedback = max(a.LastFeedback, e.At)
+				key := loginKey(e.Actor.Login)
+				commented[key] = max(commented[key], at)
 			}
 		}
 	}
-	a.LastAuthor = max(a.LastAuthor, a.LastPush)
 
 	for _, u := range r.Requested {
-		if u.person() && u.Login != r.Author {
+		if u.person() && !sameLogin(u.Login, r.Author) {
 			of(u.Login).Requested = true
+		}
+	}
+	for login, at := range commented {
+		// who only passes by asks nothing of the author
+		if reviewers[login].takesPart() || hasLogin(r.Maintainers, login) {
+			asksAuthor(at)
 		}
 	}
 	for _, reviewer := range reviewers {
@@ -175,27 +217,56 @@ func Fold(r Review) (Activity, []string) {
 			a.Reviewers = append(a.Reviewers, *reviewer)
 		}
 	}
-	slices.SortFunc(a.Reviewers, func(x, y Reviewer) int { return strings.Compare(x.Login, y.Login) })
+	sortReviewers(a.Reviewers)
 
 	for _, t := range r.Threads {
 		if _, found := t.last(); !found {
 			continue
 		}
 		a.Threads++
-		if since, open := t.Open(r.Author); open {
-			if a.OpenThreads == 0 || since < a.FirstOpenThreadAt {
-				a.FirstOpenThreadAt = since
+		for _, c := range t.Comments {
+			if c.Author.person() && sameLogin(c.Author.Login, r.Author) {
+				authorMoved(c.At)
 			}
+		}
+		if since, open := t.Open(r.Author); open {
 			a.OpenThreads++
+			a.FirstOpenThreadAt = earlier(a.FirstOpenThreadAt, min(since, now.Unix()))
 		}
 	}
 	return a, learned
 }
 
+// timesOf are when the events happened: none after now, and no push after
+// what follows it. One that seems to was timed by a clock that is ahead.
+func timesOf(events []Event, now int64) []int64 {
+	times := make([]int64, len(events))
+	next := now
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == EventPush {
+			times[i] = events[i].At
+			if times[i] > next {
+				times[i] = next - 1
+			}
+			continue
+		}
+		times[i] = min(events[i].At, now)
+		next = min(next, cmp.Or(times[i], next))
+	}
+	return times
+}
+
+// asks tells whether a review asks something of the author that no thread
+// tells: an approval does not, nor one that was taken back.
+func asks(e Event) bool {
+	return e.State == model.PullReviewChangesRequested ||
+		e.State == model.PullReviewCommented && strings.TrimSpace(e.Body) != ""
+}
+
 // submitted: a review not submitted yet is seen only by who writes it.
-func (s ReviewState) submitted() bool {
+func submitted(s model.PullReviewState) bool {
 	switch s {
-	case ReviewApproved, ReviewChangesRequested, ReviewCommented, ReviewDismissed:
+	case model.PullReviewApproved, model.PullReviewChangesRequested, model.PullReviewCommented, model.PullReviewDismissed:
 		return true
 	default:
 		return false
@@ -204,17 +275,22 @@ func (s ReviewState) submitted() bool {
 
 // review takes a later review: one that only comments leaves the verdict
 // before it.
-func (r *Reviewer) review(e Event) {
-	r.ReviewedAt = e.At
-	if e.State == ReviewCommented && r.State != "" {
+func (r *Reviewer) review(state model.PullReviewState, at int64) {
+	r.ReviewedAt = at
+	if state == model.PullReviewCommented && r.State != "" {
 		return
 	}
-	r.State, r.StateAt = e.State, e.At
+	r.State, r.StateAt = state, at
+}
+
+// takesPart: they are or were asked for a review, or gave one.
+func (r *Reviewer) takesPart() bool {
+	return r != nil && (r.Requested || r.RequestedAt != 0 || r.State != "")
 }
 
 // isNoise tells whether a comment is a report of CI or a slash command.
 func isNoise(body string) bool {
-	return reportMarker.MatchString(body) || strings.HasPrefix(strings.TrimSpace(body), "/")
+	return reportMarker.MatchString(body) || slashCommand.MatchString(body)
 }
 
 // learnAutomation are the logins that reported for CI and are not known to.
@@ -223,7 +299,7 @@ func learnAutomation(r Review) []string {
 	for _, e := range r.Events {
 		login := e.Actor.Login
 		if e.Kind == EventComment && e.Actor.person() && reportMarker.MatchString(e.Body) &&
-			!slices.Contains(r.Automation, login) && !slices.Contains(learned, login) {
+			!hasLogin(r.Automation, login) && !hasLogin(learned, login) {
 			learned = append(learned, login)
 		}
 	}

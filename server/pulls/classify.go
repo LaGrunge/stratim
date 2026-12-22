@@ -12,15 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package pulls tells what each open pull request waits for and whose move
-// it is.
+package pulls
+
+// What each open pull request waits for and whose move it is.
 //
 // Fold makes the review of a pull request, its timeline and threads as the
 // forge has them, into an Activity. Classify makes the facts about it and
 // the time into a Verdict. Both are pure: no store, no forge, no clock.
 //
-// Times are unix seconds, 0 when unknown.
-package pulls
+// Times are unix seconds, 0 when unknown. Logins are compared by sameLogin
+// and told as they are given.
 
 import (
 	"cmp"
@@ -30,93 +31,16 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
 const (
-	// DormantAfter is how long an author may be silent before the pull
+	// DormantAfter is how long an author may have the move before the pull
 	// request is dormant.
 	DormantAfter = 14 * 24 * time.Hour
 	// SilentAfter is how long requested reviewers may be silent before the
 	// author is to ping them.
 	SilentAfter = 2 * 24 * time.Hour
 )
-
-// Group is what an open pull request waits for. Each is in one group.
-type Group string
-
-const (
-	// GroupMainRed: CI is red only on what the default branch fails too.
-	GroupMainRed Group = "main_red"
-	// GroupDraftRed: a draft whose CI is red.
-	GroupDraftRed Group = "draft_red"
-	// GroupReadyRed: CI is red.
-	GroupReadyRed Group = "ready_red"
-	// GroupCIBlocked: the pipeline waits for an approval.
-	GroupCIBlocked Group = "ci_blocked"
-	// GroupNoCI: CI has no verdict on the head commit.
-	GroupNoCI Group = "no_ci"
-	// GroupDormant: nothing from the author for DormantAfter.
-	GroupDormant Group = "dormant"
-	// GroupDraftGreen: a draft whose CI is green.
-	GroupDraftGreen Group = "draft_green"
-	// GroupDraftNoCI: a draft without a verdict of CI.
-	GroupDraftNoCI Group = "draft_noci"
-	// GroupDNM: marked as not to be merged.
-	GroupDNM Group = "dnm"
-	// GroupPending: its review is not read yet.
-	GroupPending Group = "pending"
-	// GroupRetarget: the branch it is stacked on is gone.
-	GroupRetarget Group = "retarget"
-	// GroupConflicts: it conflicts with its base.
-	GroupConflicts Group = "conflicts"
-	// GroupApprovedBehind: approved, but behind its base.
-	GroupApprovedBehind Group = "approved_behind"
-	// GroupApprovedMerge: approved, green and mergeable.
-	GroupApprovedMerge Group = "approved_merge"
-	// GroupApprovedBlocked: approved and green, but the forge wants more.
-	GroupApprovedBlocked Group = "approved_blocked"
-	// GroupAwaitingAuthor: the reviewers wait for an answer.
-	GroupAwaitingAuthor Group = "awaiting_author"
-	// GroupNoReviewer: nobody was asked for a review.
-	GroupNoReviewer Group = "no_reviewer"
-	// GroupReviewersSilent: no requested reviewer answered for SilentAfter.
-	GroupReviewersSilent Group = "reviewers_silent"
-	// GroupAwaitingReview: a reviewer is to review.
-	GroupAwaitingReview Group = "awaiting_review"
-	// GroupWaiting: CI runs, or the forge computes whether it can be merged.
-	GroupWaiting Group = "waiting"
-)
-
-// Role is who has the move.
-type Role string
-
-const (
-	RoleAuthor   Role = "author"
-	RoleReviewer Role = "reviewer"
-	// RoleAdmin is who may approve pipelines.
-	RoleAdmin Role = "admin"
-	// RoleMain is who has to repair the default branch.
-	RoleMain Role = "main"
-	// RoleNone: nobody's, it is parked or passes by itself.
-	RoleNone Role = "none"
-)
-
-// Role is who has the move in the group.
-func (g Group) Role() Role {
-	switch g {
-	case GroupMainRed:
-		return RoleMain
-	case GroupCIBlocked:
-		return RoleAdmin
-	case GroupAwaitingReview:
-		return RoleReviewer
-	case GroupDNM, GroupPending, GroupWaiting:
-		return RoleNone
-	default:
-		return RoleAuthor
-	}
-}
 
 // CI is the verdict of CI on a pull request.
 type CI string
@@ -128,7 +52,8 @@ const (
 	CIRunning CI = "running"
 	// CIBlocked: it waits for an approval.
 	CIBlocked CI = "blocked"
-	// CINone: nothing ran, or what did ended without a verdict.
+	// CINone: nothing ran, or what did ended without a verdict. Any other
+	// value is taken for it.
 	CINone CI = "none"
 )
 
@@ -136,7 +61,7 @@ const (
 // killed one has no verdict: who stopped it says nothing about the code.
 func CIOf(status model.StatusValue) CI {
 	switch {
-	case summary.Failed(status):
+	case status.Failed():
 		return CIRed
 	case status == model.StatusSuccess:
 		return CIGreen
@@ -149,35 +74,6 @@ func CIOf(status model.StatusValue) CI {
 	}
 }
 
-// Mergeable is whether a pull request merges into its base without
-// conflicts.
-type Mergeable string
-
-const (
-	// MergeableUnknown: the forge is computing it.
-	MergeableUnknown Mergeable = "unknown"
-	MergeableYes     Mergeable = "yes"
-	MergeableNo      Mergeable = "no"
-)
-
-// The merge states of the forge that matter here.
-const (
-	// MergeStateBehind: its branch lacks commits of the base.
-	MergeStateBehind = "behind"
-	// MergeStateBlocked: a rule of the base branch is not met.
-	MergeStateBlocked = "blocked"
-)
-
-// ReviewState is the verdict of a reviewer.
-type ReviewState string
-
-const (
-	ReviewApproved         ReviewState = "approved"
-	ReviewChangesRequested ReviewState = "changes_requested"
-	ReviewCommented        ReviewState = "commented"
-	ReviewDismissed        ReviewState = "dismissed"
-)
-
 // Reviewer is a person who was asked to review a pull request, or did.
 type Reviewer struct {
 	Login string
@@ -186,7 +82,7 @@ type Reviewer struct {
 	RequestedAt int64
 	// State is their verdict, "" without a review. ReviewedAt is their last
 	// review; StateAt the one that gave the verdict.
-	State      ReviewState
+	State      model.PullReviewState
 	ReviewedAt int64
 	StateAt    int64
 }
@@ -195,10 +91,13 @@ type Reviewer struct {
 type Activity struct {
 	// Reviewers are people, each once, neither bots nor teams.
 	Reviewers []Reviewer
-	LastPush  int64
-	// LastAuthor is the last push, comment or review of the author.
+	// LastPush is the last push of anybody.
+	LastPush int64
+	// LastAuthor is the last move of the author: opening it, a push, a
+	// comment, a review, a request for one or an answer in a thread.
 	LastAuthor int64
-	// LastFeedback is the last comment or review of anybody else.
+	// LastFeedback is the last word of a reviewer or a maintainer that asks
+	// something of the author, but for those in threads.
 	LastFeedback int64
 	// ReadySince is when it stopped being a draft, 0 when it never was one.
 	ReadySince int64
@@ -208,93 +107,88 @@ type Activity struct {
 	FirstOpenThreadAt int64
 }
 
+// Reviews is whether the reviews of a pull request are known.
+type Reviews string
+
+const (
+	// ReviewsUnread: they will be read; the Activity does not count.
+	ReviewsUnread Reviews = ""
+	// ReviewsRead: the Activity tells of them.
+	ReviewsRead Reviews = "read"
+	// ReviewsUnsupported: the forge does not tell of them. The pull request
+	// is judged by its CI and its base alone: it is never approved, dormant
+	// or awaiting anybody, and in PullGroupCIOnly once green.
+	ReviewsUnsupported Reviews = "unsupported"
+)
+
 // Facts are what Classify judges a pull request by.
+//
+// Who writes them on a push has to set Stale until CI knows the new head,
+// Mergeable to unknown until the forge computed it anew, and LastPush, with
+// LastAuthor if the author pushed; on a push to its base, Mergeable. No time
+// may be later than the time it is judged at.
 type Facts struct {
 	Author string
-	Draft  bool
+	// AuthorBot: the author is a bot, which will not make a move.
+	AuthorBot bool
+	Draft     bool
 	// DNM: marked as not to be merged, see DoNotMerge.
 	DNM bool
 
 	CI CI
-	// Stale: the pipeline CI tells of ran on an older head.
+	// Stale: the pipeline CI tells of ran on an older head. Then CI has no
+	// verdict on this one.
 	Stale bool
-	// HeadFinished is when that pipeline finished, or began while it runs.
+	// HeadFinished is when that pipeline finished, else when it started,
+	// else when it was created.
 	HeadFinished int64
-	// MainRed: CI is red only on what the default branch fails too, which
-	// MainOwner is to repair.
+	// MainRed: CI is red only on what the default branch fails too. It is
+	// set only with MainOwner, who is to repair that.
 	MainRed   bool
 	MainOwner string
 
-	// BaseGone: its base is a branch no open pull request has any more.
-	BaseGone   bool
-	Mergeable  Mergeable
-	MergeState string
+	// BaseGone: its base is not the default branch, and no open pull request
+	// has that branch any more.
+	BaseGone bool
+	// Mergeable and MergeState are told together: while Mergeable is
+	// unknown, MergeState does not count.
+	Mergeable  model.PullMergeable
+	MergeState model.PullMergeState
 
-	// ReviewKnown: the Activity was read. Without it, it does not count.
-	ReviewKnown bool
+	Reviews Reviews
 	Activity
 
 	// Updated is when anything of it changed on the forge.
 	Updated int64
 }
 
-// TaskKind is what a reviewer owes.
-type TaskKind string
-
-const (
-	// TaskReview: asked, and has not reviewed yet.
-	TaskReview TaskKind = "review"
-	// TaskReReview: the author moved since their review, or it gave no
-	// verdict.
-	TaskReReview TaskKind = "re_review"
-)
-
 // Task is what a reviewer owes, since when.
 type Task struct {
 	Login string
-	Kind  TaskKind
+	Kind  model.PullTaskKind
 	Since int64
 }
 
-// Tag is what the author will meet after the move of the group.
-type Tag string
-
-const (
-	TagOpenThreads Tag = "open_threads"
-	TagBehind      Tag = "behind"
-	TagStale       Tag = "stale"
-	TagNoReviewer  Tag = "no_reviewer"
-	TagBaseGone    Tag = "base_gone"
-	TagDormant     Tag = "dormant"
-)
-
 // Verdict is what Classify tells of a pull request.
 type Verdict struct {
-	Group Group
-	Role  Role
+	Group model.PullGroup
+	Role  model.PullRole
 	// Movers are the logins of who has the move, sorted. An admin is not
 	// named.
 	Movers []string
 	// Since is when it came to wait for that.
 	Since int64
-	Also  []Tag
+	Also  []model.PullTag
 	// Tasks are what reviewers owe, by login. They may owe a review while
 	// the move is another's.
 	Tasks []Task
 	// Orphan is why nobody will ever move it, "" when somebody will.
-	Orphan string
+	Orphan model.PullOrphan
 	// FlipAt is the first second at which the verdict is another though the
-	// facts are the same, 0 when time does not change it.
+	// facts are the same. 0 is never: who looks for the verdicts to judge
+	// again has to leave those out.
 	FlipAt int64
 }
-
-// Why a pull request is nobody's.
-const (
-	OrphanNoAuthor    = "the author has no account any more"
-	OrphanNoMainOwner = "nobody is to repair the default branch"
-	OrphanNoReviewer  = "it waits for a review nobody owes"
-	OrphanParked      = "it is parked, and nothing tells since when"
-)
 
 var doNotMerge = regexp.MustCompile(`(?i)\b(?:DNM|DO NOT MERGE|WIP)\b`)
 
@@ -304,16 +198,96 @@ func DoNotMerge(title string) bool {
 	return doNotMerge.MatchString(title)
 }
 
+// sleep is what the silence of the author does to a group.
+type sleep int
+
+const (
+	_          sleep = iota // nothing: the move is not theirs
+	sleepTag                // it is told by the way
+	sleepGroup              // the pull request is dormant
+)
+
+// owed is what the reviewers owe in a group.
+type owed int
+
+const (
+	owedNothing owed = iota // the author has to move first
+	owedAsked               // who was asked still owes the first review
+	owedMoved               // and who reviewed before the last move another
+	owedVerdict             // and who gave no verdict one
+)
+
+// groupRule is what is told of a group.
+type groupRule struct {
+	group model.PullGroup
+	role  model.PullRole
+	owed  owed
+	sleep sleep
+	// since is when it came to the group, 0 when that is not known.
+	since func(*Facts) int64
+	// came is when the author came to have the move, if not at since.
+	came func(*Facts) int64
+}
+
+const (
+	authorRole   = model.PullRoleAuthor
+	reviewerRole = model.PullRoleReviewer
+	nobodyRole   = model.PullRoleNone
+)
+
+// groupRules have a row for each group.
+var groupRules = []groupRule{
+	{group: model.PullGroupMainRed, role: model.PullRoleMainOwner, owed: owedMoved, sleep: sleepTag, since: ciEnded},
+	{group: model.PullGroupDraftRed, role: authorRole, sleep: sleepTag, since: ciEnded},
+	{group: model.PullGroupReadyRed, role: authorRole, sleep: sleepTag, since: ciEnded},
+	{group: model.PullGroupCIBlocked, role: model.PullRoleAdmin, sleep: sleepTag, since: ciEnded},
+	{group: model.PullGroupNoCI, role: authorRole, sleep: sleepTag, since: ciEnded},
+	{group: model.PullGroupDraftGreen, role: authorRole, sleep: sleepGroup, since: ciEnded},
+	{group: model.PullGroupDraftNoCI, role: authorRole, sleep: sleepGroup, since: ciEnded},
+	// since when, and what is owed, is that of the group it fell asleep in
+	{group: model.PullGroupDormant, role: authorRole, since: unknown},
+	// what is owed is judged as if it were not marked
+	{group: model.PullGroupDNM, role: nobodyRole, sleep: sleepGroup, since: unknown},
+	{group: model.PullGroupPending, role: nobodyRole, since: unknown},
+	{group: model.PullGroupRetarget, role: authorRole, sleep: sleepGroup, since: changed, came: lastAnswer},
+	{group: model.PullGroupConflicts, role: authorRole, sleep: sleepGroup, since: changed, came: lastAnswer},
+	{group: model.PullGroupCIOnly, role: nobodyRole, since: ciEnded},
+	{group: model.PullGroupApprovedBehind, role: authorRole, sleep: sleepGroup, since: changed, came: approvedAt},
+	{group: model.PullGroupApprovedMerge, role: authorRole, owed: owedMoved, sleep: sleepGroup, since: approvedAt},
+	{group: model.PullGroupApprovedBlocked, role: authorRole, sleep: sleepGroup, since: approvedAt},
+	{group: model.PullGroupAwaitingAuthor, role: authorRole, owed: owedAsked, sleep: sleepGroup, since: askedAuthor},
+	{group: model.PullGroupNoReviewer, role: authorRole, sleep: sleepGroup, since: reviewable},
+	{
+		group: model.PullGroupReviewersSilent, role: authorRole, owed: owedMoved, sleep: sleepGroup, since: firstReview,
+		came: (*Facts).silentAt,
+	},
+	{group: model.PullGroupAwaitingReview, role: reviewerRole, owed: owedVerdict, since: firstReview},
+	// a ready one soon passes; a draft may wait for an approval of its
+	// pipeline for ever, see dormantAt
+	{group: model.PullGroupWaiting, role: nobodyRole, owed: owedMoved, since: unknown},
+}
+
+// Groups are all groups, in the order pull requests are told in: those CI
+// judged, the parked, then the way from the review to the merge.
+func Groups() []model.PullGroup {
+	groups := make([]model.PullGroup, len(groupRules))
+	for i := range groupRules {
+		groups[i] = groupRules[i].group
+	}
+	return groups
+}
+
+func ruleOf(group model.PullGroup) groupRule {
+	return groupRules[slices.IndexFunc(groupRules, func(r groupRule) bool { return r.group == group })]
+}
+
 // Classify tells what an open pull request waits for at a time: the first
 // rule that matches it.
 func Classify(f Facts, now time.Time) Verdict {
-	f.Reviewers = reviewersOf(&f)
+	f.settle()
 	at := now.Unix()
 	v := decide(&f, at)
-	// time counts only in dormantAt and silentAt
-	flips := []int64{f.dormantAt(), f.silentAt()}
-	slices.Sort(flips)
-	for _, flip := range flips {
+	for _, flip := range f.flips(at) {
 		if flip > at && !v.equal(decide(&f, flip)) {
 			v.FlipAt = flip
 			break
@@ -322,55 +296,82 @@ func Classify(f Facts, now time.Time) Verdict {
 	return v
 }
 
-// reviewersOf are the reviewers who can owe a review, by login: neither the
-// author nor who has no account any more.
-func reviewersOf(f *Facts) []Reviewer {
-	if !f.ReviewKnown {
-		return nil
+// settle leaves out what does not count.
+func (f *Facts) settle() {
+	if f.Stale {
+		f.CI = CINone
+	}
+	if f.Mergeable != model.PullMergeableYes && f.Mergeable != model.PullMergeableNo {
+		f.Mergeable, f.MergeState = model.PullMergeableUnknown, model.PullMergeStateUnknown
+	}
+	if f.MergeState == model.PullMergeStateConflicts {
+		f.Mergeable = model.PullMergeableNo
+	}
+	if f.Reviews != ReviewsRead {
+		f.Activity = Activity{}
+		return
 	}
 	reviewers := make([]Reviewer, 0, len(f.Reviewers))
 	for _, r := range f.Reviewers {
-		if r.Login != "" && r.Login != f.Author && (r.Requested || r.State != "") {
+		// neither the author nor who has no account any more can owe a review
+		if r.Login != "" && !sameLogin(r.Login, f.Author) && (r.Requested || r.State != "") {
 			reviewers = append(reviewers, r)
 		}
 	}
-	slices.SortFunc(reviewers, func(a, b Reviewer) int { return strings.Compare(a.Login, b.Login) })
-	return reviewers
+	sortReviewers(reviewers)
+	f.Reviewers = reviewers
+}
+
+// flips are the only times from which on decide may next tell another
+// verdict, in order. That a group begun later falls asleep comes after it
+// began.
+func (f *Facts) flips(now int64) []int64 {
+	flips := []int64{f.silentAt(), after(f.LastAuthor, DormantAfter), f.dormantAt(awakeGroupOf(f, now))}
+	slices.Sort(flips)
+	return flips
 }
 
 // decide is the verdict at a time, without when it changes.
 func decide(f *Facts, now int64) Verdict {
-	group := groupOf(f, now)
+	awake := awakeGroupOf(f, now)
+	group, since := awake, ruleOf(awake).since(f)
+	if at := f.dormantAt(awake); at != 0 && now >= at {
+		group, since = model.PullGroupDormant, f.authorSince(awake)
+	}
 	v := Verdict{
 		Group: group,
-		Role:  group.Role(),
-		Since: sinceOf(f, group),
+		Role:  ruleOf(group).role,
+		Since: cmp.Or(since, f.Updated),
 		Also:  alsoOf(f, group, now),
-		Tasks: tasksOf(f, group, now),
+		// the author may sleep: that takes nothing from the reviewers
+		Tasks: tasksOf(f, awake, now),
 	}
 	switch v.Role {
-	case RoleAuthor:
-		if f.Author == "" {
-			v.Orphan = OrphanNoAuthor
-		} else {
+	case model.PullRoleAuthor:
+		switch {
+		case f.Author == "":
+			v.Orphan = model.PullOrphanNoAuthor
+		case f.AuthorBot:
+			v.Orphan = model.PullOrphanBotAuthor
+		default:
 			v.Movers = []string{f.Author}
 		}
-	case RoleMain:
+	case model.PullRoleMainOwner:
 		if f.MainOwner == "" {
-			v.Orphan = OrphanNoMainOwner
+			v.Orphan = model.PullOrphanNoMainOwner
 		} else {
 			v.Movers = []string{f.MainOwner}
 		}
-	case RoleReviewer:
+	case model.PullRoleReviewer:
 		for _, t := range v.Tasks {
 			v.Movers = append(v.Movers, t.Login)
 		}
 		if len(v.Movers) == 0 {
-			v.Orphan = OrphanNoReviewer
+			v.Orphan = model.PullOrphanNoReviewer
 		}
 	}
-	if group == GroupDNM && f.ReviewKnown && f.dormantAt() == 0 {
-		v.Orphan = OrphanParked
+	if group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.dormantAt(group) == 0 {
+		v.Orphan = model.PullOrphanParked
 	}
 	return v
 }
@@ -380,124 +381,123 @@ func (v Verdict) equal(o Verdict) bool {
 		slices.Equal(v.Movers, o.Movers) && slices.Equal(v.Also, o.Also) && slices.Equal(v.Tasks, o.Tasks)
 }
 
-// groupOf is the first group whose rule matches.
-func groupOf(f *Facts, now int64) Group {
+// awakeGroupOf is the first group whose rule matches, however long the
+// author is silent.
+func awakeGroupOf(f *Facts, now int64) model.PullGroup {
 	if f.CI == CIRed && f.MainRed {
-		return GroupMainRed
+		return model.PullGroupMainRed
 	}
 	if f.Draft {
-		return draftGroupOf(f, now)
+		return draftGroupOf(f)
 	}
 	switch {
 	case f.CI == CIRed:
-		return GroupReadyRed
+		return model.PullGroupReadyRed
 	case f.CI == CIBlocked:
-		return GroupCIBlocked
-	case f.Stale || f.noVerdict():
-		return GroupNoCI
-	case f.dormant(now): // before dnm, so that nothing is parked for longer
-		return GroupDormant
+		return model.PullGroupCIBlocked
+	case f.CI != CIGreen && f.CI != CIRunning:
+		return model.PullGroupNoCI
 	case f.DNM:
-		return GroupDNM
-	case !f.ReviewKnown:
-		return GroupPending
+		return model.PullGroupDNM
+	case f.Reviews == ReviewsUnread:
+		return model.PullGroupPending
 	case f.BaseGone:
-		return GroupRetarget
-	case f.Mergeable == MergeableNo:
-		return GroupConflicts
+		return model.PullGroupRetarget
+	case f.Mergeable == model.PullMergeableNo:
+		return model.PullGroupConflicts
+	case f.Reviews != ReviewsRead && f.CI == CIRunning:
+		return model.PullGroupWaiting
+	case f.Reviews != ReviewsRead:
+		return model.PullGroupCIOnly
 	case f.approved():
 		return approvedGroupOf(f)
-	case f.awaitsAuthor():
-		return GroupAwaitingAuthor
+	case f.OpenThreads > 0 || f.objected() || f.LastFeedback > f.LastAuthor:
+		return model.PullGroupAwaitingAuthor
 	case len(f.Reviewers) == 0:
-		return GroupNoReviewer
-	case f.silent(now):
-		return GroupReviewersSilent
-	default:
-		return GroupAwaitingReview
+		return model.PullGroupNoReviewer
 	}
+	if at := f.silentAt(); at != 0 && now >= at {
+		return model.PullGroupReviewersSilent
+	}
+	return model.PullGroupAwaitingReview
 }
 
-func draftGroupOf(f *Facts, now int64) Group {
+func draftGroupOf(f *Facts) model.PullGroup {
 	switch {
 	case f.CI == CIRed:
-		return GroupDraftRed
-	case f.dormant(now):
-		return GroupDormant
+		return model.PullGroupDraftRed
 	case f.CI == CIGreen && !f.DNM:
-		return GroupDraftGreen
-	case f.noVerdict():
-		return GroupDraftNoCI
+		return model.PullGroupDraftGreen
+	case f.CI != CIGreen && f.CI != CIRunning && f.CI != CIBlocked:
+		return model.PullGroupDraftNoCI
 	case f.DNM:
-		return GroupDNM
+		return model.PullGroupDNM
 	default:
-		return GroupWaiting
+		return model.PullGroupWaiting
 	}
 }
 
-func approvedGroupOf(f *Facts) Group {
+func approvedGroupOf(f *Facts) model.PullGroup {
 	switch {
-	case f.MergeState == MergeStateBehind:
-		return GroupApprovedBehind
+	case f.MergeState == model.PullMergeStateBehind:
+		return model.PullGroupApprovedBehind
 	case f.OpenThreads > 0:
-		return GroupAwaitingAuthor
-	case f.CI != CIGreen || f.Mergeable != MergeableYes:
-		return GroupWaiting
-	case f.MergeState != MergeStateBlocked:
-		return GroupApprovedMerge
-	case slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.Requested && r.State != ReviewApproved }):
+		return model.PullGroupAwaitingAuthor
+	case f.CI != CIGreen:
+		return model.PullGroupWaiting
+	case f.MergeState == model.PullMergeStateReady:
+		return model.PullGroupApprovedMerge
+	case f.MergeState != model.PullMergeStateBlocked:
+		return model.PullGroupWaiting // not known, so nobody is told to merge
+	case slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.Requested && !f.approves(r) }):
 		// the approval the forge wants may be the one still asked for
-		return GroupAwaitingReview
+		return model.PullGroupAwaitingReview
 	default:
-		return GroupApprovedBlocked
+		return model.PullGroupApprovedBlocked
 	}
 }
 
-// noVerdict: any CI not known here has none.
-func (f *Facts) noVerdict() bool {
-	return f.CI != CIGreen && f.CI != CIRed && f.CI != CIRunning && f.CI != CIBlocked
+// approves tells whether the approval of a reviewer stands: it outlives a
+// push, unless another is asked for.
+func (f *Facts) approves(r Reviewer) bool {
+	return r.State == model.PullReviewApproved && (!r.Requested || r.ReviewedAt >= f.LastPush)
 }
 
-// approved: somebody approved, and nobody requests changes.
+// approved: somebody approves, and nobody requests changes.
 func (f *Facts) approved() bool {
-	approved := false
-	for _, r := range f.Reviewers {
-		if r.State == ReviewChangesRequested {
-			return false
-		}
-		approved = approved || r.State == ReviewApproved
-	}
-	return approved
-}
-
-// awaitsAuthor: a thread is open, the last word is not the author's, or
-// changes were requested and the author has not moved since. A forge keeps a
-// request for changes until the next review, so it alone tells nothing.
-func (f *Facts) awaitsAuthor() bool {
-	if f.OpenThreads > 0 || f.LastFeedback > f.LastAuthor {
-		return true
-	}
-	return slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
-		return r.State == ReviewChangesRequested && f.LastAuthor <= cmp.Or(r.StateAt, r.ReviewedAt)
+	return slices.ContainsFunc(f.Reviewers, f.approves) && !slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
+		return r.State == model.PullReviewChangesRequested
 	})
 }
 
-// moved is when the author last moved.
-func (f *Facts) moved() int64 {
-	return max(f.LastPush, f.LastAuthor)
+// objected: changes were requested, and the author has not moved since. A
+// forge keeps a request for changes until the next review, so it alone tells
+// nothing.
+func (f *Facts) objected() bool {
+	return slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
+		return r.State == model.PullReviewChangesRequested && f.LastAuthor <= cmp.Or(r.StateAt, r.ReviewedAt)
+	})
 }
 
-// dormantAt is the first second it is dormant, 0 when that is not known.
-func (f *Facts) dormantAt() int64 {
-	if !f.ReviewKnown || f.LastAuthor == 0 {
+// authorSince is since when the author has the move in a group, or was last
+// seen if that is later; 0 when neither is known.
+func (f *Facts) authorSince(group model.PullGroup) int64 {
+	rule := ruleOf(group)
+	came := rule.since
+	if rule.came != nil {
+		came = rule.came
+	}
+	return max(f.LastAuthor, came(f))
+}
+
+// dormantAt is the first second a pull request in a group is dormant, 0 when
+// it never is.
+func (f *Facts) dormantAt(group model.PullGroup) int64 {
+	sleeps := ruleOf(group).sleep == sleepGroup || f.Draft && group == model.PullGroupWaiting
+	if !sleeps || f.Reviews != ReviewsRead {
 		return 0
 	}
-	return after(f.LastAuthor, DormantAfter)
-}
-
-func (f *Facts) dormant(now int64) bool {
-	at := f.dormantAt()
-	return at != 0 && now >= at
+	return after(f.authorSince(group), DormantAfter)
 }
 
 // silentAt is the first second the requested reviewers are silent, 0 when
@@ -508,107 +508,153 @@ func (f *Facts) silentAt() int64 {
 		if r.State != "" {
 			return 0
 		}
-		asked := cmp.Or(r.RequestedAt, f.ReadySince, f.moved(), f.Updated)
-		if asked != 0 && (first == 0 || asked < first) {
-			first = asked
-		}
-	}
-	if first == 0 {
-		return 0
+		first = earlier(first, f.reviewSince(r))
 	}
 	return after(first, SilentAfter)
 }
 
-func (f *Facts) silent(now int64) bool {
-	at := f.silentAt()
-	return at != 0 && now >= at
+// moved is when the pull request last moved, by its author or a push.
+func (f *Facts) moved() int64 {
+	return max(f.LastPush, f.LastAuthor)
 }
 
-// askedAt is since when a reviewer has something to review.
-func (f *Facts) askedAt(r Reviewer) int64 {
-	return cmp.Or(r.RequestedAt, f.ReadySince, f.LastPush)
+// reviewSince is since when a reviewer could have given the review asked of
+// them: nobody has to review a draft.
+func (f *Facts) reviewSince(r Reviewer) int64 {
+	return cmp.Or(max(r.RequestedAt, f.ReadySince), f.moved(), f.Updated)
 }
 
-// after is the first second more than d after t.
-func after(t int64, d time.Duration) int64 {
-	return t + int64(d/time.Second) + 1
-}
-
-// sinceOf is when a pull request came to its group, as near as the facts
-// tell.
-func sinceOf(f *Facts, group Group) int64 {
-	var since int64
-	switch group {
-	case GroupMainRed, GroupDraftRed, GroupReadyRed, GroupDraftGreen, GroupDraftNoCI, GroupNoCI, GroupCIBlocked:
-		since = f.HeadFinished
-	case GroupDormant:
-		since = f.LastAuthor
-	case GroupRetarget, GroupConflicts, GroupApprovedBehind:
-		since = max(f.LastPush, f.Updated)
-	case GroupApprovedMerge, GroupApprovedBlocked:
-		for _, r := range f.Reviewers {
-			if r.State == ReviewApproved {
-				since = max(since, r.ReviewedAt)
-			}
-		}
-	case GroupAwaitingAuthor:
-		since = cmp.Or(f.FirstOpenThreadAt, f.LastFeedback)
-	case GroupNoReviewer:
-		since = cmp.Or(f.ReadySince, f.LastPush)
-	case GroupReviewersSilent:
-		since = f.askedAt(f.Reviewers[0])
-		for _, r := range f.Reviewers {
-			since = min(since, f.askedAt(r))
-		}
-	case GroupAwaitingReview:
-		since = f.moved()
+// reReviewSince is since when a reviewer owes another review.
+func (f *Facts) reReviewSince(r Reviewer) int64 {
+	since := max(f.moved(), r.ReviewedAt)
+	if r.Requested {
+		since = max(since, r.RequestedAt)
 	}
 	return cmp.Or(since, f.Updated)
 }
 
+// after is the first second more than d after t, 0 when t is not known.
+func after(t int64, d time.Duration) int64 {
+	if t == 0 {
+		return 0
+	}
+	return t + int64(d/time.Second) + 1
+}
+
+// earlier is the earlier of the times that are known.
+func earlier(a, b int64) int64 {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+	return min(a, b)
+}
+
+func unknown(*Facts) int64 { return 0 }
+
+func ciEnded(f *Facts) int64 { return f.HeadFinished }
+
+// changed: nothing tells when a base moved.
+func changed(f *Facts) int64 { return max(f.LastPush, f.Updated) }
+
+func reviewable(f *Facts) int64 { return cmp.Or(f.ReadySince, f.LastPush) }
+
+func askedAuthor(f *Facts) int64 { return cmp.Or(f.FirstOpenThreadAt, f.LastFeedback) }
+
+// approvedAt is when it was both approved and green.
+func approvedAt(f *Facts) int64 {
+	var approved int64
+	for _, r := range f.Reviewers {
+		if f.approves(r) {
+			approved = max(approved, cmp.Or(r.StateAt, r.ReviewedAt))
+		}
+	}
+	if approved == 0 {
+		return 0
+	}
+	return max(approved, f.HeadFinished)
+}
+
+// lastAnswer is when a reviewer last gave the author the move.
+func lastAnswer(f *Facts) int64 { return max(approvedAt(f), f.LastFeedback) }
+
+// firstReview is since when the first of the reviews owed is.
+func firstReview(f *Facts) int64 {
+	var first int64
+	for _, t := range reviewsOwed(f, owedVerdict) {
+		first = earlier(first, t.Since)
+	}
+	return first
+}
+
 // alsoOf are the obstacles the group does not tell of.
-func alsoOf(f *Facts, group Group, now int64) []Tag {
-	var also []Tag
-	add := func(tag Tag, told Group, is bool) {
-		if is && group != told {
+func alsoOf(f *Facts, group model.PullGroup, now int64) []model.PullTag {
+	var also []model.PullTag
+	add := func(tag model.PullTag, is bool, told ...model.PullGroup) {
+		if is && !slices.Contains(told, group) {
 			also = append(also, tag)
 		}
 	}
-	add(TagOpenThreads, GroupAwaitingAuthor, f.ReviewKnown && f.OpenThreads > 0)
-	add(TagBehind, GroupApprovedBehind, f.MergeState == MergeStateBehind)
-	add(TagStale, GroupNoCI, f.Stale)
-	add(TagNoReviewer, GroupNoReviewer, f.ReviewKnown && !f.Draft && !f.DNM && len(f.Reviewers) == 0)
-	add(TagBaseGone, GroupRetarget, f.BaseGone)
-	add(TagDormant, GroupDormant, f.dormant(now))
+	add(model.PullTagOpenThreads, f.OpenThreads > 0, model.PullGroupAwaitingAuthor)
+	add(model.PullTagConflicts, f.Mergeable == model.PullMergeableNo, model.PullGroupConflicts)
+	add(model.PullTagBehind, f.MergeState == model.PullMergeStateBehind, model.PullGroupApprovedBehind)
+	add(model.PullTagStale, f.Stale, model.PullGroupNoCI, model.PullGroupDraftNoCI)
+	add(model.PullTagNoReviewer, f.Reviews == ReviewsRead && !f.Draft && !f.DNM && len(f.Reviewers) == 0,
+		model.PullGroupNoReviewer)
+	add(model.PullTagBaseGone, f.BaseGone, model.PullGroupRetarget)
+	asleep := after(f.LastAuthor, DormantAfter)
+	add(model.PullTagDormant, ruleOf(group).sleep == sleepTag && asleep != 0 && now >= asleep)
 	return also
 }
 
-// tasksOf are the reviews owed, none while the author has to move first.
-func tasksOf(f *Facts, group Group, now int64) []Task {
+// tasksOf are the reviews owed in a group.
+func tasksOf(f *Facts, group model.PullGroup, now int64) []Task {
 	if f.Draft || len(f.Reviewers) == 0 {
 		return nil
 	}
-	if group == GroupDNM {
+	if group == model.PullGroupDNM {
 		// not to be merged is still to be reviewed
 		unmarked := *f
 		unmarked.DNM = false
-		group = groupOf(&unmarked, now)
+		group = awakeGroupOf(&unmarked, now)
 	}
-	switch group {
-	case GroupReadyRed, GroupNoCI, GroupCIBlocked, GroupDormant, GroupRetarget, GroupConflicts,
-		GroupApprovedBlocked, GroupAwaitingAuthor, GroupApprovedBehind:
+	if group == model.PullGroupAwaitingAuthor && (f.OpenThreads > 0 || f.objected()) {
+		// a question is no reason not to review, a flaw is
+		return nil
+	}
+	return reviewsOwed(f, ruleOf(group).owed)
+}
+
+func reviewsOwed(f *Facts, owes owed) []Task {
+	if owes == owedNothing {
 		return nil
 	}
 	var tasks []Task
 	for _, r := range f.Reviewers {
 		switch {
 		case r.State == "":
-			tasks = append(tasks, Task{Login: r.Login, Kind: TaskReview, Since: cmp.Or(f.askedAt(r), f.Updated)})
-		case r.State != ReviewApproved && (group == GroupAwaitingReview || r.ReviewedAt < f.moved()),
-			// an approval outlives a push, unless another is asked for
-			r.State == ReviewApproved && r.Requested && r.ReviewedAt < f.LastPush:
-			tasks = append(tasks, Task{Login: r.Login, Kind: TaskReReview, Since: cmp.Or(f.moved(), f.Updated)})
+			tasks = append(tasks, Task{Login: r.Login, Kind: model.PullTaskReview, Since: f.reviewSince(r)})
+		case owes == owedAsked || f.approves(r):
+		case owes == owedVerdict || r.ReviewedAt < f.moved():
+			tasks = append(tasks, Task{Login: r.Login, Kind: model.PullTaskReReview, Since: f.reReviewSince(r)})
 		}
 	}
 	return tasks
+}
+
+func sortReviewers(reviewers []Reviewer) {
+	slices.SortFunc(reviewers, func(a, b Reviewer) int { return strings.Compare(loginKey(a.Login), loginKey(b.Login)) })
+}
+
+// loginKey is what the logins of one account have in common: a forge keeps
+// the case one was made with, and takes any.
+func loginKey(login string) string {
+	return strings.ToLower(login)
+}
+
+func sameLogin(a, b string) bool {
+	return loginKey(a) == loginKey(b)
+}
+
+func hasLogin(logins []string, login string) bool {
+	return slices.ContainsFunc(logins, func(l string) bool { return sameLogin(l, login) })
 }

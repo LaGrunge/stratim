@@ -28,7 +28,7 @@ import (
 // Failed is a status that fails: a failure, a timeout or an error. Killed,
 // canceled and declined are stopped by a human, not failed.
 func Failed(s model.StatusValue) bool {
-	return s == model.StatusFailure || s == model.StatusTimeout || s == model.StatusError
+	return s.Failed()
 }
 
 // StepFailed is a step that failed and whose failure is not ignored.

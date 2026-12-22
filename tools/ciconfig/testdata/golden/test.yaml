@@ -172,6 +172,24 @@ steps:
     - Makefile
     - codecov.yaml
 - commands:
+  - go test -race -parallel 4 -timeout 120s -tags test ./server/pulls
+  depends_on:
+  - vendor
+  image: docker.io/golang:1.27
+  name: test-pull-rules
+  when:
+  - path:
+    - .woodpecker/test.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - .golangci.yaml
+    - '**/*.go'
+    - go.*
+    - pipeline/schema/**
+    - cmd/server/testdata/**
+    - Makefile
+    - codecov.yaml
+- commands:
   - make test-e2e
   depends_on:
   - vendor

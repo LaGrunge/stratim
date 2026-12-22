@@ -22,7 +22,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
+
+// measured tells whether the coverage is measured. With the race detector
+// that takes twenty times as long: the tests that try many cases then try a
+// sample of them.
+func measured() bool { return testing.CoverMode() != "" }
+
+// sampled is how many of n random cases to try.
+func sampled(n int) int {
+	if measured() {
+		return n / 25
+	}
+	return n
+}
 
 func pick[T any](r *rand.Rand, of ...T) T {
 	return of[r.IntN(len(of))]
@@ -43,11 +58,11 @@ func anyFacts(r *rand.Rand) Facts {
 		}
 	}
 	f := Facts{
-		Author: pick(r, "author", "author", "author", ""), Draft: r.IntN(4) == 0, DNM: r.IntN(4) == 0,
+		Author: pick(r, "author", "author", "author", ""), AuthorBot: r.IntN(5) == 0, Draft: r.IntN(4) == 0, DNM: r.IntN(4) == 0,
 		CI:    pick(r, CIGreen, CIGreen, CIGreen, CIRed, CIRunning, CIBlocked, CINone, "", "other"),
 		Stale: r.IntN(5) == 0, HeadFinished: at(), MainRed: flip(), MainOwner: pick(r, "merger", ""),
-		BaseGone: r.IntN(5) == 0, Mergeable: pick(r, MergeableYes, MergeableYes, MergeableNo, MergeableUnknown, ""),
-		MergeState: pick(r, "", "clean", MergeStateBehind, MergeStateBlocked), ReviewKnown: r.IntN(8) != 0, Updated: at(),
+		BaseGone: r.IntN(5) == 0, Mergeable: pick(r, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableNo, model.PullMergeableUnknown, ""),
+		MergeState: pick(r, "", model.PullMergeStateReady, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateConflicts), Reviews: pick(r, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsUnread, ReviewsUnsupported), Updated: at(),
 	}
 	f.LastPush, f.LastAuthor, f.LastFeedback, f.ReadySince = at(), at(), at(), at()
 	if flip() {
@@ -56,13 +71,13 @@ func anyFacts(r *rand.Rand) Facts {
 	if r.IntN(4) == 0 {
 		f.OpenThreads, f.FirstOpenThreadAt = 1+r.IntN(3), at()
 	}
-	for _, login := range []string{"r1", "r2", "author", ""} {
+	for _, login := range []string{"r1", "R2", "Author", ""} {
 		if flip() {
 			continue
 		}
 		f.Reviewers = append(f.Reviewers, Reviewer{
 			Login: login, Requested: flip(), RequestedAt: at(),
-			State:      pick(r, "", "", ReviewApproved, ReviewChangesRequested, ReviewCommented, ReviewDismissed),
+			State:      pick(r, "", "", model.PullReviewApproved, model.PullReviewChangesRequested, model.PullReviewCommented, model.PullReviewDismissed),
 			ReviewedAt: at(), StateAt: at(),
 		})
 	}
@@ -89,21 +104,26 @@ func timesAround(r *rand.Rand, f *Facts) []int64 {
 	for range 20 {
 		times = append(times, now+r.Int64N(40*day))
 	}
-	return append(times, now+1000*day)
+	times = append(times, now+1000*day)
+	if measured() {
+		r.Shuffle(len(times), func(i, j int) { times[i], times[j] = times[j], times[i] })
+		times = times[:len(times)/8]
+	}
+	return times
 }
 
 // TestFlipAt proves that a verdict holds until its FlipAt, and not at it.
 func TestFlipAt(t *testing.T) {
 	t.Parallel()
 	r := rand.New(rand.NewPCG(1, 2))
-	flips := make(map[[2]Group]int)
-	for range 50_000 {
+	flips := make(map[[2]model.PullGroup]int)
+	for range sampled(50_000) {
 		f := anyFacts(r)
 		v := classifyAt(f, now)
 		if v.FlipAt != 0 {
 			require.Greater(t, v.FlipAt, now, "%+v", f)
 			at := classifyAt(f, v.FlipAt)
-			flips[[2]Group{v.Group, at.Group}]++
+			flips[[2]model.PullGroup{v.Group, at.Group}]++
 			before := v
 			before.FlipAt, at.FlipAt = 0, 0
 			require.NotEqual(t, before, at, "the same at its flip: %+v", f)
@@ -118,10 +138,10 @@ func TestFlipAt(t *testing.T) {
 		}
 	}
 	t.Log(flips)
-	assert.NotZero(t, flips[[2]Group{GroupAwaitingReview, GroupReviewersSilent}])
-	assert.NotZero(t, flips[[2]Group{GroupReviewersSilent, GroupDormant}])
-	assert.NotZero(t, flips[[2]Group{GroupDNM, GroupDormant}])
-	assert.NotZero(t, flips[[2]Group{GroupReadyRed, GroupReadyRed}], "only Also changes")
+	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupAwaitingReview, model.PullGroupReviewersSilent}])
+	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupReviewersSilent, model.PullGroupDormant}])
+	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupDNM, model.PullGroupDormant}])
+	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupReadyRed, model.PullGroupReadyRed}], "only Also changes")
 }
 
 // TestAnyFacts holds for facts of any kind: they are in a group, somebody
@@ -130,27 +150,28 @@ func TestFlipAt(t *testing.T) {
 func TestAnyFacts(t *testing.T) {
 	t.Parallel()
 	r := rand.New(rand.NewPCG(3, 4))
-	orphans := make(map[string]int)
-	for range 100_000 {
+	orphans := make(map[model.PullOrphan]int)
+	for range sampled(100_000) {
 		f := anyFacts(r)
 		given := slices.Clone(f.Reviewers)
 		v := classifyAt(f, now)
 		require.Equal(t, given, f.Reviewers, "the facts were changed")
-		require.Contains(t, allGroups, v.Group)
-		require.Equal(t, v.Group.Role(), v.Role)
+		require.Contains(t, Groups(), v.Group)
 
-		want := ""
+		want := model.PullOrphan("")
 		switch {
-		case v.Role == RoleAuthor && f.Author == "":
-			want = OrphanNoAuthor
-		case v.Role == RoleMain && f.MainOwner == "":
-			want = OrphanNoMainOwner
-		case v.Group == GroupDNM && f.ReviewKnown && f.LastAuthor == 0:
-			want = OrphanParked
+		case v.Role == model.PullRoleAuthor && f.Author == "":
+			want = model.PullOrphanNoAuthor
+		case v.Role == model.PullRoleAuthor && f.AuthorBot:
+			want = model.PullOrphanBotAuthor
+		case v.Role == model.PullRoleMainOwner && f.MainOwner == "":
+			want = model.PullOrphanNoMainOwner
+		case v.Group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.LastAuthor == 0:
+			want = model.PullOrphanParked
 		}
 		require.Equal(t, want, v.Orphan, "%+v", f)
 		orphans[v.Orphan]++
-		if named := v.Role == RoleAuthor || v.Role == RoleMain || v.Role == RoleReviewer; named && want == "" {
+		if named := v.Role == model.PullRoleAuthor || v.Role == model.PullRoleMainOwner || v.Role == model.PullRoleReviewer; named && want == "" {
 			require.NotEmpty(t, v.Movers, "%+v", f)
 		} else {
 			require.Empty(t, v.Movers, "%+v", f)
@@ -158,12 +179,12 @@ func TestAnyFacts(t *testing.T) {
 
 		// neither who is not a reviewer nor their order matters
 		f.Reviewers = slices.DeleteFunc(slices.Clone(f.Reviewers), func(r Reviewer) bool {
-			return r.Login == "" || r.Login == f.Author
+			return r.Login == "" || sameLogin(r.Login, f.Author)
 		})
 		r.Shuffle(len(f.Reviewers), func(i, j int) {
 			f.Reviewers[i], f.Reviewers[j] = f.Reviewers[j], f.Reviewers[i]
 		})
 		require.Equal(t, v, classifyAt(f, now))
 	}
-	assert.Len(t, orphans, 4)
+	assert.Len(t, orphans, 5)
 }
