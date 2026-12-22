@@ -100,7 +100,7 @@ func (a *graphActor) user() forge_types.PullUser {
 // not told.
 func (a *graphActor) reviewer() forge_types.PullReviewer {
 	if a != nil && a.CombinedSlug != "" {
-		return forge_types.PullReviewer{PullUser: forge_types.PullUser{Login: a.CombinedSlug, Avatar: a.AvatarURL}, Team: true}
+		return forge_types.PullReviewer{Login: a.CombinedSlug, Avatar: a.AvatarURL, Team: true}
 	}
 	return forge_types.PullReviewer{PullUser: a.user()}
 }
@@ -231,7 +231,7 @@ func (g *graph) snapshots(ctx context.Context, r *model.Repo, numbers []int64) (
 	if !errors.Is(err, errTooHeavy) || len(told) > 0 || len(numbers) == 1 {
 		return told, err
 	}
-	half := len(numbers) / 2
+	half := len(numbers) / 2 //nolint:mnd
 	if told, err = g.snapshots(ctx, r, numbers[:half]); err != nil {
 		return told, err
 	}

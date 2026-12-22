@@ -16,6 +16,7 @@ package github
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -83,7 +84,7 @@ func TestPullSnapshots(t *testing.T) {
 	}
 	ann, bob, cat := user("ann"), user("bob"), user("cat")
 	copilot := forge_types.PullUser{Login: "copilot[bot]", Avatar: "https://avatars.example.com/copilot", Bot: true}
-	team := forge_types.PullReviewer{PullUser: forge_types.PullUser{Login: "acme/storage", Avatar: "https://avatars.example.com/t"}, Team: true}
+	team := forge_types.PullReviewer{Login: "acme/storage", Avatar: "https://avatars.example.com/t", Team: true}
 	asked := func(kind forge_types.PullEventKind, minute int, who forge_types.PullReviewer) forge_types.PullEvent {
 		return forge_types.PullEvent{Kind: kind, At: unixAt(8, minute), Actor: ann, Subject: who}
 	}
@@ -96,8 +97,8 @@ func TestPullSnapshots(t *testing.T) {
 			State: model.PullOpen, BaseRepoID: "77", Partial: true,
 		},
 		HeadCommittedAt: unixAt(7, 30),
-		PullMerge:       forge_types.PullMerge{Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateBehind},
-		Requested:       []forge_types.PullReviewer{{PullUser: bob}, team, {PullUser: copilot}},
+		Mergeable:       model.PullMergeableYes, MergeState: model.PullMergeStateBehind,
+		Requested: []forge_types.PullReviewer{{PullUser: bob}, team, {PullUser: copilot}},
 		Events: []forge_types.PullEvent{
 			asked(forge_types.PullEventRequested, 1, forge_types.PullReviewer{PullUser: bob}),
 			asked(forge_types.PullEventRequested, 1, team),
@@ -288,9 +289,9 @@ func TestPullMerges(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, budget.Calls)
 	assert.Equal(t, []forge_types.PullMergeOf{
-		{Number: 1, HeadSHA: "a", PullMerge: forge_types.PullMerge{Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts}},
-		{Number: 2, HeadSHA: "b", PullMerge: forge_types.PullMerge{Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown}},
-		{Number: 3, HeadSHA: "c", PullMerge: forge_types.PullMerge{Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady, BaseGone: true}},
+		{Number: 1, HeadSHA: "a", Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts},
+		{Number: 2, HeadSHA: "b", Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown},
+		{Number: 3, HeadSHA: "c", Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady, BaseGone: true},
 	}, told)
 
 	_, _, err = c.PullMerges(t.Context(), graphUserModel, &model.Repo{Owner: "acme", Name: "engine", ForgeRemoteID: "78"})
@@ -347,10 +348,10 @@ func TestEnsureHookEvents(t *testing.T) {
 			}))
 			defer srv.Close()
 			got, err := (&client{API: srv.URL + "/"}).EnsureHookEvents(t.Context(), graphUserModel, graphRepoModel, link)
-			switch test.err {
-			case nil:
+			switch {
+			case test.err == nil:
 				require.NoError(t, err)
-			case errAny:
+			case errors.Is(test.err, errAny):
 				require.Error(t, err)
 			default:
 				require.ErrorIs(t, err, test.err)

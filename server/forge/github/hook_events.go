@@ -31,11 +31,11 @@ import (
 // hookEvents are the events the webhook of a repo tells of.
 var hookEvents = []string{
 	"push",
-	"pull_request",
-	"pull_request_review",
-	"pull_request_review_comment",
-	"pull_request_review_thread",
-	"issue_comment",
+	hookPull,
+	hookReview,
+	hookReviewComment,
+	hookReviewThread,
+	hookIssueComment,
 	"deployment",
 }
 
