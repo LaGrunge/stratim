@@ -15,7 +15,7 @@
 // U3 against the fixture server: Actions (the home page) painted from the kept
 // answer on a reload, the matrix of a pull request with 30 attempts, Main's
 // strips, and the keyboard between them and the pipeline page.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { GATE_AT_4X, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -295,6 +295,53 @@ test.describe('pull request page', () => {
   });
 });
 
+const right = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().right);
+const left = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().left);
+/** Has the first cron of the answer under another name. */
+const longCron = (page: Page, name: string) =>
+  page.route('**/api/v2/heads*', async (route) => {
+    const answer = await route.fetch();
+    const list = (await answer.json()) as { items: { kind: string; name: string }[] };
+    list.items.find((h) => h.kind === 'cron')!.name = name;
+    await route.fulfill({ response: answer, json: list });
+  });
+
+test('the filters of Pipelines stay on the page, and on one line where there is room', async ({ page }) => {
+  const bar = page.locator('.filter-bar');
+  const over = () => bar.evaluate((b) => b.scrollWidth - b.clientWidth);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/pipelines');
+  await expect(bar.locator('.fb-seg')).toBeVisible();
+  expect(await over()).toBe(0);
+  for (const width of [1720, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/pipelines' + (width === 1920 ? '?branch=stable-23.10&author=LaGrunge' : ''));
+    await expect(bar.locator('.fb-seg')).toBeVisible();
+    expect(await over()).toBe(0);
+    expect((await bar.boundingBox())!.height).toBeLessThan(60);
+  }
+});
+
+test('Actions: the avatars are round, a long name of a cron keeps off its state', async ({ page }) => {
+  const name = 'pr-ubuntu26.04-11.8/nightly';
+  await longCron(page, name);
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await page.locator('.side .lt .av').first().waitFor();
+    await page.getByTestId('side-heads').getByText(name).waitFor();
+    const sizes = await page.locator('.side .lt .av').evaluateAll((l) =>
+      l.map((e) => {
+        const { width, height } = e.getBoundingClientRect();
+        return `${width}x${height}`;
+      }),
+    );
+    expect(new Set(sizes)).toEqual(new Set(['20x20']));
+    const row = page.getByTestId('side-heads').locator('.br', { hasText: name });
+    expect(await right(row.locator('.nm .c'))).toBeLessThanOrEqual(await left(row.locator('.stt')));
+  }
+});
+
 test.describe('Main', () => {
   test('a row per default branch and cron, the red one first with its cause', async ({ page }) => {
     await page.goto('/main');
@@ -311,6 +358,40 @@ test.describe('Main', () => {
     expect(Math.max(...heights)).toBeLessThanOrEqual(30);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(9);
     await expect(page.locator('.mn-r')).toContainText('in ');
+  });
+
+  for (const width of [1100, 1279, 1280, 1440, 1800, 1920])
+    test(`a row keeps to its card and a long name to its column, at ${width}`, async ({ page }) => {
+      const name = 'pr-ubuntu26.04-11.8/nightly-with-every-suite';
+      await page.setViewportSize({ width, height: 900 });
+      await longCron(page, name);
+      await page.goto('/main');
+      const row = page.getByTestId('heads').locator('.hr', { hasText: name });
+      await expect(row.locator('b', { hasText: name })).toBeVisible();
+      expect(await right(row.locator('.nm .i3'))).toBeLessThanOrEqual(await left(row.locator('.st')));
+      const over = await page
+        .locator('.mn .hr')
+        .evaluateAll((rows) =>
+          rows.map(
+            (r) =>
+              Math.max(...[...r.children].map((c) => c.getBoundingClientRect().right)) -
+              r.getBoundingClientRect().right,
+          ),
+        );
+      expect(Math.max(...over)).toBeLessThanOrEqual(0);
+      const next = page.locator('.mn-r .ns', { hasText: name });
+      expect(await right(next.locator('.nm'))).toBeLessThanOrEqual(await left(next.locator('.w')));
+      expect(await right(next.locator('.w'))).toBeLessThanOrEqual(await right(next));
+    });
+
+  test('j brings a row under the fold into view', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 400 });
+    await page.goto('/main');
+    const rows = page.getByTestId('heads').locator('.hr');
+    await rows.first().waitFor();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('j');
+    await expect(rows.last()).toHaveAttribute('aria-current', 'true');
+    await expect(rows.last()).toBeInViewport({ ratio: 1 });
   });
 
   test('j and Enter open the newest run of a row', async ({ page }) => {
