@@ -83,6 +83,10 @@ type Input struct {
 	// tells it is a quote, may be one Lines do not have.
 	Tests     []*testparse.Report
 	TestsRead bool
+	// TestsKept tells that Tests are those the store has of the step, of
+	// a log not read through here: a result may be at a line Lines do not
+	// have, and has no MessageLine.
+	TestsKept bool
 }
 
 // report is that of the framework in the whole log, nil if it has none.

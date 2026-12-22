@@ -16,6 +16,7 @@ package explain
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 // earlyFailureLog is a ninja build that kept going after a compiler error
@@ -381,4 +383,51 @@ func TestExplainGoTestOfALogReadInPart(t *testing.T) {
 	assert.False(t, r.Whole)
 	assert.Equal(t, "gotest", r.Causes[0].Kind)
 	assert.Equal(t, Medium, r.Causes[0].Confidence)
+}
+
+// keptTests is a store of the tests of steps.
+type keptTests struct {
+	tests   []*model.StepTests
+	results []*model.TestResult
+	err     error
+}
+
+func (k keptTests) StepTestsOfStep(int64) ([]*model.StepTests, error) { return k.tests, k.err }
+
+func (k keptTests) TestResultsFind([]int64, []model.TestStatus, int) ([]*model.TestResult, error) {
+	return k.results, nil
+}
+
+// Of a log not read through in time, the tests the store has of the step
+// tell the cause, of a line that was not reached too.
+func TestExplainKeptTestsOfALogReadInPart(t *testing.T) {
+	log := "--- FAIL: TestA (0.00s)\n    a_test.go:5: want 1\nFAIL\nFAIL\texample.com/ci/a\t0.1s\n" + filler()
+	explained := func(kept keptTests) Cause {
+		logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), 100}
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		r, err := New(logs, Options{Tests: kept}).Explain(ctx, failedStep(1))
+		require.NoError(t, err)
+		assert.False(t, r.Whole)
+		return r.Causes[0]
+	}
+	read := []*model.StepTests{{StepID: 1, Framework: testparse.GoTest}}
+
+	c := explained(keptTests{tests: read, results: []*model.TestResult{
+		{Name: "example.com/ci/a.TestA", Status: model.TestFlaky, Line: 1, Runs: 2, Framework: testparse.GoTest},
+		{Name: "main.a", Status: model.TestFailed, Line: 90, Framework: "mtr"},
+		{Name: "example.com/ci/b.TestB", Status: model.TestFailed, Line: 150, Message: "b_test.go:7: want 2", Framework: testparse.GoTest},
+	}})
+	assert.Equal(t, testparse.GoTest, c.Kind)
+	assert.Equal(t, High, c.Confidence)
+	assert.Contains(t, c.Title, "TestB failed: b_test.go:7: want 2")
+	assert.Equal(t, 150, c.Line)
+	assert.Empty(t, c.Excerpt, "the line was not read")
+
+	assert.NotEqual(t, testparse.GoTest, explained(keptTests{tests: read}).Kind, "read, and none failed")
+	for _, kept := range []keptTests{{}, {err: errors.New("away")}} {
+		c = explained(kept)
+		assert.Contains(t, c.Title, "TestA")
+		assert.Equal(t, Medium, c.Confidence)
+	}
 }

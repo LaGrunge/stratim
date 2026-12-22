@@ -411,7 +411,8 @@ func lastIndex(in *Input, match func(string) bool) int {
 // goTest is the first test of go test that failed, as the tests of a step
 // are read, with the first assertion that failed of it: a package that did
 // not build is one too. A test that passed when run again is no cause. Of a
-// log not read through, the lines looked at tell it, less surely.
+// log not read through whose tests are not in the store yet, the lines
+// looked at tell it, less surely.
 func goTest(in *Input) *Cause {
 	rep, confidence := in.report(testparse.GoTest), High
 	if !in.TestsRead {
@@ -462,7 +463,7 @@ func goExcerpt(in *Input, res *testparse.Result) []Line {
 	}
 	at, ok := in.at(from)
 	if !ok {
-		if res.Message != "" {
+		if res.Message != "" && !in.TestsKept {
 			excerpt = append(excerpt, Line{N: from, Text: res.Message})
 		}
 		return excerpt

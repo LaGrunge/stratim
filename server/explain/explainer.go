@@ -95,13 +95,26 @@ type Explainer struct {
 	whole  bool
 	cache  *cache
 	now    func() time.Time
+	tests  TestsStore
 }
+
+// TestsStore has the tests read of the steps that ended.
+type TestsStore interface {
+	StepTestsOfStep(stepID int64) ([]*model.StepTests, error)
+	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)
+}
+
+// maxKeptResults are the most results read of the tests of a step.
+const maxKeptResults = 1000
 
 // Options configure an explainer; zero fields take the defaults.
 type Options struct {
 	CacheSize int
 	// Now is the clock, time.Now by default.
 	Now func() time.Time
+	// Tests are asked for the tests of a log not read through in time;
+	// none are if nil.
+	Tests TestsStore
 }
 
 // New makes an explainer of the steps' logs.
@@ -112,7 +125,7 @@ func New(logs Logs, o Options) *Explainer {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now}
+	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now, tests: o.Tests}
 }
 
 // errPanicked is the error of an explanation that panicked.
@@ -263,9 +276,43 @@ func (x *Explainer) read(ctx context.Context, step *model.Step, in *Input) (from
 		in.Lines = slices.Concat(h.lines, tail)
 		if whole || all {
 			in.Tests, in.TestsRead = tests.Reports(), true
+		} else {
+			x.keptTests(step, in)
 		}
 	}
 	return from, last, whole, nil
+}
+
+// keptTests sets the tests of in to those the store has of the step, if they
+// were read: the failed and the flaky ones.
+func (x *Explainer) keptTests(step *model.Step, in *Input) {
+	if x.tests == nil {
+		return
+	}
+	read, err := x.tests.StepTestsOfStep(step.ID)
+	if err != nil || len(read) == 0 {
+		if err != nil {
+			log.Warn().Err(err).Int64("step", step.ID).Msg("explain: cannot load the tests of the step")
+		}
+		return
+	}
+	results, err := x.tests.TestResultsFind([]int64{step.ID}, []model.TestStatus{model.TestFailed, model.TestFlaky}, maxKeptResults)
+	if err != nil {
+		log.Warn().Err(err).Int64("step", step.ID).Msg("explain: cannot load the tests of the step")
+		return
+	}
+	for _, st := range read {
+		rep := &testparse.Report{Framework: st.Framework}
+		for _, r := range results {
+			if r.Framework == st.Framework {
+				rep.Results = append(rep.Results, testparse.Result{
+					Name: r.Name, Status: testparse.Status(r.Status), Runs: r.Runs, Line: r.Line, Message: r.Message,
+				})
+			}
+		}
+		in.Tests = append(in.Tests, rep)
+	}
+	in.TestsRead, in.TestsKept = true, true
 }
 
 // readHead reads the lines of a log before the line end into h, and those up

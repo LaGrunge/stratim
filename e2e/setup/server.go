@@ -221,7 +221,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 
 	server.Config.Services.Logs = logging.New()
 	ps := memory.New()
-	explainer := explain.New(memStore, explain.Options{})
+	explainer := explain.New(memStore, explain.Options{Tests: memStore})
 	// as the server does (cmd/server): the ends of pipelines kept for the
 	// metrics of agents
 	ends := events.NewEndIndex(nil)
