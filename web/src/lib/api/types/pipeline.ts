@@ -170,6 +170,8 @@ export interface PipelineStep {
   finished?: number;
   error?: string;
   type?: StepType;
+  // which run of the step it is, from 1
+  attempt?: number;
 }
 
 export interface PipelineLog {

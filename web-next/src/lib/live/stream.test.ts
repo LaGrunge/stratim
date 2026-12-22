@@ -147,6 +147,30 @@ describe('createLiveStream', () => {
     expect(p.workflows[0]!.steps[0]!.status).toBe('success');
   });
 
+  it('a workflow that runs again takes the causes, logs and tests of its steps with it', () => {
+    for (const known of [true, false]) {
+      const { qc, live, sources, flush } = setup();
+      if (known) {
+        const other = workflow(2, [step(21, 'failure')], 'failure');
+        qc.setQueryData(keys.pipeline(7), summary([workflow(1, [step(11, 'failure')], 'running'), other]));
+      }
+      const of = (id: number) => [
+        keys.explain(id),
+        keys.logMeta(id),
+        keys.logPage(id, 0),
+        keys.logAround(id),
+        keys.tests(id, 'failed'),
+      ];
+      for (const k of [...of(11), ...of(21), keys.pipelineTests(7), keys.pipelineTests(8)]) qc.setQueryData(k, {});
+      live.start(100);
+      sources[0]!.send(event(101, 'workflow.requeued', { workflow_id: 1, status: 'pending', attempt: 2 }));
+      flush();
+      for (const k of [...of(11), keys.pipelineTests(7)]) expect(qc.getQueryData(k), k.join()).toBeUndefined();
+      for (const k of of(21)) expect(qc.getQueryData(k), k.join()).toEqual(known ? {} : undefined);
+      expect(qc.getQueryData(keys.pipelineTests(8))).toEqual({});
+    }
+  });
+
   it('reads a summary again when an event names a step it does not have', () => {
     const { qc, live, sources, flush } = setup();
     qc.setQueryData(keys.pipeline(7), p0());

@@ -19,11 +19,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -308,9 +310,7 @@ func LogStreamSSE(c *gin.Context) {
 
 	stopping := middleware.StoppingOf(c)
 	id := 1
-	last, _ := strconv.Atoi(
-		c.Request.Header.Get("Last-Event-ID"),
-	)
+	last := lastLogLine(step.Attempt, c.Request.Header.Get("Last-Event-ID"))
 	if last != 0 {
 		log.Debug().Msgf("log stream: reconnect: last-event-id: %d", last)
 	}
@@ -336,7 +336,7 @@ func LogStreamSSE(c *gin.Context) {
 		case buf, ok := <-logChan:
 			if ok {
 				if id > last {
-					logWriteStringErr(io.WriteString(rw, "id: "+strconv.Itoa(id)))
+					logWriteStringErr(io.WriteString(rw, "id: "+logEventID(step.Attempt, id)))
 					logWriteStringErr(io.WriteString(rw, "\n"))
 					logWriteStringErr(io.WriteString(rw, "data: "))
 					logWriteStringErr(rw.Write(buf))
@@ -347,6 +347,30 @@ func LogStreamSSE(c *gin.Context) {
 			}
 		}
 	}
+}
+
+// logEventID is the id of the line'th line sent of the log of the attempt of a
+// step: from the second attempt on it names the attempt.
+func logEventID(attempt, line int) string {
+	if attempt > 1 {
+		return fmt.Sprintf("%d-%d", attempt, line)
+	}
+	return strconv.Itoa(line)
+}
+
+// lastLogLine is the line the id is of, 0 if it is of another attempt than the
+// one asked for: its lines are all new to the client.
+func lastLogLine(attempt int, id string) int {
+	of := "1"
+	line := id
+	if a, l, ok := strings.Cut(id, "-"); ok {
+		of, line = a, l
+	}
+	if of != strconv.Itoa(max(attempt, 1)) {
+		return 0
+	}
+	last, _ := strconv.Atoi(line)
+	return last
 }
 
 func logWriteStringErr(_ int, err error) {

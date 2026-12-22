@@ -335,6 +335,24 @@ describe('pipelineLog', () => {
       );
     });
 
+    it('starts the log anew when the step runs again as another attempt', async () => {
+      const wrapper = await loadLog([], true);
+      apiLogs(['of the first run', 'its end']).forEach((line) => streamLine?.(line));
+      await flushLogs();
+      expect(wrapper.findAll('a[href^="#L"]')).toHaveLength(2);
+
+      const again: PipelineStep = { ...makeStep(7), state: 'pending', attempt: 2 };
+      await wrapper.setProps({ pipeline: makePipeline([makeWorkflow(1, [again])]) });
+      await flushLogs();
+      expect(closeStream).toHaveBeenCalledOnce();
+      expect(streamLogs).toHaveBeenCalledTimes(2);
+      apiLogs(['of the second run']).forEach((line) => streamLine?.(line));
+      await flushLogs();
+      expect(wrapper.findAll('a[href^="#L"]').map((line) => line.text())).toEqual(['1']);
+      expect(wrapper.text()).toContain('of the second run');
+      expect(wrapper.text()).not.toContain('of the first run');
+    });
+
     it('expands a collapsed group when the route hash changes', async () => {
       useUserConfig().setUserConfig('collapseLogGroupsByDefault', true);
       const wrapper = await loadLog(['▶  Build', 'built', '▶  Test', 'passed']);

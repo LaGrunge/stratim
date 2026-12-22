@@ -40,6 +40,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
 
@@ -119,6 +120,48 @@ func setupLogStreamContext(t *testing.T) (*httptest.ResponseRecorder, *gin.Conte
 	c.Set("store", mockStore)
 
 	return w, c, cancel
+}
+
+// A client that reconnects gets the lines after the last it has, and all of
+// them once the step runs again as another attempt.
+func TestLogStreamSSEReconnect(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		attempt int
+		last    string
+		ids     []string
+	}{
+		{1, "", []string{"1", "2", "3"}},
+		{1, "2", []string{"3"}},
+		{2, "2", []string{"2-1", "2-2", "2-3"}},
+		{2, "2-2", []string{"2-3"}},
+		{3, "2-2", []string{"3-1", "3-2", "3-3"}},
+	} {
+		t.Run(fmt.Sprint(tc.attempt, " after ", tc.last), func(t *testing.T) {
+			logs := logging.New()
+			server.Config.Services.Logs = logs
+			t.Cleanup(func() { server.Config.Services.Logs = nil })
+			require.NoError(t, logs.Open(t.Context(), 42))
+			w, c, cancel := setupLogStreamContext(t)
+			defer cancel(nil)
+			step, err := store.FromContext(c).StepLoad(10, 42)
+			require.NoError(t, err)
+			step.Attempt = tc.attempt
+			c.Request.Header.Set("Last-Event-ID", tc.last)
+			for line := range 3 {
+				require.NoError(t, logs.Write(t.Context(), 42, []*model.LogEntry{{StepID: 42, Line: line, Attempt: tc.attempt}}))
+			}
+			time.AfterFunc(200*time.Millisecond, func() { _ = logs.Close(t.Context(), 42) })
+			LogStreamSSE(c)
+			var ids []string
+			for line := range strings.Lines(w.Body.String()) {
+				if id, ok := strings.CutPrefix(line, "id: "); ok {
+					ids = append(ids, strings.TrimSpace(id))
+				}
+			}
+			assert.Equal(t, tc.ids, ids)
+		})
+	}
 }
 
 func TestLogStreamSSEConcurrentDisconnect(t *testing.T) {
