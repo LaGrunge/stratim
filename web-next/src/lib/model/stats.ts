@@ -18,7 +18,6 @@
 // readSteps. Pure, so it is tested without a browser.
 import type { StatsEvent, StatsReport, StatsStep, StatsSteps } from '../api/generated';
 import { count, dayName, hours, long, longPair } from '../format';
-import { repoTag } from './kind';
 import { lastWeeks, sum, WEEK, weeksOf } from './weeks';
 
 const DAY_MS = 86_400_000;
@@ -420,12 +419,6 @@ export const redRuns = (s: Stats, repos: readonly RepoStats[]) =>
       r.trunk.filter((t) => t.red && (!s.since || (t.endedAt ?? '') >= s.since)).map((t) => ({ ...t, r })),
     )
     .sort((a, b) => ((a.endedAt ?? '') < (b.endedAt ?? '') ? 1 : -1));
-
-/** The tags of up to three repositories, or how many they are. */
-export function reposShown(repos: readonly string[]): string {
-  if (!repos.length) return 'mine';
-  return repos.length > 3 ? `${repos.length} repositories` : repos.map(repoTag).join(' + ');
-}
 
 /** Pull requests, Pushes, Crons, By hand */
 function eventName(event: string): string {

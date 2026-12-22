@@ -236,11 +236,16 @@ type PipelineFindOptions struct {
 	Repo string
 	// Repos are more repos, by id or full name: the page is of Repo and
 	// these, newest first across them; 20 at most, Repo counted.
-	Repos       []string
-	Branch      string
-	Commit      string
-	PullRequest string
-	Statuses    []string
+	Repos []string
+	// Branch is the whole name of the branch, as the forge tells it.
+	Branch string
+	// BranchContains is a part of the name of a branch, whatever its case:
+	// the pull requests from the branches with it, and the pipelines of them
+	// that are not of a pull request.
+	BranchContains string
+	Commit         string
+	PullRequest    string
+	Statuses       []string
 	// Events are the events of the pipelines: push, pull_request, tag,
 	// deployment, cron, manual, ...
 	Events []string
@@ -269,7 +274,7 @@ func (c *client) PipelineFind(opt PipelineFindOptions) (*PipelinePage, error) {
 	for key, value := range map[string]string{
 		"branch": opt.Branch, "commit": opt.Commit, "pull_request": opt.PullRequest, "cursor": opt.Cursor,
 		"status": strings.Join(opt.Statuses, ","), "event": strings.Join(opt.Events, ","), "author": opt.Author,
-		"cron": opt.Cron,
+		"cron": opt.Cron, "branch_contains": opt.BranchContains,
 	} {
 		if value != "" {
 			query.Set(key, value)

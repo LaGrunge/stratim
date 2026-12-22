@@ -499,6 +499,11 @@
             "type": "string"
           },
           {
+            "name": "branch_contains",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "commit",
             "in": "query",
             "type": "string"

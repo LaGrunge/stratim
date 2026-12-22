@@ -72,7 +72,10 @@ export const STATUS_LABEL: Record<string, string> = {
 /** The search params of /pipelines; every filter lives in the URL. */
 export interface ListSearch {
   repo?: string[];
+  /** the branch by its whole name, as the API tells it; branch_contains has the place of it */
   branch?: string;
+  /** a part of the name of the branch a pipeline is of, or its pull request is from */
+  branch_contains?: string;
   event?: string[];
   author?: string;
   status?: string[];
@@ -115,7 +118,9 @@ export function validateListSearch(raw: Record<string, unknown>): ListSearch {
   const repo = listParam(raw.repo, (x) => REPO_RE.test(x), MAX_REPOS);
   if (repo) s.repo = repo;
   const branch = textParam(raw.branch);
-  if (branch) s.branch = branch;
+  const contains = textParam(raw.branch_contains);
+  if (contains) s.branch_contains = contains;
+  else if (branch) s.branch = branch;
   const event = listParam(raw.event, (x) => (EVENTS as readonly string[]).includes(x));
   if (event) s.event = event;
   const author = textParam(raw.author);
@@ -138,6 +143,7 @@ export function listQuery(s: ListSearch, scopeRepos: readonly string[], me?: str
   if (!repo.length) return undefined;
   const out: Omit<PipelinesQuery, 'cursor'> = { repo };
   if (s.branch) out.branch = s.branch;
+  if (s.branch_contains) out.branch_contains = s.branch_contains;
   let author = s.author;
   let status = s.status;
   let event = s.event;
@@ -164,10 +170,14 @@ export function listQuery(s: ListSearch, scopeRepos: readonly string[], me?: str
   return out;
 }
 
-/** Whether a pipeline belongs in a list of the query (the live layer places new ones by it). */
+/** The branch a pipeline is of: of a pull request, the one it is from. */
+const workBranch = (p: Pipeline) => (p.trigger.startsWith('pull_request') ? p.source_branch : p.branch) ?? '';
+
+/** Whether a pipeline belongs in a list of the query, as the server tells it (the live layer places new ones by it). */
 export function matchesQuery(p: Pipeline, q: Omit<PipelinesQuery, 'cursor'>): boolean {
   if (!q.repo.includes(p.repo)) return false;
-  if (q.branch && p.branch !== q.branch && p.source_branch !== q.branch) return false;
+  if (q.branch && p.branch !== q.branch) return false;
+  if (q.branch_contains && !workBranch(p).toLowerCase().includes(q.branch_contains.toLowerCase())) return false;
   if (q.author && p.author !== q.author) return false;
   if (q.pull_request && p.pull_request !== q.pull_request) return false;
   if (q.status?.length && !q.status.includes(p.status)) return false;

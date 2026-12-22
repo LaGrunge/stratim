@@ -49,6 +49,7 @@ import { askedRepos, useKeep } from '../../lib/routeData';
 import { useScope } from '../../lib/scope';
 import { Glyph, Icon } from '../glyphs';
 import { ScreenTitle } from '../Sign';
+import { ShowScope } from '../filters/OnlyRepos';
 import { PullsFilters, SortMenu } from './PullsFilters';
 import { PullsRow } from './PullsRow';
 import './PullsPage.css';
@@ -233,6 +234,7 @@ export function PullsPage() {
             <button type="button" className="btn sm" onClick={clear}>
               Clear filters <kbd>esc</kbd>
             </button>
+            <ShowScope repos={search.repo ? [search.repo] : undefined} onChange={() => set({ repo: undefined })} />
           </None>
         ) : (
           <NoneOpen />

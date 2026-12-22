@@ -46,6 +46,18 @@ export function scopeFilter(
   return undefined;
 }
 
+/** What a list without a row says of its filters. */
+export function noneText(s: ListSearch): string {
+  const name = s.branch_contains ?? s.branch;
+  if (!name) return 'No pipelines match these filters';
+  const others = s.event || s.author || s.status || s.scope;
+  return (
+    (s.branch_contains
+      ? `No pipelines of a branch with “${name}” in its name`
+      : `No pipelines of the branch “${name}”`) + (others ? ' match the other filters' : '')
+  );
+}
+
 // ---------- time, without Intl (its first call loads ICU data: slow on the first render) ----------
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = [
