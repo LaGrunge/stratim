@@ -68,6 +68,9 @@ type Service struct {
 	// Board keeps the rows of the open pull requests and the heads of the
 	// repos asked for; without one they are read for each request.
 	Board *Board
+	// Now is the clock the days of the statistics are told by; time.Now if
+	// nil.
+	Now func() time.Time
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group

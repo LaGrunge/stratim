@@ -184,9 +184,9 @@ func (s storage) deleteRepo(sess *xorm.Session, repo *model.Repo) error {
 	return deleteRepoRow(sess, repo.ID)
 }
 
-// deleteRepoRow deletes a repo and its pull requests, both or none. The repo
-// goes first: its row is what a write of its pull requests locks, and none is
-// written once it is gone.
+// deleteRepoRow deletes a repo, its pull requests and its statistics, all or
+// none. The repo goes first: its row is what a write of its pull requests and
+// a count of its pipelines lock, and none is made once it is gone.
 func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if !sess.IsInTx() {
 		if err := sess.Begin(); err != nil {
@@ -203,11 +203,12 @@ func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
 		return err
 	}
-	if _, err := sess.Where("repo_id = ?", repoID).Delete(new(model.Pull)); err != nil {
-		return err
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.StatsPipeline), new(model.StatsDay)} {
+		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
+			return err
+		}
 	}
-	_, err = sess.Where("repo_id = ?", repoID).Delete(new(model.PullSync))
-	return err
+	return nil
 }
 
 // RepoList list all repos where permissions for specific user are stored

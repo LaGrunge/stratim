@@ -136,6 +136,7 @@ func setupWorkflowEnd(s store.Store, registerer prometheus.Registerer) pipeline.
 		Logs:      server.Config.Services.Logs,
 		Statuses:  server.Config.Services.Statuses,
 		Metrics:   newWorkflowEndMetrics(registerer),
+		Jobs:      newPipelineJobs(server.Config.Services.Jobs),
 	}
 }
 

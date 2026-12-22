@@ -145,6 +145,8 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/pulls/*path", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
 	bots.Handle(v2, http.MethodGet, "/heads", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), HeadsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PipelinesV2(views))
+	bots.Handle(v2, http.MethodGet, "/stats", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), StatsV2(views))
+	bots.Handle(v2, http.MethodGet, "/stats/steps", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), StatsStepsV2(views))
 	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))

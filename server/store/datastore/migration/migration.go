@@ -91,6 +91,8 @@ var allBeans = []any{
 	new(model.PullSync),
 	new(model.StepTests),
 	new(model.TestResult),
+	new(model.StatsPipeline),
+	new(model.StatsDay),
 }
 
 // TODO: make xormigrate context aware

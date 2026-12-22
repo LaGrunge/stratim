@@ -15,23 +15,31 @@
 package datastore
 
 import (
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// newPullStore is a store with an active repo.
+// newPullStore is a store with an active repo, of several connections where
+// the database takes several writes at once.
 func newPullStore(t *testing.T) (*storage, *model.Repo) {
 	t.Helper()
 	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm),
-		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync))
+		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync),
+		new(model.StatsPipeline), new(model.StatsDay))
 	t.Cleanup(closer)
+	if driver, _ := testDriverConfig(); driver != "sqlite3" {
+		store.engine.SetMaxOpenConns(8)
+	}
 	return store, newPullRepo(t, store, "a", true)
 }
 
@@ -104,9 +112,6 @@ func TestPullSave(t *testing.T) {
 // one holds.
 func TestPullSaveAtOnce(t *testing.T) {
 	store, repo := newPullStore(t)
-	if store.engine.Dialect().URI().DBType != "sqlite3" {
-		store.engine.SetMaxOpenConns(8)
-	}
 	for _, rev := range []int64{0, 1} {
 		row := model.Pull{RepoID: repo.ID, Number: 7, State: model.PullOpen}
 		if rev != 0 {
@@ -116,10 +121,10 @@ func TestPullSaveAtOnce(t *testing.T) {
 		}
 		var won atomic.Int32
 		var wg sync.WaitGroup
-		for range 8 {
+		for i := range 8 {
 			wg.Go(func() {
 				mine := row
-				mine.Title = "written"
+				mine.Title = fmt.Sprint("written by ", i)
 				saved, err := store.PullSave(&mine)
 				assert.NoError(t, err)
 				if saved {
@@ -198,4 +203,63 @@ func TestPullsOfDeletedRepo(t *testing.T) {
 	}
 	_, err := store.PullFind(other.ID, 1)
 	assert.NoError(t, err)
+}
+
+// TestPullsOfRepoDeletedMeanwhile: of a write of a pull request and the
+// deletion of its repo at once, whichever comes first, no row is left.
+func TestPullsOfRepoDeletedMeanwhile(t *testing.T) {
+	const wait = 200 * time.Millisecond
+	assertNone := func(t *testing.T, store *storage) {
+		t.Helper()
+		for _, bean := range []any{new(model.Pull), new(model.PullSync)} {
+			n, err := store.engine.Count(bean)
+			require.NoError(t, err)
+			assert.Zero(t, n, "%T", bean)
+		}
+	}
+
+	t.Run("the write first", func(t *testing.T) {
+		store, repo := newPullStore(t)
+		deleted := make(chan error, 1)
+		require.NoError(t, store.ofRepo(repo.ID, func(sess *xorm.Session) error {
+			go func() { deleted <- store.DeleteRepo(repo) }()
+			select {
+			case err := <-deleted:
+				deleted <- err
+				assert.Fail(t, "the repo is deleted while a write holds it")
+			case <-time.After(wait):
+			}
+			if _, err := sess.Insert(&model.PullSync{RepoID: repo.ID}); err != nil {
+				return err
+			}
+			_, err := sess.Insert(&model.Pull{RepoID: repo.ID, Number: 1, State: model.PullOpen, Rev: 1})
+			return err
+		}))
+		require.NoError(t, <-deleted)
+		assertNone(t, store)
+	})
+
+	t.Run("the deletion first", func(t *testing.T) {
+		store, repo := newPullStore(t)
+		sess := store.engine.NewSession()
+		defer sess.Close()
+		require.NoError(t, sess.Begin())
+		require.NoError(t, deleteRepoRow(sess, repo.ID))
+		saved := make(chan bool, 1)
+		synced := make(chan error, 1)
+		go func() {
+			ok, err := store.PullSave(&model.Pull{RepoID: repo.ID, Number: 1, State: model.PullOpen})
+			assert.NoError(t, err)
+			saved <- ok
+		}()
+		go func() {
+			_, err := store.PullSyncSave(&model.PullSync{RepoID: repo.ID})
+			synced <- err
+		}()
+		time.Sleep(wait)
+		require.NoError(t, sess.Commit())
+		assert.False(t, <-saved)
+		assert.NoError(t, <-synced)
+		assertNone(t, store)
+	})
 }

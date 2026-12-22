@@ -152,7 +152,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	// Guard on the newly fetched config: a pipeline that errored before
 	// persisting any config has no old rows but can still fetch a valid definition.
 	if len(pipelineFiles) == 0 {
-		newPipeline, uErr := UpdateToStatusError(store, *newPipeline, errors.New("pipeline definition not found"))
+		newPipeline, uErr := UpdateToStatusError(ctx, store, *newPipeline, errors.New("pipeline definition not found"))
 		if uErr != nil {
 			log.Debug().Err(uErr).Msg("failure to update pipeline status")
 		} else {
@@ -369,6 +369,7 @@ func failRestartedPipeline(ctx context.Context, store store.Store, pl *model.Pip
 		endUnfinishedSteps(store, wf, now)
 	}
 
+	endsWithError(ctx, pl.ID)
 	pl.Status = model.StatusError
 	pl.Errors = pipeline_errors.GetPipelineErrors(cause)
 	if pl.Started == 0 {

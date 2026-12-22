@@ -83,7 +83,7 @@ func TestUpdateToStatusError(t *testing.T) {
 
 	now := time.Now().Unix()
 
-	pipeline, _ := UpdateToStatusError(mockStorePipeline(t), model.Pipeline{}, errors.New("this is an error"))
+	pipeline, _ := UpdateToStatusError(t.Context(), mockStorePipeline(t), model.Pipeline{}, errors.New("this is an error"))
 
 	assert.Len(t, pipeline.Errors, 1)
 	assert.Equal(t, "[generic] this is an error", pipeline.Errors[0].Error())
