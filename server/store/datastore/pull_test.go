@@ -17,6 +17,7 @@ package datastore
 import (
 	"cmp"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -63,7 +64,7 @@ func savePull(st *storage, repo *model.Repo, pull *model.Pull, read int64) (bool
 		}
 		*row = *pull
 		return true
-	})
+	}, nil)
 	if is != nil {
 		*pull = *is
 	}
@@ -576,7 +577,7 @@ func TestPullApplyHead(t *testing.T) {
 	run(model.EventPull, "8", "a1", model.StatusSuccess, 10)
 	run(model.EventPullClosed, "7", "a1", model.StatusSuccess, 11)
 
-	_, is, err := store.PullApply(repo, 7, 0, same)
+	_, is, err := store.PullApply(repo, 7, 0, same, nil)
 	require.NoError(t, err)
 	assert.Nil(t, is, "nothing is stored of a pull request nobody told of")
 
@@ -587,12 +588,12 @@ func TestPullApplyHead(t *testing.T) {
 	head := func() []any { return []any{pull.HeadPipelineID, pull.HeadStatus, pull.HeadFinishedAt, pull.Attempts} }
 	assert.Equal(t, []any{first.ID, model.StatusFailure, int64(9), 1}, head())
 
-	_, is, err = store.PullApply(repo, 7, 0, same)
+	_, is, err = store.PullApply(repo, 7, 0, same, nil)
 	require.NoError(t, err)
 	assert.Nil(t, is, "nothing new")
 
 	second := run(model.EventPull, "7", "a1", model.StatusRunning, 0)
-	was, is, err := store.PullApply(repo, 7, 0, same)
+	was, is, err := store.PullApply(repo, 7, 0, same, nil)
 	require.NoError(t, err)
 	require.NotNil(t, is)
 	assert.Equal(t, first.ID, was.HeadPipelineID)
@@ -626,18 +627,128 @@ func TestPullApplyHeadAtOnce(t *testing.T) {
 			_, _, err := store.PullApply(repo, number, 0, func(row *model.Pull) bool {
 				row.HeadSHA = sha
 				return true
-			})
+			}, nil)
 			assert.NoError(t, err)
 		})
 		p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, PullRequest: fmt.Sprint(number), Ref: fmt.Sprintf("refs/pull/%d/head", number), Commit: sha, Status: model.StatusPending}
 		wg.Go(func() {
 			assert.NoError(t, store.CreatePipeline(p))
-			_, _, err := store.PullApply(repo, number, 0, func(*model.Pull) bool { return false })
+			_, _, err := store.PullApply(repo, number, 0, func(*model.Pull) bool { return false }, nil)
 			assert.NoError(t, err)
 		})
 		wg.Wait()
 		row, err := store.PullFind(repo.ID, number)
 		require.NoError(t, err)
 		assert.Equal(t, p.ID, row.HeadPipelineID, "pull request %d", number)
+	}
+}
+
+// TestPullApplySettle: what follows from the whole row is settled after its CI
+// is folded, also when nothing else changed.
+func TestPullApplySettle(t *testing.T) {
+	store, repo := newPullStore(t)
+	var saw []model.StatusValue
+	settle := func(row *model.Pull) bool {
+		saw = append(saw, row.HeadStatus)
+		draft := row.HeadStatus == model.StatusFailure
+		changed := row.Draft != draft
+		row.Draft = draft
+		return changed
+	}
+	push := func(row *model.Pull) bool {
+		row.State, row.HeadSHA = model.PullOpen, "b"
+		return true
+	}
+	p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, PullRequest: "7", Commit: "b", Status: model.StatusFailure}
+	require.NoError(t, store.CreatePipeline(p))
+	_, is, err := store.PullApply(repo, 7, 0, push, settle)
+	require.NoError(t, err)
+	assert.True(t, is.Draft, "the CI of the head just pushed")
+
+	same := func(*model.Pull) bool { return false }
+	_, is, err = store.PullApply(repo, 7, 0, same, settle)
+	require.NoError(t, err)
+	assert.Nil(t, is, "nothing new")
+
+	p.Status = model.StatusSuccess
+	require.NoError(t, store.UpdatePipeline(p))
+	_, is, err = store.PullApply(repo, 7, 0, same, settle)
+	require.NoError(t, err)
+	assert.False(t, is.Draft)
+	assert.Equal(t, []model.StatusValue{model.StatusFailure, model.StatusFailure, model.StatusSuccess}, saw)
+
+	_, is, err = store.PullApply(repo, 7, 0, same, func(row *model.Pull) bool {
+		row.Draft = true
+		return true
+	})
+	require.NoError(t, err)
+	require.NotNil(t, is, "what follows changed alone")
+	found, err := store.PullFind(repo.ID, 7)
+	require.NoError(t, err)
+	assert.True(t, found.Draft)
+}
+
+// TestPullsBasePushed: a push to a branch makes unknown whether the open pull
+// requests into it merge, not the others.
+func TestPullsBasePushed(t *testing.T) {
+	store, repo := newPullStore(t)
+	other := newPullRepo(t, store, "b", true)
+	for _, r := range []*model.Repo{repo, other} {
+		for number, row := range []model.Pull{
+			{State: model.PullOpen, BaseRef: "main", Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady},
+			{State: model.PullOpen, BaseRef: "next", Mergeable: model.PullMergeableYes},
+			{State: model.PullMerged, BaseRef: "main", Mergeable: model.PullMergeableYes},
+			{State: model.PullOpen, BaseRef: "main"},
+		} {
+			row.Number = int64(number + 1)
+			_, err := savePull(store, r, &row, 0)
+			require.NoError(t, err)
+		}
+	}
+	n, err := store.PullsBasePushed(repo, "main")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	revs := func(r *model.Repo) (revs []int64, known []bool) {
+		for number := range int64(4) {
+			row, err := store.PullFind(r.ID, number+1)
+			require.NoError(t, err)
+			revs, known = append(revs, row.Rev), append(known, row.Mergeable != model.PullMergeableUnknown || row.MergeState != model.PullMergeStateUnknown)
+		}
+		return revs, known
+	}
+	got, known := revs(repo)
+	assert.Equal(t, []int64{2, 1, 1, 1}, got)
+	assert.Equal(t, []bool{false, true, true, false}, known)
+	got, _ = revs(other)
+	assert.Equal(t, []int64{1, 1, 1, 1}, got)
+}
+
+// TestPullDeleteAfterCI: a pull request the forge does not tell of any more is
+// deleted though its CI changed since it was read, not one it told of since.
+func TestPullDeleteAfterCI(t *testing.T) {
+	store, repo := newPullStore(t)
+	for _, tt := range []struct {
+		name    string
+		since   func(*model.Pull) bool
+		deleted bool
+	}{
+		{"its CI changed", func(*model.Pull) bool { return false }, true},
+		{"updated", func(row *model.Pull) bool { row.ForgeUpdatedAt++; return true }, false},
+		{"told of with no time", func(row *model.Pull) bool { row.SyncedAt++; return true }, false},
+		{"closed", func(row *model.Pull) bool { row.State = model.PullClosed; return true }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			number := newPullRepo(t, store, strings.ReplaceAll(tt.name, " ", "-"), true).ID
+			read := &model.Pull{Number: number, State: model.PullOpen, HeadSHA: "a", ForgeUpdatedAt: 5, SyncedAt: 6}
+			_, err := savePull(store, repo, read, 0)
+			require.NoError(t, err)
+			require.NoError(t, store.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Event: model.EventPull, PullRequest: fmt.Sprint(number), Commit: "a", Status: model.StatusKilled}))
+			_, is, err := store.PullApply(repo, number, 0, tt.since, nil)
+			require.NoError(t, err)
+			require.NotNil(t, is)
+			deleted, err := store.PullDelete(repo, read, 0)
+			require.NoError(t, err)
+			assert.Equal(t, tt.deleted, deleted)
+		})
 	}
 }

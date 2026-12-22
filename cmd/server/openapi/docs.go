@@ -7767,7 +7767,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "pull": {
-                    "description": "Pull is the number of the pull request of pr.updated.",
+                    "description": "Pull is the number of the pull request, of pr.updated and of a pipeline\nthat runs on the commits of one.",
                     "type": "integer"
                 },
                 "repo": {

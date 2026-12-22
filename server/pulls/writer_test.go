@@ -126,6 +126,24 @@ func TestHookedAsks(t *testing.T) {
 		fx.hooked(openPR(20, "a"))
 		assert.Equal(t, 1, asks(fx))
 	})
+	for name, late := range map[string]func(*forge_types.PullRequest){
+		"title": func(p *forge_types.PullRequest) { p.Title = "before" },
+		"base":  func(p *forge_types.PullRequest) { p.TargetBranch = "before" },
+		"draft": func(p *forge_types.PullRequest) { p.Draft = true },
+		"head":  func(p *forge_types.PullRequest) { p.HeadSHA = "before" },
+	} {
+		t.Run("another "+name+" in the same second", func(t *testing.T) {
+			fx, _ := newPagedFixture(t)
+			fx.queue(t)
+			fx.hooked(openPR(20, "a"))
+			fx.hooked(openPR(20, "a"))
+			require.Zero(t, asks(fx), "the same twice settles")
+			told := openPR(20, "a")
+			late(told)
+			fx.hooked(told)
+			assert.Equal(t, 1, asks(fx))
+		})
+	}
 	t.Run("another repo", func(t *testing.T) {
 		fx, _ := newPagedFixture(t)
 		fx.queue(t)
@@ -186,10 +204,29 @@ func TestPullUpdated(t *testing.T) {
 	p.Status, p.Finished = model.StatusSuccess, 77
 	require.NoError(t, fx.store.UpdatePipeline(p))
 	observer.Observe(fx.repo, p)
-	assert.Len(t, told(), 1)
+	assert.Empty(t, told(), "the event of the pipeline tells that")
+	assert.Equal(t, []int64{fx.repo.ID, fx.repo.ID}, repos)
 	row := fx.pull(t, 1)
 	assert.Equal(t, model.StatusSuccess, row.HeadStatus)
 	assert.EqualValues(t, 77, row.HeadFinishedAt)
+
+	// approved: no pipeline event tells it, until it starts
+	p = &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventPull, PullRequest: "1", Ref: "refs/pull/1/head", Commit: "a", Status: model.StatusBlocked}
+	require.NoError(t, fx.store.CreatePipeline(p))
+	observer.Observe(fx.repo, p)
+	assert.Len(t, told(), 1)
+	p.Status = model.StatusPending
+	require.NoError(t, fx.store.UpdatePipeline(p))
+	observer.Observe(fx.repo, p)
+	assert.Len(t, told(), 1)
+
+	// deleted: the one before is the newest again
+	require.NoError(t, fx.store.DeletePipeline(p))
+	fx.Refold(fx.repo, p)
+	assert.Len(t, told(), 1)
+	row = fx.pull(t, 1)
+	assert.Equal(t, model.StatusSuccess, row.HeadStatus)
+	assert.Equal(t, 1, row.Attempts)
 
 	require.NoError(t, fx.writer.Delete(fx.repo, row))
 	got = told()
@@ -209,4 +246,49 @@ func TestRefold(t *testing.T) {
 	assert.Equal(t, p.ID, row.HeadPipelineID)
 	fx.refoldAll(t.Context())
 	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev)
+}
+
+// TestHeadsAsFolded: the pipelines of the heads as refold reads them all at
+// once are those a write of each row folds.
+func TestHeadsAsFolded(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	for number, sha := range map[int64]string{1: "a", 2: "a", 3: "", 4: "none", 5: "", 6: "b"} {
+		require.NoError(t, savePull(fx.store, fx.repo, &model.Pull{Number: number, State: model.PullOpen, HeadSHA: sha}))
+	}
+	for i, p := range []struct {
+		number, sha string
+		event       model.WebhookEvent
+	}{
+		{"1", "a", model.EventPull},
+		{"1", "a", model.EventPull},
+		{"1", "older", model.EventPull}, // newer than those of the head
+		{"2", "a", model.EventPull},     // the same commit, as of a stacked branch
+		{"3", "x", model.EventPull},
+		{"3", "y", model.EventPull},
+		{"3", "y", model.EventPull},
+		{"4", "a", model.EventPull},
+		{"6", "b", model.EventPull},
+		{"6", "b", model.EventPullClosed},
+		{"6", "b", model.EventPullMetadata},
+	} {
+		require.NoError(t, fx.store.CreatePipeline(&model.Pipeline{
+			RepoID: fx.repo.ID, Event: p.event, PullRequest: p.number, Commit: p.sha, Status: model.StatusFailure, Finished: int64(i + 1),
+		}))
+	}
+	open, err := fx.store.PullsOpen(fx.repo.ID)
+	require.NoError(t, err)
+	heads, err := fx.heads(fx.repo.ID, open)
+	require.NoError(t, err)
+	attempts := make(map[int64]int)
+	for _, row := range open {
+		h := heads[row.Number]
+		row.FoldHead(h.newest, h.attempts)
+		_, err := fx.writer.Apply(fx.repo, row.Number, nil, unchanged)
+		require.NoError(t, err)
+		folded := fx.pull(t, row.Number)
+		row.Rev = folded.Rev
+		assert.Equal(t, folded, row, "pull request %d", row.Number)
+		attempts[row.Number] = row.Attempts
+	}
+	assert.Equal(t, map[int64]int{1: 2, 2: 1, 3: 2, 4: 0, 5: 0, 6: 1}, attempts)
 }

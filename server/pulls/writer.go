@@ -41,6 +41,9 @@ type Writer struct {
 	// read is the read whose writes they are, as store.PullSyncBegin numbered
 	// it, 0 for none
 	read int64
+	// settle is the last step of every write, what follows from the whole row,
+	// its CI too; nil for none. As the change of Apply it may be called again.
+	settle func(*model.Pull) bool
 }
 
 // during is the Writer of a read: types.ErrPullReadOver once a later one of
@@ -75,7 +78,7 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 			return false, nil
 		}
 	}
-	was, is, err := w.store.PullApply(repo, number, w.read, change)
+	was, is, err := w.store.PullApply(repo, number, w.read, change, w.settle)
 	if err != nil {
 		return false, fmt.Errorf("pull request %d of repo %d: %w", number, repo.ID, err)
 	}
@@ -90,14 +93,19 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 	return true, nil
 }
 
-// shown tells whether anything one looking at the pull request sees changed:
-// not when it was read, nor what is only counted with.
+// shown tells whether anything one looking at the pull request sees changed
+// that no other event tells: not when it was read, nor what is only counted
+// with, nor how far its head pipeline is, whose own events tell that, but for
+// its approval, which has none.
 func shown(was, is *model.Pull) bool {
 	seen := func(p *model.Pull) model.Pull {
 		s := *p
 		s.ID, s.Rev, s.SyncedAt, s.UnlistedAt = 0, 0, 0, 0
 		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt = 0, 0, 0
 		s.Mergeable, s.MergeState = "", ""
+		if s.HeadStatus != model.StatusBlocked {
+			s.HeadStatus = ""
+		}
 		return s
 	}
 	return was.Rev == 0 || !reflect.DeepEqual(seen(was), seen(is))
@@ -107,7 +115,8 @@ func shown(was, is *model.Pull) bool {
 // it is not open, and its forge does not tell how it ended.
 const StateGone = "unknown"
 
-// Delete forgets the row of the repo as it was read, unless it was written meanwhile.
+// Delete forgets the row of the repo, unless its forge told of it since it was
+// read.
 func (w *Writer) Delete(repo *model.Repo, row *model.Pull) error {
 	deleted, err := w.store.PullDelete(repo, row, w.read)
 	if deleted {

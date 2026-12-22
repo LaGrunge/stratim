@@ -263,7 +263,7 @@ func DeletePipeline(c *gin.Context) {
 		return
 	}
 
-	err := _store.DeletePipeline(pl)
+	err := pipeline.Delete(_store, session.Repo(c), pl)
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Error deleting pipeline. %s", err)
 		return

@@ -473,9 +473,17 @@ type PullStore interface {
 	// it, it is types.ErrPullReadOver once a later one of the repo began. It
 	// gives the row as it was and as it is; nil when nothing was written, as
 	// for a repo that is gone or is of another repo of the forge now.
-	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool) (was, is *model.Pull, err error)
-	// PullDelete deletes the row as it was read: false when it was written
-	// meanwhile. The read is as of PullApply.
+	//
+	// Then settle, unless nil, is called on the whole row, its CI too,
+	// for what follows from it, also when nothing else changed: it tells whether
+	// it changed the row, and is held to the same.
+	PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error)
+	// PullsBasePushed takes a push to the branch: of the open pull requests of
+	// the repo into it, whether they merge is unknown then. It counts those of
+	// which it was known.
+	PullsBasePushed(repo *model.Repo, branch string) (int64, error)
+	// PullDelete deletes the row, unless its forge told of it anew since it was
+	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
 	// PullSyncBegin counts a read of the pull requests of the repo that
 	// begins, and tells how they stand: no earlier one writes anything

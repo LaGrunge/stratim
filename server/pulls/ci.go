@@ -16,7 +16,6 @@ package pulls
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"sync"
 
@@ -28,6 +27,18 @@ import (
 // unchanged is the change of a row nothing was told of: only its CI is written
 // anew.
 func unchanged(*model.Pull) bool { return false }
+
+// Refold writes the CI of the pull request the pipeline was of, once it is
+// deleted: another may be its newest now.
+func (s *Reader) Refold(repo *model.Repo, deleted *model.Pipeline) {
+	number := deleted.PullNumber()
+	if number == 0 {
+		return
+	}
+	if _, err := s.writer.Apply(repo, number, nil, unchanged); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Int64("pipeline", deleted.ID).Msg("pulls: cannot write the CI of a pull request whose pipeline is deleted")
+	}
+}
 
 // HeadObserver writes the CI of the pull requests as their pipelines change.
 // It is to observe a pipeline before the hub of the events does: the row has
@@ -47,11 +58,8 @@ func NewHeadObserver(writer *Writer) *HeadObserver {
 
 // Observe takes the next snapshot of a pipeline, stored already.
 func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
-	if !slices.Contains(model.PullHeadEvents, pipeline.Event) {
-		return
-	}
-	number, err := strconv.ParseInt(pipeline.PullRequest, 10, 64)
-	if err != nil {
+	number := pipeline.PullNumber()
+	if number == 0 {
 		return
 	}
 	o.mu.Lock()

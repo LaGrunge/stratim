@@ -29,9 +29,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -279,7 +281,7 @@ func (env *eventsV2Env) keepPull(t *testing.T, pr model.Pull, at int64) {
 	_, is, err := env.store.PullApply(env.mine, pr.Number, 0, func(row *model.Pull) bool {
 		*row = pr
 		return true
-	})
+	}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, is)
 	_, err = env.store.PullSyncSave(env.mine, &model.PullSync{SeededAt: at, ListSyncedAt: at})
@@ -684,4 +686,44 @@ func TestPullsV2AvatarOfAnotherPusher(t *testing.T) {
 	}
 	d := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/13")
 	assert.Empty(t, d.Pull.AuthorAvatar)
+}
+
+// TestPullsV2DeletedPipeline: once the newest pipeline of a head is deleted, the
+// list and the page tell of the one before, with the same number of attempts.
+func TestPullsV2DeletedPipeline(t *testing.T) {
+	env := newEventsV2Env(t)
+	reader := pulls.New(env.store, nil, pulls.NewWriter(env.store, env.hub, nil))
+	was := server.Config.Services.Pulls
+	server.Config.Services.Pulls = reader
+	t.Cleanup(func() { server.Config.Services.Pulls = was })
+	run := func(status model.StatusValue) *model.Pipeline {
+		return env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPull, PullRequest: "3", Commit: "c", Status: status})
+	}
+	green, red := run(model.StatusSuccess), run(model.StatusFailure)
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, HeadSHA: "c"}, time.Now().Unix())
+	require.NoError(t, pipeline.Delete(env.store, env.mine, red))
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	detail := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3")
+	require.Len(t, list.Items, 1)
+	for _, v := range []view.PullView{list.Items[0], detail.Pull} {
+		require.NotNil(t, v.Head)
+		assert.Equal(t, green.ID, v.Head.ID)
+		assert.Equal(t, 1, v.Attempt)
+		assert.Equal(t, view.BucketGreen, v.Bucket)
+	}
+}
+
+// TestPullsV2ManyAttempts: the page of a pull request counts the attempts on its
+// head as the list does, more than it shows too.
+func TestPullsV2ManyAttempts(t *testing.T) {
+	env := newEventsV2Env(t)
+	const attempts = view.MaxPullPipelines + 1
+	for range attempts {
+		env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPull, PullRequest: "3", Commit: "c", Status: model.StatusFailure})
+	}
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, HeadSHA: "c"}, time.Now().Unix())
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?repo=me/mine")
+	require.Len(t, list.Items, 1)
+	assert.Equal(t, attempts, list.Items[0].Attempt)
+	assert.Equal(t, attempts, fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3").Pull.Attempt)
 }
