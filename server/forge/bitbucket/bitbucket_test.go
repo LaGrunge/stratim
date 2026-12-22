@@ -172,6 +172,12 @@ func TestBitbucket(t *testing.T) {
 	assert.Equal(t, "PRs title", repoPRs[0].Title)
 	assert.Equal(t, model.ForgeRemoteID("123"), repoPRs[0].Index)
 
+	page, more, err := c.PullRequestPage(ctx, fakeUser, fakeRepo, &listOpts)
+	assert.NoError(t, err)
+	assert.True(t, more)
+	assert.Equal(t, model.ForgeRemoteID("{c0de}"), page[0].BaseRepoID)
+	assert.True(t, page[0].Partial, "its title only is told")
+
 	_, err = c.PullRequests(ctx, fakeUser, fakeRepoNotFound, &listOpts)
 	assert.Error(t, err)
 

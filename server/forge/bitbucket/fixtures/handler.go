@@ -471,7 +471,8 @@ const pullRequestsPayload = `
 		"values": [
 				{
 						"id": 123,
-						"title": "PRs title"
+						"title": "PRs title",
+						"destination": {"repository": {"uuid": "{c0de}"}}
 				},
 				{
 						"id": 456,
@@ -480,6 +481,7 @@ const pullRequestsPayload = `
 		],
 		"pagelen": 10,
 		"size": 2,
+		"next": "https://api.bitbucket.org/2.0/repositories/o/repo_name/pullrequests?page=2",
 		"page": 1
 }
 `

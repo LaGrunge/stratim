@@ -26,7 +26,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -50,7 +49,7 @@ func readsSteps(statements []string) []string {
 // or past it comes with the step ended.
 func TestTreesV2EventID(t *testing.T) {
 	env := newEventsV2Env(t)
-	env.withBoard(t)
+	queries := env.withBoard(t)
 	require.Eventually(t, func() bool { _, live := env.views.Board.Seen(); return live }, 5*time.Second, time.Millisecond)
 
 	running := pullPipeline("11", "c9", model.StatusRunning)
@@ -70,7 +69,7 @@ func TestTreesV2EventID(t *testing.T) {
 	fetchJSON[view.PipelinePage](t, env, listPath)
 	fetchJSON[view.PullDetail](t, env, pullPath)
 
-	queries := datastore.CountQueries(t, env.store)
+	queries.Take()
 	fetchJSON[view.PipelineSummary](t, env, summaryPath)
 	fetchJSON[view.PipelinePage](t, env, listPath)
 	fetchJSON[view.PullDetail](t, env, pullPath)

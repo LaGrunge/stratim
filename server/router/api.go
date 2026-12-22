@@ -291,13 +291,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			return server.Config.Services.Manager.ForgeFromRepo(repo)
 		}
 		views := &view.Service{
-			Hub:        server.Config.Services.Events,
-			Durations:  server.Config.Services.Durations,
-			ForgeOf:    forgeOf,
-			Host:       server.Config.Server.Host,
-			PullSource: server.Config.Services.Pulls,
-			Board:      server.Config.Services.Board,
-			OldUI:      func() bool { return !links.NextServed() },
+			Hub:       server.Config.Services.Events,
+			Durations: server.Config.Services.Durations,
+			ForgeOf:   forgeOf,
+			Host:      server.Config.Server.Host,
+			Board:     server.Config.Services.Board,
+			OldUI:     func() bool { return !links.NextServed() },
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls

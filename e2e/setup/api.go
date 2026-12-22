@@ -42,15 +42,21 @@ func (env *ServerEnv) APIURL(t *testing.T) string {
 	t.Helper()
 	env.apiOnce.Do(func() {
 		gin.SetMode(gin.TestMode)
-		env.apiHandler = router.Load(http.NotFound,
-			middleware.Store(env.Store),
-			middleware.WorkflowEnd(env.WorkflowEnd),
-			middleware.Inbox(env.Inbox),
-			middleware.Stopping(t.Context()),
-		)
+		env.loadAPI(t)
 		env.serveAPI(t, "127.0.0.1:0")
 	})
 	return env.apiURL()
+}
+
+// loadAPI makes the router of the server as it is now.
+func (env *ServerEnv) loadAPI(t *testing.T) {
+	t.Helper()
+	env.apiHandler = router.Load(http.NotFound,
+		middleware.Store(env.Store),
+		middleware.WorkflowEnd(env.WorkflowEnd),
+		middleware.Inbox(env.Inbox),
+		middleware.Stopping(t.Context()),
+	)
 }
 
 // serveAPI serves the router at addr.

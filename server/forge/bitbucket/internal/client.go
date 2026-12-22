@@ -259,11 +259,11 @@ func (c *Client) GetUserWorkspaceMembership(workspace, user string) (string, err
 	return "", nil
 }
 
-func (c *Client) ListPullRequests(owner, name string, opts *ListOpts) ([]*PullRequest, error) {
+func (c *Client) ListPullRequests(owner, name string, opts *ListOpts) (*PullRequestResp, error) {
 	out := new(PullRequestResp)
 	uri := fmt.Sprintf(pathPullRequests, c.base, owner, name, opts.Encode())
 	_, err := c.do(uri, http.MethodGet, nil, out)
-	return out.Values, err
+	return out, err
 }
 
 func (c *Client) ListChangedFiles(owner, name, ref string) (result []string, err error) {

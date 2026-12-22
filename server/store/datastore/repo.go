@@ -136,11 +136,35 @@ func (s storage) CreateRepo(repo *model.Repo) error {
 	return wrapInsert(s.engine.Insert(repo))
 }
 
+// UpdateRepo writes the repo. One that is of another repo of its forge than
+// before loses its pull requests: they are of that one.
 func (s storage) UpdateRepo(repo *model.Repo) error {
+	// crons_from is CronApplyConfig's alone: a repo loaded before an apply
+	// must not write back an older one
+	update := func(sess *xorm.Session) error {
+		return wrapUpdate(sess.ID(repo.ID).AllCols().Omit("crons_from").Update(repo))
+	}
 	return retryWrite(func() error {
-		// crons_from is CronApplyConfig's alone: a repo loaded before an
-		// apply must not write back an older one
-		return wrapUpdate(s.engine.ID(repo.ID).AllCols().Omit("crons_from").Update(repo))
+		moved, err := s.engine.Table("repos").Where("id = ? AND forge_remote_id <> ?", repo.ID, repo.ForgeRemoteID).Exist()
+		if err != nil {
+			return lockErr(err)
+		}
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if !moved {
+			return update(sess)
+		}
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		// the repo first: its row is what a write of its pull requests locks
+		if err := update(sess); err != nil {
+			return err
+		}
+		if err := deletePulls(sess, repo.ID); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
 	})
 }
 
@@ -194,10 +218,11 @@ const countedBatch = 1000
 // seriesBatch are the steps whose runs are looked for at once.
 const seriesBatch = 100
 
-// deleteRepoRow deletes a repo and what is counted of it. Most of that goes
-// before, a batch at a time, each on its own unless sess is in a transaction.
-// Then the repo goes with the rest, both or none: its row is what a count of
-// its pipelines locks, and none is counted once it is gone.
+// deleteRepoRow deletes a repo, its pull requests and what is counted of it.
+// Most of what is counted goes before, a batch at a time, each on its own
+// unless sess is in a transaction. Then the repo goes with the rest, all or
+// none, and first: its row is what a write of its pull requests and a count of
+// its pipelines lock, and none is made once it is gone.
 func (s storage) deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := deleteCounted(sess, repoID); err != nil {
 		return err
@@ -215,6 +240,9 @@ func (s storage) deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 		}()
 	}
 	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
+		return err
+	}
+	if err := deletePulls(sess, repoID); err != nil {
 		return err
 	}
 	if err := deleteCounted(sess, repoID); err != nil {
