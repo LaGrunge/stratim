@@ -15,7 +15,7 @@
 // Main v0 (mockup H/main): the default branches and the crons with their last
 // 30 runs, a red one with the cause of its newest run. Incident cards (owner,
 // suspects, class) arrive in U7.
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
@@ -53,8 +53,11 @@ export function MainPage() {
   const now = useClock(30_000);
   const navigate = useNavigate();
   const items = useMemo(() => headsQ.data?.items ?? [], [headsQ.data]);
+  const list = useRef<HTMLDivElement>(null);
   const itemKeys = useMemo(() => items.map(headKey), [items]);
-  const { at, shortcuts } = useListCursor(itemKeys, repo.join());
+  const { at, shortcuts } = useListCursor(itemKeys, repo.join(), (i) =>
+    list.current?.children[i]?.scrollIntoView({ block: 'nearest' }),
+  );
 
   const eventId = headsQ.data?.event_id;
   useEffect(() => {
@@ -115,7 +118,7 @@ export function MainPage() {
           ) : !items.length ? (
             <div className="mn-empty">No repositories in scope have a default branch with runs.</div>
           ) : (
-            <div className="card mn-list" role="list" data-testid="heads">
+            <div className="card mn-list" role="list" data-testid="heads" ref={list}>
               {items.map((h, i) => (
                 <HeadRow key={headKey(h)} h={h} now={now} selected={i === at} />
               ))}

@@ -54,6 +54,15 @@ test('the rail leads to it; a week, what it is made of, and the steps of a workf
   await expect(page).toHaveURL(/\/stats$/);
 });
 
+test('the table for a screen reader shows nothing on the page, its caption neither', async ({ page }) => {
+  await page.goto('/stats');
+  const caption = page.locator('.dc caption');
+  await expect(caption).toHaveText('Agent time by day');
+  // a table grows over the size it is given, and not every browser clips its caption
+  const box = (await page.locator('.dc .vh', { has: page.locator('caption') }).boundingBox())!;
+  expect([box.width, box.height]).toEqual([1, 1]);
+});
+
 test('the cuts, the period and the repositories live in the URL', async ({ page }) => {
   await page.goto('/stats');
   await page.getByRole('radio', { name: 'Superseded' }).click();
