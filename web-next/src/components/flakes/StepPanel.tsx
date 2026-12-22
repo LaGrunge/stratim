@@ -30,6 +30,7 @@ import {
   noFailure,
   percent,
   rangeSaid,
+  sumOf,
   readStep,
   runKind,
   runSaid,
@@ -186,7 +187,8 @@ function Overview({ r, onTab }: { r: StepReport; onTab: (tab: StepTab) => void }
         {recent.length === 1 ? 'The last run' : `Last ${recent.length} runs`}
         {first && (
           <span>
-            first flake in {days}: {when(first.failed_at)[0]}, <span className="mono">{first.commit?.slice(0, 7)}</span>
+            first flake {sumOf(r)}: {when(first.failed_at)[0]},{' '}
+            <span className="mono">{first.commit?.slice(0, 7)}</span>
           </span>
         )}
       </h3>
@@ -323,7 +325,7 @@ function Failures({ r, days, day, onDay }: { r: StepReport; days: StepDays; day?
             </button>
           </>
         ) : (
-          `${failuresSaid(r.step)} in ${daysSaid(r)}, the newest first.`
+          `${failuresSaid(r.step)} ${sumOf(r)}, the newest first.`
         )}{' '}
         A number opens the log of the step. Times are UTC.
       </p>

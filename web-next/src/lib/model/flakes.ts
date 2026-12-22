@@ -57,6 +57,8 @@ export interface Range extends Counted {
   /** YYYY-MM-DD; undefined when no day is counted in full yet */
   since?: string;
   historyFrom?: string;
+  /** the pipelines of the days counted that are not in the numbers */
+  missed: number;
 }
 
 export interface Flakes extends Range {
@@ -95,7 +97,9 @@ export interface Line {
   text: string;
 }
 
-function rangeOf(r: Pick<FlakesReport, 'from' | 'to' | 'counted_since' | 'counting' | 'history_from'>): Range {
+function rangeOf(
+  r: Pick<FlakesReport, 'from' | 'to' | 'counted_since' | 'counting' | 'history_from' | 'uncounted_pipelines'>,
+): Range {
   const dates = datesOf(r.from, r.to);
   return {
     dates,
@@ -103,14 +107,19 @@ function rangeOf(r: Pick<FlakesReport, 'from' | 'to' | 'counted_since' | 'counti
     since: r.counted_since || undefined,
     counting: !!r.counting,
     historyFrom: r.history_from || undefined,
+    missed: r.uncounted_pipelines ?? 0,
   };
 }
 
-const workflowOf = ({ workflow = '', matrix = {} }: Pick<FlakyStep, 'workflow' | 'matrix'>) => {
-  const values = Object.keys(matrix)
+type OfMatrix = Pick<FlakyStep, 'workflow' | 'matrix'>;
+export const matrixOf = ({ matrix = {} }: OfMatrix): string =>
+  Object.keys(matrix)
     .sort()
-    .map((k) => `${k}=${matrix[k]}`);
-  return values.length ? `${workflow} (${values.join(', ')})` : workflow;
+    .map((k) => `${k}=${matrix[k]}`)
+    .join(', ');
+export const workflowOf = (s: OfMatrix): string => {
+  const values = matrixOf(s);
+  return values ? `${s.workflow ?? ''} (${values})` : (s.workflow ?? '');
 };
 
 const failedOf = (s: FailedStep): Failed => ({
@@ -122,6 +131,9 @@ const failedOf = (s: FailedStep): Failed => ({
   unknownFailures: s.unknown_failures ?? 0,
 });
 
+/** The numbers of the days: null before `counted`, where none is read. */
+const numbers = (days: readonly (number | null)[] | undefined) => (days ?? []).map((n) => n ?? 0);
+
 const stepOf = (s: FlakyStep): Step => ({
   ...failedOf(s),
   runs: s.runs ?? 0,
@@ -131,10 +143,10 @@ const stepOf = (s: FlakyStep): Step => ({
   lost: s.lost_s ?? 0,
   lastAt: s.last_flake_at,
   days: {
-    runs: s.runs_day ?? [],
-    flakes: s.flakes_day ?? [],
-    real: s.real_day ?? [],
-    unknown: s.unknown_runs_day ?? [],
+    runs: numbers(s.runs_day),
+    flakes: numbers(s.flakes_day),
+    real: numbers(s.real_day),
+    unknown: numbers(s.unknown_runs_day),
   },
 });
 
@@ -144,7 +156,7 @@ export function readFlakes(r: FlakesReport): Flakes {
   const failed = (r.never_flaked ?? []).map(failedOf);
   return {
     ...rangeOf(r),
-    days: t.flakes_day ?? [],
+    days: numbers(t.flakes_day),
     total: { flakes: t.flakes ?? 0, real: t.real ?? 0, unknownFailures: t.unknown_failures ?? 0 },
     workflowRuns: t.workflow_runs ?? 0,
     workflowRunsKnown: t.workflow_runs_known ?? 0,
@@ -234,23 +246,14 @@ export interface Cell {
 }
 
 export function cellOf(s: Step, d: number, counted: number): Cell {
+  if (d < counted) return { look: 'open', flakes: 0, real: 0, words: 'not counted in full' };
   const [runs, flakes, real, unknown] = [s.days.runs, s.days.flakes, s.days.real, s.days.unknown].map((a) => a[d] ?? 0);
-  const open = d < counted;
   const words: string[] = [];
   if (runs)
     words.push(`${count(flakes!, 'flake')}${real ? `, ${count(real, 'real failure')}` : ''} in ${count(runs, 'run')}`);
   if (unknown) words.push(`${count(unknown, 'run')} on code not known`);
-  if (open) words.push('not counted in full');
   return {
-    look: flakes
-      ? (`f${Math.min(3, flakes)}` as Cell['look'])
-      : runs
-        ? 'ran'
-        : unknown
-          ? 'unknown'
-          : open
-            ? 'open'
-            : 'none',
+    look: flakes ? (`f${Math.min(3, flakes)}` as Cell['look']) : runs ? 'ran' : unknown ? 'unknown' : 'none',
     flakes: flakes!,
     real: real!,
     words: words.join('; ') || 'did not run',
@@ -359,17 +362,33 @@ export function reachSaid(f: Flakes): string {
 const unknownSaid = (f: Flakes) =>
   `The code of ${f.workflowRuns - f.workflowRunsKnown} of ${count(f.workflowRuns, 'workflow run')} is not known: no flake is told in those.`;
 
-/** Up to where the days are counted, if not all of them are. */
+/** Up to where the days are counted, and what of them is not; nothing when all is. */
 export function rangeSaid(r: Range): string | undefined {
-  if (!r.counted) return undefined;
-  const back = r.historyFrom ? `, back to ${dayName(r.historyFrom)},` : '';
-  return (
-    (r.since ? `Every workflow since ${dayName(r.since)} is counted. ` : 'No day is counted in full yet. ') +
-    (r.counting
-      ? `The days before${back} are still being counted: there may be more flakes than are shown.`
-      : 'The days before are not counted.')
-  );
+  const words: string[] = [];
+  if (r.counted) {
+    const back = r.historyFrom ? `, back to ${dayName(r.historyFrom)},` : '';
+    words.push(
+      r.since ? `Every day since ${dayName(r.since)} is counted.` : 'No day is counted in full yet.',
+      r.counting ? `The days before${back} are still being counted` : 'The days before are not counted.',
+    );
+  }
+  if (r.missed) {
+    if (r.counting && r.counted) words.push(words.pop() + '.');
+    words.push(
+      `${count(r.missed, 'pipeline')} of the days counted ${r.missed === 1 ? 'is' : 'are'} not in the numbers`,
+    );
+  }
+  const more = r.missed || (r.counted && r.counting);
+  return words.length ? words.join(' ') + (more ? ': there may be more flakes than are shown.' : '') : undefined;
 }
+
+/** What a sum of a step is of: also the flakes found so far in days not counted in full are in it. */
+export const sumOf = (r: Range): string =>
+  !r.counted
+    ? `in ${daysSaid(r)}`
+    : r.counting
+      ? `so far in ${r.dates.length} days`
+      : `in what is counted of ${r.dates.length} days`;
 
 /** What is not counted, or cannot be told, said once on top of the page; nothing when little is. */
 export function gapSaid(f: Flakes): string | undefined {
@@ -394,7 +413,12 @@ export function nothing(f: Flakes, asked: { workflow?: string; manual?: boolean 
   const left =
     (asked.workflow ? ` Only the workflow ${asked.workflow} is looked at.` : '') +
     (asked.manual ? '' : ' Pipelines started by hand are left out.');
-  const more = (f.counting ? ' Older days are still being counted.' : '') + left;
+  const more =
+    (f.counting ? ' Older days are still being counted.' : '') +
+    (f.missed
+      ? ` ${count(f.missed, 'pipeline')} of the days counted ${f.missed === 1 ? 'is' : 'are'} not in the numbers.`
+      : '') +
+    left;
   if (f.counting && f.counted >= f.dates.length)
     return {
       kind: 'counting',
@@ -467,7 +491,9 @@ export function pair(f: FlakeFailure): { ref: FlakeRunRef; kind: 'fail' | 'ok' }
   const failed = { ref: f.failed ?? {}, kind: 'fail' as const };
   if (!f.passed) return [failed];
   const passed = { ref: f.passed, kind: 'ok' as const };
-  return (f.passed.step_id ?? 0) < (f.failed?.step_id ?? 0) ? [passed, failed] : [failed, passed];
+  return f.passed_at && f.failed_at && Date.parse(f.passed_at) < Date.parse(f.failed_at)
+    ? [passed, failed]
+    : [failed, passed];
 }
 
 /** Dec 1 and 21:17, UTC as the days are */

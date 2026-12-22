@@ -718,6 +718,10 @@
     white-space: nowrap;
     cursor: pointer;
   }
+  .fk .lf small {
+    color: var(--ink3);
+    font: 450 12.5px/18px var(--mono);
+  }
   .fk .lf .a button:hover {
     text-decoration: underline;
   }

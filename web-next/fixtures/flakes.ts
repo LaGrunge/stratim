@@ -33,7 +33,8 @@ import { STR_REPO, STR_REPO_ID } from './history.ts';
  * days so far, or none yet. Then what there is: no workflow at all, none
  * whose code is known, no code that ran twice, or no flake though some did;
  * the code of the first two weeks, of the last or of the one before it not
- * known; a hundred steps; a server that does not answer.
+ * known; a hundred steps; pipelines that could
+ * not be counted; a server that does not answer.
  */
 export type FlakesMode =
   | 'whole'
@@ -49,6 +50,7 @@ export type FlakesMode =
   | 'late'
   | 'middle'
   | 'many'
+  | 'missed'
   | 'error';
 
 const DAY_MS = 86_400_000;
@@ -178,6 +180,7 @@ const SERIES: Series[] = [
     id: 8,
     repo: STR,
     workflow: 'web',
+    matrix: { DB: 'mariadb' },
     name: 'e2e',
     runs: 118,
     lost: 11 * 60,
@@ -388,9 +391,11 @@ function failureOf(r: Run, cause: boolean): FlakeFailure {
     repo_id: r.s.repo,
     repo: repoName(r.s.repo),
     workflow: r.s.workflow,
+    matrix: r.s.matrix,
     name: r.s.name,
     outcome: r.outcome,
     failed_at: iso(r.at),
+    passed_at: r.outcome === 'flake' ? iso(r.at + (r.before ? -1 : 1) * r.takes * 2000) : undefined,
     trigger: r.manual ? 'manual' : r.pull ? 'pull_request' : 'push',
     pull_request: r.pull ? String(r.pull) : undefined,
     branch: r.s.repo === COL ? 'stable-23.10' : 'main',
@@ -421,6 +426,7 @@ function windowOf(n: number, mode: FlakesMode, now: number, manual: boolean) {
       to: date(0),
       counted_since: back ? date(Math.min(back, n) - 1) : undefined,
       counting: counting || undefined,
+      uncounted_pipelines: mode === 'missed' ? 3 : 0,
       history_from: date((mode === 'whole' ? ALL : MONTH) - 1),
       manual,
     },
@@ -434,7 +440,10 @@ function windowOf(n: number, mode: FlakesMode, now: number, manual: boolean) {
 const lostOf = (r: Run) => r.s.lost * (r.runs - 1);
 const flaked = (r: Run) => r.outcome === 'flake';
 
-function stepOf(s: Series, runs: Run[], n: number, known: (r: Run) => boolean): FlakyStep {
+/** As the server tells the days: null of those before the ones counted. */
+const told = (days: number[], back: number) => days.map((x, d) => (d < days.length - back ? null : x));
+
+function stepOf(s: Series, runs: Run[], n: number, { known, back }: ReturnType<typeof windowOf>): FlakyStep {
   const byDay = (is: (r: Run) => boolean) => {
     const a = Array<number>(n).fill(0);
     for (const r of runs) if (is(r)) a[n - 1 - r.ago]!++;
@@ -458,10 +467,10 @@ function stepOf(s: Series, runs: Run[], n: number, known: (r: Run) => boolean): 
     pulls_hit: new Set(runs.filter((r) => flaked(r) && r.pull).map((r) => r.pull)).size,
     lost_s: sum(runs.filter(flaked).map(lostOf)),
     last_flake_at: last && iso(last.at),
-    runs_day: runsDay,
-    flakes_day: flakesDay,
-    real_day: realDay,
-    unknown_runs_day: unknownDay,
+    runs_day: told(runsDay, back),
+    flakes_day: told(flakesDay, back),
+    real_day: told(realDay, back),
+    unknown_runs_day: told(unknownDay, back),
   };
 }
 
@@ -477,7 +486,7 @@ export function flakesReport(
   const inScope = stepsOf(mode).filter((s) => repos.has(repoName(s.repo)));
   const series = inScope.filter((s) => !workflow || s.workflow === workflow);
   const all = series.map((s) => ({ s, runs: w.of(s) }));
-  const steps = all.map(({ s, runs }) => stepOf(s, runs, n, w.known));
+  const steps = all.map(({ s, runs }) => stepOf(s, runs, n, w));
   const flakes = all.flatMap(({ runs }) => runs.filter(flaked)).sort((a, b) => b.at - a.at);
   const flakesDay = Array<number>(n).fill(0);
   for (const f of flakes) flakesDay[n - 1 - f.ago]!++;
@@ -494,7 +503,7 @@ export function flakesReport(
     ...w.range,
     total: {
       flakes: flakes.length,
-      flakes_day: flakesDay,
+      flakes_day: told(flakesDay, w.back),
       real: sum(steps.map((s) => s.real!)),
       unknown_failures: sum(steps.map((s) => s.unknown_failures!)),
       workflow_runs: ran * reach * 18,
@@ -563,7 +572,7 @@ export function flakyStep(
     .sort((a, b) => b.of.length - a.of.length);
   return {
     ...w.range,
-    step: stepOf(s, runs, n, w.known),
+    step: stepOf(s, runs, n, w),
     first: flakes.length ? failureOf(flakes.at(-1)!, false) : undefined,
     recent: runs.slice(-60).map((r) => ({
       step_id: r.step,

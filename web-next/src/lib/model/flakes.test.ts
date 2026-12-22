@@ -32,6 +32,7 @@ import {
   nothing,
   pair,
   percent,
+  rangeSaid,
   reachSaid,
   readFlakes,
   readStep,
@@ -181,12 +182,14 @@ describe('cellOf', () => {
     expect(cell({ unknown: 3 })).toMatchObject({ look: 'unknown', words: '3 runs on code not known' });
     expect(cell({})).toMatchObject({ look: 'none', words: 'did not run' });
   });
+  it('the server tells null of a day not counted: no number of it is drawn', () => {
+    const [s] = read('days').steps;
+    const r = answer('days');
+    expect(r.steps![0]!.flakes_day!.slice(0, 25)).toEqual(Array(25).fill(null));
+    expect(cellOf(s!, 24, 25)).toEqual({ look: 'open', flakes: 0, real: 0, words: 'not counted in full' });
+  });
   it('a day not counted is not one without runs', () => {
     expect(cell({}, 1)).toMatchObject({ look: 'open', words: 'not counted in full' });
-    expect(cell({ runs: 2, flakes: 1 }, 1)).toMatchObject({
-      look: 'f1',
-      words: '1 flake in 2 runs; not counted in full',
-    });
   });
 });
 
@@ -241,10 +244,19 @@ describe('what the page says of its gaps', () => {
   });
   it('up to where it is counted, and whether there is more to come', () => {
     expect(gapSaid(read('days'))).toBe(
-      'Every workflow since Dec 20 is counted. The days before, back to Nov 25, are still being counted: there may be more flakes than are shown.',
+      'Every day since Dec 20 is counted. The days before, back to Nov 25, are still being counted: there may be more flakes than are shown.',
     );
-    expect(gapSaid(read('month', 84))).toBe('Every workflow since Nov 25 is counted. The days before are not counted.');
+    expect(gapSaid(read('month', 84))).toBe('Every day since Nov 25 is counted. The days before are not counted.');
     expect(gapSaid(read('none'))).toMatch(/^No day is counted in full yet\./);
+  });
+  it('and the pipelines that are not in the numbers', () => {
+    expect(gapSaid(read('missed'))).toBe(
+      '3 pipelines of the days counted are not in the numbers: there may be more flakes than are shown.',
+    );
+    expect(rangeSaid({ ...read('days'), missed: 1 })).toMatch(
+      /are still being counted\. 1 pipeline of the days counted is not in the numbers: there may be more/,
+    );
+    expect(nothing({ ...read('quiet'), missed: 3 })?.text).toContain('3 pipelines of the days counted are not');
   });
   it('and when much of the code is not known; a little is said under the list only', () => {
     expect(gapSaid(read('part'))).toBe(
@@ -278,9 +290,11 @@ describe('words', () => {
     );
   });
   it('the runs of a flake in the order they came', () => {
-    const f = { failed: { step_id: 5 }, passed: { step_id: 9 } };
+    const f = { failed: { step_id: 5 }, failed_at: '2026-12-22T09:00:00Z', passed: { step_id: 2 } };
+    // by time: a step restarted late has a greater id, whichever ended first
+    expect(pair({ ...f, passed_at: '2026-12-22T09:30:00Z' }).map((r) => r.kind)).toEqual(['fail', 'ok']);
+    expect(pair({ ...f, passed_at: '2026-12-22T08:59:59Z' }).map((r) => r.kind)).toEqual(['ok', 'fail']);
     expect(pair(f).map((r) => r.kind)).toEqual(['fail', 'ok']);
-    expect(pair({ ...f, passed: { step_id: 2 } }).map((r) => r.kind)).toEqual(['ok', 'fail']);
     expect(pair({ failed: { step_id: 5 } })).toHaveLength(1);
   });
   it('which run it was, and when', () => {

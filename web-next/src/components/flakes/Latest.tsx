@@ -14,6 +14,7 @@
 
 // The last flakes of all steps: which run failed, and which passed on the same code.
 import type { FlakeFailure } from '../../lib/api/generated';
+import { matrixOf, workflowOf } from '../../lib/model/flakes';
 import { shortAgo } from '../../lib/time';
 import { RepoTag } from '../RepoTag';
 import { Origin, Runs } from './parts';
@@ -39,8 +40,9 @@ export function Latest({
         {latest.slice(0, SHOWN).map((f) => (
           <div key={f.failed?.step_id} className="lf">
             <div className="a">
-              <button type="button" title={`${f.name}\n${f.workflow}`} onClick={() => onOpen(f.flaky_step_id ?? 0)}>
+              <button type="button" title={`${f.name}\n${workflowOf(f)}`} onClick={() => onOpen(f.flaky_step_id ?? 0)}>
                 {f.name}
+                {f.matrix && <small> {matrixOf(f)}</small>}
               </button>
               <time dateTime={f.failed_at}>{shortAgo(f.failed_at, now)}</time>
             </div>

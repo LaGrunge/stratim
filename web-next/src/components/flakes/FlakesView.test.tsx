@@ -73,6 +73,15 @@ describe('FlakesView', () => {
     );
   });
 
+  it('the last flakes of two workflows of a matrix are told apart', () => {
+    expect(text(draw(report()))).toMatch(/e2e DB=mariadb/);
+  });
+
+  it('pipelines that could not be counted are told of, on the page and of a step', () => {
+    const h = text(draw(report('missed'), { step: 1 }, flakyStep(1, 28, false, 'missed', NOW)));
+    expect(h.match(/3 pipelines of the days counted are not in the numbers/g)).toHaveLength(2);
+  });
+
   it('the map has a button a step, and numbers where it flaked', () => {
     const h = draw(report(), { view: 'map' });
     expect(h.match(/<button[^>]*data-row="/g)).toHaveLength(12);
@@ -178,9 +187,12 @@ describe('the panel of a step', () => {
     for (const search of [{ step: 1 }, { step: 14 }, { step: 1, tab: 'failures' }] as const) {
       const t = text(draw(report('days'), search, step(search.step)));
       const panel = t.slice(t.indexOf('Brief for an agent'));
-      expect(panel).toContain('in the 3 days counted so far');
+      // the sums have what is found so far of the other days too
+      expect(panel).toContain(
+        search.step === 14 ? 'No flake of it was seen in the 3 days counted so far' : 'so far in 28 days',
+      );
       expect(panel).toContain('are still being counted');
-      expect(panel).not.toMatch(/in (these )?28 days/);
+      expect(panel).not.toMatch(/in these 28 days/);
     }
   });
 
