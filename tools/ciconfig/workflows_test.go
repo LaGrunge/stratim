@@ -56,7 +56,7 @@ var (
 
 	// Steps of the test workflow that test on MariaDB, including the
 	// service they share.
-	mariadbSteps = []string{"mariadb", "test-e2e-mariadb", "codecov"}
+	mariadbSteps = []string{"mariadb", "test-e2e-mariadb", "test-e2e-mariadb-away", "codecov"}
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the CI")

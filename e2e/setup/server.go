@@ -332,6 +332,8 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 const (
 	// How often the inbox looks for deliveries due without a new one.
 	inboxPoll = 100 * time.Millisecond
+	// How often the jobs of the steps are looked for.
+	jobsPoll = 100 * time.Millisecond
 	// The wait of the reconciler after the server starts.
 	reconcileFirstAfter = 500 * time.Millisecond
 )
@@ -483,7 +485,7 @@ func (j stepJobs) Logged(step *model.Step) error { return testresults.EnqueueLat
 // (cmd/server), until the test ends.
 func startStepJobs(t *testing.T, s store.Store) stepJobs {
 	t.Helper()
-	runner, err := jobs.New(s, jobs.Options{})
+	runner, err := jobs.New(s, jobs.Options{Poll: jobsPoll})
 	require.NoError(t, err, "create the runner of the jobs")
 	require.NoError(t, testresults.Register(runner, s, s))
 	ctx, stop := context.WithCancelCause(t.Context())
