@@ -6169,7 +6169,7 @@ const docTemplate = `{
         },
         "/v2/stats": {
             "get": {
-                "description": "The time on agents of the repos given, or of the user's repos (20 at most), by whole UTC days up to\nyesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long\npushes and pull requests waited for their outcome; the red pushes to the default branch; and what the\npipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A\npipeline counts once it ended, on the day it was created. Durations are medians within 1 %. With\nIf-None-Match and the ETag of a report that did not change, 304.",
+                "description": "The time on agents of the repos given, or of the user's repos (20 at most), by whole UTC days up to\nyesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long\npushes and pull requests waited for their outcome; the red pushes to the default branch; and what the\npipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A\npipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,\nare of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days\nalone, and those named prev of the 7 days before. The numbers of a week not all of which is counted\nyet are null. With If-None-Match and the ETag of a report that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -9993,16 +9993,22 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "count": {
+                    "description": "Count is how many were red in the last 7 days.",
                     "type": "integer"
                 },
                 "of": {
+                    "description": "Of is how many had an outcome in the last 7 days.",
                     "type": "integer"
                 },
                 "prev_count": {
-                    "type": "integer"
+                    "description": "PrevCount is how many were red in the 7 days before, null until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "prev_of": {
-                    "type": "integer"
+                    "description": "PrevOf is how many had an outcome in the 7 days before, null until all\nof them are counted.",
+                    "type": "integer",
+                    "x-nullable": true
                 }
             }
         },
@@ -10028,15 +10034,15 @@ const docTemplate = `{
                 "repo_id": {
                     "type": "integer"
                 },
-                "superseded_week": {
-                    "description": "SupersededWeek are the weeks of 7 days, the oldest first.",
+                "verdict": {
+                    "$ref": "#/definitions/StatsVerdict"
+                },
+                "weeks": {
+                    "description": "Weeks are those of the range, of 7 days each up to its last day, the\noldest first.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/StatsWeek"
                     }
-                },
-                "verdict": {
-                    "$ref": "#/definitions/StatsVerdict"
                 }
             }
         },
@@ -10116,6 +10122,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "step_p50_prev_s": {
+                    "description": "0 of a step that took no time",
                     "type": "integer"
                 },
                 "step_p50_s": {
@@ -10139,16 +10146,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "p50_day_s": {
+                    "description": "P50DayS is of each day, the oldest first, null without a run.",
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "p50_prev_s": {
-                    "type": "integer"
+                    "description": "P50PrevS is of the 7 days before, null without a run, and until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "p50_s": {
-                    "type": "integer"
+                    "description": "P50S is of the last 7 days, null without a run.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "runs": {
                     "type": "integer"
@@ -10237,28 +10250,39 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "max_pipeline": {
+                    "description": "MaxPipeline is the number of the pipeline that took MaxS.",
                     "type": "integer"
                 },
                 "max_s": {
-                    "type": "integer"
+                    "description": "MaxS is the longest of the last 7 days, null without one.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "p50_day_s": {
+                    "description": "P50DayS is of each day, the oldest first, null without a run.",
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "p50_prev_s": {
-                    "type": "integer"
+                    "description": "P50PrevS is of the 7 days before, null without a run, and until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "p50_s": {
-                    "type": "integer"
+                    "description": "P50S is of the last 7 days, null without a run.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "p90_s": {
-                    "description": "P90S and MaxS are of the last 7 days, MaxPipeline the number of the\npipeline that took MaxS, Runs how many there were.",
-                    "type": "integer"
+                    "description": "P90S is what nine in ten of the last 7 days did not exceed, null\nwithout one.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
-                "runs": {
+                "week_runs": {
+                    "description": "WeekRuns is how many there were in the last 7 days.",
                     "type": "integer"
                 }
             }
@@ -10267,16 +10291,28 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agent_s": {
-                    "type": "integer"
+                    "description": "AgentS is what all pipelines took on agents, in seconds.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
-                "of_runs": {
-                    "type": "integer"
-                },
-                "of_s": {
-                    "type": "integer"
+                "from": {
+                    "description": "From is the first of the days.",
+                    "type": "string"
                 },
                 "runs": {
-                    "type": "integer"
+                    "description": "Runs is how many pipelines there were.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "superseded_runs": {
+                    "description": "SupersededRuns is how many of Runs were superseded.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "superseded_s": {
+                    "description": "SupersededS is the part of AgentS of the superseded ones.",
+                    "type": "integer",
+                    "x-nullable": true
                 }
             }
         },
@@ -10293,16 +10329,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "p50_day_s": {
+                    "description": "P50DayS is of each day, the oldest first, null without a run.",
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "p50_prev_s": {
-                    "type": "integer"
+                    "description": "P50PrevS is of the 7 days before, null without a run, and until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "p50_s": {
-                    "type": "integer"
+                    "description": "P50S is of the last 7 days, null without a run.",
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "repo_id": {
                     "type": "integer"

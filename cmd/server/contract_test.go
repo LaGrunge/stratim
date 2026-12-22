@@ -74,6 +74,9 @@ type schema struct {
 	Properties           map[string]schema `json:"properties,omitempty"`
 	Required             []string          `json:"required,omitempty"`
 	Enum                 []any             `json:"enum,omitempty"`
+	// Nullable: its value may be null; NullableItems: those of the list may.
+	Nullable      bool `json:"x-nullable,omitempty"`
+	NullableItems bool `json:"x-nullable-items,omitempty"`
 }
 
 // shapeOf is the shape of a schema that may be none.
@@ -247,6 +250,9 @@ func schemaBreaks(name string, was, is schema) []string {
 			out = append(out, schemaBreaks(name+"."+field, was.Properties[field], f)...)
 		}
 	}
+	if is.Nullable && !was.Nullable || is.NullableItems && !was.NullableItems {
+		out = append(out, name+": may be null now")
+	}
 	if was.Items != nil && is.Items != nil {
 		out = append(out, schemaBreaks(name+"[]", *was.Items, *is.Items)...)
 	}
@@ -325,6 +331,10 @@ func TestContractBreaks(t *testing.T) {
 	for name, change := range map[string]func(c *contract){
 		"a field gone":   func(c *contract) { delete(c.Definitions["X"].Properties, "a") },
 		"a type changed": func(c *contract) { c.Definitions["X"].Properties["a"] = schema{Type: "integer"} },
+		"a field null":   func(c *contract) { c.Definitions["X"].Properties["a"] = schema{Type: "string", Nullable: true} },
+		"an item null": func(c *contract) {
+			c.Definitions["X"].Properties["list"] = schema{Type: "array", Items: &str, NullableItems: true}
+		},
 		"an item changed": func(c *contract) {
 			c.Definitions["X"].Properties["list"] = schema{Type: "array", Items: &schema{Type: "integer"}}
 		},

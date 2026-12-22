@@ -625,8 +625,8 @@ export interface StatsPull {
 export interface StatsRed {
   count?: number;
   of?: number;
-  prev_count?: number;
-  prev_of?: number;
+  prev_count?: number | null;
+  prev_of?: number | null;
 }
 
 export interface StatsRepo {
@@ -635,8 +635,8 @@ export interface StatsRepo {
   red?: StatsRed;
   repo?: string;
   repo_id?: number;
-  superseded_week?: StatsWeek[];
   verdict?: StatsVerdict;
+  weeks?: StatsWeek[];
 }
 
 export interface StatsReport {
@@ -665,9 +665,9 @@ export interface StatsSlowed {
 export interface StatsStep {
   agent_s?: number[];
   name?: string;
-  p50_day_s?: number[];
-  p50_prev_s?: number;
-  p50_s?: number;
+  p50_day_s?: (number | null)[];
+  p50_prev_s?: number | null;
+  p50_s?: number | null;
   runs?: number;
   superseded_runs?: number;
   superseded_s?: number[];
@@ -697,27 +697,28 @@ export interface StatsTrunkRun {
 
 export interface StatsVerdict {
   max_pipeline?: number;
-  max_s?: number;
-  p50_day_s?: number[];
-  p50_prev_s?: number;
-  p50_s?: number;
-  p90_s?: number;
-  runs?: number;
+  max_s?: number | null;
+  p50_day_s?: (number | null)[];
+  p50_prev_s?: number | null;
+  p50_s?: number | null;
+  p90_s?: number | null;
+  week_runs?: number;
 }
 
 export interface StatsWeek {
-  agent_s?: number;
-  of_runs?: number;
-  of_s?: number;
-  runs?: number;
+  agent_s?: number | null;
+  from?: string;
+  runs?: number | null;
+  superseded_runs?: number | null;
+  superseded_s?: number | null;
 }
 
 export interface StatsWorkflow {
   agent_s?: number[];
   name?: string;
-  p50_day_s?: number[];
-  p50_prev_s?: number;
-  p50_s?: number;
+  p50_day_s?: (number | null)[];
+  p50_prev_s?: number | null;
+  p50_s?: number | null;
   repo_id?: number;
   runs?: number;
   superseded_runs?: number;

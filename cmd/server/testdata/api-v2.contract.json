@@ -3328,10 +3328,12 @@
           "type": "integer"
         },
         "prev_count": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "prev_of": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         }
       }
     },
@@ -3356,14 +3358,14 @@
         "repo_id": {
           "type": "integer"
         },
-        "superseded_week": {
+        "verdict": {
+          "$ref": "#/definitions/StatsVerdict"
+        },
+        "weeks": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/StatsWeek"
           }
-        },
-        "verdict": {
-          "$ref": "#/definitions/StatsVerdict"
         }
       }
     },
@@ -3463,13 +3465,16 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "p50_prev_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "p50_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "runs": {
           "type": "integer"
@@ -3558,24 +3563,29 @@
           "type": "integer"
         },
         "max_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "p50_day_s": {
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "p50_prev_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "p50_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "p90_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
-        "runs": {
+        "week_runs": {
           "type": "integer"
         }
       }
@@ -3584,16 +3594,23 @@
       "type": "object",
       "properties": {
         "agent_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
-        "of_runs": {
-          "type": "integer"
-        },
-        "of_s": {
-          "type": "integer"
+        "from": {
+          "type": "string"
         },
         "runs": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
+        },
+        "superseded_runs": {
+          "type": "integer",
+          "x-nullable": true
+        },
+        "superseded_s": {
+          "type": "integer",
+          "x-nullable": true
         }
       }
     },
@@ -3613,13 +3630,16 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "p50_prev_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "p50_s": {
-          "type": "integer"
+          "type": "integer",
+          "x-nullable": true
         },
         "repo_id": {
           "type": "integer"

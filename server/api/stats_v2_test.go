@@ -34,24 +34,25 @@ import (
 )
 
 // maxStatsQueries are the most statements a request for the statistics of the
-// user's repos runs, however much was counted: the user; how far back was counted; the
-// user's repos, their newest pipelines and the permissions; the days
-// of the workflows and of the events, the pushes to the default branches, the
-// slowest pipelines, the pull requests and their titles, and the steps of the
-// workflow that
-// slowed.
+// user's repos runs, however much was counted: the user; how far back was
+// counted; the user's repos, their newest pipelines and the permissions; the
+// days of the workflows and of the events, the pushes to the default branches,
+// the slowest pipelines, the pull requests and their titles, and the steps of
+// the workflow that slowed.
 const maxStatsQueries = 12
 
 // statsNow is an hour into Wednesday, 2 December 2026, UTC.
 var statsNow = time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC)
 
-// statsRun is a pipeline counted, with one workflow of one step.
+// statsRun is a pipeline counted, with one workflow of one step, test, that
+// took as long, or of the steps.
 type statsRun struct {
 	repo     *model.Repo
 	ago      int64 // days before today
 	workflow string
 	seconds  int64
 	p        model.StatsPipeline
+	steps    map[string]int64 // seconds
 }
 
 // counted counts the runs, numbered from 1.
@@ -69,19 +70,32 @@ func (env *eventsV2Env) counted(t *testing.T, runs ...statsRun) {
 		if p.Superseded {
 			row.SupersededRuns, row.SupersededS, row.Durations = 1, r.seconds, nil
 		}
-		workflow, step, event := row, row, row
+		workflow, event := row, row
 		workflow.Scope, workflow.Workflow, workflow.Arch = model.StatsWorkflows, r.workflow, "arm64"
-		step.Scope, step.Workflow, step.Step = model.StatsSteps(r.workflow), r.workflow, "test"
 		event.Scope, event.Event, event.Durations = model.StatsEvents, p.Event, nil
 		if p.VerdictS != model.StatsNoVerdict {
 			h = model.Histogram{}
 			h.Observe(p.VerdictS)
 			event.Durations = h.Encode()
 		}
-		workflow.SetKey()
-		step.SetKey()
-		event.SetKey()
-		added, err := env.store.StatsAdd(t.Context(), &p, []*model.StatsDay{&workflow, &step, &event})
+		days := []*model.StatsDay{&workflow, &event}
+		if r.steps == nil {
+			r.steps = map[string]int64{"test": r.seconds}
+		}
+		for name, seconds := range r.steps {
+			step := row
+			step.Scope, step.Workflow, step.Step = model.StatsSteps(r.workflow), r.workflow, name
+			if !p.Superseded {
+				h = model.Histogram{}
+				h.Observe(seconds)
+				step.AgentS, step.Durations = seconds, h.Encode()
+			}
+			days = append(days, &step)
+		}
+		for _, d := range days {
+			d.SetKey()
+		}
+		added, err := env.store.StatsAdd(t.Context(), &p, days)
 		require.NoError(t, err)
 		require.True(t, added)
 	}
@@ -101,6 +115,10 @@ func (env *eventsV2Env) countedSince(t *testing.T, day time.Time) {
 	require.NoError(t, env.store.ServerConfigSet("stats-history", fmt.Sprintf(`{"whole":%d,"done":true}`, day.Unix())))
 }
 
+func weekOf(from string, agentS, supersededS, runs, supersededRuns int64) view.StatsWeek {
+	return view.StatsWeek{From: from, AgentS: &agentS, SupersededS: &supersededS, Runs: &runs, SupersededRuns: &supersededRuns}
+}
+
 func TestStatsV2(t *testing.T) {
 	env := newStatsEnv(t)
 	env.countedSince(t, statsNow.AddDate(0, 0, -30).Truncate(24*time.Hour))
@@ -113,16 +131,16 @@ func TestStatsV2(t *testing.T) {
 		return model.StatsPipeline{Event: model.EventPush, VerdictS: 40, Trunk: true, Red: red}
 	}
 	runs := []statsRun{
-		{env.mine, 0, "build", 1000000, pull("7", "today's", 5)},
-		{env.mine, 1, "build", 50, pull("7", "seven, renamed", 100)},
-		{env.mine, 2, "build", 30, superseded},
-		{env.mine, 7, "build", 50, pull("8", "eight", 300)},
-		{env.mine, 8, "build", 40, push(true)},
-		{env.mine, 3, "build", 40, push(true)},
-		{env.mine, 2, "build", 40, push(false)},
-		{env.mine, 28, "docs", 10, pull("7", "seven", 60)},
-		{env.mine, 29, "docs", 1000000, pull("7", "too old", 60)},
-		{env.theirs, 1, "secret", 7777, pull("1", "of others", 60)},
+		{env.mine, 0, "build", 1000000, pull("7", "today's", 5), nil},
+		{env.mine, 1, "build", 50, pull("7", "seven, renamed", 100), nil},
+		{env.mine, 2, "build", 30, superseded, nil},
+		{env.mine, 7, "build", 50, pull("8", "eight", 300), nil},
+		{env.mine, 8, "build", 40, push(true), nil},
+		{env.mine, 3, "build", 40, push(true), nil},
+		{env.mine, 2, "build", 40, push(false), nil},
+		{env.mine, 28, "docs", 10, pull("7", "seven", 60), nil},
+		{env.mine, 29, "docs", 1000000, pull("7", "too old", 60), nil},
+		{env.theirs, 1, "secret", 7777, pull("1", "of others", 60), nil},
 	}
 	slices.Reverse(runs) // the oldest is counted first
 	env.counted(t, runs...)
@@ -155,15 +173,32 @@ func TestStatsV2(t *testing.T) {
 	mine := r.Repos[0]
 	assert.Equal(t, "me/mine", mine.Repo)
 	assert.Equal(t, "main", mine.DefaultBranch)
-	assert.Equal(t, int64(4), mine.Verdict.Runs)
+	assert.Equal(t, int64(4), mine.Verdict.WeekRuns)
 	assert.Equal(t, int64(40), *mine.Verdict.P50S, "of 40, 40, 100, 300")
 	assert.Equal(t, int64(300), *mine.Verdict.P90S)
 	assert.Equal(t, int64(300), *mine.Verdict.MaxS)
 	assert.Equal(t, int64(7), mine.Verdict.MaxPipeline)
-	assert.Equal(t, view.StatsRed{Count: 1, Of: 2, PrevCount: 1, PrevOf: 1}, mine.Red)
+	assert.Equal(t, view.StatsRed{Count: 1, Of: 2, PrevCount: new(int64(1)), PrevOf: new(int64(1))}, mine.Red)
 	require.Len(t, mine.DefaultBranchRuns, 3)
 	assert.Equal(t, int64(6), mine.DefaultBranchRuns[0].Number, "the oldest first")
-	assert.Equal(t, []view.StatsWeek{{OfS: 10, OfRuns: 1}, {}, {OfS: 40, OfRuns: 1}, {AgentS: 30, OfS: 210, Runs: 1, OfRuns: 5}}, mine.SupersededWeek)
+	assert.Equal(t, []view.StatsWeek{
+		weekOf("2026-11-04", 10, 0, 1, 0), weekOf("2026-11-11", 0, 0, 0, 0),
+		weekOf("2026-11-18", 40, 0, 1, 0), weekOf("2026-11-25", 210, 30, 5, 1),
+	}, mine.Weeks)
+
+	// counted from the second day of the second week on
+	env.countedSince(t, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+	mine = fetchJSON[view.StatsReport](t, env, "/api/v2/stats").Repos[0]
+	assert.Equal(t, []view.StatsWeek{
+		{From: "2026-11-04"}, {From: "2026-11-11"}, weekOf("2026-11-18", 40, 0, 1, 0), weekOf("2026-11-25", 210, 30, 5, 1),
+	}, mine.Weeks, "no number of a week not all counted")
+	assert.Equal(t, int64(1), *mine.Red.PrevOf)
+	env.countedSince(t, time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC))
+	mine = fetchJSON[view.StatsReport](t, env, "/api/v2/stats").Repos[0]
+	assert.Equal(t, view.StatsRed{Count: 1, Of: 2}, mine.Red)
+	assert.Nil(t, mine.Weeks[2].Runs)
+	assert.Equal(t, int64(5), *mine.Weeks[3].Runs)
+	env.countedSince(t, statsNow.AddDate(0, 0, -30).Truncate(24*time.Hour))
 
 	require.Len(t, r.Pulls, 2)
 	assert.Equal(t, view.StatsPull{
@@ -190,7 +225,7 @@ func TestStatsV2(t *testing.T) {
 func TestStatsV2Access(t *testing.T) {
 	env := newStatsEnv(t)
 	of := model.StatsPipeline{Event: model.EventPush, VerdictS: 5, Trunk: true}
-	env.counted(t, statsRun{env.mine, 1, "mine", 3, of}, statsRun{env.theirs, 1, "secret", 7777, of}, statsRun{env.open, 1, "open", 20, of})
+	env.counted(t, statsRun{env.mine, 1, "mine", 3, of, nil}, statsRun{env.theirs, 1, "secret", 7777, of, nil}, statsRun{env.open, 1, "open", 20, of, nil})
 
 	for _, path := range []string{
 		"/api/v2/stats?repo=other/theirs", fmt.Sprintf("/api/v2/stats?repo=%d", env.theirs.ID),
@@ -244,8 +279,8 @@ func TestStatsV2Slowed(t *testing.T) {
 		if i < 7 {
 			seconds = 4000
 		}
-		runs = append(runs, statsRun{env.mine, i + 1, "slow", seconds, model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}},
-			statsRun{env.mine, i + 1, "quick", seconds / 100, model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}})
+		runs = append(runs, statsRun{env.mine, i + 1, "slow", seconds, model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}, nil},
+			statsRun{env.mine, i + 1, "quick", seconds / 100, model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}, nil})
 	}
 	env.counted(t, runs...)
 	week := statsNow.Truncate(24*time.Hour).AddDate(0, 0, -14)
@@ -264,6 +299,31 @@ func TestStatsV2Slowed(t *testing.T) {
 	assert.InDelta(t, 3000, r.SlowedMost.P50PrevS, 30)
 	assert.Equal(t, "test", r.SlowedMost.Step)
 	assert.Equal(t, r.SlowedMost.P50S, r.SlowedMost.StepP50S)
+	assert.Equal(t, r.SlowedMost.P50PrevS, *r.SlowedMost.StepP50PrevS)
+}
+
+// The step told is the one whose median grew by the most seconds, one that
+// took none the week before too.
+func TestStatsV2SlowedStep(t *testing.T) {
+	env := newStatsEnv(t)
+	env.countedSince(t, statsNow.AddDate(0, 0, -30).Truncate(24*time.Hour))
+	cron := model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}
+	var runs []statsRun
+	for i := range int64(7) {
+		runs = append(runs,
+			statsRun{env.mine, i + 8, "w", 3000, cron, map[string]int64{"cached": 0, "test": 3000, "lint": 10}},
+			statsRun{env.mine, i + 1, "w", 4400, cron, map[string]int64{"cached": 900, "test": 3500, "lint": 40}})
+	}
+	env.counted(t, runs...)
+	resp := env.fetch(t, "/api/v2/stats")
+	defer resp.Body.Close()
+	var told struct {
+		SlowedMost map[string]any `json:"slowed_most"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&told))
+	assert.Equal(t, "cached", told.SlowedMost["step"])
+	assert.InDelta(t, 900, told.SlowedMost["step_p50_s"], 9)
+	assert.InDelta(t, 0, told.SlowedMost["step_p50_prev_s"], 0, "told, not left out")
 }
 
 // The statements of a request are as many however much was counted, and read
@@ -279,7 +339,7 @@ func TestStatsV2Gate(t *testing.T) {
 		}
 		runs = append(runs, statsRun{env.mine, i%28 + 1, fmt.Sprint("w", i%5), seconds, model.StatsPipeline{
 			Event: model.EventPull, PullRequest: fmt.Sprint(i%40 + 1), VerdictS: seconds,
-		}})
+		}, nil})
 	}
 	queries := datastore.CountQueries(t, env.store)
 	ask := func(path string) []string {

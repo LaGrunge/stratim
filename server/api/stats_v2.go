@@ -29,8 +29,10 @@ import (
 //	@Description	yesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long
 //	@Description	pushes and pull requests waited for their outcome; the red pushes to the default branch; and what the
 //	@Description	pipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A
-//	@Description	pipeline counts once it ended, on the day it was created. Durations are medians within 1 %. With
-//	@Description	If-None-Match and the ETag of a report that did not change, 304.
+//	@Description	pipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,
+//	@Description	are of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days
+//	@Description	alone, and those named prev of the 7 days before. The numbers of a week not all of which is counted
+//	@Description	yet are null. With If-None-Match and the ETag of a report that did not change, 304.
 //	@Router			/v2/stats [get]
 //	@Produce		json
 //	@Success		200	{object}	view.StatsReport
