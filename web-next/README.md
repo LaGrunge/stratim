@@ -209,10 +209,14 @@ The contract between the build and the server:
 
 ```bash
 pnpm test              # Vitest: the event layer and the lists, the models, the log pages, the number lookup
-pnpm size              # builds, then size-limit: JS ≤ 200 KB gzip, CSS ≤ 15 KB gzip, fonts
+pnpm size              # builds, then size-limit: the JS of every page and of each screen, CSS, fonts
 pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtures; the budgets (CPU slowed 4×)
                        # and the pipeline page's actions and log tools (tests/pipeline.spec.ts)
 ```
+
+The JS has a budget for what every page loads, and one for each screen: its chunk with those it
+shares with other screens. They are in `scripts/size-parts.ts`; a new screen fails `pnpm size` until
+it has its own.
 
 Both `size` and `test:budgets` build first, so they never measure a stale `dist/`. The first
 `pnpm test:budgets` needs `pnpm exec playwright install chromium`. Each test prints

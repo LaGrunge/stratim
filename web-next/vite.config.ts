@@ -105,6 +105,6 @@ export default defineConfig(({ command }) => ({
   },
   test: {
     // unit tests only: tests/ holds the Playwright budget tests
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
   },
 }));
