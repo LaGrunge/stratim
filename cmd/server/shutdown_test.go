@@ -83,6 +83,7 @@ func TestShutdownEndsStreams(t *testing.T) {
 			"--server-addr=unix://" + sock,
 			"--grpc-addr=" + grpcAddr,
 			"--db-datasource=" + filepath.Join(dir, "woodpecker.sqlite"),
+			"--blob-store-file-path=" + filepath.Join(dir, "blobs"),
 			"--github",
 			"--forge-oauth-client=client",
 			"--forge-oauth-secret=secret",
