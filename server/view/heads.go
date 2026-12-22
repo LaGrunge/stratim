@@ -240,7 +240,7 @@ var failedStatuses = []model.StatusValue{model.StatusFailure, model.StatusTimeou
 // redStreak finds the start of a red streak longer than the runs read: the
 // newest green run of the row, and the first red one after it, or the first
 // red one ever when none was green.
-func redStreak(st StorePipelines, repoID int64, of model.PipelineQuery, v *HeadView) error {
+func redStreak(st store.Store, repoID int64, of model.PipelineQuery, v *HeadView) error {
 	q := of
 	q.Statuses, q.Limit = []model.StatusValue{model.StatusSuccess}, 1
 	green, err := st.PipelineFind(repoID, &q)

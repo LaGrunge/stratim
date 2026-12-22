@@ -16,6 +16,7 @@ package forge
 
 import (
 	"context"
+	"net/http"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -63,6 +64,15 @@ type PullRequestLister interface {
 	// PullRequestPage is the page of the open pull requests of the repo, and
 	// whether another follows.
 	PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) (pulls []*types.PullRequest, more bool, err error)
+}
+
+// PullRequestHooker is a forge whose webhooks tell what changed of a pull
+// request, those that make no pipeline too. The pull requests of a forge
+// without it are read again after each webhook of one, and more often.
+type PullRequestHooker interface {
+	// PullRequestHook is what the webhook tells of a pull request, nil when it
+	// is of none. It asks the forge nothing.
+	PullRequestHook(r *http.Request) (*types.PullRequestHook, error)
 }
 
 // PullRequestReader is a forge that tells of one pull request, open or not:

@@ -50,6 +50,8 @@ type HookPayload struct {
 	Branch  string             `json:"branch"`
 	Commit  string             `json:"commit"`
 	Message string             `json:"message"`
+	// Pull is the pull request a webhook of one tells.
+	Pull *forge_types.PullRequest `json:"pull,omitempty"`
 }
 
 // hookForge is the mock forge keeping the deliveries of the webhook it
@@ -59,6 +61,17 @@ type hookForge struct {
 	*forge_mocks.MockForge
 	*Deliveries
 	*OpenPulls
+}
+
+// PullRequestHook tells the pull request of the webhook
+// (forge.PullRequestHooker).
+func (hookForge) PullRequestHook(r *http.Request) (*forge_types.PullRequestHook, error) {
+	var p HookPayload
+	if err := json.Unmarshal([]byte(r.FormValue("payload")), &p); err != nil || p.Pull == nil {
+		return nil, err
+	}
+	number, err := strconv.ParseInt(string(p.Pull.Index), 10, 64)
+	return &forge_types.PullRequestHook{Number: number, Pull: p.Pull}, err
 }
 
 // Deliveries are the attempts of the mock forge to deliver webhooks.
@@ -82,12 +95,19 @@ func stubHook(m *forge_mocks.MockForge, repo *model.Repo) {
 		if err := json.Unmarshal([]byte(r.FormValue("payload")), &p); err != nil {
 			return nil, nil, err
 		}
+		ref := "refs/heads/" + p.Branch
+		if p.Pull != nil {
+			if p.Event == "" {
+				return nil, nil, &forge_types.ErrIgnoreEvent{Event: "pull_request"}
+			}
+			ref = "refs/pull/" + string(p.Pull.Index) + "/head"
+		}
 		forgeRepo := *repo
 		return &forgeRepo, &model.Pipeline{
 			Event:   p.Event,
 			Branch:  p.Branch,
 			Commit:  p.Commit,
-			Ref:     "refs/heads/" + p.Branch,
+			Ref:     ref,
 			Message: p.Message,
 			Author:  repo.Owner,
 			Sender:  repo.Owner,

@@ -17,6 +17,7 @@ package woodpecker
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -170,10 +171,11 @@ type HeadList struct {
 }
 
 // PullsOptions select the pull requests listed: of Repos (the user's own
-// when none), of Author (a forge login) when set.
+// when none), of Author (a forge login) when set, with one of Numbers when any.
 type PullsOptions struct {
-	Repos  []string
-	Author string
+	Repos   []string
+	Author  string
+	Numbers []int64
 }
 
 // HeadsOptions select the repos of the rows: the user's own when none.
@@ -189,6 +191,9 @@ func (c *client) Pulls(opt PullsOptions) (*PullList, error) {
 	}
 	if opt.Author != "" {
 		query.Set("author", opt.Author)
+	}
+	for _, number := range opt.Numbers {
+		query.Add("number", strconv.FormatInt(number, 10))
 	}
 	out := new(PullList)
 	return out, c.get(withQuery(fmt.Sprintf(pathPullsV2, c.addr), query), out)

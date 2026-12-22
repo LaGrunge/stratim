@@ -2321,6 +2321,1274 @@ func (_c *MockStore_DeleteUser_Call) RunAndReturn(run func(user *model.User) err
 	return _c
 }
 
+// FlakeCodes provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeCodes(repoIDs []int64, workflow string, from int64, manual bool) (int64, int64, error) {
+	ret := _mock.Called(repoIDs, workflow, from, manual)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeCodes")
+	}
+
+	var r0 int64
+	var r1 int64
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, string, int64, bool) (int64, int64, error)); ok {
+		return returnFunc(repoIDs, workflow, from, manual)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, string, int64, bool) int64); ok {
+		r0 = returnFunc(repoIDs, workflow, from, manual)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, string, int64, bool) int64); ok {
+		r1 = returnFunc(repoIDs, workflow, from, manual)
+	} else {
+		r1 = ret.Get(1).(int64)
+	}
+	if returnFunc, ok := ret.Get(2).(func([]int64, string, int64, bool) error); ok {
+		r2 = returnFunc(repoIDs, workflow, from, manual)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockStore_FlakeCodes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeCodes'
+type MockStore_FlakeCodes_Call struct {
+	*mock.Call
+}
+
+// FlakeCodes is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - workflow string
+//   - from int64
+//   - manual bool
+func (_e *MockStore_Expecter) FlakeCodes(repoIDs any, workflow any, from any, manual any) *MockStore_FlakeCodes_Call {
+	return &MockStore_FlakeCodes_Call{Call: _e.mock.On("FlakeCodes", repoIDs, workflow, from, manual)}
+}
+
+func (_c *MockStore_FlakeCodes_Call) Run(run func(repoIDs []int64, workflow string, from int64, manual bool)) *MockStore_FlakeCodes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeCodes_Call) Return(built int64, rerun int64, err error) *MockStore_FlakeCodes_Call {
+	_c.Call.Return(built, rerun, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeCodes_Call) RunAndReturn(run func(repoIDs []int64, workflow string, from int64, manual bool) (int64, int64, error)) *MockStore_FlakeCodes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeDays provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeDays(seriesIDs []int64, from int64, to int64, manual bool) ([]*model.FlakeDay, error) {
+	ret := _mock.Called(seriesIDs, from, to, manual)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeDays")
+	}
+
+	var r0 []*model.FlakeDay
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, bool) ([]*model.FlakeDay, error)); ok {
+		return returnFunc(seriesIDs, from, to, manual)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, bool) []*model.FlakeDay); ok {
+		r0 = returnFunc(seriesIDs, from, to, manual)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeDay)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64, bool) error); ok {
+		r1 = returnFunc(seriesIDs, from, to, manual)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeDays_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeDays'
+type MockStore_FlakeDays_Call struct {
+	*mock.Call
+}
+
+// FlakeDays is a helper method to define mock.On call
+//   - seriesIDs []int64
+//   - from int64
+//   - to int64
+//   - manual bool
+func (_e *MockStore_Expecter) FlakeDays(seriesIDs any, from any, to any, manual any) *MockStore_FlakeDays_Call {
+	return &MockStore_FlakeDays_Call{Call: _e.mock.On("FlakeDays", seriesIDs, from, to, manual)}
+}
+
+func (_c *MockStore_FlakeDays_Call) Run(run func(seriesIDs []int64, from int64, to int64, manual bool)) *MockStore_FlakeDays_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeDays_Call) Return(flakeDays []*model.FlakeDay, err error) *MockStore_FlakeDays_Call {
+	_c.Call.Return(flakeDays, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeDays_Call) RunAndReturn(run func(seriesIDs []int64, from int64, to int64, manual bool) ([]*model.FlakeDay, error)) *MockStore_FlakeDays_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeFailures provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeFailures(q model.FlakeFailuresQuery) ([]*model.FlakeFailure, error) {
+	ret := _mock.Called(q)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeFailures")
+	}
+
+	var r0 []*model.FlakeFailure
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.FlakeFailuresQuery) ([]*model.FlakeFailure, error)); ok {
+		return returnFunc(q)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.FlakeFailuresQuery) []*model.FlakeFailure); ok {
+		r0 = returnFunc(q)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeFailure)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.FlakeFailuresQuery) error); ok {
+		r1 = returnFunc(q)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeFailures_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeFailures'
+type MockStore_FlakeFailures_Call struct {
+	*mock.Call
+}
+
+// FlakeFailures is a helper method to define mock.On call
+//   - q model.FlakeFailuresQuery
+func (_e *MockStore_Expecter) FlakeFailures(q any) *MockStore_FlakeFailures_Call {
+	return &MockStore_FlakeFailures_Call{Call: _e.mock.On("FlakeFailures", q)}
+}
+
+func (_c *MockStore_FlakeFailures_Call) Run(run func(q model.FlakeFailuresQuery)) *MockStore_FlakeFailures_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 model.FlakeFailuresQuery
+		if args[0] != nil {
+			arg0 = args[0].(model.FlakeFailuresQuery)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeFailures_Call) Return(flakeFailures []*model.FlakeFailure, err error) *MockStore_FlakeFailures_Call {
+	_c.Call.Return(flakeFailures, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeFailures_Call) RunAndReturn(run func(q model.FlakeFailuresQuery) ([]*model.FlakeFailure, error)) *MockStore_FlakeFailures_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeFailuresOf provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeFailuresOf(stepIDs ...int64) ([]*model.FlakeFailure, error) {
+	var tmpRet mock.Arguments
+	if len(stepIDs) > 0 {
+		tmpRet = _mock.Called(stepIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeFailuresOf")
+	}
+
+	var r0 []*model.FlakeFailure
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) ([]*model.FlakeFailure, error)); ok {
+		return returnFunc(stepIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) []*model.FlakeFailure); ok {
+		r0 = returnFunc(stepIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeFailure)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(stepIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeFailuresOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeFailuresOf'
+type MockStore_FlakeFailuresOf_Call struct {
+	*mock.Call
+}
+
+// FlakeFailuresOf is a helper method to define mock.On call
+//   - stepIDs ...int64
+func (_e *MockStore_Expecter) FlakeFailuresOf(stepIDs ...any) *MockStore_FlakeFailuresOf_Call {
+	return &MockStore_FlakeFailuresOf_Call{Call: _e.mock.On("FlakeFailuresOf",
+		append([]any{}, stepIDs...)...)}
+}
+
+func (_c *MockStore_FlakeFailuresOf_Call) Run(run func(stepIDs ...int64)) *MockStore_FlakeFailuresOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeFailuresOf_Call) Return(flakeFailures []*model.FlakeFailure, err error) *MockStore_FlakeFailuresOf_Call {
+	_c.Call.Return(flakeFailures, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeFailuresOf_Call) RunAndReturn(run func(stepIDs ...int64) ([]*model.FlakeFailure, error)) *MockStore_FlakeFailuresOf_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeRepoDays provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeRepoDays(repoIDs []int64, workflow string, from int64, to int64, manual bool) ([]*model.FlakeRepoDay, error) {
+	ret := _mock.Called(repoIDs, workflow, from, to, manual)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeRepoDays")
+	}
+
+	var r0 []*model.FlakeRepoDay
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, string, int64, int64, bool) ([]*model.FlakeRepoDay, error)); ok {
+		return returnFunc(repoIDs, workflow, from, to, manual)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, string, int64, int64, bool) []*model.FlakeRepoDay); ok {
+		r0 = returnFunc(repoIDs, workflow, from, to, manual)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeRepoDay)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, string, int64, int64, bool) error); ok {
+		r1 = returnFunc(repoIDs, workflow, from, to, manual)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeRepoDays_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeRepoDays'
+type MockStore_FlakeRepoDays_Call struct {
+	*mock.Call
+}
+
+// FlakeRepoDays is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - workflow string
+//   - from int64
+//   - to int64
+//   - manual bool
+func (_e *MockStore_Expecter) FlakeRepoDays(repoIDs any, workflow any, from any, to any, manual any) *MockStore_FlakeRepoDays_Call {
+	return &MockStore_FlakeRepoDays_Call{Call: _e.mock.On("FlakeRepoDays", repoIDs, workflow, from, to, manual)}
+}
+
+func (_c *MockStore_FlakeRepoDays_Call) Run(run func(repoIDs []int64, workflow string, from int64, to int64, manual bool)) *MockStore_FlakeRepoDays_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeRepoDays_Call) Return(flakeRepoDays []*model.FlakeRepoDay, err error) *MockStore_FlakeRepoDays_Call {
+	_c.Call.Return(flakeRepoDays, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeRepoDays_Call) RunAndReturn(run func(repoIDs []int64, workflow string, from int64, to int64, manual bool) ([]*model.FlakeRepoDay, error)) *MockStore_FlakeRepoDays_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeRunsOf provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]model.FlakeRunAt, error) {
+	ret := _mock.Called(failures)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeRunsOf")
+	}
+
+	var r0 map[int64]model.FlakeRunAt
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) (map[int64]model.FlakeRunAt, error)); ok {
+		return returnFunc(failures)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) map[int64]model.FlakeRunAt); ok {
+		r0 = returnFunc(failures)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]model.FlakeRunAt)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]*model.FlakeFailure) error); ok {
+		r1 = returnFunc(failures)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeRunsOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeRunsOf'
+type MockStore_FlakeRunsOf_Call struct {
+	*mock.Call
+}
+
+// FlakeRunsOf is a helper method to define mock.On call
+//   - failures []*model.FlakeFailure
+func (_e *MockStore_Expecter) FlakeRunsOf(failures any) *MockStore_FlakeRunsOf_Call {
+	return &MockStore_FlakeRunsOf_Call{Call: _e.mock.On("FlakeRunsOf", failures)}
+}
+
+func (_c *MockStore_FlakeRunsOf_Call) Run(run func(failures []*model.FlakeFailure)) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []*model.FlakeFailure
+		if args[0] != nil {
+			arg0 = args[0].([]*model.FlakeFailure)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeRunsOf_Call) Return(int64ToFlakeRunAt map[int64]model.FlakeRunAt, err error) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Return(int64ToFlakeRunAt, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeRunsOf_Call) RunAndReturn(run func(failures []*model.FlakeFailure) (map[int64]model.FlakeRunAt, error)) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeSeriesFind provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeSeriesFind(repoID int64, keyHash string) (*model.FlakeSeries, error) {
+	ret := _mock.Called(repoID, keyHash)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeSeriesFind")
+	}
+
+	var r0 *model.FlakeSeries
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, string) (*model.FlakeSeries, error)); ok {
+		return returnFunc(repoID, keyHash)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, string) *model.FlakeSeries); ok {
+		r0 = returnFunc(repoID, keyHash)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.FlakeSeries)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, string) error); ok {
+		r1 = returnFunc(repoID, keyHash)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeSeriesFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeSeriesFind'
+type MockStore_FlakeSeriesFind_Call struct {
+	*mock.Call
+}
+
+// FlakeSeriesFind is a helper method to define mock.On call
+//   - repoID int64
+//   - keyHash string
+func (_e *MockStore_Expecter) FlakeSeriesFind(repoID any, keyHash any) *MockStore_FlakeSeriesFind_Call {
+	return &MockStore_FlakeSeriesFind_Call{Call: _e.mock.On("FlakeSeriesFind", repoID, keyHash)}
+}
+
+func (_c *MockStore_FlakeSeriesFind_Call) Run(run func(repoID int64, keyHash string)) *MockStore_FlakeSeriesFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeSeriesFind_Call) Return(flakeSeries *model.FlakeSeries, err error) *MockStore_FlakeSeriesFind_Call {
+	_c.Call.Return(flakeSeries, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeSeriesFind_Call) RunAndReturn(run func(repoID int64, keyHash string) (*model.FlakeSeries, error)) *MockStore_FlakeSeriesFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeSeriesOf provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeSeriesOf(ids ...int64) (map[int64]*model.FlakeSeries, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(ids)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeSeriesOf")
+	}
+
+	var r0 map[int64]*model.FlakeSeries
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]*model.FlakeSeries, error)); ok {
+		return returnFunc(ids...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]*model.FlakeSeries); ok {
+		r0 = returnFunc(ids...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]*model.FlakeSeries)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(ids...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeSeriesOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeSeriesOf'
+type MockStore_FlakeSeriesOf_Call struct {
+	*mock.Call
+}
+
+// FlakeSeriesOf is a helper method to define mock.On call
+//   - ids ...int64
+func (_e *MockStore_Expecter) FlakeSeriesOf(ids ...any) *MockStore_FlakeSeriesOf_Call {
+	return &MockStore_FlakeSeriesOf_Call{Call: _e.mock.On("FlakeSeriesOf",
+		append([]any{}, ids...)...)}
+}
+
+func (_c *MockStore_FlakeSeriesOf_Call) Run(run func(ids ...int64)) *MockStore_FlakeSeriesOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeSeriesOf_Call) Return(int64ToFlakeSeries map[int64]*model.FlakeSeries, err error) *MockStore_FlakeSeriesOf_Call {
+	_c.Call.Return(int64ToFlakeSeries, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeSeriesOf_Call) RunAndReturn(run func(ids ...int64) (map[int64]*model.FlakeSeries, error)) *MockStore_FlakeSeriesOf_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeStepGet provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeStepGet(stepID int64) (*model.FlakeStep, error) {
+	ret := _mock.Called(stepID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeStepGet")
+	}
+
+	var r0 *model.FlakeStep
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*model.FlakeStep, error)); ok {
+		return returnFunc(stepID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *model.FlakeStep); ok {
+		r0 = returnFunc(stepID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.FlakeStep)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(stepID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeStepGet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeStepGet'
+type MockStore_FlakeStepGet_Call struct {
+	*mock.Call
+}
+
+// FlakeStepGet is a helper method to define mock.On call
+//   - stepID int64
+func (_e *MockStore_Expecter) FlakeStepGet(stepID any) *MockStore_FlakeStepGet_Call {
+	return &MockStore_FlakeStepGet_Call{Call: _e.mock.On("FlakeStepGet", stepID)}
+}
+
+func (_c *MockStore_FlakeStepGet_Call) Run(run func(stepID int64)) *MockStore_FlakeStepGet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeStepGet_Call) Return(flakeStep *model.FlakeStep, err error) *MockStore_FlakeStepGet_Call {
+	_c.Call.Return(flakeStep, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeStepGet_Call) RunAndReturn(run func(stepID int64) (*model.FlakeStep, error)) *MockStore_FlakeStepGet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakeStepsLast provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeStepsLast(seriesID int64, manual bool, limit int) ([]*model.FlakeStepRun, error) {
+	ret := _mock.Called(seriesID, manual, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeStepsLast")
+	}
+
+	var r0 []*model.FlakeStepRun
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, bool, int) ([]*model.FlakeStepRun, error)); ok {
+		return returnFunc(seriesID, manual, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, bool, int) []*model.FlakeStepRun); ok {
+		r0 = returnFunc(seriesID, manual, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeStepRun)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, bool, int) error); ok {
+		r1 = returnFunc(seriesID, manual, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeStepsLast_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeStepsLast'
+type MockStore_FlakeStepsLast_Call struct {
+	*mock.Call
+}
+
+// FlakeStepsLast is a helper method to define mock.On call
+//   - seriesID int64
+//   - manual bool
+//   - limit int
+func (_e *MockStore_Expecter) FlakeStepsLast(seriesID any, manual any, limit any) *MockStore_FlakeStepsLast_Call {
+	return &MockStore_FlakeStepsLast_Call{Call: _e.mock.On("FlakeStepsLast", seriesID, manual, limit)}
+}
+
+func (_c *MockStore_FlakeStepsLast_Call) Run(run func(seriesID int64, manual bool, limit int)) *MockStore_FlakeStepsLast_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeStepsLast_Call) Return(flakeStepRuns []*model.FlakeStepRun, err error) *MockStore_FlakeStepsLast_Call {
+	_c.Call.Return(flakeStepRuns, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeStepsLast_Call) RunAndReturn(run func(seriesID int64, manual bool, limit int) ([]*model.FlakeStepRun, error)) *MockStore_FlakeStepsLast_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Flakes provides a mock function for the type MockStore
+func (_mock *MockStore) Flakes(repoIDs []int64, from int64, to int64, manual bool) ([]*model.FlakeFailure, error) {
+	ret := _mock.Called(repoIDs, from, to, manual)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Flakes")
+	}
+
+	var r0 []*model.FlakeFailure
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, bool) ([]*model.FlakeFailure, error)); ok {
+		return returnFunc(repoIDs, from, to, manual)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, bool) []*model.FlakeFailure); ok {
+		r0 = returnFunc(repoIDs, from, to, manual)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeFailure)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64, bool) error); ok {
+		r1 = returnFunc(repoIDs, from, to, manual)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_Flakes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Flakes'
+type MockStore_Flakes_Call struct {
+	*mock.Call
+}
+
+// Flakes is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - from int64
+//   - to int64
+//   - manual bool
+func (_e *MockStore_Expecter) Flakes(repoIDs any, from any, to any, manual any) *MockStore_Flakes_Call {
+	return &MockStore_Flakes_Call{Call: _e.mock.On("Flakes", repoIDs, from, to, manual)}
+}
+
+func (_c *MockStore_Flakes_Call) Run(run func(repoIDs []int64, from int64, to int64, manual bool)) *MockStore_Flakes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_Flakes_Call) Return(flakeFailures []*model.FlakeFailure, err error) *MockStore_Flakes_Call {
+	_c.Call.Return(flakeFailures, err)
+	return _c
+}
+
+func (_c *MockStore_Flakes_Call) RunAndReturn(run func(repoIDs []int64, from int64, to int64, manual bool) ([]*model.FlakeFailure, error)) *MockStore_Flakes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakesAdd provides a mock function for the type MockStore
+func (_mock *MockStore) FlakesAdd(ctx context.Context, run *model.FlakeRun) (bool, error) {
+	ret := _mock.Called(ctx, run)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakesAdd")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.FlakeRun) (bool, error)); ok {
+		return returnFunc(ctx, run)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.FlakeRun) bool); ok {
+		r0 = returnFunc(ctx, run)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *model.FlakeRun) error); ok {
+		r1 = returnFunc(ctx, run)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakesAdd_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakesAdd'
+type MockStore_FlakesAdd_Call struct {
+	*mock.Call
+}
+
+// FlakesAdd is a helper method to define mock.On call
+//   - ctx context.Context
+//   - run *model.FlakeRun
+func (_e *MockStore_Expecter) FlakesAdd(ctx any, run any) *MockStore_FlakesAdd_Call {
+	return &MockStore_FlakesAdd_Call{Call: _e.mock.On("FlakesAdd", ctx, run)}
+}
+
+func (_c *MockStore_FlakesAdd_Call) Run(run func(ctx context.Context, run *model.FlakeRun)) *MockStore_FlakesAdd_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.FlakeRun
+		if args[1] != nil {
+			arg1 = args[1].(*model.FlakeRun)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakesAdd_Call) Return(b bool, err error) *MockStore_FlakesAdd_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_FlakesAdd_Call) RunAndReturn(run func(ctx context.Context, run *model.FlakeRun) (bool, error)) *MockStore_FlakesAdd_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakesLeft provides a mock function for the type MockStore
+func (_mock *MockStore) FlakesLeft(ctx context.Context, since int64, endedBefore int64, givenUp int64) (int64, error) {
+	ret := _mock.Called(ctx, since, endedBefore, givenUp)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakesLeft")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64) (int64, error)); ok {
+		return returnFunc(ctx, since, endedBefore, givenUp)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64) int64); ok {
+		r0 = returnFunc(ctx, since, endedBefore, givenUp)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64) error); ok {
+		r1 = returnFunc(ctx, since, endedBefore, givenUp)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakesLeft_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakesLeft'
+type MockStore_FlakesLeft_Call struct {
+	*mock.Call
+}
+
+// FlakesLeft is a helper method to define mock.On call
+//   - ctx context.Context
+//   - since int64
+//   - endedBefore int64
+//   - givenUp int64
+func (_e *MockStore_Expecter) FlakesLeft(ctx any, since any, endedBefore any, givenUp any) *MockStore_FlakesLeft_Call {
+	return &MockStore_FlakesLeft_Call{Call: _e.mock.On("FlakesLeft", ctx, since, endedBefore, givenUp)}
+}
+
+func (_c *MockStore_FlakesLeft_Call) Run(run func(ctx context.Context, since int64, endedBefore int64, givenUp int64)) *MockStore_FlakesLeft_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakesLeft_Call) Return(n int64, err error) *MockStore_FlakesLeft_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockStore_FlakesLeft_Call) RunAndReturn(run func(ctx context.Context, since int64, endedBefore int64, givenUp int64) (int64, error)) *MockStore_FlakesLeft_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakesMissed provides a mock function for the type MockStore
+func (_mock *MockStore) FlakesMissed(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, endedFrom, endedBefore, beforeID, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakesMissed")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakesMissed_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakesMissed'
+type MockStore_FlakesMissed_Call struct {
+	*mock.Call
+}
+
+// FlakesMissed is a helper method to define mock.On call
+//   - ctx context.Context
+//   - endedFrom int64
+//   - endedBefore int64
+//   - beforeID int64
+//   - limit int
+func (_e *MockStore_Expecter) FlakesMissed(ctx any, endedFrom any, endedBefore any, beforeID any, limit any) *MockStore_FlakesMissed_Call {
+	return &MockStore_FlakesMissed_Call{Call: _e.mock.On("FlakesMissed", ctx, endedFrom, endedBefore, beforeID, limit)}
+}
+
+func (_c *MockStore_FlakesMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int)) *MockStore_FlakesMissed_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakesMissed_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_FlakesMissed_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_FlakesMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error)) *MockStore_FlakesMissed_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakesOther provides a mock function for the type MockStore
+func (_mock *MockStore) FlakesOther(repoIDs []int64, from int64, to int64, manual bool) ([]*model.FlakeOther, error) {
+	ret := _mock.Called(repoIDs, from, to, manual)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakesOther")
+	}
+
+	var r0 []*model.FlakeOther
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, bool) ([]*model.FlakeOther, error)); ok {
+		return returnFunc(repoIDs, from, to, manual)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, bool) []*model.FlakeOther); ok {
+		r0 = returnFunc(repoIDs, from, to, manual)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.FlakeOther)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64, bool) error); ok {
+		r1 = returnFunc(repoIDs, from, to, manual)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakesOther_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakesOther'
+type MockStore_FlakesOther_Call struct {
+	*mock.Call
+}
+
+// FlakesOther is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - from int64
+//   - to int64
+//   - manual bool
+func (_e *MockStore_Expecter) FlakesOther(repoIDs any, from any, to any, manual any) *MockStore_FlakesOther_Call {
+	return &MockStore_FlakesOther_Call{Call: _e.mock.On("FlakesOther", repoIDs, from, to, manual)}
+}
+
+func (_c *MockStore_FlakesOther_Call) Run(run func(repoIDs []int64, from int64, to int64, manual bool)) *MockStore_FlakesOther_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakesOther_Call) Return(flakeOthers []*model.FlakeOther, err error) *MockStore_FlakesOther_Call {
+	_c.Call.Return(flakeOthers, err)
+	return _c
+}
+
+func (_c *MockStore_FlakesOther_Call) RunAndReturn(run func(repoIDs []int64, from int64, to int64, manual bool) ([]*model.FlakeOther, error)) *MockStore_FlakesOther_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakesUncounted provides a mock function for the type MockStore
+func (_mock *MockStore) FlakesUncounted(repoIDs []int64, from int64, to int64) (int64, error) {
+	ret := _mock.Called(repoIDs, from, to)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakesUncounted")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64) (int64, error)); ok {
+		return returnFunc(repoIDs, from, to)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64) int64); ok {
+		r0 = returnFunc(repoIDs, from, to)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64) error); ok {
+		r1 = returnFunc(repoIDs, from, to)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakesUncounted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakesUncounted'
+type MockStore_FlakesUncounted_Call struct {
+	*mock.Call
+}
+
+// FlakesUncounted is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - from int64
+//   - to int64
+func (_e *MockStore_Expecter) FlakesUncounted(repoIDs any, from any, to any) *MockStore_FlakesUncounted_Call {
+	return &MockStore_FlakesUncounted_Call{Call: _e.mock.On("FlakesUncounted", repoIDs, from, to)}
+}
+
+func (_c *MockStore_FlakesUncounted_Call) Run(run func(repoIDs []int64, from int64, to int64)) *MockStore_FlakesUncounted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakesUncounted_Call) Return(n int64, err error) *MockStore_FlakesUncounted_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockStore_FlakesUncounted_Call) RunAndReturn(run func(repoIDs []int64, from int64, to int64) (int64, error)) *MockStore_FlakesUncounted_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FlakesUnkept provides a mock function for the type MockStore
+func (_mock *MockStore) FlakesUnkept(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, since, beforeID, endedBefore, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakesUnkept")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, since, beforeID, endedBefore, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, since, beforeID, endedBefore, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, since, beforeID, endedBefore, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakesUnkept_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakesUnkept'
+type MockStore_FlakesUnkept_Call struct {
+	*mock.Call
+}
+
+// FlakesUnkept is a helper method to define mock.On call
+//   - ctx context.Context
+//   - since int64
+//   - beforeID int64
+//   - endedBefore int64
+//   - limit int
+func (_e *MockStore_Expecter) FlakesUnkept(ctx any, since any, beforeID any, endedBefore any, limit any) *MockStore_FlakesUnkept_Call {
+	return &MockStore_FlakesUnkept_Call{Call: _e.mock.On("FlakesUnkept", ctx, since, beforeID, endedBefore, limit)}
+}
+
+func (_c *MockStore_FlakesUnkept_Call) Run(run func(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int)) *MockStore_FlakesUnkept_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakesUnkept_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_FlakesUnkept_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_FlakesUnkept_Call) RunAndReturn(run func(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_FlakesUnkept_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ForgeCreate provides a mock function for the type MockStore
 func (_mock *MockStore) ForgeCreate(forge *model.Forge) error {
 	ret := _mock.Called(forge)
@@ -7022,6 +8290,77 @@ func (_c *MockStore_PipelineStart_Call) RunAndReturn(run func(pipeline *model.Pi
 	return _c
 }
 
+// PipelinesKept provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesKept(ids ...int64) (map[int64]bool, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(ids)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesKept")
+	}
+
+	var r0 map[int64]bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]bool, error)); ok {
+		return returnFunc(ids...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]bool); ok {
+		r0 = returnFunc(ids...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]bool)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(ids...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesKept_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesKept'
+type MockStore_PipelinesKept_Call struct {
+	*mock.Call
+}
+
+// PipelinesKept is a helper method to define mock.On call
+//   - ids ...int64
+func (_e *MockStore_Expecter) PipelinesKept(ids ...any) *MockStore_PipelinesKept_Call {
+	return &MockStore_PipelinesKept_Call{Call: _e.mock.On("PipelinesKept",
+		append([]any{}, ids...)...)}
+}
+
+func (_c *MockStore_PipelinesKept_Call) Run(run func(ids ...int64)) *MockStore_PipelinesKept_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesKept_Call) Return(int64ToBool map[int64]bool, err error) *MockStore_PipelinesKept_Call {
+	_c.Call.Return(int64ToBool, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesKept_Call) RunAndReturn(run func(ids ...int64) (map[int64]bool, error)) *MockStore_PipelinesKept_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelinesLeftUnended provides a mock function for the type MockStore
 func (_mock *MockStore) PipelinesLeftUnended(endedBefore int64, limit int) ([]*model.Pipeline, error) {
 	ret := _mock.Called(endedBefore, limit)
@@ -7086,6 +8425,94 @@ func (_c *MockStore_PipelinesLeftUnended_Call) Return(pipelines []*model.Pipelin
 }
 
 func (_c *MockStore_PipelinesLeftUnended_Call) RunAndReturn(run func(endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_PipelinesLeftUnended_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullApply provides a mock function for the type MockStore
+func (_mock *MockStore) PullApply(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool) (*model.Pull, *model.Pull, error) {
+	ret := _mock.Called(repo, number, read, change)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullApply")
+	}
+
+	var r0 *model.Pull
+	var r1 *model.Pull
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int64, func(*model.Pull) bool) (*model.Pull, *model.Pull, error)); ok {
+		return returnFunc(repo, number, read, change)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int64, func(*model.Pull) bool) *model.Pull); ok {
+		r0 = returnFunc(repo, number, read, change)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo, int64, int64, func(*model.Pull) bool) *model.Pull); ok {
+		r1 = returnFunc(repo, number, read, change)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).(*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(*model.Repo, int64, int64, func(*model.Pull) bool) error); ok {
+		r2 = returnFunc(repo, number, read, change)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockStore_PullApply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullApply'
+type MockStore_PullApply_Call struct {
+	*mock.Call
+}
+
+// PullApply is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - number int64
+//   - read int64
+//   - change func(*model.Pull) bool
+func (_e *MockStore_Expecter) PullApply(repo any, number any, read any, change any) *MockStore_PullApply_Call {
+	return &MockStore_PullApply_Call{Call: _e.mock.On("PullApply", repo, number, read, change)}
+}
+
+func (_c *MockStore_PullApply_Call) Run(run func(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool)) *MockStore_PullApply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 func(*model.Pull) bool
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Pull) bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullApply_Call) Return(was *model.Pull, is *model.Pull, err error) *MockStore_PullApply_Call {
+	_c.Call.Return(was, is, err)
+	return _c
+}
+
+func (_c *MockStore_PullApply_Call) RunAndReturn(run func(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool) (*model.Pull, *model.Pull, error)) *MockStore_PullApply_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -7644,78 +9071,6 @@ func (_c *MockStore_PullLimitSave_Call) Return(err error) *MockStore_PullLimitSa
 }
 
 func (_c *MockStore_PullLimitSave_Call) RunAndReturn(run func(userID int64, until int64) error) *MockStore_PullLimitSave_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// PullSave provides a mock function for the type MockStore
-func (_mock *MockStore) PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
-	ret := _mock.Called(repo, pull, read)
-
-	if len(ret) == 0 {
-		panic("no return value specified for PullSave")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pull, int64) (bool, error)); ok {
-		return returnFunc(repo, pull, read)
-	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pull, int64) bool); ok {
-		r0 = returnFunc(repo, pull, read)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Repo, *model.Pull, int64) error); ok {
-		r1 = returnFunc(repo, pull, read)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_PullSave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullSave'
-type MockStore_PullSave_Call struct {
-	*mock.Call
-}
-
-// PullSave is a helper method to define mock.On call
-//   - repo *model.Repo
-//   - pull *model.Pull
-//   - read int64
-func (_e *MockStore_Expecter) PullSave(repo any, pull any, read any) *MockStore_PullSave_Call {
-	return &MockStore_PullSave_Call{Call: _e.mock.On("PullSave", repo, pull, read)}
-}
-
-func (_c *MockStore_PullSave_Call) Run(run func(repo *model.Repo, pull *model.Pull, read int64)) *MockStore_PullSave_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Repo
-		if args[0] != nil {
-			arg0 = args[0].(*model.Repo)
-		}
-		var arg1 *model.Pull
-		if args[1] != nil {
-			arg1 = args[1].(*model.Pull)
-		}
-		var arg2 int64
-		if args[2] != nil {
-			arg2 = args[2].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_PullSave_Call) Return(b bool, err error) *MockStore_PullSave_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *MockStore_PullSave_Call) RunAndReturn(run func(repo *model.Repo, pull *model.Pull, read int64) (bool, error)) *MockStore_PullSave_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9536,9 +10891,81 @@ func (_c *MockStore_StatsDays_Call) RunAndReturn(run func(repoIDs []int64, scope
 	return _c
 }
 
+// StatsLeft provides a mock function for the type MockStore
+func (_mock *MockStore) StatsLeft(ctx context.Context, since int64, endedBefore int64) (int64, error) {
+	ret := _mock.Called(ctx, since, endedBefore)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsLeft")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) (int64, error)); ok {
+		return returnFunc(ctx, since, endedBefore)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) int64); ok {
+		r0 = returnFunc(ctx, since, endedBefore)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64) error); ok {
+		r1 = returnFunc(ctx, since, endedBefore)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsLeft_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsLeft'
+type MockStore_StatsLeft_Call struct {
+	*mock.Call
+}
+
+// StatsLeft is a helper method to define mock.On call
+//   - ctx context.Context
+//   - since int64
+//   - endedBefore int64
+func (_e *MockStore_Expecter) StatsLeft(ctx any, since any, endedBefore any) *MockStore_StatsLeft_Call {
+	return &MockStore_StatsLeft_Call{Call: _e.mock.On("StatsLeft", ctx, since, endedBefore)}
+}
+
+func (_c *MockStore_StatsLeft_Call) Run(run func(ctx context.Context, since int64, endedBefore int64)) *MockStore_StatsLeft_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsLeft_Call) Return(n int64, err error) *MockStore_StatsLeft_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockStore_StatsLeft_Call) RunAndReturn(run func(ctx context.Context, since int64, endedBefore int64) (int64, error)) *MockStore_StatsLeft_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StatsMissed provides a mock function for the type MockStore
-func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	ret := _mock.Called(ctx, endedFrom, endedBefore, limit)
+func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, endedFrom, endedBefore, beforeID, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StatsMissed")
@@ -9546,18 +10973,18 @@ func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedB
 
 	var r0 []*model.Pipeline
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.Pipeline, error)); ok {
-		return returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.Pipeline); ok {
-		r0 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Pipeline)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
-		r1 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -9573,12 +11000,13 @@ type MockStore_StatsMissed_Call struct {
 //   - ctx context.Context
 //   - endedFrom int64
 //   - endedBefore int64
+//   - beforeID int64
 //   - limit int
-func (_e *MockStore_Expecter) StatsMissed(ctx any, endedFrom any, endedBefore any, limit any) *MockStore_StatsMissed_Call {
-	return &MockStore_StatsMissed_Call{Call: _e.mock.On("StatsMissed", ctx, endedFrom, endedBefore, limit)}
+func (_e *MockStore_Expecter) StatsMissed(ctx any, endedFrom any, endedBefore any, beforeID any, limit any) *MockStore_StatsMissed_Call {
+	return &MockStore_StatsMissed_Call{Call: _e.mock.On("StatsMissed", ctx, endedFrom, endedBefore, beforeID, limit)}
 }
 
-func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int)) *MockStore_StatsMissed_Call {
+func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int)) *MockStore_StatsMissed_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -9592,15 +11020,20 @@ func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFro
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 int
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].(int)
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -9611,7 +11044,7 @@ func (_c *MockStore_StatsMissed_Call) Return(pipelines []*model.Pipeline, err er
 	return _c
 }
 
-func (_c *MockStore_StatsMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_StatsMissed_Call {
+func (_c *MockStore_StatsMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error)) *MockStore_StatsMissed_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -10120,6 +11553,74 @@ func (_c *MockStore_StepCausesFind_Call) RunAndReturn(run func(pipelineIDs ...in
 	return _c
 }
 
+// StepCausesOf provides a mock function for the type MockStore
+func (_mock *MockStore) StepCausesOf(stepIDs []int64, excerpts bool) (map[int64]*model.StepCause, error) {
+	ret := _mock.Called(stepIDs, excerpts)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepCausesOf")
+	}
+
+	var r0 map[int64]*model.StepCause
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, bool) (map[int64]*model.StepCause, error)); ok {
+		return returnFunc(stepIDs, excerpts)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, bool) map[int64]*model.StepCause); ok {
+		r0 = returnFunc(stepIDs, excerpts)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]*model.StepCause)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, bool) error); ok {
+		r1 = returnFunc(stepIDs, excerpts)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepCausesOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepCausesOf'
+type MockStore_StepCausesOf_Call struct {
+	*mock.Call
+}
+
+// StepCausesOf is a helper method to define mock.On call
+//   - stepIDs []int64
+//   - excerpts bool
+func (_e *MockStore_Expecter) StepCausesOf(stepIDs any, excerpts any) *MockStore_StepCausesOf_Call {
+	return &MockStore_StepCausesOf_Call{Call: _e.mock.On("StepCausesOf", stepIDs, excerpts)}
+}
+
+func (_c *MockStore_StepCausesOf_Call) Run(run func(stepIDs []int64, excerpts bool)) *MockStore_StepCausesOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepCausesOf_Call) Return(int64ToStepCause map[int64]*model.StepCause, err error) *MockStore_StepCausesOf_Call {
+	_c.Call.Return(int64ToStepCause, err)
+	return _c
+}
+
+func (_c *MockStore_StepCausesOf_Call) RunAndReturn(run func(stepIDs []int64, excerpts bool) (map[int64]*model.StepCause, error)) *MockStore_StepCausesOf_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StepFinish provides a mock function for the type MockStore
 func (_mock *MockStore) StepFinish(step *model.Step, from ...model.StatusValue) (bool, error) {
 	var tmpRet mock.Arguments
@@ -10502,6 +12003,63 @@ func (_c *MockStore_StepLoad_Call) Return(step *model.Step, err error) *MockStor
 }
 
 func (_c *MockStore_StepLoad_Call) RunAndReturn(run func(pipelineID int64, stepID int64) (*model.Step, error)) *MockStore_StepLoad_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StepLogForget provides a mock function for the type MockStore
+func (_mock *MockStore) StepLogForget(ctx context.Context, stepID int64) error {
+	ret := _mock.Called(ctx, stepID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepLogForget")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, stepID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_StepLogForget_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepLogForget'
+type MockStore_StepLogForget_Call struct {
+	*mock.Call
+}
+
+// StepLogForget is a helper method to define mock.On call
+//   - ctx context.Context
+//   - stepID int64
+func (_e *MockStore_Expecter) StepLogForget(ctx any, stepID any) *MockStore_StepLogForget_Call {
+	return &MockStore_StepLogForget_Call{Call: _e.mock.On("StepLogForget", ctx, stepID)}
+}
+
+func (_c *MockStore_StepLogForget_Call) Run(run func(ctx context.Context, stepID int64)) *MockStore_StepLogForget_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepLogForget_Call) Return(err error) *MockStore_StepLogForget_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_StepLogForget_Call) RunAndReturn(run func(ctx context.Context, stepID int64) error) *MockStore_StepLogForget_Call {
 	_c.Call.Return(run)
 	return _c
 }

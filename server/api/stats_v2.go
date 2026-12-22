@@ -105,7 +105,7 @@ func statsDays(c *gin.Context) (int, bool) {
 	}
 	days, err := strconv.Atoi(s)
 	if err != nil || days <= 0 {
-		abortV2f(c, view.Invalid, "days: want 14 to %d, whole weeks", view.MaxStatsDays)
+		abortV2f(c, view.Invalid, "days: want 14 to %d, whole weeks", view.MaxDays)
 		return 0, false
 	}
 	return days, true

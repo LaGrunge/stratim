@@ -24,7 +24,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
-	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -124,6 +123,11 @@ func finishedStepStatus(state rpc.StepState) model.StatusValue {
 func UpdateStepStatus(ctx context.Context, store store.Store, end WorkflowEnd, step *model.Step, state rpc.StepState) error {
 	log.Debug().Str("StepUUID", step.UUID).Msgf("Update step %#v state %#v", *step, state)
 
+	if toldAgain(step, state) {
+		// its end was written, the cancel may not have been
+		return cancelPipelineFromStep(ctx, store, end, step)
+	}
+
 	from := step.State
 	updatedStep, shouldCancelPipelineFromStep, err := CalcStepStatus(*step, state)
 	if err != nil {
@@ -147,6 +151,14 @@ func UpdateStepStatus(ctx context.Context, store store.Store, end WorkflowEnd, s
 	return nil
 }
 
+// toldAgain tells a report of the end, already written, of a step whose
+// failure cancels its pipeline: the agent makes it again if the cancel failed
+// on the store.
+func toldAgain(step *model.Step, state rpc.StepState) bool {
+	return step.Failure == model.FailureCancel && state.Exited && !state.Canceled && step.State.IsFailure() &&
+		step.State == finishedStepStatus(state) && step.Finished == state.Finished && step.ExitCode == state.ExitCode
+}
+
 // ErrStepEnded is UpdateStepStatus finding the step changed since it was
 // read: ended by its workflow's end, which stands.
 var ErrStepEnded = errors.New("the step changed meanwhile")
@@ -156,8 +168,9 @@ func cancelPipelineFromStep(ctx context.Context, store store.Store, end Workflow
 	if err != nil {
 		return err
 	}
-	// another step canceled it already, or it ended meanwhile
-	if !pipelineCancelable(pipeline) {
+	again := !pipelineCancelable(pipeline)
+	if again && (pipeline.CancelInfo == nil || pipeline.CancelInfo.CanceledByStep != step.Name) {
+		// another step canceled it already, or it ended meanwhile
 		return nil
 	}
 
@@ -165,17 +178,17 @@ func cancelPipelineFromStep(ctx context.Context, store store.Store, end Workflow
 	if err != nil {
 		return err
 	}
-
-	repoUser, err := store.GetUser(repo.UserID)
-	if err != nil {
-		return err
+	if again {
+		// this cancel was written, what follows it may not have been
+		workflows, err := store.WorkflowGetTree(pipeline)
+		if err != nil || !model.IsThereRunningStage(workflows) {
+			return err
+		}
+		return followCancel(ctx, store, end, repo, pipeline, workflows)
 	}
 
-	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
-		return err
-	}
-	return Cancel(ctx, _forge, store, end, repo, repoUser, pipeline, &model.CancelInfo{
+	// the cancel asks neither the forge nor who owns the repo
+	return Cancel(ctx, nil, store, end, repo, nil, pipeline, &model.CancelInfo{
 		CanceledByStep: step.Name,
 	})
 }

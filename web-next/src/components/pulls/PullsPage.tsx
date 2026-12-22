@@ -81,7 +81,7 @@ export function PullsPage() {
   // a link may name a repository that is not in scope: asked for by itself
   const outside = isOutside(search.repo, repo, inScope);
   const outsideQ = useQuery({ ...q.pulls({ repo: [search.repo ?? ''] }), refetchInterval, enabled: outside });
-  // a merge or a new title makes no event, and is often why the user was away
+  // what the events of a stream that slept did not tell is often why the user was away
   useRereadOnReturn(scopeQ);
   useRereadOnReturn(outsideQ, outside);
   const pullsQ = outside ? outsideQ : scopeQ;

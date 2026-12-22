@@ -1,6 +1,6 @@
 # Pipeline events API
 
-`GET /api/v2/events` streams what happens to pipelines as [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html): one small, typed event per change of a pipeline, a workflow or a step, instead of the whole pipeline on every change. It is meant for scripts, bots and agents that watch the CI: a pipeline of six workflows gives about nine events at the default severity.
+`GET /api/v2/events` streams what happens to pipelines as [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html): one small, typed event per change of a pipeline, a workflow, a step or a pull request, instead of the whole pipeline on every change. It is meant for scripts, bots and agents that watch the CI: a pipeline of six workflows gives about nine events at the default severity.
 
 ```bash
 curl -N -H "Authorization: Bearer $TOKEN" \
@@ -55,11 +55,12 @@ Every event is one line of JSON of at most 512 bytes; a `step.explained` with it
 | `severity`                | how much it matters, see below                                                                             |
 | `ts`                      | when it happened, RFC 3339 in UTC                                                                          |
 | `repo_id`, `repo`         | the repository: its id and full name                                                                       |
-| `pipeline_id`             | the pipeline's id                                                                                          |
+| `pipeline_id`             | the pipeline's id; 0 on `pr.updated`, which is of none                                                     |
 | `pipeline_number`         | the pipeline's number in the repository                                                                    |
 | `branch`                  | the pipeline's branch; of a pull request, its target branch                                                |
 | `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids  |
 | `step`, `step_id`         | the step, on step events                                                                                   |
+| `pull`                    | the number of the pull request, on `pr.updated`                                                            |
 | `status`                  | the status of what the event is about after it                                                             |
 | `exit_code`               | on the end of a step that started                                                                          |
 | `ignored`                 | `true` on a failed step whose failure is ignored (`failure: ignore`)                                       |
@@ -85,6 +86,9 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 | `step.explained`    | the cause of a `step.failed` was found | that of its `step.failed`                                                                                 |
 | `step.stalled`      | a running step wrote nothing for long  | warning                                                                                                   |
 | `step.resumed`      | a stalled step wrote again             | notice                                                                                                    |
+| `pr.updated`        | a pull request changed                 | notice                                                                                                    |
+
+A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that the status of the pipelines of its head changed; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
 
 A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
 
@@ -313,6 +317,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | --------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them |
 | `author`  | the forge login of the author: only their pull requests are listed, the counts are of all                              |
+| `number`  | only the open pull requests with one of these numbers, 100 at most; the counts are of all                              |
 
 ```json
 {
@@ -356,7 +361,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
 | `green`    | succeeded                                                |
 
-The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads all open ones in the background, every minute (less often when the repositories of one owner, whose token is used, take more than 20 calls of the forge together; every 10 minutes at the least) and at once when a webhook of a pull request comes, unless the forge limits the token or does not answer: then once it takes calls again. `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes, or with a pull request the forge has not told of for as long, with `stale`, its pull requests still listed as last read; one that is not active with `inactive`, its pull requests not read and not listed; the others are still listed.
+The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads all open ones in the background, every minute, or every 5 minutes when the webhooks of the forge tell what changed, as those of GitHub do (less often when the repositories of one owner, whose token is used, take more than 20 calls of the forge together; every 10 minutes at the least) and a webhook of a pull request changes it at once, or has it read at once when the forge tells no more, unless the forge limits the token or does not answer: then once it takes calls again. `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes, or with a pull request the forge has not told of for as long, with `stale`, its pull requests still listed as last read; one that is not active with `inactive`, its pull requests not read and not listed; the others are still listed.
 
 `GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
 

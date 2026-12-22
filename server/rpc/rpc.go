@@ -328,6 +328,11 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 
 	// sanitize agent input: only allow step updates that the workflow state permits
 	if err := checkWorkflowAllowsStepUpdate(workflow.State, step, state); err != nil {
+		if state.Exited && step.State.IsDone() {
+			// its end is written, and its report made again, or late
+			s.stepFinished(c, step)
+			return nil
+		}
 		return err
 	}
 
@@ -353,17 +358,16 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 			log.Error().Err(err).Int64("workflow", workflow.ID).Msg("rpc.update: cannot store the commit the workflow builds")
 		}
 	}
-	if err := pipeline.UpdateStepStatus(c, s.store, s.end, step, state); err != nil {
-		log.Error().Err(err).Msg("rpc.update: cannot update step")
-	}
+	wasDone := step.State.IsDone()
+	updateErr := pipeline.UpdateStepStatus(c, s.store, s.end, step, state)
+	// counted by the report that ended the step, not by one made again
+	ended := state.Exited && !wasDone && step.State.IsDone()
 
-	if metric.FailurePipelineStepInfoCount != nil &&
-		state.Exited &&
-		step.State.IsFailure() {
+	if metric.FailurePipelineStepInfoCount != nil && ended && step.State.IsFailure() {
 		metric.FailurePipelineStepInfoCount.WithLabelValues(workflow.Name, repo.FullName, step.Name, string(step.Type)).Inc()
 	}
 
-	if metric.StepDurationRecord != nil && state.Exited && step.Started > 0 && step.Finished >= step.Started {
+	if metric.StepDurationRecord != nil && ended && step.Started > 0 && step.Finished >= step.Started {
 		duration := step.Finished - step.Started
 		metric.StepDurationRecord.WithLabelValues(
 			workflow.Name,
@@ -372,15 +376,35 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 			string(step.Type),
 		).Observe(float64(duration))
 	}
-	if state.Exited {
-		if err := server.Config.Services.LogStore.StepFinished(c, step); err != nil {
-			log.Error().Err(err).Int64("step", step.ID).Msg("log store could not finalize the step log")
+
+	if updateErr != nil {
+		if (state.Skipped || stepEnds(state)) && transient.Is(updateErr) {
+			// the agent reports the end again
+			return fmt.Errorf("store the end of step %d: %w", step.ID, updateErr)
 		}
+		log.Error().Err(updateErr).Msg("rpc.update: cannot update step")
 	}
 
+	err = s.publishStep(c, repo, currentPipeline, workflow)
+	if state.Exited && !transient.Is(err) { // else the agent reports again
+		s.stepFinished(c, step)
+	}
+	return err
+}
+
+// stepFinished has the log of a step that ended finalized.
+func (s *RPC) stepFinished(c context.Context, step *model.Step) {
+	if err := server.Config.Services.LogStore.StepFinished(c, step); err != nil {
+		log.Error().Err(err).Int64("step", step.ID).Msg("log store could not finalize the step log")
+	}
+}
+
+// publishStep tells that a step of the workflow changed.
+func (s *RPC) publishStep(c context.Context, repo *model.Repo, currentPipeline *model.Pipeline, workflow *model.Workflow) error {
 	// a step changes its workflow alone: the pipeline is published with it,
 	// as reading the whole tree on each step's change of a pipeline of
 	// thousands of steps costs the server more than the steps do
+	var err error
 	if workflow.Children, err = s.store.StepListFromWorkflowFind(workflow); err != nil {
 		log.Error().Err(err).Msg("cannot list the steps of the workflow")
 		return err
@@ -807,13 +831,30 @@ func (s *RPC) endRestOfEnded(c context.Context, repo *model.Repo, currentPipelin
 		return err
 	}
 	if currentPipeline.Status.IsDone() {
-		return nil
+		return s.publishEnd(c, repo, currentPipeline.ID)
 	}
 	logger := log.With().
 		Str("repo_id", fmt.Sprint(repo.ID)).
 		Str("pipeline_id", fmt.Sprint(currentPipeline.ID)).
 		Str("workflow_id", fmt.Sprint(workflow.ID)).Logger()
-	return s.end.EndPipeline(c, logger, repo, currentPipeline)
+	if err := s.end.EndPipeline(c, logger, repo, currentPipeline); err != nil {
+		return err
+	}
+	return s.publishEnd(c, repo, currentPipeline.ID)
+}
+
+// publishEnd tells of a pipeline as it is stored: the end of it, or of its
+// workflow, was written, the event of it may not have been told. One told
+// already changes nothing.
+func (s *RPC) publishEnd(c context.Context, repo *model.Repo, pipelineID int64) error {
+	stored, err := s.store.GetPipeline(pipelineID)
+	if err != nil {
+		return err
+	}
+	if stored.Workflows, err = s.store.WorkflowGetTree(stored); err != nil {
+		return err
+	}
+	return s.scheduler.PublishPipelineEvent(c, repo, stored)
 }
 
 // storeSteps writes the ends of steps not ended meanwhile, logging what it

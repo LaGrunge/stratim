@@ -1,0 +1,212 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pulls
+
+import (
+	"math/rand/v2"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+// hooked has a webhook of the fixture repo tell the pull request.
+func (fx *fixture) hooked(told *forge_types.PullRequest) {
+	number, _ := numberOf(&told.PullRequest)
+	fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: number, Pull: told})
+}
+
+func openPR(at int64, head string) *forge_types.PullRequest {
+	p := pr(1, at, "one")
+	p.HeadSHA, p.TargetBranch, p.CreatedAt = head, "main", 10
+	return &forge_types.PullRequest{PullRequest: *p, State: model.PullOpen, BaseRepoID: "r1"}
+}
+
+// known writes that the pull request 1 merges.
+func (fx *fixture) known(t *testing.T) {
+	t.Helper()
+	_, err := fx.writer.Apply(fx.repo, 1, nil, func(row *model.Pull) bool {
+		row.Mergeable, row.MergeState = model.PullMergeableYes, model.PullMergeStateReady
+		return true
+	})
+	require.NoError(t, err)
+}
+
+// TestHookedInAnyOrder: webhooks that come late, twice or in any order leave
+// the row the last of them tells, and ask the forge nothing.
+func TestHookedInAnyOrder(t *testing.T) {
+	merged := openPR(50, "c")
+	merged.State, merged.ClosedAt, merged.MergedAt = model.PullMerged, 50, 50
+	told := []*forge_types.PullRequest{openPR(10, "a"), openPR(20, "b"), openPR(30, "b"), openPR(40, "c"), merged}
+	for range 30 {
+		fx, _ := newPagedFixture(t)
+		order := append(rand.Perm(len(told)), rand.IntN(len(told)), rand.IntN(len(told)))
+		for _, i := range order {
+			fx.hooked(told[i])
+		}
+		row := fx.pull(t, 1)
+		assert.Equal(t, model.PullMerged, row.State, "%v", order)
+		assert.Equal(t, "c", row.HeadSHA)
+		assert.EqualValues(t, []int64{50, 50, 50}, []int64{row.ForgeUpdatedAt, row.ClosedAt, row.MergedAt})
+		asks, err := fx.store.PullAsks(fx.repo.ID)
+		require.NoError(t, err)
+		assert.Empty(t, asks, "%v", order)
+		assert.Zero(t, fx.forge.calls)
+	}
+}
+
+// TestHookedPush: a push raises when the author last pushed and acted, and
+// makes it unknown whether the pull request merges; nothing else does.
+func TestHookedPush(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	fx.hooked(openPR(10, "a"))
+	fx.known(t)
+	fx.hooked(openPR(20, "a"))
+	row := fx.pull(t, 1)
+	assert.Equal(t, []int64{10, 10}, []int64{row.LastPushAt, row.LastAuthorAt}, "renamed or commented")
+	assert.Equal(t, model.PullMergeableYes, row.Mergeable)
+
+	fx.hooked(openPR(30, "b"))
+	row = fx.pull(t, 1)
+	assert.Equal(t, []int64{30, 30}, []int64{row.LastPushAt, row.LastAuthorAt})
+	assert.Equal(t, model.PullMergeableUnknown, row.Mergeable)
+	assert.Equal(t, model.PullMergeStateUnknown, row.MergeState)
+
+	fx.known(t)
+	fx.BasePushed(fx.repo, "another")
+	assert.Equal(t, model.PullMergeableYes, fx.pull(t, 1).Mergeable)
+	fx.BasePushed(fx.repo, "main")
+	row = fx.pull(t, 1)
+	assert.Equal(t, model.PullMergeableUnknown, row.Mergeable)
+	assert.EqualValues(t, 30, row.LastPushAt)
+
+	fx.known(t)
+	retargeted := openPR(40, "b")
+	retargeted.TargetBranch = "next"
+	fx.hooked(retargeted)
+	assert.Equal(t, model.PullMergeableUnknown, fx.pull(t, 1).Mergeable)
+}
+
+// TestHookedAsks: what a webhook does not settle is asked of the forge.
+func TestHookedAsks(t *testing.T) {
+	asks := func(fx *fixture) int {
+		asks, err := fx.store.PullAsks(fx.repo.ID)
+		require.NoError(t, err)
+		return len(asks)
+	}
+	t.Run("a signal", func(t *testing.T) {
+		fx, _ := newPagedFixture(t)
+		fx.queue(t)
+		fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 1})
+		assert.Equal(t, 1, asks(fx))
+	})
+	t.Run("closed and opened again in a second", func(t *testing.T) {
+		fx, _ := newPagedFixture(t)
+		fx.queue(t)
+		closed := openPR(20, "a")
+		closed.State = model.PullClosed
+		fx.hooked(closed)
+		require.Zero(t, asks(fx))
+		fx.hooked(openPR(20, "a"))
+		assert.Equal(t, 1, asks(fx))
+	})
+	t.Run("another repo", func(t *testing.T) {
+		fx, _ := newPagedFixture(t)
+		fx.queue(t)
+		other := openPR(20, "a")
+		other.BaseRepoID = "another"
+		fx.hooked(other)
+		assert.Zero(t, asks(fx))
+		assert.Empty(t, fx.openNumbers(t))
+	})
+}
+
+// TestPullUpdated: a change one sees is told as an event, after it is stored;
+// what only counts tells the repo, and what changes nothing nobody.
+func TestPullUpdated(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	hub := events.NewHub(events.Options{})
+	var repos []int64
+	fx.writer = NewWriter(fx.store, hub, func(id int64) { repos = append(repos, id) })
+	sub, _ := hub.Subscribe(events.Filter{}, events.Cursor{})
+	defer sub.Close()
+	told := func() (got []events.Event) {
+		for {
+			r, ok, err := sub.TryNext()
+			require.NoError(t, err)
+			if !ok {
+				return got
+			}
+			got = append(got, r.Event)
+		}
+	}
+
+	fx.hooked(openPR(10, "a"))
+	got := told()
+	require.Len(t, got, 1)
+	assert.Equal(t, events.PullUpdated, got[0].Type)
+	assert.Equal(t, "open", got[0].Status)
+	assert.EqualValues(t, 1, got[0].Pull)
+	assert.Equal(t, fx.repo.ID, got[0].RepoID)
+	assert.Zero(t, got[0].PipelineID)
+
+	fx.hooked(openPR(10, "a"))
+	assert.Empty(t, told(), "delivered twice")
+	assert.Empty(t, repos)
+
+	fx.known(t)
+	assert.Empty(t, told(), "no screen has it")
+	assert.Equal(t, []int64{fx.repo.ID}, repos)
+
+	p := &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventPull, PullRequest: "1", Ref: "refs/pull/1/head", Commit: "a", Status: model.StatusRunning}
+	require.NoError(t, fx.store.CreatePipeline(p))
+	observer := NewHeadObserver(fx.writer)
+	observer.Observe(fx.repo, p)
+	assert.Len(t, told(), 1)
+	assert.Equal(t, model.StatusRunning, fx.pull(t, 1).HeadStatus)
+	observer.Observe(fx.repo, p)
+	assert.Empty(t, told(), "a step of it changed")
+
+	p.Status, p.Finished = model.StatusSuccess, 77
+	require.NoError(t, fx.store.UpdatePipeline(p))
+	observer.Observe(fx.repo, p)
+	assert.Len(t, told(), 1)
+	row := fx.pull(t, 1)
+	assert.Equal(t, model.StatusSuccess, row.HeadStatus)
+	assert.EqualValues(t, 77, row.HeadFinishedAt)
+
+	require.NoError(t, fx.writer.Delete(fx.repo, row))
+	got = told()
+	require.Len(t, got, 1)
+	assert.Equal(t, StateGone, got[0].Status)
+}
+
+// TestRefold: the CI a server that stopped did not write is written as the
+// next starts, and nothing when all rows are right.
+func TestRefold(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	fx.hooked(openPR(10, "a"))
+	p := &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventPull, PullRequest: "1", Ref: "refs/pull/1/head", Commit: "a", Status: model.StatusFailure}
+	require.NoError(t, fx.store.CreatePipeline(p))
+	fx.refoldAll(t.Context())
+	row := fx.pull(t, 1)
+	assert.Equal(t, p.ID, row.HeadPipelineID)
+	fx.refoldAll(t.Context())
+	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev)
+}

@@ -143,6 +143,14 @@ let crowd = 0;
 export function setCrowd(n: number) {
   crowd = n;
 }
+/** The pull requests that ended since the reset. */
+const ended = new Set<number>();
+export function endPull(n: number) {
+  ended.add(n);
+}
+export function reopenPulls() {
+  ended.clear();
+}
 const CROWD_FIRST = 5001;
 const PEOPLE = ['anna', 'denis', 'kchen', 'roman', 'rsergeev', 'drrtuy'];
 const TITLES = [
@@ -276,13 +284,14 @@ export function pullList(
   view: View,
   now: number,
   eventId: number,
+  numbers: readonly number[] = [],
 ): PullList {
-  const every = OPEN.filter((f) => repos.has(f.repo)).map((f) => pullView(all, f, view, now));
+  const every = OPEN.filter((f) => repos.has(f.repo) && !ended.has(f.number)).map((f) => pullView(all, f, view, now));
   if (repos.has(REPO)) for (let i = 0; i < crowd; i++) every.push(crowdPull(i, now));
   const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
   for (const p of every) counts[p.bucket as keyof typeof counts]++;
   const items = every
-    .filter((p) => !author || p.author === author)
+    .filter((p) => (!author || p.author === author) && (!numbers.length || numbers.includes(p.number)))
     .sort((a, b) => ORDER.indexOf(a.bucket) - ORDER.indexOf(b.bucket) || time(a.since) - time(b.since));
   return { items, counts, event_id: eventId };
 }
