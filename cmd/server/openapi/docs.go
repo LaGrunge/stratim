@@ -9572,7 +9572,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "awaits_rerun": {
-                    "description": "AwaitsRerun: it depends on a workflow that runs again, but could not run\nwith it, as it had not ended itself, or depends on one that had not.\nSkipped in its own pipeline, it did not pass: another restart runs it.",
+                    "description": "AwaitsRerun: it depends on a workflow that runs again, but could not run\nwith it, as it had not ended itself, or depends on one that had not.\nHowever it ends in its own pipeline, it did not pass after the rerun:\nanother restart runs it.",
                     "type": "boolean"
                 },
                 "axis_id": {
