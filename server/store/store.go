@@ -183,6 +183,8 @@ type Store interface {
 	// Tasks
 	// TaskList TODO: paginate & opt filter
 	TaskList() ([]*model.Task, error)
+	// TaskGet gives a stored task: types.ErrRecordNotExist if it is not.
+	TaskGet(id string) (*model.Task, error)
 	TaskInsert(*model.Task) error
 	TaskDelete(string) error
 	// TaskSetBoost sets the boost of the stored tasks of ids, those with a
@@ -638,7 +640,9 @@ type StatsStore interface {
 // OutputStore keeps the outputs of steps, the sets of their files and the
 // blobs those are in. Times are unix seconds.
 type OutputStore interface {
-	// OutputsDeclare keeps the outputs steps declare, but those it has.
+	// OutputsDeclare keeps the outputs steps declare, all of them or none. Of
+	// those it has, one that failed as model.OutputAgentTooOld is pending again
+	// if it is declared so, and one pending is failed if it is declared failed.
 	OutputsDeclare(outputs []*model.StepOutput) error
 	// OutputsOfStep are the outputs of all attempts of the step, OutputsOfPipeline
 	// those of its steps: by step, attempt and name.
@@ -667,20 +671,29 @@ type OutputStore interface {
 	// in. It tells whether there was a set.
 	FileSetsExpire(ctx context.Context, now int64, limit int) (bool, error)
 
-	// BlobsFind are the blobs in scope with one of the SHA-256: those ready,
-	// and of its repo those pending too, created since.
+	// BlobsFind are the blobs in scope with one of the SHA-256: those ready
+	// first, then those stored, then those pending; the latter two of those
+	// created since.
 	BlobsFind(scope model.BlobScope, sums []string, since int64) ([]*model.Blob, error)
 	BlobGet(id int64) (*model.Blob, error)
-	BlobsCreate(blobs []*model.Blob) error
-	// BlobsStored tells that pending blobs are in the store of blobs.
-	BlobsStored(ids []int64) error
-	// BlobsAbandon marks at most limit blobs dead that nothing came to refer to
-	// since they were created before then, telling how many.
-	BlobsAbandon(before int64, limit int) (int64, error)
-	// BlobsDead are at most limit dead blobs; BlobForget deletes the row of
-	// one, its object deleted before.
+	// BlobsCreate gives a run of a step, all blobs have the same, more to write:
+	// types.ErrBlobLimit, and none, if that is more than the limit.
+	BlobsCreate(blobs []*model.Blob, limit model.BlobLimit) error
+	// BlobsStored tells that pending blobs are in the store of blobs. It gives
+	// those that were pending until then.
+	BlobsStored(ids []int64) ([]int64, error)
+	// BlobsAbandon marks at most limit blobs dead that nothing came to refer to:
+	// those created before then, and those pending whose workflow ended before
+	// endedBefore, or is gone. It tells how many.
+	BlobsAbandon(before, endedBefore int64, limit int) (int64, error)
+	// BlobsDead are at most limit dead blobs, BlobDeleted tells that the object
+	// of one was deleted. BlobsDeleted are at most limit of these created before
+	// then, BlobForget deletes the row of one.
 	BlobsDead(limit int) ([]*model.Blob, error)
+	BlobDeleted(id int64) error
+	BlobsDeleted(before int64, limit int) ([]*model.Blob, error)
 	BlobForget(id int64) error
-	// BlobsSize is what all blobs take.
-	BlobsSize(ctx context.Context) (int64, error)
+	// BlobsSize is what the blobs of the store take, those deleted not, and how
+	// much of it is pending.
+	BlobsSize(ctx context.Context, storeID string) (total, pending int64, err error)
 }

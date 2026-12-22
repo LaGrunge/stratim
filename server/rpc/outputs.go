@@ -17,6 +17,7 @@ package rpc
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -60,14 +61,7 @@ func (s *RPC) declareOutputs(c context.Context, w *rpc.Workflow) {
 	if s.outputs == nil || w.Config == nil {
 		return
 	}
-	var declared []outputs.Declaration
-	for _, stage := range w.Config.Stages {
-		for _, step := range stage.Steps {
-			for _, o := range step.Outputs {
-				declared = append(declared, outputs.Declaration{StepUUID: step.UUID, Name: o.Name, Keep: o.Keep})
-			}
-		}
-	}
+	declared := declarations(w)
 	if len(declared) == 0 {
 		return
 	}
@@ -82,6 +76,36 @@ func (s *RPC) declareOutputs(c context.Context, w *rpc.Workflow) {
 	if err != nil {
 		log.Error().Err(err).Str("workflow", w.ID).Msg("cannot keep which outputs its steps declare")
 	}
+}
+
+// declarations are the outputs the steps of a workflow with a config declare.
+func declarations(w *rpc.Workflow) []outputs.Declaration {
+	var declared []outputs.Declaration
+	for _, stage := range w.Config.Stages {
+		for _, step := range stage.Steps {
+			for _, o := range step.Outputs {
+				declared = append(declared, outputs.Declaration{StepUUID: step.UUID, Name: o.Name, Keep: o.Keep})
+			}
+		}
+	}
+	return declared
+}
+
+// storedDeclarations are those of the config the queue keeps of a workflow
+// until it ends; none after.
+func (s *RPC) storedDeclarations(workflowID string) ([]outputs.Declaration, error) {
+	task, err := s.store.TaskGet(workflowID)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	w := new(rpc.Workflow)
+	if err := json.Unmarshal(task.Data, w); err != nil || w.Config == nil {
+		return nil, err
+	}
+	return declarations(w), nil
 }
 
 // leased is what an agent has, or had until it ended.
@@ -126,11 +150,20 @@ func (s *RPC) outputsLease(c context.Context, workflowID string, attempt int) (*
 
 // of gives the step a call is about.
 func (s *OutputsServer) of(c context.Context, asked *proto.OutputStep) (outputs.Step, error) {
-	l, err := s.peer.outputsLease(c, asked.GetWorkflowId(), int(asked.GetAttempt()))
+	// the step before the lease: were the step read after it, the lease of an
+	// attempt that ends in between would let its agent tell of the step of the
+	// next one
+	step, err := s.peer.store.StepByUUID(asked.GetStepUuid())
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return outputs.Step{}, fmt.Errorf("%w: there is no step %q", outputs.ErrOver, asked.GetStepUuid())
+	}
 	if err != nil {
 		return outputs.Step{}, err
 	}
-	step, err := s.peer.store.StepByUUID(asked.GetStepUuid())
+	l, err := s.peer.outputsLease(c, asked.GetWorkflowId(), int(asked.GetAttempt()))
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return outputs.Step{}, fmt.Errorf("%w: there is no workflow %q", outputs.ErrOver, asked.GetWorkflowId())
+	}
 	if err != nil {
 		return outputs.Step{}, err
 	}
@@ -138,13 +171,12 @@ func (s *OutputsServer) of(c context.Context, asked *proto.OutputStep) (outputs.
 		return outputs.Step{}, fmt.Errorf("%w: step %s is not of workflow %d", outputs.ErrInvalid, step.UUID, l.workflow.ID)
 	}
 	return outputs.Step{
-		Step: step, Workflow: l.workflow,
-		Scope: model.BlobScope{RepoID: l.repo.ID, AnyRepo: l.agent.IsSystemAgent()},
+		Step: step, Workflow: l.workflow, RepoID: l.repo.ID, AnyRepo: l.agent.IsSystemAgent(), AgentID: l.agent.ID,
+		Declared: func() ([]outputs.Declaration, error) { return s.peer.storedDeclarations(asked.GetWorkflowId()) },
 	}, nil
 }
 
-// outputsError is err as an agent understands it: Unavailable is tried again,
-// anything else is not.
+// outputsError is err as an agent understands it, see outputs.proto.
 func outputsError(err error) error {
 	if err == nil {
 		return nil
@@ -159,14 +191,20 @@ func outputsError(err error) error {
 	case transient.Is(err):
 		log.Warn().Err(err).Msg("outputs: store unavailable, the agent tries again")
 		return status.Error(codes.Unavailable, errStoreUnavailable)
-	case errors.Is(err, blob.ErrTemporary), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, outputs.ErrGone):
+		return proto.OutputsStatus(proto.OutputsBlobGone, err.Error())
+	case errors.Is(err, outputs.ErrOver):
+		return proto.OutputsStatus(proto.OutputsOver, err.Error())
+	case errors.Is(err, types.ErrOutputSettled):
+		return proto.OutputsStatus(proto.OutputsSettled, err.Error())
+	case errors.Is(err, outputs.ErrSlow):
+		code = codes.DeadlineExceeded
+	case errors.Is(err, blob.ErrTemporary), errors.Is(err, context.DeadlineExceeded), errors.Is(err, outputs.ErrBusy):
 		code = codes.Unavailable
 	case errors.Is(err, outputs.ErrRefused):
 		code = codes.ResourceExhausted
 	case errors.Is(err, outputs.ErrInvalid), errors.Is(err, blob.ErrMismatch), errors.Is(err, blob.ErrInvalid):
 		code = codes.InvalidArgument
-	case errors.Is(err, outputs.ErrOver), errors.Is(err, outputs.ErrGone), errors.Is(err, types.ErrOutputSettled), errors.Is(err, types.ErrRecordNotExist):
-		code = codes.FailedPrecondition
 	case errors.Is(err, ErrAgentIllegalRepo), errors.Is(err, ErrAgentIllegalWorkflowAgentID):
 		code = codes.PermissionDenied
 	}

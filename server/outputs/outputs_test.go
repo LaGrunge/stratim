@@ -26,21 +26,30 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
 	blob_s3 "go.woodpecker-ci.org/woodpecker/v3/server/blob/s3"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
@@ -118,7 +127,7 @@ func (env *testEnv) step(repoID int64, names ...string) Step {
 		declared = append(declared, Declaration{StepUUID: uuid, Name: name})
 	}
 	require.NoError(env.t, env.Declare(workflow, declared, true))
-	return Step{Step: step, Workflow: workflow, Scope: model.BlobScope{RepoID: repoID}}
+	return Step{Step: step, Workflow: workflow, RepoID: repoID, AgentID: 1}
 }
 
 func sum(content string) string {
@@ -238,7 +247,8 @@ func (env *testEnv) read(stored *model.StoredFile) string {
 	env.t.Helper()
 	link, err := env.ReadLink(env.t.Context(), stored)
 	if errors.Is(err, blob.ErrUnsupported) {
-		r := env.Content(env.t.Context(), stored)
+		r, err := env.Open(env.t.Context(), stored)
+		require.NoError(env.t, err)
 		defer r.Close()
 		b, err := io.ReadAll(r)
 		require.NoError(env.t, err)
@@ -281,7 +291,7 @@ func TestPublishTellsWhatIsMissing(t *testing.T) {
 
 func TestContentsOfOtherRepos(t *testing.T) {
 	env := newTestEnv(t, directory(t), testOptions)
-	step := env.step(1, "logs")
+	step := env.step(1, "logs", "more")
 	env.send(step, "secret")
 	_, err := env.Publish(t.Context(), step, []*model.OutputResult{keptOf("logs", [2]string{"1", "secret"})})
 	require.NoError(t, err)
@@ -294,8 +304,8 @@ func TestContentsOfOtherRepos(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{sum("secret")}, missing)
 
-	require.ErrorIs(t, env.Put(t.Context(), step, uploads[0].BlobID, strings.NewReader("secret")), ErrInvalid, "a blob of another repo")
-	other.Scope.AnyRepo = true
+	require.ErrorIs(t, env.Put(t.Context(), step, uploads[0].BlobID, strings.NewReader("secret")), ErrInvalid, "a blob of another step")
+	other.AnyRepo = true
 	uploads, err = env.Upload(t.Context(), other, []Content{contentOf("secret")})
 	require.NoError(t, err)
 	assert.True(t, uploads[0].Have)
@@ -321,14 +331,6 @@ func TestPut(t *testing.T) {
 	assert.NotEqual(t, two, uploads[0].BlobID)
 	env.at = env.at.Add(writeExpiry)
 	require.ErrorIs(t, env.Put(t.Context(), step, two, strings.NewReader("two")), ErrGone)
-
-	// one more than there may be at a time waits
-	for range putsAtOnce {
-		env.puts <- struct{}{}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	require.ErrorIs(t, env.Put(ctx, step, uploads[0].BlobID, strings.NewReader("two")), context.DeadlineExceeded)
 }
 
 func TestWhatIsRefused(t *testing.T) {
@@ -367,7 +369,7 @@ func TestWhatIsRefused(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalid, name)
 	}
 	_, err := env.Publish(t.Context(), step, []*model.OutputResult{{Name: "other", State: model.OutputEmpty}})
-	require.ErrorIs(t, err, store_types.ErrRecordNotExist, "not declared")
+	require.ErrorIs(t, err, ErrInvalid, "not declared")
 	_, err = env.Upload(t.Context(), env.step(1), []Content{contentOf("a")})
 	require.ErrorIs(t, err, ErrOver, "a step that declares none")
 
@@ -396,23 +398,489 @@ func TestRoom(t *testing.T) {
 	opts := testOptions
 	opts.MaxTotal = 10
 	env := newTestEnv(t, directory(t), opts)
-	step := env.step(1, "logs")
+	step, other := env.step(1, "logs"), env.step(2, "logs")
 	assert.Empty(t, env.Limits().Refused)
 	env.send(step, "12345678")
-	_, err := env.Upload(t.Context(), step, []Content{contentOf("abc")})
+	_, err := env.Upload(t.Context(), other, []Content{contentOf("abc")})
 	require.ErrorIs(t, err, ErrRefused)
 	assert.Zero(t, env.send(step, "12345678"), "what is there takes no room")
-	env.send(step, "ab")
+	env.send(other, "ab")
 	assert.Empty(t, env.Limits().Refused, "full, not over it")
-	env.used.Add(1)
+	env.room.used++
 	assert.Contains(t, env.Limits().Refused, "they may take")
-	env.count(t.Context())
-	assert.EqualValues(t, 10, env.used.Load())
+	require.NoError(t, env.count(t.Context()))
+	assert.EqualValues(t, 10, env.room.used)
+	assert.Zero(t, env.room.pending)
 
 	opts = testOptions
 	opts.MinFree = 1 << 60
 	assert.Contains(t, newTestEnv(t, directory(t), opts).Limits().Refused, "has to have")
 	assert.Equal(t, "no disk", newTestEnv(t, blob.Unusable(errors.New("no disk")), testOptions).Limits().Refused)
+}
+
+// disk is a store on a disk with as much left as free tells.
+type disk struct {
+	blob.Store
+	free atomic.Int64
+	// put is called with what a Put reads, if not nil.
+	put func(io.Reader)
+}
+
+func (d *disk) Free() (int64, error) { return d.free.Load(), nil }
+
+func (d *disk) Put(ctx context.Context, key string, r io.Reader, size int64, opts blob.PutOptions) (blob.Written, error) {
+	if d.put != nil {
+		d.put(r)
+	}
+	return d.Store.Put(ctx, key, r, size, opts)
+}
+
+// What others were given to write is not free, though it is not written yet.
+func TestRoomOfWhatIsPromised(t *testing.T) {
+	d := &disk{Store: directory(t)}
+	d.free.Store(100)
+	opts := testOptions
+	opts.MinFree = 40
+	env := newTestEnv(t, d, opts)
+	steps := []Step{env.step(1, "a"), env.step(1, "a"), env.step(1, "a")}
+	first, err := env.Upload(t.Context(), steps[0], []Content{{sum("1"), 50}})
+	require.NoError(t, err)
+	_, err = env.Upload(t.Context(), steps[1], []Content{{sum("2"), 11}})
+	require.ErrorIs(t, err, ErrRefused)
+	require.NoError(t, env.count(t.Context()), "nor after it was counted")
+	_, err = env.Upload(t.Context(), steps[1], []Content{{sum("2"), 11}})
+	require.ErrorIs(t, err, ErrRefused)
+	small, err := env.Upload(t.Context(), steps[1], []Content{contentOf("0123456789")})
+	require.NoError(t, err)
+
+	// another program filled the disk meanwhile
+	d.free.Store(99)
+	require.ErrorIs(t, env.Put(t.Context(), steps[1], small[0].BlobID, strings.NewReader("0123456789")), ErrRefused)
+	require.ErrorIs(t, env.Put(t.Context(), steps[0], first[0].BlobID, strings.NewReader("")), ErrRefused)
+	assert.Zero(t, env.objects())
+	d.free.Store(100)
+
+	// what comes is not counted twice: as promised and as taken
+	d.put = func(r io.Reader) {
+		_, err := io.ReadFull(r, make([]byte, 4))
+		require.NoError(t, err)
+		d.free.Add(-4)
+		assert.NoError(t, env.hasRoom(0))
+		assert.Error(t, env.hasRoom(1))
+	}
+	require.ErrorIs(t, env.Put(t.Context(), steps[1], small[0].BlobID, strings.NewReader("0123456789")), blob.ErrMismatch)
+	assert.EqualValues(t, 60, env.room.pending)
+	assert.Zero(t, env.room.arrived)
+	d.put = nil
+	d.free.Store(100)
+	require.NoError(t, env.Put(t.Context(), steps[1], small[0].BlobID, strings.NewReader("0123456789")))
+	assert.EqualValues(t, 50, env.room.pending)
+}
+
+// Of many calls at once only as many are let in as there is room for.
+func TestRoomAtOnce(t *testing.T) {
+	opts := testOptions
+	opts.MaxTotal = 100
+	env := newTestEnv(t, directory(t), opts)
+	var steps []Step
+	for range 20 {
+		steps = append(steps, env.step(1, "a"))
+	}
+	var given atomic.Int64
+	var group sync.WaitGroup
+	for i, step := range steps {
+		group.Go(func() {
+			_, err := env.Upload(t.Context(), step, []Content{{sum(fmt.Sprint(i)), 30}})
+			if err == nil {
+				given.Add(1)
+				return
+			}
+			assert.ErrorIs(t, err, ErrRefused)
+		})
+	}
+	group.Wait()
+	assert.EqualValues(t, 3, given.Load())
+}
+
+// A step takes no more than it may, however it asks, and what it does not write
+// is free again soon after its workflow ended.
+func TestUploadLimits(t *testing.T) {
+	opts := testOptions
+	opts.MaxStep, opts.MaxFile, opts.MaxFiles, opts.MaxTotal = 100, 60, 3, 150
+	env := newTestEnv(t, directory(t), opts)
+	step, other := env.step(1, "a", "b"), env.step(2, "a")
+	upload := func(step Step, contents ...Content) error {
+		_, err := env.Upload(t.Context(), step, contents)
+		return err
+	}
+	require.ErrorIs(t, upload(step, Content{sum("1"), 60}, Content{sum("2"), 41}), ErrInvalid, "in one call")
+	require.NoError(t, upload(step, Content{sum("1"), 60}))
+	require.NoError(t, upload(step, Content{sum("1"), 60}), "the same again")
+	require.ErrorIs(t, upload(step, Content{sum("2"), 41}), ErrInvalid, "in two")
+	require.NoError(t, upload(step, Content{sum(""), 0}, Content{sum("3"), 1}))
+	require.ErrorIs(t, upload(step, Content{sum("4"), 0}), ErrInvalid, "a fourth file")
+	require.NoError(t, upload(other, Content{sum("5"), 60}), "another repo still may")
+	require.ErrorIs(t, upload(env.step(2, "a"), Content{sum("6"), 60}), ErrRefused)
+
+	step.Workflow.State, step.Workflow.Finished = model.StatusKilled, env.at.Unix()
+	require.NoError(t, env.store.WorkflowUpdate(step.Workflow))
+	env.at = env.at.Add(lateFor + time.Minute)
+	require.NoError(t, env.Sweep(t.Context()))
+	require.NoError(t, upload(env.step(2, "a"), Content{sum("6"), 60}))
+
+	// what is kept already counts too
+	kept := env.step(2, "a", "b")
+	big := strings.Repeat("x", 25)
+	env.send(kept, big)
+	_, err := env.Publish(t.Context(), kept, []*model.OutputResult{keptOf("a", [2]string{"1", big}, [2]string{"2", big}, [2]string{"3", big})})
+	require.NoError(t, err)
+	require.ErrorIs(t, upload(kept, Content{sum("7"), 1}), ErrInvalid)
+	_, err = env.Publish(t.Context(), kept, []*model.OutputResult{{Name: "b", State: model.OutputEmpty}})
+	require.NoError(t, err)
+	require.ErrorIs(t, upload(kept, Content{sum("7"), 0}), ErrOver, "all are told of")
+}
+
+// slowly gives a byte each time it is asked, after a while.
+type slowly struct{ after time.Duration }
+
+func (s slowly) Read(p []byte) (int, error) {
+	time.Sleep(s.after)
+	p[0] = 'x'
+	return 1, nil
+}
+
+func TestPutDeadline(t *testing.T) {
+	assert.Equal(t, time.Minute, putFor(0))
+	assert.Equal(t, time.Minute+2*time.Second, putFor(1<<20))
+	assert.Equal(t, putLongest, putFor(1<<40))
+	assert.Less(t, writableFor+writeExpiry+putWait+putLongest, abandonAfter-4*time.Hour, "nobody writes a key that is forgotten")
+
+	env := newTestEnv(t, directory(t), testOptions)
+	step := env.step(1, "a")
+	synctest.Test(t, func(t *testing.T) {
+		b := &model.Blob{ID: 1, Key: "outputs/slow", SHA256: sum("a"), Size: 1000, StepID: step.ID, State: model.BlobPending, Created: time.Now().Unix()}
+		s := &Service{store: only{b, env.store, step}, blobs: env.blobs, opts: testOptions, now: time.Now, puts: newTurns(1, 1), metrics: newMetrics()}
+		start := time.Now()
+		require.ErrorIs(t, s.Put(t.Context(), step, 1, slowly{50 * time.Second}), ErrSlow)
+		assert.Less(t, time.Since(start), 2*time.Minute)
+		done, err := s.puts.take(t.Context(), 1)
+		require.NoError(t, err, "its turn is over")
+		done()
+	})
+}
+
+// only is a store with the blob, and with an output pending of the step.
+type only struct {
+	blob *model.Blob
+	store.OutputStore
+	step Step
+}
+
+func (o only) BlobGet(int64) (*model.Blob, error) { return o.blob, nil }
+
+func (o only) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
+	return []*model.StepOutput{{StepID: id, Attempt: 1, State: model.OutputPending}}, nil
+}
+
+func TestPutTurns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		turns := newTurns(4, 2)
+		var held []func()
+		take := func(agent int64) error {
+			done, err := turns.take(t.Context(), agent)
+			if err == nil {
+				held = append(held, done)
+			}
+			return err
+		}
+		require.NoError(t, take(1))
+		require.NoError(t, take(1))
+		start := time.Now()
+		require.ErrorIs(t, take(1), ErrBusy, "one agent does not take them all")
+		assert.Equal(t, putWait, time.Since(start))
+		require.NoError(t, take(2))
+		require.NoError(t, take(2))
+		require.ErrorIs(t, take(3), ErrBusy, "all are taken")
+
+		waited := make(chan error, 1)
+		go func() { waited <- take(3) }()
+		synctest.Wait()
+		held[0]()
+		require.NoError(t, <-waited)
+		canceled, cancel := context.WithCancelCause(t.Context())
+		cancel(nil)
+		_, err := turns.take(canceled, 4)
+		require.ErrorIs(t, err, context.Canceled)
+		for _, done := range held[1:] {
+			done()
+		}
+		assert.Empty(t, turns.agents)
+		assert.Empty(t, turns.all)
+	})
+}
+
+// A blob given up while its Put waits is not written, and one given up while it
+// is written is not told to be there.
+func TestPutOfABlobGivenUp(t *testing.T) {
+	d := &disk{Store: directory(t)}
+	env := newTestEnv(t, d, testOptions)
+	step := env.step(1, "a")
+	uploads, err := env.Upload(t.Context(), step, []Content{contentOf("one"), contentOf("two")})
+	require.NoError(t, err)
+	giveUp := func() {
+		_, err := env.store.BlobsAbandon(env.at.Unix()+1, 0, 100)
+		assert.NoError(t, err)
+	}
+	d.put = func(io.Reader) { giveUp() }
+	require.ErrorIs(t, env.Put(t.Context(), step, uploads[0].BlobID, strings.NewReader("one")), ErrGone)
+
+	uploads, err = env.Upload(t.Context(), step, []Content{contentOf("three")})
+	require.NoError(t, err)
+	d.put = func(io.Reader) { t.Error("it is written") }
+	var held []func()
+	for range putsOfAgent {
+		done, err := env.puts.take(t.Context(), step.AgentID)
+		require.NoError(t, err)
+		held = append(held, done)
+	}
+	wrote := make(chan error, 1)
+	go func() { wrote <- env.Put(t.Context(), step, uploads[0].BlobID, strings.NewReader("three")) }()
+	require.Eventually(t, func() bool {
+		env.puts.mu.Lock()
+		defer env.puts.mu.Unlock()
+		return env.puts.agents[step.AgentID].asking > putsOfAgent
+	}, 10*time.Second, time.Millisecond)
+	giveUp()
+	for _, done := range held {
+		done()
+	}
+	require.ErrorIs(t, <-wrote, ErrGone)
+}
+
+// byLink are stores that agents write to by links: a directory behind a server
+// of its own, and a real service.
+var byLink = map[string]func(*testing.T) blob.Store{"faked": linked, "bucket": bucket}
+
+type links struct {
+	blob.Store
+	url string
+}
+
+func (l links) SignPut(_ context.Context, key string, opts blob.SignPutOptions) (blob.SignedURL, error) {
+	return blob.SignedURL{Method: http.MethodPut, URL: l.url + "/" + key, Header: map[string]string{"X-Sum": opts.SHA256}, Expires: time.Now().Add(opts.Expires)}, nil
+}
+
+func linked(t *testing.T) blob.Store {
+	dir := directory(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := dir.Put(r.Context(), r.URL.Path[1:], r.Body, r.ContentLength, blob.PutOptions{SHA256: r.Header.Get("X-Sum"), IfAbsent: true})
+		switch {
+		case errors.Is(err, blob.ErrExists):
+			w.WriteHeader(http.StatusPreconditionFailed)
+		case err != nil:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return links{dir, srv.URL}
+}
+
+func (env *testEnv) put(link *blob.SignedURL, content string) int {
+	env.t.Helper()
+	req, err := http.NewRequestWithContext(env.t.Context(), link.Method, link.URL, strings.NewReader(content))
+	require.NoError(env.t, err)
+	for name, value := range link.Header {
+		req.Header.Set(name, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(env.t, err)
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+// The first blob of a content was never written, the one given later is: that is
+// the one found.
+func TestPublishFindsWhatWasWrittenByLink(t *testing.T) {
+	for name, store := range byLink {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t, store(t), testOptions)
+			require.True(t, env.tryLinks(t.Context()))
+			require.True(t, env.putLinks.Load())
+			step, other := env.step(1, "logs"), env.step(1, "logs")
+			for _, s := range []Step{step, other} {
+				_, err := env.Upload(t.Context(), s, []Content{contentOf("a log")})
+				require.NoError(t, err)
+			}
+			env.at = env.at.Add(writableFor + time.Minute)
+			// now the step has two, and the other one that is not written either
+			uploads, err := env.Upload(t.Context(), step, []Content{contentOf("a log")})
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, env.put(uploads[0].Link, "a log"))
+			missing, err := env.Publish(t.Context(), step, []*model.OutputResult{keptOf("logs", [2]string{"a", "a log"})})
+			require.NoError(t, err)
+			assert.Empty(t, missing)
+		})
+	}
+}
+
+// What is written by a link after the blob was deleted is deleted too.
+func TestSweepOfWhatIsWrittenLate(t *testing.T) {
+	for name, store := range byLink {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t, store(t), testOptions)
+			require.True(t, env.tryLinks(t.Context()))
+			step := env.step(1, "logs")
+			uploads, err := env.Upload(t.Context(), step, []Content{contentOf("a log")})
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, env.put(uploads[0].Link, "a log"))
+			_, err = env.Publish(t.Context(), step, []*model.OutputResult{keptOf("logs", [2]string{"a", "a log"})})
+			require.NoError(t, err)
+			require.NoError(t, env.store.DeletePipeline(&model.Pipeline{ID: step.PipelineID, RepoID: 1}))
+			require.NoError(t, env.Sweep(t.Context()))
+			assert.Zero(t, env.objects())
+			assert.Zero(t, env.room.used)
+
+			require.Equal(t, http.StatusOK, env.put(uploads[0].Link, "a log"), "the link still works")
+			assert.Equal(t, 1, env.objects())
+			env.at = env.at.Add(abandonAfter + time.Minute)
+			require.NoError(t, env.Sweep(t.Context()))
+			assert.Zero(t, env.objects())
+			_, err = env.store.BlobGet(1)
+			require.ErrorIs(t, err, store_types.ErrRecordNotExist)
+		})
+	}
+}
+
+// With another store nothing is there already, and what is only in the old one
+// is told to be lost; one moved with its objects is the same.
+func TestAnotherStore(t *testing.T) {
+	old := t.TempDir()
+	open := func(dir string) blob.Store {
+		s, err := file.New(dir)
+		require.NoError(t, err)
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	env := newTestEnv(t, open(old), testOptions)
+	results := func() []*model.OutputResult { return []*model.OutputResult{keptOf("logs", [2]string{"a", "a log"})} }
+	step := env.step(1, "logs")
+	env.send(step, "a log")
+	_, err := env.Publish(t.Context(), step, results())
+	require.NoError(t, err)
+	before, err := env.store.FileSetFile(env.output(step, "logs").SetID, "a")
+	require.NoError(t, err)
+
+	moveTo := func(blobs blob.Store) {
+		service, err := New(env.store, env.store, blobs, testOptions)
+		require.NoError(t, err)
+		service.now = env.now
+		env.Service, env.blobs = service, blobs
+	}
+	moveTo(directory(t))
+	other := env.step(1, "logs")
+	missing, err := env.Publish(t.Context(), other, results())
+	require.NoError(t, err)
+	assert.Equal(t, []string{sum("a log")}, missing)
+	assert.Equal(t, 1, env.send(other, "a log"))
+	_, err = env.Publish(t.Context(), other, results())
+	require.NoError(t, err)
+	now, err := env.store.FileSetFile(env.output(other, "logs").SetID, "a")
+	require.NoError(t, err)
+	assert.Equal(t, "a log", env.read(now))
+	assert.EqualValues(t, 5, env.room.used, "of this one")
+	_, err = env.Open(t.Context(), before)
+	require.ErrorIs(t, err, ErrLost)
+
+	moved := t.TempDir()
+	require.NoError(t, os.CopyFS(moved, os.DirFS(old)))
+	moveTo(open(moved))
+	assert.Zero(t, env.send(env.step(1, "logs"), "a log"))
+	assert.Equal(t, "a log", env.read(before))
+}
+
+func TestReadLinkOfAnotherStore(t *testing.T) {
+	env := newTestEnv(t, bucket(t), testOptions)
+	_, err := env.ReadLink(t.Context(), &model.StoredFile{Key: "outputs/none", StoreID: "other", Path: "a"})
+	require.ErrorIs(t, err, ErrLost)
+	_, err = env.blobs.Put(t.Context(), "outputs/one", strings.NewReader("1"), 1, blob.PutOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, "1", env.read(&model.StoredFile{Key: "outputs/one", StoreID: "other", Path: "a", Size: 1}))
+}
+
+// A workflow handed out while the database was away has its outputs declared by
+// the first call that asks for them.
+func TestDeclaredLater(t *testing.T) {
+	env := newTestEnv(t, directory(t), testOptions)
+	for name, first := range map[string]func(Step) error{
+		"upload": func(step Step) error {
+			_, err := env.Upload(t.Context(), step, []Content{contentOf("a")})
+			return err
+		},
+		"publish": func(step Step) error {
+			_, err := env.Publish(t.Context(), step, []*model.OutputResult{{Name: "logs", State: model.OutputEmpty}})
+			return err
+		},
+	} {
+		step := env.step(1)
+		require.ErrorIs(t, first(step), ErrOver, name)
+		step.Declared = func() ([]Declaration, error) { return nil, errors.New("away") }
+		require.ErrorContains(t, first(step), "away", name)
+		declared := []Declaration{{StepUUID: step.UUID, Name: "logs"}, {StepUUID: step.UUID, Name: "cores"}}
+		step.Declared = func() ([]Declaration, error) { return declared, nil }
+		require.NoError(t, first(step), name)
+		assert.Equal(t, model.OutputPending, env.output(step, "cores").State)
+
+		// as well when only what an agent that is not able to got was kept
+		old := env.step(1)
+		declared[0].StepUUID, declared[1].StepUUID = old.UUID, old.UUID
+		require.NoError(t, env.Declare(old.Workflow, declared, false))
+		require.ErrorIs(t, first(old), map[string]error{"upload": ErrOver, "publish": store_types.ErrOutputSettled}[name])
+		old.Declared = step.Declared
+		require.NoError(t, first(old), name)
+	}
+}
+
+func TestReasonIsClean(t *testing.T) {
+	assert.Equal(t, "no such file: a\tb\n", cleanReason("no \x00such\x1b file:\r a\tb\n\u0085"))
+}
+
+func TestMetrics(t *testing.T) {
+	opts := testOptions
+	opts.MaxTotal = 10
+	env := newTestEnv(t, directory(t), opts)
+	runner, err := jobs.New(env.store, jobs.Options{})
+	require.NoError(t, err)
+	registry := prometheus.NewRegistry()
+	require.NoError(t, env.Register(runner, registry))
+	var logged bytes.Buffer
+	was := log.Logger
+	log.Logger = zerolog.New(&logged)
+	defer func() { log.Logger = was }()
+
+	step := env.step(1, "a")
+	env.send(step, "1234")
+	_, err = env.Upload(t.Context(), step, []Content{{sum("x"), 4}})
+	require.NoError(t, err)
+	for range 3 {
+		_, err = env.Upload(t.Context(), step, []Content{{sum("y"), 3}})
+		require.ErrorIs(t, err, ErrRefused)
+	}
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(`# HELP woodpecker_outputs_bytes What the files of steps take in the blob store, with those announced.
+# TYPE woodpecker_outputs_bytes gauge
+woodpecker_outputs_bytes 8
+# HELP woodpecker_outputs_limit_bytes What the files of steps may take in all, 0 for no limit.
+# TYPE woodpecker_outputs_limit_bytes gauge
+woodpecker_outputs_limit_bytes 10
+# HELP woodpecker_outputs_pending_bytes What of outputs_bytes was announced and is not known to be written.
+# TYPE woodpecker_outputs_pending_bytes gauge
+woodpecker_outputs_pending_bytes 4
+`), "woodpecker_outputs_bytes", "woodpecker_outputs_limit_bytes", "woodpecker_outputs_pending_bytes"))
+	assert.EqualValues(t, 3, testutil.ToFloat64(env.metrics.refused.WithLabelValues(refusedTotal)))
+	assert.Equal(t, 1, strings.Count(logged.String(), "not kept for now"), "once: %s", logged.String())
+	require.NoError(t, env.count(t.Context()))
+	assert.NotContains(t, logged.String(), "again", "it was refused since the last count")
+	require.NoError(t, env.count(t.Context()))
+	assert.Contains(t, logged.String(), "there is room for the files of steps again")
 }
 
 func TestLate(t *testing.T) {
@@ -449,7 +917,7 @@ func TestDeclare(t *testing.T) {
 
 func TestSweep(t *testing.T) {
 	env := newTestEnv(t, directory(t), testOptions)
-	shared, gone := env.step(1, "logs"), env.step(1, "logs")
+	shared, gone := env.step(1, "logs"), env.step(1, "logs", "more")
 	env.send(gone, "both", "own")
 	_, err := env.Publish(t.Context(), gone, []*model.OutputResult{keptOf("logs", [2]string{"1", "both"}, [2]string{"2", "own"})})
 	require.NoError(t, err)
@@ -463,7 +931,7 @@ func TestSweep(t *testing.T) {
 	env.at = env.at.Add(23*time.Hour + time.Minute)
 	require.NoError(t, env.Sweep(t.Context()))
 	assert.Equal(t, 1, env.objects(), "what nobody referred to for a day, and what expired")
-	assert.EqualValues(t, 4, env.used.Load())
+	assert.EqualValues(t, 4, env.room.used)
 	file, err := env.store.FileSetFile(env.output(shared, "logs").SetID, "1")
 	require.NoError(t, err)
 	assert.Equal(t, "both", env.read(file))
@@ -513,7 +981,8 @@ func TestContentSeeks(t *testing.T) {
 	env := newTestEnv(t, directory(t), testOptions)
 	_, err := env.blobs.Put(t.Context(), "outputs/k", strings.NewReader("0123456789"), 10, blob.PutOptions{})
 	require.NoError(t, err)
-	c := env.Content(t.Context(), &model.StoredFile{Key: "outputs/k", Size: 10})
+	c, err := env.Open(t.Context(), &model.StoredFile{Key: "outputs/k", Size: 10})
+	require.NoError(t, err)
 	defer c.Close()
 	end, err := c.Seek(0, io.SeekEnd)
 	require.NoError(t, err)
@@ -528,6 +997,15 @@ func TestContentSeeks(t *testing.T) {
 	}
 	_, err = c.Seek(-1, io.SeekStart)
 	require.Error(t, err)
+	require.NoError(t, c.Err())
+	_, err = env.Open(t.Context(), &model.StoredFile{Key: "outputs/none", Size: 10})
+	require.ErrorIs(t, err, ErrLost)
+	require.NoError(t, env.blobs.Delete(t.Context(), "outputs/k"))
+	_, err = c.Seek(5, io.SeekStart)
+	require.NoError(t, err)
+	_, err = c.Read(make([]byte, 1))
+	require.ErrorIs(t, err, ErrLost)
+	require.ErrorIs(t, c.Err(), ErrLost)
 }
 
 func TestOptionsCheck(t *testing.T) {

@@ -15,19 +15,24 @@
 package main
 
 import (
+	"context"
 	"encoding/base32"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stats"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -165,9 +170,29 @@ func TestParseTrustedProxies(t *testing.T) {
 
 func TestSetupJobs(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	runner, err := setupJobs(store_mocks.NewMockStore(t), nil, pulls.New(nil, nil, nil), new(outputs.Service), reg)
+	kept, err := outputs.New(nil, nil, nil, outputs.Options{MaxStep: 1, MaxFile: 1, MaxFiles: 1, Keep: time.Hour, ReadTimeout: time.Second})
+	require.NoError(t, err)
+	ctx, stop := context.WithCancelCause(t.Context())
+	defer stop(nil)
+	s := store_mocks.NewMockStore(t)
+	leases := make(chan time.Duration, 1)
+	s.EXPECT().JobsClaim(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(kinds []string, now, until int64, _ int, _ bool) ([]*model.Job, error) {
+			if slices.Contains(kinds, stats.KindPipeline) {
+				select {
+				case leases <- time.Duration(until-now) * time.Millisecond:
+				default:
+				}
+			}
+			return nil, nil
+		},
+	)
+	s.EXPECT().JobsPurge(mock.Anything, mock.Anything).Return(0, nil).Maybe()
+	runner, err := setupJobs(s, nil, pulls.New(nil, nil, nil), kept, reg)
 	require.NoError(t, err)
 	assert.NotNil(t, runner)
+	go runner.Run(ctx)
+	assert.LessOrEqual(t, <-leases, 3*time.Minute, "how long the jobs of a server killed wait")
 	families, err := reg.Gather()
 	require.NoError(t, err)
 	assert.NotEmpty(t, families, "its metrics go to the registerer given")

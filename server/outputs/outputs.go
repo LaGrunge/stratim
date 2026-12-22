@@ -34,6 +34,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -44,6 +45,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 const (
@@ -65,13 +67,21 @@ const (
 	// How long a link to read works.
 	readExpiry = 5 * time.Minute
 	// How long a blob not written yet is given to write.
-	// Together with the longest write it is less than abandonAfter.
 	writableFor = 12 * time.Hour
-	// How long after a blob was created it is deleted if nothing refers to it.
+	// How long after a blob was created it is deleted if nothing refers to it,
+	// and its key forgotten if it is deleted. Nobody writes it by then: that is
+	// writableFor, writeExpiry and the longest write, with time to spare for one
+	// by a link, which ends when it wants.
 	abandonAfter = 24 * time.Hour
 
-	// The most Puts at a time, on the whole server.
-	putsAtOnce = 8
+	// The most Puts at a time, on the whole server and of an agent, and how
+	// long one waits for its turn.
+	putsAtOnce   = 8
+	putsOfAgent  = 3
+	putWait      = time.Minute
+	putLeastRate = 512 << 10 // bytes a second
+	putLeast     = time.Minute
+	putLongest   = 6 * time.Hour
 	// The most blobs one Publish looks for at a time.
 	statsAtOnce = 16
 	maxReason   = 1000
@@ -88,6 +98,10 @@ var (
 	ErrOver = errors.New("the outputs of the step are not taken any more")
 	// ErrGone is a blob that cannot be written: another is to be asked for.
 	ErrGone = errors.New("the blob is not to be written any more")
+	// ErrBusy is a Put whose turn did not come: it is tried again later.
+	ErrBusy = errors.New("too many files are being written")
+	// ErrSlow is a Put that took too long for its size.
+	ErrSlow = errors.New("the file came too slowly")
 )
 
 // Options are the limits, all of them set.
@@ -128,12 +142,14 @@ type Service struct {
 	opts  Options
 	now   func() time.Time
 
-	puts chan struct{}
+	puts    *turns
+	room    room
+	metrics metrics
 	// putLinks tells that the links of the store to write are what they
 	// should be: until it was tried the server moves the bytes.
 	putLinks atomic.Bool
-	// used is what the blobs take: as last counted, with those created since.
-	used atomic.Int64
+	// storeID is blob.ID of blobs, once it was read.
+	storeID atomic.Pointer[string]
 }
 
 // Steps gives the steps of a workflow.
@@ -146,7 +162,23 @@ func New(s store.OutputStore, steps Steps, blobs blob.Store, opts Options) (*Ser
 	if err := opts.Check(); err != nil {
 		return nil, fmt.Errorf("the limits of outputs: %w", err)
 	}
-	return &Service{store: s, steps: steps, blobs: blobs, opts: opts, now: time.Now, puts: make(chan struct{}, putsAtOnce)}, nil
+	return &Service{
+		store: s, steps: steps, blobs: blobs, opts: opts, now: time.Now,
+		puts: newTurns(putsAtOnce, putsOfAgent), metrics: newMetrics(),
+	}, nil
+}
+
+// id gives which store the blobs are in.
+func (s *Service) id(ctx context.Context) (string, error) {
+	if id := s.storeID.Load(); id != nil {
+		return *id, nil
+	}
+	id, err := blob.ID(ctx, s.blobs)
+	if err != nil {
+		return "", fmt.Errorf("the ID of the blob store: %w", err)
+	}
+	s.storeID.Store(&id)
+	return id, nil
 }
 
 // Limits is what an agent has to know before it reads files.
@@ -159,26 +191,10 @@ type Limits struct {
 // Limits gives the limits.
 func (s *Service) Limits() Limits {
 	l := Limits{Options: s.opts}
-	if err := s.room(0); err != nil {
+	if err := s.hasRoom(0); err != nil {
 		l.Refused = err.Error()
 	}
 	return l
-}
-
-// room tells whether there is room for size bytes more.
-func (s *Service) room(size int64) error {
-	if s.opts.MaxTotal > 0 && s.used.Load()+size > s.opts.MaxTotal {
-		return fmt.Errorf("%w: they may take %s in all", ErrRefused, bytesText(s.opts.MaxTotal))
-	}
-	free, err := blob.Free(s.blobs)
-	switch {
-	case errors.Is(err, blob.ErrUnsupported):
-	case err != nil:
-		return err
-	case s.opts.MinFree > 0 && free-size < s.opts.MinFree:
-		return fmt.Errorf("%w: its disk has to have %s left", ErrRefused, bytesText(s.opts.MinFree))
-	}
-	return nil
 }
 
 func bytesText(n int64) string {
@@ -200,12 +216,25 @@ type Declaration struct {
 type Step struct {
 	*model.Step
 	Workflow *model.Workflow
-	// Scope has the blobs its agent may use without writing them.
-	Scope model.BlobScope
+	// RepoID is the step's repo. AnyRepo lets its agent use what the server has
+	// of any other without writing it.
+	RepoID  int64
+	AnyRepo bool
+	// AgentID is the agent that calls.
+	AgentID int64
+	// Declared gives what the config of the workflow declares, for when that
+	// was not kept as the workflow was handed out.
+	Declared func() ([]Declaration, error)
+}
+
+// scope has the blobs the step may use.
+func (s Step) scope(storeID string) model.BlobScope {
+	return model.BlobScope{StoreID: storeID, RepoID: s.RepoID, StepID: s.ID, AnyRepo: s.AnyRepo}
 }
 
 // Declare keeps the outputs steps of the workflow declare, as it is handed to
-// an agent; those of one not able to keep them are failed at once.
+// an agent; those of one not able to keep them are failed at once. Handed to
+// another agent it is declared again, for what that one is able to.
 func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able bool) error {
 	steps, err := s.steps.StepListFromWorkflowFind(workflow)
 	if err != nil {
@@ -227,7 +256,7 @@ func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able
 				State: model.OutputPending, Keep: int64(min(keep, maxKeep).Seconds()), Created: now, Updated: now,
 			}
 			if !able {
-				row.State, row.Reason = model.OutputFailed, "the agent is of a version that keeps no outputs"
+				row.State, row.Reason = model.OutputFailed, model.OutputAgentTooOld
 			}
 			rows = append(rows, row)
 		}
@@ -238,19 +267,53 @@ func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able
 // Attempt is which run of the step is the current one: there is only one.
 func Attempt(*model.Step) int { return 1 }
 
-// open tells whether the step has an output its agent may tell of, by the
-// outputs of the step's current attempt, which it gives.
-func (s *Service) open(step Step) ([]*model.StepOutput, error) {
+// outputsOf gives the outputs of the step's current attempt, if its agent may
+// still tell of them.
+func (s *Service) outputsOf(step Step) ([]*model.StepOutput, error) {
 	if !step.Workflow.Running() && s.now().After(time.Unix(step.Workflow.Finished, 0).Add(lateFor)) {
 		return nil, fmt.Errorf("%w: its workflow ended more than %s ago", ErrOver, lateFor)
 	}
-	all, err := s.store.OutputsOfStep(step.ID)
+	find := func() ([]*model.StepOutput, error) {
+		all, err := s.store.OutputsOfStep(step.ID)
+		return slices.DeleteFunc(all, func(o *model.StepOutput) bool { return o.Attempt != Attempt(step.Step) }), err
+	}
+	all, err := find()
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(o *model.StepOutput) bool { return o.Attempt != Attempt(step.Step) })
+	// not kept as the workflow was handed to this agent, which is able to
+	lost := slices.ContainsFunc(all, func(o *model.StepOutput) bool {
+		return o.State == model.OutputFailed && o.Reason == model.OutputAgentTooOld
+	})
+	if (len(all) == 0 || lost) && step.Declared != nil {
+		declared, err := step.Declared()
+		if err != nil {
+			return nil, err
+		}
+		if len(declared) > 0 {
+			if err := s.Declare(step.Workflow, declared, true); err != nil {
+				return nil, err
+			}
+			if all, err = find(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if len(all) == 0 {
 		return nil, fmt.Errorf("%w: it has none", ErrOver)
+	}
+	return all, nil
+}
+
+// open is outputsOf for a step that has something to write: with an output not
+// told of yet.
+func (s *Service) open(step Step) ([]*model.StepOutput, error) {
+	all, err := s.outputsOf(step)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(all, func(o *model.StepOutput) bool { return o.State == model.OutputPending }) {
+		return nil, fmt.Errorf("%w: all are told of", ErrOver)
 	}
 	return all, nil
 }
@@ -291,36 +354,37 @@ func (s *Service) Upload(ctx context.Context, step Step, contents []Content) ([]
 			return nil, err
 		}
 	}
-	if _, err := s.open(step); err != nil {
-		return nil, err
-	}
-	now := s.now()
-	blobs, err := s.find(step.Scope, contents, now.Add(-writableFor))
+	declared, err := s.open(step)
 	if err != nil {
 		return nil, err
 	}
-	var created []*model.Blob
-	var size int64
-	for _, c := range contents {
-		if blobs[c] == nil {
-			b := &model.Blob{
-				Key: "outputs/" + strings.ToLower(rand.Text()), SHA256: c.SHA256, Size: c.Size,
-				RepoID: step.Scope.RepoID, State: model.BlobPending, Created: now.Unix(),
-			}
-			blobs[c] = b
-			created = append(created, b)
-			size += c.Size
-		}
+	id, err := s.id(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if len(created) > 0 {
-		if err := s.room(size); err != nil {
-			return nil, err
+	now := s.now()
+	found, err := s.find(step.scope(id), contents, now.Add(-writableFor))
+	if err != nil {
+		return nil, err
+	}
+	blobs := make(map[Content]*model.Blob, len(contents))
+	var created []*model.Blob
+	for _, c := range contents {
+		if blobs[c] != nil {
+			continue
 		}
-		// the rows first: an object without one would stay for ever
-		if err := s.store.BlobsCreate(created); err != nil {
-			return nil, err
+		if len(found[c]) > 0 {
+			blobs[c] = found[c][0]
+			continue
 		}
-		s.used.Add(size)
+		blobs[c] = &model.Blob{
+			Key: "outputs/" + strings.ToLower(rand.Text()), SHA256: c.SHA256, Size: c.Size, StoreID: id,
+			RepoID: step.RepoID, StepID: step.ID, Attempt: Attempt(step.Step), State: model.BlobPending, Created: now.Unix(),
+		}
+		created = append(created, blobs[c])
+	}
+	if err := s.create(ctx, declared, created); err != nil {
+		return nil, err
 	}
 	uploads := make([]Upload, len(contents))
 	for i, c := range contents {
@@ -344,8 +408,36 @@ func (s *Service) Upload(ctx context.Context, step Step, contents []Content) ([]
 	return uploads, nil
 }
 
-// find gives the best blob in scope of each content that has one.
-func (s *Service) find(scope model.BlobScope, contents []Content, since time.Time) (map[Content]*model.Blob, error) {
+// create keeps the blobs a step is given to write, if there is room for them.
+func (s *Service) create(ctx context.Context, declared []*model.StepOutput, blobs []*model.Blob) error {
+	if len(blobs) == 0 {
+		return nil
+	}
+	limit := model.BlobLimit{Since: s.now().Add(-writableFor).Unix(), Files: s.opts.MaxFiles, Size: s.opts.MaxStep}
+	for _, o := range declared { // those kept already
+		limit.Files, limit.Size = limit.Files-o.Files, limit.Size-o.Size
+	}
+	var size int64
+	for _, b := range blobs {
+		size += b.Size
+	}
+	if err := s.reserve(ctx, size, func() error {
+		// the rows first: an object without one would stay for ever
+		return s.store.BlobsCreate(blobs, limit)
+	}); err != nil {
+		switch {
+		case errors.Is(err, types.ErrBlobLimit):
+			return fmt.Errorf("%w: a step may have %d files of %s in all", ErrInvalid, s.opts.MaxFiles, bytesText(s.opts.MaxStep))
+		case errors.Is(err, types.ErrRecordNotExist):
+			return fmt.Errorf("%w: it was deleted", ErrOver)
+		}
+		return err
+	}
+	return nil
+}
+
+// find gives the blobs in scope of each content, the best first.
+func (s *Service) find(scope model.BlobScope, contents []Content, since time.Time) (map[Content][]*model.Blob, error) {
 	sums := make([]string, len(contents))
 	for i, c := range contents {
 		sums[i] = c.SHA256
@@ -355,63 +447,112 @@ func (s *Service) find(scope model.BlobScope, contents []Content, since time.Tim
 	if err != nil {
 		return nil, err
 	}
-	blobs := make(map[Content]*model.Blob, len(contents))
-	for _, b := range found { // the best first
+	blobs := make(map[Content][]*model.Blob, len(contents))
+	for _, b := range found {
 		c := Content{b.SHA256, b.Size}
-		if blobs[c] == nil {
-			blobs[c] = b
-		}
+		blobs[c] = append(blobs[c], b)
 	}
 	return blobs, nil
 }
 
+// putFor is how long the write of a file of size bytes may take.
+func putFor(size int64) time.Duration {
+	return min(putLeast+time.Duration(size/putLeastRate)*time.Second, putLongest)
+}
+
 // Put writes the blob Upload gave the id of, from r. There are putsAtOnce at
-// a time, the others wait.
+// a time, the others wait for a while.
 func (s *Service) Put(ctx context.Context, step Step, blobID int64, r io.Reader) error {
 	if _, err := s.open(step); err != nil {
 		return err
 	}
-	b, err := s.store.BlobGet(blobID)
+	if b, err := s.writable(step, blobID); err != nil || b == nil {
+		return err
+	}
+	done, err := s.puts.take(ctx, step.AgentID)
 	if err != nil {
 		return err
 	}
-	if b.RepoID != step.Scope.RepoID {
-		return fmt.Errorf("%w: blob %d", ErrInvalid, blobID)
-	}
-	switch {
-	case b.State == model.BlobStored || b.State == model.BlobReady:
-		return nil // by an earlier one, its answer lost
-	case b.State == model.BlobDead || s.now().After(time.Unix(b.Created, 0).Add(writableFor+writeExpiry)):
-		return ErrGone
-	}
-	select {
-	case s.puts <- struct{}{}:
-		defer func() { <-s.puts }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	// one that exists has the content: nothing else is ever written to the key
-	if _, err := s.blobs.Put(ctx, b.Key, r, b.Size, blob.PutOptions{SHA256: b.SHA256, IfAbsent: true}); err != nil && !errors.Is(err, blob.ErrExists) {
+	defer done()
+	// again: it may have waited long
+	b, err := s.writable(step, blobID)
+	if err != nil || b == nil {
 		return err
 	}
-	return s.store.BlobsStored([]int64{b.ID})
+	if err := s.hasRoom(0); err != nil {
+		return err
+	}
+	arriving := &arrival{r: r, room: &s.room}
+	defer arriving.end()
+	writing, cancel := context.WithTimeoutCause(ctx, putFor(b.Size), ErrSlow)
+	defer cancel()
+	// one that exists has the content: nothing else is ever written to the key
+	if _, err := s.blobs.Put(writing, b.Key, arriving, b.Size, blob.PutOptions{SHA256: b.SHA256, IfAbsent: true}); err != nil && !errors.Is(err, blob.ErrExists) {
+		if errors.Is(context.Cause(writing), ErrSlow) && ctx.Err() == nil {
+			return fmt.Errorf("%w: %s in more than %s", ErrSlow, bytesText(b.Size), putFor(b.Size))
+		}
+		return err
+	}
+	if stored, err := s.stored([]*model.Blob{b}); err != nil || stored > 0 {
+		return err
+	}
+	// another one wrote it meanwhile, or it was given up
+	_, err = s.writable(step, blobID)
+	return err
+}
+
+// writable gives the blob that the step was given to write, nil if it is
+// written already.
+func (s *Service) writable(step Step, blobID int64) (*model.Blob, error) {
+	b, err := s.store.BlobGet(blobID)
+	switch {
+	case errors.Is(err, types.ErrRecordNotExist):
+		return nil, ErrGone
+	case err != nil:
+		return nil, err
+	case b.StepID != step.ID:
+		return nil, fmt.Errorf("%w: blob %d", ErrInvalid, blobID)
+	case b.State == model.BlobStored || b.State == model.BlobReady:
+		return nil, nil // by an earlier one, its answer lost
+	case b.State != model.BlobPending || s.now().After(time.Unix(b.Created, 0).Add(writableFor+writeExpiry)):
+		return nil, ErrGone
+	}
+	return b, nil
+}
+
+// stored tells that the blobs are written, and gives how many were not known
+// to be.
+func (s *Service) stored(blobs []*model.Blob) (int, error) {
+	sizes, ids := make(map[int64]int64, len(blobs)), make([]int64, len(blobs))
+	for i, b := range blobs {
+		ids[i], sizes[b.ID] = b.ID, b.Size
+	}
+	return s.room.written(func() ([]int64, error) { return s.store.BlobsStored(ids) }, sizes)
 }
 
 // Publish tells what became of outputs of the step, all of them or none. It
 // gives the SHA-256 of the files whose content was not written: then nothing
 // is told. The same told again is well.
 func (s *Service) Publish(ctx context.Context, step Step, results []*model.OutputResult) ([]string, error) {
-	declared, err := s.open(step)
+	declared, err := s.outputsOf(step)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.check(results, declared); err != nil {
 		return nil, err
 	}
-	if err := s.seeWritten(ctx, step.Scope, results); err != nil {
+	id, err := s.id(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return s.store.OutputsPublish(ctx, step.Scope, step.ID, Attempt(step.Step), results, s.now().Unix())
+	if err := s.seeWritten(ctx, step.scope(id), results); err != nil {
+		return nil, err
+	}
+	missing, err := s.store.OutputsPublish(ctx, step.scope(id), step.ID, Attempt(step.Step), results, s.now().Unix())
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil, fmt.Errorf("%w: it was deleted", ErrOver)
+	}
+	return missing, err
 }
 
 // check checks what an agent told, completes it and puts it in order.
@@ -423,6 +564,9 @@ func (s *Service) check(results []*model.OutputResult, declared []*model.StepOut
 			return fmt.Errorf("%w: %q twice", ErrInvalid, r.Name)
 		}
 		told[r.Name] = struct{}{}
+		if !slices.ContainsFunc(declared, func(o *model.StepOutput) bool { return o.Name == r.Name }) {
+			return fmt.Errorf("%w: the step declares no %q", ErrInvalid, r.Name)
+		}
 		switch r.State {
 		case model.OutputKept:
 			if len(r.Files) == 0 {
@@ -435,10 +579,7 @@ func (s *Service) check(results []*model.OutputResult, declared []*model.StepOut
 		default:
 			return fmt.Errorf("%w: %q is %q", ErrInvalid, r.Name, r.State)
 		}
-		r.Reason = strings.ToValidUTF8(r.Reason, "�")
-		if len(r.Reason) > maxReason {
-			r.Reason = strings.ToValidUTF8(r.Reason[:maxReason], "")
-		}
+		r.Reason = cleanReason(r.Reason)
 		slices.SortFunc(r.Files, func(a, b model.OutputFile) int { return strings.Compare(a.Path, b.Path) })
 		for i := range r.Files {
 			f := &r.Files[i]
@@ -488,37 +629,55 @@ func (s *Service) seeWritten(ctx context.Context, scope model.BlobScope, results
 	if len(contents) == 0 {
 		return nil
 	}
-	blobs, err := s.find(scope, contents, s.now().Add(-abandonAfter))
+	found, err := s.find(scope, contents, s.now().Add(-abandonAfter))
 	if err != nil {
 		return err
 	}
 	group, ctx := errgroup.WithContext(ctx)
 	group.SetLimit(statsAtOnce)
-	seen := make(chan int64, len(blobs))
-	for _, b := range blobs {
-		if b.State != model.BlobPending {
+	var mu sync.Mutex
+	var seen []*model.Blob
+	for _, blobs := range found {
+		if blobs[0].State != model.BlobPending {
 			continue
 		}
-		group.Go(func() error {
-			info, err := s.blobs.Stat(ctx, b.Key)
-			if errors.Is(err, blob.ErrNotFound) {
-				return nil
-			}
-			if err == nil && info.Size == b.Size {
-				seen <- b.ID
-			}
-			return err
-		})
+		// all of them: a step asked for a content again long after may have
+		// written only the last
+		for _, b := range blobs {
+			group.Go(func() error {
+				info, err := s.blobs.Stat(ctx, b.Key)
+				switch {
+				case errors.Is(err, blob.ErrNotFound):
+					return nil
+				case err == nil && info.Size == b.Size:
+					mu.Lock()
+					defer mu.Unlock()
+					seen = append(seen, b)
+				}
+				return err
+			})
+		}
 	}
 	if err := group.Wait(); err != nil {
 		return err
 	}
-	close(seen)
-	var ids []int64
-	for id := range seen {
-		ids = append(ids, id)
+	_, err = s.stored(seen)
+	return err
+}
+
+// cleanReason makes text of a reason, short enough, that any database takes and
+// a page can show.
+func cleanReason(reason string) string {
+	reason = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(reason, "�"))
+	if len(reason) > maxReason {
+		reason = strings.ToValidUTF8(reason[:maxReason], "")
 	}
-	return s.store.BlobsStored(ids)
+	return reason
 }
 
 // CheckPath tells whether a file of an output may have the path: a relative

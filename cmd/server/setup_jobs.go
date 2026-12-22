@@ -52,7 +52,7 @@ func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, 
 	if err := flakes.Register(runner, s, func() string { return server.Config.Pipeline.DefaultClonePlugin }); err != nil {
 		return nil, err
 	}
-	if err := kept.Register(runner); err != nil {
+	if err := kept.Register(runner, registerer); err != nil {
 		return nil, err
 	}
 	return runner, nil

@@ -82,20 +82,47 @@ func exec(sess *xorm.Session, query string, args ...any) error {
 }
 
 func (s storage) OutputsDeclare(outputs []*model.StepOutput) error {
-	for _, o := range outputs {
-		err := retryWrite(func() error {
-			o.ID = 0
-			exist, err := s.engine.Where("step_id = ? AND attempt = ? AND name = ?", o.StepID, o.Attempt, o.Name).Exist(new(model.StepOutput))
-			if err != nil || exist {
-				return lockErr(err)
-			}
-			return wrapInsert(s.engine.Insert(o))
-		})
-		if err != nil {
-			return err
+	return s.outputsTx(context.Background(), func(sess *xorm.Session) error {
+		steps := make([]int64, len(outputs))
+		for i, o := range outputs {
+			steps[i] = o.StepID
 		}
-	}
-	return nil
+		slices.Sort(steps)
+		had := make(map[int64][]*model.StepOutput)
+		for _, id := range slices.Compact(steps) {
+			// who declares the same, or publishes, waits
+			if err := sess.SQL("SELECT id FROM steps WHERE id = ?"+s.lockRows(), id).Find(new([]int64)); err != nil {
+				return err
+			}
+			var rows []*model.StepOutput
+			if err := sess.Where("step_id = ?", id).Find(&rows); err != nil {
+				return err
+			}
+			had[id] = rows
+		}
+		var added []*model.StepOutput
+		for _, o := range outputs {
+			i := slices.IndexFunc(had[o.StepID], func(h *model.StepOutput) bool { return h.Attempt == o.Attempt && h.Name == o.Name })
+			if i < 0 {
+				o.ID = 0
+				added = append(added, o)
+				continue
+			}
+			h := had[o.StepID][i]
+			if (h.State == model.OutputFailed && h.Reason == model.OutputAgentTooOld && o.State == model.OutputPending) ||
+				(h.State == model.OutputPending && o.State == model.OutputFailed) {
+				if _, err := sess.ID(h.ID).Cols("state", "reason", "updated").Update(o); err != nil {
+					return err
+				}
+			}
+		}
+		for rows := range slices.Chunk(added, outputsBatch) {
+			if err := wrapInsert(sess.Insert(rows)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s storage) OutputsOfStep(stepID int64) ([]*model.StepOutput, error) {
@@ -180,7 +207,7 @@ func (s storage) takeBlobs(sess *xorm.Session, scope model.BlobScope, results []
 	for c := range taken {
 		sums[c.sha256] = struct{}{}
 	}
-	found, err := blobsFind(sess, scope, slices.Sorted(maps.Keys(sums)), "b.state = 'stored'")
+	found, err := blobsFind(sess, scope, slices.Sorted(maps.Keys(sums)), "b.repo_id = ? AND b.state = 'stored'", scope.RepoID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -191,21 +218,18 @@ func (s storage) takeBlobs(sess *xorm.Session, scope model.BlobScope, results []
 		}
 	}
 	ids := slices.DeleteFunc(slices.Sorted(maps.Values(taken)), func(id int64) bool { return id == 0 })
-	alive := make(map[int64]struct{}, len(ids))
-	// in the order of the ids, as everyone locks them
-	for chunk := range slices.Chunk(ids, outputsIDs) {
-		var locked []int64
-		if err := sess.SQL("SELECT id FROM blobs WHERE state IN ('stored', 'ready') AND id IN "+inList(len(chunk))+" ORDER BY id"+s.lockRows(),
-			anySlice(chunk)...).Find(&locked); err != nil {
-			return nil, nil, err
-		}
-		for _, id := range locked {
-			alive[id] = struct{}{}
-		}
+	states, err := s.lockStates(sess, "blobs", ids)
+	if err != nil {
+		return nil, nil, err
 	}
 	var missing []string
+	var stored []int64
 	for c, id := range taken {
-		if _, ok := alive[id]; !ok {
+		switch model.BlobState(states[id]) {
+		case model.BlobReady:
+		case model.BlobStored:
+			stored = append(stored, id)
+		default:
 			missing = append(missing, c.sha256)
 		}
 	}
@@ -213,12 +237,65 @@ func (s storage) takeBlobs(sess *xorm.Session, scope model.BlobScope, results []
 		slices.Sort(missing)
 		return nil, slices.Compact(missing), nil
 	}
+	return taken, nil, setStates(sess, "blobs", stored, string(model.BlobReady))
+}
+
+// lockStates locks the rows of the table, those of steps outputs or blobs, in
+// the order of their ids, as everyone does, and gives the state of each. The
+// ids alone tell which: with the state asked for too, MariaDB may take the
+// index of it, and lock the rows of others in another order.
+func (s storage) lockStates(sess *xorm.Session, table string, ids []int64) (map[int64]string, error) {
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	states := make(map[int64]string, len(ids))
 	for chunk := range slices.Chunk(ids, outputsIDs) {
-		if err := exec(sess, "UPDATE blobs SET state = 'ready' WHERE state = 'stored' AND id IN "+inList(len(chunk)), anySlice(chunk)...); err != nil {
-			return nil, nil, err
+		var rows []struct {
+			ID    int64  `xorm:"'id'"`
+			State string `xorm:"'state'"`
+		}
+		if err := sess.SQL("SELECT id, state FROM "+table+" WHERE id IN "+inList(len(chunk))+" ORDER BY id"+s.lockRows(),
+			anySlice(chunk)...).Find(&rows); err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			states[r.ID] = r.State
 		}
 	}
-	return taken, nil, nil
+	return states, nil
+}
+
+// setStates has the rows that lockStates locked in the state.
+func setStates(sess *xorm.Session, table string, ids []int64, state string) error {
+	slices.Sort(ids)
+	for chunk := range slices.Chunk(ids, outputsIDs) {
+		if err := exec(sess, "UPDATE "+table+" SET state = ? WHERE id IN "+inList(len(chunk)), append([]any{state}, anySlice(chunk)...)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveBlobs has those of the blobs in one of the states in another. It gives
+// which those were.
+func (s storage) moveBlobs(ids []int64, to model.BlobState, from ...model.BlobState) ([]int64, error) {
+	var moved []int64
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	err := s.outputsTx(context.Background(), func(sess *xorm.Session) error {
+		states, err := s.lockStates(sess, "blobs", ids)
+		if err != nil {
+			return err
+		}
+		moved = nil
+		for id, state := range states {
+			if slices.Contains(from, model.BlobState(state)) {
+				moved = append(moved, id)
+			}
+		}
+		return setStates(sess, "blobs", moved, string(to))
+	})
+	return moved, err
 }
 
 // publishOutput writes what became of an output, with the set of its files.
@@ -227,7 +304,7 @@ func publishOutput(sess *xorm.Session, repoID int64, o *model.StepOutput, r *mod
 	o.Files, o.Size = len(r.Files), r.Size()
 	if r.State == model.OutputKept {
 		o.Expires = now + o.Keep
-		set := &model.FileSet{RepoID: repoID, Digest: r.Digest, Files: o.Files, Size: o.Size, Expires: o.Expires, Created: now}
+		set := &model.FileSet{RepoID: repoID, Expires: o.Expires, Created: now}
 		if _, err := sess.Insert(set); err != nil {
 			return err
 		}
@@ -261,7 +338,7 @@ func pathHash(path string) string {
 func (s storage) OutputsPending(afterID int64, limit int) ([]*model.PendingOutput, error) {
 	var rows []*model.PendingOutput
 	err := s.engine.SQL(`SELECT o.id AS id, o.step_id AS step_id, COALESCE(s.state, '') AS step_state,
-COALESCE(w.id, 0) AS workflow_id, COALESCE(w.finished, 0) AS finished
+COALESCE(w.finished, 0) AS finished
 FROM step_outputs o LEFT JOIN steps s ON s.id = o.step_id
 LEFT JOIN workflows w ON w.pipeline_id = s.pipeline_id AND w.pid = s.ppid
 WHERE o.state = 'pending' AND o.id > ? ORDER BY o.id LIMIT ?`, afterID, limit).Find(&rows)
@@ -269,25 +346,37 @@ WHERE o.state = 'pending' AND o.id > ? ORDER BY o.id LIMIT ?`, afterID, limit).F
 }
 
 func (s storage) OutputsFail(ids []int64, reason string, now int64) error {
-	return s.eachOutputs(ids, func(chunk []int64) (string, []any) {
-		return "UPDATE step_outputs SET state = 'failed', reason = ?, updated = ? WHERE state = 'pending' AND id IN " + inList(len(chunk)),
-			append([]any{reason, now}, anySlice(chunk)...)
+	return s.pendingOutputs(ids, func(sess *xorm.Session, pending []int64) error {
+		return exec(sess, "UPDATE step_outputs SET state = 'failed', reason = ?, updated = ? WHERE id IN "+inList(len(pending)),
+			append([]any{reason, now}, anySlice(pending)...)...)
 	})
 }
 
 func (s storage) OutputsForget(ids []int64) error {
-	return s.eachOutputs(ids, func(chunk []int64) (string, []any) {
-		return "DELETE FROM step_outputs WHERE state = 'pending' AND id IN " + inList(len(chunk)), anySlice(chunk)
+	return s.pendingOutputs(ids, func(sess *xorm.Session, pending []int64) error {
+		return exec(sess, "DELETE FROM step_outputs WHERE id IN "+inList(len(pending)), anySlice(pending)...)
 	})
 }
 
-// eachOutputs runs a statement for the ids, as many as one takes at a time.
-func (s storage) eachOutputs(ids []int64, statement func(chunk []int64) (string, []any)) error {
+// pendingOutputs has fn change those of the outputs still pending, locked, as
+// many as one statement takes at a time.
+func (s storage) pendingOutputs(ids []int64, fn func(sess *xorm.Session, pending []int64) error) error {
 	for chunk := range slices.Chunk(ids, outputsIDs) {
-		query, args := statement(chunk)
-		if err := retryWrite(func() error {
-			_, err := s.engine.Exec(append([]any{query}, args...)...)
-			return lockErr(err)
+		if err := s.outputsTx(context.Background(), func(sess *xorm.Session) error {
+			states, err := s.lockStates(sess, "step_outputs", slices.Clone(chunk))
+			if err != nil {
+				return err
+			}
+			var pending []int64
+			for id, state := range states {
+				if state == string(model.OutputPending) {
+					pending = append(pending, id)
+				}
+			}
+			if len(pending) == 0 {
+				return nil
+			}
+			return fn(sess, pending)
 		}); err != nil {
 			return err
 		}
@@ -295,7 +384,7 @@ func (s storage) eachOutputs(ids []int64, statement func(chunk []int64) (string,
 	return nil
 }
 
-const storedFiles = `SELECT e.id AS id, e.path AS path, e.mode AS mode, b.blob_key AS blob_key, b.sha256 AS sha256, b.size AS size
+const storedFiles = `SELECT e.id AS id, e.path AS path, e.mode AS mode, b.blob_key AS blob_key, b.store_id AS store_id, b.sha256 AS sha256, b.size AS size
 FROM file_entries e INNER JOIN blobs b ON b.id = e.blob_id WHERE e.set_id = ?`
 
 func (s storage) FileSetFiles(setID, afterID int64, limit int) ([]*model.StoredFile, error) {
@@ -371,27 +460,45 @@ func outputsDelete(sess *xorm.Session, pipelineID int64) error {
 	return err
 }
 
-// blobsFind are the blobs of the SHA-256 in scope that are ready, those first,
-// and those of its repo that unready tells of.
+// blobsFind are the blobs of the SHA-256 in the store that are ready in scope,
+// those first, and those that unready tells of.
 func blobsFind(sess *xorm.Session, scope model.BlobScope, sums []string, unready string, args ...any) ([]*model.Blob, error) {
 	var found []*model.Blob
-	inScope := ""
-	if !scope.AnyRepo {
-		inScope = ` AND (b.repo_id = ? OR EXISTS (SELECT 1 FROM file_entries e INNER JOIN file_sets f ON f.id = e.set_id
-WHERE e.blob_id = b.id AND f.repo_id = ?))`
-	}
-	for chunk := range slices.Chunk(sums, outputsIDs) {
-		all := anySlice(chunk)
-		if !scope.AnyRepo {
-			all = append(all, scope.RepoID, scope.RepoID)
+	find := func(sums []string, where string, args ...any) error {
+		for chunk := range slices.Chunk(sums, outputsIDs) {
+			all := append(append(anySlice(chunk), scope.StoreID), args...)
+			var rows []*model.Blob
+			if err := sess.SQL("SELECT b.* FROM blobs b WHERE b.sha256 IN "+inList(len(chunk))+" AND b.store_id = ? AND ("+where+") ORDER BY b.id",
+				all...).Find(&rows); err != nil {
+				return err
+			}
+			found = append(found, rows...)
 		}
-		all = append(append(all, scope.RepoID), args...)
-		var rows []*model.Blob
-		if err := sess.SQL("SELECT b.* FROM blobs b WHERE b.sha256 IN "+inList(len(chunk))+
-			" AND ((b.state = 'ready'"+inScope+") OR (b.repo_id = ? AND "+unready+")) ORDER BY b.id", all...).Find(&rows); err != nil {
+		return nil
+	}
+	var err error
+	if scope.AnyRepo {
+		err = find(sums, "b.state = 'ready' OR ("+unready+")", args...)
+	} else {
+		err = find(sums, "(b.state = 'ready' AND b.repo_id = ?) OR ("+unready+")", append([]any{scope.RepoID}, args...)...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !scope.AnyRepo {
+		// those another repo wrote and a set of this one has: only of what it has
+		// none of its own, as a blob can be in very many sets
+		own := make(map[string]struct{}, len(found))
+		for _, b := range found {
+			if b.State != model.BlobPending {
+				own[b.SHA256] = struct{}{}
+			}
+		}
+		others := slices.DeleteFunc(slices.Clone(sums), func(sum string) bool { _, has := own[sum]; return has })
+		if err := find(others, `b.state = 'ready' AND b.repo_id <> ? AND EXISTS (SELECT 1 FROM file_entries e
+INNER JOIN file_sets f ON f.id = e.set_id WHERE e.blob_id = b.id AND f.repo_id = ?)`, scope.RepoID, scope.RepoID); err != nil {
 			return nil, err
 		}
-		found = append(found, rows...)
 	}
 	slices.SortStableFunc(found, func(a, b *model.Blob) int {
 		return blobRank(a) - blobRank(b)
@@ -409,7 +516,8 @@ func (s storage) BlobsFind(scope model.BlobScope, sums []string, since int64) ([
 	}
 	sess := s.engine.NewSession()
 	defer sess.Close()
-	return blobsFind(sess, scope, sums, "b.state IN ('pending', 'stored') AND b.created >= ?", since)
+	return blobsFind(sess, scope, sums, "b.created >= ? AND ((b.repo_id = ? AND b.state = 'stored') OR (b.step_id = ? AND b.state = 'pending'))",
+		since, scope.RepoID, scope.StepID)
 }
 
 func (s storage) BlobGet(id int64) (*model.Blob, error) {
@@ -417,11 +525,36 @@ func (s storage) BlobGet(id int64) (*model.Blob, error) {
 	return blob, wrapGet(s.engine.ID(id).Get(blob))
 }
 
-// BlobsCreate gives the blobs their ids.
-func (s storage) BlobsCreate(blobs []*model.Blob) error {
+func (s storage) BlobsCreate(blobs []*model.Blob, limit model.BlobLimit) error {
+	if len(blobs) == 0 {
+		return nil
+	}
+	step, attempt := blobs[0].StepID, blobs[0].Attempt
 	return s.outputsTx(context.Background(), func(sess *xorm.Session) error {
+		// two calls of a step are counted one after the other
+		exist, err := sess.SQL("SELECT id FROM steps WHERE id = ?"+s.lockRows(), step).Get(new(int64))
+		if err != nil {
+			return err
+		}
+		if !exist {
+			return fmt.Errorf("step %d: %w", step, types.ErrRecordNotExist)
+		}
+		var given struct {
+			Files int   `xorm:"'files'"`
+			Size  int64 `xorm:"'size'"`
+		}
+		if _, err := sess.SQL(`SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS size FROM blobs
+WHERE step_id = ? AND attempt = ? AND state IN ('pending', 'stored') AND created >= ?`, step, attempt, limit.Since).Get(&given); err != nil {
+			return err
+		}
 		for _, b := range blobs {
 			b.ID = 0
+			given.Files, given.Size = given.Files+1, given.Size+b.Size
+		}
+		if given.Files > limit.Files || given.Size > limit.Size {
+			return fmt.Errorf("%w: %d files of %d bytes, at most %d of %d", types.ErrBlobLimit, given.Files, given.Size, limit.Files, limit.Size)
+		}
+		for _, b := range blobs { // one by one, which gives them their ids
 			if _, err := sess.Insert(b); err != nil {
 				return err
 			}
@@ -430,23 +563,30 @@ func (s storage) BlobsCreate(blobs []*model.Blob) error {
 	})
 }
 
-func (s storage) BlobsStored(ids []int64) error {
-	slices.Sort(ids)
-	return s.eachOutputs(ids, func(chunk []int64) (string, []any) {
-		return "UPDATE blobs SET state = 'stored' WHERE state = 'pending' AND id IN " + inList(len(chunk)), anySlice(chunk)
-	})
+func (s storage) BlobsStored(ids []int64) ([]int64, error) {
+	return s.moveBlobs(ids, model.BlobStored, model.BlobPending)
 }
 
-func (s storage) BlobsAbandon(before int64, limit int) (int64, error) {
+func (s storage) BlobsAbandon(before, endedBefore int64, limit int) (int64, error) {
+	limit = min(limit, outputsIDs)
 	var ids []int64
 	if err := s.engine.SQL("SELECT id FROM blobs WHERE state IN ('pending', 'stored') AND created < ? ORDER BY id LIMIT ?",
-		before, min(limit, outputsIDs)).Find(&ids); err != nil || len(ids) == 0 {
+		before, limit).Find(&ids); err != nil {
 		return 0, err
 	}
-	return int64(len(ids)), s.eachOutputs(ids, func(chunk []int64) (string, []any) {
-		// one that a set got meanwhile is ready
-		return "UPDATE blobs SET state = 'dead' WHERE state IN ('pending', 'stored') AND id IN " + inList(len(chunk)), anySlice(chunk)
-	})
+	var late []int64
+	if err := s.engine.SQL(`SELECT b.id FROM blobs b LEFT JOIN steps s ON s.id = b.step_id
+LEFT JOIN workflows w ON w.pipeline_id = s.pipeline_id AND w.pid = s.ppid
+WHERE b.state = 'pending' AND (w.id IS NULL OR (w.finished > 0 AND w.finished < ?)) ORDER BY b.id LIMIT ?`,
+		endedBefore, limit).Find(&late); err != nil {
+		return 0, err
+	}
+	dead, err := s.moveBlobs(ids, model.BlobDead, model.BlobPending, model.BlobStored)
+	if err != nil {
+		return 0, err
+	}
+	ended, err := s.moveBlobs(late, model.BlobDead, model.BlobPending) // not one written meanwhile
+	return int64(len(dead) + len(ended)), err
 }
 
 func (s storage) BlobsDead(limit int) ([]*model.Blob, error) {
@@ -455,9 +595,20 @@ func (s storage) BlobsDead(limit int) ([]*model.Blob, error) {
 	return rows, err
 }
 
+func (s storage) BlobDeleted(id int64) error {
+	_, err := s.moveBlobs([]int64{id}, model.BlobDeleted, model.BlobDead)
+	return err
+}
+
+func (s storage) BlobsDeleted(before int64, limit int) ([]*model.Blob, error) {
+	var rows []*model.Blob
+	err := s.engine.Where("state = ? AND created < ?", model.BlobDeleted, before).Asc("created", "id").Limit(limit).Find(&rows)
+	return rows, err
+}
+
 func (s storage) BlobForget(id int64) error {
 	return retryWrite(func() error {
-		err := wrapDelete(s.engine.Where("id = ? AND state = ?", id, model.BlobDead).Delete(new(model.Blob)))
+		err := wrapDelete(s.engine.Where("id = ? AND state = ?", id, model.BlobDeleted).Delete(new(model.Blob)))
 		if errors.Is(err, types.ErrRecordNotExist) {
 			return nil
 		}
@@ -465,8 +616,20 @@ func (s storage) BlobForget(id int64) error {
 	})
 }
 
-func (s storage) BlobsSize(ctx context.Context) (int64, error) {
-	var size int64
-	_, err := s.engine.Context(ctx).SQL("SELECT COALESCE(SUM(size), 0) FROM blobs").Get(&size)
-	return size, err
+func (s storage) BlobsSize(ctx context.Context, storeID string) (total, pending int64, err error) {
+	var rows []struct {
+		State model.BlobState `xorm:"'state'"`
+		Size  int64           `xorm:"'size'"`
+	}
+	if err := s.engine.Context(ctx).SQL("SELECT state, SUM(size) AS size FROM blobs WHERE store_id = ? AND state <> 'deleted' GROUP BY state",
+		storeID).Find(&rows); err != nil {
+		return 0, 0, err
+	}
+	for _, r := range rows {
+		total += r.Size
+		if r.State == model.BlobPending {
+			pending = r.Size
+		}
+	}
+	return total, pending, nil
 }
