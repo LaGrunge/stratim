@@ -14,6 +14,10 @@
 
 package types
 
+// BuiltCommitUnknown is the BuiltCommit of a clone whose commit could not be
+// read.
+const BuiltCommitUnknown = "unknown"
+
 // State defines a container state.
 type State struct {
 	// Unix start time
@@ -27,6 +31,10 @@ type State struct {
 	// Container is oom killed, true or false
 	// TODO (6024): well known errors as string enum into ./errors.go
 	OOMKilled bool `json:"oom_killed"`
+	// BuiltCommit is the commit a clone step that passed left checked out in
+	// the workspace, or BuiltCommitUnknown if it could not be read; "" from
+	// a backend that does not tell it, and for any other step.
+	BuiltCommit string `json:"built_commit,omitempty"`
 	// Container error
 	Error error
 }

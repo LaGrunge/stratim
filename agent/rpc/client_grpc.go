@@ -453,6 +453,8 @@ func (c *client) Update(ctx context.Context, workflowID string, state rpc.StepSt
 			Canceled: state.Canceled,
 			Skipped:  state.Skipped,
 			TimedOut: state.TimedOut,
+
+			BuiltCommit: state.BuiltCommit,
 		},
 	}
 

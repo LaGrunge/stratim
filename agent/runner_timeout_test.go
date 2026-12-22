@@ -222,3 +222,29 @@ func TestRunReportsCancelNotTimedOut(t *testing.T) {
 	assert.True(t, got.done.Canceled)
 	assert.False(t, got.done.TimedOut)
 }
+
+// The commit a clone step left goes from the backend through the runtime and
+// the tracer to the server.
+func TestRunReportsBuiltCommit(t *testing.T) {
+	for name, c := range map[string]struct {
+		stepType backend_types.StepType
+		exitCode string
+		want     string
+	}{
+		"a clone":            {backend_types.StepTypeClone, "0", "abc"},
+		"a clone failed":     {backend_types.StepTypeClone, "1", ""},
+		"a step not a clone": {backend_types.StepTypeCommands, "0", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workflow := sleepingWorkflow(0, 0)
+			step := workflow.Config.Stages[0].Steps[0]
+			step.Type = c.stepType
+			delete(step.Environment, dummy.EnvKeyStepSleep)
+			step.Environment[dummy.EnvKeyStepBuiltCommit] = "abc"
+			step.Environment[dummy.EnvKeyStepExitCode] = c.exitCode
+			got := runOnDummy(t, workflow, 0, false).steps["step-uuid"]
+			assert.True(t, got.Exited)
+			assert.Equal(t, c.want, got.BuiltCommit)
+		})
+	}
+}

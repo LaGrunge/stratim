@@ -27,6 +27,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/common"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 )
 
@@ -115,6 +116,28 @@ func (e *local) execClone(ctx context.Context, step *types.Step, state *workflow
 	cmd.Stderr = cmd.Stdout
 
 	return cmd.Start()
+}
+
+// builtCommit is the commit a clone step left checked out in the workspace.
+func (e *local) builtCommit(taskUUID string) string {
+	state, err := e.getWorkflowState(taskUUID)
+	if err != nil {
+		return types.BuiltCommitUnknown
+	}
+	commit := common.HeadCommit(func(name string) (string, bool) {
+		file := filepath.Join(state.workspaceDir, ".git", filepath.FromSlash(name))
+		// only a regular file: another may block the read, or never end
+		info, err := os.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > common.MaxGitFile {
+			return "", false
+		}
+		content, err := os.ReadFile(file)
+		return string(content), err == nil
+	})
+	if commit == "" {
+		return types.BuiltCommitUnknown
+	}
+	return commit
 }
 
 // writeNetRC write a netrc file into the home dir of a given workflow state.
