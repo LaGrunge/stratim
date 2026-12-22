@@ -71,7 +71,7 @@ func (env *eventsV2Env) syncPulls(t *testing.T, ended map[int64]*forge_types.Pul
 	if env.views.Board != nil {
 		changed = env.views.Board.Changed
 	}
-	syncer := pulls.New(env.store, func(*model.Repo) (forge.Forge, error) { return f, nil }, changed)
+	syncer := pulls.New(env.store, func(*model.Repo) (forge.Forge, error) { return f, nil }, pulls.NewWriter(env.store, nil, changed))
 	repos, err := env.store.RepoListAll(true, &model.ListOptionsWithAll{All: true})
 	require.NoError(t, err)
 	for _, repo := range repos {
@@ -276,9 +276,12 @@ func TestPullsV2ForgeDown(t *testing.T) {
 // keepPull stores a pull request of me/mine, its open ones last read at.
 func (env *eventsV2Env) keepPull(t *testing.T, pr model.Pull, at int64) {
 	t.Helper()
-	saved, err := env.store.PullSave(env.mine, &pr, 0)
+	_, is, err := env.store.PullApply(env.mine, pr.Number, 0, func(row *model.Pull) bool {
+		*row = pr
+		return true
+	})
 	require.NoError(t, err)
-	require.True(t, saved)
+	require.NotNil(t, is)
 	_, err = env.store.PullSyncSave(env.mine, &model.PullSync{SeededAt: at, ListSyncedAt: at})
 	require.NoError(t, err)
 }

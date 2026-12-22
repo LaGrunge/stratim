@@ -272,8 +272,8 @@ func TestProcessSettles(t *testing.T) {
 // a push, or a webhook of another repo, does not.
 func TestProcessTellsPullChanges(t *testing.T) {
 	fx := newFixture(t)
-	var told []model.PullAsk
-	fx.inbox.pullChanged = func(ask model.PullAsk) { told = append(told, ask) }
+	told := new(toldPulls)
+	fx.inbox.pulls = told
 	other := &model.Repo{ForgeRemoteID: "other", FullName: "owner/other"}
 	closed := &model.Pipeline{Event: model.EventPullClosed, Branch: "main", Ref: "refs/pull/412/head", PullUpdatedAt: 70}
 	fx.repo.AllowPull = false
@@ -291,7 +291,71 @@ func TestProcessTellsPullChanges(t *testing.T) {
 		fx.receive(t, tc.guid)
 		fx.run(t)
 	}
-	assert.Equal(t, []model.PullAsk{{RepoID: fx.repo.ID, Number: 412, Closed: true, UpdatedAt: 70}}, told, "the closed pull request only, though pull requests are disabled")
+	assert.Equal(t, []model.PullAsk{{RepoID: fx.repo.ID, Number: 412, Closed: true, UpdatedAt: 70}}, told.asks, "the closed pull request only, though pull requests are disabled")
+}
+
+// toldPulls keeps what webhooks tell of the pull requests.
+type toldPulls struct {
+	asks   []model.PullAsk
+	hooks  []*types.PullRequestHook
+	pushes []string
+}
+
+func (p *toldPulls) Changed(ask model.PullAsk) { p.asks = append(p.asks, ask) }
+
+func (p *toldPulls) Hooked(_ *model.Repo, hook *types.PullRequestHook) {
+	p.hooks = append(p.hooks, hook)
+}
+
+func (p *toldPulls) BasePushed(_ *model.Repo, branch string) { p.pushes = append(p.pushes, branch) }
+
+// hookerForge is a forge whose webhooks tell what changed of a pull request.
+type hookerForge struct {
+	*forge_mocks.MockForge
+	*forge_mocks.MockPullRequestHooker
+}
+
+// TestProcessPullHook: what a webhook tells of a pull request is taken before
+// anything else comes of it, also of one that makes no pipeline; one that
+// cannot be told is asked for, and its pipeline made still.
+func TestProcessPullHook(t *testing.T) {
+	fx := newFixture(t)
+	told := new(toldPulls)
+	fx.inbox.pulls = told
+	hooker := forge_mocks.NewMockPullRequestHooker(t)
+	m := manager_mocks.NewMockManager(t)
+	m.On("ForgeFromRepo", mock.Anything).Return(hookerForge{fx.forge, hooker}, nil)
+	server.Config.Services.Manager = m // the fixture puts back the one before
+	fx.repo.AllowPull = false
+	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	changed := &types.PullRequestHook{Number: 412, Pull: &types.PullRequest{State: model.PullOpen}}
+	of := &model.Pipeline{Event: model.EventPullClosed, Branch: "main", Ref: "refs/pull/412/head", PullUpdatedAt: 70}
+
+	hooker.EXPECT().PullRequestHook(mock.Anything).Return(changed, nil).Once()
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(nil, nil, &types.ErrIgnoreEvent{Event: "pull_request", Reason: "labeled"}).Once()
+	fx.receive(t, "labeled")
+	fx.run(t)
+	assert.Equal(t, []*types.PullRequestHook{changed}, told.hooks)
+
+	hooker.EXPECT().PullRequestHook(mock.Anything).Return(changed, nil).Once()
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(fx.repo, of, nil).Once()
+	fx.receive(t, "closed")
+	fx.run(t)
+	assert.Len(t, told.hooks, 2)
+	assert.Empty(t, told.asks, "told already")
+
+	hooker.EXPECT().PullRequestHook(mock.Anything).Return(nil, errors.New("not JSON")).Once()
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(fx.repo, of, nil).Once()
+	fx.receive(t, "failed")
+	fx.run(t)
+	assert.Len(t, told.hooks, 2)
+	assert.Len(t, told.asks, 1)
+
+	hooker.EXPECT().PullRequestHook(mock.Anything).Return(nil, nil).Once()
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(fx.repo, skipped(), nil).Once()
+	fx.receive(t, "push")
+	fx.run(t)
+	assert.Equal(t, []string{skipped().Branch}, told.pushes)
 }
 
 func TestProcessInactiveRepo(t *testing.T) {

@@ -289,6 +289,10 @@ type PipelineQuery struct {
 	Limit  int
 }
 
+// PullHeadEvents are the events of the pipelines that tell of the commits of a
+// pull request.
+var PullHeadEvents = []WebhookEvent{EventPull}
+
 // PipelineGroup counts the pipelines of a pull request on a commit, with
 // the id of the newest of them.
 type PipelineGroup struct {

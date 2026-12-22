@@ -119,6 +119,7 @@ export interface Event {
   ignored?: boolean;
   pipeline_id?: number;
   pipeline_number?: number;
+  pull?: number;
   repo?: string;
   repo_id?: number;
   severity?: string;

@@ -7428,10 +7428,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "pipeline_id": {
+                    "description": "PipelineID is 0 on pr.updated.",
                     "type": "integer"
                 },
                 "pipeline_number": {
                     "description": "PipelineNumber is the number of the pipeline in its repo.",
+                    "type": "integer"
+                },
+                "pull": {
+                    "description": "Pull is the number of the pull request of pr.updated.",
                     "type": "integer"
                 },
                 "repo": {
@@ -7449,7 +7454,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "status": {
-                    "description": "Status is the status of what the event is about after it.",
+                    "description": "Status is the status of what the event is about after it: of a pull\nrequest open, closed or merged, unknown when its forge no longer tells of\nit.",
                     "type": "string"
                 },
                 "step": {

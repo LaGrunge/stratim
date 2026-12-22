@@ -15,7 +15,7 @@
 package datastore
 
 import (
-	"errors"
+	"strconv"
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
@@ -38,56 +38,85 @@ func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 	return pulls, err
 }
 
-// PullSave stores a pull request of the repo not stored yet (Rev 0), or writes
-// over the row as it was read, and counts the write: false, with nothing
-// written, when the row was written or stored meanwhile, or the repo is gone or
-// of another repo of the forge now. Of a read, unless 0, it is
-// types.ErrPullReadOver once a later one began.
-func (s storage) PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
-	row := *pull
-	row.RepoID = repo.ID
-	row.Rev++
-	saved := false
-	update := func(sess *xorm.Session) error {
-		n, err := sess.Where("id = ? AND rev = ?", pull.ID, pull.Rev).AllCols().Omit("id").Update(&row)
-		saved = n == 1
-		return lockErr(err)
-	}
-	err := retryWrite(func() error {
-		saved = false
-		if pull.Rev != 0 && read == 0 {
-			sess := s.engine.NewSession()
-			defer sess.Close()
-			return update(sess)
-		}
-		row.ID = 0
-		err := s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
+// PullApply has change change the pull request of the repo with the number and
+// writes it, with the CI of its head as the pipelines are then: when change
+// tells it did, or, of one stored, its CI is another than it has. The row of
+// one not stored yet has Rev 0, and is stored only if change tells it did. It
+// is all one transaction, the writes of a repo one after another: change is
+// given the row as the write before left it, may be called again, and must not
+// use the store. Of a read, unless 0, it is types.ErrPullReadOver once a later
+// one began.
+//
+// It gives the row as it was and as it is; nil when nothing was written, as
+// for a repo that is gone or is of another repo of the forge now.
+func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool) (was, is *model.Pull, err error) {
+	err = retryWrite(func() error {
+		was, is = nil, nil
+		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
 			if err := readHolds(sess, repo.ID, read); err != nil {
 				return err
 			}
-			if pull.Rev != 0 {
-				row.ID = pull.ID
-				return update(sess)
+			before := new(model.Pull)
+			exist, err := sess.Where("repo_id = ? AND number = ?", repo.ID, number).Get(before)
+			if err != nil {
+				return lockErr(err)
 			}
-			if _, err := sess.Insert(&row); err != nil {
-				return wrapInsert(0, err)
+			if !exist {
+				before = &model.Pull{
+					RepoID: repo.ID, Number: number,
+					Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
+				}
 			}
-			saved = true
-			return nil
+			row := *before
+			changed := change(&row)
+			if !exist && !changed {
+				return nil
+			}
+			row.ID, row.RepoID, row.Number, row.Rev = before.ID, repo.ID, number, before.Rev+1
+			folded, err := s.foldHead(sess, &row)
+			if err != nil || !changed && !folded {
+				return err
+			}
+			if exist {
+				_, err = sess.ID(row.ID).AllCols().Update(&row)
+				err = lockErr(err)
+			} else {
+				_, err = sess.Insert(&row)
+				err = wrapInsert(0, err)
+			}
+			was, is = before, &row
+			return err
 		})
-		if errors.Is(err, types.ErrInsertDuplicateDetected) {
-			saved = false
-			return nil
-		}
-		return err
 	})
 	if err != nil {
-		return false, err
+		return nil, nil, err
 	}
-	if saved {
-		*pull = row
+	return was, is, nil
+}
+
+// foldHead reads the CI of the head of the row: the pipelines of the pull
+// request on its head commit; those on the newest commit that has any while the
+// forge tells no head. It tells whether that is new.
+func (s storage) foldHead(sess *xorm.Session, row *model.Pull) (bool, error) {
+	q := &model.PipelineQuery{PullRequest: strconv.FormatInt(row.Number, 10), Events: model.PullHeadEvents}
+	if row.HeadSHA != "" {
+		q.Commits = []string{row.HeadSHA}
 	}
-	return saved, nil
+	head := new(model.Pipeline)
+	exist, err := sess.Cols("id", "status", "created", "started", "finished", "commit").
+		Where(s.pipelineCond(row.RepoID, q)).Desc("id").Limit(1).Get(head)
+	if err != nil {
+		return false, lockErr(err)
+	}
+	if !exist {
+		return row.FoldHead(nil, 0), nil
+	}
+	q.Commits = []string{head.Commit}
+	n, err := sess.Where(s.pipelineCond(row.RepoID, q)).Count(new(model.Pipeline))
+	if err != nil {
+		return false, lockErr(err)
+	}
+	return row.FoldHead(head, int(n)), nil
 }
 
 // readHolds is types.ErrPullReadOver when a later read of the repo than read
@@ -105,7 +134,7 @@ func readHolds(sess *xorm.Session, repoID, read int64) error {
 }
 
 // PullDelete deletes the row as it was read: false when it was written
-// meanwhile. The read is as of PullSave.
+// meanwhile. The read is as of PullApply.
 func (s storage) PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
 	deleted := false
 	err := retryWrite(func() error {

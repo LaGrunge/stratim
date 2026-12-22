@@ -23,7 +23,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -217,7 +216,7 @@ type pullRow struct {
 
 // readPulls reads the open pull requests of a repo, none until they were read
 // whole from its forge, and their head pipelines with their workflows and
-// causes from the store: the reads are six at most, two when the repo has no
+// causes from the store: the reads are five at most, two when the repo has no
 // open pull request.
 func readPulls(st store.Store, repo *model.Repo, read treeReader) (*repoPulls, int64, error) {
 	sync, err := pullSyncOf(st, repo.ID)
@@ -235,18 +234,29 @@ func readPulls(st store.Store, repo *model.Repo, read treeReader) (*repoPulls, i
 	if len(open) == 0 {
 		return rp, asOfNow, nil
 	}
-	heads, err := headPipelines(st, repo.ID, open)
-	if err != nil {
-		return nil, 0, err
-	}
-	rp.rows = make([]pullRow, 0, len(open))
 	var ids []int64
 	for _, pr := range open {
-		h := heads[pr.Number]
-		rp.rows = append(rp.rows, pullRow{pull: pr, head: h.newest, n: h.attempts})
-		if h.newest != nil {
-			ids = append(ids, h.newest.ID)
+		if pr.HeadPipelineID != 0 {
+			ids = append(ids, pr.HeadPipelineID)
 		}
+	}
+	heads := make(map[int64]*model.Pipeline, len(ids))
+	if len(ids) > 0 {
+		found, err := st.PipelineFind(repo.ID, &model.PipelineQuery{IDs: ids, Limit: len(ids)})
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, p := range found {
+			heads[p.ID] = p
+		}
+	}
+	rp.rows = make([]pullRow, 0, len(open))
+	for _, pr := range open {
+		row := pullRow{pull: pr, head: heads[pr.HeadPipelineID]}
+		if row.head != nil {
+			row.n = pr.Attempts
+		}
+		rp.rows = append(rp.rows, row)
 	}
 	trees, upTo, err := read(ids...)
 	if err != nil {
@@ -351,89 +361,6 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	}
 	sortPulls(list.Items)
 	return list, nil
-}
-
-// headOf is the newest pipeline of a pull request on its head commit and
-// how many ran there.
-type headOf struct {
-	newest   *model.Pipeline
-	attempts int
-}
-
-// pullEvents are the events of the pipelines of a pull request's commits.
-var pullEvents = []model.WebhookEvent{model.EventPull}
-
-// headPipelines are the newest pipelines of the pull requests on their head
-// commits and how many ran there, by number. The pipelines are counted by
-// pull request and commit in the store, so a busy pull request does not
-// leave out the others: one count for those whose head the forge told, of
-// their heads only, one for the others, whose newest commit with pipelines
-// stands for the head; then one read of the newest of each.
-func headPipelines(s StorePipelines, repoID int64, open []*model.Pull) (map[int64]headOf, error) {
-	var withSHA, shas, without []string
-	shaOf := make(map[string]string, len(open))
-	for _, pr := range open {
-		number := strconv.FormatInt(pr.Number, 10)
-		if pr.HeadSHA != "" {
-			withSHA = append(withSHA, number)
-			shas = append(shas, pr.HeadSHA)
-			shaOf[number] = pr.HeadSHA
-		} else {
-			without = append(without, number)
-		}
-	}
-	type head struct {
-		newest int64
-		n      int
-	}
-	newest := make(map[string]head, len(open))
-	if len(withSHA) > 0 {
-		groups, err := s.PipelineGroups(repoID, &model.PipelineQuery{PullRequests: withSHA, Commits: shas, Events: pullEvents})
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range groups {
-			// another pull request's head, as stacked branches share commits
-			if shaOf[g.PullRequest] == g.Commit {
-				newest[g.PullRequest] = head{newest: g.Newest, n: g.Count}
-			}
-		}
-	}
-	if len(without) > 0 {
-		groups, err := s.PipelineGroups(repoID, &model.PipelineQuery{PullRequests: without, Events: pullEvents})
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range groups {
-			if h, ok := newest[g.PullRequest]; !ok || g.Newest > h.newest {
-				newest[g.PullRequest] = head{newest: g.Newest, n: g.Count}
-			}
-		}
-	}
-	heads := make(map[int64]headOf, len(newest))
-	if len(newest) == 0 {
-		return heads, nil
-	}
-	ids := make([]int64, 0, len(newest))
-	for _, h := range newest {
-		ids = append(ids, h.newest)
-	}
-	found, err := s.PipelineFind(repoID, &model.PipelineQuery{IDs: ids, Limit: len(ids)})
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range found {
-		if number, err := strconv.ParseInt(p.PullRequest, 10, 64); err == nil {
-			heads[number] = headOf{newest: p, attempts: newest[p.PullRequest].n}
-		}
-	}
-	return heads, nil
-}
-
-// StorePipelines finds pipelines and counts them.
-type StorePipelines interface {
-	PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error)
-	PipelineGroups(repoID int64, q *model.PipelineQuery) ([]*model.PipelineGroup, error)
 }
 
 // bucketOf is the bucket of a pull request whose head pipeline is p, nil

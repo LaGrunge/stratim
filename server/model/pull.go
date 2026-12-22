@@ -14,6 +14,8 @@
 
 package model
 
+import "cmp"
+
 // PullState is the state of a pull request on its forge.
 type PullState string
 
@@ -50,19 +52,48 @@ type Pull struct {
 	ForgeUpdatedAt int64 `xorm:"'forge_updated_at'"`
 	ClosedAt       int64 `xorm:"'closed_at'"`
 	MergedAt       int64 `xorm:"'merged_at'"`
+	// LastPushAt and LastAuthorAt are when it was last pushed to and when its
+	// author last did anything, by the forge's clock: a push is of when the
+	// forge told of it, so no earlier than it was, and until one is seen both
+	// are when it was opened.
+	LastPushAt   int64 `xorm:"NOT NULL DEFAULT 0 'last_push_at'"`
+	LastAuthorAt int64 `xorm:"NOT NULL DEFAULT 0 'last_author_at'"`
+	// Mergeable and MergeState are told together, and of this head and base: a
+	// push to either makes both unknown.
+	Mergeable  PullMergeable  `xorm:"NOT NULL VARCHAR(20) DEFAULT 'unknown' 'mergeable'"`
+	MergeState PullMergeState `xorm:"NOT NULL VARCHAR(20) DEFAULT 'unknown' 'merge_state'"`
+	// HeadPipelineID is the newest pipeline of it on its head, 0 for none,
+	// HeadStatus its status and HeadFinishedAt when it finished, else started,
+	// else was made; Attempts counts those on its head. See FoldHead.
+	HeadPipelineID int64       `xorm:"NOT NULL DEFAULT 0 'head_pipeline_id'"`
+	HeadStatus     StatusValue `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'head_status'"`
+	HeadFinishedAt int64       `xorm:"NOT NULL DEFAULT 0 'head_finished_at'"`
+	Attempts       int         `xorm:"NOT NULL DEFAULT 0 'attempts'"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
 	// UnlistedAt is, of one open that the last list of the open ones left
 	// out, when the forge last told of it; 0 for the others.
 	UnlistedAt int64 `xorm:"NOT NULL DEFAULT 0 'unlisted_at'"`
-	// Rev counts the writes of the row: one holds only on the row as read. 0
-	// for a row not stored yet.
+	// Rev counts the writes of the row, 0 for one not stored yet.
 	Rev int64 `xorm:"NOT NULL DEFAULT 0 'rev'"`
 }
 
 // TableName returns the database table name for xorm.
 func (Pull) TableName() string {
 	return "pulls"
+}
+
+// FoldHead takes the newest pipeline on its head, nil for none, and how many
+// ran there. It tells whether that is new.
+func (p *Pull) FoldHead(head *Pipeline, attempts int) bool {
+	was := *p
+	p.HeadPipelineID, p.HeadStatus, p.HeadFinishedAt, p.Attempts = 0, "", 0, 0
+	if head != nil {
+		p.HeadPipelineID, p.HeadStatus, p.Attempts = head.ID, head.Status, attempts
+		p.HeadFinishedAt = cmp.Or(head.Finished, head.Started, head.Created)
+	}
+	return p.HeadPipelineID != was.HeadPipelineID || p.HeadStatus != was.HeadStatus ||
+		p.HeadFinishedAt != was.HeadFinishedAt || p.Attempts != was.Attempts
 }
 
 // PullSync tells how far the pull requests of a repo follow its forge. Times

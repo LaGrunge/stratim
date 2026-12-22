@@ -17,6 +17,7 @@
 package pulls
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -145,6 +146,24 @@ func (f *pagedForge) PullRequest(ctx context.Context, u *model.User, r *model.Re
 	return &of, nil
 }
 
+// savePull stores the pull request as given, unless the row was written since it
+// was read.
+func savePull(st store.Store, repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
+	pull.Mergeable = cmp.Or(pull.Mergeable, model.PullMergeableUnknown)
+	pull.MergeState = cmp.Or(pull.MergeState, model.PullMergeStateUnknown)
+	_, is, err := st.PullApply(repo, pull.Number, read, func(row *model.Pull) bool {
+		if row.Rev != pull.Rev {
+			return false
+		}
+		*row = *pull
+		return true
+	})
+	if is != nil {
+		*pull = *is
+	}
+	return is != nil, err
+}
+
 func pr(number, updated int64, title string) *model.PullRequest {
 	return &model.PullRequest{Index: model.ForgeRemoteID(strconv.FormatInt(number, 10)), Title: title, HeadSHA: "a" + title, UpdatedAt: updated}
 }
@@ -199,10 +218,10 @@ func newFixture(t *testing.T, f *readerForge) *fixture {
 		fx.forge = f.fakeForge
 		theForge = f
 	}
-	fx.Reader = New(st, func(*model.Repo) (forge.Forge, error) { return theForge, nil }, func(id int64) {
+	fx.Reader = New(st, func(*model.Repo) (forge.Forge, error) { return theForge, nil }, NewWriter(st, nil, func(id int64) {
 		assert.Equal(t, repo.ID, id)
 		fx.changed++
-	})
+	}))
 	fx.now = func() time.Time { return fx.at }
 	return fx
 }
@@ -500,7 +519,7 @@ func TestTwoServers(t *testing.T) {
 	ctx, stop := context.WithCancelCause(t.Context())
 	var wg sync.WaitGroup
 	for range 2 {
-		s := New(fx.store, fx.forgeOf, nil)
+		s := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
 		runner, err := jobs.New(fx.store, jobs.Options{Poll: 5 * time.Millisecond})
 		require.NoError(t, err)
 		require.NoError(t, s.Register(runner, nil))
@@ -523,52 +542,26 @@ func TestTwoServers(t *testing.T) {
 	assert.Equal(t, []int64{1}, fx.openNumbers(t))
 }
 
-// contended is a store whose row is written by another before each write.
-type contended struct {
-	store.Store
-	left int
-}
-
-func (c *contended) PullSave(repo *model.Repo, p *model.Pull, read int64) (bool, error) {
-	if c.left > 0 {
-		c.left--
-		row, err := c.PullFind(p.RepoID, p.Number)
-		if err != nil {
-			return false, err
-		}
-		row.SyncedAt++
-		if _, err := c.Store.PullSave(repo, row, 0); err != nil {
-			return false, err
-		}
-	}
-	return c.Store.PullSave(repo, p, read)
-}
-
-func TestApplyContended(t *testing.T) {
+func TestApplyStale(t *testing.T) {
 	fx := newFixture(t, nil)
 	fx.forge.set(pr(1, 10, "one"))
 	fx.read(t)
 	row := fx.pull(t, 1)
-	apply := func(st store.Store, row *model.Pull, told *forge_types.PullRequest) (bool, int, error) {
+	apply := func(row *model.Pull, told *forge_types.PullRequest) (bool, int) {
 		n := 0
-		changed, err := NewWriter(st, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
-		return changed, n, err
+		changed, err := NewWriter(fx.store, nil, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
+		require.NoError(t, err)
+		return changed, n
 	}
-	changed, told, err := apply(&contended{Store: fx.store, left: 2}, row, endedPR(1, 20, model.PullMerged))
-	require.NoError(t, err)
+	changed, told := apply(row, endedPR(1, 20, model.PullMerged))
 	assert.True(t, changed)
 	assert.Equal(t, 1, told, "a row written is told, once")
-	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
 
 	// of an older list, by a server that was away meanwhile
-	changed, told, err = apply(fx.store, row, &forge_types.PullRequest{PullRequest: *pr(1, 11, "old"), State: model.PullOpen})
-	require.NoError(t, err)
+	changed, told = apply(row, &forge_types.PullRequest{PullRequest: *pr(1, 11, "old"), State: model.PullOpen})
 	assert.False(t, changed)
 	assert.Zero(t, told)
 	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
-
-	_, _, err = apply(&contended{Store: fx.store, left: 100}, nil, endedPR(1, 30, model.PullClosed))
-	assert.ErrorIs(t, err, errContended)
 }
 
 // TestSyncNotActive: a repo no longer active is not read, though queued.
@@ -683,7 +676,7 @@ func TestLimitKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, reset.Unix(), fx.status(t).DueAt)
 	calls := fx.forge.calls
-	restarted := New(fx.store, fx.forgeOf, nil)
+	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
 	restarted.now = fx.now
 	for range 5 {
 		fx.at = fx.at.Add(5 * time.Minute)
@@ -888,7 +881,7 @@ func TestAskedByNumber(t *testing.T) {
 	fx.read(t)
 	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
 	f.listErr = nil
-	restarted := New(fx.store, fx.forgeOf, nil)
+	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
 	restarted.now = fx.now
 	fx.at = fx.at.Add(syncEveryMax)
 	_, err := restarted.Sync(t.Context(), fx.repo.ID)
@@ -975,7 +968,7 @@ func TestPartialList(t *testing.T) {
 		Number: 1, State: model.PullOpen, Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u",
 		HeadSHA: "h", HeadRef: "fix", BaseRef: "main", CreatedAt: 5, ForgeUpdatedAt: 9, SyncedAt: 10,
 	}
-	_, err := fx.store.PullSave(fx.repo, whole, 0)
+	_, err := savePull(fx.store, fx.repo, whole, 0)
 	require.NoError(t, err)
 	fx.forge.set(&model.PullRequest{Index: "1", Title: "renamed"})
 	fx.read(t)
@@ -1016,6 +1009,9 @@ func TestEveryField(t *testing.T) {
 			ID: got.ID, RepoID: fx.repo.ID, Number: 1, State: model.PullOpen, Title: pr.Title, Author: pr.Author, AuthorAvatar: pr.AuthorAvatar,
 			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, BaseRef: pr.TargetBranch,
 			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
+			// opened, then pushed to twice
+			LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],
+			Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
 		}, got)
 	}
 }

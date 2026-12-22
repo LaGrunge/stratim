@@ -109,7 +109,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 		return nil, err
 	}
 	pipelines, err := a.Store().PipelineFind(repo.ID, &model.PipelineQuery{
-		PullRequest: number, Events: pullEvents, Limit: MaxPullPipelines,
+		PullRequest: number, Events: model.PullHeadEvents, Limit: MaxPullPipelines,
 	})
 	if err != nil {
 		return nil, err

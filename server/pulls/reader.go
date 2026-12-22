@@ -42,11 +42,13 @@ const (
 	JobKind = "pulls.sync"
 
 	// The pull requests of a repo are read again after syncEvery, or after
-	// callShare for each call the reads of all repos of its owner take if that
-	// is longer, syncEveryMax at most.
-	syncEvery    = time.Minute
-	callShare    = 3 * time.Second
-	syncEveryMax = 10 * time.Minute
+	// syncEveryHooked when the webhooks of its forge tell what changed, or
+	// after callShare for each call the reads of all repos of its owner take if
+	// that is longer, syncEveryMax at most.
+	syncEvery       = time.Minute
+	syncEveryHooked = 5 * time.Minute
+	callShare       = 3 * time.Second
+	syncEveryMax    = 10 * time.Minute
 	// A forge that does not answer is asked again after syncEvery, less and
 	// less often the longer it does not: every failEveryMax at the least, or
 	// askRetry after the last try once a webhook came. One that limits the
@@ -149,11 +151,10 @@ type Reader struct {
 	now     func() time.Time
 }
 
-// New makes a Reader that tells changed the repos whose pull requests, or
-// whose trouble, changed; nobody if nil.
-func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), changed func(repoID int64)) *Reader {
+// New makes a Reader that writes with writer.
+func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer *Writer) *Reader {
 	return &Reader{
-		store: st, forgeOf: forgeOf, writer: NewWriter(st, changed), now: time.Now,
+		store: st, forgeOf: forgeOf, writer: writer, now: time.Now,
 		reads: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "woodpecker",
 			Name:      "pull_reads_total",
@@ -180,8 +181,10 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 	})
 }
 
-// Run queues the reads of the repos due, until ctx ends.
+// Run queues the reads of the repos due, until ctx ends. The CI a server that
+// stopped did not write is first.
 func (s *Reader) Run(ctx context.Context) {
+	s.refoldAll(ctx)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
@@ -249,6 +252,55 @@ func (s *Reader) Changed(ask model.PullAsk) {
 	if err != nil {
 		// read all the same once due
 		log.Error().Err(err).Int64("repo", repoID).Msg("pulls: cannot queue a read of the pull requests at once")
+	}
+}
+
+// Hooked takes what a webhook of the repo told of a pull request. One it tells
+// all of is written at once, unless what is kept is newer; only what does not
+// settle how it is, or fails to be written, is asked of the forge.
+func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
+	ask := model.PullAsk{RepoID: repo.ID, Number: hook.Number}
+	told := hook.Pull
+	if told == nil || told.State == "" {
+		s.Changed(ask)
+		return
+	}
+	if err := ofRepo(repo, told); err != nil {
+		log.Warn().Err(err).Str("repo", repo.FullName).Msg("pulls: a webhook tells of a pull request of another repo")
+		return
+	}
+	ask.Closed, ask.UpdatedAt = told.State != model.PullOpen, told.UpdatedAt
+	doubtful := false
+	change := merge(told, s.now())
+	_, err := s.writer.Apply(repo, hook.Number, nil, func(row *model.Pull) bool {
+		// two changes of one second: the forge tells which was the last
+		doubtful = row.Rev != 0 && told.UpdatedAt == row.ForgeUpdatedAt && (told.State != row.State || told.HeadSHA != row.HeadSHA)
+		return !unproven(row, told) && change(row)
+	})
+	if err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write what a webhook told of a pull request")
+	}
+	if err != nil || doubtful {
+		s.Changed(ask)
+	}
+}
+
+// BasePushed takes a push to a branch of the repo: whether the open pull
+// requests into it merge is not known any more.
+func (s *Reader) BasePushed(repo *model.Repo, branch string) {
+	open, err := s.store.PullsOpen(repo.ID)
+	for _, row := range open {
+		if err != nil {
+			break
+		}
+		if row.BaseRef == branch {
+			_, err = s.writer.Apply(repo, row.Number, row, func(row *model.Pull) bool {
+				return row.BaseRef == branch && unmergeable(row)
+			})
+		}
+	}
+	if err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write that the base of pull requests was pushed to")
 	}
 }
 
@@ -401,7 +453,11 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit
 			return nil, err
 		}
 		calls += max(out.calls, 1)
-		wait := min(max(syncEvery, time.Duration(calls)*callShare), syncEveryMax)
+		every := syncEvery
+		if out.hooked {
+			every = syncEveryHooked
+		}
+		wait := min(max(every, time.Duration(calls)*callShare), syncEveryMax)
 		if out.behind {
 			wait = askRetry
 		}
@@ -490,6 +546,8 @@ type outcome struct {
 	more, behind bool
 	// calls are those made of the forge
 	calls int64
+	// hooked tells its webhooks tell what changed
+	hooked bool
 }
 
 // read reads the open pull requests of the repo and those no longer open or
@@ -504,6 +562,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 			out.failed = fmt.Errorf("the read of the pull requests panicked: %v", r)
 		}
 		out.calls = src.calls
+		_, out.hooked = src.forge.(forge.PullRequestHooker)
 	}()
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer func() {
@@ -555,6 +614,9 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 	if failed != nil {
 		// the part read is kept; it tells nothing of the others
 		return outcome{failed: failed}, nil
+	}
+	if err := s.refold(repo); err != nil {
+		return out, err
 	}
 	out.listed = true
 	r.then = max(r.then, 1)
@@ -881,8 +943,10 @@ func (src *source) one(ctx context.Context, number int64) (*forge_types.PullRequ
 }
 
 // ofRepo is errOtherRepo of a pull request of another repo of the forge.
-func (src *source) ofRepo(pr *forge_types.PullRequest) error {
-	if id := src.repo.ForgeRemoteID; id.IsValid() && pr.BaseRepoID.IsValid() && pr.BaseRepoID != id {
+func (src *source) ofRepo(pr *forge_types.PullRequest) error { return ofRepo(src.repo, pr) }
+
+func ofRepo(repo *model.Repo, pr *forge_types.PullRequest) error {
+	if id := repo.ForgeRemoteID; id.IsValid() && pr.BaseRepoID.IsValid() && pr.BaseRepoID != id {
 		return fmt.Errorf("%w: %s, not %s", errOtherRepo, pr.BaseRepoID, id)
 	}
 	return nil

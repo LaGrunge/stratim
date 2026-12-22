@@ -1885,6 +1885,9 @@
         "pipeline_number": {
           "type": "integer"
         },
+        "pull": {
+          "type": "integer"
+        },
         "repo": {
           "type": "string"
         },
