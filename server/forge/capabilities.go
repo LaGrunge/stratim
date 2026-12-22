@@ -74,3 +74,28 @@ type PullRequestReader interface {
 	// there is none. A token the forge limits is types.ErrRateLimited.
 	PullRequest(ctx context.Context, u *model.User, r *model.Repo, number int64) (*types.PullRequest, error)
 }
+
+// PullSnapshotter is a forge that tells the reviews of pull requests, and
+// whether they merge into their bases. Of the pull requests of a forge without
+// it only CI is told.
+//
+// Its calls may have a limit of their own, that Forge's do not count for: the
+// budget tells of that one, as does types.ErrRateLimited.
+type PullSnapshotter interface {
+	// PullSnapshots are the pull requests of the repo with the numbers, one
+	// it does not have left out. Those told before an error come with it.
+	PullSnapshots(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) ([]*types.PullSnapshot, types.CallBudget, error)
+	// PullMerges tells of each open pull request of the repo whether it
+	// merges. Asking has the forge compute what is unknown.
+	PullMerges(ctx context.Context, u *model.User, r *model.Repo) ([]types.PullMergeOf, types.CallBudget, error)
+}
+
+// HookUpdater is a forge whose webhooks have to ask for each event they are
+// to tell of.
+type HookUpdater interface {
+	// EnsureHookEvents has the webhook of the repo to link, the server's
+	// webhook URL as Activate took it, tell of all events the server takes,
+	// and changes nothing else of it: nothing at all if it does already.
+	// types.ErrHookNotFound when the repo has no such webhook.
+	EnsureHookEvents(ctx context.Context, u *model.User, r *model.Repo, link string) (added []string, err error)
+}

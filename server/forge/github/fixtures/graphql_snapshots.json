@@ -1,0 +1,376 @@
+{
+  "data": {
+    "rateLimit": {
+      "limit": 5000,
+      "remaining": 4321,
+      "resetAt": "2026-12-20T17:00:00Z"
+    },
+    "repository": {
+      "databaseId": 77
+    },
+    "pulls": {
+      "p412": {
+        "number": 412,
+        "title": "Read ahead",
+        "state": "OPEN",
+        "isDraft": false,
+        "url": "https://github.example.com/acme/engine/pull/412",
+        "createdAt": "2026-12-20T08:00:00Z",
+        "updatedAt": "2026-12-20T15:00:00Z",
+        "closedAt": null,
+        "mergedAt": null,
+        "headRefOid": "aaaa412",
+        "headRefName": "read-ahead",
+        "baseRefName": "main",
+        "author": {
+          "__typename": "User",
+          "login": "ann",
+          "avatarUrl": "https://avatars.example.com/ann"
+        },
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "BEHIND",
+        "baseRef": {
+          "id": "REF_1"
+        },
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "aaaa412",
+                "committedDate": "2026-12-20T07:30:00Z"
+              }
+            }
+          ]
+        },
+        "reviewRequests": {
+          "nodes": [
+            {
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "bob",
+                "avatarUrl": "https://avatars.example.com/bob"
+              }
+            },
+            {
+              "requestedReviewer": {
+                "__typename": "Team",
+                "combinedSlug": "acme/storage",
+                "avatarUrl": "https://avatars.example.com/t"
+              }
+            },
+            {
+              "requestedReviewer": {
+                "__typename": "Bot",
+                "login": "copilot",
+                "avatarUrl": "https://avatars.example.com/copilot"
+              }
+            },
+            {
+              "requestedReviewer": null
+            }
+          ]
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasPreviousPage": false,
+            "startCursor": null
+          },
+          "nodes": [
+            {
+              "__typename": "ReviewRequestedEvent",
+              "createdAt": "2026-12-20T08:01:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "bob",
+                "avatarUrl": "https://avatars.example.com/bob"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "createdAt": "2026-12-20T08:01:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              },
+              "requestedReviewer": {
+                "__typename": "Team",
+                "combinedSlug": "acme/storage",
+                "avatarUrl": "https://avatars.example.com/t"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "createdAt": "2026-12-20T08:02:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dan",
+                "avatarUrl": "https://avatars.example.com/dan"
+              }
+            },
+            {
+              "__typename": "ReviewRequestRemovedEvent",
+              "createdAt": "2026-12-20T08:03:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dan",
+                "avatarUrl": "https://avatars.example.com/dan"
+              }
+            },
+            {
+              "__typename": "IssueComment",
+              "createdAt": "2026-12-20T09:00:00Z",
+              "body": "<!-- ci-report -->\nall green",
+              "author": {
+                "__typename": "User",
+                "login": "eve",
+                "avatarUrl": "https://avatars.example.com/eve"
+              },
+              "authorAssociation": "NONE"
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "R_1",
+              "state": "DISMISSED",
+              "submittedAt": "2026-12-20T10:00:00Z",
+              "body": "fine",
+              "author": {
+                "__typename": "User",
+                "login": "cat",
+                "avatarUrl": "https://avatars.example.com/cat"
+              },
+              "authorAssociation": "MEMBER"
+            },
+            {
+              "__typename": "ReviewDismissedEvent",
+              "createdAt": "2026-12-20T11:00:00Z",
+              "previousReviewState": "APPROVED",
+              "review": {
+                "id": "R_1"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "R_2",
+              "state": "APPROVED",
+              "submittedAt": "2026-12-20T12:00:00Z",
+              "body": "",
+              "author": null,
+              "authorAssociation": "NONE"
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "R_3",
+              "state": "PENDING",
+              "submittedAt": null,
+              "body": "a draft of a review",
+              "author": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              },
+              "authorAssociation": "OWNER"
+            },
+            {
+              "__typename": "HeadRefForcePushedEvent",
+              "createdAt": "2026-12-20T13:00:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "R_4",
+              "state": "CHANGES_REQUESTED",
+              "submittedAt": "2026-12-20T14:00:00Z",
+              "body": "",
+              "author": {
+                "__typename": "User",
+                "login": "cat",
+                "avatarUrl": "https://avatars.example.com/cat"
+              },
+              "authorAssociation": "MEMBER"
+            }
+          ]
+        },
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "id": "T_1",
+              "isResolved": false,
+              "resolvedBy": null,
+              "path": "src/read.cc",
+              "line": 17,
+              "comments": {
+                "totalCount": 2,
+                "nodes": [
+                  {
+                    "author": {
+                      "__typename": "User",
+                      "login": "cat",
+                      "avatarUrl": "https://avatars.example.com/cat"
+                    },
+                    "publishedAt": "2026-12-20T14:00:00Z",
+                    "state": "SUBMITTED",
+                    "url": "https://github.example.com/acme/engine/pull/412#discussion_r1"
+                  },
+                  {
+                    "author": {
+                      "__typename": "User",
+                      "login": "ann",
+                      "avatarUrl": "https://avatars.example.com/ann"
+                    },
+                    "publishedAt": null,
+                    "state": "PENDING",
+                    "url": "https://github.example.com/acme/engine/pull/412#discussion_r2"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "T_2",
+              "isResolved": true,
+              "resolvedBy": {
+                "login": "ann"
+              },
+              "path": "src/old.cc",
+              "line": null,
+              "comments": {
+                "totalCount": 1,
+                "nodes": [
+                  {
+                    "author": null,
+                    "publishedAt": "2026-12-20T12:00:00Z",
+                    "state": "SUBMITTED",
+                    "url": "https://github.example.com/acme/engine/pull/412#discussion_r3"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "T_3",
+              "isResolved": false,
+              "resolvedBy": null,
+              "path": "src/read.cc",
+              "line": 3,
+              "comments": {
+                "totalCount": 1,
+                "nodes": [
+                  {
+                    "author": {
+                      "__typename": "User",
+                      "login": "ann",
+                      "avatarUrl": "https://avatars.example.com/ann"
+                    },
+                    "publishedAt": null,
+                    "state": "PENDING",
+                    "url": "https://github.example.com/acme/engine/pull/412#discussion_r4"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "p413": {
+        "number": 413,
+        "title": "Bump",
+        "state": "MERGED",
+        "isDraft": true,
+        "url": "https://github.example.com/acme/engine/pull/412",
+        "createdAt": "2026-12-20T08:00:00Z",
+        "updatedAt": "2026-12-20T15:00:00Z",
+        "closedAt": "2026-12-20T16:00:00Z",
+        "mergedAt": "2026-12-20T16:00:00Z",
+        "headRefOid": "bbbb413",
+        "headRefName": "read-ahead",
+        "baseRefName": "main",
+        "author": {
+          "__typename": "Bot",
+          "login": "dependabot",
+          "avatarUrl": "https://avatars.example.com/dependabot"
+        },
+        "mergeable": "UNKNOWN",
+        "mergeStateStatus": "BLOCKED",
+        "baseRef": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "aaaa412",
+                "committedDate": "2026-12-20T07:30:00Z"
+              }
+            }
+          ]
+        },
+        "reviewRequests": {
+          "nodes": []
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasPreviousPage": false,
+            "startCursor": null
+          },
+          "nodes": []
+        },
+        "reviewThreads": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        }
+      },
+      "p414": null
+    }
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "pulls",
+        "p414"
+      ],
+      "locations": [
+        {
+          "line": 1,
+          "column": 98
+        }
+      ],
+      "message": "Could not resolve to a PullRequest with the number of 414."
+    },
+    {
+      "type": "FORBIDDEN",
+      "path": [
+        "pulls",
+        "p412",
+        "reviewRequests",
+        "nodes",
+        3,
+        "requestedReviewer"
+      ],
+      "message": "Resource not accessible"
+    }
+  ]
+}

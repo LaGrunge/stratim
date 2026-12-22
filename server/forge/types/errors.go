@@ -30,6 +30,8 @@ var (
 	// ErrPullRequestNotFound is a repository without the pull request asked
 	// for, or one that does not tell of it.
 	ErrPullRequestNotFound = errors.New("pull request not found")
+	// ErrHookNotFound is a repository without a webhook to the server.
+	ErrHookNotFound = errors.New("webhook not found")
 	// ErrRateLimited is a forge refusing calls for a while: the ones made
 	// with the same token wait.
 	ErrRateLimited = errors.New("rate limited by the forge")

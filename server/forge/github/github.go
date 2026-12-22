@@ -697,13 +697,8 @@ func (c *client) Activate(ctx context.Context, u *model.User, r *model.Repo, lin
 		return err
 	}
 	hook := &github.Hook{
-		Name: new("web"),
-		Events: []string{
-			"push",
-			"pull_request",
-			"pull_request_review",
-			"deployment",
-		},
+		Name:   new("web"),
+		Events: hookEvents,
 		Config: &github.HookConfig{
 			URL:         &link,
 			ContentType: new("form"),
