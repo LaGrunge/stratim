@@ -222,7 +222,8 @@ func BenchmarkFlakes(b *testing.B) {
 
 // BenchmarkFlakesOneCode keeps run after run of a workflow of 35 steps, four of
 // which flake, on one code, as a branch nobody pushes to makes them each night: last-ms is how long
-// the last hundred took, each.
+// the last hundred took, each, read-ms how long it takes to tell which of the
+// runs a hundred failures were.
 func BenchmarkFlakesOneCode(b *testing.B) {
 	for _, bench := range []struct {
 		name string
@@ -261,6 +262,12 @@ func BenchmarkFlakesOneCode(b *testing.B) {
 				}
 			}
 			b.ReportMetric(float64(last.Microseconds())/100/1000, "last-ms")
+			failures := make([]*model.FlakeFailure, 0)
+			require.NoError(b, s.engine.Desc("step_id").Limit(100).Find(&failures))
+			start := time.Now()
+			_, err := s.FlakeRunsOf(failures)
+			require.NoError(b, err)
+			b.ReportMetric(float64(time.Since(start).Microseconds())/1000, "read-ms")
 		})
 	}
 }
