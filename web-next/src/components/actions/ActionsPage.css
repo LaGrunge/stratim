@@ -417,6 +417,10 @@
   .side .lt:hover {
     background: color-mix(in srgb, var(--s2) 55%, transparent);
   }
+  .side .lt .av {
+    width: 20px;
+    height: 20px;
+  }
   .side .lt .n {
     font: 450 13.5px/20px var(--mono);
     color: var(--ink2);

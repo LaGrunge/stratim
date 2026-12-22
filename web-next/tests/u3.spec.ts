@@ -15,7 +15,7 @@
 // U3 against the fixture server: Actions (the home page) painted from the kept
 // answer on a reload, the matrix of a pull request with 30 attempts, Main's
 // strips, and the keyboard between them and the pipeline page.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { GATE_AT_4X, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -295,6 +295,19 @@ test.describe('pull request page', () => {
   });
 });
 
+test('at 1440 the filters of Pipelines stay on the page, and the avatars beside Actions are round', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const box = (await page.locator('.side .lt .av').first().boundingBox())!;
+  expect(box.width).toBe(box.height);
+  await page.goto('/pipelines');
+  const bar = page.locator('.filter-bar');
+  await expect(bar.locator('.fb-seg')).toBeVisible();
+  expect(await bar.evaluate((b) => b.scrollWidth - b.clientWidth)).toBe(0);
+});
+
 test.describe('Main', () => {
   test('a row per default branch and cron, the red one first with its cause', async ({ page }) => {
     await page.goto('/main');
@@ -312,6 +325,37 @@ test.describe('Main', () => {
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(9);
     await expect(page.locator('.mn-r')).toContainText('in ');
   });
+
+  for (const width of [1100, 1280, 1440, 1920])
+    test(`a row keeps to its card and a long name to its column, at ${width}`, async ({ page }) => {
+      const name = 'pr-ubuntu26.04-11.8/nightly-with-every-suite';
+      await page.setViewportSize({ width, height: 900 });
+      await page.route('**/api/v2/heads*', async (route) => {
+        const answer = await route.fetch();
+        const list = (await answer.json()) as { items: { kind: string; name: string }[] };
+        list.items.find((h) => h.kind === 'cron')!.name = name;
+        await route.fulfill({ response: answer, json: list });
+      });
+      await page.goto('/main');
+      const row = page.getByTestId('heads').locator('.hr', { hasText: name });
+      await expect(row.locator('b', { hasText: name })).toBeVisible();
+      const right = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().right);
+      const left = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().left);
+      expect(await right(row.locator('.nm .i3'))).toBeLessThanOrEqual(await left(row.locator('.st')));
+      const over = await page
+        .locator('.mn .hr')
+        .evaluateAll((rows) =>
+          rows.map(
+            (r) =>
+              Math.max(...[...r.children].map((c) => c.getBoundingClientRect().right)) -
+              r.getBoundingClientRect().right,
+          ),
+        );
+      expect(Math.max(...over)).toBeLessThanOrEqual(0);
+      const next = page.locator('.mn-r .ns', { hasText: name });
+      expect(await right(next.locator('.nm'))).toBeLessThanOrEqual(await left(next.locator('.w')));
+      expect(await right(next.locator('.w'))).toBeLessThanOrEqual(await right(next));
+    });
 
   test('j and Enter open the newest run of a row', async ({ page }) => {
     await page.goto('/main');

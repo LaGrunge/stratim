@@ -25,6 +25,7 @@
     border-bottom: 1px solid var(--line);
     flex: none;
     min-width: 0;
+    flex-wrap: wrap;
   }
   .fl {
     height: 34px;

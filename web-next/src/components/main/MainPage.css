@@ -29,6 +29,13 @@
   .mn-cols {
     grid-template-columns: minmax(0, 1fr) clamp(320px, 24vw, 460px);
   }
+  /* a row needs its width before the crons to come stand beside it */
+  @media (max-width: 1799px) {
+    .mn-cols {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+    }
+  }
   .mn-list.sk {
     height: 280px;
   }
@@ -52,6 +59,14 @@
     min-height: 66px;
     border-top: 1px solid var(--line);
   }
+  @media (max-width: 1239px) {
+    .mn .hr {
+      grid-template-columns: 18px minmax(0, 1fr) 170px 130px;
+    }
+    .mn .hr .strip {
+      grid-area: 2 / 2 / auto / -1;
+    }
+  }
   .mn .hr:first-child {
     border-top: 0;
   }
@@ -69,12 +84,18 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    white-space: nowrap;
+  }
+  /* a long name takes another line: what tells crons apart is often its end */
+  .mn .hr .nm .a b,
+  .mn-r .ns .nm {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .mn .hr .nm .a b {
     font-weight: 650;
   }
   .mn .hr .nm .a .i3 {
+    flex: none;
     font-size: 13px;
   }
   .mn .hr .nm .s {
@@ -158,7 +179,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 16px;
+    padding: 6px 16px;
     min-height: 46px;
     border-top: 1px solid var(--line);
   }
@@ -173,6 +194,7 @@
   }
   .mn-r .ns .w {
     margin-left: auto;
+    flex: none;
     color: var(--ink2);
     font-size: 13.5px;
   }
