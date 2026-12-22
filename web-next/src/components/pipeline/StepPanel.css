@@ -16,64 +16,6 @@
 
 /* The step panel. */
 @layer components {
-  /* step panel */
-  .ppl .panel {
-    background: var(--s1);
-    border: 1px solid var(--line2);
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .ppl .ph {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px 16px 0 20px;
-  }
-  .ppl .ph .ti {
-    flex: 1;
-    min-width: 0;
-  }
-  .ppl .ph .ti .a {
-    font: 650 17px/24px var(--sans);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .ppl .ph .ti .a span {
-    color: var(--ink3);
-    font-weight: 500;
-  }
-  .ppl .ph .ti .s {
-    color: var(--ink2);
-    font-size: 13.5px;
-    margin-top: 2px;
-  }
-  .ppl .tabs {
-    display: flex;
-    gap: 4px;
-    padding: 10px 12px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .ppl .tabs button {
-    height: 38px;
-    padding: 0 10px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--ink2);
-    font-weight: 500;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    cursor: pointer;
-  }
-  .ppl .tabs button.on {
-    color: var(--ink);
-    border-color: var(--accent);
-    font-weight: 650;
-  }
   .ppl .pc {
     display: flex;
     align-items: flex-start;

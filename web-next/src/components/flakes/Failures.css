@@ -1,0 +1,77 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The failures of a step. */
+@layer components {
+  .fk .fl2 {
+    display: grid;
+    grid-template-columns: 12px 52px minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: center;
+    min-height: 56px;
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+  }
+  .fk h3 + .fl2 {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .fk .fl2 > .ex2 {
+    grid-column: 1 / -1;
+  }
+  .fk .fl2 > time {
+    white-space: nowrap;
+  }
+  .fk .fl2 small {
+    display: block;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ink3);
+  }
+  .fk .fl2 .x {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .fk .fl2 .x small:not(.cz) {
+    display: flex;
+    gap: 14px;
+    white-space: nowrap;
+    color: var(--ink2);
+  }
+  .fk .fl2 .cz {
+    overflow-wrap: anywhere;
+  }
+  .fk .fl2 .l1 {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .fk .fl2 .l1 > .i3 {
+    font-size: 13.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fk .fl2 .btn[aria-expanded='true'] {
+    background: var(--s2);
+    color: var(--ink);
+  }
+  .fk .fl2 ~ .btn {
+    margin-top: 10px;
+  }
+}

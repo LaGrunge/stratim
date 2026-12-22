@@ -14,7 +14,42 @@
 
 // Series by day in weeks of seven, of which the first days may not be counted.
 
+import { count } from '../format';
+
 export const WEEK = 7;
+const DAY_MS = 86_400_000;
+
+/** The days a report is of, and from which on they are counted in full. */
+export interface Counted {
+  /** YYYY-MM-DD, the oldest first */
+  dates: string[];
+  /** the index of the first day counted in full, with all after it: dates.length when there is none */
+  counted: number;
+  /** the server still counts days from before it began to */
+  counting: boolean;
+}
+
+/** Why a day has no numbers; idle: there was nothing to count, so none is missing. */
+export interface Gap {
+  words: string;
+  idle?: boolean;
+}
+
+/** The days from one to another, both of them. */
+export function datesOf(from: string | undefined, to: string | undefined): string[] {
+  const a = Date.parse(from ?? '');
+  const n = Math.round((Date.parse(to ?? '') - a) / DAY_MS) + 1;
+  return Number.isFinite(n) && n > 0
+    ? Array.from({ length: n }, (_, i) => new Date(a + i * DAY_MS).toISOString().slice(0, 10))
+    : [];
+}
+
+/** The index of the first day counted in full. */
+export function countedFrom(dates: readonly string[], since: string | undefined): number {
+  if (!since) return dates.length;
+  const i = dates.findIndex((d) => d >= since);
+  return i < 0 ? dates.length : i;
+}
 
 export interface Week {
   /** the index of its first day */
@@ -41,4 +76,12 @@ export function weeksOf(series: readonly number[], counted: number): Week[] {
 export function lastWeeks(series: readonly number[], counted: number): [number | null, number | null] {
   const whole = weeksOf(series, counted).map((w) => (w.days === WEEK ? w.sum : null));
   return [whole.at(-1) ?? null, whole.at(-2) ?? null];
+}
+
+/** The last n days (all without it) as far as they are counted: these 28 days, the last 14 days, the 3 days counted so far. */
+export function daysSaid(s: Counted, n = s.dates.length): string {
+  const all = s.dates.length;
+  const whole = Math.min(n, all - s.counted);
+  if (whole < n) return `the ${count(whole, 'day')} counted${s.counting ? ' so far' : ''}`;
+  return n < all ? `the last ${n} days` : `these ${n} days`;
 }

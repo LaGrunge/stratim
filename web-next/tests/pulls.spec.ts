@@ -311,10 +311,9 @@ test('the keys are not the list’s while a menu is open', async ({ page }) => {
   await page.locator('[data-filter="author"]').click();
   const menu = page.getByRole('dialog', { name: 'Author' });
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Tab');
   await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
+  await expect(menu.getByRole('menuitemradio').nth(1)).toBeFocused();
   await expect(page.locator('.it.sel')).toHaveAttribute('data-testid', at);
   await page.keyboard.press('Escape');
   await page.keyboard.press('j');

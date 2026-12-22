@@ -16,6 +16,7 @@
 // answer on a reload, the matrix of a pull request with 30 attempts, Main's
 // strips, and the keyboard between them and the pipeline page.
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { LONG_NAME, textRight } from './text';
 import { GATE_AT_4X, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -323,9 +324,11 @@ test('the filters of Pipelines stay on the page, and on one line where there is 
 });
 
 test('Actions: the avatars are round, a long name of a cron keeps off its state', async ({ page }) => {
-  const name = 'pr-ubuntu26.04-11.8/nightly';
-  await longCron(page, name);
-  for (const width of [1280, 1440]) {
+  for (const [width, name] of [1280, 1440].flatMap((w) =>
+    ['pr-ubuntu26.04-11.8/nightly', LONG_NAME].map((n) => [w, n] as const),
+  )) {
+    await page.unroute('**/api/v2/heads*');
+    await longCron(page, name);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await page.locator('.side .lt .av').first().waitFor();
@@ -338,7 +341,9 @@ test('Actions: the avatars are round, a long name of a cron keeps off its state'
     );
     expect(new Set(sizes)).toEqual(new Set(['20x20']));
     const row = page.getByTestId('side-heads').locator('.br', { hasText: name });
-    expect(await right(row.locator('.nm .c'))).toBeLessThanOrEqual(await left(row.locator('.stt')));
+    // the name, and what is said after it
+    const text = Math.max(await textRight(row.locator('.nm')), await right(row.locator('.nm .c')));
+    expect(text).toBeLessThanOrEqual(await left(row.locator('.stt')));
   }
 });
 
@@ -360,15 +365,17 @@ test.describe('Main', () => {
     await expect(page.locator('.mn-r')).toContainText('in ');
   });
 
-  for (const width of [1100, 1279, 1280, 1440, 1800, 1920])
-    test(`a row keeps to its card and a long name to its column, at ${width}`, async ({ page }) => {
-      const name = 'pr-ubuntu26.04-11.8/nightly-with-every-suite';
+  for (const [width, name] of [1100, 1279, 1280, 1440, 1800, 1920].flatMap((w) =>
+    ['pr-ubuntu26.04-11.8/nightly-with-every-suite', LONG_NAME].map((n) => [w, n] as const),
+  ))
+    test(`a row keeps to its card and a long name to its column, at ${width}: ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await longCron(page, name);
       await page.goto('/main');
       const row = page.getByTestId('heads').locator('.hr', { hasText: name });
       await expect(row.locator('b', { hasText: name })).toBeVisible();
       expect(await right(row.locator('.nm .s > span:not(.tag)'))).toBeLessThanOrEqual(await left(row.locator('.st')));
+      expect(await textRight(row.locator('b', { hasText: name }))).toBeLessThanOrEqual(await left(row.locator('.st')));
       const over = await page
         .locator('.mn .hr')
         .evaluateAll((rows) =>
@@ -380,7 +387,7 @@ test.describe('Main', () => {
         );
       expect(Math.max(...over)).toBeLessThanOrEqual(0);
       const next = page.locator('.mn-r .ns', { hasText: name });
-      expect(await right(next.locator('.nm'))).toBeLessThanOrEqual(await left(next.locator('.w')));
+      expect(await textRight(next.locator('.nm'))).toBeLessThanOrEqual(await left(next.locator('.w')));
       expect(await right(next.locator('.w'))).toBeLessThanOrEqual(await right(next));
     });
 

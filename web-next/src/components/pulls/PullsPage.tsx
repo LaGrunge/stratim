@@ -47,6 +47,7 @@ import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { repoName } from '../../lib/model/kind';
 import { useScope } from '../../lib/scope';
+import { useUrlText } from '../filters/Find';
 import { Glyph, Icon } from '../glyphs';
 import { useSameTagged } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
@@ -108,21 +109,13 @@ export function PullsPage() {
     markPainted('pulls:content');
   }, [hasData]);
 
-  // what is typed shows at once; the URL follows it, and leads when it
-  // changes by itself (back, a link)
-  const [text, setText] = useState(search.q ?? '');
-  const written = useRef(search.q ?? '');
-  useEffect(() => {
-    if ((search.q ?? '') === written.current) return;
-    written.current = search.q ?? '';
-    setText(written.current);
-  }, [search.q]);
+  const { text, setText, wrote } = useUrlText(search.q);
   const go = useCallback(
     (next: PullsSearch, replace = false) => {
-      written.current = next.q ?? '';
+      wrote(next.q);
       void navigate({ to: '/pulls', search: next, replace });
     },
-    [navigate],
+    [navigate, wrote],
   );
   const onText = (t: string) => {
     setText(t);

@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The menu of the statistics: the period.
+// The filter of the reports by days: how many.
 import { Icon } from '../glyphs';
-import { Trigger } from '../filters/Trigger';
+import { Trigger } from './Trigger';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
-import { DEFAULT_DAYS, PERIODS } from '../../lib/model/statsQuery';
+import { DEFAULT_DAYS, PERIODS } from '../../lib/model/reportQuery';
 
 export function Period({ days, onChange }: { days: number; onChange: (days: number | undefined) => void }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
@@ -48,7 +48,7 @@ export function Period({ days, onChange }: { days: number; onChange: (days: numb
               }}
             >
               <span className="pop-t">
-                {d} days <span className="i3">{d / 7} weeks</span>
+                {d} days <span className="i3 fb-note">{d / 7} weeks</span>
               </span>
               {d === days && <Icon name="check" size={14} />}
             </button>

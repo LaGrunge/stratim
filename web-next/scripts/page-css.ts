@@ -23,6 +23,7 @@ import type { Plugin } from 'vite';
 /** The root class of each screen, by its folder in src/components. It names nothing else. */
 export const SCREENS: Record<string, string> = {
   actions: 'act',
+  flakes: 'fk',
   main: 'mn',
   pipeline: 'ppl',
   pipelines: 'pls',
@@ -35,9 +36,11 @@ export const SCREENS: Record<string, string> = {
 /** What the rules of the shared parts begin with. */
 const PARTS: Record<string, RegExp> = {
   'Hint.css': /^how$/,
+  'Panel.css': /^panel$/,
+  'Report.css': /^rp-/,
   'Segments.css': /^segs$/,
   'charts/charts.css': /^(dc|spk)(-|$)/,
-  'filters/filters.css': /^(filter-bar|fl|fb-.+)$/,
+  'filters/filters.css': /^(filter-bar|find|fl|fb-.+)$/,
   'shell/JumpTo.css': /^jump(-|$)/,
 };
 /** Loaded with the first page, before any screen: as good as global.css. */

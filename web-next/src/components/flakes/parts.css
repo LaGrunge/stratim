@@ -1,0 +1,55 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Shared by the parts of Flakes: a run, where it came from, a meter. */
+@layer components {
+  .fk .or {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fk a:is(.or, .lg):hover {
+    text-decoration: underline;
+  }
+  .fk .rn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .fk .lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .fk .lg:not(.i3) {
+    color: var(--ink);
+  }
+
+  .fk .mt {
+    display: block;
+    height: 7px;
+    border-radius: 4px;
+    background: var(--s2);
+    overflow: hidden;
+  }
+  .fk .mt i {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    background: var(--flaky);
+  }
+}

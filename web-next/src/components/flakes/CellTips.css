@@ -1,0 +1,48 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* A day of a step: how many flakes, or why there is none. */
+@layer components {
+  .fk .c-ran {
+    background: color-mix(in srgb, var(--ink3) 15%, transparent);
+  }
+  .fk .c-f1 {
+    background: color-mix(in srgb, var(--flaky) 46%, var(--s1));
+  }
+  .fk .c-f2 {
+    background: color-mix(in srgb, var(--flaky) 68%, var(--s1));
+  }
+  :root:is([data-theme='porcelain'], [data-theme='linen']) .fk .c-f2 {
+    background: color-mix(in srgb, var(--flaky) 76%, var(--s1));
+  }
+  .fk .c-f3,
+  .fk .dd :is(.c-f1, .c-f2) {
+    background: var(--flaky);
+  }
+  .fk .c-none {
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .fk .c-unknown {
+    background: repeating-linear-gradient(135deg, var(--line2) 0 1.5px, transparent 1.5px 4px);
+  }
+  .fk .c-open {
+    background: linear-gradient(var(--line2), var(--line2)) center / 6px 2px no-repeat;
+  }
+  .fk :is(.dd, .wc) i:hover {
+    outline: 1px solid var(--ink);
+    outline-offset: 1px;
+  }
+}

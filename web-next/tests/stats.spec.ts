@@ -195,11 +195,11 @@ test('a kept report is read again on opening; a read that failed is told beside 
   await expect.poll(reads).toBe(2);
   await mode(page, 'error');
   await page.reload();
-  await expect(page.getByTestId('stats-stale')).toContainText('the store does not answer');
+  await expect(page.getByTestId('report-stale')).toContainText('the store does not answer');
   await expect(page.locator('g.dy')).toHaveCount(28);
   await mode(page, 'whole');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByTestId('stats-stale')).toHaveCount(0);
+  await expect(page.getByTestId('report-stale')).toHaveCount(0);
   await expect(page.locator('.st-body')).toBeFocused();
 });
 
@@ -322,6 +322,13 @@ test('Left and Right go over the days', async ({ page }) => {
   await expect(page.locator('.dc-tip')).toHaveCount(0);
 });
 
+test('a day not counted is told as such at the pointer', async ({ page }) => {
+  await page.request.post('/__fixture/stats?mode=days');
+  await page.goto('/stats');
+  await page.getByTestId('day-chart').locator('[data-d="2"]').hover();
+  await expect(page.locator('.dc-tip')).toContainText('Not counted in full');
+});
+
 test('nothing counted, nothing ran, and a read that failed and is tried again', async ({ page }) => {
   await mode(page, 'none');
   await page.goto('/stats');
@@ -331,7 +338,7 @@ test('nothing counted, nothing ran, and a read that failed and is tried again', 
   await expect(page.getByTestId('stats-empty')).toContainText('these 14 days');
   await mode(page, 'error');
   await page.goto('/stats?days=56');
-  await expect(page.getByTestId('stats-error')).toContainText('the store does not answer');
+  await expect(page.getByTestId('report-error')).toContainText('the store does not answer');
   await mode(page, 'whole');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('g.dy')).toHaveCount(56);

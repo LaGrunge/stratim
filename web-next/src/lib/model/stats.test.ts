@@ -19,7 +19,6 @@ import {
   activeRepos,
   answer,
   BOUNDS,
-  daysSaid,
   gapWords,
   more,
   readStats,
@@ -31,7 +30,7 @@ import {
   supersededWords,
   verdictWords,
 } from './stats';
-import { lastWeeks, weeksOf } from './weeks';
+import { daysSaid, lastWeeks, weeksOf } from './weeks';
 
 const H = 3600;
 /** 14 days up to Dec 21: a h an ordinary day of the week before, b h of the last. */

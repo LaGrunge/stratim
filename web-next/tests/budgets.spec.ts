@@ -432,3 +432,77 @@ test.describe('stats', () => {
     expect(took).toBeLessThanOrEqual(GATE_AT_4X);
   });
 });
+
+test.describe('flakes', () => {
+  test('one request before content, painted in time', async ({ page }) => {
+    await page.goto('/flakes?days=84&view=map');
+    const content = await markAt(page, 'flakes:content');
+    const commit = await markAt(page, 'flakes:commit');
+    const api = await page.evaluate(
+      (at) =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.includes('/api/v2/') && !e.name.includes('/events') && e.startTime < at)
+          .map((e) => new URL(e.name).pathname),
+      commit,
+    );
+    report('flakes-content-painted', content, 1500);
+    report('flakes-requests-before-content', api.length, 2, '');
+    console.log('  requests:', api.join(', '));
+    expect(api).toContain('/api/v2/flakes');
+    expect(api.length).toBeLessThanOrEqual(2);
+    expect(content).toBeLessThan(1500);
+  });
+});
+
+/** The map of 100 steps and 84 days, and the time its scripts took so far. */
+async function bigMap(page: Page): Promise<() => Promise<number>> {
+  await page.request.post('/__fixture/flakes?mode=many');
+  await page.goto('/flakes?days=84&view=map');
+  await expect(page.locator('[data-cell]')).toHaveCount(8400);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  return async () =>
+    (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ScriptDuration')!.value * 1000;
+}
+
+test('flakes: the keys over the days of a big map draw the row they are on only', async ({ page }) => {
+  const script = await bigMap(page);
+  await page.locator('[data-row]').first().focus();
+  const before = await script();
+  await page.evaluate(async () => {
+    const row = document.activeElement!;
+    for (let i = 0; i < 50; i++) {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      await new Promise((f) => requestAnimationFrame(() => setTimeout(f)));
+    }
+  });
+  const ms = (await script()) - before;
+  await expect(page.locator('[data-row] .at')).toHaveAttribute('data-cell', /\.49$/);
+  report('flakes-map-50-keys', ms, 250);
+  expect(ms).toBeLessThan(250);
+  await page.request.post('/__fixture/reset');
+});
+
+test('flakes: the pointer over a map of 100 steps and 84 days draws the hint only', async ({ page }) => {
+  const script = await bigMap(page);
+  const hover = () =>
+    page.evaluate(async () => {
+      const cells = [...document.querySelectorAll('[data-cell]')].slice(0, 1000);
+      for (let i = 0; i < 50; i++) {
+        const cell = cells[(i * 37) % cells.length]!;
+        cell.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 200 + i, clientY: 300 }));
+        await new Promise((f) => requestAnimationFrame(() => setTimeout(f)));
+      }
+    });
+  // the least of three: what else the machine does only adds to it
+  let ms = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const before = await script();
+    await hover();
+    ms = Math.min(ms, (await script()) - before);
+  }
+  report('flakes-map-50-hovers', ms, 100);
+  expect(ms).toBeLessThan(100);
+  await page.request.post('/__fixture/reset');
+});

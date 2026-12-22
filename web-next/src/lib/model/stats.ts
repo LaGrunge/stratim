@@ -17,10 +17,8 @@
 // about them. All that knows the shape of the answers is in readStats and
 // readSteps. Pure, so it is tested without a browser.
 import type { StatsEvent, StatsReport, StatsStep, StatsSteps } from '../api/generated';
-import { count, dayName, hours, long, longPair } from '../format';
-import { lastWeeks, sum, WEEK, weeksOf } from './weeks';
-
-const DAY_MS = 86_400_000;
+import { dayName, hours, long, longPair } from '../format';
+import { countedFrom, datesOf, daysSaid, lastWeeks, sum, WEEK, weeksOf, type Counted } from './weeks';
 
 // ---------- the answers, read ----------
 
@@ -81,15 +79,10 @@ export interface PullStats {
   runs: number;
 }
 
-export interface Stats {
-  /** the days, YYYY-MM-DD, the oldest first */
-  dates: string[];
-  /** the index of the first day counted in full, with all after it: dates.length when there is none */
-  counted: number;
+export interface Stats extends Counted {
   /** that day, YYYY-MM-DD; undefined when there is none yet */
   since?: string;
-  /** the server still counts days from before it began to, back to historyFrom */
-  counting: boolean;
+  /** how far back it counts them */
   historyFrom?: string;
   total: { agent: number[]; superseded: number[]; pipelines: number[] };
   slowed?: {
@@ -110,21 +103,6 @@ const orNull = (v: number | null | undefined) => v ?? null;
 
 /** The key of a workflow's row, and what its steps are asked by. */
 export const workflowKey = (repoId: number, name: string) => `${repoId}/${name}`;
-
-function datesOf(from: string | undefined, to: string | undefined): string[] {
-  const a = Date.parse(from ?? '');
-  const n = Math.round((Date.parse(to ?? '') - a) / DAY_MS) + 1;
-  return Number.isFinite(n) && n > 0
-    ? Array.from({ length: n }, (_, i) => new Date(a + i * DAY_MS).toISOString().slice(0, 10))
-    : [];
-}
-
-/** The index of the first day counted in full. */
-function countedFrom(dates: readonly string[], since: string | undefined): number {
-  if (!since) return dates.length;
-  const i = dates.findIndex((d) => d >= since);
-  return i < 0 ? dates.length : i;
-}
 
 function sumsOf(r: Omit<StatsEvent, 'event'>): Sums {
   const agent = r.agent_s ?? [];
@@ -255,14 +233,6 @@ export const SAME: Said = { text: 'no change' };
 export const BOUNDS = { part: 0.05, seconds: 10, agent: 10 * 3600, runs: 5, pulls: 20 } as const;
 /** The days the runs of a default branch are told of. */
 export const TRUNK_DAYS = 14;
-
-/** The last n days (all without it) as far as they are counted: these 28 days, the last 14 days, the 3 days counted so far. */
-export function daysSaid(s: Pick<Stats, 'dates' | 'counted' | 'counting'>, n = s.dates.length): string {
-  const all = s.dates.length;
-  const whole = Math.min(n, all - s.counted);
-  if (whole < n) return `the ${count(whole, 'day')} counted${s.counting ? ' so far' : ''}`;
-  return n < all ? `the last ${n} days` : `these ${n} days`;
-}
 
 /** From when a change of a sum is told. */
 const SUM_PART = 0.03;

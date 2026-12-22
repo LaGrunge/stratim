@@ -29,6 +29,7 @@ import { buildBrief } from '../../lib/model/brief';
 import { useCopy } from '../../lib/clipboard';
 import { useShortcuts } from '../../lib/hooks';
 import { Glyph, Icon } from '../glyphs';
+import { Tabs } from '../Tabs';
 import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import './StepPanel.css';
@@ -126,20 +127,18 @@ export function StepPanel({
           <kbd>Esc</kbd>
         </button>
       </div>
-      <div className="tabs" role="tablist">
-        {TABS.filter((t) => t !== 'Tests' || hasTests).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={t === tab}
-            className={t === tab ? 'on' : undefined}
-            onClick={() => setTab(t)}
-          >
+      <Tabs
+        label="Of the step"
+        value={tab}
+        onPick={setTab}
+        tabs={TABS.filter((t) => t !== 'Tests' || hasTests).map((t) => [
+          t,
+          <>
             {t}
             {t === 'Tests' && <TestsLabel page={tests.q.data} reading={tests.state === 'reading'} />}
-          </button>
-        ))}
-      </div>
+          </>,
+        ])}
+      />
       {tab === 'Details' ? (
         <Details step={step} kind={kind} cause={cause} now={now} />
       ) : tab === 'Tests' ? (

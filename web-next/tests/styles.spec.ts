@@ -27,6 +27,8 @@ const SCREENS: { name: string; at: string; tab?: string; ready: string }[] = [
   { name: 'Pull requests', at: '/pulls', ready: '.pulls .it' },
   { name: 'Main', at: '/main', ready: '.mn .hr' },
   { name: 'Pipelines', at: '/pipelines', ready: '.prow .num' },
+  { name: 'Flakes', at: '/flakes', ready: '.fk .rk button.r' },
+  { name: 'the map of Flakes', at: '/flakes?view=map&step=1', ready: '.fk .cls button.cl' },
   { name: 'Stats', at: '/stats', ready: '.ans' },
   { name: 'a pull request', at: P + '/pull/3312', ready: '.mx' },
   { name: 'a pipeline', at: P + '/p/4518', ready: '.wf .st i' },
@@ -100,6 +102,8 @@ const styles = (page: Page, full: boolean) =>
         let css = '';
         // the place of a breath in its beat is the moment's (glyphs.tsx)
         for (const name of names) css += name + ': ' + cs.getPropertyValue(name) + ';\n';
+        // an id of React is of how many it gave before
+        css = css.replace(/_r_\w+_/g, '_r_');
         out.push({ of: of + (part ?? ''), css: full ? css : hash(css) });
       }
     }

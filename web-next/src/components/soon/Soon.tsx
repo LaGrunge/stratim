@@ -20,12 +20,6 @@ import { ScreenTitle } from '../Sign';
 import './Soon.css';
 
 export const SECTIONS = {
-  flakes: {
-    title: 'Flakes',
-    icon: 'flakes',
-    when: 'a later phase',
-    what: 'Tests that pass and fail on the same code: how often, since when, and where they cluster.',
-  },
   team: {
     title: 'Team',
     icon: 'team',
