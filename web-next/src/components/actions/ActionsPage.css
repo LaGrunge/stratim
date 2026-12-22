@@ -369,10 +369,14 @@
     align-items: center;
     gap: 8px;
     font-weight: 600;
-    white-space: nowrap;
     min-width: 0;
   }
+  .side .br .nm .n {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .side .br .nm .c {
+    flex: none;
     color: var(--ink3);
     font-weight: 400;
     font-size: 13px;
@@ -416,10 +420,6 @@
   }
   .side .lt:hover {
     background: color-mix(in srgb, var(--s2) 55%, transparent);
-  }
-  .side .lt .av {
-    width: 20px;
-    height: 20px;
   }
   .side .lt .n {
     font: 450 13.5px/20px var(--mono);
