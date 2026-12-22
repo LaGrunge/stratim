@@ -686,12 +686,12 @@ type OutputStore interface {
 	// those created before then, and those pending whose workflow ended before
 	// endedBefore, or is gone. It tells how many.
 	BlobsAbandon(before, endedBefore int64, limit int) (int64, error)
-	// BlobsDead are at most limit dead blobs, BlobDeleted tells that the object
+	// BlobsDead are at most limit dead blobs of a store of blobs, BlobDeleted tells that the object
 	// of one was deleted. BlobsDeleted are at most limit of these created before
 	// then, BlobForget deletes the row of one.
-	BlobsDead(limit int) ([]*model.Blob, error)
+	BlobsDead(storeID string, limit int) ([]*model.Blob, error)
 	BlobDeleted(id int64) error
-	BlobsDeleted(before int64, limit int) ([]*model.Blob, error)
+	BlobsDeleted(storeID string, before int64, limit int) ([]*model.Blob, error)
 	BlobForget(id int64) error
 	// BlobsSize is what the blobs of the store take, those deleted not, and how
 	// much of it is pending.

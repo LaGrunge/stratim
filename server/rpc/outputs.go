@@ -171,7 +171,7 @@ func (s *OutputsServer) of(c context.Context, asked *proto.OutputStep) (outputs.
 		return outputs.Step{}, fmt.Errorf("%w: step %s is not of workflow %d", outputs.ErrInvalid, step.UUID, l.workflow.ID)
 	}
 	return outputs.Step{
-		Step: step, Workflow: l.workflow, RepoID: l.repo.ID, AnyRepo: l.agent.IsSystemAgent(), AgentID: l.agent.ID,
+		Step: step, Workflow: l.workflow, RepoID: l.repo.ID, AnyRepo: l.agent.IsSystemAgent(), AgentID: l.agent.ID, OrgID: l.agent.OrgID,
 		Declared: func() ([]outputs.Declaration, error) { return s.peer.storedDeclarations(asked.GetWorkflowId()) },
 	}, nil
 }
@@ -193,23 +193,27 @@ func outputsError(err error) error {
 		return status.Error(codes.Unavailable, errStoreUnavailable)
 	case errors.Is(err, outputs.ErrGone):
 		return proto.OutputsStatus(proto.OutputsBlobGone, err.Error())
-	case errors.Is(err, outputs.ErrOver):
+	case errors.Is(err, outputs.ErrOver), errors.Is(err, ErrAgentIllegalWorkflowAgentID):
 		return proto.OutputsStatus(proto.OutputsOver, err.Error())
 	case errors.Is(err, types.ErrOutputSettled):
 		return proto.OutputsStatus(proto.OutputsSettled, err.Error())
 	case errors.Is(err, outputs.ErrSlow):
 		code = codes.DeadlineExceeded
-	case errors.Is(err, blob.ErrTemporary), errors.Is(err, context.DeadlineExceeded), errors.Is(err, outputs.ErrBusy):
+	case errors.Is(err, outputs.ErrBusy):
 		code = codes.Unavailable
+	case errors.Is(err, blob.ErrTemporary), errors.Is(err, context.DeadlineExceeded):
+		log.Warn().Err(err).Msg("outputs: the blob store does not answer, the agent tries again")
+		return status.Error(codes.Unavailable, "the blob store does not answer now")
 	case errors.Is(err, outputs.ErrRefused):
 		code = codes.ResourceExhausted
 	case errors.Is(err, outputs.ErrInvalid), errors.Is(err, blob.ErrMismatch), errors.Is(err, blob.ErrInvalid):
 		code = codes.InvalidArgument
-	case errors.Is(err, ErrAgentIllegalRepo), errors.Is(err, ErrAgentIllegalWorkflowAgentID):
+	case errors.Is(err, ErrAgentIllegalRepo):
 		code = codes.PermissionDenied
 	}
 	if code == codes.Internal {
 		log.Error().Err(err).Msg("outputs: cannot do what an agent asked for")
+		return status.Error(code, "internal error")
 	}
 	return status.Error(code, err.Error())
 }
@@ -225,6 +229,8 @@ func (s *OutputsServer) Limits(context.Context, *proto.OutputLimitsRequest) (*pr
 		MaxPathBytes:  outputs.MaxPath,
 		MaxPathsBytes: outputs.MaxPaths,
 		ReadTimeoutMs: l.ReadTimeout.Milliseconds(),
+		MaxPuts:       outputs.PutsOfAgent,
+		MaxContents:   outputs.MaxUpload,
 	}, nil
 }
 
@@ -326,7 +332,7 @@ func (s *OutputsServer) put(ctx context.Context, body *putReader) error {
 }
 
 // errPutIdle is a Put whose agent sent nothing for long.
-var errPutIdle = status.Error(codes.DeadlineExceeded, "nothing came for too long")
+var errPutIdle = status.Error(codes.Unavailable, "nothing came for too long")
 
 // putReader reads the bytes of a Put, giving up once its context is done or
 // none came for long, which a Recv does not.

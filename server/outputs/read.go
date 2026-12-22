@@ -19,7 +19,10 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"os"
 	"path"
+	"sync"
+	"sync/atomic"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -69,30 +72,48 @@ func lost(err error) error {
 	return err
 }
 
-// File reads a file, from where it is sought to.
+// File reads a file, from where it is sought to. It may be closed while it is
+// read: http.ServeContent reads several ranges in a goroutine that can outlive
+// it.
 type File struct {
 	ctx   context.Context //nolint:containedctx // of the request that reads it
+	end   context.CancelCauseFunc
 	blobs blob.Store
 	file  *model.StoredFile
-	at    int64
+	// failed is why a Read failed: not under mu, which a Read holds for long.
+	failed atomic.Pointer[error]
+
+	mu     sync.Mutex
+	at     int64
+	closed bool
 	// open is read from openAt on.
 	open   io.ReadCloser
 	openAt int64
-	err    error
 }
 
 // Open opens the file for as long as ctx: so that what is wrong with the store
 // is known before anything is sent. It gives ErrLost if there is no such object.
 func (s *Service) Open(ctx context.Context, file *model.StoredFile) (*File, error) {
-	c := &File{ctx: ctx, blobs: s.blobs, file: file}
-	return c, c.reopen()
+	ctx, end := context.WithCancelCause(ctx)
+	c := &File{ctx: ctx, end: end, blobs: s.blobs, file: file}
+	if err := c.reopen(); err != nil {
+		end(err)
+		return nil, err
+	}
+	return c, nil
 }
 
 // Err is why a Read failed, if one did.
-func (c *File) Err() error { return c.err }
+func (c *File) Err() error {
+	if err := c.failed.Load(); err != nil {
+		return *err
+	}
+	return nil
+}
 
+// reopen opens the file where it is to be read; mu is locked, or nobody has it.
 func (c *File) reopen() error {
-	_ = c.Close()
+	c.shut()
 	r, _, err := c.blobs.Get(c.ctx, c.file.Key, blob.Range{Offset: c.at})
 	if err != nil {
 		return lost(err)
@@ -101,14 +122,26 @@ func (c *File) reopen() error {
 	return nil
 }
 
+func (c *File) shut() {
+	if c.open != nil {
+		_ = c.open.Close()
+		c.open = nil
+	}
+}
+
 // Read implements io.Reader.
 func (c *File) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return 0, os.ErrClosed
+	}
 	if c.at >= c.file.Size {
 		return 0, io.EOF
 	}
 	if c.open == nil || c.openAt != c.at {
 		if err := c.reopen(); err != nil {
-			c.err = err
+			c.failed.Store(&err)
 			return 0, err
 		}
 	}
@@ -119,13 +152,15 @@ func (c *File) Read(p []byte) (int, error) {
 		err = io.ErrUnexpectedEOF
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
-		c.err = err
+		c.failed.Store(&err)
 	}
 	return n, err
 }
 
 // Seek implements io.Seeker.
 func (c *File) Seek(offset int64, whence int) (int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	switch whence {
 	case io.SeekCurrent:
 		offset += c.at
@@ -139,12 +174,12 @@ func (c *File) Seek(offset int64, whence int) (int64, error) {
 	return offset, nil
 }
 
-// Close implements io.Closer.
+// Close implements io.Closer. A Read that waits for the store ends.
 func (c *File) Close() error {
-	if c.open == nil {
-		return nil
-	}
-	err := c.open.Close()
-	c.open = nil
-	return err
+	c.end(os.ErrClosed)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	c.shut()
+	return nil
 }

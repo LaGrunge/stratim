@@ -25,6 +25,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
+	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -180,8 +182,9 @@ func TestBlobsFindInScope(t *testing.T) {
 		}
 		return ids
 	}
-	assert.Equal(t, []int64{a.ID, waiting.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID}, 50))
-	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID + 1}, 50), "another step's to write")
+	assert.Equal(t, []int64{a.ID, waiting.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID, Attempt: 1}, 50))
+	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID, Attempt: 2}, 50), "another run's to write")
+	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID + 1, Attempt: 1}, 50), "another step's to write")
 	assert.Empty(t, find(model.BlobScope{StoreID: "other", RepoID: 1, StepID: env.step.ID, AnyRepo: true}, 0), "another store")
 	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1}, 51))
 	assert.Empty(t, find(model.BlobScope{StoreID: "s", RepoID: 2}, 0))
@@ -196,6 +199,37 @@ func TestBlobsFindInScope(t *testing.T) {
 	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 2, AnyRepo: true}, other.ID, 1, []*model.OutputResult{kept("a", "aa")}, 2000)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 2}, 0))
+}
+
+// What reads before it writes does not fail as another server writes in between:
+// SQLite would refuse it at once, and each time it is tried again.
+func TestOutputsTxWhileAnotherWrites(t *testing.T) {
+	servers := statsServers(t, new(model.Blob))
+	_, err := servers[0].engine.Insert([]*model.Blob{{Key: "a", StoreID: "s", State: model.BlobDead}, {Key: "b", StoreID: "s", State: model.BlobPending}})
+	require.NoError(t, err)
+	group := new(errgroup.Group)
+	require.NoError(t, servers[0].outputsTx(t.Context(), func(sess *xorm.Session) error {
+		states, err := servers[0].lockStates(sess, "blobs", []int64{1})
+		if err != nil {
+			return err
+		}
+		assert.Equal(t, string(model.BlobDead), states[1])
+		wrote := make(chan struct{})
+		group.Go(func() error {
+			defer close(wrote)
+			_, err := servers[1].engine.Exec("UPDATE blobs SET created = created + 1 WHERE id = 2")
+			return err
+		})
+		select {
+		case <-wrote:
+		case <-time.After(200 * time.Millisecond): // it waits for this one
+		}
+		return setStates(sess, "blobs", []int64{1}, string(model.BlobDeleted))
+	}))
+	require.NoError(t, group.Wait())
+	left, err := servers[0].BlobsDead("s", 10)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }
 
 func TestFileSetsExpire(t *testing.T) {
@@ -230,7 +264,10 @@ func TestFileSetsExpire(t *testing.T) {
 	}
 	assert.EqualValues(t, 20, size(), "until it is deleted")
 
-	dead, err := env.BlobsDead(10)
+	dead, err := env.BlobsDead("other", 10)
+	require.NoError(t, err)
+	assert.Empty(t, dead)
+	dead, err = env.BlobsDead("s", 10)
 	require.NoError(t, err)
 	require.Len(t, dead, 1)
 	require.NoError(t, env.BlobForget(own.ID), "not before its object is deleted")
@@ -238,10 +275,13 @@ func TestFileSetsExpire(t *testing.T) {
 	require.NoError(t, env.BlobDeleted(shared.ID), "not one in use")
 	assert.Equal(t, model.BlobDeleted, env.state(own))
 	assert.EqualValues(t, 10, size())
-	deleted, err := env.BlobsDeleted(1, 10)
+	deleted, err := env.BlobsDeleted("s", 1, 10)
 	require.NoError(t, err)
 	assert.Empty(t, deleted)
-	deleted, err = env.BlobsDeleted(2, 10)
+	deleted, err = env.BlobsDeleted("other", 2, 10)
+	require.NoError(t, err)
+	assert.Empty(t, deleted)
+	deleted, err = env.BlobsDeleted("s", 2, 10)
 	require.NoError(t, err)
 	assert.Len(t, deleted, 1)
 	require.NoError(t, env.BlobForget(dead[0].ID))

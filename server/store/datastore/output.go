@@ -58,6 +58,12 @@ func (s storage) outputsTx(ctx context.Context, fn func(sess *xorm.Session) erro
 		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
 		}
+		if s.lockRows() == "" {
+			// SQLite waits for another write only before the first read
+			if err := exec(sess, "UPDATE blobs SET state = state WHERE id = 0"); err != nil {
+				return lockErr(err)
+			}
+		}
 		if err := fn(sess); err != nil {
 			return lockErr(err)
 		}
@@ -516,8 +522,8 @@ func (s storage) BlobsFind(scope model.BlobScope, sums []string, since int64) ([
 	}
 	sess := s.engine.NewSession()
 	defer sess.Close()
-	return blobsFind(sess, scope, sums, "b.created >= ? AND ((b.repo_id = ? AND b.state = 'stored') OR (b.step_id = ? AND b.state = 'pending'))",
-		since, scope.RepoID, scope.StepID)
+	return blobsFind(sess, scope, sums, "b.created >= ? AND ((b.repo_id = ? AND b.state = 'stored') OR (b.step_id = ? AND b.attempt = ? AND b.state = 'pending'))",
+		since, scope.RepoID, scope.StepID, scope.Attempt)
 }
 
 func (s storage) BlobGet(id int64) (*model.Blob, error) {
@@ -569,15 +575,16 @@ func (s storage) BlobsStored(ids []int64) ([]int64, error) {
 
 func (s storage) BlobsAbandon(before, endedBefore int64, limit int) (int64, error) {
 	limit = min(limit, outputsIDs)
+	// in the order of the index of the states: by id, MariaDB reads all blobs
 	var ids []int64
-	if err := s.engine.SQL("SELECT id FROM blobs WHERE state IN ('pending', 'stored') AND created < ? ORDER BY id LIMIT ?",
+	if err := s.engine.SQL("SELECT id FROM blobs WHERE state IN ('pending', 'stored') AND created < ? ORDER BY created, id LIMIT ?",
 		before, limit).Find(&ids); err != nil {
 		return 0, err
 	}
 	var late []int64
 	if err := s.engine.SQL(`SELECT b.id FROM blobs b LEFT JOIN steps s ON s.id = b.step_id
 LEFT JOIN workflows w ON w.pipeline_id = s.pipeline_id AND w.pid = s.ppid
-WHERE b.state = 'pending' AND (w.id IS NULL OR (w.finished > 0 AND w.finished < ?)) ORDER BY b.id LIMIT ?`,
+WHERE b.state = 'pending' AND (w.id IS NULL OR (w.finished > 0 AND w.finished < ?)) ORDER BY b.created, b.id LIMIT ?`,
 		endedBefore, limit).Find(&late); err != nil {
 		return 0, err
 	}
@@ -589,9 +596,9 @@ WHERE b.state = 'pending' AND (w.id IS NULL OR (w.finished > 0 AND w.finished < 
 	return int64(len(dead) + len(ended)), err
 }
 
-func (s storage) BlobsDead(limit int) ([]*model.Blob, error) {
+func (s storage) BlobsDead(storeID string, limit int) ([]*model.Blob, error) {
 	var rows []*model.Blob
-	err := s.engine.Where("state = ?", model.BlobDead).Asc("created", "id").Limit(limit).Find(&rows)
+	err := s.engine.Where("state = ? AND store_id = ?", model.BlobDead, storeID).Asc("created", "id").Limit(limit).Find(&rows)
 	return rows, err
 }
 
@@ -600,9 +607,9 @@ func (s storage) BlobDeleted(id int64) error {
 	return err
 }
 
-func (s storage) BlobsDeleted(before int64, limit int) ([]*model.Blob, error) {
+func (s storage) BlobsDeleted(storeID string, before int64, limit int) ([]*model.Blob, error) {
 	var rows []*model.Blob
-	err := s.engine.Where("state = ? AND created < ?", model.BlobDeleted, before).Asc("created", "id").Limit(limit).Find(&rows)
+	err := s.engine.Where("state = ? AND created < ? AND store_id = ?", model.BlobDeleted, before, storeID).Asc("created", "id").Limit(limit).Find(&rows)
 	return rows, err
 }
 

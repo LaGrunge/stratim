@@ -124,13 +124,19 @@ func (s *Service) Sweep(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.delete(ctx, s.store.BlobsDead, s.store.BlobDeleted); err != nil {
+	// those of the store the server has: the objects of another are not there
+	id, err := s.id(ctx)
+	if err != nil {
+		return err
+	}
+	dead := func(limit int) ([]*model.Blob, error) { return s.store.BlobsDead(id, limit) }
+	if err := s.delete(ctx, dead, s.store.BlobDeleted); err != nil {
 		return fmt.Errorf("delete the blobs nothing refers to: %w", err)
 	}
 	// a link, or a Put, may have written one after that: again, now that nobody
 	// can any more
 	old := func(limit int) ([]*model.Blob, error) {
-		return s.store.BlobsDeleted(now.Add(-abandonAfter).Unix(), limit)
+		return s.store.BlobsDeleted(id, now.Add(-abandonAfter).Unix(), limit)
 	}
 	if err := s.delete(ctx, old, s.store.BlobForget); err != nil {
 		return fmt.Errorf("forget the blobs deleted: %w", err)

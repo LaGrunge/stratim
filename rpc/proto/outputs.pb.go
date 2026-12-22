@@ -145,6 +145,10 @@ type OutputLimitsResponse struct {
 	MaxPathsBytes int32 `protobuf:"varint,6,opt,name=max_paths_bytes,json=maxPathsBytes,proto3" json:"max_paths_bytes,omitempty"`
 	// read_timeout_ms is how long the files of a step may take to be read.
 	ReadTimeoutMs int64 `protobuf:"varint,7,opt,name=read_timeout_ms,json=readTimeoutMs,proto3" json:"read_timeout_ms,omitempty"`
+	// max_puts are the Puts of an agent at a time: more wait for these.
+	MaxPuts int32 `protobuf:"varint,8,opt,name=max_puts,json=maxPuts,proto3" json:"max_puts,omitempty"`
+	// max_contents are the contents one Upload asks for.
+	MaxContents   int32 `protobuf:"varint,9,opt,name=max_contents,json=maxContents,proto3" json:"max_contents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -224,6 +228,20 @@ func (x *OutputLimitsResponse) GetMaxPathsBytes() int32 {
 func (x *OutputLimitsResponse) GetReadTimeoutMs() int64 {
 	if x != nil {
 		return x.ReadTimeoutMs
+	}
+	return 0
+}
+
+func (x *OutputLimitsResponse) GetMaxPuts() int32 {
+	if x != nil {
+		return x.MaxPuts
+	}
+	return 0
+}
+
+func (x *OutputLimitsResponse) GetMaxContents() int32 {
+	if x != nil {
+		return x.MaxContents
 	}
 	return 0
 }
@@ -929,7 +947,7 @@ const file_outputs_proto_rawDesc = "" +
 	"workflowId\x12\x1b\n" +
 	"\tstep_uuid\x18\x02 \x01(\tR\bstepUuid\x12\x18\n" +
 	"\aattempt\x18\x03 \x01(\x05R\aattempt\"\x15\n" +
-	"\x13OutputLimitsRequest\"\x8f\x02\n" +
+	"\x13OutputLimitsRequest\"\xcd\x02\n" +
 	"\x14OutputLimitsResponse\x12\x18\n" +
 	"\arefused\x18\x01 \x01(\tR\arefused\x12$\n" +
 	"\x0emax_step_bytes\x18\x02 \x01(\x03R\fmaxStepBytes\x12$\n" +
@@ -937,7 +955,9 @@ const file_outputs_proto_rawDesc = "" +
 	"\tmax_files\x18\x04 \x01(\x05R\bmaxFiles\x12$\n" +
 	"\x0emax_path_bytes\x18\x05 \x01(\x05R\fmaxPathBytes\x12&\n" +
 	"\x0fmax_paths_bytes\x18\x06 \x01(\x05R\rmaxPathsBytes\x12&\n" +
-	"\x0fread_timeout_ms\x18\a \x01(\x03R\rreadTimeoutMs\";\n" +
+	"\x0fread_timeout_ms\x18\a \x01(\x03R\rreadTimeoutMs\x12\x19\n" +
+	"\bmax_puts\x18\b \x01(\x05R\amaxPuts\x12!\n" +
+	"\fmax_contents\x18\t \x01(\x05R\vmaxContents\";\n" +
 	"\rOutputContent\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\fR\x06sha256\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\"n\n" +

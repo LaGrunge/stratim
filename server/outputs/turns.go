@@ -17,51 +17,73 @@ package outputs
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-// turns lets as many through at a time as it has room for, and of one agent no
-// more than its share.
+// turns lets as many through at a time as it has room for, of one agent and of
+// all of one owner no more than their share.
 type turns struct {
-	all   chan struct{}
-	share int
-	wait  time.Duration
+	all  chan struct{}
+	wait time.Duration
 
 	mu     sync.Mutex
-	agents map[int64]*agentTurns
+	shares map[sharer]*share
 }
 
-type agentTurns struct {
+// sharer is an agent, or whose agents they are.
+type sharer struct {
+	agent bool
+	id    int64
+}
+
+type share struct {
 	turns chan struct{}
 	// asking is how many have one or wait for it: with none it is forgotten.
 	asking int
 }
 
-func newTurns(atOnce, share int) *turns {
-	return &turns{all: make(chan struct{}, atOnce), share: share, wait: putWait, agents: make(map[int64]*agentTurns)}
+func newTurns(atOnce int) *turns {
+	return &turns{all: make(chan struct{}, atOnce), wait: putWait, shares: make(map[sharer]*share)}
 }
 
-// take waits for a turn of the agent. The caller calls done after it.
-func (t *turns) take(ctx context.Context, agent int64) (done func(), err error) {
-	of := t.agent(agent)
+// take waits for a turn of the agent of an organization, or of the system. The
+// caller calls done after it.
+func (t *turns) take(ctx context.Context, agent, org int64) (done func(), err error) {
+	of := putsOfOrg
+	if org == model.IDNotSet {
+		of = putsOfSystem
+	}
+	var held []func()
+	done = func() {
+		for _, leave := range slices.Backward(held) {
+			leave()
+		}
+	}
 	timer := time.NewTimer(t.wait)
 	defer timer.Stop()
 	// its own first: it takes no turn of others while it waits for that
-	if err := enter(ctx, timer, of.turns); err != nil {
-		t.leave(agent)
-		return nil, err
+	for _, s := range []struct {
+		sharer
+		most int
+	}{{sharer{agent: true, id: agent}, PutsOfAgent}, {sharer{id: org}, of}} {
+		own := t.ask(s.sharer, s.most)
+		held = append(held, func() { t.leave(s.sharer) })
+		if err := enter(ctx, timer, own.turns); err != nil {
+			done()
+			return nil, err
+		}
+		held = append(held, func() { <-own.turns })
 	}
 	if err := enter(ctx, timer, t.all); err != nil {
-		<-of.turns
-		t.leave(agent)
+		done()
 		return nil, err
 	}
-	return func() {
-		<-t.all
-		<-of.turns
-		t.leave(agent)
-	}, nil
+	held = append(held, func() { <-t.all })
+	return done, nil
 }
 
 func enter(ctx context.Context, timer *time.Timer, turns chan struct{}) error {
@@ -75,24 +97,24 @@ func enter(ctx context.Context, timer *time.Timer, turns chan struct{}) error {
 	}
 }
 
-func (t *turns) agent(id int64) *agentTurns {
+func (t *turns) ask(of sharer, most int) *share {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	of := t.agents[id]
-	if of == nil {
-		of = &agentTurns{turns: make(chan struct{}, t.share)}
-		t.agents[id] = of
+	s := t.shares[of]
+	if s == nil {
+		s = &share{turns: make(chan struct{}, most)}
+		t.shares[of] = s
 	}
-	of.asking++
-	return of
+	s.asking++
+	return s
 }
 
-func (t *turns) leave(id int64) {
+func (t *turns) leave(of sharer) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if of := t.agents[id]; of != nil {
-		if of.asking--; of.asking == 0 {
-			delete(t.agents, id)
+	if s := t.shares[of]; s != nil {
+		if s.asking--; s.asking == 0 {
+			delete(t.shares, of)
 		}
 	}
 }

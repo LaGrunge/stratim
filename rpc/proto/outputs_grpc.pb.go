@@ -52,20 +52,25 @@ const (
 // the domain "stratim", whatever the message:
 //
 //	OUTPUTS_BLOB_GONE (NOT_FOUND): ask Upload for another blob.
-//	OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step.
+//	OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step from
+//	this agent: also as another agent has the workflow now, or it is run again.
 //	OUTPUTS_SETTLED (ALREADY_EXISTS): stop, another thing was told of an output.
 //
 // Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
-// what may not be kept, DEADLINE_EXCEEDED a Put that was too slow, and
-// PERMISSION_DENIED a workflow of another agent.
+// what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
+// too slowly, and PERMISSION_DENIED a repo that is not the agent's.
 type StratimOutputsClient interface {
 	// Limits tells what may be kept, before any file is read.
 	Limits(ctx context.Context, in *OutputLimitsRequest, opts ...grpc.CallOption) (*OutputLimitsResponse, error)
-	// Upload tells which contents are to be written and where: at most 100.
+	// Upload tells which contents are to be written and where: at most
+	// max_contents. Asked again for one that is not written, as after its
+	// link expired, it gives a new link to the same blob, or, after hours, to
+	// another.
 	Upload(ctx context.Context, in *OutputUploadRequest, opts ...grpc.CallOption) (*OutputUploadResponse, error)
 	// Put writes a content through the server: the first message tells which,
-	// those after it have its bytes. It waits up to a minute for its turn, then
-	// it is UNAVAILABLE, and may take as long as 512 KiB a second do.
+	// those after it have its bytes. An agent has max_puts at a time. It waits up
+	// to a minute for its turn, then it is UNAVAILABLE, and may take as long as
+	// 512 KiB a second do.
 	Put(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[OutputPutRequest, OutputPutResponse], error)
 	// Publish tells what became of the outputs of a step, all of them or none.
 	// Told again the same, it is well.
@@ -136,20 +141,25 @@ func (c *stratimOutputsClient) Publish(ctx context.Context, in *OutputPublishReq
 // the domain "stratim", whatever the message:
 //
 //	OUTPUTS_BLOB_GONE (NOT_FOUND): ask Upload for another blob.
-//	OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step.
+//	OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step from
+//	this agent: also as another agent has the workflow now, or it is run again.
 //	OUTPUTS_SETTLED (ALREADY_EXISTS): stop, another thing was told of an output.
 //
 // Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
-// what may not be kept, DEADLINE_EXCEEDED a Put that was too slow, and
-// PERMISSION_DENIED a workflow of another agent.
+// what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
+// too slowly, and PERMISSION_DENIED a repo that is not the agent's.
 type StratimOutputsServer interface {
 	// Limits tells what may be kept, before any file is read.
 	Limits(context.Context, *OutputLimitsRequest) (*OutputLimitsResponse, error)
-	// Upload tells which contents are to be written and where: at most 100.
+	// Upload tells which contents are to be written and where: at most
+	// max_contents. Asked again for one that is not written, as after its
+	// link expired, it gives a new link to the same blob, or, after hours, to
+	// another.
 	Upload(context.Context, *OutputUploadRequest) (*OutputUploadResponse, error)
 	// Put writes a content through the server: the first message tells which,
-	// those after it have its bytes. It waits up to a minute for its turn, then
-	// it is UNAVAILABLE, and may take as long as 512 KiB a second do.
+	// those after it have its bytes. An agent has max_puts at a time. It waits up
+	// to a minute for its turn, then it is UNAVAILABLE, and may take as long as
+	// 512 KiB a second do.
 	Put(grpc.ClientStreamingServer[OutputPutRequest, OutputPutResponse]) error
 	// Publish tells what became of the outputs of a step, all of them or none.
 	// Told again the same, it is well.

@@ -184,6 +184,7 @@ type BlobScope struct {
 	StoreID string
 	RepoID  int64
 	StepID  int64
+	Attempt int
 	AnyRepo bool
 }
 

@@ -25,19 +25,24 @@ package proto;
 // do instead the reason of the google.rpc.ErrorInfo in the details tells, of
 // the domain "stratim", whatever the message:
 //   OUTPUTS_BLOB_GONE (NOT_FOUND): ask Upload for another blob.
-//   OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step.
+//   OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step from
+//   this agent: also as another agent has the workflow now, or it is run again.
 //   OUTPUTS_SETTLED (ALREADY_EXISTS): stop, another thing was told of an output.
 // Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
-// what may not be kept, DEADLINE_EXCEEDED a Put that was too slow, and
-// PERMISSION_DENIED a workflow of another agent.
+// what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
+// too slowly, and PERMISSION_DENIED a repo that is not the agent's.
 service StratimOutputs {
   // Limits tells what may be kept, before any file is read.
   rpc Limits  (OutputLimitsRequest)  returns (OutputLimitsResponse) {}
-  // Upload tells which contents are to be written and where: at most 100.
+  // Upload tells which contents are to be written and where: at most
+  // max_contents. Asked again for one that is not written, as after its
+  // link expired, it gives a new link to the same blob, or, after hours, to
+  // another.
   rpc Upload  (OutputUploadRequest)  returns (OutputUploadResponse) {}
   // Put writes a content through the server: the first message tells which,
-  // those after it have its bytes. It waits up to a minute for its turn, then
-  // it is UNAVAILABLE, and may take as long as 512 KiB a second do.
+  // those after it have its bytes. An agent has max_puts at a time. It waits up
+  // to a minute for its turn, then it is UNAVAILABLE, and may take as long as
+  // 512 KiB a second do.
   rpc Put     (stream OutputPutRequest) returns (OutputPutResponse) {}
   // Publish tells what became of the outputs of a step, all of them or none.
   // Told again the same, it is well.
@@ -65,6 +70,10 @@ message OutputLimitsResponse {
   int32  max_paths_bytes = 6;
   // read_timeout_ms is how long the files of a step may take to be read.
   int64  read_timeout_ms = 7;
+  // max_puts are the Puts of an agent at a time: more wait for these.
+  int32  max_puts        = 8;
+  // max_contents are the contents one Upload asks for.
+  int32  max_contents    = 9;
 }
 
 message OutputContent {
