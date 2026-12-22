@@ -392,12 +392,11 @@ test('follows the events: a step fails, its row says so', async ({ page }) => {
   await expect(page.getByTestId('pull-3315')).toContainText('1 failed already', { timeout: 15_000 });
 });
 
-test('300 of a repository are all the server keeps: says that there may be more', async ({ page }) => {
+test('more than 300 of a repository are counted as they are', async ({ page }) => {
   await page.request.post('/__fixture/pulls?crowd=292');
   await open(page);
-  await expect(page.getByTestId('pulls-full')).toContainText('mariadb-columnstore-engine has 300 or more open.');
-  await expect(page.locator('.phd p')).toContainText('302+ open');
-  await expect(count(page, 'all')).toHaveText('302+');
+  await expect(page.locator('.phd p')).toContainText('302 open');
+  await expect(count(page, 'all')).toHaveText('302');
 });
 
 test.describe('200 pull requests', () => {
@@ -508,6 +507,14 @@ test.describe('nothing to list', () => {
     await expect(page.getByText('none open')).toHaveCount(0);
   });
 
+  test('a repository that is not active: says that it is not read', async ({ page }) => {
+    await answer(page, (l) => Object.assign(l, { items: [], errors: [{ repo: COL, code: 'inactive' }] }));
+    await page.goto('/pulls');
+    await expect(page.getByTestId('pulls-inactive')).toContainText('mariadb-columnstore-engine is not active');
+    await expect(page.getByTestId('pulls-down')).toHaveCount(0);
+    await expect(page.getByText('none open')).toHaveCount(0);
+  });
+
   test('the list cannot be read: says so, and tries again', async ({ page }) => {
     let down = true;
     await page.route(/\/api\/v2\/pulls(\?|$)/, (r) =>
@@ -522,6 +529,25 @@ test.describe('nothing to list', () => {
     await expect(page.getByTestId('pull-3312')).toBeVisible();
   });
 });
+
+for (const [name, pull, state, does] of [
+  ['open', { state: 'open', draft: false }, 'Open', 'wants to merge'],
+  ['draft', { state: 'open', draft: true }, 'Draft', 'wants to merge'],
+  ['closed', { state: 'closed', draft: false }, 'Closed', 'wanted to merge'],
+  ['merged', { state: 'merged', draft: false }, 'Merged', 'merged'],
+  ['unknown', { state: 'unknown', draft: false }, 'Not open', 'wanted to merge'],
+] as const)
+  test(`the page of one ${name} tells so`, async ({ page }) => {
+    await page.route(/\/api\/v2\/pulls\/.+\/3312$/, async (r) => {
+      const response = await r.fetch();
+      const json = await response.json();
+      Object.assign(json.pull, pull);
+      await r.fulfill({ response, json });
+    });
+    await page.goto(REPO + '/pull/3312');
+    await expect(page.getByTestId('pull-state')).toHaveText(state);
+    await expect(page.locator('.meta')).toContainText(new RegExp(`${does} \\d+ commit`));
+  });
 
 test('narrow screens: nothing is cut off, the author is a picture', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 800 });
