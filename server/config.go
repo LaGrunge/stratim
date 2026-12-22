@@ -18,6 +18,7 @@ package server
 import (
 	"time"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/cache"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
@@ -43,7 +44,9 @@ var Config = struct {
 		Membership cache.MembershipService
 		Manager    services.Manager
 		LogStore   log.Service
-		Statuses   *forgestatus.Sender
+		// Blobs keep the files of the server.
+		Blobs    blob.Store
+		Statuses *forgestatus.Sender
 		// Events are the typed pipeline events of /api/v2/events.
 		Events *events.Hub
 		// Durations are the typical runs of the pipelines of a branch, for

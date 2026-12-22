@@ -35,6 +35,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/cache"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
@@ -231,6 +232,12 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	if err != nil {
 		return fmt.Errorf("could not setup log store: %w", err)
 	}
+	server.Config.Services.Blobs, err = setupBlobStore(ctx, c, prometheus.DefaultRegisterer)
+	if err != nil {
+		return fmt.Errorf("could not setup blob store: %w", err)
+	}
+	blobs := server.Config.Services.Blobs
+	bg.Go(func() { blob.RunSweep(ctx, blobs) })
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore, server.Config.Services.Explain)
