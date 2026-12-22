@@ -17,36 +17,55 @@ import { partsOf } from './size-parts';
 
 const BUILD = {
   'index-AAAAAAAA.js':
-    'import"./react-BBBBBBBB.js";const r=()=>import(`./flakes-CC-CC_CC.js`),s=()=>import("./stats-DDDDDDDD.js")',
+    'const d=(m.f||(m.f=["assets/flakes-CC-CC_CC.js","assets/Hint-11111111.css","assets/flakes-22222222.css"]));' +
+    'import"./react-BBBBBBBB.js";const r=()=>p(()=>import(`./flakes-CC-CC_CC.js`),__vite__mapDeps([0,1,2])),' +
+    's=()=>p(()=>import("./stats-DDDDDDDD.js"),__vite__mapDeps([1]))',
   'react-BBBBBBBB.js': 'export{}',
   'flakes-CC-CC_CC.js': 'import{t as e}from"./index-AAAAAAAA.js";import{n}from`./Hint-EEEEEEEE.js`;',
   'stats-DDDDDDDD.js': 'import{n}from"./Hint-EEEEEEEE.js";',
   'Hint-EEEEEEEE.js': 'import{a}from"./react-BBBBBBBB.js";',
 };
-const b = (name: string) => ({ name, limit: 1 });
+const CSS = ['index-00000000.css', 'Hint-11111111.css', 'flakes-22222222.css'];
+const FIRST = CSS.slice(0, 1);
+const b = (name: string) => ({ name, js: 1, css: 1 });
 const BUDGETS = { index: b('every page'), flakes: b('Flakes'), stats: b('Stats') };
 const files = (build: Record<string, string>, budgets = BUDGETS) =>
-  Object.fromEntries(partsOf(build, budgets).map((p) => [p.name, p.files]));
+  Object.fromEntries(partsOf(build, CSS, FIRST, budgets).map((p) => [p.budget.name, [...p.js, ...p.css]]));
 
 describe('partsOf', () => {
   it('counts what every page loads once, and a chunk of two screens in both', () => {
     expect(files(BUILD)).toEqual({
-      'every page': ['index-AAAAAAAA.js', 'react-BBBBBBBB.js'],
-      Flakes: ['flakes-CC-CC_CC.js', 'Hint-EEEEEEEE.js'],
-      Stats: ['stats-DDDDDDDD.js', 'Hint-EEEEEEEE.js'],
+      'every page': ['index-AAAAAAAA.js', 'react-BBBBBBBB.js', 'index-00000000.css'],
+      Flakes: ['flakes-CC-CC_CC.js', 'Hint-EEEEEEEE.js', 'Hint-11111111.css', 'flakes-22222222.css'],
+      Stats: ['stats-DDDDDDDD.js', 'Hint-EEEEEEEE.js', 'Hint-11111111.css'],
     });
   });
 
   it('a screen without a budget fails, also one that another screen loads', () => {
     const { index, stats } = BUDGETS;
-    expect(() => partsOf(BUILD, { index, stats })).toThrow('flakes-CC-CC_CC.js has no budget');
+    expect(() => files(BUILD, { index, stats } as never)).toThrow('flakes-CC-CC_CC.js has no budget');
     const more = { ...BUILD, 'stats-DDDDDDDD.js': 'import{n}from"./Hint-EEEEEEEE.js";import("./team-FFFFFFFF.js")' };
-    expect(() => partsOf({ ...more, 'team-FFFFFFFF.js': '' }, BUDGETS)).toThrow('team-FFFFFFFF.js has no budget');
+    expect(() => files({ ...more, 'team-FFFFFFFF.js': '' })).toThrow('team-FFFFFFFF.js has no budget');
+  });
+
+  it('two parts of one name fail, also a screen with the name of the entry', () => {
+    const index = 'index-AAAAAAAA.js';
+    const two = (file: string) => ({ ...BUILD, [index]: `${BUILD[index]};import("./${file}")`, [file]: '' });
+    expect(() => files(two('flakes-FFFFFFFF.js'))).toThrow('flakes-CC-CC_CC.js and flakes-FFFFFFFF.js have one name');
+    expect(() => files(two('index-FFFFFFFF.js'))).toThrow('index-AAAAAAAA.js and index-FFFFFFFF.js have one name');
   });
 
   it('nothing is left out: a chunk nobody loads, or a budget of a screen that is gone', () => {
     expect(() => files({ ...BUILD, 'old-FFFFFFFF.js': '' })).toThrow('in no part, so in no budget: old-FFFFFFFF.js');
-    expect(() => partsOf(BUILD, { ...BUDGETS, team: b('Team') })).toThrow('not in the build: team');
-    expect(() => partsOf({ 'flakes-CC-CC_CC.js': '' }, BUDGETS)).toThrow('no chunk index');
+    expect(() => files(BUILD, { ...BUDGETS, team: b('Team') } as never)).toThrow('not in the build: team');
+    expect(() => files({ 'flakes-CC-CC_CC.js': '' })).toThrow('no chunk index');
+  });
+
+  it('CSS has a budget too, and none is left out', () => {
+    const { css: _, ...bare } = b('Stats');
+    expect(() => files(BUILD, { ...BUDGETS, stats: bare } as never)).toThrow('stats-DDDDDDDD.js has CSS but no budget');
+    expect(() => partsOf(BUILD, [...CSS, 'old-33333333.css'], FIRST, BUDGETS)).toThrow(
+      'in no budget: old-33333333.css',
+    );
   });
 });

@@ -15,21 +15,20 @@
 import { fileURLToPath } from 'node:url';
 import { builtParts } from './scripts/size-parts.ts';
 
-const JS = 'dist/assets';
+const ASSETS = 'dist/assets';
+const parts = builtParts(fileURLToPath(new URL('dist', import.meta.url)));
+const names = (files) => files.map((f) => f.replace(/-[\w-]{8}\.\w+$/, '')).join(', ');
+/** Over it, the name says where the budget is, and what it is of. */
+const check = (kind, { chunk, budget }, files, limit) => ({
+  name: `${kind}: ${budget.name} (gzip); BUDGETS.${chunk} of scripts/size-parts.ts: ${names(files)}`,
+  path: files.map((f) => `${ASSETS}/${f}`),
+  gzip: true,
+  limit: `${limit} KB`,
+});
 
 export default [
-  ...builtParts(fileURLToPath(new URL(JS, import.meta.url))).map(({ name, files, limit }) => ({
-    name: `JS: ${name} (gzip)`,
-    path: files.map((f) => `${JS}/${f}`),
-    gzip: true,
-    limit: `${limit} KB`,
-  })),
-  {
-    name: 'CSS (gzip)',
-    path: 'dist/assets/*.css',
-    gzip: true,
-    limit: '25 KB',
-  },
+  ...parts.map((p) => check('JS', p, p.js, p.budget.js)),
+  ...parts.filter((p) => p.css.length).map((p) => check('CSS', p, p.css, p.budget.css)),
   {
     name: 'Fonts (woff2, latin subsets)',
     path: 'dist/fonts/*.woff2',

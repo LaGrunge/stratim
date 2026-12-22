@@ -12,51 +12,83 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The budgets of the JS (pnpm size, .size-limit.mjs): one of what every page
-// loads, and one of each part loaded on demand: a screen, with the chunks it
-// shares with other screens, as who opens it first loads them all. A part
-// with no budget, a new screen's, fails the check, as does a budget of no
-// part.
+// The budgets of the JS and the CSS (pnpm size, .size-limit.mjs): one of what
+// every page loads, and one of each part loaded on demand: a screen, with the
+// files it shares with other screens, as who opens it first loads them all. A
+// part with no budget, a new screen's, fails the check, as does a budget of
+// no part.
 import { readdirSync, readFileSync } from 'node:fs';
 
 /** The chunk index.html loads. */
 const ENTRY = 'index';
 
+export interface Budget {
+  name: string;
+  js: number;
+  /** of a part that has CSS */
+  css?: number;
+}
+
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
-export const JS_BUDGETS: Record<string, { name: string; limit: number }> = {
-  [ENTRY]: { name: 'every page', limit: 131 },
-  routes: { name: 'Actions', limit: 8.8 },
-  pulls: { name: 'Pull requests', limit: 21.8 },
-  'r._owner._repo.pull._number': { name: 'a pull request', limit: 5 },
-  main: { name: 'Main', limit: 4.2 },
-  pipelines: { name: 'Pipelines', limit: 18 },
-  'r._owner._repo.p._number': { name: 'a pipeline', limit: 35.2 },
-  flakes: { name: 'Flakes', limit: 21.7 },
-  stats: { name: 'Stats', limit: 17.8 },
-  _section: { name: 'a screen to come', limit: 0.3 },
-  JumpTo: { name: 'Jump to', limit: 1.3 },
+export const BUDGETS: Record<string, Budget> = {
+  [ENTRY]: { name: 'every page', js: 131, css: 5.7 },
+  routes: { name: 'Actions', js: 8.8, css: 1.8 },
+  pulls: { name: 'Pull requests', js: 21.8, css: 2.9 },
+  'r._owner._repo.pull._number': { name: 'a pull request', js: 5, css: 1.5 },
+  main: { name: 'Main', js: 4.2, css: 0.9 },
+  pipelines: { name: 'Pipelines', js: 18, css: 2.2 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 35.2, css: 4.7 },
+  flakes: { name: 'Flakes', js: 21.7, css: 6.1 },
+  stats: { name: 'Stats', js: 17.8, css: 4.3 },
+  _section: { name: 'a screen to come', js: 0.3 },
+  JumpTo: { name: 'Jump to', js: 1.3, css: 0.7 },
 };
 
 export interface Part {
-  name: string;
-  files: string[];
-  /** kB */
-  limit: number;
+  /** of its chunk, as in BUDGETS */
+  chunk: string;
+  budget: Budget;
+  js: string[];
+  css: string[];
 }
 
 /** flakes-TNtkPTmK.js → flakes */
-const chunkOf = (file: string) => file.replace(/-[\w-]{8}\.js$/, '');
+export const chunkOf = (file: string) => file.replace(/-[\w-]{8}\.js$/, '');
 
 const imports = (code: string, form: RegExp) => [...code.matchAll(form)].map((m) => m[1]!);
 const STATIC = /\b(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g;
 const DYNAMIC = /\bimport\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g;
 
-/** The parts of a build, from the code of its chunks by file name. */
-export function partsOf(code: Readonly<Record<string, string>>, budgets = JS_BUDGETS): Part[] {
+/** The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]), numbers of the list m.f. */
+function cssWith(file: string, code: Readonly<Record<string, string>>): string[] {
+  const css = new Set<string>();
+  for (const from of Object.values(code)) {
+    const list = JSON.parse(/\bm\.f\s*=\s*(\[[^\]]*\])/.exec(from)?.[1] ?? '[]') as string[];
+    for (const m of from.matchAll(/\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g))
+      if (m[1] === file)
+        for (const n of m[2]!.split(',')) if (n && list[+n]?.endsWith('.css')) css.add(list[+n]!.replace(/^.*\//, ''));
+  }
+  return [...css];
+}
+
+/** The parts of a build, from the code of its chunks by file name, its CSS files and those index.html loads. */
+export function partsOf(
+  code: Readonly<Record<string, string>>,
+  sheets: readonly string[],
+  first: readonly string[],
+  budgets = BUDGETS,
+): Part[] {
   const files = Object.keys(code);
   const lazy = new Set(files.flatMap((f) => imports(code[f]!, DYNAMIC)));
   const entry = files.find((f) => chunkOf(f) === ENTRY && !lazy.has(f));
   if (!entry) throw new Error('the build has no chunk ' + ENTRY);
+  // two chunks of one name would share a budget, and one of them pass for the other
+  const named = new Map<string, string>();
+  for (const f of [entry, ...lazy]) {
+    const other = named.get(chunkOf(f));
+    if (other && other !== f) throw new Error(`${other} and ${f} have one name, so one budget: rename one`);
+    named.set(chunkOf(f), f);
+  }
   /** A chunk and all it imports, but for what is loaded already. */
   const load = (file: string, loaded: ReadonlySet<string> = new Set()) => {
     const all = new Set<string>();
@@ -72,20 +104,30 @@ export function partsOf(code: Readonly<Record<string, string>>, budgets = JS_BUD
   const shared = load(entry);
   const parts = [entry, ...[...lazy].filter((f) => !shared.has(f)).sort()].map((file) => {
     const budget = budgets[chunkOf(file)];
-    if (!budget) throw new Error(`${file} has no budget: give it one in JS_BUDGETS of scripts/size-parts.ts`);
-    return { ...budget, files: [...(file === entry ? shared : load(file, shared))] };
+    if (!budget) throw new Error(`${file} has no budget: give it one in BUDGETS of scripts/size-parts.ts`);
+    const css = file === entry ? [...first] : cssWith(file, code).filter((f) => !first.includes(f));
+    if (!!css.length !== (budget.css !== undefined))
+      throw new Error(
+        `${file} has ${css.length ? 'CSS but no budget' : 'a budget but no CSS'}: see BUDGETS of scripts/size-parts.ts`,
+      );
+    return { chunk: chunkOf(file), budget, js: [...(file === entry ? shared : load(file, shared))], css };
   });
-  const counted = new Set(parts.flatMap((p) => p.files));
-  const missed = files.filter((f) => !counted.has(f));
+  const counted = new Set(parts.flatMap((p) => [...p.js, ...p.css]));
+  const missed = [...files, ...sheets].filter((f) => !counted.has(f));
   if (missed.length) throw new Error('in no part, so in no budget: ' + missed.join(', '));
-  const chunks = new Set([entry, ...lazy].map(chunkOf));
-  const gone = Object.keys(budgets).filter((c) => !chunks.has(c));
+  const gone = Object.keys(budgets).filter((c) => !named.has(c));
   if (gone.length) throw new Error('a budget of what is not in the build: ' + gone.join(', '));
   return parts;
 }
 
-/** The parts of the build in a directory. */
-export function builtParts(dir: string): Part[] {
-  const files = readdirSync(dir).filter((f) => f.endsWith('.js'));
-  return partsOf(Object.fromEntries(files.map((f) => [f, readFileSync(`${dir}/${f}`, 'utf8')])));
+/** The parts of the build in a directory, dist/. */
+export function builtParts(dist: string): Part[] {
+  const files = readdirSync(`${dist}/assets`);
+  const js = files.filter((f) => f.endsWith('.js'));
+  const html = readFileSync(`${dist}/index.html`, 'utf8');
+  return partsOf(
+    Object.fromEntries(js.map((f) => [f, readFileSync(`${dist}/assets/${f}`, 'utf8')])),
+    files.filter((f) => f.endsWith('.css')),
+    [...html.matchAll(/\/assets\/([^"/]+\.css)"/g)].map((m) => m[1]!),
+  );
 }
