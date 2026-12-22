@@ -68,8 +68,10 @@ func seeFails(s store.JobStore) *failsSeen {
 }
 
 func (f *failsSeen) JobFail(job *model.Job, now int64, failures int, reason string) (bool, error) {
+	// told once stored: the job can be queued again from then on
+	held, err := f.JobStore.JobFail(job, now, failures, reason)
 	f.given <- failures
-	return f.JobStore.JobFail(job, now, failures, reason)
+	return held, err
 }
 
 // givenUp is the failures of the next job given up.
