@@ -38,6 +38,12 @@ func old(id int64, name string, state model.StatusValue, environ map[string]stri
 	return ranWorkflow{ID: id, Name: name, State: state, Environ: environ, PipelineNumber: 1}
 }
 
+func live(id int64, name string, state model.StatusValue) ranWorkflow {
+	w := old(id, name, state, nil)
+	w.Live = true
+	return w
+}
+
 func item(name string, environ map[string]string, deps ...string) *builder.Item {
 	var dependsOn constraint.DependsOn
 	for _, dep := range deps {
@@ -86,6 +92,8 @@ func TestPlanRestart(t *testing.T) {
 		items  []*builder.Item
 		rerun  []string
 		reused []string
+		// awaiting are those of reused that await their rerun
+		awaiting []string
 	}{
 		{
 			name: "the failed workflow and its dependents",
@@ -122,6 +130,61 @@ func TestPlanRestart(t *testing.T) {
 			items:  []*builder.Item{item("a", nil), item("b", nil), item("c", nil)},
 			rerun:  []string{"a", "b"},
 			reused: []string{"c"},
+		},
+		{
+			name:   "a live workflow is taken over, not run twice",
+			old:    []ranWorkflow{old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning), live(3, "c", model.StatusPending)},
+			items:  []*builder.Item{item("a", nil), item("b", nil), item("c", nil, "b")},
+			rerun:  []string{"a"},
+			reused: []string{"b", "c"},
+		},
+		{
+			name: "a pending dependent of a failed one, which the queue will skip, is rerun with its own",
+			old: []ranWorkflow{
+				old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning),
+				live(3, "c", model.StatusPending), live(4, "d", model.StatusPending),
+			},
+			items:  []*builder.Item{item("a", nil), item("b", nil), item("c", nil, "a"), item("d", nil, "c")},
+			rerun:  []string{"a", "c", "d"},
+			reused: []string{"b"},
+		},
+		{
+			name: "a pending one whose dependency passed since in another pipeline still runs where it is",
+			old: []ranWorkflow{
+				{ID: 1, Name: "a", State: model.StatusSuccess, PipelineNumber: 2},
+				{ID: 2, Name: "x", State: model.StatusFailure, PipelineNumber: 2},
+				{ID: 3, Name: "notify", State: model.StatusPending, PipelineNumber: 1, Live: true},
+			},
+			items: func() []*builder.Item {
+				notify := item("notify", nil, "a")
+				notify.RunsOn = []string{"failure"}
+				return []*builder.Item{item("a", nil), item("x", nil), notify}
+			}(),
+			rerun:  []string{"x"},
+			reused: []string{"a", "notify"},
+		},
+		{
+			name: "a dependent of a failed and a live workflow awaits its rerun, and so do its own",
+			old: []ranWorkflow{
+				old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning),
+				live(3, "c", model.StatusPending), old(4, "d", model.StatusSkipped, nil), old(5, "e", model.StatusSkipped, nil),
+			},
+			items: []*builder.Item{
+				item("a", nil), item("b", nil), item("c", nil, "a", "b"), item("d", nil, "c"), item("e", nil, "a"),
+			},
+			rerun:    []string{"a", "e"},
+			reused:   []string{"b", "c", "d"},
+			awaiting: []string{"c", "d"},
+		},
+		{
+			name: "one new in the config that depends on a live workflow awaits its rerun",
+			old:  []ranWorkflow{old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning)},
+			items: []*builder.Item{
+				item("a", nil), item("b", nil), item("new", nil, "b"),
+			},
+			rerun:    []string{"a"},
+			reused:   []string{"b", "new"},
+			awaiting: []string{"new"},
 		},
 		{
 			name: "a dependent only in the new config is rerun and not reused",
@@ -208,6 +271,14 @@ func TestPlanRestart(t *testing.T) {
 			}
 			assert.ElementsMatch(t, wantRerun, itemNames(plan.filter(tt.items)), "rerun")
 			assert.ElementsMatch(t, wantReused, reusedNames(plan), "reused")
+			var awaiting []string
+			for _, r := range plan.reused {
+				if r.AwaitsRerun {
+					awaiting = append(awaiting, r.Name)
+				}
+			}
+			assert.ElementsMatch(t, tt.awaiting, awaiting, "awaiting")
+			assert.Equal(t, len(tt.awaiting) > 0, plan.awaitingWarning() != nil, "warned of")
 		})
 	}
 }
@@ -326,8 +397,16 @@ func TestEffectiveWorkflows(t *testing.T) {
 		{ID: 20, Name: "test", State: model.StatusFailure},
 	}, nil)
 
+	s.On("WorkflowsByID", []int64{1, 11, 2}).Return(map[int64]*model.Workflow{11: {ID: 11, SupersededBy: 9}, 2: {ID: 2}}, nil)
+
 	effective, err := effectiveWorkflows(s, partial)
 	require.NoError(t, err)
+	for _, wf := range effective {
+		assert.Equal(t, wf.ID == 1, wf.Gone, "%d: build was deleted with its pipeline", wf.ID)
+		assert.Equal(t, wf.ID == 11, wf.SupersededBy == 9, "%d: one that passed may be restarted too", wf.ID)
+	}
+	assert.Equal(t, map[int64]int64{20: 0, 11: 9},
+		rerunRows(effective, nil, []*builder.Item{item("build", nil), item("lint", nil), item("test", nil)}))
 
 	got := make(map[int64]int64)
 	for _, wf := range effective {

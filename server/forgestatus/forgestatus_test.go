@@ -139,6 +139,21 @@ func (s *fakeStore) WorkflowList(p *model.Pipeline) ([]*model.Workflow, error) {
 	return out, nil
 }
 
+func (s *fakeStore) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byID := make(map[int64]*model.Workflow)
+	for _, workflows := range s.workflows {
+		for _, w := range workflows {
+			if slices.Contains(ids, w.ID) {
+				c := *w
+				byID[w.ID] = &c
+			}
+		}
+	}
+	return byID, nil
+}
+
 // set puts the pipeline in the store with the workflows in the states given.
 func (s *fakeStore) set(pipelineID int64, status model.StatusValue, states ...model.StatusValue) {
 	s.mu.Lock()
@@ -1070,4 +1085,29 @@ func TestAuthRefusalNotRecorded(t *testing.T) {
 	idle(t, s)
 	assert.Equal(t, []model.StatusValue{model.StatusSuccess}, up.Taken(100))
 	assert.Equal(t, "success", st.recorded(100))
+}
+
+func TestSupersededNow(t *testing.T) {
+	s, st, _ := newTestSender(t, fastPolicy)
+	st.set(1, model.StatusRunning, model.StatusSuccess)
+	read := *st.workflows[1][0]
+	assert.False(t, s.supersededNow(&read))
+	st.mu.Lock()
+	st.workflows[1][0].SupersededBy = 2
+	st.mu.Unlock()
+	assert.True(t, s.supersededNow(&read), "restarted since it was read, though it passed")
+}
+
+// A workflow restarted in another pipeline has its status from there: this
+// pipeline sends none for it, not even one it was still trying to send.
+func TestSupersededNotSent(t *testing.T) {
+	s, st, ff := newTestSender(t, fastPolicy)
+	st.set(1, model.StatusRunning, model.StatusFailure, model.StatusSuccess)
+	st.mu.Lock()
+	st.workflows[1][0].SupersededBy = 2
+	st.mu.Unlock()
+	s.Pipeline(1)
+	idle(t, s)
+	assert.Empty(t, ff.Taken(100))
+	assert.Equal(t, []model.StatusValue{model.StatusSuccess}, ff.Taken(101))
 }

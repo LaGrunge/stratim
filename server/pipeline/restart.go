@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -43,6 +44,9 @@ func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 // workflows which failed, plus every workflow depending on them. The workflows
 // that are not rerun are left out of the new pipeline, and dependencies on
 // them count as finished with the state they had in the old pipeline.
+//
+// The old pipeline may still run: its workflows not ended run on there, are
+// taken over, and the new pipeline ends once they ended too (WorkflowEnd).
 func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 	return restart(ctx, store, lastPipeline, user, repo, envs, true)
 }
@@ -60,7 +64,12 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 
 	var oldWorkflows []ranWorkflow
+	var laterRuns map[string][]*model.Workflow
 	if failedOnly {
+		if !restarting.start(lastPipeline.ID) {
+			return nil, &ErrConflict{Msg: "the failed workflows of this pipeline are being restarted already"}
+		}
+		defer restarting.done(lastPipeline.ID)
 		oldWorkflows, err = effectiveWorkflows(store, lastPipeline)
 		if err != nil {
 			msg := fmt.Sprintf("failure to get workflows of pipeline %s#%d", repo.FullName, lastPipeline.Number)
@@ -69,10 +78,25 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		}
 		states := make([]model.StatusValue, 0, len(oldWorkflows))
 		for _, wf := range oldWorkflows {
-			states = append(states, wf.State)
+			if wf.PipelineNumber != lastPipeline.Number && !wf.reused().Restartable(lastPipeline.Status) {
+				continue
+			}
+			states = append(states, wf.outcome())
 		}
 		if !model.CanRestartFailed(lastPipeline.Status, states) {
-			return nil, &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or is not finished"}
+			return nil, &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
+		}
+		if lastPipeline.Status == model.StatusRunning && lastPipeline.Event == model.EventDeploy {
+			// the forge shows the state of the deployment, one for all workflows
+			return nil, &ErrConflict{Msg: "a deployment can be restarted once it ended"}
+		}
+		var by int64
+		by, laterRuns, err = restartedBy(store, repo, oldWorkflows)
+		if err != nil {
+			return nil, err
+		}
+		if by != 0 {
+			return nil, &ErrConflict{Msg: fmt.Sprintf("failed workflows of this pipeline were restarted in pipeline #%d, which has not ended: restart the failed workflows of that one, or cancel it first", by)}
 		}
 	}
 
@@ -175,14 +199,130 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		return fail(err, fmt.Sprintf("failure to createPipelineItems for %s", repo.FullName))
 	}
 
+	var superseded map[int64]int64
+	if failedOnly {
+		// from now on their statuses are the new pipeline's to tell
+		superseded = rerunRows(oldWorkflows, laterRuns, pipelineItems)
+		won, err := store.WorkflowsSupersede(superseded, newPipeline.Number)
+		if err != nil {
+			return fail(err, fmt.Sprintf("failure to mark the restarted workflows of %s#%d", repo.FullName, lastPipeline.Number))
+		}
+		if !won {
+			conflict := &ErrConflict{Msg: "the failed workflows were restarted in another pipeline at the same time"}
+			if _, err := fail(conflict, ""); err != nil {
+				return nil, err
+			}
+			return nil, conflict
+		}
+	}
+
 	publishPipeline(ctx, newPipeline, repo)
 
 	startedPipeline, err := startWithDepStatus(ctx, forge, store, newPipeline, user, repo, pipelineItems, depStatus)
 	if err != nil {
+		if sErr := store.WorkflowsSupersedeUndo(superseded, newPipeline.Number); sErr != nil {
+			log.Error().Err(sErr).Msgf("cannot give the workflows of %s#%d their statuses back", repo.FullName, lastPipeline.Number)
+		}
 		return fail(err, fmt.Sprintf("failure to start pipeline for %s", repo.FullName))
 	}
 
 	return startedPipeline, nil
+}
+
+// inProgress are the pipelines whose failed workflows are being restarted: of
+// two restarts at once, the second is refused, not made twice.
+type inProgress struct {
+	mu  sync.Mutex
+	ids map[int64]struct{}
+}
+
+var restarting = inProgress{ids: make(map[int64]struct{})}
+
+func (p *inProgress) start(id int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.ids[id]; ok {
+		return false
+	}
+	p.ids[id] = struct{}{}
+	return true
+}
+
+func (p *inProgress) done(id int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.ids, id)
+}
+
+// restartedBy is the number of a pipeline, not ended, that restarted one of
+// the workflows, or restarted it from a restart of it; 0 if there is none.
+// Later are the runs of each workflow, by key, in the restarts that ended.
+func restartedBy(_store store.Store, repo *model.Repo, workflows []ranWorkflow) (by int64, later map[string][]*model.Workflow, _ error) {
+	type restart struct {
+		ended     bool
+		workflows []*model.Workflow
+	}
+	restarts := make(map[int64]*restart)
+	load := func(number int64) (*restart, error) {
+		if r, ok := restarts[number]; ok {
+			return r, nil
+		}
+		r := &restart{ended: true}
+		p, err := _store.GetPipelineNumber(repo, number)
+		if err == nil {
+			r.ended = p.Status.IsDone()
+			r.workflows, err = _store.WorkflowList(p)
+		}
+		if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
+			return nil, err
+		}
+		restarts[number] = r
+		return r, nil
+	}
+
+	later = make(map[string][]*model.Workflow)
+	for _, wf := range workflows {
+		// each restart is newer than the one before: the chain ends
+		for number, last := wf.SupersededBy, int64(0); number > last; {
+			r, err := load(number)
+			if err != nil {
+				return 0, nil, err
+			}
+			if !r.ended {
+				return number, nil, nil
+			}
+			last, number = number, 0
+			for _, run := range r.workflows {
+				if workflowKey(run.Name, run.Environ) == wf.key() {
+					later[wf.key()] = append(later[wf.key()], run)
+					number = run.SupersededBy
+				}
+			}
+		}
+	}
+	return 0, later, nil
+}
+
+// rerunRows are the workflows the items run again, and their later runs, by id
+// with the superseded_by each was read with.
+func rerunRows(old []ranWorkflow, later map[string][]*model.Workflow, items []*builder.Item) map[int64]int64 {
+	keys := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		keys[workflowKey(item.Workflow.Name, item.Workflow.Environ)] = struct{}{}
+	}
+	rows := make(map[int64]int64)
+	for _, wf := range old {
+		if _, ok := keys[wf.key()]; !ok {
+			continue
+		}
+		if wf.ID != 0 && !wf.Gone {
+			rows[wf.ID] = wf.SupersededBy
+		}
+		for _, run := range later[wf.key()] {
+			rows[run.ID] = run.SupersededBy
+		}
+	}
+	return rows
 }
 
 // failRestartedPipeline ends a restarted pipeline that could not be set up

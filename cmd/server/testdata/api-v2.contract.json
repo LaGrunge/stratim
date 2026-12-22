@@ -2627,6 +2627,12 @@
         "repo_id": {
           "type": "integer"
         },
+        "reused": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ReusedView"
+          }
+        },
         "source_branch": {
           "type": "string"
         },
@@ -3000,6 +3006,26 @@
         },
         "reason": {
           "type": "string"
+        }
+      }
+    },
+    "ReusedView": {
+      "type": "object",
+      "properties": {
+        "awaits_rerun": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "workflow_id": {
+          "type": "integer"
         }
       }
     },
@@ -3530,6 +3556,9 @@
         },
         "stopping_since": {
           "type": "string"
+        },
+        "superseded_by": {
+          "type": "integer"
         }
       }
     }

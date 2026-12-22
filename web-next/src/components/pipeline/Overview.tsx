@@ -15,8 +15,9 @@
 // The overview of a pipeline (the page without an open step): the first
 // cause, the steps running now, what else needs attention, the workflows, run
 // details and the runs of its pull request or branch.
+import { Link } from '@tanstack/react-router';
 import { memo, useEffect, useRef } from 'react';
-import type { Cause, PipelineSummary, Step, Workflow } from '../../lib/api/types';
+import type { Cause, PipelineSummary, Reused, Step, Workflow } from '../../lib/api/types';
 import {
   agentNote,
   clock,
@@ -28,6 +29,7 @@ import {
   type AttentionGroup,
   kindOf,
 } from '../../lib/model/pipeline';
+import { repoParams } from '../../lib/model/pipelines';
 import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
@@ -74,6 +76,9 @@ export function Overview({
             now={w.status === 'running' ? now : 0}
             sel={w.id === highlight}
           />
+        ))}
+        {(p.reused ?? []).filter(notPassed).map((r) => (
+          <ReusedRow key={`${r.workflow_id}-${r.name}`} r={r} repo={p.repo} />
         ))}
       </div>
     </section>
@@ -123,16 +128,53 @@ export function Overview({
 /** A pipeline that failed with no failed step: the error a workflow tells, or that none ran. */
 function FailedWithoutStep({ p }: { p: PipelineSummary }) {
   const w = p.workflows.find((w) => w.error);
+  const taken = w ? undefined : p.reused?.find(notPassed);
   const k = kindOf(p.status);
   return (
     <section className="cause nostep" data-testid="failed-without-step">
       <div className="lab">
         <Glyph kind={k === 'killed' ? 'killed' : 'fail'} size={14} />
-        <b>{k === 'killed' ? 'Killed before any step failed' : 'Failed before any step ran'}</b>
+        <b>
+          {k === 'killed'
+            ? 'Killed before any step failed'
+            : taken
+              ? taken.awaits_rerun
+                ? 'Not all workflows ran: restart the failed ones once more'
+                : 'Failed in a workflow of another pipeline'
+              : 'Failed before any step ran'}
+        </b>
         {w && <span>in {w.name}</span>}
+        {taken && <span>{taken.name}</span>}
       </div>
       {w?.error && <p className="mono">{w.error}</p>}
     </section>
+  );
+}
+
+/** Taken over and not passed yet: what the pipeline waits for, or failed on. */
+const notPassed = (r: Reused) => r.awaits_rerun || (r.status !== 'success' && r.status !== 'skipped');
+
+/** A workflow a restart took over: where it runs or ran. */
+function ReusedRow({ r, repo }: { r: Reused; repo: string }) {
+  const inner = (
+    <>
+      <Glyph kind={kindOf(r.status)} size={16} />
+      <span className="nm">{r.name}</span>
+      <span className="tag">
+        {r.awaits_rerun ? 'awaits another restart' : r.pipeline_number ? `in #${r.pipeline_number}` : r.status}
+      </span>
+    </>
+  );
+  if (!r.pipeline_number) return <div className="row">{inner}</div>;
+  return (
+    <Link
+      className="row"
+      to="/r/$owner/$repo/p/$number"
+      params={{ ...repoParams(repo), number: String(r.pipeline_number) }}
+      data-testid="reused-workflow"
+    >
+      {inner}
+    </Link>
   );
 }
 
@@ -201,6 +243,7 @@ const WorkflowRow = memo(function WorkflowRow({
         {w.name}
       </span>
       {w.stopping && <span className="tag">stopping</span>}
+      {w.superseded_by && <span className="tag">restarted in #{w.superseded_by}</span>}
       <span className="st" aria-hidden="true">
         {w.steps.map((s) => {
           const k = stepKind(s);

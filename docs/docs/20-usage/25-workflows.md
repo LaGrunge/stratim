@@ -165,6 +165,12 @@ When one workflow out of many fails, for example because of a flaky test or a ne
 
 The other workflows of the configuration are not run again; a workflow that is no longer in the configuration is left out. The new pipeline links to the one it was restarted from and lists the workflows it took over with the pipeline each of them ran in, where their logs are. This list is recorded when the restart is created: deleting an earlier pipeline does not change what a later restart takes over, it only removes the logs of the workflows that ran in it. In the forge their statuses stay as they are, so a commit turns green once the restarted workflows pass.
 
+You don't have to wait for the pipeline to end: as soon as one of its workflows failed, **Restart failed** runs it again at once in a new pipeline, while the other workflows run on in the old one. They are neither stopped nor run twice: the new pipeline takes them over, ends only once they ended too, and passes only if they pass. If you cancel the old pipeline meanwhile, they count as not passed. The restart itself does not cancel the old pipeline even if the repository cancels previous pipelines; a new push cancels both.
+
+- A workflow that depends on both a failed and a running workflow cannot run in the new pipeline yet. The new pipeline shows a warning that names it and ends failed; restart its failed workflows once more to run it.
+- While the new pipeline runs, no failed workflow can be restarted from the old one: restart the ones that fail meanwhile from the new one, which took them over, or cancel it first.
+- A deployment can only be restarted once it ended.
+
 A workflow is the smallest unit that can be restarted: all its steps run again from the start, as the workspace of the failed run is gone.
 
 A dependency on a workflow that is not run again counts with the status it finished with. That status also gates `when: status` filters, so a workflow that only runs on failure is skipped again once the restarted workflows pass.

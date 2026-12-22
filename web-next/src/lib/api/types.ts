@@ -91,7 +91,11 @@ export type PipelineSummary = Pipeline & {
   workflows: Workflow[];
   errors?: PipelineErrorView[];
   errors_total?: number;
+  reused?: Reused[];
 };
+
+/** G.ReusedView: a workflow a restart took over from the pipeline it runs or ran in. */
+export type Reused = Req<Omit<G.ReusedView, 'status'>, 'name'> & { status: Status };
 
 /** G.PipelineErrorView: an error or a warning of a pipeline itself. */
 export type PipelineErrorView = Req<G.PipelineErrorView, 'type' | 'message'>;

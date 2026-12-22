@@ -8680,6 +8680,13 @@ const docTemplate = `{
                 "repo_id": {
                     "type": "integer"
                 },
+                "reused": {
+                    "description": "Reused are the workflows a restart of the failed ones took over from\nearlier pipelines.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ReusedView"
+                    }
+                },
                 "source_branch": {
                     "type": "string"
                 },
@@ -9537,9 +9544,37 @@ const docTemplate = `{
                 }
             }
         },
+        "ReusedView": {
+            "type": "object",
+            "properties": {
+                "awaits_rerun": {
+                    "description": "AwaitsRerun: it depends on a workflow that runs again, but could not run\nwith it, as one it depends on still ran elsewhere: another restart of\nthe failed workflows, once the pipeline ended, runs it.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pipeline_number": {
+                    "description": "PipelineNumber is the number of the pipeline it ran in, or runs in.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is as the pipeline last read it: of one not ended, pending or\nrunning; the pipeline ends once each ended, and counts them.",
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "description": "WorkflowID is its id in that pipeline; none for one new in the config\nthat awaits its first run.",
+                    "type": "integer"
+                }
+            }
+        },
         "ReusedWorkflow": {
             "type": "object",
             "properties": {
+                "awaits_rerun": {
+                    "description": "AwaitsRerun: it depends on a workflow that runs again, but could not run\nwith it, as it had not ended itself, or depends on one that had not.\nHowever it ends in its own pipeline, it did not pass after the rerun:\nanother restart runs it.",
+                    "type": "boolean"
+                },
                 "axis_id": {
                     "type": "integer"
                 },
@@ -10481,6 +10516,10 @@ const docTemplate = `{
                 },
                 "stopping_since": {
                     "type": "string"
+                },
+                "superseded_by": {
+                    "description": "SupersededBy is the number of the pipeline that restarted it, once one\ndid: its commit status is that pipeline's from then on.",
+                    "type": "integer"
                 }
             }
         },
@@ -11077,6 +11116,10 @@ const docTemplate = `{
                 "status_note": {
                     "description": "StatusNote is a short note on the workflow its forge shows with the\nstatus, if it shows any (forge.Capabilities): a forge that took a\nstatus is sent it again when its note changes.",
                     "type": "string"
+                },
+                "superseded_by": {
+                    "description": "SupersededBy is the number of the pipeline that restarted this workflow,\n0 if none did: its status is that pipeline's to tell the forge from then\non. It has its own writer, WorkflowsSupersede.",
+                    "type": "integer"
                 }
             }
         }

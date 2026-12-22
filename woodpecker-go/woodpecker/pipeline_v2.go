@@ -162,9 +162,23 @@ type WorkflowView struct {
 	Agent *AgentView `json:"agent,omitempty"`
 	// Stopping: its pipeline was canceled, at StoppingSince, and its agent has
 	// not ended it yet.
-	Stopping      bool       `json:"stopping,omitempty"`
-	StoppingSince time.Time  `json:"stopping_since,omitzero"`
-	Steps         []StepView `json:"steps"`
+	Stopping      bool      `json:"stopping,omitempty"`
+	StoppingSince time.Time `json:"stopping_since,omitzero"`
+	// SupersededBy is the number of the pipeline that restarted it, if one did.
+	SupersededBy int64      `json:"superseded_by,omitempty"`
+	Steps        []StepView `json:"steps"`
+}
+
+// ReusedView is a workflow a restart of the failed ones took over from the
+// pipeline it ran in, or still runs in: the restart ends once each ended.
+type ReusedView struct {
+	WorkflowID     int64  `json:"workflow_id,omitempty"`
+	Name           string `json:"name"`
+	PipelineNumber int64  `json:"pipeline_number,omitempty"`
+	Status         string `json:"status"`
+	// AwaitsRerun: it depends on a workflow that runs again but could not run
+	// with it: another restart of the failed workflows runs it.
+	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
 }
 
 // AgentView is the agent of a workflow; without a name once it is gone, or
@@ -185,6 +199,8 @@ type PipelineSummary struct {
 	Errors      []PipelineErrorView `json:"errors,omitempty"`
 	ErrorsTotal int                 `json:"errors_total,omitempty"`
 	Workflows   []WorkflowView      `json:"workflows"`
+	// Reused are the workflows a restart of the failed ones took over.
+	Reused []ReusedView `json:"reused,omitempty"`
 }
 
 // PipelineErrorView is an error or a warning of a pipeline itself: its config

@@ -127,6 +127,7 @@ func defaultStep(state model.StatusValue) *model.Step {
 func TestRPCUpdate(t *testing.T) {
 	t.Run("happy path", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -160,6 +161,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("the steps of the workflow cannot be listed", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -189,6 +191,7 @@ func TestRPCUpdate(t *testing.T) {
 		// Cancel kills the pipeline at once but leaves a running workflow and
 		// its pending steps to the agent, whose finalizers run after it.
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -219,6 +222,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("a step that ends has its tests read, queued before its end is written", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -267,6 +271,7 @@ func TestRPCUpdate(t *testing.T) {
 	} {
 		t.Run("the jobs of a step's end: "+c.name, func(t *testing.T) {
 			mockStore := store_mocks.NewMockStore(t)
+			mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 			mockLogStore := log_mocks.NewMockService(t)
 			origLogStore := server.Config.Services.LogStore
 			server.Config.Services.LogStore = mockLogStore
@@ -317,6 +322,7 @@ func TestRPCUpdate(t *testing.T) {
 		// When the workflow is already finished, a step update that moves the
 		// step to a terminal state (e.g. reporting exit code) should be allowed.
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -352,6 +358,7 @@ func TestRPCUpdate(t *testing.T) {
 		// When the workflow is already finished, a step update that would keep
 		// the step in a non-terminal state (e.g. just started, no exit) is rejected.
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusSuccess) // finished
@@ -373,6 +380,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject step update when workflow blocked", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusBlocked)
 		workflow := defaultWorkflow(model.StatusBlocked)
@@ -393,6 +401,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject step belongs to different pipeline", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusRunning)
@@ -418,6 +427,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject agent from wrong org", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
 		repo := defaultRepo() // org 100
 		pipeline := defaultPipeline(model.StatusRunning)
@@ -440,6 +450,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject invalid workflow ID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
@@ -449,6 +460,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject nonexistent workflow", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("WorkflowLoad", int64(999)).Return(nil, errors.New("not found"))
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -460,6 +472,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject nonexistent step UUID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusRunning)
@@ -478,6 +491,7 @@ func TestRPCUpdate(t *testing.T) {
 
 	t.Run("reject missing agent metadata", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusRunning)
 
@@ -496,6 +510,7 @@ func TestRPCUpdate(t *testing.T) {
 func TestRPCInit(t *testing.T) {
 	t.Run("happy path - pending pipeline", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		repo := defaultRepo()
 		pipeline := defaultPipeline(model.StatusPending)
@@ -523,6 +538,7 @@ func TestRPCInit(t *testing.T) {
 
 	t.Run("happy path - already running pipeline", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		repo := defaultRepo()
 		pipeline := defaultPipeline(model.StatusRunning) // another workflow already started it
@@ -548,6 +564,7 @@ func TestRPCInit(t *testing.T) {
 	// if still pending; the subscribers get the pipeline as it is.
 	t.Run("a cancel claimed meanwhile stays", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		workflow := defaultWorkflow(model.StatusPending)
 		reads := 0
 		mockStore.EXPECT().GetPipeline(int64(20)).RunAndReturn(func(int64) (*model.Pipeline, error) {
@@ -577,6 +594,7 @@ func TestRPCInit(t *testing.T) {
 
 	t.Run("reject workflow already finished", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusSuccess)
@@ -595,6 +613,7 @@ func TestRPCInit(t *testing.T) {
 
 	t.Run("reject workflow blocked", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusBlocked)
@@ -613,6 +632,7 @@ func TestRPCInit(t *testing.T) {
 
 	t.Run("reject agent wrong org", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusPending)
@@ -632,6 +652,7 @@ func TestRPCInit(t *testing.T) {
 
 	t.Run("reject invalid workflow ID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
@@ -679,6 +700,7 @@ func TestRPCDoneQueueStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mockStore := store_mocks.NewMockStore(t)
+			mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 			mockQueue := queue_mocks.NewMockQueue(t)
 			mockLogStore := log_mocks.NewMockService(t)
 			origLogStore := server.Config.Services.LogStore
@@ -695,7 +717,7 @@ func TestRPCDoneQueueStatus(t *testing.T) {
 			mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 			mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 			mockStore.On("WorkflowFinish", mock.Anything).Return(true, nil)
-			mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{}, nil)
+			mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{{ID: 30, State: model.StatusSuccess}}, nil)
 			mockStore.On("PipelineFinish", mock.Anything).Return(true, nil)
 			mockStore.On("AgentUpdate", mock.Anything).Return(nil)
 			// an unexpected call to the mocked queue fails the test
@@ -718,6 +740,7 @@ func TestRPCDoneQueueStatus(t *testing.T) {
 func TestRPCDone(t *testing.T) {
 	t.Run("happy path", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockQueue := queue_mocks.NewMockQueue(t)
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
@@ -736,7 +759,7 @@ func TestRPCDone(t *testing.T) {
 		mockStore.On("GetRepo", int64(10)).Return(repo, nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("WorkflowFinish", mock.Anything).Return(true, nil)
-		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{}, nil)
+		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{{ID: 30, State: model.StatusSuccess}}, nil)
 		mockStore.On("PipelineFinish", mock.Anything).Return(true, nil)
 		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
 		mockQueue.On("Done", mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -750,6 +773,7 @@ func TestRPCDone(t *testing.T) {
 
 	t.Run("skipped last workflow keeps pipeline finish time", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockQueue := queue_mocks.NewMockQueue(t)
 
 		agent := defaultAgent()
@@ -787,6 +811,7 @@ func TestRPCDone(t *testing.T) {
 
 	t.Run("reject workflow already finished", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusSuccess)
 		workflow := defaultWorkflow(model.StatusSuccess)
@@ -810,6 +835,7 @@ func TestRPCDone(t *testing.T) {
 	// they.
 	t.Run("workflow already finished ends its steps and pipeline", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		stored := defaultWorkflow(model.StatusSuccess)
@@ -860,6 +886,7 @@ func TestRPCDone(t *testing.T) {
 	// not end.
 	t.Run("workflow already finished with a sibling running", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		pipeline := defaultPipeline(model.StatusRunning)
 		stored := defaultWorkflow(model.StatusSuccess)
 		sibling := &model.Workflow{ID: 31, PipelineID: 20, State: model.StatusRunning}
@@ -884,6 +911,7 @@ func TestRPCDone(t *testing.T) {
 
 	t.Run("reject workflow blocked", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusBlocked)
@@ -903,6 +931,7 @@ func TestRPCDone(t *testing.T) {
 
 	t.Run("reject agent wrong org", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
 		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusRunning)
@@ -923,6 +952,7 @@ func TestRPCDone(t *testing.T) {
 
 	t.Run("reject invalid workflow ID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
@@ -949,6 +979,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("happy path: step running, pipeline running", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -991,6 +1022,7 @@ func TestRPCLog(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				mockStore := store_mocks.NewMockStore(t)
+				mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 				mockLogStore := log_mocks.NewMockService(t)
 				origLogStore := server.Config.Services.LogStore
 				server.Config.Services.LogStore = mockLogStore
@@ -1019,6 +1051,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("allow: step finished but pipeline still running (logs draining)", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -1051,6 +1084,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("allow: step running even though pipeline finished stale (step takes priority)", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -1080,6 +1114,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("allow: pipeline finished recently — within drain window", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -1109,6 +1144,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject: pipeline finished stale and step not running", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := stalePipeline(model.StatusSuccess)
 		step := defaultStep(model.StatusSuccess)
@@ -1133,6 +1169,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject: pipeline failed stale and step not running", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := stalePipeline(model.StatusFailure)
 		step := defaultStep(model.StatusFailure)
@@ -1156,6 +1193,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject: step pending (not running), pipeline not running, outside drain window", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := stalePipeline(model.StatusKilled)
 		step := defaultStep(model.StatusPending)
@@ -1180,6 +1218,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject: step already succeeded, pipeline succeeded stale", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := stalePipeline(model.StatusSuccess)
 		step := defaultStep(model.StatusSuccess)
@@ -1203,6 +1242,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject: step killed, pipeline killed stale", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := defaultAgent()
 		pipeline := stalePipeline(model.StatusKilled)
 		step := defaultStep(model.StatusKilled)
@@ -1226,6 +1266,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject mismatched step UUID in log entry", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -1258,6 +1299,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject agent wrong org", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
 		pipeline := defaultPipeline(model.StatusRunning)
 		step := defaultStep(model.StatusRunning)
@@ -1281,6 +1323,7 @@ func TestRPCLog(t *testing.T) {
 
 	t.Run("reject nonexistent step UUID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("StepByUUID", "nonexistent").Return(nil, errors.New("not found"))
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1297,6 +1340,7 @@ func TestRPCLog(t *testing.T) {
 func TestRPCExtend(t *testing.T) {
 	t.Run("reject agent wrong org via permission check", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
 		workflow := defaultWorkflow(model.StatusRunning)
 		pipeline := defaultPipeline(model.StatusRunning)
@@ -1320,6 +1364,7 @@ func TestRPCExtend(t *testing.T) {
 func TestRPCWait(t *testing.T) {
 	t.Run("reject agent wrong org", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
 		workflow := defaultWorkflow(model.StatusRunning)
 		pipeline := defaultPipeline(model.StatusRunning)
@@ -1359,6 +1404,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		)
 
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -1421,6 +1467,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		)
 
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
@@ -1483,6 +1530,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		)
 
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockLogStore := log_mocks.NewMockService(t)
 		origLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore

@@ -123,6 +123,7 @@ type Store interface {
 	GetRepo(id int64) (*model.Repo, error)
 	GetUser(id int64) (*model.User, error)
 	WorkflowList(pipeline *model.Pipeline) ([]*model.Workflow, error)
+	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
 	ForgeStatusSet(status *model.ForgeStatus) error
 	ForgeStatusCandidates(since, before int64, limit int) ([]*model.ForgeStatusCandidate, error)
 }
@@ -466,6 +467,17 @@ func refusedForAuth(err error) bool {
 	return ok && statusErr.Auth
 }
 
+// supersededNow tells whether a workflow that ended was restarted in
+// another pipeline since it was read: the requests before it may have taken
+// long. One that cannot be read is sent.
+func (s *Sender) supersededNow(w *model.Workflow) bool {
+	if !w.State.IsDone() {
+		return false
+	}
+	rows, err := s.store.WorkflowsByID(w.ID)
+	return err == nil && rows[w.ID] != nil && rows[w.ID].SupersededBy != 0
+}
+
 // sync sends the statuses of the marked workflows of the pipeline. It
 // returns the workflows to try again, and how long a forge asked to wait.
 // For resent statuses, turn is the turn of the first request.
@@ -502,6 +514,13 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 	requested := false
 	for _, w := range l.marked(todo) {
 		seen[w.ID] = true
+		if w.SupersededBy != 0 {
+			// restarted in another pipeline, which tells its status: this one
+			// would land over it
+			delete(p.failing, w.ID)
+			s.done(w.ID, taken)
+			continue
+		}
 		value := model.ForgeStatusValue(l.pipeline.Event, w.State, l.pipeline.Status, w.StatusNote)
 		if s.sentValue(w.ID) == value {
 			s.done(w.ID, taken)
@@ -522,6 +541,11 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 		}
 		if todo.resend && s.paced != nil {
 			s.paced(turn)
+		}
+		if s.supersededNow(w) {
+			delete(p.failing, w.ID)
+			s.done(w.ID, taken)
+			continue
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, s.policy.Attempt)
 		err := l.forge.Status(ctx, l.user, l.repo, l.pipeline, w)

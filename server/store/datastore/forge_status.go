@@ -74,7 +74,8 @@ func (s storage) ForgeStatusCandidates(since, before int64, limit int) ([]*model
 		Join("INNER", []string{"pipelines", "p"}, "p.id = w.pipeline_id").
 		Join("LEFT", []string{"forge_statuses", "f"}, "f.workflow_id = w.id").
 		Select("w.id AS workflow_id, w.pipeline_id, w.state, w.status_note, p.event AS pipeline_event, p.status AS pipeline_status, COALESCE(f.value, '') AS value").
-		Where("w.id >= ? AND w.pipeline_id >= ?", low, first)
+		// one restarted elsewhere has its status from there
+		Where("w.id >= ? AND w.pipeline_id >= ? AND w.superseded_by = 0", low, first)
 	if before > 0 {
 		q = q.And("w.id < ?", before)
 	}

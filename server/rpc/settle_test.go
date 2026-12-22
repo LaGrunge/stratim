@@ -61,6 +61,7 @@ func TestCanceledWorkflowSettledAfterLease(t *testing.T) {
 	workflow := defaultWorkflow(model.StatusRunning)
 
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 	mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{stopped, finalizer, unstarted}, nil)
 	settled := make(chan *model.Workflow, 1)
@@ -118,6 +119,7 @@ func TestServerSettlesCanceledWorkflow(t *testing.T) {
 
 	workflow := defaultWorkflow(model.StatusRunning)
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 	mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{}, nil)
 	settled := make(chan *model.Workflow, 1)
@@ -158,6 +160,7 @@ func TestServerSettlesCanceledWorkflow(t *testing.T) {
 // pipeline alone.
 func TestSettleWithAnotherWorkflowRunning(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 	mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{}, nil)
 	mockStore.On("WorkflowFinish", mock.Anything).Return(true, nil).Once()
@@ -179,6 +182,7 @@ func TestSettleWithAnotherWorkflowRunning(t *testing.T) {
 func TestSettleAndDoneRace(t *testing.T) {
 	t.Run("settle after Done", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{{ID: 41, State: model.StatusRunning, Started: 1}}, nil)
 		mockStore.On("WorkflowFinish", mock.Anything).Return(false, nil).Once()
@@ -191,6 +195,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 
 	t.Run("Done after settle", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockQueue := queue_mocks.NewMockQueue(t)
 		// running when Done reads it, the settle's end when read again
 		settled := false
@@ -217,6 +222,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 
 	t.Run("Done of a workflow swept", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockQueue := queue_mocks.NewMockQueue(t)
 		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusKilled), nil)
 		mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{}, nil)
@@ -239,6 +245,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 // makes safe. Nothing else is written, the queue keeps it.
 func TestDoneEndNotWritten(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockQueue := queue_mocks.NewMockQueue(t)
 	mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 	mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{{ID: 41, State: model.StatusRunning, Started: 1}}, nil)
@@ -261,6 +268,7 @@ func TestDoneEndNotWritten(t *testing.T) {
 // its pipeline stays killed and is not counted as ended now.
 func TestDoneAfterCancelKeepsPipelineKilled(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockQueue := queue_mocks.NewMockQueue(t)
 	workflow := defaultWorkflow(model.StatusRunning)
 	mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
@@ -287,6 +295,7 @@ func TestDoneAfterCancelKeepsPipelineKilled(t *testing.T) {
 // agent's WaitKilled finds it so, and stops the finalizers.
 func TestWaitKilledWorkflowEndedInStore(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 	mockStore.On("GetPipeline", int64(20)).Return(killedPipeline(), nil)
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -348,6 +357,7 @@ func (r *recordedStatuses) Workflow(_, workflowID int64) {
 func TestInitMarksStatusesThroughTheEnd(t *testing.T) {
 	for _, event := range []model.WebhookEvent{model.EventPush, model.EventDeploy} {
 		mockStore := store_mocks.NewMockStore(t)
+		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		pipeline := defaultPipeline(model.StatusRunning)
 		pipeline.Event = event
 		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusPending), nil)
@@ -378,6 +388,7 @@ func TestInitMarksStatusesThroughTheEnd(t *testing.T) {
 // the agent.
 func TestWaitWorkflowHeldLater(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 	mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -419,6 +430,7 @@ func TestWaitWorkflowHeldLater(t *testing.T) {
 // its agent canceled: it stops.
 func TestWaitWorkflowEndedNotHeld(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
+	mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 	mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)

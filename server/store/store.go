@@ -247,7 +247,18 @@ type Store interface {
 	WorkflowsReplace(*model.Pipeline, []*model.Workflow) error
 	WorkflowLoad(int64) (*model.Workflow, error)
 	WorkflowByStep(*model.Step) (*model.Workflow, error)
+	// WorkflowUpdate writes a workflow whole but for superseded_by.
 	WorkflowUpdate(*model.Workflow) error
+	// WorkflowsByID are the workflows with the ids that exist, by id, without
+	// their steps.
+	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
+	// WorkflowsSupersede writes that the pipeline with the number by restarted
+	// the workflows, given by id with the superseded_by each was read with: all
+	// of them, or none and false if another restart wrote one meanwhile.
+	WorkflowsSupersede(was map[int64]int64, by int64) (bool, error)
+	// WorkflowsSupersedeUndo gives the workflows by restarted what they had
+	// before it.
+	WorkflowsSupersedeUndo(was map[int64]int64, by int64) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never
@@ -271,9 +282,17 @@ type Store interface {
 	// PipelineStart writes a pipeline's start (status, started) if it still
 	// is pending.
 	PipelineStart(*model.Pipeline) (bool, error)
-	// PipelineFinish writes a pipeline's end (status, finished) if it still
-	// is pending or running.
+	// PipelineFinish writes a pipeline's end (status, finished, and the
+	// workflows it took over if any) if it still is pending or running.
 	PipelineFinish(*model.Pipeline) (bool, error)
+	// RestartsTakingOver are the restarts of failed workflows, of the repo and
+	// newer than the pipeline afterID, that may have taken over workflows not
+	// ended: only their ids, numbers, statuses and reused workflows.
+	RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, error)
+	// PipelineReusedUpdate writes the workflows a pipeline took over if it
+	// still is pending or running, or was canceled; one stored as ended stays
+	// so.
+	PipelineReusedUpdate(*model.Pipeline) (bool, error)
 	// PipelineCancel writes a pipeline's cancel (status, finished,
 	// cancel_info) if it still is pending, running or blocked: of two
 	// cancels, or a cancel and an end, one wins.

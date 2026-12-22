@@ -15,6 +15,9 @@
 package datastore
 
 import (
+	"maps"
+	"slices"
+
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -192,6 +195,56 @@ func (s storage) WorkflowByStep(step *model.Step) (*model.Workflow, error) {
 
 func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Update(workflow))
+		// superseded_by has its own writer: a copy read before must not clear it
+		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Omit("superseded_by").Update(workflow))
 	})
+}
+
+func (s storage) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
+	byID := make(map[int64]*model.Workflow, len(ids))
+	if len(ids) == 0 {
+		return byID, nil
+	}
+	return byID, s.engine.In("id", ids).Find(&byID)
+}
+
+func (s storage) WorkflowsSupersede(was map[int64]int64, by int64) (won bool, err error) {
+	err = retryWrite(func() error {
+		won = false
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		// in the order of the ids, so that two restarts never deadlock
+		for _, id := range slices.Sorted(maps.Keys(was)) {
+			affected, err := sess.Where("id = ? AND superseded_by = ?", id, was[id]).
+				Cols("superseded_by").Update(&model.Workflow{SupersededBy: by})
+			if err != nil {
+				return lockErr(err)
+			}
+			if affected == 0 {
+				return nil // closing rolls back
+			}
+		}
+		if err := sess.Commit(); err != nil {
+			return lockErr(err)
+		}
+		won = true
+		return nil
+	})
+	return won, err
+}
+
+func (s storage) WorkflowsSupersedeUndo(was map[int64]int64, by int64) error {
+	for _, id := range slices.Sorted(maps.Keys(was)) {
+		if err := retryWrite(func() error {
+			_, err := s.engine.Where("id = ? AND superseded_by = ?", id, by).
+				Cols("superseded_by").Update(&model.Workflow{SupersededBy: was[id]})
+			return lockErr(err)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

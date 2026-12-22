@@ -702,13 +702,22 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "no failed workflows")
 	})
 
-	t.Run("still running", func(t *testing.T) {
+	t.Run("still running, none failed", func(t *testing.T) {
 		w := post(t, &model.Pipeline{ID: 2, Number: 2, Status: model.StatusRunning}, []*model.Workflow{
-			{Name: "build", State: model.StatusFailure},
+			{Name: "build", State: model.StatusSuccess},
 			{Name: "test", State: model.StatusRunning},
 		})
 		assert.Equal(t, http.StatusBadRequest, w.Code)
-		assert.Contains(t, w.Body.String(), "not finished")
+		assert.Contains(t, w.Body.String(), "no failed workflows")
+	})
+
+	t.Run("a deployment still running", func(t *testing.T) {
+		w := post(t, &model.Pipeline{ID: 2, Number: 2, Status: model.StatusRunning, Event: model.EventDeploy}, []*model.Workflow{
+			{Name: "build", State: model.StatusFailure},
+			{Name: "test", State: model.StatusRunning},
+		})
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Contains(t, w.Body.String(), "once it ended")
 	})
 
 	t.Run("blocked", func(t *testing.T) {

@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../api/client';
-import { actionError, canCancel, restartOffer } from './actions';
+import { actionError, canCancel, restartableWorkflows, restartOffer } from './actions';
 
 describe('header actions', () => {
   it('offers cancel while a pipeline has not ended, restart once it has', () => {
@@ -33,6 +33,40 @@ describe('header actions', () => {
     expect(restartOffer('failure', 0, 0)).toBe('all');
     expect(restartOffer('success', 0)).toBe('all');
     expect(restartOffer('canceled', 0)).toBe('all');
+  });
+
+  it('offers the restart of the failed workflows while the others run', () => {
+    const wf = (status: string, superseded_by?: number) => ({
+      id: 1,
+      pid: 1,
+      name: 'w',
+      status,
+      steps: [],
+      superseded_by,
+    });
+    const count = (trigger: string, ...workflows: ReturnType<typeof wf>[]) =>
+      restartableWorkflows({ trigger, workflows });
+    expect(count('push', wf('failure'), wf('running'))).toBe(1);
+    expect(count('push', wf('running'), wf('success'))).toBe(0);
+    // restarted already, and a deployment, which the server refuses
+    expect(count('push', wf('failure', 13), wf('running'))).toBe(0);
+    expect(count('deployment', wf('failure'), wf('running'))).toBe(0);
+    // what fails after the restart is restarted from the restart, which took it over
+    expect(count('push', wf('failure', 13), wf('failure'), wf('running'))).toBe(0);
+    const reused = (status: string, awaits_rerun?: boolean) => ({
+      name: 's',
+      pipeline_number: 12,
+      status,
+      awaits_rerun,
+    });
+    const taken = (...r: ReturnType<typeof reused>[]) =>
+      restartableWorkflows({ trigger: 'push', workflows: [wf('running')], reused: r });
+    expect(taken(reused('failure'))).toBe(1);
+    expect(taken(reused('killed'))).toBe(1);
+    expect(taken(reused('running'), reused('failure', true))).toBe(0);
+    expect(restartOffer('running', 1, 2, 1)).toBe('failed');
+    expect(restartOffer('running', 1, 2, 0)).toBeUndefined();
+    expect(restartOffer('pending', 0, 2, 1)).toBeUndefined();
   });
 
   it('says why an action failed, in a line', () => {

@@ -420,6 +420,7 @@ export interface PipelineSummary {
   pull_request_url?: string;
   repo?: string;
   repo_id?: number;
+  reused?: ReusedView[];
   source_branch?: string;
   started_at?: string;
   status?: string;
@@ -547,6 +548,14 @@ export interface RepoView {
 export interface RestartRequest {
   failed_only?: boolean;
   reason?: string;
+}
+
+export interface ReusedView {
+  awaits_rerun?: boolean;
+  name?: string;
+  pipeline_number?: number;
+  status?: string;
+  workflow_id?: number;
 }
 
 export interface RunCell {
@@ -734,6 +743,7 @@ export interface WorkflowView {
   steps?: StepView[];
   stopping?: boolean;
   stopping_since?: string;
+  superseded_by?: number;
 }
 
 /** The operations of API v2, by path (under /api) and method. */

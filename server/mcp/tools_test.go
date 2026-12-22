@@ -810,3 +810,21 @@ func TestTests(t *testing.T) {
 	_, isError = h.call("ci_tests", map[string]any{"pipeline": 5})
 	assert.True(t, isError)
 }
+
+func TestRestartLines(t *testing.T) {
+	assert.Empty(t, restartLines(&view.PipelineSummary{Workflows: []view.WorkflowView{{Name: "a"}}}))
+	assert.Equal(t, []string{
+		"restarted: flaky in #13",
+		"waits for: slow in #12",
+		"taken over, not passed: lint failure in #11",
+		"awaits another restart: deploy",
+	}, restartLines(&view.PipelineSummary{
+		Workflows: []view.WorkflowView{{Name: "flaky", SupersededBy: 13}, {Name: "ok"}},
+		Reused: []view.ReusedView{
+			{Name: "slow", PipelineNumber: 12, Status: "running"},
+			{Name: "build", PipelineNumber: 12, Status: "success"},
+			{Name: "lint", PipelineNumber: 11, Status: "failure"},
+			{Name: "deploy", Status: "skipped", AwaitsRerun: true},
+		},
+	}))
+}

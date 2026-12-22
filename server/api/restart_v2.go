@@ -136,6 +136,8 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 			return 0, view.Errorf(view.Conflict, "the config of the pipeline selects none of its workflows any more")
 		case errors.Is(err, &pipeline.ErrBadRequest{}):
 			return 0, badRequest("%s", err)
+		case errors.Is(err, &pipeline.ErrConflict{}):
+			return 0, view.Errorf(view.Conflict, "%s", err)
 		case errors.Is(err, &pipeline.ErrNotFound{}):
 			return 0, view.Errorf(view.NotFound, "%s", err)
 		case err != nil:

@@ -66,6 +66,7 @@ func TestSweepCanceledWorkflows(t *testing.T) {
 	}}
 	now := time.Now()
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowsLeftInCanceledPipelines(now.Add(-CanceledWorkflowsBound).Unix(), SweepBatch).Return([]*model.Workflow{left}, nil).Once()
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(true, nil).Once()
 	s.EXPECT().StepFinish(stepIs(2, model.StatusKilled), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()
@@ -91,6 +92,7 @@ func TestSweepGoesOnAfterAFailure(t *testing.T) {
 	second := &model.Workflow{ID: 2, PipelineID: 7, State: model.StatusRunning}
 	now := time.Now()
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowsLeftInCanceledPipelines(mock.Anything, SweepBatch).Return([]*model.Workflow{first, second}, nil).Once()
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(false, errors.New("store unavailable")).Once()
 	s.EXPECT().WorkflowFinish(killedWorkflow(2)).Return(true, nil).Once()
@@ -112,6 +114,7 @@ func TestSweepGoesOnAfterAFailure(t *testing.T) {
 func TestWorkflowEndEndsPipeline(t *testing.T) {
 	t.Run("last", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
+		s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{{ID: 1, State: model.StatusSuccess, Finished: 9}}, nil).Once()
 		s.EXPECT().PipelineFinish(mock.MatchedBy(func(p *model.Pipeline) bool {
 			return p.Status == model.StatusSuccess && p.Finished == 9
@@ -123,6 +126,7 @@ func TestWorkflowEndEndsPipeline(t *testing.T) {
 	})
 	t.Run("another running", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
+		s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{
 			{ID: 1, State: model.StatusSuccess}, {ID: 2, State: model.StatusRunning},
 		}, nil).Once()
@@ -156,6 +160,7 @@ func TestWorkflowEndMarksStatuses(t *testing.T) {
 		{model.EventDeploy, []int64{7}, nil},
 	} {
 		s := store_mocks.NewMockStore(t)
+		s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{
 			{ID: 1, State: model.StatusSuccess}, {ID: 2, State: model.StatusRunning},
 		}, nil).Once()
@@ -191,6 +196,7 @@ func TestKillWorkflow(t *testing.T) {
 		{ID: 4, State: model.StatusPending},
 	}}
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(true, nil).Once()
 	// each written only if still as read
 	s.EXPECT().StepFinish(stepIs(3, model.StatusKilled), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()
@@ -211,6 +217,7 @@ func TestKillWorkflowLost(t *testing.T) {
 		{ID: 3, State: model.StatusRunning, Started: 3},
 	}}
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(false, nil).Once()
 
 	won, err := KillWorkflow(s, workflow)

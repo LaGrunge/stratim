@@ -408,3 +408,113 @@ func TestPipelinesLeftUnended(t *testing.T) {
 	require.Len(t, pipelines, 1, "a batch at most")
 	assert.Equal(t, unended.ID, pipelines[0].ID, "by ID")
 }
+
+// What a pipeline took over is written with its end, or before it while it
+// runs, and never after.
+func TestPipelineReused(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning, Branch: "main"}
+	require.NoError(t, store.CreatePipeline(p))
+	state := func() model.StatusValue {
+		got, err := store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "main", got.Branch)
+		return got.ReusedWorkflows[0].State
+	}
+	write := func(state model.StatusValue, update func(*model.Pipeline) (bool, error)) bool {
+		c := *p
+		c.Branch, c.Status = "stale", model.StatusSuccess
+		c.ReusedWorkflows = []*model.ReusedWorkflow{{Name: "slow", State: state}}
+		won, err := update(&c)
+		require.NoError(t, err)
+		return won
+	}
+	assert.True(t, write(model.StatusRunning, store.PipelineReusedUpdate))
+	assert.Equal(t, model.StatusRunning, state())
+	// of two ends at once, the one that read less does not take the other back
+	both := func(x, y model.StatusValue) *model.Pipeline {
+		return &model.Pipeline{ID: p.ID, ReusedWorkflows: []*model.ReusedWorkflow{{WorkflowID: 1, State: x}, {WorkflowID: 2, State: y}}}
+	}
+	for _, c := range []*model.Pipeline{both(model.StatusSuccess, model.StatusFailure), both(model.StatusSuccess, model.StatusRunning)} {
+		won, err := store.PipelineReusedUpdate(c)
+		require.NoError(t, err)
+		assert.True(t, won)
+	}
+	got, err := store.GetPipeline(p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.StatusFailure, got.ReusedWorkflows[1].State)
+
+	assert.True(t, write(model.StatusSuccess, store.PipelineFinish))
+	assert.Equal(t, model.StatusSuccess, state())
+	assert.False(t, write(model.StatusFailure, store.PipelineReusedUpdate))
+	assert.Equal(t, model.StatusSuccess, state())
+}
+
+// superseded_by is written by its own writer only, and takes a workflow out
+// of the statuses to send again.
+func TestWorkflowsSupersede(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
+	defer closer()
+	createTestRepo(t, store)
+	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning}
+	require.NoError(t, store.CreatePipeline(p))
+	workflows := []*model.Workflow{
+		{PipelineID: p.ID, PID: 1, Name: "a", State: model.StatusFailure}, {PipelineID: p.ID, PID: 2, Name: "b", State: model.StatusRunning},
+	}
+	require.NoError(t, store.WorkflowsCreate(workflows))
+	a, b := workflows[0], workflows[1]
+	supersede := func(was map[int64]int64, by int64, want bool) error {
+		won, err := store.WorkflowsSupersede(was, by)
+		assert.Equal(t, want, won)
+		return err
+	}
+
+	require.NoError(t, supersede(map[int64]int64{a.ID: 0}, 7, true))
+	require.NoError(t, supersede(nil, 9, true))
+	require.NoError(t, supersede(map[int64]int64{b.ID: 0, a.ID: 0}, 8, false), "a was restarted since: neither is written")
+	a.Error = "written by a copy read before"
+	require.NoError(t, store.WorkflowUpdate(a))
+	byID, err := store.WorkflowsByID(a.ID, b.ID, 999)
+	require.NoError(t, err)
+	require.Len(t, byID, 2)
+	assert.Equal(t, int64(7), byID[a.ID].SupersededBy)
+	assert.Equal(t, a.Error, byID[a.ID].Error)
+	assert.Zero(t, byID[b.ID].SupersededBy)
+	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
+
+	require.NoError(t, store.WorkflowsSupersedeUndo(map[int64]int64{a.ID: 5}, 6), "not its own")
+	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
+	require.NoError(t, store.WorkflowsSupersedeUndo(map[int64]int64{a.ID: 0}, 7))
+	assert.Equal(t, []int64{b.ID, a.ID}, candidateIDs(t, store, 0, 0, 10))
+}
+
+// Only the restarts of failed workflows newer than the pipeline that may still
+// wait for a workflow are read.
+func TestRestartsTakingOver(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	create := func(repo int64, status model.StatusValue, partial bool) *model.Pipeline {
+		p := &model.Pipeline{RepoID: repo, Status: status, PartialRestart: partial, ReusedWorkflows: []*model.ReusedWorkflow{{Name: "slow"}}}
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	create(1, model.StatusRunning, true) // older
+	from := create(1, model.StatusRunning, false)
+	want := []int64{create(1, model.StatusPending, true).ID, create(1, model.StatusRunning, true).ID, create(1, model.StatusKilled, true).ID}
+	create(1, model.StatusRunning, false)
+	create(1, model.StatusFailure, true)
+	other := &model.Repo{UserID: 1, FullName: "o/other", Owner: "o", Name: "other", ForgeRemoteID: "other"}
+	require.NoError(t, store.CreateRepo(other))
+	create(other.ID, model.StatusRunning, true)
+	got, err := store.RestartsTakingOver(1, from.ID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(got))
+	for _, p := range got {
+		ids = append(ids, p.ID)
+		assert.Equal(t, "slow", p.ReusedWorkflows[0].Name)
+	}
+	assert.ElementsMatch(t, want, ids)
+}
