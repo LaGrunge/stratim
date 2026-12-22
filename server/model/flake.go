@@ -131,6 +131,8 @@ type FlakeVerdict struct {
 	PassedStepID     int64 `xorm:"'passed_step_id'"`
 	PassedPipelineID int64 `xorm:"'passed_pipeline_id'"`
 	PassedNumber     int64 `xorm:"'passed_number'"`
+	// PassedFinished is when it passed, unix seconds.
+	PassedFinished int64 `xorm:"'passed_finished'"`
 	// LostS is how long the restarts of its workflow ran that only chased
 	// flakes, in seconds: the same of each step that failed in that run.
 	LostS int64 `xorm:"'lost_s'"`
@@ -211,6 +213,17 @@ type FlakeCode struct {
 
 // TableName return database table name for xorm.
 func (FlakeCode) TableName() string { return "flake_codes" }
+
+// FlakeLeft counts the pipelines of a repo created on a day that ended and of
+// which a workflow is not kept, as they were when last looked for.
+type FlakeLeft struct {
+	RepoID    int64 `xorm:"pk 'repo_id'"`
+	Day       int64 `xorm:"pk 'day'"`
+	Pipelines int64 `xorm:"'pipelines'"`
+}
+
+// TableName return database table name for xorm.
+func (FlakeLeft) TableName() string { return "flake_left" }
 
 // FlakeOther counts the failures of a step that were no flakes, of an outcome.
 type FlakeOther struct {
@@ -347,5 +360,6 @@ func JudgeFlakes(runs []*FlakeRun) map[int64]*FlakeVerdict {
 }
 
 func (v *FlakeVerdict) passedBy(s *FlakeStep, in *FlakeWorkflow) {
-	v.Outcome, v.PassedStepID, v.PassedPipelineID, v.PassedNumber = FlakeOutcomeFlake, s.StepID, in.PipelineID, in.Number
+	v.Outcome, v.PassedStepID, v.PassedPipelineID = FlakeOutcomeFlake, s.StepID, in.PipelineID
+	v.PassedNumber, v.PassedFinished = in.Number, s.Finished
 }

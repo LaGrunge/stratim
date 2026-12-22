@@ -243,7 +243,7 @@ func TestFlakesAddLatePass(t *testing.T) {
 	found, err := s.FlakeFailuresOf(100)
 	require.NoError(t, err)
 	require.Len(t, found, 1)
-	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, Runs: 2, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, LostS: 5}, found[0].FlakeVerdict)
+	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, Runs: 2, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
 
 	// its repo gone, nothing is left, nor kept
 	require.NoError(t, s.DeleteRepo(repo))
@@ -334,6 +334,7 @@ func flakesSeeded(t *testing.T, s *storage, column string, since int64) []*model
 				}
 				run.Steps = append(run.Steps, &model.FlakeStep{
 					StepID: st.ID, Day: run.Workflow.Day, Known: known, Failed: st.State != model.StatusSuccess, WorkflowID: w.ID, RepoID: p.RepoID,
+					Finished: cmp.Or(st.Finished, w.Finished),
 					Series: &model.FlakeSeries{RepoID: p.RepoID, Workflow: w.Name, Step: st.Name},
 				})
 			}

@@ -14,11 +14,12 @@
 
 package view
 
-// The steps that failed on code they passed on too, as kept when each
+// The flakes of steps: those that failed on code they passed on too, as kept when each
 // workflow ended (package flakes): the pipelines and their steps are not read.
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,6 +31,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 const (
@@ -58,6 +60,10 @@ type FlakesRange struct {
 	// are counted; it moves back while those from before the server counted
 	// them are. Left out when no day of the range is yet.
 	CountedSince string `json:"counted_since,omitempty"`
+	// UncountedPipelines are those of the days since CountedSince that ended,
+	// and of which a workflow is not counted yet, or could not be: as last
+	// looked for, each hour. Unless it is 0 there may be more flakes.
+	UncountedPipelines int64 `json:"uncounted_pipelines"`
 	// Counting tells that those from before the server counted them still are
 	// counted, or are to be: down to HistoryFrom.
 	Counting bool `json:"counting"`
@@ -69,9 +75,11 @@ type FlakesRange struct {
 
 // FlakesTotal is what all days of the range have, as far as they are counted.
 type FlakesTotal struct {
+	// Flakes are the failures of steps on code the step passed on too.
 	Flakes int64 `json:"flakes"`
-	// FlakesDay are the flakes of each day, the oldest first.
-	FlakesDay []int64 `json:"flakes_day"`
+	// FlakesDay are the flakes of each day, the oldest first: null of the days
+	// before counted_since.
+	FlakesDay []*int64 `extensions:"x-nullable-items" json:"flakes_day"`
 	// Real are the failures on code the step never passed on.
 	Real int64 `json:"real"`
 	// UnknownFailures are those on code that is not known: any may be a flake.
@@ -88,10 +96,11 @@ type FlakesTotal struct {
 	CommitsRerun int64 `json:"commits_rerun"`
 } //	@name	FlakesTotal
 
-// FlakesWeek is a week, of 7 days up to the last one: its numbers are null
+// FlakesWeek are the flakes of steps in a week, of 7 days up to the last one: its numbers are null
 // until all of it is counted.
 type FlakesWeek struct {
-	From   string `json:"from"`
+	From string `json:"from"`
+	// Flakes are the failures of steps that were flakes.
 	Flakes *int64 `extensions:"x-nullable" json:"flakes"`
 	// Pipelines are those with a step that failed or passed, PipelinesKnown
 	// those of them with a workflow whose code is known, and PipelinesHit
@@ -134,11 +143,12 @@ type FlakyStep struct {
 	LostS int64 `json:"lost_s"`
 	// LastFlakeAt is when it last flaked.
 	LastFlakeAt string `json:"last_flake_at,omitempty"`
-	// The same by day, the oldest first.
-	RunsDay        []int64 `json:"runs_day"`
-	FlakesDay      []int64 `json:"flakes_day"`
-	RealDay        []int64 `json:"real_day"`
-	UnknownRunsDay []int64 `json:"unknown_runs_day"`
+	// The same by day, the oldest first: null of the days before counted_since,
+	// though what is counted of them so far is in the sums.
+	RunsDay        []*int64 `extensions:"x-nullable-items" json:"runs_day"`
+	FlakesDay      []*int64 `extensions:"x-nullable-items" json:"flakes_day"`
+	RealDay        []*int64 `extensions:"x-nullable-items" json:"real_day"`
+	UnknownRunsDay []*int64 `extensions:"x-nullable-items" json:"unknown_runs_day"`
 } //	@name	FlakyStep
 
 // FailedStep is a step that failed in the range and never flaked.
@@ -172,7 +182,10 @@ type FlakeFailureView struct {
 	RepoID      int64  `json:"repo_id"`
 	Repo        string `json:"repo"`
 	Workflow    string `json:"workflow"`
-	Name        string `json:"name"`
+	// Matrix are the values of the workflow, if it is one of a matrix.
+	Matrix map[string]string `json:"matrix,omitempty"`
+	// Name is that of the step.
+	Name string `json:"name"`
 	// Outcome is flake, real or unknown: a real failure becomes a flake once
 	// the step passes on its code.
 	Outcome     string `json:"outcome"`
@@ -189,15 +202,42 @@ type FlakeFailureView struct {
 	// Passed is the run that passed on the code: the first one after it, else
 	// the last before. Only of a flake.
 	Passed *FlakeRunRef `json:"passed,omitempty"`
+	// PassedAt is when that one passed.
+	PassedAt string `json:"passed_at,omitempty"`
 	// Cause is the first cause found in its log, where the causes are told:
 	// left out if none was found.
 	Cause *CauseView `json:"cause,omitempty"`
 } //	@name	FlakeFailure
 
+// FlakesAsked is the step of a pipeline asked for: what is known of its
+// failure, and of the step over its runs.
+type FlakesAsked struct {
+	StepID int64 `json:"step_id"`
+	// KnownFlake tells that the step flaked in the range: in this run or in
+	// others.
+	KnownFlake bool `json:"known_flake"`
+	// FlakyStepID is the id of the FlakyStep, left out if no run of it is
+	// counted.
+	FlakyStepID int64             `json:"flaky_step_id,omitempty"`
+	RepoID      int64             `json:"repo_id"`
+	Repo        string            `json:"repo"`
+	Workflow    string            `json:"workflow"`
+	Matrix      map[string]string `json:"matrix,omitempty"`
+	Name        string            `json:"name"`
+	// Failure is the failure of this run of the step: left out if it passed,
+	// if it neither failed nor passed, and until its workflow ended and is
+	// counted.
+	Failure *FlakeFailureView `json:"failure,omitempty"`
+} //	@name	FlakesAsked
+
 // FlakesReport is which steps of repos flaked.
 type FlakesReport struct {
 	FlakesRange
-	Total FlakesTotal `json:"total"`
+	// Asked is the step of a pipeline asked for: the flakes, the failures and
+	// the steps are then those of this step alone, and the rest that of its
+	// workflow.
+	Asked *FlakesAsked `json:"asked,omitempty"`
+	Total FlakesTotal  `json:"total"`
 	// Weeks are those of the range, the oldest first.
 	Weeks []FlakesWeek `json:"weeks"`
 	// Steps are those that flaked, the most flakes first, MaxFlakySteps at
@@ -278,6 +318,9 @@ type FlakesQuery struct {
 	Repos []string
 	// Workflow is the only workflow told of, "" for all.
 	Workflow string
+	// StepID is the only step told of, by the id of a run of it in a pipeline,
+	// 0 for all: then neither Repos nor Workflow is given.
+	StepID int64
 	// Days are whole weeks, DefaultStatsDays when 0.
 	Days int
 	// Manual tells of the pipelines started by hand too.
@@ -297,10 +340,38 @@ func flakesWindow(a *Access, days int, manual bool, now time.Time) (flakesDays, 
 	return flakesDays{w, manual}, err
 }
 
-func (w flakesDays) toldFlakes() FlakesRange {
+// uncounted are the pipelines of the repos not counted, of the days since which
+// all others are.
+func (w flakesDays) uncounted(s store.Store, repoIDs []int64) (int64, error) {
+	if w.since == 0 {
+		return 0, nil
+	}
+	return s.FlakesUncounted(repoIDs, max(w.from, w.since), w.to)
+}
+
+// byDay is a number of each day: 0 of those counted, null of those before.
+func (w flakesDays) byDay() []*int64 {
+	days := make([]*int64, w.n)
+	for i := range days {
+		if w.since != 0 && w.from+int64(i)*model.DaySeconds >= w.since {
+			days[i] = new(int64)
+		}
+	}
+	return days
+}
+
+// addDay adds n to the number of a day, unless that is not told.
+func addDay(days []*int64, i int, n int64) {
+	if days[i] != nil {
+		*days[i] += n
+	}
+}
+
+func (w flakesDays) toldFlakes(uncounted int64) FlakesRange {
 	r := w.told()
 	return FlakesRange{
-		From: r.From, To: r.To, CountedSince: r.CountedSince, Counting: r.Counting, HistoryFrom: r.HistoryFrom, Manual: w.manual,
+		UncountedPipelines: uncounted,
+		From:               r.From, To: r.To, CountedSince: r.CountedSince, Counting: r.Counting, HistoryFrom: r.HistoryFrom, Manual: w.manual,
 	}
 }
 
@@ -312,6 +383,16 @@ func (s *Service) Flakes(a *Access, q FlakesQuery) (*FlakesReport, error) {
 	window, err := flakesWindow(a, q.Days, q.Manual, s.clock())
 	if err != nil {
 		return nil, err
+	}
+	var asked *flakesAsked
+	if q.StepID != 0 {
+		if len(q.Repos) > 0 || q.Workflow != "" {
+			return nil, InvalidError("step: want no repo and no workflow with it, the step tells them")
+		}
+		if asked, err = askedStep(a, q.StepID); err != nil {
+			return nil, err
+		}
+		q.Repos, q.Workflow = []string{strconv.FormatInt(asked.view.RepoID, 10)}, asked.view.Workflow
 	}
 	repos, err := scopeRepos(a, q.Repos)
 	if err != nil {
@@ -326,15 +407,21 @@ func (s *Service) Flakes(a *Access, q FlakesQuery) (*FlakesReport, error) {
 		return nil, err
 	}
 
-	r := &FlakesReport{FlakesRange: window.toldFlakes(), Workflows: read.workflows}
+	if asked != nil {
+		id := asked.view.FlakyStepID
+		read.flakes = slices.DeleteFunc(read.flakes, func(f *model.FlakeFailure) bool { return f.SeriesID != id })
+		read.others = slices.DeleteFunc(read.others, func(o *model.FlakeOther) bool { return o.SeriesID != id })
+	}
+
+	r := &FlakesReport{FlakesRange: window.toldFlakes(read.uncounted), Workflows: read.workflows}
 	r.Total = FlakesTotal{
-		Flakes: int64(len(read.flakes)), FlakesDay: make([]int64, window.n), Commits: read.commits, CommitsRerun: read.rerun,
+		Flakes: int64(len(read.flakes)), FlakesDay: window.byDay(), Commits: read.commits, CommitsRerun: read.rerun,
 	}
 	r.Weeks = flakesWeeks(read, window, &r.Total)
 
 	bySeries := make(map[int64][]*model.FlakeFailure)
 	for _, f := range read.flakes {
-		r.Total.FlakesDay[window.index(f.Day)]++
+		addDay(r.Total.FlakesDay, window.index(f.Day), 1)
 		bySeries[f.SeriesID] = append(bySeries[f.SeriesID], f)
 	}
 	others := make(map[int64]*FailedStep)
@@ -395,12 +482,94 @@ func (s *Service) Flakes(a *Access, q FlakesQuery) (*FlakesReport, error) {
 	for _, f := range latest[:min(len(latest), LatestFlakes)] {
 		ids = append(ids, f.StepID)
 	}
+	if asked != nil {
+		ids = append(ids, q.StepID)
+	}
 	failures, err := a.Store().FlakeFailuresOf(ids...)
 	if err != nil {
 		return nil, err
 	}
-	r.Latest, err = s.flakeFailures(a.Store(), failures, read.series, byID, nil)
-	return r, err
+	if asked != nil {
+		if asked.series != nil { // read whether it failed in the range or not
+			read.series[asked.series.ID] = asked.series
+		}
+		r.Asked, asked.view.KnownFlake = &asked.view, r.Total.Flakes > 0
+	}
+	told, err := s.flakeFailures(a.Store(), failures, read.series, byID, nil)
+	if err != nil {
+		return nil, err
+	}
+	latestOf := make(map[int64]bool, LatestFlakes)
+	for _, f := range latest[:min(len(latest), LatestFlakes)] {
+		latestOf[f.StepID] = true
+	}
+	r.Latest = make([]FlakeFailureView, 0, len(told))
+	for _, f := range told {
+		if latestOf[f.Failed.StepID] {
+			r.Latest = append(r.Latest, f)
+		}
+		if asked != nil && f.Failed.StepID == q.StepID {
+			r.Asked.Failure = &f
+		}
+	}
+	return r, nil
+}
+
+// flakesAsked is the step of a pipeline asked for, with its series, nil if no
+// run of it is kept.
+type flakesAsked struct {
+	view   FlakesAsked
+	series *model.FlakeSeries
+}
+
+// askedStep finds the step of a pipeline the user may read: as kept, also of a
+// pipeline deleted since, or else by its names, as of one just failed, whose
+// workflow runs on.
+func askedStep(a *Access, stepID int64) (*flakesAsked, error) {
+	s := a.Store()
+	kept, err := s.FlakeStepGet(stepID)
+	if err == nil {
+		series, repo, err := flakyStep(a, kept.SeriesID)
+		if err != nil {
+			return nil, err
+		}
+		return &flakesAsked{series: series, view: FlakesAsked{
+			StepID: stepID, FlakyStepID: series.ID, RepoID: repo.ID, Repo: repo.FullName, Workflow: series.Workflow, Matrix: series.Matrix, Name: series.Step,
+		}}, nil
+	}
+	if !errors.Is(err, types.ErrRecordNotExist) {
+		return nil, err
+	}
+	step, err := s.StepGet(stepID)
+	if err != nil {
+		return nil, notFoundOr(err)
+	}
+	p, err := s.GetPipeline(step.PipelineID)
+	if err != nil {
+		return nil, notFoundOr(err)
+	}
+	repo, err := a.FindRepo(strconv.FormatInt(p.RepoID, 10))
+	if err != nil {
+		return nil, err
+	}
+	workflows, err := s.WorkflowList(p)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(workflows, func(w *model.Workflow) bool { return w.PID == step.PPID })
+	if i < 0 {
+		return nil, ErrNotFound
+	}
+	w := workflows[i]
+	asked := &flakesAsked{view: FlakesAsked{StepID: stepID, RepoID: repo.ID, Repo: repo.FullName, Workflow: w.Name, Matrix: w.Environ, Name: step.Name}}
+	series, err := s.FlakeSeriesFind(repo.ID, model.FlakeKeyHash(w.Name, w.Environ, step.Name))
+	switch {
+	case err == nil:
+		asked.series, asked.view.FlakyStepID = series, series.ID
+	case !errors.Is(err, types.ErrRecordNotExist):
+		return nil, err
+	}
+	return asked, nil
 }
 
 // flakesRead is what a report is made of.
@@ -409,6 +578,7 @@ type flakesRead struct {
 	others         []*model.FlakeOther
 	days           []*model.FlakeRepoDay
 	commits, rerun int64
+	uncounted      int64
 	series         map[int64]*model.FlakeSeries
 	workflows      []string
 }
@@ -435,6 +605,10 @@ func readFlakes(s store.Store, repoIDs []int64, workflow string, w flakesDays) (
 	})
 	g.Go(func() (err error) {
 		r.commits, r.rerun, err = s.FlakeCodes(repoIDs, workflow, w.from, w.manual)
+		return err
+	})
+	g.Go(func() (err error) {
+		r.uncounted, err = w.uncounted(s, repoIDs)
 		return err
 	})
 	if err := g.Wait(); err != nil {
@@ -561,15 +735,15 @@ func flakesWeeks(read *flakesRead, window flakesDays, total *FlakesTotal) []Flak
 func newFlakyStep(repo *model.Repo, series *model.FlakeSeries, days []*model.FlakeDay, flakes []*model.FlakeFailure, window flakesDays) FlakyStep {
 	step := FlakyStep{
 		ID: series.ID, RepoID: repo.ID, Repo: repo.FullName, Workflow: series.Workflow, Matrix: series.Matrix, Name: series.Step,
-		RunsDay: make([]int64, window.n), FlakesDay: make([]int64, window.n), RealDay: make([]int64, window.n), UnknownRunsDay: make([]int64, window.n),
+		RunsDay: window.byDay(), FlakesDay: window.byDay(), RealDay: window.byDay(), UnknownRunsDay: window.byDay(),
 		LastFlakeAt: TimeAt(lastFlake(flakes)),
 	}
 	for _, d := range days {
 		i := window.index(d.Day)
-		step.RunsDay[i] += d.Runs
-		step.FlakesDay[i] += d.Flakes
-		step.RealDay[i] += d.Real
-		step.UnknownRunsDay[i] += d.UnknownRuns
+		addDay(step.RunsDay, i, d.Runs)
+		addDay(step.FlakesDay, i, d.Flakes)
+		addDay(step.RealDay, i, d.Real)
+		addDay(step.UnknownRunsDay, i, d.UnknownRuns)
 		step.Runs += d.Runs
 		step.Flakes += d.Flakes
 		step.Real += d.Real
@@ -607,7 +781,7 @@ func (s *Service) flakeFailures(from store.Store, failures []*model.FlakeFailure
 			continue
 		}
 		v := FlakeFailureView{
-			FlakyStepID: f.SeriesID, RepoID: repo.ID, Repo: repo.FullName, Workflow: of.Workflow, Name: of.Step, Outcome: string(f.Outcome),
+			FlakyStepID: f.SeriesID, RepoID: repo.ID, Repo: repo.FullName, Workflow: of.Workflow, Matrix: of.Matrix, Name: of.Step, Outcome: string(f.Outcome),
 			FailedAt: TimeAt(f.Finished), Trigger: string(f.Event), PullRequest: f.PullRequest, Branch: f.Branch, Commit: f.Commit,
 			Run: f.Run, Runs: f.Runs,
 		}
@@ -618,6 +792,7 @@ func (s *Service) flakeFailures(from store.Store, failures []*model.FlakeFailure
 		v.Failed = s.flakeRunRef(repo, f.StepID, f.PipelineID, f.Number, line, kept)
 		if f.PassedStepID != 0 {
 			v.Passed = new(s.flakeRunRef(repo, f.PassedStepID, f.PassedPipelineID, f.PassedNumber, 0, kept))
+			v.PassedAt = TimeAt(f.PassedFinished)
 		}
 		views = append(views, v)
 	}
@@ -670,6 +845,7 @@ func (s *Service) FlakyStep(a *Access, id int64, days int, manual bool) (*FlakyS
 		byDay  []*model.FlakeDay
 		flakes []*model.FlakeFailure
 		runs   []*model.FlakeStepRun
+		left   int64
 		g      errgroup.Group
 	)
 	g.Go(func() (err error) {
@@ -686,11 +862,15 @@ func (s *Service) FlakyStep(a *Access, id int64, days int, manual bool) (*FlakyS
 		runs, err = a.Store().FlakeStepsLast(id, manual, FlakeRecentRuns)
 		return err
 	})
+	g.Go(func() (err error) {
+		left, err = window.uncounted(a.Store(), []int64{repo.ID})
+		return err
+	})
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
 
-	r := &FlakyStepReport{FlakesRange: window.toldFlakes(), Step: newFlakyStep(repo, series, byDay, flakes, window)}
+	r := &FlakyStepReport{FlakesRange: window.toldFlakes(left), Step: newFlakyStep(repo, series, byDay, flakes, window)}
 	pipelines := make([]int64, 0, len(runs))
 	for _, run := range runs {
 		pipelines = append(pipelines, run.PipelineID)

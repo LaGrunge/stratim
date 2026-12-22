@@ -95,6 +95,7 @@ var allBeans = []any{
 	new(model.FlakeSeries),
 	new(model.FlakeStep),
 	new(model.FlakeFailure),
+	new(model.FlakeLeft),
 	new(model.FlakeDay),
 	new(model.FlakeRepoDay),
 	new(model.FlakeCode),

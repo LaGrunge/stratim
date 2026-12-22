@@ -25,6 +25,7 @@ import (
 // FlakesV2 tells which steps flaked.
 //
 //	@Summary		Get which steps of repos flaked, by days
+//	@Description	The flakes of steps, not of single tests: a step that failed one test, and then another, flaked twice.
 //	@Description	The steps of the repos given, or of the user's repos (20 at most), that failed on code they passed on
 //	@Description	too, before or after, by UTC days up to today. Every repo given must be one the user can read, else
 //	@Description	404. Runs of the same workflow, with the same matrix values, are compared if what they built is known
@@ -32,7 +33,9 @@ import (
 //	@Description	neither failed nor passed, and one whose failure is ignored is not told. A failure is real until the
 //	@Description	step passes on its code. It counts once its workflow ended, on the day its pipeline was created.
 //	@Description	While the pipelines from before the server counted them still are counted (counting), the numbers of
-//	@Description	a week not all of which is counted are null, and the others are of what is counted so far. No flakes
+//	@Description	a week not all of which is counted, and of the days before, are null, and the others are of what is
+//	@Description	counted so far. With step, the id of a step of a pipeline, asked tells whether its failure is a known
+//	@Description	flake, also while the workflow runs on. No flakes
 //	@Description	means none only as far as workflow_runs_known goes of workflow_runs, and on the commits_rerun. With
 //	@Description	If-None-Match and the ETag of a report that did not change, 304.
 //	@Router			/v2/flakes [get]
@@ -46,6 +49,7 @@ import (
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
 //	@Param			workflow		query	string	false	"the name of the only workflow to tell of"
+//	@Param			step			query	int		false	"the id of a step of a pipeline: tell of that step alone, without repo and workflow"
 //	@Param			days			query	int		false	"the days, whole weeks, 14 to 84"	default(28)
 //	@Param			manual			query	bool	false	"tell of the pipelines started by hand too; without, a pass in one still makes a failure a flake"
 func FlakesV2(views *view.Service) gin.HandlerFunc {
@@ -54,8 +58,16 @@ func FlakesV2(views *view.Service) gin.HandlerFunc {
 		if !ok {
 			return
 		}
+		var stepID int64
+		if s := c.Query("step"); s != "" {
+			var err error
+			if stepID, err = strconv.ParseInt(s, 10, 64); err != nil || stepID <= 0 {
+				abortV2f(c, view.Invalid, "step: want the id of a step of a pipeline")
+				return
+			}
+		}
 		report, err := views.Flakes(v2Access(c), view.FlakesQuery{
-			Repos: queryList(c, "repo"), Workflow: c.Query("workflow"), Days: days, Manual: manual,
+			Repos: queryList(c, "repo"), Workflow: c.Query("workflow"), StepID: stepID, Days: days, Manual: manual,
 		})
 		if err != nil {
 			writeV2Error(c, err)

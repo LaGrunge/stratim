@@ -32,9 +32,9 @@ import (
 // maxFlakesQueries are the most statements a request for the flakes of the
 // user's repos runs, however many there are: the user; how far back was
 // counted; the user's repos, their newest pipelines and the permissions; the
-// flakes, the other failures, the workflows by day and the commits; the names
-// of the steps and their days; the last flakes and their pipelines.
-const maxFlakesQueries = 14
+// flakes, the other failures, the workflows by day, the commits and the
+// pipelines not counted; the names of the steps and their days; the last flakes and their pipelines.
+const maxFlakesQueries = 15
 
 // flakeRun is a run of a workflow, by default of a push of the code c to main
 // of the user's repo, days before today: its steps are told as "name+ name-".
@@ -129,8 +129,11 @@ func TestFlakesV2(t *testing.T) {
 	env := newFlakedEnv(t)
 	r := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes")
 	assert.Equal(t, view.FlakesRange{From: "2026-11-05", To: "2026-12-02", CountedSince: "2026-11-12", HistoryFrom: "2026-11-12"}, r.FlakesRange)
-	byDay := make([]int64, 28)
-	byDay[25], byDay[26], byDay[19] = 2, 1, 1
+	byDay := make([]*int64, 28)
+	for i := 7; i < 28; i++ {
+		byDay[i] = new(int64)
+	}
+	*byDay[25], *byDay[26], *byDay[19] = 2, 1, 1
 	assert.Equal(t, view.FlakesTotal{
 		Flakes: 4, FlakesDay: byDay, Real: 2, UnknownFailures: 1, WorkflowRuns: 8, WorkflowRunsKnown: 7, Commits: 4, CommitsRerun: 3,
 	}, r.Total)
@@ -147,10 +150,21 @@ func TestFlakesV2(t *testing.T) {
 	assert.Equal(t, [2]string{"test", "lint"}, [2]string{test.Name, r.Steps[1].Name}, "the most flakes first")
 	assert.Equal(t, [8]int64{6, 3, 1, 1, 1, 2, 100, env.mine.ID},
 		[8]int64{test.Runs, test.Flakes, test.Real, test.UnknownRuns, test.UnknownFailures, test.PullsHit, test.LostS, test.RepoID})
-	assert.Equal(t, []int64{1, 2, 1}, test.RunsDay[25:])
-	assert.Equal(t, []int64{1, 1, 0}, test.FlakesDay[25:])
-	assert.Equal(t, []int64{0, 0, 1}, test.RealDay[25:])
-	assert.Equal(t, []int64{0, 0, 1}, test.UnknownRunsDay[25:])
+	days := func(n ...int64) []*int64 {
+		var all []*int64
+		for _, v := range n {
+			all = append(all, &v)
+		}
+		return all
+	}
+	assert.Equal(t, days(1, 2, 1), test.RunsDay[25:])
+	assert.Equal(t, days(1, 1, 0), test.FlakesDay[25:])
+	assert.Equal(t, days(0, 0, 1), test.RealDay[25:])
+	assert.Equal(t, days(0, 0, 1), test.UnknownRunsDay[25:])
+	for _, day := range [][]*int64{test.RunsDay, test.FlakesDay, test.RealDay, test.UnknownRunsDay} {
+		assert.Equal(t, make([]*int64, 7), day[:7], "not counted, not none")
+		assert.Equal(t, days(0), day[7:8])
+	}
 	assert.Equal(t, "2026-12-01T00:01:42Z", test.LastFlakeAt)
 
 	assert.Equal(t, 1, r.NeverFlakedTotal)
@@ -164,6 +178,7 @@ func TestFlakesV2(t *testing.T) {
 		Trigger: "pull_request", PullRequest: "8", Branch: "main", Commit: strings.Repeat("ab", 20), Run: 1, Runs: 2,
 		Failed: view.FlakeRunRef{StepID: 301, PipelineID: 3, PipelineNumber: 3, URL: "https://ci.example.test/r/me/mine/p/3?step=301"},
 		Passed: &view.FlakeRunRef{StepID: 401, PipelineID: 4, PipelineNumber: 4, URL: "https://ci.example.test/r/me/mine/p/4?step=401"},
+		PassedAt: "2026-12-02T00:01:43Z",
 	}, r.Latest[0])
 	assert.Equal(t, []int64{102, 101, 701}, []int64{r.Latest[1].Failed.StepID, r.Latest[2].Failed.StepID, r.Latest[3].Failed.StepID})
 
@@ -270,6 +285,71 @@ func TestFlakyStepV2(t *testing.T) {
 	assert.NotContains(t, brief.Text, "\u202e")
 }
 
+// The step of a pipeline is told by its own id: whether it is known to flake,
+// and what this failure of it was.
+func TestFlakesV2OfStep(t *testing.T) {
+	env := newFlakedEnv(t)
+	all := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes")
+	asked := func(id int64) *view.FlakesReport {
+		r := fetchJSON[view.FlakesReport](t, env, fmt.Sprintf("/api/v2/flakes?step=%d", id))
+		require.NotNil(t, r.Asked)
+		assert.Equal(t, id, r.Asked.StepID)
+		return &r
+	}
+	r := asked(501)
+	assert.True(t, r.Asked.KnownFlake)
+	assert.Equal(t, "real", r.Asked.Failure.Outcome)
+	require.Len(t, r.Steps, 1)
+	assert.Equal(t, all.Steps[0], r.Steps[0])
+	assert.Equal(t, all.Steps[0].ID, r.Asked.FlakyStepID)
+	assert.Equal(t, int64(3), r.Total.Flakes, "of the step alone")
+	assert.Len(t, r.Latest, 3, "without the failure asked for, no flake")
+	assert.Equal(t, "flake", asked(102).Asked.Failure.Outcome)
+	assert.Equal(t, "unknown", asked(601).Asked.Failure.Outcome)
+	assert.Nil(t, asked(201).Asked.Failure, "it passed")
+	assert.Equal(t, "flake", asked(1201).Asked.Failure.Outcome, "of before the days")
+	docs := asked(901)
+	assert.False(t, docs.Asked.KnownFlake)
+	assert.Equal(t, int64(1), docs.Total.Real)
+	assert.Len(t, docs.NeverFlaked, 1)
+
+	// one just failed: its workflow runs on, or never was kept
+	p := &model.Pipeline{RepoID: env.mine.ID, Status: model.StatusRunning}
+	require.NoError(t, env.store.CreatePipeline(p))
+	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{{PipelineID: p.ID, PID: 1, Name: "build", Children: []*model.Step{
+		{ID: 9001, UUID: "a", PipelineID: p.ID, PPID: 1, PID: 2, Name: "test", State: model.StatusFailure},
+		{ID: 9002, UUID: "b", PipelineID: p.ID, PPID: 1, PID: 3, Name: "new", State: model.StatusFailure},
+	}}}))
+	r = asked(9001)
+	assert.True(t, r.Asked.KnownFlake)
+	assert.Nil(t, r.Asked.Failure)
+	assert.Equal(t, all.Steps[0].ID, r.Asked.FlakyStepID)
+	r = asked(9002)
+	assert.False(t, r.Asked.KnownFlake)
+	assert.Zero(t, r.Asked.FlakyStepID)
+	assert.Empty(t, r.Steps)
+}
+
+// What ended and is not counted is told, of the days all others are counted.
+func TestFlakesV2Uncounted(t *testing.T) {
+	env := newFlakedEnv(t)
+	for i, ago := range []int64{1, 1, 25} {
+		p := &model.Pipeline{RepoID: env.mine.ID, Status: model.StatusFailure}
+		require.NoError(t, env.store.CreatePipeline(p))
+		p.Finished = statsNow.Unix() - ago*model.DaySeconds + 60
+		require.NoError(t, env.store.UpdatePipeline(p))
+		datastore.SetCreated(t, env.store, p.ID, p.Finished-60)
+		require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{{ID: int64(900 + i), PipelineID: p.ID, PID: 1, Name: "build", State: model.StatusFailure, Started: p.Finished - 50, Finished: p.Finished}}))
+	}
+	_, err := env.store.FlakesLeft(t.Context(), statsNow.Unix()-84*model.DaySeconds, statsNow.Unix(), 0)
+	require.NoError(t, err)
+	r := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes")
+	assert.Equal(t, int64(2), r.UncountedPipelines)
+	path := fmt.Sprintf("/api/v2/flakes/steps/%d", r.Steps[0].ID)
+	assert.Equal(t, int64(2), fetchJSON[view.FlakyStepReport](t, env, path).UncountedPipelines)
+	assert.Contains(t, fetchJSON[view.FlakyStepBrief](t, env, path+"/brief").Text, "2 pipelines that ended are not counted")
+}
+
 func TestFlakesV2Refused(t *testing.T) {
 	env := newFlakedEnv(t)
 	step := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes").Steps[0].ID
@@ -288,6 +368,11 @@ func TestFlakesV2Refused(t *testing.T) {
 		fmt.Sprintf("/flakes/steps/%d/failures", theirs):               http.StatusNotFound,
 		"/flakes/steps/99999":                                          http.StatusNotFound,
 		"/flakes/steps/x":                                              http.StatusBadRequest,
+		"/flakes?step=1001":                                           http.StatusNotFound,
+		"/flakes?step=99999":                                          http.StatusNotFound,
+		"/flakes?step=0":                                              http.StatusBadRequest,
+		"/flakes?step=101&repo=me/mine":                               http.StatusBadRequest,
+		"/flakes?step=101&workflow=build":                             http.StatusBadRequest,
 		"/flakes?days=15":                                              http.StatusBadRequest,
 		"/flakes?manual=maybe":                                         http.StatusBadRequest,
 		fmt.Sprintf("/flakes/steps/%d?days=0", step):                   http.StatusBadRequest,
@@ -342,7 +427,7 @@ func TestFlakesV2Reads(t *testing.T) {
 	env.flaked(t, runs...)
 	all := ask("/api/v2/flakes")
 	assert.LessOrEqual(t, len(all), maxFlakesQueries, strings.Join(all, "\n"))
-	for path, most := range map[string]int{"": 12, "/brief": 18, "/failures": 9} {
+	for path, most := range map[string]int{"": 13, "/brief": 19, "/failures": 9} {
 		one := ask("/api/v2/flakes/steps/1" + path)
 		assert.LessOrEqual(t, len(one), most, strings.Join(one, "\n"))
 	}

@@ -1,0 +1,7 @@
+step 9912, lagrunge/stratim test (db=maria) › go�test: a known flake · no failure of this run is counted: it passed, was stopped, or its workflow has not ended
+this step · 2026-11-05 to 2026-12-02 · 8 flakes in 1 steps, 3 real failures
+code known of 0 of 0 workflow runs · 0 of 0 commits ran more than once: only there a flake shows
+no day counted whole yet: there may be more flakes
+3 pipelines that ended are not counted: there may be more flakes
+31 lagrunge/stratim test › go test · 8 flakes of 60 runs, 3 real · 0 PRs · last ?
+next: ci_flakes flaky_step=31
