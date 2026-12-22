@@ -135,7 +135,7 @@ func TestServerSettlesCanceledWorkflow(t *testing.T) {
 
 	sched := scheduler.NewScheduler(t.Context(), mockStore, q, memory.New())
 	logs := logging.New()
-	NewWoodpeckerServer(sched, logs, mockStore, testWorkflowEnd(mockStore, sched, logs), nil)
+	NewWoodpeckerServer(sched, logs, mockStore, testWorkflowEnd(mockStore, sched, logs), nil, nil)
 
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "30", PipelineID: 20}}))
 	task, err := q.Poll(t.Context(), 1, func(*model.Task) (bool, int) { return true, 1 })

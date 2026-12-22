@@ -239,6 +239,10 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	}
 	blobs := server.Config.Services.Blobs
 	bg.Go(func() { blob.RunSweep(ctx, blobs) })
+	server.Config.Services.Outputs, err = setupOutputs(c, s, blobs)
+	if err != nil {
+		return err
+	}
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore, server.Config.Services.Explain)
@@ -290,7 +294,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
 	bg.Add(server.Config.Services.Statuses.Wait)
 	// the background jobs: their kinds are handled before the server runs it
-	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, server.Config.Services.Pulls, prometheus.DefaultRegisterer); err != nil {
+	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, server.Config.Services.Pulls, server.Config.Services.Outputs, prometheus.DefaultRegisterer); err != nil {
 		return fmt.Errorf("could not setup the background jobs: %w", err)
 	}
 

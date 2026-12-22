@@ -562,6 +562,48 @@ var flags = append([]cli.Flag{
 		Name:    "blob-store-s3-path-style",
 		Usage:   "have the bucket in the path of the URLs, not in their host name",
 	},
+	&cli.DurationFlag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_KEEP"),
+		Name:    "outputs-keep",
+		Usage:   "how long the outputs of steps are kept that do not set it",
+		Value:   14 * 24 * time.Hour,
+	},
+	&cli.Int64Flag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_MAX_STEP_MIB"),
+		Name:    "outputs-max-step-mib",
+		Usage:   "how much the outputs of a step may have, in MiB",
+		Value:   5 * 1024,
+	},
+	&cli.Int64Flag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_MAX_FILE_MIB"),
+		Name:    "outputs-max-file-mib",
+		Usage:   "how large a file of an output may be, in MiB",
+		Value:   5 * 1024,
+	},
+	&cli.IntFlag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_MAX_FILES"),
+		Name:    "outputs-max-files",
+		Usage:   "how many files the outputs of a step may have",
+		Value:   2000,
+	},
+	&cli.Int64Flag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_MAX_TOTAL_MIB"),
+		Name:    "outputs-max-total-mib",
+		Usage:   "how much all outputs may take in the blob store, in MiB; 0 is no limit",
+		Value:   200 * 1024,
+	},
+	&cli.Int64Flag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_MIN_FREE_MIB"),
+		Name:    "outputs-min-free-mib",
+		Usage:   "how much the disk of the file blob store has to have left for outputs to be kept, in MiB; 0 is no limit",
+		Value:   10 * 1024,
+	},
+	&cli.DurationFlag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_READ_TIMEOUT"),
+		Name:    "outputs-read-timeout",
+		Usage:   "how long an agent may take to read the outputs of a step",
+		Value:   2 * time.Minute,
+	},
 	//
 	// backend options for pipeline compiler
 	//

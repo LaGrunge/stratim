@@ -21,6 +21,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/flakes"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/rpc"
@@ -34,7 +35,7 @@ import (
 // kind's package registers it here, given what it needs, and its producers
 // are given the runner as a jobs.Enqueuer, never the runner itself, which
 // only the server starts and stops.
-func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, registerer prometheus.Registerer) (*jobs.Runner, error) {
+func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, kept *outputs.Service, registerer prometheus.Registerer) (*jobs.Runner, error) {
 	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
 	if err != nil {
 		return nil, err
@@ -49,6 +50,9 @@ func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, 
 		return nil, err
 	}
 	if err := flakes.Register(runner, s, func() string { return server.Config.Pipeline.DefaultClonePlugin }); err != nil {
+		return nil, err
+	}
+	if err := kept.Register(runner); err != nil {
 		return nil, err
 	}
 	return runner, nil

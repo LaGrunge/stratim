@@ -223,6 +223,8 @@ linters:
           alias: pipeline_utils
         - pkg: go.woodpecker-ci.org/woodpecker/v3/server/store/types
           alias: store_types
+        - pkg: go.woodpecker-ci.org/woodpecker/v3/server/blob/s3
+          alias: blob_s3
         - pkg: go.woodpecker-ci.org/woodpecker/v3/server/forge/types
           alias: forge_types
         - pkg: go.woodpecker-ci.org/woodpecker/v3/server/services/log

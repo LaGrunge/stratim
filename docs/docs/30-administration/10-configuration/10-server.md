@@ -1468,6 +1468,69 @@ Have the bucket in the path of the URLs, `<endpoint>/<bucket>`, not in the host 
 
 ---
 
+### OUTPUTS_KEEP
+
+- Name: `STRATIM_OUTPUTS_KEEP`
+- Default: `336h` (14 days)
+
+How long the outputs of a step are kept: the files it leaves, which the server keeps in the [blob store](#blob_store). An output may set its own time, 365 days at most. A job looks every 10 minutes for what is to be deleted.
+
+---
+
+### OUTPUTS_MAX_STEP_MIB
+
+- Name: `STRATIM_OUTPUTS_MAX_STEP_MIB`
+- Default: `5120`
+
+How much the outputs of one step may have, in MiB. An agent has to have as much disk space free for a while.
+
+---
+
+### OUTPUTS_MAX_FILE_MIB
+
+- Name: `STRATIM_OUTPUTS_MAX_FILE_MIB`
+- Default: `5120`
+
+How large one file of an output may be, in MiB. A larger one than 5 GiB goes through the server also with the `s3` store, whose links take no more.
+
+---
+
+### OUTPUTS_MAX_FILES
+
+- Name: `STRATIM_OUTPUTS_MAX_FILES`
+- Default: `2000`
+
+How many files the outputs of one step may have, 15000 at most. Each is an object of the blob store: put a directory of many small files into an archive.
+
+---
+
+### OUTPUTS_MAX_TOTAL_MIB
+
+- Name: `STRATIM_OUTPUTS_MAX_TOTAL_MIB`
+- Default: `204800` (200 GiB)
+
+How much all outputs may take in the blob store, in MiB; `0` is no limit. Beyond it new ones are not kept until others expire, which the outputs of the step tell. The same content is kept once.
+
+---
+
+### OUTPUTS_MIN_FREE_MIB
+
+- Name: `STRATIM_OUTPUTS_MIN_FREE_MIB`
+- Default: `10240` (10 GiB)
+
+How much the disk of the `file` blob store has to have left for new outputs to be kept, in MiB; `0` is no limit. The `s3` store has none.
+
+---
+
+### OUTPUTS_READ_TIMEOUT
+
+- Name: `STRATIM_OUTPUTS_READ_TIMEOUT`
+- Default: `2m`
+
+How long an agent may take to read the files of a step once it ended.
+
+---
+
 ### EXPERT_WEBHOOK_HOST
 
 - Name: `WOODPECKER_EXPERT_WEBHOOK_HOST`

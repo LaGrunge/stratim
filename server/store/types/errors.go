@@ -40,4 +40,7 @@ var (
 	// ErrUserSecretChanged is a write made for a secret of a user that is
 	// not theirs anymore.
 	ErrUserSecretChanged = errors.New("the secret of the user changed")
+
+	// ErrOutputSettled is an output of a step told of again, and otherwise.
+	ErrOutputSettled = errors.New("the output of the step is told of already")
 )

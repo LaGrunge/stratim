@@ -65,5 +65,6 @@ func runGrpcServer(ctx context.Context, c *cli.Command, _store store.Store, end 
 		KeepaliveMinTime: c.Duration("keepalive-min-time"),
 		WorkflowEnd:      end,
 		StepJobs:         newStepJobs(server.Config.Services.Jobs),
+		Outputs:          server.Config.Services.Outputs,
 	})
 }

@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
@@ -46,7 +47,9 @@ var Config = struct {
 		Manager    services.Manager
 		LogStore   log.Service
 		// Blobs keep the files of the server.
-		Blobs    blob.Store
+		Blobs blob.Store
+		// Outputs keeps the files steps leave.
+		Outputs  *outputs.Service
 		Statuses *forgestatus.Sender
 		// Events are the typed pipeline events of /api/v2/events.
 		Events *events.Hub

@@ -27,7 +27,7 @@ import (
 
 func TestStepTests(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step),
-		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult))
+		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.StepOutput))
 	defer closer()
 
 	_, err := store.engine.Insert(
@@ -111,7 +111,7 @@ func TestStepTests(t *testing.T) {
 // A step has the tests of each framework its log told, and the durations
 // of a full run, far more than 64 KiB, kept whole.
 func TestStepTestsFrameworksAndDurations(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Step), new(model.StepTests), new(model.TestResult), new(model.Workflow))
+	store, closer := newTestStore(t, new(model.Step), new(model.StepTests), new(model.TestResult), new(model.StepOutput), new(model.Workflow))
 	defer closer()
 	_, err := store.engine.Insert(&model.Step{ID: 11, PipelineID: 1, PPID: 1, PID: 2, UUID: "s11", Name: "mtr"})
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestStepTestsFrameworksAndDurations(t *testing.T) {
 // step and workflow names, up to the step, the newest first; passed where
 // the step has no row of it.
 func TestTestHistory(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult))
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult), new(model.StepOutput))
 	defer closer()
 
 	stepOf := func(id, pipeline int64, workflow, step string) *model.Step {

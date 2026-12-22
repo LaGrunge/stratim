@@ -33,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -57,6 +58,8 @@ type RPC struct {
 	// stepJobs queues the background jobs of the steps that end; none if
 	// nil.
 	stepJobs StepJobs
+	// outputs keeps the outputs of the steps; none are if nil.
+	outputs *outputs.Service
 	// killedCheckInterval replaces the const of the name when set; only
 	// tests set it.
 	killedCheckInterval time.Duration
@@ -109,6 +112,7 @@ func (s *RPC) Next(c context.Context, agentFilter rpc.Filter) (*rpc.Workflow, er
 	if err := s.lockAgentToWorkflow(c, agent, rpcWorkflow.ID); err != nil {
 		return nil, err
 	}
+	s.declareOutputs(c, rpcWorkflow)
 
 	return rpcWorkflow, nil
 }

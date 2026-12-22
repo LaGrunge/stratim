@@ -103,6 +103,10 @@ var allBeans = []any{
 	new(model.FlakeDay),
 	new(model.FlakeRepoDay),
 	new(model.FlakeCode),
+	new(model.Blob),
+	new(model.FileSet),
+	new(model.FileEntry),
+	new(model.StepOutput),
 }
 
 // TODO: make xormigrate context aware

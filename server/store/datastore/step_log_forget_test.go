@@ -96,7 +96,7 @@ func deletedLogs(t *testing.T, s *storage, steps []*model.Step) []bool {
 // Deleting a log clears the lines kept from it, those of a step or of all of
 // its pipeline, and none comes back by a cause that was being found then.
 func TestDeletedLogKeepsNoLines(t *testing.T) {
-	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.LogEntry), new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.StepTests), new(model.TestResult))[0]
+	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.LogEntry), new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.StepTests), new(model.TestResult), new(model.StepOutput))[0]
 	gin.SetMode(gin.TestMode)
 	original := server.Config.Services.LogStore
 	t.Cleanup(func() { server.Config.Services.LogStore = original })

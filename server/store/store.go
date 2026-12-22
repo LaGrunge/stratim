@@ -379,6 +379,8 @@ type Store interface {
 
 	JobStore
 
+	OutputStore
+
 	PullStore
 
 	// ForgeStatus
@@ -631,4 +633,54 @@ type StatsStore interface {
 	// StatsDays are the rows of the scope of the repos of the days from, up
 	// to but not to.
 	StatsDays(repoIDs []int64, scope string, from, to int64) ([]*model.StatsDay, error)
+}
+
+// OutputStore keeps the outputs of steps, the sets of their files and the
+// blobs those are in. Times are unix seconds.
+type OutputStore interface {
+	// OutputsDeclare keeps the outputs steps declare, but those it has.
+	OutputsDeclare(outputs []*model.StepOutput) error
+	// OutputsOfStep are the outputs of all attempts of the step, OutputsOfPipeline
+	// those of its steps: by step, attempt and name.
+	OutputsOfStep(stepID int64) ([]*model.StepOutput, error)
+	OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error)
+	// OutputsPublish tells what became of outputs of the attempt of the step,
+	// all of them or none; the blobs of their files, written before, are ready
+	// from then on. It gives the SHA-256 of the files none of the blobs in scope
+	// has: then nothing is kept. An output already told so is left as it is. It
+	// gives types.ErrRecordNotExist for a step or an output there is none of,
+	// types.ErrOutputSettled for one told otherwise.
+	OutputsPublish(ctx context.Context, scope model.BlobScope, stepID int64, attempt int, results []*model.OutputResult, now int64) (missing []string, err error)
+	// OutputsPending are at most limit outputs not told of, with ids above
+	// afterID, by id. One whose step is gone has no StepState.
+	OutputsPending(afterID int64, limit int) ([]*model.PendingOutput, error)
+	// OutputsFail has outputs not told of failed for the reason.
+	OutputsFail(ids []int64, reason string, now int64) error
+	// OutputsForget deletes outputs not told of.
+	OutputsForget(ids []int64) error
+	// FileSetFiles are at most limit files of the set with ids above afterID,
+	// by id, which is by path; FileSetFile is the one at the path.
+	FileSetFiles(setID, afterID int64, limit int) ([]*model.StoredFile, error)
+	FileSetFile(setID int64, path string) (*model.StoredFile, error)
+	// FileSetsExpire deletes at most limit files of a set that expired by now,
+	// or the set once it has none, and marks the blobs dead no other file is
+	// in. It tells whether there was a set.
+	FileSetsExpire(ctx context.Context, now int64, limit int) (bool, error)
+
+	// BlobsFind are the blobs in scope with one of the SHA-256: those ready,
+	// and of its repo those pending too, created since.
+	BlobsFind(scope model.BlobScope, sums []string, since int64) ([]*model.Blob, error)
+	BlobGet(id int64) (*model.Blob, error)
+	BlobsCreate(blobs []*model.Blob) error
+	// BlobsStored tells that pending blobs are in the store of blobs.
+	BlobsStored(ids []int64) error
+	// BlobsAbandon marks at most limit blobs dead that nothing came to refer to
+	// since they were created before then, telling how many.
+	BlobsAbandon(before int64, limit int) (int64, error)
+	// BlobsDead are at most limit dead blobs; BlobForget deletes the row of
+	// one, its object deleted before.
+	BlobsDead(limit int) ([]*model.Blob, error)
+	BlobForget(id int64) error
+	// BlobsSize is what all blobs take.
+	BlobsSize(ctx context.Context) (int64, error)
 }

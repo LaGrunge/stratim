@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -164,7 +165,7 @@ func TestParseTrustedProxies(t *testing.T) {
 
 func TestSetupJobs(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	runner, err := setupJobs(store_mocks.NewMockStore(t), nil, pulls.New(nil, nil, nil), reg)
+	runner, err := setupJobs(store_mocks.NewMockStore(t), nil, pulls.New(nil, nil, nil), new(outputs.Service), reg)
 	require.NoError(t, err)
 	assert.NotNil(t, runner)
 	families, err := reg.Gather()
