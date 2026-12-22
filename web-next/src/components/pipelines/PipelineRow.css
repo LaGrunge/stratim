@@ -119,12 +119,15 @@
   .pls .prow .cz .path {
     font-size: 13.5px;
     color: var(--ink);
-    flex: none;
+    /* gives way once nothing of the cause is left to: how many more there are is never cut */
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 45%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .pls .prow .cz .why {
+    flex: 0 9999 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;

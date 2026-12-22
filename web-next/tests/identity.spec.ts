@@ -586,3 +586,19 @@ test('the items of the narrow rail are named with their counts', async ({ page }
   for (const name of (await names()) as string[])
     await expect(page.getByRole('link', { name, exact: true })).toHaveCount(1);
 });
+
+test('at 1180: how many more causes there are is not cut, and the switches of Stats keep to their card', async ({
+  page,
+}) => {
+  const right = (e: Element) => e.getBoundingClientRect().right;
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('/pipelines');
+  const more = page.locator('.prow .cz .more');
+  await more.first().waitFor();
+  for (const m of await more.all())
+    expect(await m.evaluate(right)).toBeLessThanOrEqual((await m.locator('..').evaluate(right)) + 0.5);
+  await page.goto('/stats');
+  const head = page.locator('.sec-h', { hasText: 'Where the time goes' });
+  expect((await head.locator('h2').boundingBox())!.height).toBeLessThan(30);
+  expect(await head.locator('.end').evaluate(right)).toBeLessThanOrEqual((await head.evaluate(right)) + 0.5);
+});

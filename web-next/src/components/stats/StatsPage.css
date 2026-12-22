@@ -187,11 +187,14 @@
   }
   /* where it goes */
   .stats .sec-h {
+    /* the switches go under the title where they do not fit beside it */
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     padding-top: 20px;
   }
   .stats .sec-h h2 {
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 6px;
