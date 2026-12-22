@@ -24,11 +24,14 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
+// flakesName is the name of the tool, which its brief names too.
+const flakesName = "ci_flakes"
+
 // flakesListed are the steps ci_flakes lists.
 const flakesListed = 20
 
 var flakesTool = &Tool{
-	Name:  "ci_flakes",
+	Name:  flakesName,
 	Title: "Flaky steps",
 	Description: "Steps that failed and passed on the same code. With step: is its failure a known flake? With flaky_step, " +
 		"the brief to fix one: causes, builds, log.",
@@ -61,7 +64,7 @@ func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, erro
 	}
 	days := 0
 	if a.Days != nil {
-		days = int(min(*a.Days, view.MaxStatsDays+1)) // more is refused as it is
+		days = int(min(*a.Days, view.MaxDays+1)) // more is refused as it is
 	}
 	if a.Flaky != nil {
 		if a.Step != nil {
@@ -71,7 +74,7 @@ func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, erro
 		if err != nil {
 			return "", err
 		}
-		return strings.TrimRight(brief.Text, "\n"), nil
+		return FlakyBriefText(brief), nil
 	}
 	q := view.FlakesQuery{Days: days, Manual: a.Manual}
 	if a.Step != nil {
@@ -86,6 +89,7 @@ func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, erro
 	if err != nil {
 		return "", err
 	}
+	env.Target(0, q.StepID)
 	var o out
 	if r.Asked != nil {
 		askedLine(&o, r.Asked)
@@ -144,4 +148,14 @@ func askedLine(o *out, a *view.FlakesAsked) {
 		}
 	}
 	o.linef("step %d, %s %s › %s: %s · %s", a.StepID, oneLine(a.Repo), oneLine(a.Workflow+view.MatrixText(a.Matrix)), oneLine(a.Name), known, run)
+}
+
+// FlakyBriefText is the text of the brief, with the calls of the tools that
+// tell more after it.
+func FlakyBriefText(b *view.FlakyStepBrief) string {
+	calls := fmt.Sprintf("%s flaky_step=%d", flakesName, b.FlakyStepID)
+	if b.StepID != 0 {
+		calls = fmt.Sprintf("%s step=%d around=cause, %s step=%d, %s", logTool.Name, b.StepID, explainTool.Name, b.StepID, calls)
+	}
+	return strings.TrimRight(b.Text, "\n") + "\nMCP: " + calls
 }

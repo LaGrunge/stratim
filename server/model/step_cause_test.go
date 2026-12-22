@@ -23,9 +23,10 @@ import (
 )
 
 func TestNewStepCause(t *testing.T) {
-	c := NewStepCause(&Step{ID: 2, PipelineID: 1}, "gtest", "gtest: A.B failed", 4, "high", 5)
+	c := NewStepCause(&Step{ID: 2, PipelineID: 1}, "gtest", "gtest: A.B failed", 4, "high", []CauseLine{{N: 3, Text: "a\xff"}}, 5)
 	assert.Equal(t, &StepCause{
 		StepID: 2, PipelineID: 1, Kind: "gtest", Title: "gtest: A.B failed", Line: 4, Confidence: "high", Created: 5,
+		Excerpt: []CauseLine{{N: 3, Text: "a�"}},
 	}, c)
 }
 

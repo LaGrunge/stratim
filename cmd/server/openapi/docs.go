@@ -8305,7 +8305,7 @@ const docTemplate = `{
                     ]
                 },
                 "counted_since": {
-                    "description": "CountedSince is the first day since which the workflows of all pipelines\nare counted; it moves back while those from before the server counted\nthem are. Left out when no day of the range is yet.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {
@@ -8392,6 +8392,21 @@ const docTemplate = `{
                 },
                 "flakes_day": {
                     "description": "FlakesDay are the flakes of each day, the oldest first: null of the days\nbefore counted_since.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
+                "pipelines_day": {
+                    "description": "PipelinesDay are the pipelines of each day with a step that failed or\npassed, PipelinesKnownDay those of them with a workflow whose code is\nknown, the oldest day first: null of the days before counted_since. On a\nday without one known, no flake can be told.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
+                "pipelines_known_day": {
                     "type": "array",
                     "items": {
                         "type": "integer"
@@ -8561,7 +8576,7 @@ const docTemplate = `{
                     }
                 },
                 "counted_since": {
-                    "description": "CountedSince is the first day since which the workflows of all pipelines\nare counted; it moves back while those from before the server counted\nthem are. Left out when no day of the range is yet.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {
@@ -10956,7 +10971,7 @@ const docTemplate = `{
                     }
                 },
                 "counted_since": {
-                    "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day of the range is yet: the last one is yesterday.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {
@@ -11090,7 +11105,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "counted_since": {
-                    "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day of the range is yet: the last one is yesterday.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {

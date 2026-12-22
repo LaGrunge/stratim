@@ -124,6 +124,11 @@ func finishedStepStatus(state rpc.StepState) model.StatusValue {
 func UpdateStepStatus(ctx context.Context, store store.Store, end WorkflowEnd, step *model.Step, state rpc.StepState) error {
 	log.Debug().Str("StepUUID", step.UUID).Msgf("Update step %#v state %#v", *step, state)
 
+	if toldAgain(step, state) {
+		// its end was written, the cancel may not have been
+		return cancelPipelineFromStep(ctx, store, end, step)
+	}
+
 	from := step.State
 	updatedStep, shouldCancelPipelineFromStep, err := CalcStepStatus(*step, state)
 	if err != nil {
@@ -145,6 +150,14 @@ func UpdateStepStatus(ctx context.Context, store store.Store, end WorkflowEnd, s
 		return cancelPipelineFromStep(ctx, store, end, step)
 	}
 	return nil
+}
+
+// toldAgain tells a report of the end, already written, of a step whose
+// failure cancels its pipeline: the agent makes it again if the cancel failed
+// on the store.
+func toldAgain(step *model.Step, state rpc.StepState) bool {
+	return step.Failure == model.FailureCancel && state.Exited && !state.Canceled && step.State.IsFailure() &&
+		step.State == finishedStepStatus(state) && step.Finished == state.Finished && step.ExitCode == state.ExitCode
 }
 
 // ErrStepEnded is UpdateStepStatus finding the step changed since it was

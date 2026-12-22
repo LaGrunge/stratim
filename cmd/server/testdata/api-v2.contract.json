@@ -2655,6 +2655,20 @@
           },
           "x-nullable-items": true
         },
+        "pipelines_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "pipelines_known_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
         "real": {
           "type": "integer"
         },

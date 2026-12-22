@@ -307,3 +307,51 @@ func TestBotCallKeepsItsOwnerAnAdmin(t *testing.T) {
 	assert.True(t, owner.Admin, "still an admin")
 	assert.Equal(t, env.owner.Expiry, owner.Expiry, "its forge token untouched")
 }
+
+// A call about flakes is audited with the repo, and the step or the pipeline
+// of the step, it was about, also once that pipeline is deleted.
+func TestBotAuditOfFlakes(t *testing.T) {
+	env := newBotRouterEnv(t)
+	secret := env.token(t, allScopes)
+	header := http.Header{bottoken.Header: {secret}}
+	repo, pipeline, step := env.mine.ID, env.pipelines[env.mine.ID], env.steps[env.mine.ID]
+	flaky := &model.FlakeStep{StepID: step.ID, RepoID: repo, WorkflowID: 1, Series: &model.FlakeSeries{KeyHash: "k", Workflow: "build", Step: "test"}}
+	_, err := env.store.FlakesAdd(t.Context(), &model.FlakeRun{Workflow: &model.FlakeWorkflow{WorkflowID: 1, RepoID: repo, Verdicts: 1}, Steps: []*model.FlakeStep{flaky}})
+	require.NoError(t, err)
+	audited := func(want model.BotTokenCall, what string) {
+		t.Helper()
+		token, err := env.store.BotTokenFindByHash(model.HashBotToken(secret))
+		require.NoError(t, err)
+		calls, err := env.store.BotTokenCallList(token.ID, model.BotTokenCallCursor{}, 1)
+		require.NoError(t, err)
+		require.Len(t, calls, 1)
+		assert.Equal(t, want, model.BotTokenCall{RepoID: calls[0].RepoID, PipelineID: calls[0].PipelineID, Reason: calls[0].Reason}, what)
+	}
+	named := fmt.Sprintf("flaky step %d", flaky.SeriesID)
+	of := fmt.Sprintf("/api/v2/flakes/steps/%d", flaky.SeriesID)
+	for path, want := range map[string]model.BotTokenCall{
+		"/api/v2/flakes": {},
+		fmt.Sprintf("/api/v2/flakes?repo=%d", repo):    {RepoID: repo},
+		"/api/v2/flakes?repo=owner/mine":               {RepoID: repo},
+		fmt.Sprintf("/api/v2/flakes?step=%d", step.ID): {RepoID: repo, PipelineID: pipeline.ID},
+		of:               {RepoID: repo, Reason: named},
+		of + "/brief":    {RepoID: repo, Reason: named},
+		of + "/failures": {RepoID: repo, Reason: named},
+	} {
+		require.Equal(t, http.StatusOK, env.do(http.MethodGet, path, header).Code, path)
+		audited(want, path)
+	}
+	for args, want := range map[string]model.BotTokenCall{
+		fmt.Sprintf(`{"repo":"%d"}`, repo):               {RepoID: repo, Reason: "ci_flakes"},
+		fmt.Sprintf(`{"step":%d}`, step.ID):              {RepoID: repo, PipelineID: pipeline.ID, Reason: "ci_flakes"},
+		fmt.Sprintf(`{"flaky_step":%d}`, flaky.SeriesID): {RepoID: repo, Reason: "ci_flakes: " + named},
+	} {
+		text, isError := env.mcpTool(t, "/api/v2/mcp", secret, "ci_flakes", args)
+		require.False(t, isError, text)
+		audited(want, args)
+	}
+
+	require.NoError(t, env.store.DeletePipeline(pipeline))
+	require.Equal(t, http.StatusOK, env.do(http.MethodGet, fmt.Sprintf("/api/v2/flakes?step=%d", step.ID), header).Code)
+	audited(model.BotTokenCall{RepoID: repo}, "deleted")
+}

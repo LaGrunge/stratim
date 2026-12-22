@@ -23,10 +23,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -279,10 +277,11 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 	first := &r.Causes[0]
 	// kept before it is told, so that a pipeline read on a step.explained
 	// has it; one not kept is still told
-	cause := model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), now.Unix())
+	excerpt := make([]model.CauseLine, 0, len(first.Excerpt))
 	for _, l := range first.Excerpt {
-		cause.Excerpt = append(cause.Excerpt, model.CauseLine{N: l.N, Text: strings.ToValidUTF8(l.Text, string(utf8.RuneError))})
+		excerpt = append(excerpt, model.CauseLine{N: l.N, Text: l.Text})
 	}
+	cause := model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), excerpt, now.Unix())
 	p.keep(parent, cause)
 	p.hub.Append(events.Explained(failed, EventCause(first), now))
 	return resultExplained

@@ -17,6 +17,7 @@ package datastore
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/backfill"
 	"go.woodpecker-ci.org/woodpecker/v3/server/flakes"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -164,7 +166,7 @@ func flakesTold(runs []*model.FlakeRun) flakesRows {
 	for _, group := range groups {
 		verdicts := make(map[int64]*model.FlakeVerdict)
 		if group[0].Workflow.Known {
-			verdicts = model.JudgeFlakes(slices.Clone(group))
+			verdicts = flakesJudged(group)
 		}
 		for _, run := range group {
 			for _, s := range run.Steps {
@@ -211,6 +213,31 @@ func flakesTold(runs []*model.FlakeRun) flakesRows {
 	return r
 }
 
+// flakesJudged are the verdicts of the runs of one code, which TestJudgeFlakes
+// tells to be right.
+func flakesJudged(group []*model.FlakeRun) map[int64]*model.FlakeVerdict {
+	var runs []model.JudgedRun[string]
+	byID, finished := make(map[int64]*model.FlakeWorkflow), make(map[int64]int64)
+	for _, r := range group {
+		w := r.Workflow
+		run := model.JudgedRun[string]{ID: w.WorkflowID, Number: w.Number, Parent: w.Parent, Started: w.Started, TookS: w.Finished - w.Started}
+		for _, s := range r.Steps {
+			run.Results = append(run.Results, model.JudgedResult[string]{Of: s.Series.Step, ID: s.StepID, Failed: s.Failed})
+			finished[s.StepID] = s.Finished
+		}
+		runs, byID[w.WorkflowID] = append(runs, run), w
+	}
+	verdicts := make(map[int64]*model.FlakeVerdict)
+	for id, j := range model.JudgeFlakes(runs) {
+		v := &model.FlakeVerdict{Outcome: j.Outcome, Run: j.Run, LostS: j.LostS}
+		if in := byID[j.PassedRun]; in != nil {
+			v.PassedStepID, v.PassedFinished, v.PassedPipelineID, v.PassedNumber = j.Passed, finished[j.Passed], in.PipelineID, in.Number
+		}
+		verdicts[id] = v
+	}
+	return verdicts
+}
+
 // A pass after days makes the failure before a flake, on its own day.
 func TestFlakesAddLatePass(t *testing.T) {
 	s := statsServers(t)[0]
@@ -243,7 +270,7 @@ func TestFlakesAddLatePass(t *testing.T) {
 	found, err := s.FlakeFailuresOf(100)
 	require.NoError(t, err)
 	require.Len(t, found, 1)
-	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, Runs: 2, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
+	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
 
 	// its repo gone, nothing is left, nor kept
 	require.NoError(t, s.DeleteRepo(repo))
@@ -260,7 +287,7 @@ func TestFlakesAddLatePass(t *testing.T) {
 // Two servers keep the same runs at once, each in an order of its own: what
 // is kept is that of each run once.
 func TestFlakesAddConcurrent(t *testing.T) {
-	servers := statsServers(t)
+	servers := statsServers(t, flakesOnly...)
 	repos := []*model.Repo{newStatsRepo(t, servers[0], "one"), newStatsRepo(t, servers[0], "two")}
 	random := rand.New(rand.NewPCG(5, 5))
 	var runs []*model.FlakeRun
@@ -332,10 +359,13 @@ func flakesSeeded(t *testing.T, s *storage, column string, since int64) []*model
 				if st.PPID != w.PID || st.Type == model.StepTypeService || st.State != model.StatusSuccess && !summary.Failed(st.State) {
 					continue
 				}
+				if st.State == model.StatusSuccess && w.State == model.StatusKilled && st.Finished == w.Finished {
+					continue // it may have been killed
+				}
 				run.Steps = append(run.Steps, &model.FlakeStep{
 					StepID: st.ID, Day: run.Workflow.Day, Known: known, Failed: st.State != model.StatusSuccess, WorkflowID: w.ID, RepoID: p.RepoID,
 					Finished: cmp.Or(st.Finished, w.Finished),
-					Series: &model.FlakeSeries{RepoID: p.RepoID, Workflow: w.Name, Step: st.Name},
+					Series:   &model.FlakeSeries{RepoID: p.RepoID, Workflow: w.Name, Step: st.Name},
 				})
 			}
 			runs = append(runs, run)
@@ -344,13 +374,29 @@ func flakesSeeded(t *testing.T, s *storage, column string, since int64) []*model
 	return runs
 }
 
-// flakesSeed is statsSeed with the commit each workflow built, but for some.
+// flakesSeed is statsSeed with the commit each workflow built, but for some, and
+// the config of each pipeline, which no restart changed.
 func flakesSeed(t *testing.T, s *storage, days int64) {
 	t.Helper()
 	statsSeed(t, s, days)
 	var workflows []*model.Workflow
 	require.NoError(t, s.engine.Where("started > 0").Find(&workflows))
 	random := rand.New(rand.NewPCG(9, 9))
+	var pipelines []*model.Pipeline
+	require.NoError(t, s.engine.Cols("id", "repo_id").Find(&pipelines))
+	links, configs := make([]*model.PipelineConfig, 0, len(pipelines)), make(map[int64]*model.Config)
+	for _, p := range pipelines {
+		if configs[p.RepoID] == nil {
+			config, err := s.ConfigPersist(&model.Config{RepoID: p.RepoID, Name: "build", Data: []byte("steps: []")})
+			require.NoError(t, err)
+			configs[p.RepoID] = config
+		}
+		links = append(links, &model.PipelineConfig{PipelineID: p.ID, ConfigID: configs[p.RepoID].ID})
+	}
+	for batch := range slices.Chunk(links, 200) {
+		_, err := s.engine.Insert(batch)
+		require.NoError(t, err)
+	}
 	for _, w := range workflows {
 		w.BuiltCommit = []string{strings.Repeat("a", 40), strings.Repeat("b", 40), model.BuiltCommitUnknown}[random.IntN(3)]
 		_, err := s.engine.ID(w.ID).Cols("built_commit").Update(w)
@@ -410,7 +456,18 @@ func TestFlakesHistoryAlone(t *testing.T) {
 	flakesSeed(t, s, 31)
 	since := model.StatsDayOf(time.Now().Unix()) - model.FlakesHistoryDays*model.DaySeconds
 	want := flakesTold(endedWholeOf(t, s, flakesSeeded(t, s, "created", since)))
-	require.Greater(t, want.Workflows, int64(300))
+	require.Greater(t, want.Workflows, int64(200))
+	var pipelines int64
+	_, err := s.engine.SQL("SELECT COUNT(*) FROM pipelines WHERE created >= ?", since).Get(&pipelines)
+	require.NoError(t, err)
+	require.Greater(t, pipelines, int64(backfill.Batch), "by more than one run")
+	flaked := 0
+	for _, f := range want.Failures {
+		if strings.Contains(f, "Outcome:flake") {
+			flaked++
+		}
+	}
+	require.Greater(t, flaked, 10, "the restarts nobody changed are compared")
 	runner := flakesRunners(t, s)[0]
 	for range 2 {
 		_, err := runner.Enqueue(flakes.KindHistory, "history", struct{}{}, 0)
@@ -468,7 +525,7 @@ func TestFlakesWorkflowsAlone(t *testing.T) {
 
 // The reads: of the repos and the days asked for, by hand or not.
 func TestFlakesReads(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, flakesOnly...)[0]
 	repo, other := newStatsRepo(t, s, "r"), newStatsRepo(t, s, "x")
 	days := func(n int64) int64 { return statsTestDay + n*model.DaySeconds }
 	add := func(repoID, id, day int64, manual bool, code, steps string) {
@@ -557,7 +614,7 @@ func TestFlakesReads(t *testing.T) {
 
 // The excerpts are read only where asked for.
 func TestStepCausesOf(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, new(model.Step), new(model.StepCause))[0]
 	for id := int64(1); id <= 2; id++ {
 		_, err := s.engine.Insert(&model.Step{ID: id, PipelineID: 1, PPID: 1, PID: int(id), UUID: fmt.Sprint(id)})
 		require.NoError(t, err)
@@ -575,4 +632,83 @@ func TestStepCausesOf(t *testing.T) {
 	causes, err := s.StepCausesFind(1)
 	require.NoError(t, err)
 	assert.Nil(t, causes[1].Excerpt)
+}
+
+// A page of failures goes on amid those that ended at once.
+func TestFlakeFailuresPage(t *testing.T) {
+	s := statsServers(t, flakesOnly...)[0]
+	repo := newStatsRepo(t, s, "a")
+	var series int64
+	want := make([]int64, 0, 5)
+	for id := int64(1); id <= 5; id++ {
+		run := flakeRunOf(repo.ID, id, "build", "c", "test-")
+		run.Steps[0].Finished = 100
+		_, err := s.FlakesAdd(t.Context(), run)
+		require.NoError(t, err)
+		series, want = run.Steps[0].SeriesID, append(want, run.Steps[0].StepID)
+	}
+	slices.Reverse(want)
+	q := model.FlakeFailuresQuery{SeriesID: series, To: 1 << 40, Limit: 2}
+	got := make([]int64, 0, 5)
+	for range 4 {
+		page, err := s.FlakeFailures(q)
+		require.NoError(t, err)
+		for _, f := range page {
+			got = append(got, f.StepID)
+			q.BeforeFinished, q.BeforeStepID = f.Finished, f.StepID
+		}
+	}
+	assert.Equal(t, want, got)
+}
+
+// The steps are deleted by their series: an index of the repo alone would only
+// take room.
+func TestFlakeStepsIndexes(t *testing.T) {
+	info, err := statsServers(t, new(model.FlakeStep))[0].engine.TableInfo(new(model.FlakeStep))
+	require.NoError(t, err)
+	for name, index := range info.Indexes {
+		assert.NotEqual(t, []string{"repo_id"}, index.Cols, name)
+	}
+}
+
+// While a run is judged, however long, the pipelines of its repo start and end.
+func TestFlakesAddLocksNoPipelines(t *testing.T) {
+	servers := statsServers(t, append(slices.Clone(flakesOnly), new(model.Pipeline), new(model.Workflow), new(model.Step))...)
+	if driver, _ := testDriverConfig(); driver == "sqlite3" {
+		t.Skip("sqlite has one writer")
+	}
+	s, other := servers[0], servers[1]
+	repo := newStatsRepo(t, s, "a")
+	p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusRunning}
+	require.NoError(t, s.CreatePipeline(p))
+	step := &model.Step{UUID: "u", PID: 2, PPID: 1, PipelineID: p.ID, State: model.StatusRunning, Started: 1}
+	w := &model.Workflow{PipelineID: p.ID, PID: 1, State: model.StatusRunning, Started: 1, Children: []*model.Step{step}}
+	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{w}))
+
+	sess := s.engine.NewSession()
+	defer sess.Close()
+	require.NoError(t, sess.BeginTx(s.claimTxOptions()))
+	_, err := sess.Exec("UPDATE repos SET active = active WHERE id = ?", repo.ID)
+	require.NoError(t, err)
+	require.NoError(t, addFlakeRun(sess, flakeRunOf(repo.ID, 900, "build", "c", "test-"))) // held until the rollback
+
+	done := make(chan error, 1)
+	go func() {
+		step.State, w.State, p.Status = model.StatusSuccess, model.StatusSuccess, model.StatusSuccess
+		step.Finished, w.Finished, p.Finished = 5, 5, 5
+		_, err1 := other.WorkflowFinish(w)
+		_, err2 := other.StepFinish(step, model.StatusRunning)
+		_, err3 := other.PipelineFinish(p)
+		done <- errors.Join(err1, err2, err3, other.CreatePipeline(&model.Pipeline{RepoID: repo.ID}))
+	}()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Error("the pipelines wait for a run to be judged")
+	}
+	require.NoError(t, sess.Rollback())
+	if t.Failed() {
+		t.Log(<-done)
+	}
 }

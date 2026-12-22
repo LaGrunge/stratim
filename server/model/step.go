@@ -68,6 +68,12 @@ func (p *Step) Failing() bool {
 	return p.State.IsFailure()
 }
 
+// Daemon tells a service, or a detached step: it runs until the others ended,
+// and is stopped then.
+func (p *Step) Daemon() bool {
+	return p.Type == StepTypeService || p.StallAfter == StallNever
+}
+
 // StepType identifies the type of step.
 type StepType string //	@name	StepType
 
