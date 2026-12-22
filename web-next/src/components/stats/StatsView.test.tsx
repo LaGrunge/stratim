@@ -20,7 +20,8 @@ import { statsReport, statsSteps, type StatsMode } from '../../../fixtures/stats
 import { REPO, REPO_ID } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
 import { keys } from '../../lib/api/client';
-import { readStats, reposShown } from '../../lib/model/stats';
+import { reposShown } from '../../lib/model/repos';
+import { readStats } from '../../lib/model/stats';
 import type { StatsReport } from '../../lib/api/generated';
 import type { StatsSearch } from '../../lib/model/statsQuery';
 import { HOW } from './How';

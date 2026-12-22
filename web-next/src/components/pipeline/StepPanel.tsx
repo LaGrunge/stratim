@@ -39,6 +39,7 @@ import { useShortcuts } from '../../lib/hooks';
 import { Glyph, Icon } from '../glyphs';
 import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
+import '../Panel.css';
 import './StepPanel.css';
 
 const TABS = ['Log', 'Tests', 'Details'] as const;

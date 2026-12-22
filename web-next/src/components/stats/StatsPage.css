@@ -25,10 +25,6 @@
   .st-hd .pop-anchor + .pop-anchor {
     margin-left: -6px;
   }
-  .st-hd .pop-t .i3 {
-    margin-left: 6px;
-    font-weight: 400;
-  }
   .st-body {
     flex: 1;
     min-height: 0;
@@ -50,58 +46,13 @@
   .st-cols > * {
     min-width: 0;
   }
-  .st-gap {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 14px;
-    padding: 10px 16px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--s1);
-    color: var(--ink2);
-  }
-  .st-old {
-    margin-bottom: 14px;
-    color: var(--fail-ink);
-  }
-  .stp .st-old {
+  .stp .rp-old {
     margin: 0;
     padding: 6px 20px 8px 52px;
     font-size: 13px;
   }
-  .st-old button {
-    color: var(--accent);
-    font-weight: 500;
-    cursor: pointer;
-  }
   .st-body:focus {
     outline: 0;
-  }
-  .st-sk {
-    padding: 28px 24px;
-    display: flex;
-    gap: 20px;
-    align-items: flex-start;
-  }
-  .st-sk i {
-    height: 14px;
-    border-radius: 6px;
-    background: var(--s2);
-  }
-  .st-e {
-    padding: 30px 24px 26px;
-  }
-  .st-e h2 {
-    font: 650 19px/27px var(--sans);
-  }
-  .st-e p {
-    color: var(--ink2);
-    max-width: 68ch;
-    margin-top: 6px;
-  }
-  .st-e .btn {
-    margin-top: 18px;
   }
   /* the days without a bar */
   .st-ax {

@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The two menus of the statistics: the period and the repositories.
+// The menus the reports share: the period and the repositories.
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../glyphs';
-import { Trigger } from '../filters/Trigger';
+import { Trigger } from './Trigger';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
 import { MAX_REPOS } from '../../lib/model/pipelines';
-import { reposShown } from '../../lib/model/stats';
+import { reposShown } from '../../lib/model/repos';
 import { DEFAULT_DAYS, PERIODS } from '../../lib/model/statsQuery';
 import { useScope } from '../../lib/scope';
 
@@ -52,7 +52,7 @@ export function Period({ days, onChange }: { days: number; onChange: (days: numb
               }}
             >
               <span className="pop-t">
-                {d} days <span className="i3">{d / 7} weeks</span>
+                {d} days <span className="i3 note">{d / 7} weeks</span>
               </span>
               {d === days && <Icon name="check" size={14} />}
             </button>
@@ -153,7 +153,7 @@ export function Repos({
           >
             <span className="pop-t">
               All in scope
-              {cut && <span className="i3">the first {MAX_REPOS} of your repositories</span>}
+              {cut && <span className="i3 note">the first {MAX_REPOS} of your repositories</span>}
             </span>
             {!chosen && <Icon name="check" size={14} />}
           </button>

@@ -1,0 +1,76 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* A panel beside a list: its head and its tabs. */
+@layer components {
+  .panel {
+    background: var(--s1);
+    border: 1px solid var(--line2);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ph {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 16px 0 20px;
+  }
+  .ph .ti {
+    flex: 1;
+    min-width: 0;
+  }
+  .ph .ti .a {
+    font: 650 17px/24px var(--sans);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ph .ti .a span {
+    color: var(--ink3);
+    font-weight: 500;
+  }
+  .ph .ti .s {
+    color: var(--ink2);
+    font-size: 13.5px;
+    margin-top: 2px;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 10px 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs button {
+    height: 38px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--ink2);
+    font-weight: 500;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    cursor: pointer;
+  }
+  .tabs button.on {
+    color: var(--ink);
+    border-color: var(--accent);
+    font-weight: 650;
+  }
+}

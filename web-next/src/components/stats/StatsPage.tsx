@@ -27,8 +27,8 @@ import { DEFAULT_DAYS, type StatsSearch } from '../../lib/model/statsQuery';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { useKeepReport } from '../../lib/routeData';
-import { Period, Repos } from './Menus';
-import { Stale } from './parts';
+import { Period, Repos } from '../filters/ReportMenus';
+import { ReadError, Stale } from '../Report';
 import { StatsView } from './StatsView';
 import './StatsPage.css';
 
@@ -108,13 +108,7 @@ export function StatsPage() {
             <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />
           </>
         ) : error ? (
-          <div className="card st-e" role="alert" data-testid="stats-error">
-            <h2>The statistics could not be read</h2>
-            <p>{error.message}</p>
-            <button type="button" className="btn sm mv" disabled={isFetching} onClick={again}>
-              Try again
-            </button>
-          </div>
+          <ReadError what="The statistics" error={error} busy={isFetching} onRetry={again} />
         ) : (
           <Skeleton />
         )}
@@ -128,15 +122,15 @@ function Skeleton() {
   return (
     <div className="st-cols" data-testid="stats-loading">
       <div>
-        <div className="card st-sk" style={{ height: 338 }}>
+        <div className="card rp-sk" style={{ height: 338 }}>
           <i style={{ width: 120, height: 44 }} />
           <i style={{ width: '45%' }} />
         </div>
-        <div className="card st-sk" style={{ height: 520, marginTop: 64 }} />
+        <div className="card rp-sk" style={{ height: 520, marginTop: 64 }} />
       </div>
       <div className="st-r">
-        <div className="card st-sk" style={{ height: 400 }} />
-        <div className="card st-sk" style={{ height: 420, marginTop: 50 }} />
+        <div className="card rp-sk" style={{ height: 400 }} />
+        <div className="card rp-sk" style={{ height: 420, marginTop: 50 }} />
       </div>
       <span className="vh" role="status">
         Reading the statistics

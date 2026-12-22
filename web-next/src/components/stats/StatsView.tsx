@@ -20,13 +20,14 @@ import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { focusRow } from '../../lib/focus';
 import { dayName } from '../../lib/format';
-import { daysSaid, gapWords, type Stats } from '../../lib/model/stats';
+import { gapWords, type Stats } from '../../lib/model/stats';
 import type { StatsSearch } from '../../lib/model/statsQuery';
-import { WEEK } from '../../lib/model/weeks';
+import { daysSaid, WEEK } from '../../lib/model/weeks';
 import { Answer } from './Answer';
 import { Expensive } from './Expensive';
 import { Waits } from './Waits';
 import { rowsOf, Where } from './Where';
+import '../Report.css';
 import './StatsPage.css';
 
 export interface StatsViewProps {
@@ -51,7 +52,7 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
   if (s.counting && s.counted >= s.dates.length) return <Counting from={s.historyFrom} />;
   const words = gapWords(s);
   const gap = words && (
-    <p className="st-gap" role="status" data-testid="stats-gap">
+    <p className="rp-gap" role="status" data-testid="stats-gap">
       <Icon name="clock" size={15} />
       {words}
     </p>
@@ -107,7 +108,7 @@ const PipelinesLink = () => (
 
 function Counting({ from }: { from?: string }) {
   return (
-    <div className="card st-e" role="status" data-testid="stats-counting">
+    <div className="card rp-e" role="status" data-testid="stats-counting">
       <h2>The last weeks are being counted</h2>
       <p>
         {from && `Stats go back to ${dayName(from)}. `}The pipelines from before today are counted now, the newest
@@ -121,7 +122,7 @@ function Counting({ from }: { from?: string }) {
 function Empty({ s }: { s: Stats }) {
   const n = s.dates.length;
   return (
-    <div className="card st-e" data-testid="stats-empty">
+    <div className="card rp-e" data-testid="stats-empty">
       <h2>No pipeline has ended in {daysSaid(s)}</h2>
       <p>
         Stats count a pipeline once all of it has ended, on the day it was created; today is not in them yet. The first

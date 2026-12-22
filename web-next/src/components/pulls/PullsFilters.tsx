@@ -14,22 +14,20 @@
 
 // The search and the menus over the open pull requests: Repo, Author, Into,
 // and the order of the list. They change the URL only; the list follows it.
-import type { ReactNode, RefObject } from 'react';
-import { usePopover } from '../../lib/hooks';
+import type { RefObject } from 'react';
 import { repoTag } from '../../lib/model/pipeline';
 import { MAX_TEXT } from '../../lib/model/pipelines';
 import {
   optionsOf,
   PULL_SORTS,
   SORT_META,
-  type FilterOption,
   type PullItem,
   type PullSort,
   type PullsSearch,
 } from '../../lib/model/pullList';
 import { Avatar } from '../avatar';
-import { Trigger } from '../filters/Trigger';
-import { Icon, type IconName } from '../glyphs';
+import { Pick } from '../filters/Pick';
+import { Icon } from '../glyphs';
 
 export function PullsFilters({
   items,
@@ -123,70 +121,5 @@ export function SortMenu({ sort, onSort }: { sort: PullSort; onSort: (s: PullSor
       end
       onPick={(s) => onSort(s as PullSort)}
     />
-  );
-}
-
-/** A menu that sets one value, each with how many pull requests have it; with any, one that sets none. */
-function Pick({
-  label,
-  icon,
-  value,
-  any,
-  total,
-  options,
-  show = (v) => v,
-  mark,
-  isSet = !!value,
-  end = false,
-  onPick,
-}: {
-  label: string;
-  icon?: IconName;
-  value: string | undefined;
-  any?: string;
-  total?: number;
-  options: (Omit<FilterOption, 'count'> & { count?: number })[];
-  /** the value on the button, shorter than in the menu */
-  show?: (v: string) => string;
-  mark?: (v: string) => ReactNode;
-  isSet?: boolean;
-  end?: boolean;
-  onPick: (v: string | undefined) => void;
-}) {
-  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
-  const all: { value: string | undefined; count?: number }[] =
-    any === undefined ? options : [{ value: undefined, count: total }, ...options];
-  return (
-    <div className={'pop-anchor' + (end ? ' srt' : '')} ref={ref}>
-      <Trigger
-        label={label}
-        icon={icon}
-        shown={value ? show(value) : (any ?? '')}
-        isSet={isSet}
-        open={open}
-        onClick={() => setOpen(!open)}
-      />
-      {open && (
-        <div className={'pop' + (end ? ' end' : '')} role="dialog" aria-label={label}>
-          {all.map((o) => (
-            <button
-              key={o.value ?? ''}
-              type="button"
-              role="menuitemradio"
-              aria-checked={o.value === value}
-              className={'pop-i' + (o.value === value ? ' on' : '')}
-              onClick={() => {
-                onPick(o.value);
-                setOpen(false);
-              }}
-            >
-              {o.value !== undefined && mark?.(o.value)}
-              <span className="pop-t">{o.value === undefined ? any : any === undefined ? show(o.value) : o.value}</span>
-              {o.count !== undefined && <span className="c">{o.count}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
