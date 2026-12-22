@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
 	"xorm.io/xorm/contexts"
+	"xorm.io/xorm/schemas"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -463,6 +464,9 @@ func TestPipelineCheckoutBaseline(t *testing.T) {
 
 	// the forms of none, as stored, are skipped
 	for i, none := range []string{"", "null", "[]"} {
+		if none == "" && store.engine.Dialect().URI().DBType == schemas.POSTGRES {
+			continue // the type json there does not hold it
+		}
 		id := int64(20 + i)
 		require.NoError(t, wrapInsert(store.engine.Insert(&model.Pipeline{ID: id, RepoID: 1, Number: id, Event: model.EventPush, Branch: "main"})))
 		_, err := store.engine.Exec("UPDATE pipelines SET checkout = ? WHERE id = ?", none, id)
