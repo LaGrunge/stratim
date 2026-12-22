@@ -15,9 +15,14 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
@@ -36,7 +41,20 @@ type attemptRun struct {
 	// reported are the UUIDs of the steps as the server knows them, by those
 	// they have here; nil if they are the same.
 	reported map[string]string
+	// before are the attempts before, whose leftovers here are removed.
+	before []earlierAttempt
 }
+
+// earlierAttempt names what an attempt before made on this machine, if it ran
+// here.
+type earlierAttempt struct {
+	id     string
+	config *types.Config
+}
+
+// cleanUpTimeout is how long the leftovers of the attempts before may take to
+// go: the workflow runs beside what is left then.
+const cleanUpTimeout = time.Minute
 
 // newAttemptRun prepares the workflow to run beside its attempts before: from
 // the second on, the names of the containers, volume and network it makes
@@ -55,8 +73,11 @@ func newAttemptRun(workflow *rpc.Workflow) attemptRun {
 		return attemptRun{id: workflow.ID}
 	}
 
-	suffix := fmt.Sprintf("-%d", attempt)
+	suffix := attemptSuffix(attempt)
 	run := attemptRun{id: workflow.ID + suffix, reported: make(map[string]string)}
+	for n := 1; n < attempt; n++ {
+		run.before = append(run.before, attemptBefore(workflow, n))
+	}
 	volume, network := config.Volume, config.Network
 	config.Volume, config.Network = withSuffix(volume, suffix), withSuffix(network, suffix)
 	for _, stage := range config.Stages {
@@ -77,6 +98,54 @@ func newAttemptRun(workflow *rpc.Workflow) attemptRun {
 		}
 	}
 	return run
+}
+
+// attemptSuffix is what the names of the attempt end with: those of the first
+// have none.
+func attemptSuffix(attempt int) string {
+	if attempt == 1 {
+		return ""
+	}
+	return fmt.Sprintf("-%d", attempt)
+}
+
+// attemptBefore is the attempt n of the workflow, as much of it as its removal
+// asks for. The workflow is as it came, not renamed yet.
+func attemptBefore(workflow *rpc.Workflow, n int) earlierAttempt {
+	suffix := attemptSuffix(n)
+	config := *workflow.Config
+	config.Volume, config.Network = withSuffix(config.Volume, suffix), withSuffix(config.Network, suffix)
+	config.Stages = make([]*types.Stage, 0, len(workflow.Config.Stages))
+	for _, stage := range workflow.Config.Stages {
+		steps := make([]*types.Step, 0, len(stage.Steps))
+		for _, step := range stage.Steps {
+			past := *step
+			past.UUID += suffix
+			steps = append(steps, &past)
+		}
+		config.Stages = append(config.Stages, &types.Stage{Steps: steps})
+	}
+	return earlierAttempt{id: workflow.ID + suffix, config: &config}
+}
+
+// cleanUp removes what the attempts before left on this machine: containers
+// run on when their agent dies, and would work beside this attempt.
+func (r attemptRun) cleanUp(ctx context.Context, logger zerolog.Logger, backend types.Backend) {
+	if len(r.before) == 0 || len(r.before[0].config.Stages) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, cleanUpTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, before := range r.before {
+		wg.Go(func() {
+			if err := backend.DestroyWorkflow(ctx, before.config, before.id); err != nil {
+				// most have nothing here, which some backends tell as an error
+				logger.Info().Err(err).Str("run", before.id).Msg("nothing removed of an earlier attempt")
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // withSuffix is the name with the suffix, none for none.

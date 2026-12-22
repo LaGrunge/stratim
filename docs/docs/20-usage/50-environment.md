@@ -170,7 +170,7 @@ A pipeline or step that timed out reads as `failure` in `CI_PIPELINE_STATUS` and
 
 ### Steps that publish and `CI_WORKFLOW_ATTEMPT`
 
-When an agent is lost, its workflow runs again from its start on another one, and a step may run a second time. The agent before may have finished the step already, or, cut off from the server but not from everything else, may still be at it: it stops once it reaches the server again, or after 30 minutes. A step with an effect outside, such as a release, can look for what an earlier attempt left:
+When an agent is lost, its workflow runs again from its start on another one, and a step may run a second time. The agent before may have finished the step already, or, cut off from the server but not from everything else, may still be at it: it stops once it reaches the server again, or after 30 minutes. If the agent itself died, the containers it left run on until they end, unless the machine is gone too or the workflow runs again on it, which removes them first. A step with an effect outside, such as a release, can look for what an earlier attempt left:
 
 ```yaml
 steps:

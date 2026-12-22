@@ -20,6 +20,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -71,14 +73,66 @@ func TestAttemptRunNames(t *testing.T) {
 	assert.Equal(t, "a-2", step.UUID)
 	assert.Equal(t, "a", run.stepUUID(step))
 	assert.Equal(t, "b", run.stepUUID(second.Config.Stages[0].Steps[1]))
+	assert.Empty(t, newAttemptRun(attemptWorkflow(1)).before)
+}
+
+// destroyed records the workflows a backend was told to remove, in order with
+// the setup of its own.
+type destroyed struct {
+	backend_types.Backend
+	mu    sync.Mutex
+	calls []string
+}
+
+func (d *destroyed) add(call string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, call)
+}
+
+func (d *destroyed) SetupWorkflow(ctx context.Context, conf *backend_types.Config, id string) error {
+	d.add("setup " + id)
+	return d.Backend.SetupWorkflow(ctx, conf, id)
+}
+
+func (d *destroyed) DestroyWorkflow(ctx context.Context, conf *backend_types.Config, id string) error {
+	d.add(fmt.Sprint("destroy ", id, " ", conf.Volume, " ", conf.Network, " ", conf.Stages[0].Steps[0].UUID))
+	return d.Backend.DestroyWorkflow(ctx, conf, id)
+}
+
+// Before an attempt starts, what the ones before left on this machine is
+// removed, by the names they gave it; that there is nothing stops nobody.
+func TestRunRemovesEarlierAttempts(t *testing.T) {
+	workflow := sleepingWorkflow(0, 0)
+	workflow.Attempt = 3
+	workflow.Config.Volume, workflow.Config.Network = "vol", "net"
+	workflow.Config.Stages[0].Steps[0].Environment[dummy.EnvKeyStepSleep] = "1ms"
+	peer := rpc_mocks.NewMockPeer(t)
+	peer.EXPECT().Next(mock.Anything, mock.Anything).Return(workflow, nil)
+	peer.EXPECT().Init(mock.Anything, "1", 3, mock.Anything).Return(nil)
+	peer.EXPECT().Wait(mock.Anything, "1", 3).Return(false, nil).Maybe()
+	peer.EXPECT().Update(mock.Anything, "1", 3, mock.Anything).Return(nil)
+	peer.EXPECT().EnqueueLog(mock.Anything).Maybe()
+	peer.EXPECT().Done(mock.Anything, "1", 3, mock.MatchedBy(func(s rpc.WorkflowState) bool { return s.Error == "" })).Return(nil).Once()
+	backend := &destroyed{Backend: dummy.New()}
+	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, &State{Metadata: make(map[string]Info)}, backend)
+	require.NoError(t, runner.Run(t.Context()))
+	require.Len(t, backend.calls, 4)
+	slices.Sort(backend.calls[:2]) // at the same time
+	assert.Equal(t, []string{
+		"destroy 1 vol net step-uuid", "destroy 1-2 vol-2 net-2 step-uuid-2",
+		"setup 1-3", "destroy 1-3 vol-3 net-3 step-uuid-3",
+	}, backend.calls)
 }
 
 // attemptPeer is a server that answers each call well, as long as over is not
-// set, and refuses it then; Wait answers only as waits says.
-func attemptPeer(t *testing.T, workflow *rpc.Workflow, over *atomic.Bool, waits bool) *rpc_mocks.MockPeer {
+// set, and refuses it then, if tells names the call: the others stay well, and
+// Wait and WaitKilled do not answer. With WaitKilled, Wait tells at once that
+// the workflow was canceled.
+func attemptPeer(t *testing.T, workflow *rpc.Workflow, over *atomic.Bool, tells ...string) *rpc_mocks.MockPeer {
 	t.Helper()
-	answer := func() error {
-		if over.Load() {
+	answer := func(call string) error {
+		if over.Load() && slices.Contains(tells, call) {
 			return fmt.Errorf("refused: %w", rpc.ErrAttemptOver)
 		}
 		return nil
@@ -88,25 +142,34 @@ func attemptPeer(t *testing.T, workflow *rpc.Workflow, over *atomic.Bool, waits 
 		assert.True(t, f.Attempts, "it tells that it names attempts")
 		return workflow, nil
 	})
-	peer.EXPECT().Init(mock.Anything, "1", 2, mock.Anything).RunAndReturn(func(context.Context, string, int, rpc.WorkflowState) error { return answer() })
-	peer.EXPECT().Extend(mock.Anything, "1", 2).RunAndReturn(func(context.Context, string, int) error { return answer() }).Maybe()
+	peer.EXPECT().Init(mock.Anything, "1", 2, mock.Anything).RunAndReturn(func(context.Context, string, int, rpc.WorkflowState) error { return answer("Init") })
+	peer.EXPECT().Extend(mock.Anything, "1", 2).RunAndReturn(func(context.Context, string, int) error { return answer("Extend") }).Maybe()
+	peer.EXPECT().ExtendFinalizing(mock.Anything, "1", 2, mock.Anything).Return(nil).Maybe()
 	peer.EXPECT().Update(mock.Anything, "1", 2, mock.Anything).RunAndReturn(func(_ context.Context, _ string, _ int, state rpc.StepState) error {
 		assert.Contains(t, []string{"step-uuid", "logs-uuid"}, state.StepUUID, "as the server knows it")
-		return answer()
+		return answer("Update")
 	}).Maybe()
 	peer.EXPECT().EnqueueLog(mock.Anything).Run(func(e *rpc.LogEntry) {
 		assert.Equal(t, 2, e.Attempt)
-		assert.Equal(t, "step-uuid", e.StepUUID)
+		assert.Contains(t, []string{"step-uuid", "logs-uuid"}, e.StepUUID)
 	}).Maybe()
-	peer.EXPECT().Wait(mock.Anything, "1", 2).RunAndReturn(func(ctx context.Context, _ string, _ int) (bool, error) {
-		for ctx.Err() == nil {
-			if waits && over.Load() {
-				return false, answer()
+	wait := func(call string) func(context.Context, string, int) (bool, error) {
+		return func(ctx context.Context, _ string, _ int) (bool, error) {
+			for ctx.Err() == nil {
+				if err := answer(call); err != nil {
+					return false, err
+				}
+				time.Sleep(5 * time.Millisecond)
 			}
-			time.Sleep(5 * time.Millisecond)
+			return false, ctx.Err()
 		}
-		return false, ctx.Err()
-	})
+	}
+	if slices.Contains(tells, "WaitKilled") {
+		peer.EXPECT().Wait(mock.Anything, "1", 2).Return(true, nil)
+		peer.EXPECT().WaitKilled(mock.Anything, "1", 2).RunAndReturn(wait("WaitKilled"))
+	} else {
+		peer.EXPECT().Wait(mock.Anything, "1", 2).RunAndReturn(wait("Wait"))
+	}
 	return peer
 }
 
@@ -116,12 +179,16 @@ func TestRunStopsWhenAttemptIsOver(t *testing.T) {
 	saved := constant.TaskTimeout
 	constant.TaskTimeout = 150 * time.Millisecond
 	t.Cleanup(func() { constant.TaskTimeout = saved })
-	for name, waits := range map[string]bool{"told by Wait": true, "told by Extend": false} {
-		t.Run(name, func(t *testing.T) {
+	for _, call := range []string{"Wait", "Extend", "Update", "WaitKilled"} {
+		t.Run("told by "+call, func(t *testing.T) {
 			workflow := withFinalizer(sleepingWorkflow(0, 0), "30s")
 			workflow.Attempt = 2
+			if call == "Update" {
+				// it reports its end, and none since its start
+				workflow.Config.Stages[0].Steps[0].Environment[dummy.EnvKeyStepSleep] = "400ms"
+			}
 			var over atomic.Bool
-			peer := attemptPeer(t, workflow, &over, waits)
+			peer := attemptPeer(t, workflow, &over, call)
 			time.AfterFunc(200*time.Millisecond, func() { over.Store(true) })
 			state := &State{Metadata: make(map[string]Info)}
 			runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, state, dummy.New())
@@ -145,7 +212,7 @@ func TestRunExtendsUntilDoneIsTaken(t *testing.T) {
 	workflow.Config.Stages[0].Steps[0].Environment[dummy.EnvKeyStepSleep] = "10ms"
 	var over, ending atomic.Bool
 	var extended atomic.Int32
-	peer := attemptPeer(t, workflow, &over, true)
+	peer := attemptPeer(t, workflow, &over)
 	peer.ExpectedCalls = deleteCalls(peer.ExpectedCalls, "Extend")
 	peer.EXPECT().Extend(mock.Anything, "1", 2).RunAndReturn(func(context.Context, string, int) error {
 		if ending.Load() {

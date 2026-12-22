@@ -21,6 +21,7 @@ import (
 	"errors"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -173,7 +174,9 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	// The server runs the workflow again as another attempt: this one stops at
 	// once, its finalizers too, as they are the other's to run, and what they
 	// clean up may be the other's by now. Nothing it reports is taken.
+	var isOver atomic.Bool
 	attemptOver := func(err error) {
+		isOver.Store(true)
 		logger.Warn().Err(err).Msg("this attempt of the workflow is over: stopping it")
 		signalKill(err)
 		cancelWorkflowCtx(err)
@@ -305,10 +308,12 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		}
 	}
 
+	attempt.cleanUp(workflowCtx, logger, r.backend)
+
 	// Run pipeline
 	err = run.Run(runnerCtx)
 	stopRun(nil)
-	if cause := context.Cause(workflowCtx); errors.Is(cause, rpc.ErrAttemptOver) {
+	if isOver.Load() {
 		logger.Info().Msg("stopped an attempt of the workflow that is over")
 		return nil
 	}
