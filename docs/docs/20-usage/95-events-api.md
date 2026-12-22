@@ -585,14 +585,14 @@ The outputs of a step are the files it leaves that the server keeps, each output
 
 `state` tells what became of an output:
 
-| State     | Meaning                                                                    |
-| --------- | -------------------------------------------------------------------------- |
-| `pending` | the step did not end yet, or its agent still sends the files               |
-| `kept`    | the files are there until `expires_at`                                     |
-| `empty`   | there was no such file                                                     |
-| `skipped` | the output is not kept of a step that ended so                             |
+| State     | Meaning                                                                       |
+| --------- | ----------------------------------------------------------------------------- |
+| `pending` | the step did not end yet, or its agent still sends the files                  |
+| `kept`    | the files are there until `expires_at`                                        |
+| `empty`   | there was no such file                                                        |
+| `skipped` | the output is not kept of a step that ended so                                |
 | `failed`  | the files could not be kept, `reason` tells why; the step itself is as it was |
-| `expired` | the files were deleted                                                     |
+| `expired` | the files were deleted                                                        |
 
 An output still `pending` an hour after its workflow ended becomes `failed`. `sha256` of an output is the same for the same files: it is that of a line `<sha256> <size> <mode in octal> <path>` for each of them, by path. `attempt` asks for the outputs of another attempt of the step than the current one. A restart of the failed workflows does not take over the outputs of the others: they are in the pipeline that `reused` of the pipeline tells.
 
@@ -619,19 +619,19 @@ Every answer of API v2 that is not a success has the same JSON body:
 | `retryable`     | whether the same request may succeed when sent again                                  |
 | `retry_after_s` | how many seconds to wait before that, if known; the `Retry-After` header tells it too |
 
-| Code              | Status | Retryable | Meaning                                                                             |
-| ----------------- | ------ | --------- | ----------------------------------------------------------------------------------- |
-| `invalid_request` | 400    | no        | the request cannot be answered as it is                                             |
-| `unauthorized`    | 401    | no        | no login, a user that is gone, or a bot token that is not active                    |
-| `forbidden`       | 403    | no        | what the user may not do, e.g. restart without push access                          |
-| `missing_scope`   | 403    | no        | what the bot token may not do                                                       |
-| `not_found`       | 404    | no        | what is not there, or what the user may not read                                    |
-| `conflict`        | 409    | no        | e.g. too many bot tokens, or an `Idempotency-Key` used for another request          |
-| `overloaded`      | 429    | yes       | the server is too busy for the request now                                          |
-| `timeout`         | 504    | yes       | the answer was not found in time                                                    |
+| Code              | Status | Retryable | Meaning                                                                                                                   |
+| ----------------- | ------ | --------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request` | 400    | no        | the request cannot be answered as it is                                                                                   |
+| `unauthorized`    | 401    | no        | no login, a user that is gone, or a bot token that is not active                                                          |
+| `forbidden`       | 403    | no        | what the user may not do, e.g. restart without push access                                                                |
+| `missing_scope`   | 403    | no        | what the bot token may not do                                                                                             |
+| `not_found`       | 404    | no        | what is not there, or what the user may not read                                                                          |
+| `conflict`        | 409    | no        | e.g. too many bot tokens, or an `Idempotency-Key` used for another request                                                |
+| `overloaded`      | 429    | yes       | the server is too busy for the request now                                                                                |
+| `timeout`         | 504    | yes       | the answer was not found in time                                                                                          |
 | `unavailable`     | 503    | no        | the server does not offer it, as it is configured: see `features` of `/api/v2/meta`; with `retry_after_s` it is retryable |
-| `server_stopping` | 503    | yes       | the server stops: ask again, of another server or of this one once it is back       |
-| `internal`        | 500    | yes       | a failure of the server                                                             |
+| `server_stopping` | 503    | yes       | the server stops: ask again, of another server or of this one once it is back                                             |
+| `internal`        | 500    | yes       | a failure of the server                                                                                                   |
 
 The codes are open: take a code you do not know as the class of its status. A proxy in front of the server, e.g. while the server restarts, may answer 502 or 503 without this body.
 
