@@ -57,9 +57,14 @@ const (
 	maxParts = 10_000
 	// How many parts of an object are written at a time.
 	parallelParts = 4
-	// What all the writes at a time hold in memory; the others
+	// What all the parts being sent at a time take of the memory; the others
 	// wait.
-	maxMemory = 128 << 20
+	maxPartsMemory = 96 << 20
+	// The same for the objects written whole, which do not wait for parts.
+	maxWholesMemory = 32 << 20
+	// What the names of all objects start with, after the prefix: what else
+	// is in the bucket is not touched.
+	objectsRoot = "objects/"
 	// How much S3 takes in one request, as by a link.
 	maxSignedSize = 5 << 30
 
@@ -86,6 +91,12 @@ type Options struct {
 	Region string
 	// Endpoint is the URL of a service other than AWS.
 	Endpoint string
+	// LinksEndpoint is the URL the links have instead of Endpoint, if others
+	// reach the service there.
+	LinksEndpoint string
+	// NoLinks has SignGet and SignPut answer blob.ErrUnsupported, if others
+	// do not reach the service at all.
+	NoLinks bool
 	// PathStyle has the bucket in the path, not in the host name.
 	PathStyle bool
 }
@@ -93,30 +104,25 @@ type Options struct {
 // Store is a blob.Store in a bucket.
 type Store struct {
 	client *s3.Client
-	links  *s3.PresignClient
+	links  *s3.PresignClient // nil without links
 	bucket string
-	prefix string // with a slash at its end, if any
-	memory *semaphore.Weighted
+	prefix string // what the names of the objects start with
+	// parts and wholes bound the memory of what is being sent. What waits for
+	// its source takes none of them: a source may be silent for long.
+	parts, wholes *semaphore.Weighted
 	// buffers are those of partSize, used again.
 	buffers sync.Pool
 }
 
-// buffer takes size bytes of the memory, once they are free.
-func (s *Store) buffer(ctx context.Context, size int64) ([]byte, error) {
-	if err := s.memory.Acquire(ctx, size); err != nil {
-		return nil, err
-	}
+// buffer is one of size bytes.
+func (s *Store) buffer(size int64) []byte {
 	if size == partSize {
 		if buf, ok := s.buffers.Get().(*[partSize]byte); ok {
-			return buf[:], nil
+			return buf[:]
 		}
 	}
-	return make([]byte, size), nil
+	return make([]byte, size)
 }
-
-// release gives the memory of a buffer back, of the length it was taken
-// with.
-func (s *Store) release(buf []byte) { s.memory.Release(int64(len(buf))) }
 
 // reuse has a buffer used again. It is not for one whose request failed:
 // that may still be read.
@@ -126,8 +132,31 @@ func (s *Store) reuse(buf []byte) {
 	}
 }
 
-// New makes the store. It finds the credentials but does not ask the
-// service for anything, see blob.Probe.
+// errCredentials: there are none, or they could not be asked for. What the
+// answer to that was is no answer of the service.
+var errCredentials = errors.New("no AWS credentials")
+
+// credentials tells its errors from those of the service.
+type credentials struct{ aws.CredentialsProvider }
+
+func (c credentials) Retrieve(ctx context.Context) (aws.Credentials, error) {
+	creds, err := c.CredentialsProvider.Retrieve(ctx)
+	if err != nil {
+		return creds, fmt.Errorf("%w: %w", errCredentials, err)
+	}
+	return creds, nil
+}
+
+// checkEndpoint tells whether an endpoint is a URL, or not set.
+func checkEndpoint(endpoint string) error {
+	if endpoint == "" || strings.HasPrefix(endpoint, "http://") || strings.HasPrefix(endpoint, "https://") {
+		return nil
+	}
+	return fmt.Errorf("the endpoint of the S3 blob store is %q, want http://<host> or https://<host>", endpoint)
+}
+
+// New makes the store. It asks nobody for anything, not for the credentials
+// either, see blob.Probe.
 func New(ctx context.Context, opts Options) (*Store, error) {
 	if opts.Bucket == "" {
 		return nil, errors.New("the bucket of the S3 blob store is not set")
@@ -138,6 +167,9 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 			return nil, fmt.Errorf("the prefix of the S3 blob store: %w", err)
 		}
 		prefix += "/"
+	}
+	if err := cmp.Or(checkEndpoint(opts.Endpoint), checkEndpoint(opts.LinksEndpoint)); err != nil {
+		return nil, err
 	}
 	cfg, err := config.LoadDefaultConfig(ctx,
 		config.WithHTTPClient(aws_http.NewBuildableClient().WithTransportOptions(func(t *http.Transport) {
@@ -154,26 +186,29 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 		cfg.Region = opts.Region
 	}
 	if opts.Endpoint != "" {
-		if !strings.HasPrefix(opts.Endpoint, "http://") && !strings.HasPrefix(opts.Endpoint, "https://") {
-			return nil, fmt.Errorf("the endpoint of the S3 blob store is %q, want http://<host> or https://<host>", opts.Endpoint)
-		}
 		cfg.BaseEndpoint = aws.String(opts.Endpoint)
 		cfg.Region = cmp.Or(cfg.Region, customRegion)
 	}
 	if cfg.Region == "" {
 		return nil, errors.New("the region of the S3 blob store is not set")
 	}
-	if _, err := cfg.Credentials.Retrieve(ctx); err != nil {
-		return nil, fmt.Errorf("no AWS credentials for the S3 blob store: %w", err)
-	}
+	cfg.Credentials = credentials{cfg.Credentials}
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = opts.PathStyle })
-	return &Store{
+	s := &Store{
 		client: client,
-		links:  s3.NewPresignClient(client),
 		bucket: opts.Bucket,
-		prefix: prefix,
-		memory: semaphore.NewWeighted(maxMemory),
-	}, nil
+		prefix: prefix + objectsRoot,
+		parts:  semaphore.NewWeighted(maxPartsMemory),
+		wholes: semaphore.NewWeighted(maxWholesMemory),
+	}
+	if !opts.NoLinks {
+		s.links = s3.NewPresignClient(s3.New(client.Options(), func(o *s3.Options) {
+			if opts.LinksEndpoint != "" {
+				o.BaseEndpoint = &opts.LinksEndpoint
+			}
+		}))
+	}
+	return s, nil
 }
 
 // object is the name of the object with the key in the bucket.
@@ -185,7 +220,7 @@ func fail(ctx context.Context, what, key string, err error) error {
 		return nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return fmt.Errorf("%s %s: %w", what, key, ctxErr)
+		return fmt.Errorf("%s %s: %w: %w", what, key, ctxErr, err)
 	}
 	if kind := kindOf(err); kind != nil {
 		return fmt.Errorf("%s %s: %w: %w", what, key, kind, err)
@@ -209,12 +244,14 @@ func kindOf(err error) error {
 	}
 	var answer *aws_http.ResponseError
 	if !errors.As(err, &answer) || answer.HTTPStatusCode() == 0 {
-		var dns *net.DNSError
-		var network net.Error
-		if errors.As(err, &dns) && dns.IsNotFound {
-			return nil // a wrong name
+		if noAnswerForNow(err) {
+			return blob.ErrTemporary
 		}
-		if errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil
+	}
+	if errors.Is(err, errCredentials) {
+		// no status of an object
+		if answer.HTTPStatusCode() >= http.StatusInternalServerError {
 			return blob.ErrTemporary
 		}
 		return nil
@@ -231,6 +268,26 @@ func kindOf(err error) error {
 		return blob.ErrTemporary
 	}
 	return nil
+}
+
+// noAnswerForNow tells whether a request that got no answer may get one
+// later: the connection was not made or broke, or took too long. A name that
+// is not known may be that of a service still starting. It is not so if the
+// two do not understand each other, as with a certificate not trusted.
+func noAnswerForNow(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return true
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok {
+		// these two are alerts of TLS
+		return op.Op != "remote error" && op.Op != "local error"
+	}
+	// a *url.Error is a net.Error whatever is in it, but tells its timeout
+	network, ok := errors.AsType[net.Error](err)
+	return ok && network.Timeout()
 }
 
 // ifNoneMatch is the condition of a write.
@@ -267,22 +324,30 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader, size int64, op
 	if size != blob.SizeUnknown {
 		hold = min(part, size)
 	}
-	buf, err := s.buffer(ctx, hold)
-	if err != nil {
-		return blob.Written{}, err
-	}
 	src := blob.NewSource(ctx, r, size, opts)
+	buf := s.buffer(hold)
 	n, done, err := src.Fill(buf)
 	if err != nil {
-		s.release(buf)
 		return blob.Written{}, fmt.Errorf("write %s: %w", key, err)
 	}
 	if done {
-		defer s.release(buf)
 		return s.putWhole(ctx, key, buf[:n], src.Written(), opts.IfAbsent)
+	}
+	if opts.IfAbsent {
+		// known before all of it is sent; the last request decides
+		if _, err := s.Stat(ctx, key); err == nil {
+			return blob.Written{}, fmt.Errorf("write %s: %w", key, blob.ErrExists)
+		} else if !errors.Is(err, blob.ErrNotFound) {
+			return blob.Written{}, err
+		}
 	}
 	return s.putParts(ctx, key, src, buf, opts.IfAbsent)
 }
+
+// unsignedPayload leaves the SHA-256 of a body out of the signature, for a
+// request with a checksum of the body in a signed header: made for the
+// signature it would be read once more.
+var unsignedPayload = s3.WithAPIOptions(aws_signer.SwapComputePayloadSHA256ForUnsignedPayloadMiddleware)
 
 // putWhole writes an object in one request.
 func (s *Store) putWhole(ctx context.Context, key string, content []byte, w blob.Written, ifAbsent bool) (blob.Written, error) {
@@ -290,11 +355,14 @@ func (s *Store) putWhole(ctx context.Context, key string, content []byte, w blob
 	if err != nil {
 		return blob.Written{}, err
 	}
-	// signed with the sum there is, so that it is not made again
-	_, err = s.client.PutObject(aws_signer.SetPayloadHash(ctx, w.SHA256), &s3.PutObjectInput{
+	if err := s.wholes.Acquire(ctx, w.Size); err != nil {
+		return blob.Written{}, err
+	}
+	defer s.wholes.Release(w.Size)
+	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: &s.bucket, Key: s.object(key), Body: bytes.NewReader(content), ContentLength: aws.Int64(w.Size),
 		ChecksumSHA256: &sum, IfNoneMatch: ifNoneMatch(ifAbsent),
-	})
+	}, unsignedPayload)
 	if err != nil {
 		return blob.Written{}, fail(ctx, "write", key, err)
 	}
@@ -307,24 +375,22 @@ func base64SHA256(sum string) (string, error) {
 	return base64.StdEncoding.EncodeToString(b), err
 }
 
+// ProbeParts writes an object in parts, only if there is none: the condition
+// is that of another request than for an object written whole, and a service
+// may know but one of them. See blob.Probe.
+func (s *Store) ProbeParts(ctx context.Context, key string, content []byte) error {
+	src := blob.NewSource(ctx, bytes.NewReader(nil), 0, blob.PutOptions{})
+	_, err := s.putParts(ctx, key, src, content, true)
+	return err
+}
+
 // putParts writes an object in parts, none of which is seen until the last
-// request makes them one. It releases first, the first of them.
+// request makes them one: first, then the rest of src.
 func (s *Store) putParts(ctx context.Context, key string, src *blob.Source, first []byte, ifAbsent bool) (_ blob.Written, err error) {
-	if ifAbsent {
-		// known before all of it is sent; the last request decides
-		if _, err := s.Stat(ctx, key); !errors.Is(err, blob.ErrNotFound) {
-			s.release(first)
-			if err == nil {
-				err = fmt.Errorf("write %s: %w", key, blob.ErrExists)
-			}
-			return blob.Written{}, err
-		}
-	}
 	upload, err := s.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket: &s.bucket, Key: s.object(key), ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
 	})
 	if err != nil {
-		s.release(first)
 		return blob.Written{}, fail(ctx, "write", key, err)
 	}
 	defer func() {
@@ -350,44 +416,40 @@ func (s *Store) putParts(ctx context.Context, key string, src *blob.Source, firs
 	return src.Written(), nil
 }
 
-// sendParts sends first and the rest of src, some parts at a time. It
-// releases first.
+// sendParts sends first and the rest of src, some parts at a time.
 func (s *Store) sendParts(ctx context.Context, key string, upload *string, src *blob.Source, first []byte) ([]types.CompletedPart, error) {
 	size := int64(len(first))
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(parallelParts)
 	var parts []*types.CompletedPart
-	send := func(buf []byte, n int) {
-		part := &types.CompletedPart{PartNumber: aws.Int32(int32(len(parts) + 1))} //nolint:gosec // maxParts at most
-		parts = append(parts, part)
-		group.Go(func() error {
-			defer s.release(buf)
-			if err := s.sendPart(groupCtx, key, upload, part, buf[:n]); err != nil {
-				return err
-			}
-			s.reuse(buf)
-			return nil
-		})
-	}
-
-	send(first, len(first))
 	var readErr error
-	for done := false; !done; {
-		// waits only while others, or the parts of this one, are being sent
-		var buf []byte
-		if buf, readErr = s.buffer(groupCtx, size); readErr != nil {
+	for buf, n, done := first, len(first), false; ; {
+		// waits only while parts are being sent
+		if readErr = s.parts.Acquire(groupCtx, size); readErr != nil {
 			break
 		}
-		var n int
+		part := &types.CompletedPart{PartNumber: aws.Int32(int32(len(parts) + 1))} //nolint:gosec // maxParts at most
+		parts = append(parts, part)
+		sent, length := buf, n
+		group.Go(func() error {
+			defer s.parts.Release(size)
+			if err := s.sendPart(groupCtx, key, upload, part, sent[:length]); err != nil {
+				return err
+			}
+			s.reuse(sent)
+			return nil
+		})
+		if done {
+			break
+		}
+		buf = s.buffer(size)
 		n, done, readErr = src.Fill(buf)
 		if readErr == nil && n > 0 && len(parts) == maxParts {
 			readErr = fmt.Errorf("%w: more than %d bytes of unknown size", blob.ErrInvalid, size*maxParts)
 		}
 		if readErr != nil || n == 0 {
-			s.release(buf)
 			break
 		}
-		send(buf, n)
 	}
 	if err := group.Wait(); err != nil {
 		// that of the part that failed, not of those it stopped
@@ -410,8 +472,7 @@ func (s *Store) sendPart(ctx context.Context, key string, upload *string, part *
 		Bucket: &s.bucket, Key: s.object(key), UploadId: upload, PartNumber: part.PartNumber,
 		Body: bytes.NewReader(content), ContentLength: aws.Int64(int64(len(content))), ChecksumCRC32: &sum,
 	},
-		// its checksum is signed, so its SHA-256 need not be made for that
-		s3.WithAPIOptions(aws_signer.SwapComputePayloadSHA256ForUnsignedPayloadMiddleware))
+		unsignedPayload)
 	if err != nil {
 		return err
 	}
@@ -440,22 +501,20 @@ func (s *Store) Get(ctx context.Context, key string, rng blob.Range) (io.ReadClo
 	out, err := s.client.GetObject(ctx, in)
 	if err != nil {
 		err = fail(ctx, "read", key, err)
-		if rng.Offset == 0 && errors.Is(err, blob.ErrRange) {
-			// of an empty object every range is out
-			info, err := s.Stat(ctx, key)
-			if err != nil {
-				return nil, blob.Info{}, err
-			}
-			return io.NopCloser(bytes.NewReader(nil)), info, nil
+		if in.Range == nil || rng.Offset > 0 || !errors.Is(err, blob.ErrRange) {
+			return nil, blob.Info{}, err
 		}
-		return nil, blob.Info{}, err
+		// of an empty object every range is out: all of what there is now
+		in.Range = nil
+		if out, err = s.client.GetObject(ctx, in); err != nil {
+			return nil, blob.Info{}, fail(ctx, "read", key, err)
+		}
 	}
 	info := blob.Info{Key: key, Size: aws.ToInt64(out.ContentLength), ModTime: aws.ToTime(out.LastModified)}
 	body := out.Body
 	switch {
-	case in.Range == nil:
-	case out.ContentRange == nil && rng.Offset == 0:
-		// all of it, as a service may answer
+	case in.Range == nil || out.ContentRange == nil && rng.Offset == 0:
+		// all of it, as a service may answer also if asked for its start
 		if rng.Length > 0 {
 			body = limited{io.LimitReader(body, rng.Length), body}
 		}
@@ -502,8 +561,17 @@ func (s *Store) Stat(ctx context.Context, key string) (blob.Info, error) {
 		return blob.Info{}, err
 	}
 	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: s.object(key)})
+	if err = fail(ctx, "stat", key, err); errors.Is(err, blob.ErrNotFound) {
+		// the answer has no body to tell whether it is the bucket
+		_, bucketErr := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &s.bucket})
+		if bucketErr = fail(ctx, "look for the bucket", s.bucket, bucketErr); errors.Is(bucketErr, blob.ErrNotFound) {
+			return blob.Info{}, fmt.Errorf("stat %s: there is no bucket %s", key, s.bucket)
+		} else if bucketErr != nil {
+			return blob.Info{}, bucketErr
+		}
+	}
 	if err != nil {
-		return blob.Info{}, fail(ctx, "stat", key, err)
+		return blob.Info{}, err
 	}
 	return blob.Info{Key: key, Size: aws.ToInt64(out.ContentLength), ModTime: aws.ToTime(out.LastModified)}, nil
 }
@@ -556,6 +624,9 @@ func (s *Store) SignGet(ctx context.Context, key string, opts blob.SignGetOption
 	if err := blob.CheckSign(key, opts.Expires); err != nil {
 		return blob.SignedURL{}, err
 	}
+	if s.links == nil {
+		return blob.SignedURL{}, blob.ErrUnsupported
+	}
 	in := &s3.GetObjectInput{Bucket: &s.bucket, Key: s.object(key)}
 	if opts.ContentType != "" {
 		in.ResponseContentType = &opts.ContentType
@@ -563,7 +634,10 @@ func (s *Store) SignGet(ctx context.Context, key string, opts blob.SignGetOption
 	if opts.ContentDisposition != "" {
 		in.ResponseContentDisposition = &opts.ContentDisposition
 	}
-	expires := time.Now().Add(opts.Expires)
+	expires, err := s.expiry(ctx, key, opts.Expires)
+	if err != nil {
+		return blob.SignedURL{}, err
+	}
 	signed, err := s.links.PresignGetObject(ctx, in, s3.WithPresignExpires(opts.Expires))
 	if err != nil {
 		return blob.SignedURL{}, fail(ctx, "sign", key, err)
@@ -576,14 +650,17 @@ func (s *Store) SignPut(ctx context.Context, key string, opts blob.SignPutOption
 	if err := blob.CheckSignPut(key, opts); err != nil {
 		return blob.SignedURL{}, err
 	}
-	if opts.Size > maxSignedSize {
+	if s.links == nil || opts.Size > maxSignedSize {
 		return blob.SignedURL{}, fmt.Errorf("sign %s of %d bytes: %w", key, opts.Size, blob.ErrUnsupported)
 	}
 	sum, err := base64SHA256(opts.SHA256)
 	if err != nil {
 		return blob.SignedURL{}, err
 	}
-	expires := time.Now().Add(opts.Expires)
+	expires, err := s.expiry(ctx, key, opts.Expires)
+	if err != nil {
+		return blob.SignedURL{}, err
+	}
 	signed, err := s.links.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket: &s.bucket, Key: s.object(key), ContentLength: &opts.Size,
 		ChecksumSHA256: &sum, IfNoneMatch: ifNoneMatch(opts.IfAbsent),
@@ -592,6 +669,20 @@ func (s *Store) SignPut(ctx context.Context, key string, opts blob.SignPutOption
 		return blob.SignedURL{}, fail(ctx, "sign", key, err)
 	}
 	return signedURL(signed, expires), nil
+}
+
+// expiry is when a link signed now stops to work: with the credentials, if
+// they do before.
+func (s *Store) expiry(ctx context.Context, key string, after time.Duration) (time.Time, error) {
+	expires := time.Now().Add(after)
+	creds, err := s.client.Options().Credentials.Retrieve(ctx)
+	if err != nil {
+		return time.Time{}, fail(ctx, "sign", key, err)
+	}
+	if creds.CanExpire && creds.Expires.Before(expires) {
+		return creds.Expires, nil
+	}
+	return expires, nil
 }
 
 func signedURL(signed *aws_signer.PresignedHTTPRequest, expires time.Time) blob.SignedURL {
@@ -615,8 +706,9 @@ func (s *Store) Sweep(ctx context.Context, olderThan time.Duration) (int, error)
 			return n, fail(ctx, "list the uploads of", s.bucket, err)
 		}
 		for _, upload := range page.Uploads {
-			if aws.ToTime(upload.Initiated).After(before) {
-				continue
+			key := strings.TrimPrefix(aws.ToString(upload.Key), s.prefix)
+			if aws.ToTime(upload.Initiated).After(before) || blob.CheckKey(key) != nil {
+				continue // not old, or not one of this store
 			}
 			err := s.abort(ctx, upload.Key, upload.UploadId)
 			if err = fail(ctx, "abort", aws.ToString(upload.Key), err); err != nil && !errors.Is(err, blob.ErrTemporary) {

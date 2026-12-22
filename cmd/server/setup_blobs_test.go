@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
@@ -31,25 +32,37 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 )
 
-// blobStoreOf sets the blob store up as the flags of the server say.
-func blobStoreOf(t *testing.T, reg prometheus.Registerer, args ...string) (blob.Store, error) {
+// withBlobFlags calls f with the flags of the blob store as args set them.
+func withBlobFlags(t *testing.T, args []string, f func(context.Context, *cli.Command)) {
 	t.Helper()
-	for _, name := range []string{"", "_FILE_PATH", "_S3_BUCKET", "_S3_PREFIX", "_S3_REGION", "_S3_ENDPOINT", "_S3_PATH_STYLE"} {
-		unsetEnvForTest(t, "WOODPECKER_BLOB_STORE"+name)
-	}
-	var store blob.Store
-	var err error
 	var used []cli.Flag
 	for _, flag := range flags {
-		if strings.HasPrefix(flag.Names()[0], "blob-store") {
-			used = append(used, flag)
+		if !strings.HasPrefix(flag.Names()[0], "blob-store") {
+			continue
+		}
+		// a flag of its own: one remembers that it was set
+		switch flag := flag.(type) {
+		case *cli.StringFlag:
+			unsetEnvForTest(t, flag.Sources.EnvKeys()[0])
+			used = append(used, &cli.StringFlag{Name: flag.Name, Value: flag.Value})
+		case *cli.BoolFlag:
+			unsetEnvForTest(t, flag.Sources.EnvKeys()[0])
+			used = append(used, &cli.BoolFlag{Name: flag.Name, Value: flag.Value})
+		default:
+			t.Fatalf("flag %s is a %T", flag.Names()[0], flag)
 		}
 	}
 	cmd := &cli.Command{Flags: used, Action: func(ctx context.Context, c *cli.Command) error {
-		store, err = setupBlobStore(ctx, c, reg)
+		f(ctx, c)
 		return nil
 	}}
 	require.NoError(t, cmd.Run(t.Context(), append([]string{"server"}, args...)))
+}
+
+// blobStoreOf sets the blob store up as the flags of the server say.
+func blobStoreOf(t *testing.T, reg prometheus.Registerer, args ...string) (store blob.Store, err error) {
+	t.Helper()
+	withBlobFlags(t, args, func(ctx context.Context, c *cli.Command) { store, err = setupBlobStore(ctx, c, reg) })
 	return store, err
 }
 
@@ -74,6 +87,42 @@ func TestSetupBlobStoreFile(t *testing.T) {
 	assert.ErrorContains(t, err, `"ftp"`)
 }
 
+func TestSetupBlobStoreNotConfigured(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("woodpecker-blobs", nil, 0o600)) // where the directory would be
+	store, err := blobStoreOf(t, prometheus.NewRegistry())
+	require.NoError(t, err, "the server starts")
+	_, err = store.Stat(t.Context(), "a")
+	require.ErrorContains(t, err, "woodpecker-blobs", "it tells why it does not work")
+
+	_, err = blobStoreOf(t, prometheus.NewRegistry(), "--blob-store", "file")
+	require.Error(t, err, "what is asked for has to work")
+	_, err = blobStoreOf(t, prometheus.NewRegistry(), "--blob-store-file-path", "woodpecker-blobs")
+	require.Error(t, err)
+}
+
+func TestSetupBlobStoreLinks(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+	args := []string{
+		"--blob-store", "s3", "--blob-store-s3-bucket", "b", "--blob-store-s3-path-style",
+		"--blob-store-s3-endpoint", "http://127.0.0.1:1", "--blob-store-s3-links-endpoint", "https://files.example",
+	}
+	sign := func(args []string) (link blob.SignedURL, err error) {
+		withBlobFlags(t, args, func(ctx context.Context, c *cli.Command) {
+			store, _, openErr := openBlobStore(ctx, c)
+			require.NoError(t, openErr)
+			link, err = store.SignGet(ctx, "a", blob.SignGetOptions{Expires: time.Minute})
+		})
+		return link, err
+	}
+	link, err := sign(args)
+	require.NoError(t, err)
+	assert.Contains(t, link.URL, "https://files.example/b/")
+	_, err = sign(append(args, "--blob-store-s3-links=false"))
+	require.ErrorIs(t, err, blob.ErrUnsupported)
+}
+
 func TestSetupBlobStoreS3(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "test")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
@@ -82,7 +131,7 @@ func TestSetupBlobStoreS3(t *testing.T) {
 
 	status := http.StatusForbidden
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Contains(t, r.URL.Path, "/some-bucket/ci/probe/")
+		assert.Contains(t, r.URL.Path, "/some-bucket/ci/objects/probe/")
 		w.WriteHeader(status)
 	}))
 	args := []string{

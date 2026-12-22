@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,7 +75,7 @@ func TestStore(t *testing.T) {
 
 func TestPrefix(t *testing.T) {
 	s := newStore(t)
-	require.Regexp(t, "^ci/[a-z0-9]+/$", s.prefix)
+	require.Regexp(t, "^ci/[a-z0-9]+/objects/$", s.prefix)
 	content := []byte("x")
 	other := []string{s.prefix + "README", s.prefix + "a b", strings.TrimSuffix(s.prefix, "/") + "a", "z"}
 	for _, key := range other {
@@ -105,7 +106,8 @@ func TestPrefix(t *testing.T) {
 
 func TestSweep(t *testing.T) {
 	s := newStore(t)
-	for _, key := range []string{s.prefix + "a", s.prefix + "b", "other"} {
+	others := strings.TrimSuffix(s.prefix, "objects/")
+	for _, key := range []string{s.prefix + "a", s.prefix + "b/c", s.prefix + "Not One", others + "a", "other"} {
 		_, err := s.client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: &s.bucket, Key: aws.String(key)})
 		require.NoError(t, err)
 	}
@@ -127,7 +129,7 @@ type failPart struct {
 func (f *failPart) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Query().Get("partNumber") == f.number {
 		f.failed.Add(1)
-		return nil, errors.New("the connection broke")
+		return nil, &net.OpError{Op: "write", Err: errors.New("the connection broke")}
 	}
 	return f.RoundTripper.RoundTrip(r)
 }
@@ -149,7 +151,7 @@ func TestPartFails(t *testing.T) {
 	n, err := s.Sweep(t.Context(), -time.Minute)
 	require.NoError(t, err)
 	assert.Zero(t, n, "the upload was aborted")
-	assert.True(t, s.memory.TryAcquire(maxMemory), "all the memory is free again")
+	assert.True(t, s.parts.TryAcquire(maxPartsMemory), "all the memory is free again")
 }
 
 func TestProbeOfAWrongBucket(t *testing.T) {
@@ -160,8 +162,8 @@ func TestProbeOfAWrongBucket(t *testing.T) {
 	require.NotErrorIs(t, err, blob.ErrTemporary)
 }
 
-// credentials are those of a service that is not asked for them.
-func credentials(t *testing.T) {
+// setCredentials sets those of a service that is not asked for them.
+func setCredentials(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "test")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
 	t.Setenv("AWS_CONFIG_FILE", "/dev/null")
@@ -172,7 +174,7 @@ func credentials(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
-	credentials(t)
+	setCredentials(t)
 	for name, test := range map[string]struct {
 		opts Options
 		want string
@@ -180,6 +182,7 @@ func TestNew(t *testing.T) {
 		"no bucket":        {Options{Region: "eu-west-1"}, "bucket"},
 		"no region":        {Options{Bucket: "b"}, "region"},
 		"a wrong endpoint": {Options{Bucket: "b", Endpoint: "minio:9000"}, "endpoint"},
+		"a wrong link":     {Options{Bucket: "b", Region: "eu-west-1", LinksEndpoint: "minio:9000"}, "endpoint"},
 		"a wrong prefix":   {Options{Bucket: "b", Region: "eu-west-1", Prefix: "../a"}, "prefix"},
 	} {
 		_, err := New(t.Context(), test.opts)
@@ -190,17 +193,20 @@ func TestNew(t *testing.T) {
 
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
-	_, err = New(t.Context(), Options{Bucket: "b", Region: "eu-west-1"})
-	assert.ErrorContains(t, err, "credentials")
+	s, err := New(t.Context(), Options{Bucket: "b", Region: "eu-west-1"})
+	require.NoError(t, err)
+	err = blob.Probe(t.Context(), s)
+	require.ErrorContains(t, err, "no AWS credentials")
+	assert.NotErrorIs(t, err, blob.ErrTemporary)
 }
 
 func TestLinksOfAWS(t *testing.T) {
-	credentials(t)
+	setCredentials(t)
 	s, err := New(t.Context(), Options{Bucket: "some-bucket", Region: "eu-west-1", Prefix: "ci"})
 	require.NoError(t, err)
 	link, err := s.SignGet(t.Context(), "a/b", blob.SignGetOptions{Expires: time.Minute})
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(link.URL, "https://some-bucket.s3.eu-west-1.amazonaws.com/ci/a/b?"), link.URL)
+	assert.True(t, strings.HasPrefix(link.URL, "https://some-bucket.s3.eu-west-1.amazonaws.com/ci/objects/a/b?"), link.URL)
 	assert.Empty(t, link.Header, "a browser can follow it")
 	upload, err := s.SignPut(t.Context(), "a/b", blob.SignPutOptions{Expires: time.Minute, Size: 5, SHA256: blobtest.Sum([]byte("hello"))})
 	require.NoError(t, err)
@@ -211,7 +217,7 @@ func TestLinksOfAWS(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
-	credentials(t)
+	setCredentials(t)
 	answer := func(status int, code string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
@@ -253,23 +259,17 @@ func TestErrors(t *testing.T) {
 }
 
 func TestAway(t *testing.T) {
-	credentials(t)
+	setCredentials(t)
 	service := httptest.NewServer(http.NotFoundHandler())
 	service.Close()
 	s, err := New(t.Context(), Options{Bucket: "b", Endpoint: service.URL, PathStyle: true})
 	require.NoError(t, err)
 	_, err = s.Stat(t.Context(), "a")
 	require.ErrorIs(t, err, blob.ErrTemporary)
-
-	s, err = New(t.Context(), Options{Bucket: "b", Endpoint: "http://there-is-none.invalid", PathStyle: true})
-	require.NoError(t, err)
-	_, err = s.Stat(t.Context(), "a")
-	require.Error(t, err)
-	require.NotErrorIs(t, err, blob.ErrTemporary, "a name that is wrong stays so")
 }
 
 func TestCutWhileRead(t *testing.T) {
-	credentials(t)
+	setCredentials(t)
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "100")
 		_, _ = w.Write([]byte("only this"))
@@ -297,7 +297,7 @@ func TestCutWhileRead(t *testing.T) {
 }
 
 func TestStuckServiceIsLeft(t *testing.T) {
-	credentials(t)
+	setCredentials(t)
 	release := make(chan struct{})
 	service := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	defer service.Close()

@@ -48,6 +48,8 @@ const (
 	fileMode = 0o600
 	// How much of an object is in memory while it is written.
 	copyBuffer = 256 << 10
+	// How many directories are remembered as kept.
+	maxKept = 100_000
 )
 
 // Store is a blob.Store in a directory. A write goes to a file of tmp, which
@@ -58,10 +60,16 @@ type Store struct {
 	// tree orders what changes the directories: a Delete removes those it
 	// leaves empty, a Put needs those of its key.
 	tree sync.Mutex
+	// kept are directories whose names are known to stay through a crash,
+	// under tree: that one is there does not tell it.
+	kept map[string]struct{}
 	// buffers are those the writes copy with.
 	buffers sync.Pool
 	// create opens the file of a write; a variable for tests.
 	create func(name string) (writeFile, error)
+	// syncDir has the names in a directory kept through a crash; a variable
+	// for tests.
+	syncDir func(dir string) error
 }
 
 // writeFile is the part of os.File a write needs.
@@ -76,25 +84,35 @@ func New(dir string) (*Store, error) {
 		return nil, errors.New("the directory of the file blob store is not set")
 	}
 	if err := os.MkdirAll(dir, dirMode); err != nil {
-		return nil, err
+		return nil, temporary(err)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, temporary(err)
 	}
 	for _, sub := range []string{objectsDir, tmpDir} {
 		if err := root.Mkdir(sub, dirMode); err != nil && !errors.Is(err, fs.ErrExist) {
 			root.Close()
-			return nil, err
+			return nil, temporary(err)
 		}
 	}
-	s := &Store{root: root, buffers: sync.Pool{New: func() any { return new([copyBuffer]byte) }}}
+	s := &Store{root: root, kept: make(map[string]struct{}), buffers: sync.Pool{New: func() any { return new([copyBuffer]byte) }}}
 	s.create = func(name string) (writeFile, error) {
 		return root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 	}
+	s.syncDir = func(dir string) error {
+		if runtime.GOOS == "windows" {
+			return nil // it cannot, and journals them
+		}
+		d, err := root.Open(dir)
+		if err != nil {
+			return err
+		}
+		return errors.Join(d.Sync(), d.Close())
+	}
 	if err := s.syncDir("."); err != nil {
 		root.Close()
-		return nil, err
+		return nil, temporary(err)
 	}
 	return s, nil
 }
@@ -105,6 +123,16 @@ func (s *Store) Close() error { return s.root.Close() }
 // objectPath is where the object with the key is.
 func objectPath(key string) string { return objectsDir + "/" + key + objectSuffix }
 
+// temporary has an error that may pass be a blob.ErrTemporary.
+func temporary(err error) error {
+	for _, passes := range []error{syscall.ENOSPC, syscall.EDQUOT, syscall.EMFILE, syscall.ENFILE, syscall.EAGAIN} {
+		if errors.Is(err, passes) {
+			return fmt.Errorf("%w: %w", blob.ErrTemporary, err)
+		}
+	}
+	return err
+}
+
 // fail names what failed, and is one of the errors of blob if it is that.
 func fail(what, key string, err error) error {
 	switch {
@@ -113,12 +141,7 @@ func fail(what, key string, err error) error {
 	case errors.Is(err, fs.ErrExist):
 		return fmt.Errorf("%s %s: %w", what, key, blob.ErrExists)
 	}
-	for _, temporary := range []error{syscall.ENOSPC, syscall.EDQUOT, syscall.EMFILE, syscall.ENFILE, syscall.EAGAIN} {
-		if errors.Is(err, temporary) {
-			return fmt.Errorf("%s %s: %w: %w", what, key, blob.ErrTemporary, err)
-		}
-	}
-	return fmt.Errorf("%s %s: %w", what, key, err)
+	return fmt.Errorf("%s %s: %w", what, key, temporary(err))
 }
 
 // failWrite is fail for a write: of what is missing none is the object, but
@@ -138,7 +161,7 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader, size int64, op
 	if opts.IfAbsent {
 		// known before the content is read; the link below decides
 		if _, err := s.root.Lstat(objectPath(key)); err == nil {
-			return blob.Written{}, fmt.Errorf("write %s: %w", key, blob.ErrExists)
+			return blob.Written{}, s.exists(key)
 		}
 	}
 
@@ -151,14 +174,58 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader, size int64, op
 	if err := ctx.Err(); err != nil {
 		return blob.Written{}, err
 	}
-	if err := s.commit(tmp, objectPath(key), opts.IfAbsent); err != nil {
+	if err := s.commit(tmp, objectPath(key), opts.IfAbsent); errors.Is(err, fs.ErrExist) {
+		return blob.Written{}, s.exists(key)
+	} else if err != nil {
 		return blob.Written{}, failWrite(key, err)
 	}
-	// deleted meanwhile with its directory: written and then deleted
-	if err := s.syncDir(path.Dir(objectPath(key))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return blob.Written{}, failWrite(key, err)
+	if err := s.syncPath(key); err != nil {
+		return blob.Written{}, err
 	}
 	return src.Written(), nil
+}
+
+// exists is the ErrExists of a write. Who gets it may refer to the object,
+// so it has to stay, also if its own writer did not come to that yet.
+func (s *Store) exists(key string) error {
+	if err := s.syncPath(key); err != nil {
+		return err
+	}
+	return fmt.Errorf("write %s: %w", key, blob.ErrExists)
+}
+
+// syncPath has the name of an object, and those of the directories it is in,
+// kept through a crash.
+func (s *Store) syncPath(key string) error {
+	dir := path.Dir(objectPath(key))
+	// one that is gone was removed with the object: written and then deleted
+	if err := s.syncDir(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return failWrite(key, err)
+	}
+	s.tree.Lock()
+	defer s.tree.Unlock()
+	var synced []string
+	for ; dir != objectsDir; dir = path.Dir(dir) {
+		if _, ok := s.kept[dir]; ok {
+			break // and so are those it is in
+		}
+		if _, err := s.root.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err := s.syncDir(path.Dir(dir)); err != nil {
+			return failWrite(key, err)
+		}
+		synced = append(synced, dir)
+	}
+	if len(s.kept) > maxKept {
+		clear(s.kept)
+	}
+	for _, dir := range synced {
+		s.kept[dir] = struct{}{}
+	}
+	return nil
 }
 
 // write writes src to the new file tmp, down to the disk.
@@ -190,43 +257,13 @@ func (s *Store) write(tmp, key string, src *blob.Source) error {
 func (s *Store) commit(tmp, name string, ifAbsent bool) error {
 	s.tree.Lock()
 	defer s.tree.Unlock()
-	if err := s.makeDir(path.Dir(name)); err != nil {
+	if err := s.root.MkdirAll(path.Dir(name), dirMode); err != nil {
 		return err
 	}
 	if ifAbsent {
 		return s.root.Link(tmp, name)
 	}
 	return s.root.Rename(tmp, name)
-}
-
-// makeDir makes the directory and those above that are missing, each kept
-// through a crash before anything is put into it.
-func (s *Store) makeDir(dir string) error {
-	if _, err := s.root.Stat(dir); err == nil {
-		return nil
-	}
-	parent := path.Dir(dir)
-	if parent != "." {
-		if err := s.makeDir(parent); err != nil {
-			return err
-		}
-	}
-	if err := s.root.Mkdir(dir, dirMode); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	return s.syncDir(parent)
-}
-
-// syncDir has the names in a directory kept through a crash.
-func (s *Store) syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil // it cannot, and journals them
-	}
-	d, err := s.root.Open(dir)
-	if err != nil {
-		return err
-	}
-	return errors.Join(d.Sync(), d.Close())
 }
 
 // open opens the file of an object.
@@ -317,6 +354,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 		if s.root.Remove(dir) != nil {
 			break // not empty
 		}
+		delete(s.kept, dir)
 	}
 	return nil
 }

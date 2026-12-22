@@ -546,6 +546,17 @@ var flags = append([]cli.Flag{
 		Name:    "blob-store-s3-endpoint",
 		Usage:   "URL of a service compatible with S3, for one other than AWS",
 	},
+	&cli.StringFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_LINKS_ENDPOINT"),
+		Name:    "blob-store-s3-links-endpoint",
+		Usage:   "URL browsers and agents reach the service at, if not that of the server",
+	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_LINKS"),
+		Name:    "blob-store-s3-links",
+		Usage:   "have browsers and agents read and write objects of the bucket by links of their own",
+		Value:   true,
+	},
 	&cli.BoolFlag{
 		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE_S3_PATH_STYLE"),
 		Name:    "blob-store-s3-path-style",

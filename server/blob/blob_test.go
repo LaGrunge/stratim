@@ -16,11 +16,16 @@ package blob_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
+	std_log "log"
+	"os"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -178,6 +183,91 @@ func (s brokenStore) Get(ctx context.Context, key string, rng blob.Range) (io.Re
 		rng.Offset++
 	}
 	return s.Store.Get(ctx, key, rng)
+}
+
+// blockedStore answers nothing until its context is done.
+type blockedStore struct{ blob.Store }
+
+func (blockedStore) Put(ctx context.Context, _ string, _ io.Reader, _ int64, _ blob.PutOptions) (blob.Written, error) {
+	<-ctx.Done()
+	ctx, cancel := blob.Cleanup(ctx)
+	defer cancel()
+	<-ctx.Done()
+	return blob.Written{}, context.DeadlineExceeded
+}
+
+func (blockedStore) Delete(ctx context.Context, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestProbeEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		require.ErrorIs(t, blob.Probe(t.Context(), blockedStore{}), context.DeadlineExceeded)
+		assert.LessOrEqual(t, time.Since(start), 10*time.Second, "with what it cleans up")
+	})
+}
+
+// forgetfulStore loses the answer to its first write.
+type forgetfulStore struct {
+	blob.Store
+	lost bool
+}
+
+func (s *forgetfulStore) Put(ctx context.Context, key string, r io.Reader, size int64, opts blob.PutOptions) (blob.Written, error) {
+	written, err := s.Store.Put(ctx, key, r, size, opts)
+	if !s.lost {
+		s.lost = true
+		return blob.Written{}, blob.ErrExists
+	}
+	return written, err
+}
+
+func TestProbeWhoseAnswerIsLost(t *testing.T) {
+	assert.NoError(t, blob.Probe(t.Context(), &forgetfulStore{Store: newFileStore(t)}))
+}
+
+func TestUnusable(t *testing.T) {
+	why := errors.New("read-only")
+	s := blob.Unusable(why)
+	assert.ErrorIs(t, blob.Probe(t.Context(), s), why)
+	_, _, err := s.Get(t.Context(), "a", blob.Range{})
+	assert.ErrorIs(t, err, why)
+	_, err = s.Stat(t.Context(), "a")
+	assert.ErrorIs(t, err, why)
+	assert.ErrorIs(t, s.Delete(t.Context(), "a"), why)
+	_, err = s.List(t.Context(), "", "", 1)
+	assert.ErrorIs(t, err, why)
+	_, err = s.SignGet(t.Context(), "a", blob.SignGetOptions{})
+	assert.ErrorIs(t, err, why)
+	_, err = s.SignPut(t.Context(), "a", blob.SignPutOptions{})
+	assert.ErrorIs(t, err, why)
+	_, err = s.Sweep(t.Context(), time.Hour)
+	assert.ErrorIs(t, err, why)
+}
+
+// A stream whose size and SHA-256 are not known gets a key of its own; the
+// database then has what Put tells of it, in the row that refers to the key.
+func ExampleStore() {
+	dir, err := os.MkdirTemp("", "blob")
+	if err != nil {
+		std_log.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	var s blob.Store
+	if s, err = file.New(dir); err != nil {
+		std_log.Fatal(err)
+	}
+
+	key := "artifacts/" + strings.ToLower(rand.Text())
+	stream := io.MultiReader(strings.NewReader("hello, "), strings.NewReader("world"))
+	written, err := s.Put(context.Background(), key, stream, blob.SizeUnknown, blob.PutOptions{IfAbsent: true})
+	if err != nil {
+		std_log.Fatal(err)
+	}
+	fmt.Println(written.Size, written.SHA256)
+	// Output: 12 09ca7e4eaa6e8ae9c7d261167129184883644d07dfba7cbfbc4c8a2e08360d5b
 }
 
 func TestProbe(t *testing.T) {

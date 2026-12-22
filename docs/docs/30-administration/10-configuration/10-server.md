@@ -1386,7 +1386,7 @@ Where to keep the files of the server. Possible values:
 - `file`: in a directory, see [`WOODPECKER_BLOB_STORE_FILE_PATH`](#blob_store_file_path)
 - `s3`: in a bucket of AWS S3 or a service compatible with it, see [`WOODPECKER_BLOB_STORE_S3_BUCKET`](#blob_store_s3_bucket)
 
-The server tries the store out when it starts: it writes, reads, lists and deletes a small object. If the store is configured wrong, the server does not start; if it is only away, the server logs an error and starts. The logs of steps are not kept here, see [`WOODPECKER_LOG_STORE`](#log_store).
+The server tries the store out when it starts: it writes, reads, lists and deletes a small object. That takes 10 seconds at most. If a store you configured is wrong, the server does not start. If it is only away or full, or if you configured none and the default directory cannot be used, the server logs an error and starts. The logs of steps are not kept here, see [`WOODPECKER_LOG_STORE`](#log_store).
 
 Prometheus gets the metrics `woodpecker_blob_operations_total`, `woodpecker_blob_operation_duration_seconds` and `woodpecker_blob_bytes_total`.
 
@@ -1419,7 +1419,7 @@ The service must support conditional writes (`If-None-Match`), as AWS S3 does; t
 - Name: `WOODPECKER_BLOB_STORE_S3_PREFIX`
 - Default: none
 
-What the names of all objects start with, with a slash after it, for a bucket that has more than the files of the server.
+What the names of all objects start with, with a slash after it, for a bucket that has more than the files of the server. After it comes `objects/`; the server touches nothing else in the bucket.
 
 ---
 
@@ -1438,6 +1438,24 @@ The region of the bucket.
 - Default: none
 
 The URL of a service compatible with S3, for one other than AWS. Format: `<scheme>://<host>[:<port>]`.
+
+---
+
+### BLOB_STORE_S3_LINKS_ENDPOINT
+
+- Name: `WOODPECKER_BLOB_STORE_S3_LINKS_ENDPOINT`
+- Default: that of the server
+
+The URL browsers and agents reach the service at, if it is not the one the server uses, as when that is the name of a container.
+
+---
+
+### BLOB_STORE_S3_LINKS
+
+- Name: `WOODPECKER_BLOB_STORE_S3_LINKS`
+- Default: `true`
+
+Have browsers and agents read and write objects by links that work for a while. With `false` the server moves the bytes itself, for a service nobody else reaches.
 
 ---
 

@@ -205,6 +205,8 @@ linters:
           alias: aws_signer
         - pkg: github.com/aws/aws-sdk-go-v2/aws/transport/http
           alias: aws_http
+        - pkg: github.com/aws/smithy-go/transport/http
+          alias: smithy_http
 
         # prometheus
         - pkg: github.com/prometheus/client_model/go

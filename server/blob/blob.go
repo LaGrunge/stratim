@@ -18,6 +18,15 @@
 // What an object is called, whose it is and what refers to it is kept in the
 // database: an object is written first and referred to after, so a reader
 // that finds the reference finds the object.
+//
+// Every write has a key of its own, as a random one, that is never used
+// again, also not after the object is deleted; which key has the content of
+// a SHA-256 the database tells. So the content need not be known before it
+// is written, and an object can be deleted: in a transaction its row is
+// marked dead, if nothing refers to it, and from then on nothing new may;
+// then the object is deleted, and the row last. Whoever writes the same
+// content meanwhile writes another object. The age of an object, as its
+// ModTime, does not tell that it can be deleted.
 package blob
 
 import (
@@ -63,9 +72,11 @@ const SizeUnknown int64 = -1
 type Store interface {
 	// Put writes an object of size bytes, or of as many as r has with
 	// SizeUnknown. It replaces the one with the key, unless
-	// PutOptions.IfAbsent is set. It never holds the object in memory. Once
-	// ctx is done it stops between two reads of r: a read that blocks has to
-	// end by itself. Not all of r is read if it fails.
+	// PutOptions.IfAbsent is set. It never holds the object in memory, but may
+	// hold some MiB of it while it waits for r: the caller bounds how many
+	// writes there are at a time. Once ctx is done it stops between two reads
+	// of r: a read that blocks has to end by itself. Not all of r is read if
+	// it fails.
 	Put(ctx context.Context, key string, r io.Reader, size int64, opts PutOptions) (Written, error)
 	// Get reads an object, or the range of it. The Info is of the whole
 	// object. The reads fail once ctx is done. The caller closes the reader.
@@ -111,7 +122,8 @@ type Written struct {
 type Info struct {
 	Key  string
 	Size int64
-	// ModTime is when it was written, to the second at least.
+	// ModTime is about when it was written: of one S3 got in parts it is
+	// when that began.
 	ModTime time.Time
 }
 

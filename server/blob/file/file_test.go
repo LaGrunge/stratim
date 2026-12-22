@@ -230,6 +230,87 @@ func TestFullDisk(t *testing.T) {
 	assert.Equal(t, "before", string(got))
 }
 
+func TestNamesAreKept(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	all := []string{"objects/a/b", "objects/a", "objects"}
+	var synced []string
+	record := func(s *Store) {
+		sync := s.syncDir
+		s.syncDir = func(dir string) error { synced = append(synced, dir); return sync(dir) }
+	}
+	record(s)
+	put := func(key string) error {
+		synced = nil
+		_, err := s.Put(t.Context(), key, strings.NewReader("1"), 1, blob.PutOptions{IfAbsent: true})
+		return err
+	}
+	require.NoError(t, put("a/b/c"))
+	assert.Equal(t, all, synced)
+	require.NoError(t, put("a/b/d"))
+	assert.Equal(t, all[:1], synced, "those above are known to be kept")
+	require.ErrorIs(t, put("a/b/c"), blob.ErrExists)
+	assert.Equal(t, all[:1], synced, "another writer may not have come to it")
+
+	// directories made again
+	require.NoError(t, errors.Join(s.Delete(t.Context(), "a/b/c"), s.Delete(t.Context(), "a/b/d")))
+	require.NoError(t, put("a/b/c"))
+	assert.Equal(t, all, synced)
+
+	// directories that were there before this process
+	s = open(t, dir)
+	record(s)
+	require.ErrorIs(t, put("a/b/c"), blob.ErrExists)
+	assert.Equal(t, all, synced)
+
+	// a sync that failed is done again
+	s = open(t, dir)
+	sync := s.syncDir
+	s.syncDir = func(dir string) error {
+		if dir == "objects" {
+			return syscall.EIO
+		}
+		return sync(dir)
+	}
+	require.ErrorIs(t, put("a/b/e"), syscall.EIO)
+	require.ErrorIs(t, put("a/b/e"), syscall.EIO)
+
+	s.syncDir = func(string) error { return syscall.EIO }
+	err := put("a/b/c")
+	require.ErrorIs(t, err, syscall.EIO)
+	require.NotErrorIs(t, err, blob.ErrExists)
+
+	// also if it was written since the Put began
+	s.syncDir = func(string) error { return nil }
+	late := io.MultiReader(strings.NewReader("1"), readerFunc(func([]byte) (int, error) {
+		require.NoError(t, put("a/late"))
+		s.syncDir = func(string) error { return syscall.EIO }
+		return 0, io.EOF
+	}))
+	_, err = s.Put(t.Context(), "a/late", late, blob.SizeUnknown, blob.PutOptions{IfAbsent: true})
+	require.ErrorIs(t, err, syscall.EIO)
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestNewLater(t *testing.T) {
+	dir := t.TempDir()
+	var limit syscall.Rlimit
+	require.NoError(t, syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit))
+	none := limit
+	none.Cur = 0
+	require.NoError(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &none))
+	_, err := New(dir)
+	require.NoError(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit))
+	require.ErrorIs(t, err, syscall.EMFILE)
+	require.ErrorIs(t, err, blob.ErrTemporary, "it may work later")
+
+	assert.ErrorIs(t, temporary(&os.PathError{Op: "mkdir", Err: syscall.ENOSPC}), blob.ErrTemporary)
+	assert.NotErrorIs(t, temporary(&os.PathError{Op: "mkdir", Err: syscall.EROFS}), blob.ErrTemporary)
+}
+
 // zeros is a content without an end.
 type zeros struct{ n int64 }
 
