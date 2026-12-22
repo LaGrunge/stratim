@@ -426,6 +426,7 @@ func withSource(p *model.Pipeline) *model.Pipeline {
 
 // askedQueries keeps the queries that do not read whole pipelines.
 type askedQueries struct {
+	all     bool // those too
 	queries []askedQuery
 }
 
@@ -439,36 +440,47 @@ func (a *askedQueries) BeforeProcess(c *contexts.ContextHook) (context.Context, 
 }
 
 func (a *askedQueries) AfterProcess(c *contexts.ContextHook) error {
-	if !strings.Contains(c.SQL, "changed_files") {
+	if a.all || !strings.Contains(c.SQL, "changed_files") {
 		a.queries = append(a.queries, askedQuery{sql: strings.TrimSpace(c.SQL), args: c.Args})
 	}
 	return nil
 }
 
-// readRows are the reads of the queries that are of more than an index, as
-// MariaDB or SQLite explains them.
+// readRows are the reads of the queries that are of more than an index, or
+// than a row by its id, or the last ones by their numbers, as MariaDB or
+// SQLite explains them.
 func (a *askedQueries) readRows(t *testing.T, engine *xorm.Engine) []string {
 	t.Helper()
 	var found []string
 	driver, _ := testDriverConfig()
 	for _, query := range slices.Clone(a.queries) {
-		explain := "EXPLAIN "
-		if driver == "sqlite3" {
-			explain = "EXPLAIN QUERY PLAN "
-		}
-		rows, err := engine.QueryString(append([]any{explain + query.sql}, query.args...)...)
-		require.NoError(t, err)
-		for _, row := range rows {
-			wide := row["table"] == "pipelines" && !strings.Contains(row["Extra"], "Using index")
+		for _, row := range explained(t, engine, query) {
+			last := strings.Contains(query.sql, "AS lasts")
+			narrow := row["table"] != "pipelines" || strings.Contains(row["Extra"], "Using index") && !strings.Contains(row["Extra"], "Using index condition") ||
+				row["type"] == "const" || row["type"] == "range" && row["key"] == "PRIMARY" && strings.Contains(query.sql, "id IN (") || last && row["type"] == "range" && row["key"] == "UQE_pipelines_s"
 			if driver == "sqlite3" {
-				wide = strings.Contains(row["detail"], "pipelines") && !strings.Contains(row["detail"], "COVERING INDEX")
+				detail := row["detail"]
+				narrow = !strings.Contains(detail, "pipelines") || strings.Contains(detail, "COVERING INDEX") ||
+					strings.Contains(detail, "rowid=?)") || last && strings.Contains(detail, "INDEX UQE_pipelines_s (repo_id=? AND number>? AND number<?)")
 			}
-			if wide {
+			if !narrow {
 				found = append(found, fmt.Sprintf("%v of %.300s", row, query.sql))
 			}
 		}
 	}
 	return found
+}
+
+// explained is the plan of a query, of MariaDB or SQLite.
+func explained(t *testing.T, engine *xorm.Engine, query askedQuery) []map[string]string {
+	t.Helper()
+	explain := "EXPLAIN "
+	if driver, _ := testDriverConfig(); driver == "sqlite3" {
+		explain = "EXPLAIN QUERY PLAN "
+	}
+	rows, err := engine.QueryString(append([]any{explain + query.sql}, query.args...)...)
+	require.NoError(t, err)
+	return rows
 }
 
 // TestPipelineFindBranchContainsMany: of many names, with filters that leave
@@ -479,8 +491,8 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 	defer closer()
 
 	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same data each run
-	all := make([]*model.Pipeline, 0, 3*500)
-	for i := range 3 * 500 {
+	all := make([]*model.Pipeline, 0, 2500)
+	for i := range 2500 {
 		p := &model.Pipeline{
 			RepoID: 1, Number: int64(i + 1), Branch: "main", Event: model.EventPush, Status: model.StatusSuccess,
 			Author: fmt.Sprintf("dev%d", rnd.IntN(200)),
@@ -509,10 +521,7 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 	all = all[:0]
 	require.NoError(t, store.engine.Desc("id").Find(&all))
 	asked := new(askedQueries)
-	if driver, _ := testDriverConfig(); driver != "postgres" {
-		// Postgres has no ids in its indexes
-		store.engine.AddHook(asked)
-	}
+	store.engine.AddHook(asked)
 
 	for _, q := range []model.PipelineQuery{
 		{BranchContains: "f"},
@@ -526,11 +535,15 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush}},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventCron}},
 		{BranchContains: "f", Cron: "nightly"},
+		{BranchContains: "f", Statuses: []model.StatusValue{model.StatusSuccess}, Author: "dev1"},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush, model.EventCron}, Branch: "main"},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush, model.EventCron}},
 		{BranchContains: "ma", Events: []model.WebhookEvent{model.EventCron}, Statuses: []model.StatusValue{model.StatusKilled}},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPull}},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPullClosed}},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPull, model.EventPush}, Statuses: []model.StatusValue{model.StatusSuccess, model.StatusKilled}},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPullClosed}, Statuses: []model.StatusValue{model.StatusSuccess}},
+		{BranchContains: "no-such", Statuses: []model.StatusValue{model.StatusSuccess}},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPullClosed, model.EventPullClosed, model.EventPullClosed}},
 	} {
 		var want, got []int64
@@ -559,8 +572,124 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 		}
 		assert.Equal(t, want, got, "%+v", q)
 	}
+	for _, way := range []string{"AS lasts", "INTERSECT", "MAX(id)"} {
+		assert.True(t, slices.ContainsFunc(asked.queries, func(q askedQuery) bool { return strings.Contains(q.sql, way) }), way)
+	}
+	for _, query := range asked.queries {
+		assert.Contains(t, query.sql, "LIMIT", "no more ids than of a page are taken out of the database")
+	}
 	if driver, _ := testDriverConfig(); driver != "postgres" {
-		assert.NotEmpty(t, asked.queries)
+		// Postgres has no ids in its indexes
 		assert.Empty(t, asked.readRows(t, store.engine), "an index is read alone")
 	}
+}
+
+// beforeRows calls once before the pipelines of a page are read by their
+// ids.
+type beforeRows struct {
+	once func()
+}
+
+func (b *beforeRows) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	if b.once != nil && strings.Contains(c.SQL, "changed_files") && strings.Contains(c.SQL, " IN (") {
+		once := b.once
+		b.once = nil
+		once()
+	}
+	return c.Ctx, nil
+}
+
+func (b *beforeRows) AfterProcess(*contexts.ContextHook) error { return nil }
+
+// TestPipelineFindBranchContainsDeleted: a page is full, and so not taken for
+// the last one, when pipelines of it are deleted while it is read.
+func TestPipelineFindBranchContainsDeleted(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline))
+	defer closer()
+	var ids []int64
+	for i := range 10 {
+		p := &model.Pipeline{RepoID: 1, Number: int64(i + 1), Event: model.EventPush, Branch: "fix/a", Status: model.StatusSuccess}
+		_, err := store.engine.Insert(p)
+		require.NoError(t, err)
+		ids = append([]int64{p.ID}, ids...)
+	}
+	hook := new(beforeRows)
+	store.engine.AddHook(hook)
+	// the last of the page and one inside
+	hook.once = func() {
+		_, err := store.engine.In("id", ids[1], ids[3]).Delete(new(model.Pipeline))
+		assert.NoError(t, err)
+	}
+
+	page, err := store.PipelineFind(1, &model.PipelineQuery{BranchContains: "fix", Limit: 4})
+	require.NoError(t, err)
+	require.Nil(t, hook.once, "deleted")
+	got := make([]int64, 0, len(page))
+	for _, p := range page {
+		got = append(got, p.ID)
+	}
+	assert.Equal(t, []int64{ids[0], ids[2], ids[4], ids[5]}, got)
+}
+
+// TestPipelineFindEventsIndex: the list of an event is an ordered read of the
+// index of (repo_id, event), whichever index with it was made first.
+func TestPipelineFindEventsIndex(t *testing.T) {
+	if driver, _ := testDriverConfig(); driver != "mysql" {
+		t.Skip("of MariaDB")
+	}
+	store, closer := newTestStore(t, new(model.Pipeline))
+	defer closer()
+	var pipelines []*model.Pipeline
+	for i := range 4000 {
+		event := model.EventPush
+		if i%2 == 0 {
+			event = model.EventPull
+		}
+		pipelines = append(pipelines, &model.Pipeline{RepoID: int64(1 + i/2000), Number: int64(i + 1), Event: event, Branch: fmt.Sprintf("b%d", i%50), Status: model.StatusSuccess})
+	}
+	for part := range slices.Chunk(pipelines, 500) {
+		_, err := store.engine.Insert(part)
+		require.NoError(t, err)
+	}
+	const byEvent, byBranch = "IDX_pipelines_pipelines_repo_event", "IDX_pipelines_pipelines_repo_event_branch"
+	columns := map[string]string{byEvent: "repo_id, event", byBranch: "repo_id, event, branch"}
+	for _, order := range [][]string{{byEvent, byBranch}, {byBranch, byEvent}} {
+		for _, index := range order {
+			_, err := store.engine.Exec("DROP INDEX " + index + " ON pipelines")
+			require.NoError(t, err)
+		}
+		for _, index := range order {
+			_, err := store.engine.Exec("CREATE INDEX " + index + " ON pipelines (" + columns[index] + ")")
+			require.NoError(t, err)
+		}
+		_, err := store.engine.Query("ANALYZE TABLE pipelines")
+		require.NoError(t, err)
+
+		asked := &askedQueries{all: true}
+		store.engine.AddHook(asked)
+		_, err = store.PipelineFind(1, &model.PipelineQuery{Events: []model.WebhookEvent{model.EventPush}, Limit: 41})
+		require.NoError(t, err)
+		require.NotEmpty(t, asked.queries)
+		plan := explained(t, store.engine, asked.queries[0])
+		require.Len(t, plan, 1)
+		assert.Equal(t, byEvent, plan[0]["key"], "made in the order %v: %v", order, plan[0])
+		assert.NotContains(t, plan[0]["Extra"], "filesort")
+	}
+}
+
+// TestPipelineFindBranchContainsLocaleC: Postgres of the locale C knows the
+// case of ASCII only; other letters are found as they are written.
+func TestPipelineFindBranchContainsLocaleC(t *testing.T) {
+	if driver, _ := testDriverConfig(); driver != "postgres" {
+		t.Skip("of Postgres")
+	}
+	store, closer := newTestStore(t, new(model.Pipeline))
+	defer closer()
+	_, err := store.engine.Exec(`ALTER TABLE pipelines ALTER COLUMN branch TYPE VARCHAR(255) COLLATE "C"`)
+	require.NoError(t, err)
+	_, err = store.engine.Insert(&model.Pipeline{RepoID: 1, Number: 1, Event: model.EventPush, Branch: "fix/Ветка", Status: model.StatusSuccess})
+	require.NoError(t, err)
+	page, err := store.PipelineFind(1, &model.PipelineQuery{BranchContains: "Ветка", Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, page, 1)
 }
