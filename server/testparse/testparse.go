@@ -71,12 +71,16 @@ type Result struct {
 
 // Report is what a framework printed of its tests.
 type Report struct {
-	// Framework names it: "mtr".
+	// Framework names it: "mtr", "gotest".
 	Framework string
 	// Results are the tests in the order their first result came.
 	Results []Result
 	// Truncated tells that the log had more than MaxResults tests.
 	Truncated bool
+	// PassedUnlisted tells that the log does not list all the tests that
+	// passed, nor those skipped, as go test without -v: the counts are of
+	// those it lists.
+	PassedUnlisted bool
 }
 
 // Parser reads one framework's results.
@@ -94,6 +98,7 @@ var frameworks = []struct {
 	make func() Parser
 }{
 	{"mtr", func() Parser { return newMTR() }},
+	{GoTest, func() Parser { return newGoTest() }},
 }
 
 // Reader feeds the lines of one log to every parser.

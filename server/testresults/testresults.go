@@ -47,6 +47,11 @@ const (
 	// The wait after lines a step logged once it ended before its log is
 	// read again: lines late together are read once.
 	lateDelay = 30 * time.Second
+	// The most bytes the durations of a step's tests are kept in: those of
+	// more are not, in one row a database takes. Of each, durationBytes are
+	// about what is not its name.
+	maxDurationsBytes = 4 << 20
+	durationBytes     = 10
 )
 
 // Store is what the reading needs of the store.
@@ -148,10 +153,13 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 	for _, rep := range reports {
 		c := rep.Count()
 		durations := make(map[string]int64, c.Passed)
+		size := 0
 		for i := range rep.Results {
 			res := &rep.Results[i]
 			if res.Status == testparse.Passed {
-				durations[res.Name] = res.DurationMS
+				if size += len(res.Name) + durationBytes; size <= maxDurationsBytes {
+					durations[res.Name] = res.DurationMS
+				}
 				continue
 			}
 			status, err := statusOf(res.Status)
@@ -171,7 +179,8 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 		tests = append(tests, &model.StepTests{
 			StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Framework: rep.Framework,
 			Total: c.Total, Passed: c.Passed, Failed: c.Failed, Flaky: c.Flaky, Skipped: c.Skipped, Disabled: c.Disabled,
-			DurationMS: c.DurationMS, Durations: data, Truncated: rep.Truncated, Created: now,
+			DurationMS: c.DurationMS, Durations: data, Truncated: rep.Truncated,
+			PassedUnlisted: rep.PassedUnlisted, Created: now,
 		})
 	}
 	return tests, results, nil

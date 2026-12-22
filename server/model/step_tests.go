@@ -25,7 +25,7 @@ type StepTests struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
 	RepoID     int64 `xorm:"'repo_id'"`
-	// Framework names what ran them: mtr, ...
+	// Framework names what ran them: mtr, gotest, ...
 	Framework string `xorm:"pk VARCHAR(20) 'framework'"`
 	// StepName and Workflow are those of the step when it was read: the
 	// history of a test is that of the steps of the same names.
@@ -43,6 +43,10 @@ type StepTests struct {
 	Durations []byte `xorm:"LONGBLOB 'durations'"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `xorm:"'truncated'"`
+	// PassedUnlisted tells that the log does not list all the tests that
+	// passed or were skipped, as go test without -v: the counts are of
+	// those it lists.
+	PassedUnlisted bool `xorm:"'passed_unlisted'"`
 	// Created is when they were read, unix seconds.
 	Created int64 `xorm:"'created'"`
 }

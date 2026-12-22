@@ -1,0 +1,92 @@
+=== RUN   TestRace
+==================
+WARNING: DATA RACE
+Read at 0x00c000018298 by goroutine 9:
+  example.com/ci/race.TestRace.func1()
+      /src/race/r_test.go:3 +0x33
+
+Previous write at 0x00c000018298 by goroutine 8:
+  example.com/ci/race.TestRace()
+      /src/race/r_test.go:3 +0x116
+  testing.tRunner()
+      /usr/local/go/src/testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      /usr/local/go/src/testing/testing.go:2258 +0x38
+
+Goroutine 9 (running) created at:
+  example.com/ci/race.TestRace()
+      /src/race/r_test.go:3 +0xf9
+  testing.tRunner()
+      /usr/local/go/src/testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      /usr/local/go/src/testing/testing.go:2258 +0x38
+
+Goroutine 8 (running) created at:
+  testing.(*T).Run()
+      /usr/local/go/src/testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      /usr/local/go/src/testing/testing.go:2742 +0x84
+  testing.tRunner()
+      /usr/local/go/src/testing/testing.go:2193 +0x21c
+  testing.runTests()
+      /usr/local/go/src/testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      /usr/local/go/src/testing/testing.go:2600 +0xf44
+  main.main()
+      _testmain.go:58 +0x164
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestRace (0.00s)
+=== RUN   TestCalm
+--- PASS: TestCalm (0.00s)
+FAIL
+coverage: [no statements]
+FAIL	example.com/ci/race	0.009s
+==================
+WARNING: DATA RACE
+Read at 0x00c000018258 by goroutine 8:
+  example.com/ci/racemain.TestMain.func1()
+      /src/racemain/a_test.go:4 +0x2e
+
+Previous write at 0x00c000018258 by main goroutine:
+  example.com/ci/racemain.TestMain()
+      /src/racemain/a_test.go:4 +0xc8
+  main.main()
+      _testmain.go:58 +0x171
+
+Goroutine 8 (running) created at:
+  example.com/ci/racemain.TestMain()
+      /src/racemain/a_test.go:4 +0xac
+  main.main()
+      _testmain.go:58 +0x171
+==================
+==================
+WARNING: DATA RACE
+Read at 0x00c000018258 by main goroutine:
+  example.com/ci/racemain.TestMain()
+      /src/racemain/a_test.go:4 +0xee
+  main.main()
+      _testmain.go:58 +0x171
+
+Previous write at 0x00c000018258 by goroutine 8:
+  example.com/ci/racemain.TestMain.func1()
+      /src/racemain/a_test.go:4 +0x44
+
+Goroutine 8 (finished) created at:
+  example.com/ci/racemain.TestMain()
+      /src/racemain/a_test.go:4 +0xac
+  main.main()
+      _testmain.go:58 +0x171
+==================
+=== RUN   TestA
+--- PASS: TestA (0.00s)
+testing: race detected outside of test execution
+FAIL
+coverage: [no statements]
+FAIL	example.com/ci/racemain	0.019s
+=== RUN   TestA
+--- PASS: TestA (0.00s)
+PASS
+coverage: 0.0% of statements
+ok  	example.com/ci/okpkg	1.010s	coverage: 0.0% of statements
+FAIL

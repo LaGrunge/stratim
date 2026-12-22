@@ -9,6 +9,9 @@
     "node"
   ],
   "words": [
+    "cmapi",
+    "gotest",
+    "subtests",
     "uvarints",
     "segs",
     "norun",

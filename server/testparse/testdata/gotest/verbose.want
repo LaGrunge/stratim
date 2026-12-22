@@ -1,0 +1,42 @@
+unlisted: false
+4 failed runs 1, 0 ms: example.com/ci/setup
+	setup failed: setup/s_test.go:2:19: cannot find module providing package example.com/ci/nothere: unrecognized import path "example.com/ci/nothere": reading https://example.com/ci/nothere?go-get=1: 404 Not Found
+7 failed runs 1, 0 ms: example.com/ci/build
+	build failed: build/b.go:2:23: cannot use "x" (untyped string constant) as int value in return statement
+10 failed runs 1, 0 ms: example.com/ci/vet
+	build failed: vet/v_test.go:3:39: fmt.Printf format %d has arg "x" of wrong type string
+12 passed runs 1, 20 ms: example.com/ci/plain.TestPass
+15 skipped runs 0, 0 ms: example.com/ci/plain.TestSkip
+	a_test.go:4: needs docker
+18 failed runs 1, 0 ms: example.com/ci/plain.TestFail
+	a_test.go:5: want 3, got 4
+25 failed runs 1, 0 ms: example.com/ci/plain.TestTable/one/deep
+	a_test.go:8: bad one
+28 failed runs 1, 0 ms: example.com/ci/plain.TestTable/two_words/deep
+	a_test.go:8: bad two words
+31 failed runs 1, 0 ms: example.com/ci/plain.TestTable/a/b/deep
+	a_test.go:8: bad a/b
+43 skipped runs 0, 0 ms: example.com/ci/plain.TestTable/ok
+	a_test.go:9: inner skip
+44 passed runs 1, 0 ms: example.com/ci/plain.TestTable/ok/deep
+55 failed runs 1, 0 ms: example.com/ci/plain.TestParallel/1
+	a_test.go:12: par bad
+57 passed runs 1, 10 ms: example.com/ci/plain.TestParallel/0
+59 passed runs 1, 10 ms: example.com/ci/plain.TestParallel/2
+61 failed runs 1, 0 ms: example.com/ci/plain.TestNoNewline
+	a_test.go:13: glued
+64 passed runs 1, 0 ms: example.com/ci/plain.TestNoNewlinePass
+66 failed runs 1, 0 ms: example.com/ci/plain.Example
+	got: a want: b
+75 passed runs 1, 0 ms: example.com/ci/panicky.TestBefore
+79 failed runs 1, 0 ms: example.com/ci/panicky.TestBad/sub
+	panic: runtime error: index out of range [3] with length 0 [recovered, repanicked]
+97 passed runs 1, 0 ms: example.com/ci/slow.TestQuick
+100 failed runs 1, 0 ms: example.com/ci/slow.TestSlow/inner
+	test timed out after 1s
+147 failed runs 1, 0 ms: example.com/ci/mainfail
+	cannot start the database
+150 passed runs 1, 0 ms: example.com/ci/exit.TestA
+152 failed runs 1, 0 ms: example.com/ci/exit.TestExit
+	the tests ended before it did
+154 passed runs 1, 0 ms: example.com/ci/okpkg.TestA

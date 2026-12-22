@@ -1,0 +1,32 @@
+unlisted: false
+4 failed runs 1, 0 ms: example.com/ci/setup
+	setup failed: setup/s_test.go:2:19: cannot find module providing package example.com/ci/nothere: unrecognized import path "example.com/ci/nothere": reading https://example.com/ci/nothere?go-get=1: 404 Not Found
+10 failed runs 1, 0 ms: example.com/ci/build
+	build failed: build/b.go:2:23: cannot use "x" (untyped string constant) as int value in return statement
+22 passed runs 1, 0 ms: example.com/ci/panicky.TestBefore
+27 failed runs 1, 0 ms: example.com/ci/panicky.TestBad/sub
+	panic: runtime error: index out of range [3] with length 0 [recovered, repanicked]
+49 passed runs 1, 20 ms: example.com/ci/plain.TestPass
+54 skipped runs 0, 0 ms: example.com/ci/plain.TestSkip
+	a_test.go:4: needs docker
+58 failed runs 1, 0 ms: example.com/ci/plain.TestFail
+	a_test.go:5: want 3, got 4
+69 failed runs 1, 0 ms: example.com/ci/plain.TestTable/one/deep
+	a_test.go:8: bad one
+78 failed runs 1, 0 ms: example.com/ci/plain.TestTable/two_words/deep
+	a_test.go:8: bad two words
+87 failed runs 1, 0 ms: example.com/ci/plain.TestTable/a/b/deep
+	a_test.go:8: bad a/b
+97 passed runs 1, 0 ms: example.com/ci/plain.TestTable/ok/deep
+100 skipped runs 0, 0 ms: example.com/ci/plain.TestTable/ok
+	a_test.go:9: inner skip
+106 failed runs 1, 0 ms: example.com/ci/plain.TestNoNewline
+	a_test.go:13: glued
+111 failed runs 1, 0 ms: example.com/ci/plain.Example
+	got: a want: b
+123 failed runs 1, 0 ms: example.com/ci/mainfail
+	cannot start the database
+133 failed runs 1, 0 ms: example.com/ci/exit.TestExit
+	the tests ended before it did
+134 failed runs 1, 0 ms: example.com/ci/slow.TestSlow/inner
+	test timed out after 1s

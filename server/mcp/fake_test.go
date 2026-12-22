@@ -254,6 +254,7 @@ func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
 				out.Total.Flaky += st.Flaky
 				out.Total.Skipped += st.Skipped
 				out.Total.Disabled += st.Disabled
+				out.Total.PassedUnlisted = out.Total.PassedUnlisted || st.PassedUnlisted
 			}
 		}
 		if q.StepID != 0 && len(out.Steps) == 0 {

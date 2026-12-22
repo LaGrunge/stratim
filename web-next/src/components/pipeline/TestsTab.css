@@ -99,7 +99,7 @@
   .tt-name {
     font-family: var(--mono);
     font-weight: 550;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .tt-msg {
     font-family: var(--mono);
@@ -186,7 +186,7 @@
   .tt-line.at {
     background: color-mix(in srgb, var(--fail) 14%, transparent);
   }
-  .tt-line .ln {
+  .tt-ln {
     color: var(--ink3);
     min-width: 5ch;
     text-align: right;
@@ -246,5 +246,8 @@
     padding: 14px 20px;
     color: var(--ink2);
     font-size: 13.5px;
+  }
+  .tt-foot::first-letter {
+    text-transform: uppercase;
   }
 }

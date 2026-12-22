@@ -16,6 +16,8 @@ package testresults
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +103,44 @@ func TestRead(t *testing.T) {
 	results, err = s.TestResultsFind([]int64{step.ID}, nil, 10)
 	require.NoError(t, err)
 	assert.Len(t, results, 2)
+}
+
+// The tests of go test: what is not listed is told, also of a step that
+// succeeded, its failure lost in a pipe.
+func TestReadGoTest(t *testing.T) {
+	s, step := setup(t, model.StatusSuccess, "go test ./... | tee log\n"+
+		"--- FAIL: TestOpen (0.16s)\n"+
+		"    --- FAIL: TestOpen/empty (0.00s)\n"+
+		"        store_test.go:43: want 1, got 2\n"+
+		"FAIL\nFAIL\texample.com/ci/store\t54.039s\nok  \texample.com/ci/queue\t(cached)\nFAIL\n")
+	h := &reader{store: s, logs: s, now: time.Now}
+	require.NoError(t, h.handle(t.Context(), job(t, step)))
+	found, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	assert.Equal(t, "gotest", found[0].Framework)
+	assert.Equal(t, 1, found[0].Total)
+	assert.True(t, found[0].PassedUnlisted)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, "example.com/ci/store.TestOpen/empty", results[0].Name)
+	assert.Equal(t, "store_test.go:43: want 1, got 2", results[0].Message)
+	assert.Equal(t, 3, results[0].Line)
+}
+
+// The durations of a step are kept up to what a row holds; all are counted.
+func TestKeptDurationsBounded(t *testing.T) {
+	rep := &testparse.Report{Framework: "gotest"}
+	name := strings.Repeat("n", 240)
+	for i := range 30_000 {
+		rep.Results = append(rep.Results, testparse.Result{Name: fmt.Sprintf("%s%d", name, i), Status: testparse.Passed, Runs: 1, DurationMS: 1})
+	}
+	tests, _, err := kept([]*testparse.Report{rep}, &model.Pipeline{}, &model.Step{}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 30_000, tests[0].Passed)
+	assert.LessOrEqual(t, len(tests[0].Durations), maxDurationsBytes)
+	assert.Greater(t, len(tests[0].Durations), maxDurationsBytes/2)
 }
 
 // A log without tests keeps nothing.

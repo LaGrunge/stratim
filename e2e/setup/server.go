@@ -39,6 +39,7 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -54,6 +55,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
@@ -120,6 +122,8 @@ type ServerEnv struct {
 	// rpcStore is the store the gRPC service uses: Store, failing when told
 	// (see FailWorkflowFinish).
 	rpcStore *FaultyStore
+	// steps queues the jobs of the steps that end
+	steps stepJobs
 
 	eventsV2Once sync.Once
 	eventsV2Base string
@@ -280,8 +284,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	}
 	go pipeline.RunCanceledWorkflowsSweep(t.Context(), end, SweepInterval) //nolint:contextcheck
 
+	steps := startStepJobs(t, memStore) //nolint:contextcheck
 	rpcStore := &FaultyStore{Store: memStore}
-	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, "127.0.0.1:0")
+	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, steps, "127.0.0.1:0")
 
 	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll})
 	env := &ServerEnv{
@@ -311,6 +316,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		stopGRPC:     stopGRPC,
 		ctx:          ctx,
 		rpcStore:     rpcStore,
+		steps:        steps,
 
 		Inbox: inbox,
 		Reconciler: webhook.NewReconciler(memStore, webhook.ReconcilerOptions{
@@ -395,7 +401,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	env.stopQueue = stopQueue
 	configLock.Unlock()
 
-	_, env.stopGRPC = startGRPCServer(env.ctx, t, env.rpcStore, env.WorkflowEnd, env.GRPCAddr)
+	_, env.stopGRPC = startGRPCServer(env.ctx, t, env.rpcStore, env.WorkflowEnd, env.steps, env.GRPCAddr)
 	env.startInbox(env.ctx, t)
 	if addr := strings.TrimPrefix(env.apiURL(), "http://"); addr != "" {
 		env.serveAPI(t, addr)
@@ -467,6 +473,29 @@ func newTestManager(s store.Store, mockForge forge.Forge) (services.Manager, err
 	return services.NewManager(cmd, s, setupForge)
 }
 
+// The jobs of the steps that end, as the server (cmd/server) queues them.
+type stepJobs struct{ queue jobs.Enqueuer }
+
+func (j stepJobs) Ended(step *model.Step) error  { return testresults.Enqueue(j.queue, step) }
+func (j stepJobs) Logged(step *model.Step) error { return testresults.EnqueueLate(j.queue, step) }
+
+// startStepJobs runs the jobs of the steps that end, as the server does
+// (cmd/server), until the test ends.
+func startStepJobs(t *testing.T, s store.Store) stepJobs {
+	t.Helper()
+	runner, err := jobs.New(s, jobs.Options{})
+	require.NoError(t, err, "create the runner of the jobs")
+	require.NoError(t, testresults.Register(runner, s, s))
+	ctx, stop := context.WithCancelCause(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { runner.Run(ctx) })
+	t.Cleanup(func() {
+		stop(nil)
+		wg.Wait()
+	})
+	return stepJobs{queue: runner}
+}
+
 // startGRPCServer binds to a random TCP port and serves Woodpecker's gRPC
 // services via the shared server_rpc.Serve helper. A fresh prometheus.Registry
 // is passed so subtests don't collide on metric names.
@@ -475,7 +504,7 @@ func newTestManager(s store.Store, mockForge forge.Forge) (services.Manager, err
 // GracefulStop inside Serve) and then blocks until Serve has returned.
 // Without this wait, the next subtest can start while the previous server's
 // goroutines are still live, which races on shared state like server.Config.
-func startGRPCServer(ctx context.Context, t *testing.T, s store.Store, end pipeline.WorkflowEnd, addr string) (string, func()) {
+func startGRPCServer(ctx context.Context, t *testing.T, s store.Store, end pipeline.WorkflowEnd, steps stepJobs, addr string) (string, func()) {
 	t.Helper()
 
 	lis, err := net.Listen("tcp", addr)
@@ -495,6 +524,7 @@ func startGRPCServer(ctx context.Context, t *testing.T, s store.Store, end pipel
 			AgentToken:       TestAgentToken,
 			KeepaliveMinTime: shortTimeout,
 			WorkflowEnd:      end,
+			StepJobs:         steps,
 		})
 	}()
 

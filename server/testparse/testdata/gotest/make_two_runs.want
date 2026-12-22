@@ -1,0 +1,9 @@
+unlisted: true
+15 failed runs 1, 0 ms: go.woodpecker-ci.org/woodpecker/v3/server/store/datastore.TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout
+	pipeline_test.go:438: Received unexpected error: PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 682 (42883)
+21 failed runs 1, 0 ms: go.woodpecker-ci.org/woodpecker/v3/server/store/datastore.TestPipelineCheckoutBaseline/a_pull_request:_its_own
+	pipeline_test.go:438: Received unexpected error: PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 675 (42883)
+27 failed runs 1, 0 ms: go.woodpecker-ci.org/woodpecker/v3/server/store/datastore.TestPipelineCheckoutBaseline/before_the_number_only
+	pipeline_test.go:435: Target error should be in err chain: expected: "sql: no rows in result set" in chain: "PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 682 (42883)" "pq: operator does not exist: json <> json at column 68
+35 failed runs 1, 0 ms: go.woodpecker-ci.org/woodpecker/v3/server/store/datastore.TestPipelineCheckoutBaseline/another_pull_request
+	pipeline_test.go:435: Target error should be in err chain: expected: "sql: no rows in result set" in chain: "PipelineCheckoutBaseline: pq: operator does not exist: json <> json at column 675 (42883)" "pq: operator does not exist: json <> json at column 67

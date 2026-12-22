@@ -5837,7 +5837,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/tests": {
             "get": {
-                "description": "The tests each step ran, counted, and those that failed or were flaky, in the order of the steps\nand of their logs. The logs are read shortly after each step ends; a step not read yet, or that\nran no tests, has none. status=all, or a list of failed, flaky, skipped and disabled, asks for\nother results; tests that passed are only counted.",
+                "description": "The tests each step ran, counted, and those that failed or were flaky, in the order of the steps\nand of their logs. The logs are read shortly after each step ends; a step not read yet, or that\nran no tests, has none. status=all, or a list of failed, flaky, skipped and disabled, asks for\nother results; tests that passed are only counted, and not even that where passed_unlisted: the log\nof go test without -v lists only the tests that failed, and the counts are of those.",
                 "produces": [
                     "application/json"
                 ],
@@ -10577,6 +10577,10 @@ const docTemplate = `{
                 "passed": {
                     "type": "integer"
                 },
+                "passed_unlisted": {
+                    "description": "PassedUnlisted tells that the log does not list all the tests that\npassed or were skipped, as go test without -v: the counts, the total\ntoo, are of those it lists.",
+                    "type": "boolean"
+                },
                 "skipped": {
                     "type": "integer"
                 },
@@ -10747,6 +10751,10 @@ const docTemplate = `{
                 },
                 "passed": {
                     "type": "integer"
+                },
+                "passed_unlisted": {
+                    "description": "PassedUnlisted tells that a step's log does not list all the tests\nthat passed or were skipped: more ran than are counted.",
+                    "type": "boolean"
                 },
                 "skipped": {
                     "type": "integer"

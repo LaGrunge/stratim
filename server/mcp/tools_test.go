@@ -811,6 +811,29 @@ func TestTests(t *testing.T) {
 	assert.True(t, isError)
 }
 
+// Of go test without -v no total is told: the tests that passed are not in
+// the log.
+func TestTestsPassedUnlisted(t *testing.T) {
+	h := newHarness(t)
+	h.backend.tests = map[int64]*view.TestsPage{
+		77: {PipelineID: 77, RepoID: 1, Steps: []view.StepTestsSummary{
+			{StepID: 9912, Framework: "gotest", Total: 1, Failed: 1, PassedUnlisted: true},
+			{StepID: 9913, Framework: "mtr", Total: 3, Passed: 3},
+		}, Total: view.TestCounts{Total: 4, Passed: 3, Failed: 1, PassedUnlisted: true}, Results: []view.TestResultSummary{
+			{StepID: 9912, Name: "example.com/ci/store.TestOpen/empty", Status: "failed", Runs: 1, Line: 16, Message: "store_test.go:43: want 1, got 2"},
+		}},
+		78: {PipelineID: 78, RepoID: 1, Steps: []view.StepTestsSummary{{StepID: 9914, Framework: "gotest", PassedUnlisted: true}}, Total: view.TestCounts{PassedUnlisted: true}},
+	}
+	text := h.ok("ci_tests", map[string]any{"pipeline": 77})
+	assert.Equal(t, "pipeline 77 · 3 listed as passed · 1 failed · the log does not list the tests that passed or were skipped ("+DataNote+")\n"+
+		"step 9912 gotest · 1 failed · the log does not list the tests that passed or were skipped\n"+
+		"step 9913 mtr · 3 tests · 3 passed\n"+
+		"failed · step 9912 line 16| example.com/ci/store.TestOpen/empty · store_test.go:43: want 1, got 2\n"+
+		"next: ci_log step=9912 around=line:16", text)
+	text = h.ok("ci_tests", map[string]any{"pipeline": 78})
+	assert.Equal(t, "pipeline 78 · none failed · the log does not list the tests that passed or were skipped ("+DataNote+")", text)
+}
+
 func TestRestartLines(t *testing.T) {
 	assert.Empty(t, restartLines(&view.PipelineSummary{Workflows: []view.WorkflowView{{Name: "a"}}}))
 	assert.Equal(t, []string{

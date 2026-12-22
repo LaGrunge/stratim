@@ -1,0 +1,29 @@
+unlisted: true
+4 failed runs 1, 0 ms: example.com/ci/setup
+	setup failed: setup/s_test.go:2:19: cannot find module providing package example.com/ci/nothere: unrecognized import path "example.com/ci/nothere": reading https://example.com/ci/nothere?go-get=1: 404 Not Found
+7 failed runs 1, 0 ms: example.com/ci/build
+	build failed: build/b.go:2:23: cannot use "x" (untyped string constant) as int value in return statement
+10 failed runs 1, 0 ms: example.com/ci/vet
+	build failed: vet/v_test.go:3:39: fmt.Printf format %d has arg "x" of wrong type string
+11 failed runs 1, 0 ms: example.com/ci/plain.TestFail
+	a_test.go:5: want 3, got 4
+18 failed runs 1, 0 ms: example.com/ci/plain.TestTable/one/deep
+	a_test.go:8: bad one
+21 failed runs 1, 0 ms: example.com/ci/plain.TestTable/two_words/deep
+	a_test.go:8: bad two words
+24 failed runs 1, 0 ms: example.com/ci/plain.TestTable/a/b/deep
+	a_test.go:8: bad a/b
+27 failed runs 1, 0 ms: example.com/ci/plain.TestParallel/1
+	a_test.go:12: par bad
+29 failed runs 1, 0 ms: example.com/ci/plain.TestNoNewline
+	a_test.go:13: glued
+31 failed runs 1, 0 ms: example.com/ci/plain.Example
+	got: a want: b
+40 failed runs 1, 0 ms: example.com/ci/panicky.TestBad/sub
+	panic: runtime error: index out of range [3] with length 0 [recovered, repanicked]
+57 failed runs 1, 0 ms: example.com/ci/slow.TestSlow/inner
+	test timed out after 1s
+104 failed runs 1, 0 ms: example.com/ci/mainfail
+	cannot start the database
+106 failed runs 1, 0 ms: example.com/ci/exit
+	exit status 3

@@ -39,6 +39,8 @@ var headMarkList = append(append(append([]string{
 	// MTR
 	"[ fail ]", "[ retry-pass ]", "[ retry-fail ]", "Failing test(s):", "Completed: All ", "mysql-test-run",
 	"mariadb-test-run", "mysqltest: ",
+	// go test: results, packages, the header of compiler errors, -json
+	"--- FAIL: ", "FAIL\t", ".test]", "WARNING: DATA RACE", `"Action":"fail"`, `"Action":"build-`,
 	// gtest and ctest
 	gtestFailed, ": Failure", "% tests passed, ", "The following tests FAILED:", "Errors while running CTest",
 	"No tests were found!!!", "***Failed", "***Exception", "***Timeout",

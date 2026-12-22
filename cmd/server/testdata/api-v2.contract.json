@@ -3743,6 +3743,9 @@
         "passed": {
           "type": "integer"
         },
+        "passed_unlisted": {
+          "type": "boolean"
+        },
         "skipped": {
           "type": "integer"
         },
@@ -3822,6 +3825,9 @@
         },
         "passed": {
           "type": "integer"
+        },
+        "passed_unlisted": {
+          "type": "boolean"
         },
         "skipped": {
           "type": "integer"

@@ -76,6 +76,10 @@ type StepTestsSummary struct {
 	DurationMS int64  `json:"duration_ms"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `json:"truncated,omitempty"`
+	// PassedUnlisted tells that the log does not list all the tests that
+	// passed or were skipped, as go test without -v: the counts, the total
+	// too, are of those it lists.
+	PassedUnlisted bool `json:"passed_unlisted,omitempty"`
 } //	@name	StepTestsSummary
 
 // TestCounts are tests counted.
@@ -87,6 +91,9 @@ type TestCounts struct {
 	Skipped    int   `json:"skipped"`
 	Disabled   int   `json:"disabled"`
 	DurationMS int64 `json:"duration_ms"`
+	// PassedUnlisted tells that a step's log does not list all the tests
+	// that passed or were skipped: more ran than are counted.
+	PassedUnlisted bool `json:"passed_unlisted,omitempty"`
 } //	@name	TestCounts
 
 func (c *TestCounts) add(s StepTestsSummary) {
@@ -97,6 +104,7 @@ func (c *TestCounts) add(s StepTestsSummary) {
 	c.Skipped += s.Skipped
 	c.Disabled += s.Disabled
 	c.DurationMS += s.DurationMS
+	c.PassedUnlisted = c.PassedUnlisted || s.PassedUnlisted
 }
 
 // TestResultSummary is a test that did not pass.
@@ -176,6 +184,7 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 		s := StepTestsSummary{
 			StepID: t.StepID, Framework: t.Framework, Total: t.Total, Passed: t.Passed, Failed: t.Failed, Flaky: t.Flaky,
 			Skipped: t.Skipped, Disabled: t.Disabled, DurationMS: t.DurationMS, Truncated: t.Truncated,
+			PassedUnlisted: t.PassedUnlisted,
 		}
 		page.Steps = append(page.Steps, s)
 		page.Total.add(s)

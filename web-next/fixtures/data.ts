@@ -125,10 +125,13 @@ export interface LogSpec {
   cause?: Cause;
   /** further causes explain finds: the minimap's ticks */
   others?: number[];
-  kind: 'mtr' | 'build' | 'gtest' | 'plain';
+  kind: 'mtr' | 'build' | 'gtest' | 'gotest' | 'plain';
   suite: string;
   seconds: number;
 }
+
+export const GOTEST_CAUSE_TITLE =
+  'go test: datastore.TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout failed (+1 more): pipeline_test.go:438: no such column';
 
 export const logs = new Map<number, LogSpec>();
 
@@ -231,6 +234,15 @@ export const SHAPES: Shape[] = [
     finishedAgo: 26 * 3600,
     specials: {
       'rocky9-arm64/build': { status: 'failure', exit: 1, duration: 655, log: { lines: 48_000, kind: 'build' } },
+      // go test without -v: two subtests failed, and in another workflow none
+      'debian12-amd64/cmapi-build': {
+        status: 'failure',
+        exit: 2,
+        duration: 131,
+        cause: { kind: 'gotest', title: GOTEST_CAUSE_TITLE, line: 15, confidence: 'high', untrusted: true },
+        log: { lines: 40, kind: 'gotest' },
+      },
+      'ubuntu26.04-amd64/cmapi-build': { status: 'success', log: { lines: 12, kind: 'gotest' } },
     },
   },
   {
@@ -397,12 +409,29 @@ const GTEST_AROUND: [number, string][] = [
 ];
 const GTEST = new Map(GTEST_AROUND);
 
+const GO_PKG = 'go.woodpecker-ci.org/woodpecker/v3/server/store/datastore';
+const goSubtest = (name: string): string[] => [
+  `    --- FAIL: ${name} (0.00s)`,
+  '        pipeline_test.go:438: ',
+  '            \tError Trace:\t/src/server/store/datastore/pipeline_test.go:438',
+  '            \tError:      \tReceived unexpected error:',
+  '            \t            \tPipelineCheckoutBaseline: no such column',
+  `            \tTest:       \t${name}`,
+];
+/** The names of the subtests the log of go test tells failed, at lines 15 and 21, and its package's last. */
+export const GO_FAILED: [string, number][] = [
+  ['TestPipelineCheckoutBaseline/a_push:_the_push_before_with_a_checkout', 15],
+  ['TestPipelineCheckoutBaseline/v1.2_a.b', 21],
+];
+export const GO_PACKAGE = GO_PKG;
+const GOTEST_FROM_14 = ['--- FAIL: TestPipelineCheckoutBaseline (0.16s)', ...GO_FAILED.flatMap(([n]) => goSubtest(n))];
+
 const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
 
 /** Line n of a log, from 1. */
 export function lineOf(spec: LogSpec, n: number): LogLine {
   const t_s = Math.floor(((n - 1) / spec.lines) * spec.seconds);
-  if (spec.causeLine !== undefined) {
+  if (spec.causeLine !== undefined && spec.kind !== 'gotest') {
     const around = (spec.kind === 'gtest' ? GTEST : AROUND).get(n - spec.causeLine);
     if (around !== undefined) return { n, t_s, text: around };
   }
@@ -422,6 +451,17 @@ export function lineOf(spec: LogSpec, n: number): LogLine {
         n,
         t_s,
         text: `[${n}/${total}] Building CXX object ${DIRS[h % DIRS.length]}/CMakeFiles/${WORDS[h % WORDS.length]}.dir/${WORDS[(h >> 4) % WORDS.length]}.cpp.o`,
+      };
+    }
+    case 'gotest': {
+      const failing = spec.causeLine !== undefined ? GOTEST_FROM_14[n - 14] : undefined;
+      if (failing !== undefined) return { n, t_s, text: failing };
+      if (spec.causeLine !== undefined && n === spec.lines) return { n, t_s, text: `FAIL\t${GO_PKG}\t54.039s` };
+      return {
+        n,
+        t_s,
+        text:
+          n % 3 ? `ok  \texample.com/ci/p${n}\t0.${100 + (h % 900)}s` : '{"level":"info","message":"a day is done"}',
       };
     }
     case 'gtest':

@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 // The rules match on plain substrings and prefixes; the few regular
@@ -42,6 +43,7 @@ var rules = []rule{
 	{"timeout", timeout},
 	{"error", stepError},
 	{"mtr", mtr},
+	{testparse.GoTest, goTest},
 	{"panic", goPanic},
 	{"gtest", gtest},
 	{"crash", crash},
@@ -400,6 +402,74 @@ func lastIndex(in *Input, match func(string) bool) int {
 		}
 	}
 	return -1
+}
+
+// goTest is the first test of go test that failed, as the tests of a step
+// are read, with the first assertion that failed of it: a package that did
+// not build is one too. A test that passed when run again is no cause.
+func goTest(in *Input) *Cause {
+	p := testparse.NewGoTest()
+	var buf []byte
+	for _, l := range in.Lines {
+		buf = append(buf[:0], l.Text...)
+		p.Line(l.N, buf)
+	}
+	rep := p.Report()
+	if rep == nil {
+		return nil
+	}
+	var first *testparse.Result
+	failed := 0
+	for i := range rep.Results {
+		if rep.Results[i].Status == testparse.Failed {
+			failed++
+			if first == nil {
+				first = &rep.Results[i]
+			}
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	title := "go test: " + goShortName(first.Name) + " failed" + more(failed-1)
+	if first.Message != "" {
+		// what testify says of every error leaves the error no room
+		title += ": " + strings.Replace(first.Message, "Received unexpected error: ", "", 1)
+	}
+	at, _ := slices.BinarySearchFunc(in.Lines, first.Line, func(l Line, n int) int { return l.N - n })
+	var excerpt []Line
+	for i := at; i < len(in.Lines) && len(excerpt) < maxExcerptLines; i++ {
+		t := in.Lines[i].Text
+		if i > at {
+			if strings.HasPrefix(t, "{") || strings.TrimSpace(t) == "" {
+				continue // of the log of a server the tests run
+			}
+			if goResult(t) {
+				if strings.HasPrefix(in.Lines[at].Text, " ") && !goResult(in.Lines[at].Text) {
+					excerpt = append(excerpt, in.Lines[i]) // -v: the result after the message
+				}
+				break
+			}
+		}
+		excerpt = append(excerpt, in.Lines[i])
+	}
+	return &Cause{Title: title, Line: first.Line, Confidence: High, Excerpt: excerpt}
+}
+
+// goResult tells a line of go test about another test, or a package.
+var goResult = containsAny("--- FAIL: ", "--- PASS: ", "--- SKIP: ", "=== RUN ", "FAIL\t", "ok  \t")
+
+// goShortName is a test of go test with the last part of its package's path
+// alone: "store.TestA/x" of "example.com/ci/store.TestA/x".
+func goShortName(name string) string {
+	pkg, test, _ := testparse.CutGoTest(name)
+	if test == "" {
+		return pkg // a package that failed is told whole
+	}
+	if base := path.Base(pkg); pkg != "" {
+		return base + "." + test
+	}
+	return test
 }
 
 // goroutineWithin tells whether a goroutine trace starts within n lines
