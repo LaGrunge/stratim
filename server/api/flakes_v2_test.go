@@ -130,7 +130,7 @@ func flakesWeekOf(from string, n ...int64) view.FlakesWeek {
 func TestFlakesV2(t *testing.T) {
 	env := newFlakedEnv(t)
 	r := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes")
-	assert.Equal(t, view.FlakesRange{DaysRange: view.DaysRange{From: "2026-11-05", To: "2026-12-02", CountedSince: "2026-11-12", HistoryFrom: "2026-11-12"}}, r.FlakesRange)
+	assert.Equal(t, view.FlakesRange{From: "2026-11-05", To: "2026-12-02", CountedSince: "2026-11-12", HistoryFrom: "2026-11-12"}, r.FlakesRange)
 	byDay := make([]*int64, 28)
 	for i := 7; i < 28; i++ {
 		byDay[i] = new(int64)
@@ -214,7 +214,7 @@ func TestFlakesV2(t *testing.T) {
 func TestFlakesV2Empty(t *testing.T) {
 	env := newStatsEnv(t)
 	r := fetchJSON[view.FlakesReport](t, env, "/api/v2/flakes")
-	assert.Equal(t, view.FlakesRange{DaysRange: view.DaysRange{From: "2026-11-05", To: "2026-12-02", Counting: true, HistoryFrom: "2026-11-04"}}, r.FlakesRange)
+	assert.Equal(t, view.FlakesRange{From: "2026-11-05", To: "2026-12-02", Counting: true, HistoryFrom: "2026-11-04"}, r.FlakesRange)
 	assert.Nil(t, r.Weeks[3].Flakes)
 	assert.NotNil(t, r.Steps)
 	assert.NotNil(t, r.NeverFlaked)

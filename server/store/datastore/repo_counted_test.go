@@ -110,7 +110,7 @@ func TestRepoDeleteCounted(t *testing.T) {
 	assert.Equal(t, want, countedRows(t, s, kept.ID))
 
 	// by the indexes: a table without one on the repo is not asked by it
-	byRepo := regexp.MustCompile("(?i)(FROM|DELETE).*flake_(steps|days)\\b.*WHERE.*repo_id")
+	byRepo := regexp.MustCompile(`(?i)(FROM|DELETE).*flake_(steps|days)\b.*WHERE.*repo_id`)
 	deleted := 0
 	for _, sql := range statements {
 		assert.NotRegexp(t, byRepo, sql)
@@ -150,6 +150,6 @@ func TestRepoDeleteLocksItsOwn(t *testing.T) {
 	}
 	require.NoError(t, sess.Rollback())
 	if t.Failed() {
-		<-done
+		t.Log(<-done)
 	}
 }

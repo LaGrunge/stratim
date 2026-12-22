@@ -186,7 +186,7 @@ func TestConditions(t *testing.T) {
 	}
 	none, _ := key(func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.AdditionalVariables = nil })
 	empty, _ := key(func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) {
-		p.AdditionalVariables = map[string]string{}
+		p.AdditionalVariables = make(map[string]string)
 	})
 	assert.Equal(t, none, empty)
 	_, known = key(func(_ *model.Pipeline, _ *model.Workflow, files map[string]string) { clear(files) })

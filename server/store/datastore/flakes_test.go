@@ -17,6 +17,7 @@ package datastore
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -658,4 +659,46 @@ func TestFlakeFailuresPage(t *testing.T) {
 		}
 	}
 	assert.Equal(t, want, got)
+}
+
+// While a run is judged, however long, the pipelines of its repo start and end.
+func TestFlakesAddLocksNoPipelines(t *testing.T) {
+	servers := statsServers(t)
+	if driver, _ := testDriverConfig(); driver == "sqlite3" {
+		t.Skip("sqlite has one writer")
+	}
+	s, other := servers[0], servers[1]
+	repo := newStatsRepo(t, s, "a")
+	p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusRunning}
+	require.NoError(t, s.CreatePipeline(p))
+	step := &model.Step{UUID: "u", PID: 2, PPID: 1, PipelineID: p.ID, State: model.StatusRunning, Started: 1}
+	w := &model.Workflow{PipelineID: p.ID, PID: 1, State: model.StatusRunning, Started: 1, Children: []*model.Step{step}}
+	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{w}))
+
+	sess := s.engine.NewSession()
+	defer sess.Close()
+	require.NoError(t, sess.BeginTx(s.claimTxOptions()))
+	_, err := sess.Exec("UPDATE repos SET active = active WHERE id = ?", repo.ID)
+	require.NoError(t, err)
+	require.NoError(t, addFlakeRun(sess, flakeRunOf(repo.ID, 900, "build", "c", "test-"))) // held until the rollback
+
+	done := make(chan error, 1)
+	go func() {
+		step.State, w.State, p.Status = model.StatusSuccess, model.StatusSuccess, model.StatusSuccess
+		step.Finished, w.Finished, p.Finished = 5, 5, 5
+		_, err1 := other.WorkflowFinish(w)
+		_, err2 := other.StepFinish(step, model.StatusRunning)
+		_, err3 := other.PipelineFinish(p)
+		done <- errors.Join(err1, err2, err3, other.CreatePipeline(&model.Pipeline{RepoID: repo.ID}))
+	}()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Error("the pipelines wait for a run to be judged")
+	}
+	require.NoError(t, sess.Rollback())
+	if t.Failed() {
+		t.Log(<-done)
+	}
 }
