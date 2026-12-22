@@ -345,7 +345,7 @@
     grid-template-columns: 13px 70px minmax(0, 1fr) auto;
   }
   .pull .pl {
-    grid-template-columns: 13px 60px minmax(0, 1fr) auto;
+    grid-template-columns: 40px 13px 60px minmax(0, 1fr) auto;
     color: var(--ink);
   }
   .pull .cm:first-child,

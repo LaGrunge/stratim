@@ -16,16 +16,6 @@
 
 /* A screen of a later step: its title and one calm card. */
 @layer components {
-  .soon-hd {
-    display: flex;
-    align-items: center;
-    min-height: 62px;
-    padding-top: 22px;
-  }
-  .soon-hd h1 {
-    font: 650 24px/32px var(--sans);
-    letter-spacing: -0.015em;
-  }
   .soon-card {
     margin-top: 16px;
     display: flex;

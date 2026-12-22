@@ -29,12 +29,13 @@ export const Strip = memo(function Strip({
   repo,
   last,
   height = 26,
-  bar = 9,
+  bar,
 }: {
   runs: readonly RunCell[];
   repo: string;
   last?: number;
   height?: number;
+  /** the width of a bar; without it the page's styles give one */
   bar?: number;
 }) {
   const bars = stripBars(runs, last);

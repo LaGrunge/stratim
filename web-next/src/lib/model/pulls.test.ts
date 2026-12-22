@@ -25,7 +25,7 @@ import {
   runWord,
   stopError,
 } from './pulls';
-import { shortAge, shortAgo } from '../time';
+import { began, shortAge, shortAgo } from '../time';
 
 function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
   return {
@@ -216,6 +216,18 @@ describe('headLine', () => {
       [undefined, [1]],
       [undefined, [4]],
     ]);
+  });
+});
+
+describe('began', () => {
+  const at = (day: number, h: number, m: number) => new Date(2026, 11, day, h, m);
+  const now = at(22, 1, 30).getTime();
+  it('is the clock of today, and days of before', () => {
+    expect(began(at(22, 0, 5).toISOString(), now)).toBe('00:05');
+    // yesterday by the calendar, though not a whole day ago
+    expect(began(at(21, 23, 55).toISOString(), now)).toBe('1d');
+    expect(began(at(19, 22, 0).toISOString(), now)).toBe('2d');
+    expect(began(undefined, now)).toBe('');
   });
 });
 

@@ -22,24 +22,6 @@
     min-height: 0;
     flex: 1;
   }
-  .pls-hd {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding-top: 22px;
-    min-height: 62px;
-    flex: none;
-  }
-  .pls-hd h1 {
-    font: 650 24px/32px var(--sans);
-    letter-spacing: -0.015em;
-    flex: none;
-  }
-  .pls-hd p {
-    color: var(--ink2);
-    font-size: 15px;
-    white-space: nowrap;
-  }
   .pls-hd p b {
     color: var(--ink);
     font-weight: 650;
@@ -48,13 +30,8 @@
     color: var(--run);
     font-weight: 600;
   }
-  .pls-hd .keys {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ink3);
-    font-size: 13.5px;
+  .pls .sk {
+    margin-top: 16px;
   }
   .pls-body {
     flex: 1;

@@ -23,9 +23,10 @@ import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
 import { headWord } from '../../lib/model/heads';
 import { kindOf, splitTicket } from '../../lib/model/pipeline';
-import { hhmm, repoParams } from '../../lib/model/pipelines';
+import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useScope } from '../../lib/scope';
+import { Began } from '../Began';
 import { Glyph } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
@@ -108,14 +109,12 @@ function Latest({ now }: { now: number }) {
               to="/r/$owner/$repo/p/$number"
               params={{ ...repoParams(p.repo), number: String(p.number) }}
             >
+              <Began run={p} now={now} />
               <Glyph kind={kindOf(p.status)} size={14} label={p.status} />
               <span className="n">#{p.number}</span>
               <span className="x">
                 {key && <span className="i3">{key} </span>}
                 {title || p.commit.slice(0, 7)}
-              </span>
-              <span className="w">
-                {hhmm(p.started_at ?? p.created_at)} · {shortAge(p.finished_at ?? p.started_at ?? p.created_at, now)}
               </span>
               <Avatar login={p.author} src={p.author_avatar} size={20} />
             </Link>

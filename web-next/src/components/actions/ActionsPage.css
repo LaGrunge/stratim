@@ -47,6 +47,9 @@
   .act-cols {
     grid-template-columns: minmax(0, 1fr) clamp(330px, 26vw, 480px);
   }
+  .act-l {
+    container-type: inline-size;
+  }
   .act-r {
     display: flex;
     flex-direction: column;
@@ -160,10 +163,10 @@
   }
   .act .pr {
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) 118px 30px 40px 132px;
+    grid-template-columns: 132px 18px minmax(0, 1fr) 118px 30px 40px;
     align-items: center;
     column-gap: 12px;
-    padding: 0 12px 0 16px;
+    padding: 0 16px 0 12px;
     min-height: 62px;
     border-top: 1px solid var(--line);
     cursor: pointer;
@@ -255,6 +258,10 @@
     text-overflow: ellipsis;
     min-width: 0;
   }
+  .act .pr .s > span:not([class]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .act .pr .s .more,
   .act .pr .s .by {
     flex: none;
@@ -311,6 +318,7 @@
   .act .pr .btn {
     justify-self: stretch;
     justify-content: center;
+    height: 36px;
     padding: 0 6px;
     gap: 6px;
   }
@@ -318,7 +326,7 @@
     color: var(--ink3);
     font-size: 13.5px;
     font-weight: 500;
-    text-align: center;
+    padding-left: 14px;
   }
   .act .pr .who.run {
     color: var(--run-ink);
@@ -333,11 +341,23 @@
     cursor: default;
   }
   .act .list.sk .pr i {
-    grid-column: 2 / -1;
-    height: 12px;
-    border-radius: 6px;
-    background: var(--s2);
+    grid-column: 3 / -1;
     max-width: 60%;
+  }
+  .act .list.sk .pr i.mv {
+    grid-column: 1;
+    height: 36px;
+    border-radius: 8px;
+    max-width: none;
+  }
+  /* no room for the checks, nor for the bar of a running one: the words say more */
+  @container (max-width: 700px) {
+    .act .pr {
+      grid-template-columns: 132px 18px minmax(0, 1fr) 30px 40px;
+    }
+    .act .pr :is(.cks, .pb) {
+      display: none;
+    }
   }
 
   /* the right column */
@@ -408,7 +428,7 @@
   }
   .side .lt {
     display: grid;
-    grid-template-columns: 14px 52px minmax(0, 1fr) auto 20px;
+    grid-template-columns: 40px 14px 48px minmax(0, 1fr) 20px;
     column-gap: 10px;
     align-items: center;
     padding: 0 16px;
@@ -429,11 +449,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .side .lt .w {
-    color: var(--ink3);
-    font-size: 13px;
-    white-space: nowrap;
   }
 
   .act-foot {

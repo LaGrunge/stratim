@@ -36,6 +36,7 @@ import {
 } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
+import { ScreenTitle } from '../Sign';
 import { FilterBar } from './FilterBar';
 import { PipelineRow } from './PipelineRow';
 import './PipelinesPage.css';
@@ -87,12 +88,14 @@ export function PipelinesPage() {
 
   return (
     <div className="pls">
-      <div className="pls-hd">
-        <h1>Pipelines</h1>
-        <p aria-live="polite">
-          <span className="run">{counts.running} running</span> · {counts.queued} queued · <b>{counts.finishedToday}</b>{' '}
-          finished today{counts.redToday ? `, ${counts.redToday} red` : ''}
-        </p>
+      <div className="phd pls-hd">
+        <ScreenTitle icon="pipes">Pipelines</ScreenTitle>
+        {hasData && (
+          <p aria-live="polite">
+            <span className="run">{counts.running} running</span> · {counts.queued} queued ·{' '}
+            <b>{counts.finishedToday}</b> finished today{counts.redToday ? `, ${counts.redToday} red` : ''}
+          </p>
+        )}
         <div className="keys" aria-hidden="true">
           <kbd>j</kbd>
           <kbd>k</kbd>
@@ -113,6 +116,8 @@ export function PipelinesPage() {
         <div className="pls-empty">
           <b>The pipelines could not be read.</b> {list.error.message}
         </div>
+      ) : list.isLoading ? (
+        <Skeleton />
       ) : (
         <ListBody
           rows={rows}
@@ -121,9 +126,25 @@ export function PipelinesPage() {
             if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
           }}
           onFilter={() => filterRef.current?.focus()}
-          me={me}
         />
       )}
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="card sk" aria-hidden="true">
+      {[62, 48, 70, 55, 40, 66, 52, 60].map((w, i) => (
+        <div key={i} className="prow">
+          <i style={{ width: 44 }} />
+          <i className="o" style={{ width: 16, height: 16 }} />
+          <i />
+          <i style={{ width: `${w}%` }} />
+          <i />
+          <i />
+        </div>
+      ))}
     </div>
   );
 }
@@ -146,13 +167,11 @@ function ListBody({
   accentRepo,
   more,
   onFilter,
-  me,
 }: {
   rows: ListRow[];
   accentRepo: string | undefined;
   more: () => void;
   onFilter: () => void;
-  me?: string;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -237,7 +256,6 @@ function ListBody({
                     afterSelected={prev?.t === 'pipe' && prev.p.id === sel}
                     accentRepo={accentRepo}
                     inLine={r.inLine}
-                    me={me}
                   />
                 ) : (
                   <div className="tail">

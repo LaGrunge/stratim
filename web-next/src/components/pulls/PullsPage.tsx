@@ -54,6 +54,7 @@ import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useScope } from '../../lib/scope';
 import { Glyph, Icon } from '../glyphs';
+import { ScreenTitle } from '../Sign';
 import { PullsFilters, SortMenu } from './PullsFilters';
 import { PullsRow } from './PullsRow';
 import './PullsPage.css';
@@ -150,7 +151,7 @@ export function PullsPage() {
   return (
     <div className="pulls">
       <div className="phd">
-        <h1>Pull requests</h1>
+        <ScreenTitle icon="pr">Pull requests</ScreenTitle>
         {inScope && (
           <p aria-live="polite">
             <Total items={scopeItems} list={inScope} />
@@ -420,7 +421,8 @@ function Skeleton() {
     <div className="sk" aria-hidden="true" data-testid="pulls-loading">
       {[62, 48, 70, 55, 40, 66].map((w, i) => (
         <div key={i} className="rw">
-          <i style={{ maxWidth: `${w}%` }} />
+          <i className="o" style={{ height: 28, width: 28 }} />
+          <i className="t" style={{ maxWidth: `${w}%` }} />
         </div>
       ))}
     </div>
@@ -528,11 +530,11 @@ function Table({
             {head}
             {rows.length > 0 && (
               <div className="cols rw" aria-hidden="true">
+                <span className="au">Author</span>
                 <span />
                 <span>Number</span>
                 <span>Pull request</span>
                 <span>Branch</span>
-                <span className="au">Author</span>
                 <span>Checks</span>
                 <span className="r">{SORT_META[sort].column}</span>
                 <span />

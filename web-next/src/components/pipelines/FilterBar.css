@@ -16,13 +16,6 @@
 
 /* The filter bar of the pipelines list (mockup H, pipelines). */
 @layer components {
-  .fb-sep {
-    width: 1px;
-    height: 22px;
-    background: var(--line);
-    margin: 0 6px;
-    flex: none;
-  }
   .fb-seg {
     display: flex;
     border: 1px solid var(--line);

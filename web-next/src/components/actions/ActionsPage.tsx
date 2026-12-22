@@ -30,6 +30,7 @@ import { saveSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
+import { ScreenTitle } from '../Sign';
 import { Avatar } from '../avatar';
 import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
@@ -132,7 +133,7 @@ export function ActionsPage() {
   return (
     <div className="act">
       <div className="phd act-hd">
-        <h1>Actions</h1>
+        <ScreenTitle icon="actions">Actions</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
             {moves > 0 ? (
@@ -251,6 +252,7 @@ function Skeleton() {
     <div className="list sk" aria-hidden="true">
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="pr">
+          <i className="mv" />
           <i />
         </div>
       ))}

@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pull request on Actions: one line of what it is, one of what CI says
-// (the first cause under a red one), its checks, its head and attempt, its
-// author, how long it has waited, and the next move.
+// A pull request on Actions: the next move, one line of what it is, one of
+// what CI says (the first cause under a red one), its checks, its head and
+// attempt, its author, and how long it has waited.
 import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
@@ -30,6 +30,9 @@ import { Avatar } from '../avatar';
 import { StoppedCause } from '../StoppedCause';
 
 export const pullKey = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
+
+/** The title of a row: what its move, which comes before it, is of. */
+const titleId = (p: PullView) => 'title-' + pullKey(p);
 
 /** What a restart of a row did. */
 export type RowAction = { t: 'busy' } | { t: 'done'; number: number } | { t: 'error'; message: string };
@@ -74,6 +77,7 @@ export const PullRow = memo(function PullRow({
         void navigate(toPull);
       }}
     >
+      <Move p={p} tone={tone} action={action} onRestart={onRestart} />
       <Glyph
         kind={BUCKET_GLYPH[p.bucket] ?? 'unknown'}
         size={16}
@@ -84,7 +88,7 @@ export const PullRow = memo(function PullRow({
           <span className="id">
             <RepoTag repo={p.repo} />#{p.number}
           </span>
-          <Link {...toPull} className="tt">
+          <Link {...toPull} className="tt" id={titleId(p)}>
             {key && <span className="k">{key} </span>}
             {title}
           </Link>
@@ -114,7 +118,6 @@ export const PullRow = memo(function PullRow({
       <span className="age" title="Waiting since">
         {shortAge(p.since, now)}
       </span>
-      <Move p={p} tone={tone} action={action} onRestart={onRestart} />
     </div>
   );
 });
@@ -227,7 +230,7 @@ function Move({
 }) {
   const m = nextMove(p);
   const head = p.head;
-  const cls = 'btn sm mv mv-' + tone;
+  const move = { className: 'btn sm mv mv-' + tone, 'aria-describedby': titleId(p) };
   if (action?.t === 'busy')
     return (
       <span className="who" aria-live="polite">
@@ -236,7 +239,7 @@ function Move({
     );
   if (action?.t === 'done')
     return (
-      <Link className={cls} {...runLink(p.repo, action.number)} data-testid="restarted">
+      <Link {...move} {...runLink(p.repo, action.number)} data-testid="restarted">
         Restarted: #{action.number}
       </Link>
     );
@@ -249,20 +252,25 @@ function Move({
   switch (m.t) {
     case 'cause':
       return (
-        <Link className={cls + ' solid'} {...causeLink(p)!} data-testid="open-cause">
+        <Link {...move} className={move.className + ' solid'} {...causeLink(p)!} data-testid="open-cause">
           {m.label}
         </Link>
       );
     case 'error':
       // the pipeline's page, whose overview tells its errors
       return (
-        <Link className={cls + ' solid'} {...runLink(p.repo, head!.number)} data-testid="open-error">
+        <Link
+          {...move}
+          className={move.className + ' solid'}
+          {...runLink(p.repo, head!.number)}
+          data-testid="open-error"
+        >
           {m.label}
         </Link>
       );
     case 'restart':
       return (
-        <button type="button" className={cls} onClick={() => onRestart(p)} data-testid="restart-failed">
+        <button type="button" {...move} onClick={() => onRestart(p)} data-testid="restart-failed">
           <Icon name="restart" size={14} />
           {m.label}
         </button>
@@ -270,7 +278,7 @@ function Move({
     case 'run':
       // no API starts a run yet: the old UI's manual run, on the pull request's branch
       return (
-        <a className={cls} href={`${APP_BASE}legacy/repos/${p.repo_id}/manual`} title="Start a run in the old UI">
+        <a {...move} href={`${APP_BASE}legacy/repos/${p.repo_id}/manual`} title="Start a run in the old UI">
           {m.label}
           <Icon name="ext" size={13} />
         </a>
@@ -278,7 +286,7 @@ function Move({
     case 'approve':
       return (
         <a
-          className={cls}
+          {...move}
           href={`${APP_BASE}legacy/repos/${p.repo_id}/pipeline/${head?.number ?? ''}`}
           title="Approve in the old UI"
         >

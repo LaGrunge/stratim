@@ -42,6 +42,7 @@ import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
+import { Sign } from '../Sign';
 import './Header.css';
 
 /** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
@@ -246,6 +247,7 @@ export const Header = memo(function Header({
 function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; repo: string; pr?: string }) {
   return (
     <div className="crumbs">
+      <Sign icon="pipes" small />
       <span className="tag">{repoTag(repo)}</span>
       <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
         {repo}

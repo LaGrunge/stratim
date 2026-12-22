@@ -18,7 +18,7 @@
 @layer components {
   .prow {
     display: grid;
-    grid-template-columns: 18px 70px minmax(0, 1fr) 28px 210px 104px 118px 16px;
+    grid-template-columns: 68px 18px 70px minmax(0, 1fr) 210px 104px 16px;
     column-gap: 16px;
     align-items: center;
     padding: 10px 14px 10px 18px;
@@ -61,6 +61,29 @@
     gap: 7px;
     white-space: nowrap;
     overflow: hidden;
+  }
+  /* the branch gives way first, then the name of the author */
+  .prow .s > * {
+    flex: none;
+  }
+  .prow .s > :is(.br, .who) {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prow .s > .br {
+    flex-shrink: 99999;
+    min-width: 3ch;
+  }
+  @media (max-width: 1360px) {
+    .prow .s > .cm {
+      display: none;
+    }
+    /* its icon and the # say it; a screen reader still does */
+    .prow .s .pw {
+      position: absolute;
+      clip-path: inset(50%);
+    }
   }
   .prow .s .ic {
     color: var(--ink3);
@@ -112,10 +135,6 @@
   }
   .prow .cz.early .cl {
     color: var(--fail-ink);
-  }
-  .prow .who {
-    display: grid;
-    place-items: center;
   }
   .prow .stp {
     display: flex;
@@ -174,11 +193,16 @@
   .prow .du.live {
     color: var(--run);
   }
+  /* when it began, first and under the name of its group: the list is a journal */
   .prow .wh {
-    text-align: right;
-    color: var(--ink2);
-    font-size: 13.5px;
+    font: 500 14px/20px var(--mono);
     white-space: nowrap;
+  }
+  .prow .wh small {
+    margin-top: 3px;
+  }
+  .prow.red .wh small {
+    color: var(--ink2);
   }
   .prow .chev {
     color: var(--ink3);

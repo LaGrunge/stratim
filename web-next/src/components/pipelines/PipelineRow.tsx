@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A row of the pipelines list: status, number, repository, title, what
-// triggered it, its steps, the first cause of a failure, its duration and
-// when. Memoised on its pipeline object: an event re-renders only its row;
+// A row of the pipelines list: when it began, status, number, repository,
+// title, what triggered it and who, the first cause of a failure, its steps
+// and its duration. Memoised on its pipeline object: an event re-renders only its row;
 // running rows alone take the 1 s clock.
 import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -23,7 +23,7 @@ import { clock, kindOf, splitTicket, repoTag, spanSeconds, human } from '../../l
 import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, repoParams, type Section } from '../../lib/model/pipelines';
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
-import { Avatar } from '../avatar';
+import { shortAgo } from '../../lib/time';
 import { StoppedCause } from '../StoppedCause';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './PipelineRow.css';
@@ -49,8 +49,6 @@ export interface RowProps {
   /** the first repository of the scope gets the accent tag, the others a calm one */
   accentRepo: string | undefined;
   inLine?: number;
-  /** the signed-in user: their initials in the accent */
-  me?: string;
 }
 
 export const PipelineRow = memo(function PipelineRow({
@@ -60,7 +58,6 @@ export const PipelineRow = memo(function PipelineRow({
   afterSelected,
   accentRepo,
   inLine,
-  me,
 }: RowProps) {
   const kind = kindOf(p.status);
   const running = kind === 'run';
@@ -89,6 +86,7 @@ export const PipelineRow = memo(function PipelineRow({
       aria-current={selected ? 'true' : undefined}
       onClick={() => mark('nav:start')}
     >
+      <When p={p} now={now} queued={queued} inLine={inLine} />
       <Glyph kind={kind} size={16} label={p.status} />
       <span className="num">#{p.number}</span>
       <div className="m">
@@ -104,21 +102,21 @@ export const PipelineRow = memo(function PipelineRow({
         <div className="s">
           <Icon name={icon} size={14} />
           <span>
-            {word}
+            <span className={p.trigger === 'pull_request' ? 'pw' : undefined}>{word}</span>
             {pr && <b> #{pr}</b>}
           </span>
           {branch && (
             <>
               <span className="d">·</span>
-              <span className="mono">{branch}</span>
+              <span className="mono br">{branch}</span>
             </>
           )}
-          <span className="d">·</span>
-          <span className="mono">{p.commit.slice(0, 7)}</span>
+          <span className="d cm">·</span>
+          <span className="mono cm">{p.commit.slice(0, 7)}</span>
           {p.author && (
             <>
               <span className="d">·</span>
-              <span>{p.author}</span>
+              <span className="who">{p.author}</span>
             </>
           )}
         </div>
@@ -147,12 +145,8 @@ export const PipelineRow = memo(function PipelineRow({
           </div>
         )}
       </div>
-      <span className="who">
-        <Avatar login={p.author} me={me} src={p.author_avatar} size={24} />
-      </span>
       <Steps p={p} queued={queued} />
       <Duration p={p} now={now} queued={queued} />
-      <When p={p} now={now} queued={queued} inLine={inLine} />
       <span className="chev">
         <Icon name="chev-r" />
       </span>
@@ -210,25 +204,13 @@ function Duration({ p, now, queued }: { p: Pipeline; now: number; queued: boolea
   );
 }
 
+/** When it began, by the clock, and how long ago; one in the queue: when it was queued, and its place there. */
 function When({ p, now, queued, inLine }: { p: Pipeline; now: number; queued: boolean; inLine?: number }) {
-  if (queued)
-    return (
-      <div className="wh">
-        queued {agoLong(p.created_at, now).replace(' ago', '')}
-        {inLine ? <small>#{inLine} in line</small> : null}
-      </div>
-    );
-  if (kindOf(p.status) === 'run')
-    return (
-      <div className="wh">
-        started {hhmm(p.started_at)}
-        <small>{agoLong(p.started_at, now)}</small>
-      </div>
-    );
+  const at = queued ? p.created_at : (p.started_at ?? p.created_at);
   return (
-    <div className="wh">
-      {agoLong(p.finished_at ?? p.started_at, now)}
-      <small>started {hhmm(p.started_at)}</small>
+    <div className="wh" title={p.finished_at && `finished ${agoLong(p.finished_at, now)}`}>
+      {hhmm(at)}
+      <small>{queued && inLine ? `#${inLine} in line` : shortAgo(at, now)}</small>
     </div>
   );
 }

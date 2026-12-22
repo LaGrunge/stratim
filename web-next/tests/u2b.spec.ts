@@ -224,15 +224,15 @@ test.describe('the icon and the pictures of people', () => {
   });
 
   test('pictures where the forge told one, initials where it did not load', async ({ page }) => {
-    await page.goto('/pipelines');
-    await page.getByTestId('pipeline-4518').waitFor();
-    const mine = page.getByTestId('pipeline-4518').getByTestId('avatar');
+    await page.request.post('/__fixture/pulls?crowd=14');
+    await page.goto('/pulls');
+    const mine = page.getByTestId('pull-3312').getByTestId('avatar');
     await expect(mine).toBeVisible();
     await expect.poll(() => mine.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
     // the rail's user
     await expect(page.locator('.rail .me').getByTestId('avatar')).toBeVisible();
     // denis's picture does not load: his initials instead
-    const denis = page.locator('.prow .who [title="denis"]').first();
+    const denis = page.locator('.pulls .au > [title="denis"]').first();
     await denis.waitFor();
     await expect(denis).toHaveAttribute('data-testid', 'avatar-initials');
     await expect(denis).toHaveText('DE');

@@ -29,8 +29,10 @@ import { kindOf, splitTicket } from '../../lib/model/pipeline';
 import { agoLong, repoParams } from '../../lib/model/pipelines';
 import { blockerLine, buildMatrix, causeGroups, type Matrix } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
+import { Began } from '../Began';
 import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
+import { Sign } from '../Sign';
 import { Matrix as MatrixTable } from './Matrix';
 import './PullPage.css';
 
@@ -106,6 +108,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
   return (
     <div className="pull">
       <div className="crumbs">
+        <Sign icon="pr" small />
         <RepoTag repo={p.repo} />
         <Link to="/pipelines" search={{ repo: [p.repo] }}>
           {repo}
@@ -252,15 +255,13 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
                   to="/r/$owner/$repo/p/$number"
                   params={{ ...repoParams(p.repo), number: String(a.pipeline.number) }}
                 >
+                  <Began run={a.pipeline} now={now} />
                   <Glyph kind={kindOf(a.pipeline.status)} size={13} label={a.pipeline.status} />
                   <span className="mono n">#{a.pipeline.number}</span>
                   <span className="mono i2">
                     {c.sha.slice(0, 7)} · try {a.attempt}
                   </span>
-                  <span className="w">
-                    {a.superseded ? 'superseded · ' : ''}
-                    {agoLong(a.pipeline.finished_at ?? a.pipeline.created_at, now)}
-                  </span>
+                  {a.superseded && <span className="w">superseded</span>}
                 </Link>
               ))}
               {pipelines.length > 12 && (

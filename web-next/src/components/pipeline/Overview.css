@@ -114,7 +114,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .st {
+  .wf .st {
     display: flex;
     align-items: flex-end;
     flex: 1;
@@ -122,30 +122,30 @@
     gap: 2px;
     height: 20px;
   }
-  .st i {
+  .wf .st i {
     display: block;
     flex: 1 1 3px;
     max-width: 12px;
     border-radius: 1.5px;
     background: var(--ok-q);
   }
-  .st i.fail {
+  .wf .st i.fail {
     background: var(--fail);
   }
-  .st i.flaky {
+  .wf .st i.flaky {
     background: var(--flaky);
   }
-  .st i.killed {
+  .wf .st i.killed {
     background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 4px);
     outline: 1px solid var(--ink);
     outline-offset: -1px;
   }
-  .st i.skip,
-  .st i.pend {
+  .wf .st i.skip,
+  .wf .st i.pend {
     background: var(--ink3);
     opacity: 0.45;
   }
-  .st i.run {
+  .wf .st i.run {
     background: var(--run);
   }
   .det .row {
@@ -206,12 +206,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .runs .when {
-    color: var(--ink3);
-    font-size: 13.5px;
-    white-space: nowrap;
-    flex: none;
   }
   /* no step bar (nothing ran): the header's rule and spacing, then the errors */
   .phead + .cols {

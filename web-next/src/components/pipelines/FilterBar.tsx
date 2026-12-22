@@ -122,7 +122,6 @@ export function FilterBar({ search, scope, counts, href, firstRef, onChange }: F
         show={(v) => v.map((s) => STATUS_LABEL[s] ?? s).join(', ')}
         onChange={(status) => set({ status })}
       />
-      <span className="fb-sep" aria-hidden="true" />
       <div className="fb-seg" role="radiogroup" aria-label="Quick scope">
         {SCOPE_LABEL.map(([s, label]) => {
           const on = search.scope === s;
