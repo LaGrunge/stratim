@@ -19,7 +19,7 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { withModifier } from '../../lib/focus';
 import { dayName, dayTitle } from '../../lib/format';
-import { WEEK, weeksOf, type Week } from '../../lib/model/weeks';
+import { WEEK, weeksOf, type Gap, type Week } from '../../lib/model/weeks';
 import { Tip } from './Tip';
 import './charts.css';
 
@@ -34,7 +34,7 @@ export interface DayChartProps {
   /** the first day counted in full: those before are not drawn */
   counted: number;
   /** why a day after it has no numbers either; not told of one that has */
-  gap?: (d: number) => string | undefined;
+  gap?: (d: number) => Gap | undefined;
   whole: Series;
   /** the part of the whole at the top of each bar */
   hatched?: Series;
@@ -128,7 +128,7 @@ export function DayChart(p: DayChartProps) {
           head={dayTitle(p.dates[tip.d]!)}
           lines={gapOf(p, tip.d) ? undefined : linesOf(p, tip.d)}
         >
-          {capital(gapOf(p, tip.d))}
+          {capital(gapOf(p, tip.d)?.words)}
         </Tip>
       )}
       <span className="vh" role="status">
@@ -140,13 +140,13 @@ export function DayChart(p: DayChartProps) {
 }
 
 /** Why a day has no numbers, if it has none. */
-const gapOf = (p: Pick<DayChartProps, 'counted' | 'gap'>, d: number) =>
-  d < p.counted ? 'not counted in full' : p.gap?.(d);
+const gapOf = (p: Pick<DayChartProps, 'counted' | 'gap'>, d: number): Gap | undefined =>
+  d < p.counted ? { words: 'not counted in full' } : p.gap?.(d);
 const capital = (s: string | undefined) => s && s[0]!.toUpperCase() + s.slice(1);
 
 const dayWords = (p: DayChartProps, d: number) =>
   `${dayTitle(p.dates[d]!)}: ` +
-  (gapOf(p, d) ??
+  (gapOf(p, d)?.words ??
     linesOf(p, d)
       .map(([name, v]) => `${name} ${v}`)
       .join(', '));
@@ -169,10 +169,14 @@ const Bars = memo(function Bars({
   const H = TOP + PLOT + BOTTOM;
   const weeks = useMemo(
     () =>
-      weeksOf(part?.values ?? whole.values, counted).map((k) => (gapFor?.(k.first) ? { ...k, days: 0, sum: 0 } : k)),
+      weeksOf(part?.values ?? whole.values, counted).map((k) => {
+        // a week has a sum when a day of it has a number
+        const from = k.first + WEEK - k.days;
+        const some = !gapFor || Array.from({ length: k.days }, (_, i) => from + i).some((d) => !gapFor(d));
+        return some ? k : { ...k, days: 0, sum: 0 };
+      }),
     [part?.values, whole.values, counted, gapFor],
   );
-  const without = (d: number) => gapOf({ counted, gap: gapFor }, d) !== undefined;
   // more weeks stand closer, and under each only its first day
   const many = weeks.length > 4;
   const gap = many ? 12 : 22;
@@ -210,19 +214,20 @@ const Bars = memo(function Bars({
         );
       })}
       {dates.map((date, d) => {
+        const none = gapOf({ counted, gap: gapFor }, d);
         const at: BarProps = {
           x: left(d) + inset,
           w,
           foot,
-          whole: !without(d) ? px(whole.values[d] ?? 0) : 0,
+          whole: !none ? px(whole.values[d] ?? 0) : 0,
           now: d >= last ? 'now' : 'past',
           hatch: `url(#${hatch})`,
         };
         return (
           <g key={date} className={'dy' + (d === on ? ' on' : '')} data-d={d}>
             <rect className="hit" x={left(d)} y={TOP} width={slot} height={PLOT} />
-            {without(d) ? (
-              <rect className="none" x={at.x} y={foot - 3} width={w} height={3} rx={1} />
+            {none ? (
+              !none.idle && <rect className="none" x={at.x} y={foot - 3} width={w} height={3} rx={1} />
             ) : part ? (
               <Parted {...at} part={px(part.values[d] ?? 0)} hatched={part.hatched} />
             ) : (
@@ -348,7 +353,7 @@ const DayTable = memo(function DayTable(p: DayChartProps) {
             <tr key={date}>
               <th>{dayName(date)}</th>
               {gapOf(p, d) ? (
-                <td colSpan={heads.length}>{gapOf(p, d)}</td>
+                <td colSpan={heads.length}>{gapOf(p, d)?.words}</td>
               ) : (
                 linesOf(p, d).map(([name, v]) => <td key={name}>{v}</td>)
               )}

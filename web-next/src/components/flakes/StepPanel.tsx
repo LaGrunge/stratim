@@ -22,6 +22,7 @@ import { count } from '../../lib/format';
 import {
   failuresOf,
   failuresStamp,
+  noFlake,
   percent,
   rangeSaid,
   readStep,
@@ -31,7 +32,6 @@ import {
   type StepReport,
 } from '../../lib/model/flakes';
 import type { StepTab } from '../../lib/model/flakesQuery';
-import { daysSaid } from '../../lib/model/weeks';
 import { Glyph, Icon } from '../glyphs';
 import { ReadError, Stale } from '../Report';
 import { RepoTag } from '../RepoTag';
@@ -148,7 +148,6 @@ export function StepPanel({ id, days, tab, day, known, grab, onTab, onClose }: S
 
 function Overview({ r, onTab }: { r: StepReport; onTab: (tab: StepTab) => void }) {
   const { step: s, first, recent, latest } = r;
-  const days = daysSaid(r);
   const failures = failuresOf(s);
   return (
     <>
@@ -161,14 +160,7 @@ function Overview({ r, onTab }: { r: StepReport; onTab: (tab: StepTab) => void }
         )}
       </h3>
       {recent.length ? <RunStrip runs={recent} repo={s.repo} /> : <p className="fk-n">No run of it is kept.</p>}
-      {s.flakes > 0 ? (
-        <Causes r={r} />
-      ) : (
-        <p className="fk-n">
-          No flake of it was seen in {days}.
-          {s.unknownRuns > 0 && ` The code of ${count(s.unknownRuns, 'run')} is not known: no flake is told in those.`}
-        </p>
-      )}
+      {s.flakes > 0 ? <Causes r={r} /> : <p className="fk-n">{noFlake(r)}</p>}
       {failures > 0 && (
         <>
           <h3>

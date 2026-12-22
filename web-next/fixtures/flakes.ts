@@ -33,9 +33,9 @@ import { STR_REPO, STR_REPO_ID } from './history.ts';
  * days so far, or none yet. Then what there is: no workflow at all, none
  * whose code is known, no code that ran twice, or no flake though some did;
  * the code of the first two weeks, of the last or of the one before it not
- * known; a hundred steps; pipelines that could
- * not be counted; long names with
- * no place to break; a server that does not answer.
+ * known; one flake more, of today; a hundred steps; pipelines that could not
+ * be counted; long names with no place to break; a server that does not
+ * answer.
  */
 export type FlakesMode =
   | 'whole'
@@ -50,6 +50,7 @@ export type FlakesMode =
   | 'part'
   | 'late'
   | 'middle'
+  | 'more'
   | 'many'
   | 'missed'
   | 'long'
@@ -351,6 +352,8 @@ function runsOf(s: Series, mode: FlakesMode, now: number): Run[] {
           { outcome: 'passed', manual: true },
         );
   }
+  // the last of all, so that the others stay as they are
+  if (mode === 'more' && s.flakes.length) day[0]!.push({ outcome: 'flake', cause: 0 });
   const runs: Run[] = [];
   const first = s.repo === COL ? 4518 : 178;
   for (let ago = ALL - 1; ago >= 0; ago--) {
@@ -449,6 +452,9 @@ function windowOf(n: number, mode: FlakesMode, now: number, manual: boolean) {
   };
 }
 
+/** The pipelines of a day: 23 a week. */
+const PIPELINES = [4, 4, 3, 3, 3, 3, 3];
+
 const lostOf = (r: Run) => r.s.lost * (r.runs - 1);
 const flaked = (r: Run) => r.outcome === 'flake';
 
@@ -507,6 +513,7 @@ export function flakesReport(
   const ran = mode === 'empty' ? 0 : scope;
   const reach = Math.min(n, w.back);
   const knownDays = Array.from({ length: reach }, (_, ago) => knownAt(ago, mode)).filter(Boolean).length;
+  const pipelinesDay = Array.from({ length: n }, (_, d) => ran * PIPELINES[(n - 1 - d) % 7]!);
   const rows = steps.filter((s) => s.flakes).sort((a, b) => b.flakes! - a.flakes! || a.runs! - b.runs!);
   const never = steps
     .filter((s) => !s.flakes && (s.real || s.unknown_failures))
@@ -516,6 +523,11 @@ export function flakesReport(
     total: {
       flakes: flakes.length,
       flakes_day: told(flakesDay, w.back),
+      pipelines_day: told(pipelinesDay, w.back),
+      pipelines_known_day: told(
+        pipelinesDay.map((p, d) => (knownAt(n - 1 - d, mode) ? p : 0)),
+        w.back,
+      ),
       real: sum(steps.map((s) => s.real!)),
       unknown_failures: sum(steps.map((s) => s.unknown_failures!)),
       workflow_runs: ran * reach * 18,

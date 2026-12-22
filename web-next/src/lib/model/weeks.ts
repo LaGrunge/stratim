@@ -29,6 +29,12 @@ export interface Counted {
   counting: boolean;
 }
 
+/** Why a day has no numbers; idle: there was nothing to count, so none is missing. */
+export interface Gap {
+  words: string;
+  idle?: boolean;
+}
+
 /** The days from one to another, both of them. */
 export function datesOf(from: string | undefined, to: string | undefined): string[] {
   const a = Date.parse(from ?? '');

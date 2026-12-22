@@ -34,17 +34,22 @@ export function Tabs<T extends string>({
   id?: string;
   onPick: (tab: T) => void;
 }) {
+  // a value of no tab (its tab is gone): the first is the stop
+  const stop = Math.max(
+    0,
+    tabs.findIndex(([t]) => t === value),
+  );
   const key = (e: KeyboardEvent<HTMLElement>) => {
     const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!by || withModifier(e)) return;
     e.preventDefault();
-    const to = (tabs.findIndex(([t]) => t === value) + by + tabs.length) % tabs.length;
+    const to = (stop + by + tabs.length) % tabs.length;
     e.currentTarget.querySelectorAll<HTMLElement>('[role=tab]')[to]?.focus();
     onPick(tabs[to]![0]);
   };
   return (
     <div className="tabs" role="tablist" aria-label={label} onKeyDown={key}>
-      {tabs.map(([t, name]) => (
+      {tabs.map(([t, name], i) => (
         <button
           key={t}
           type="button"
@@ -52,7 +57,7 @@ export function Tabs<T extends string>({
           id={id && `${id}-tab-${t}`}
           aria-selected={t === value}
           aria-controls={id && `${id}-tabpanel`}
-          tabIndex={t === value ? 0 : -1}
+          tabIndex={i === stop ? 0 : -1}
           className={t === value ? 'on' : undefined}
           onClick={() => onPick(t)}
         >

@@ -117,3 +117,55 @@ describe('statsLeft', () => {
     leave();
   });
 });
+
+describe('the reads of the flakes', () => {
+  const MIN = 60 * S;
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers({ now: at('09:00:00') });
+    environmentManager.setIsServer(() => false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    environmentManager.setIsServer(() => typeof window === 'undefined');
+  });
+
+  async function setup(name: 'flakes' | 'flakyStep', counting: boolean) {
+    const { q, api } = await import('./client');
+    const read = vi
+      .spyOn(api, name)
+      .mockImplementation(async () => ({ counting, counted_since: '2026-12-20' }) as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const days = { days: 28, manual: undefined };
+    // either: the type of one stands for both
+    const options = (name === 'flakes' ? q.flakes({ ...days, repo: [] }) : q.flakyStep(1, days)) as ReturnType<
+      typeof q.flakes
+    >;
+    return { read, qc, options };
+  }
+
+  describe.each(['flakes', 'flakyStep'] as const)('%s', (name) => {
+    it('while counted it is read ever less often when the count stands still', async () => {
+      const { read, qc, options } = await setup(name, true);
+      const leave = new QueryObserver(qc, options).subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(31 * S);
+      expect(read).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(10 * MIN);
+      // 40 of them, were it each 15 seconds
+      expect(read.mock.calls.length).toBeGreaterThan(9);
+      expect(read.mock.calls.length).toBeLessThan(16);
+      leave();
+    });
+
+    it('it holds for a minute: asked for again before, it is not read', async () => {
+      const { read, qc, options } = await setup(name, false);
+      await qc.prefetchQuery(options);
+      await vi.advanceTimersByTimeAsync(40 * S);
+      await qc.prefetchQuery(options);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(21 * S);
+      await qc.prefetchQuery(options);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  });
+});

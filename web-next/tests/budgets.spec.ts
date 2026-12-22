@@ -567,14 +567,37 @@ test.describe('flakes', () => {
   });
 });
 
-test('flakes: the pointer over a map of 100 steps and 84 days draws the hint only', async ({ page }) => {
+/** The map of 100 steps and 84 days, and the time its scripts took so far. */
+async function bigMap(page: Page): Promise<() => Promise<number>> {
   await page.request.post('/__fixture/flakes?mode=many');
   await page.goto('/flakes?days=84&view=map');
   await expect(page.locator('[data-cell]')).toHaveCount(8400);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
-  const script = async () =>
+  return async () =>
     (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ScriptDuration')!.value * 1000;
+}
+
+test('flakes: the keys over the days of a big map draw the row they are on only', async ({ page }) => {
+  const script = await bigMap(page);
+  await page.locator('[data-row]').first().focus();
+  const before = await script();
+  await page.evaluate(async () => {
+    const row = document.activeElement!;
+    for (let i = 0; i < 50; i++) {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      await new Promise((f) => requestAnimationFrame(() => setTimeout(f)));
+    }
+  });
+  const ms = (await script()) - before;
+  await expect(page.locator('[data-row] .at')).toHaveAttribute('data-cell', /\.49$/);
+  report('flakes-map-50-keys', ms, 250);
+  expect(ms).toBeLessThan(250);
+  await page.request.post('/__fixture/reset');
+});
+
+test('flakes: the pointer over a map of 100 steps and 84 days draws the hint only', async ({ page }) => {
+  const script = await bigMap(page);
   const before = await script();
   await page.evaluate(async () => {
     const cells = [...document.querySelectorAll('[data-cell]')].slice(0, 1000);

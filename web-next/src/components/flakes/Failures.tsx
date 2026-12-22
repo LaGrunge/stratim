@@ -27,7 +27,6 @@ import {
   type Failure,
   type StepReport,
 } from '../../lib/model/flakes';
-import { daysSaid } from '../../lib/model/weeks';
 import { Glyph } from '../glyphs';
 import { Stale } from '../Report';
 import { Excerpt } from './Excerpt';
@@ -103,9 +102,7 @@ export function Failures({ r, days, day, onDay }: { r: StepReport; days: StepDay
           </button>
         </p>
       )}
-      {data && !items.length && (
-        <p className="fk-n">{day ? noFailure(r, day) : `It did not fail in ${daysSaid(r)}.`}</p>
-      )}
+      {data && !items.length && <p className="fk-n">{noFailure(r, day)}</p>}
       {hasNextPage && !error && (
         <button
           type="button"

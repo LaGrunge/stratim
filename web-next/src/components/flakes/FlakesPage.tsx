@@ -15,12 +15,12 @@
 // Flakes: the steps that failed and passed on the same code, how often, since
 // when and why. By whole UTC days up to today; one answer of the server feeds
 // the page, a step opened reads its own.
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { moveRow } from '../../lib/focus';
 import { useClock, useShortcuts } from '../../lib/hooks';
-import { readFlakes } from '../../lib/model/flakes';
+import { readFlakes, type Asked } from '../../lib/model/flakes';
 import type { FlakesSearch } from '../../lib/model/flakesQuery';
 import { DEFAULT_DAYS } from '../../lib/model/reportQuery';
 import { useChosenScope } from '../../lib/prefs';
@@ -35,6 +35,16 @@ import { How } from './How';
 
 const route = getRouteApi('/flakes');
 
+/** What is chosen among the steps of some repositories. */
+const NO_CHOICE = { workflow: undefined, step: undefined, tab: undefined, day: undefined };
+
+/** The filters of the answer shown: those before while it stands for another, being read. */
+function useAsked(filters: Asked, was: boolean): Asked {
+  const shown = useRef(filters);
+  if (!was) shown.current = filters;
+  return shown.current;
+}
+
 export function FlakesPage() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -45,9 +55,18 @@ export function FlakesPage() {
     q.flakes({ repo: search.repo ?? scope ?? [], days, workflow, manual }),
     readFlakes,
   );
+  const asked = useAsked({ workflow, manual }, report.was);
   const now = useClock(30_000);
   const onSearch = (patch: Partial<FlakesSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
+  // the switcher of the rail chose others: what was chosen among those before is not of these
+  const shown = useRef(scope);
+  const named = search.repo !== undefined;
+  useEffect(() => {
+    if (shown.current === scope) return;
+    shown.current = scope;
+    if (!named) void navigate({ search: (was) => ({ ...was, ...NO_CHOICE }), replace: true });
+  }, [scope, named, navigate]);
   const input = useRef<HTMLInputElement>(null);
   const { text, setText, wrote } = useUrlText(search.q);
   const onText = (t: string) => {
@@ -83,11 +102,7 @@ export function FlakesPage() {
       </header>
       <div className="filter-bar" role="toolbar" aria-label="Filters">
         <Period days={days} onChange={(d) => onSearch({ days: d, day: undefined })} />
-        <Repos
-          value={search.repo}
-          shown={scope ?? []}
-          onChange={(repo) => onSearch({ repo, workflow: undefined, step: undefined, tab: undefined, day: undefined })}
-        />
+        <Repos value={search.repo} shown={scope ?? []} onChange={(repo) => onSearch({ repo, ...NO_CHOICE })} />
         <Pick
           label="Workflow"
           value={workflow}
@@ -124,7 +139,7 @@ export function FlakesPage() {
         className="fk-body"
         testid="flakes"
       >
-        {(f) => <FlakesView f={f} search={search} now={now} onSearch={onSearch} />}
+        {(f) => <FlakesView f={f} search={search} asked={asked} now={now} onSearch={onSearch} />}
       </ReportBody>
     </div>
   );

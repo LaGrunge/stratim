@@ -20,13 +20,12 @@ import { flakeFailures, flakesReport, flakyBrief, flakyStep, type FlakesMode } f
 import { REPO } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
 import { keys, q } from '../../lib/api/client';
-import type { FlakesReport, FlakyStepReport } from '../../lib/api/generated';
-import { failuresStamp, readFlakes, readStep } from '../../lib/model/flakes';
+import type { FlakeFailurePage, FlakesReport, FlakyStepReport } from '../../lib/api/generated';
+import { failuresStamp, readFlakes, readStep, type Asked } from '../../lib/model/flakes';
 import type { FlakesSearch } from '../../lib/model/flakesQuery';
 import { FlakesView } from './FlakesView';
 
 const NOW = Date.parse('2026-12-22T09:00:00Z');
-const DAYS = { days: 28, manual: undefined };
 
 const report = (mode: FlakesMode = 'whole', days = 28) =>
   flakesReport(new Set([REPO, STR_REPO]), '', days, false, mode, NOW);
@@ -35,14 +34,20 @@ function draw(
   answer: FlakesReport,
   search: FlakesSearch = {},
   step: FlakyStepReport | undefined = search.step ? flakyStep(search.step, 28, false, 'whole', NOW) : undefined,
+  failures?: FlakeFailurePage,
+  asked: Asked = { workflow: search.workflow, manual: search.manual },
 ) {
   const qc = new QueryClient();
+  const f = readFlakes(answer);
+  const days = { days: f.dates.length, manual: search.manual };
   if (search.step && step) {
     const { step: id } = search;
-    qc.setQueryData(keys.flakyStep(id, DAYS), step);
-    qc.setQueryData(keys.flakyBrief(id, DAYS), flakyBrief(id, 28, false, 'whole', NOW, 'http://ci')!);
-    qc.setQueryData(q.flakeFailures(id, DAYS, search.day, failuresStamp(readStep(step))).queryKey, {
-      pages: [flakeFailures(id, new URL('http://x/?' + (search.day ? 'day=' + search.day : '')), 'whole', NOW)!],
+    qc.setQueryData(keys.flakyStep(id, days), step);
+    qc.setQueryData(keys.flakyBrief(id, days), flakyBrief(id, 28, false, 'whole', NOW, 'http://ci')!);
+    qc.setQueryData(q.flakeFailures(id, days, search.day, failuresStamp(readStep(step))).queryKey, {
+      pages: [
+        failures ?? flakeFailures(id, new URL('http://x/?' + (search.day ? 'day=' + search.day : '')), 'whole', NOW)!,
+      ],
       pageParams: [''],
     });
   }
@@ -50,7 +55,7 @@ function draw(
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <RouterContextProvider router={router as never}>
-        <FlakesView f={readFlakes(answer)} search={search} now={NOW} onSearch={() => {}} />
+        <FlakesView f={f} search={search} asked={asked} now={NOW} onSearch={() => {}} />
       </RouterContextProvider>
     </QueryClientProvider>,
   );
@@ -106,6 +111,39 @@ describe('FlakesView', () => {
     const h = draw(report(mode));
     expect(h.match(/<td colSpan="1">the code that ran is not known<\/td>/g)).toHaveLength(7);
     expect(text(h).includes('Agent time lost – the code that ran is not known')).toBe(mode === 'late');
+  });
+
+  it('a week counted in part whose code is not known has no sum', () => {
+    const r = report('week');
+    r.total!.pipelines_known_day!.fill(0, 18, 21);
+    const h = draw(r);
+    expect(h).not.toContain('in 3d');
+    expect(h.match(/<td colSpan="1">the code that ran is not known<\/td>/g)).toHaveLength(3);
+    // counted and known: its three days have one
+    expect(draw(report('week'))).toContain('in 3d');
+  });
+
+  it('a day no pipeline ran is told as such, and is no hole in the chart', () => {
+    const r = report();
+    r.total!.pipelines_day![5] = r.total!.pipelines_known_day![5] = 0;
+    const h = draw(r);
+    expect(h).toContain('<td colSpan="1">no pipeline ran</td>');
+    expect(h).not.toContain('class="none"');
+  });
+
+  it('an empty page tells of the filters it was read with', () => {
+    const h = text(draw(report('quiet'), { workflow: 'web', manual: true }, undefined, undefined, {}));
+    expect(h).toContain('Pipelines started by hand are left out.');
+    expect(h).toContain('With manual runs');
+    expect(h).not.toContain('Only the workflow');
+    expect(h).not.toContain('All workflows');
+  });
+
+  it('the last flakes are those of the steps with the name', () => {
+    const h = draw(report(), { q: 'AUTOpilot' });
+    const names = h.match(/<button type="button" title="[^"]*">[^<]*/g)!;
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) expect(name).toContain('autopilot');
   });
 
   it('a list cut by the server says so', () => {
@@ -194,6 +232,23 @@ describe('the panel of a step', () => {
       expect(panel).toContain('are still being counted');
       expect(panel).not.toMatch(/in these 28 days/);
     }
+  });
+
+  it.each([
+    ['2026-12-19', 'Dec 19 is not counted in full yet, so whether the step failed then is not known.'],
+    ['2026-10-01', 'Oct 1 is not one of these 28 days'],
+    ['2026-12-22', 'It did not fail on that day.'],
+    [undefined, 'It did not fail in the 3 days counted so far.'],
+  ])('no failure of %s: says what is known of it', (day, words) => {
+    const step = flakyStep(1, 28, false, 'days', NOW);
+    const t = text(draw(report('days'), { step: 1, tab: 'failures', day }, step, { items: [] }));
+    expect(t).toContain(words);
+  });
+
+  it('a history that ends before the days do: its sums are of what is counted', () => {
+    const step = flakyStep(1, 84, false, 'month', NOW);
+    const t = text(draw(report('month', 84), { step: 1, tab: 'failures' }, step));
+    expect(t).toContain('in what is counted of 84 days, the newest first.');
   });
 
   it('the brief is shown as it is copied', () => {

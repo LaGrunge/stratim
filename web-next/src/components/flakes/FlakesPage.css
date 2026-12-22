@@ -66,39 +66,39 @@
     color: var(--run-ink);
     stroke-width: 2;
   }
-  .fk-body {
+  .fk .fk-body {
     margin: 0 -24px;
     padding: 20px 24px 24px;
   }
-  .fk-cols {
+  .fk .fk-cols {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(340px, 22vw, 440px);
     gap: 32px;
     align-items: start;
   }
-  .fk-cols.open {
+  .fk .fk-cols.open {
     grid-template-columns: minmax(0, 1fr) clamp(540px, 34vw, 680px);
     gap: 24px;
   }
-  .fk-cols.wide {
+  .fk .fk-cols.wide {
     grid-template-columns: minmax(0, 1fr);
   }
-  .fk-m {
+  .fk .fk-m {
     min-width: 0;
     container-type: inline-size;
   }
-  .fk-r {
+  .fk .fk-r {
     min-width: 0;
   }
-  .fk-n {
+  .fk .fk-n {
     color: var(--ink2);
     font-size: 13.5px;
     padding: 12px 0 8px;
   }
-  .fk-r .fk-n {
+  .fk .fk-r .fk-n {
     padding: 14px 16px;
   }
-  .fk-n b {
+  .fk .fk-n b {
     color: var(--ink);
     font-weight: 600;
   }
@@ -188,10 +188,10 @@
 
   /* no room for both: the step stands over the list */
   @media (max-width: 1360px) {
-    .fk-cols.open {
+    .fk .fk-cols.open {
       grid-template-columns: minmax(0, 1fr);
     }
-    .fk-cols.open > * {
+    .fk .fk-cols.open > * {
       grid-area: 1 / 1;
     }
     .fk .fp {

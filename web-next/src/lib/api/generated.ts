@@ -292,6 +292,8 @@ export interface FlakesTotal {
   commits_rerun?: number;
   flakes?: number;
   flakes_day?: (number | null)[];
+  pipelines_day?: (number | null)[];
+  pipelines_known_day?: (number | null)[];
   real?: number;
   unknown_failures?: number;
   workflow_runs?: number;

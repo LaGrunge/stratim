@@ -25,6 +25,7 @@ import {
   named,
   nothing,
   reachSaid,
+  type Asked,
   type Failed,
   type Flakes,
   type Nothing,
@@ -44,14 +45,16 @@ import './FlakesPage.css';
 export interface FlakesViewProps {
   f: Flakes;
   search: FlakesSearch;
+  /** the filters f was read with: while others are read, not those of the search */
+  asked: Asked;
   now: number;
   onSearch: (patch: Partial<FlakesSearch>) => void;
 }
 
-export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
+export function FlakesView({ f, search, asked, now, onSearch }: FlakesViewProps) {
   const { view, step: open, sort } = search;
   const steps = useMemo(() => listed(f.steps, search.q, sort === 'lost'), [f.steps, search.q, sort]);
-  const none = nothing(f, search);
+  const none = nothing(f, asked);
   // the server lists a hundred at most: what is not listed is not looked at
   const cut = f.stepsTotal > f.steps.length;
   const map = view === 'map';
@@ -84,7 +87,7 @@ export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
         <div className="fk-m">
           {(!none || none.kind === 'none') && <Week f={f} />}
           {none ? (
-            <Empty none={none} real={f.total.real} search={search} onSearch={onSearch} />
+            <Empty none={none} real={f.total.real} repo={search.repo} asked={asked} onSearch={onSearch} />
           ) : (
             <>
               <div className="sec-h">
@@ -158,9 +161,10 @@ export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
 function Empty({
   none,
   real,
-  search: { repo, workflow, manual },
+  repo,
+  asked: { workflow, manual },
   onSearch,
-}: { none: Nothing; real: number } & Pick<FlakesViewProps, 'search' | 'onSearch'>) {
+}: { none: Nothing; real: number; repo?: string[] } & Pick<FlakesViewProps, 'asked' | 'onSearch'>) {
   return (
     <section
       className={'card rp-e' + (none.kind === 'none' ? ' under' : '')}

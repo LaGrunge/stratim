@@ -31,7 +31,15 @@ describe('the styles of a screen', () => {
     const leaks = sheets
       .filter((f) => !f.endsWith('global.css'))
       .flatMap((f) => selectors(readFileSync(SRC + f, 'utf8')).map((s) => `${f}: ${s}`))
-      .filter((s) => /: (h2)?\.(lnk|side-h|card)\b[^ ]*( |$)/.test(s) && !/Panel\.css/.test(s));
+      .filter((s) => /: [a-z0-9]*\.(lnk|side-h|card)\b[^ ]*( |$)/.test(s));
     expect(leaks).toEqual([]);
+  });
+  it('Flakes: every rule is under its root', () => {
+    const own = sheets.filter((f) => f.startsWith('components/flakes/'));
+    expect(own.length).toBeGreaterThan(10);
+    const bare = own
+      .flatMap((f) => selectors(readFileSync(SRC + f, 'utf8')).map((s) => `${f}: ${s}`))
+      .filter((s) => !/: (:root\S*( \S+\]\))? )?\.fk( |$)/.test(s));
+    expect(bare).toEqual([]);
   });
 });

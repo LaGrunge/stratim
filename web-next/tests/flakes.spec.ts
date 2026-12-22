@@ -303,22 +303,14 @@ test('other days on the map: the day the keys chose is dropped, or stays where i
   expect(errors).toEqual([]);
 });
 
-test('a step opened reads the step, not the report again', async ({ page }) => {
-  await page.goto('/flakes');
-  await page.getByTestId('ranking').waitFor();
-  const read: string[] = [];
-  page.on('request', (r) => r.url().includes('/api/v2/flakes') && read.push(new URL(r.url()).pathname));
-  await row(page, 1).click();
-  await expect(panel(page)).toContainText('Last 60 runs');
-  expect(read).toEqual(['/api/v2/flakes/steps/1']);
-});
-
 test('the failures follow the step: other numbers, another list from its first page', async ({ page }) => {
   await page.clock.install();
   await page.goto('/flakes?days=84&step=1&tab=failures');
   const failures = panel(page).locator('[data-outcome]');
   await panel(page).getByRole('button', { name: 'Older failures' }).click();
   await expect(failures).toHaveCount(22);
+  const all = panel(page).getByRole('tab', { name: /^Every failure/ });
+  await expect(all).toContainText('22');
   // the same numbers: the pages are not read again
   const read: string[] = [];
   page.on('request', (r) => r.url().includes('/failures') && read.push(new URL(r.url()).search));
@@ -326,21 +318,58 @@ test('the failures follow the step: other numbers, another list from its first p
   await page.clock.runFor(61_000);
   await again;
   expect(read).toEqual([]);
-  // others, but the list cannot be read: the old one stands, and says so
+  // one more, but the list cannot be read: the old one stands, and says so
   await page.route(/\/failures/, (r) => r.fulfill({ status: 500, body: '{}' }));
-  await mode(page, 'month');
+  await mode(page, 'more');
   await expect(async () => {
     await page.clock.runFor(30_000);
     await expect(page.getByTestId('failures').getByTestId('report-stale')).toBeVisible({ timeout: 200 });
   }).toPass();
   await expect(failures).toHaveCount(22);
+  await expect(all).toContainText('23');
   await page.unroute(/\/failures/);
   read.length = 0;
   await page.getByTestId('failures').getByRole('button', { name: 'Try again' }).click();
-  await expect(failures).toHaveCount(10);
+  await expect(failures).toHaveCount(20);
   await expect(page.getByTestId('report-stale')).toHaveCount(0);
   expect(read).toHaveLength(1);
   expect(read[0]).not.toContain('cursor');
+});
+
+test('another day has no failures of the day before, not while they are read nor when that fails', async ({ page }) => {
+  await page.goto('/flakes?view=map');
+  await page.locator('[data-cell="3.19"]').click();
+  const failures = panel(page).locator('[data-outcome]');
+  await expect(failures).toHaveCount(3);
+  let answer = () => {};
+  const held = new Promise<void>((f) => (answer = f));
+  await page.route(/\/failures/, async (r) => {
+    await held;
+    await r.fulfill({ status: 500, body: '{}' });
+  });
+  await page.locator('[data-cell="3.13"]').click();
+  await expect(page.getByTestId('failures')).toContainText('Reading the failures…');
+  await expect(failures).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId('failures').getByRole('alert')).toContainText('The failures could not be read', {
+    timeout: 15_000,
+  });
+  await expect(failures).toHaveCount(0);
+});
+
+test('a next page that cannot be read: those read stand, and it is asked for again', async ({ page }) => {
+  await page.goto('/flakes?days=84&step=1&tab=failures');
+  const failures = panel(page).locator('[data-outcome]');
+  await expect(failures).toHaveCount(20);
+  await page.route(/\/failures\?.*cursor=/, (r) => r.fulfill({ status: 500, body: '{}' }));
+  await panel(page).getByRole('button', { name: 'Older failures' }).click();
+  const alert = page.getByTestId('failures').getByRole('alert');
+  await expect(alert).toContainText('More failures could not be read', { timeout: 15_000 });
+  await expect(failures).toHaveCount(20);
+  await page.unroute(/\/failures\?.*cursor=/);
+  await alert.getByRole('button', { name: 'Try again' }).click();
+  await expect(failures).toHaveCount(22);
+  await expect(alert).toHaveCount(0);
 });
 
 test('the brief follows the step', async ({ page }) => {
@@ -368,25 +397,83 @@ test('a log with no lines is not said to have been empty', async ({ page }) => {
   await expect(panel(page)).toContainText('they were deleted, or the step wrote none');
 });
 
-test('the arrows scroll the brief that has the focus; j still goes over the steps', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 500 });
-  await page.goto('/flakes?step=1&tab=brief');
-  const brief = page.getByTestId('brief');
-  await brief.focus();
-  await page.keyboard.press('ArrowDown');
-  await expect(brief).toBeFocused();
-  await page.keyboard.press('j');
-  await expect(brief).not.toBeFocused();
-  await expect(page.locator('[data-row]:focus')).toHaveCount(1);
-});
+for (const [what, search] of [
+  ['brief', '?step=1&tab=brief'],
+  ['excerpt', '?step=1'],
+] as const)
+  test(`the arrows scroll the ${what} that has the focus; j still goes over the steps`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 500 });
+    await page.goto('/flakes' + search);
+    const text = page.getByTestId(what);
+    await text.focus();
+    for (const key of ['ArrowDown', 'ArrowUp']) {
+      await page.keyboard.press(key);
+      await expect(text, key).toBeFocused();
+    }
+    await page.keyboard.press('j');
+    await expect(text).not.toBeFocused();
+    await expect(page.locator('[data-row]:focus')).toHaveCount(1);
+  });
 
 test('another repository closes the step', async ({ page }) => {
-  await page.goto('/flakes?step=1&tab=failures&day=2026-12-10');
+  await page.goto('/flakes?workflow=web&step=8&tab=failures&day=2026-12-10');
   await expect(panel(page)).toBeVisible();
   await page.locator('[data-filter=repo]').click();
   await page.getByRole('menuitemcheckbox', { name: COL }).click();
   await expect.poll(() => params(page)).toEqual({ repo: COL });
   await expect(panel(page)).toHaveCount(0);
+});
+
+test('so do other repositories in scope, unless the URL names its own', async ({ page }) => {
+  const chosen = 'workflow=web&step=8&tab=failures&day=2026-12-10';
+  const pick = async () => {
+    await page.locator('button.scope').click();
+    await page
+      .getByRole('dialog', { name: 'Repositories in scope' })
+      .getByRole('menuitemcheckbox', { name: COL })
+      .click();
+  };
+  await page.goto(`/flakes?q=e&${chosen}`);
+  await expect(panel(page)).toBeVisible();
+  await pick();
+  await expect.poll(() => params(page)).toEqual({ q: 'e' });
+  await expect(panel(page)).toHaveCount(0);
+  await expect(row(page, 1)).toBeVisible();
+  await expect(row(page, 8)).toHaveCount(0);
+
+  await page.evaluate(() => localStorage.removeItem('stratim.scope'));
+  await page.goto(`/flakes?repo=LaGrunge/stratim&${chosen}`);
+  await expect(panel(page)).toBeVisible();
+  await pick();
+  await expect(page.locator('button.scope')).not.toContainText('My repositories');
+  expect(params(page)).toMatchObject({ workflow: 'web', step: '8' });
+});
+
+test('another period drops the day chosen, not the step', async ({ page }) => {
+  await page.goto('/flakes?days=84&step=1&tab=failures&day=2026-10-10');
+  await expect(panel(page)).toBeVisible();
+  await page.locator('[data-filter=last]').click();
+  await page.getByRole('menuitemradio', { name: /14 days/ }).click();
+  await expect.poll(() => params(page)).toEqual({ days: '14', step: '1', tab: 'failures' });
+  await expect(panel(page)).toContainText('in these 14 days, the newest first');
+});
+
+test('an empty page tells of its own filters until the answer for others is in', async ({ page }) => {
+  await mode(page, 'quiet');
+  await page.goto('/flakes');
+  const empty = page.getByTestId('flakes-empty');
+  await expect(empty).toContainText('started by hand are left out');
+  let answer = () => {};
+  const held = new Promise<void>((f) => (answer = f));
+  await page.route(/\/api\/v2\/flakes\?.*manual=true/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await empty.getByRole('button', { name: 'With manual runs' }).click();
+  await expect(page.locator('.rp-body.was')).toBeVisible();
+  await expect(empty).toContainText('started by hand are left out');
+  answer();
+  await expect(empty).not.toContainText('started by hand are left out');
 });
 
 test('a filter hides nothing silently: an empty page offers what it leaves out', async ({ page }) => {

@@ -22,6 +22,7 @@ import {
   failureOf,
   failuresStamp,
   noFailure,
+  noFlake,
   briefLines,
   cellOf,
   chance,
@@ -49,6 +50,16 @@ const weekOf = (week: FlakesWeek, before: FlakesWeek = {}) => {
   const r: FlakesReport = answer();
   r.weeks!.splice(-2, 2, before, week);
   return readFlakes(r);
+};
+
+/** Ten days counted: the three before the last week with other pipelines. */
+const partly = (ran: { all?: number; known: number }) => {
+  const r = answer('week');
+  for (const d of [18, 19, 20]) {
+    if (ran.all !== undefined) r.total!.pipelines_day![d] = ran.all;
+    r.total!.pipelines_known_day![d] = ran.known;
+  }
+  return r;
 };
 
 describe('readFlakes', () => {
@@ -104,6 +115,43 @@ describe('lead', () => {
     expect(lead(weekOf(week(4, 40), week(11, 100))).before).toContain('when more of the code was known');
     expect(lead(weekOf(week(4, 95), week(8, 100))).change?.text).toBe('−50%');
   });
+  it('the shares are held against each other, not by their distance', () => {
+    const week = (known: number, flakes = 4) => ({ flakes, pipelines: 100, pipelines_known: known });
+    const said = (now: number, was: number) => lead(weekOf(week(now), week(was, 8)));
+    // a fifth less is near enough, a bit more is not
+    expect(said(80, 100).change?.text).toBe('−50%');
+    expect(said(79, 100)).toMatchObject({ before: expect.stringContaining('when more of') });
+    expect(said(100, 79)).toMatchObject({ before: expect.stringContaining('when less of') });
+    expect(said(8, 10).change?.text).toBe('−50%');
+    // two points apart, and five times as much
+    expect(said(10, 2).change).toBeUndefined();
+  });
+  it('a week in which no pipeline ran is not one without flakes', () => {
+    const idle = { flakes: 0, pipelines: 0, pipelines_known: 0 };
+    expect(lead(weekOf({ flakes: 4, pipelines: 10, pipelines_known: 5 }, idle))).toEqual({
+      value: '4',
+      title: 'flakes in 7 days',
+      before: 'no pipeline ran the week before',
+    });
+    expect(lead(weekOf(idle, { flakes: 9, pipelines: 10, pipelines_known: 10 }))).toEqual({
+      value: '–',
+      title: 'flakes in 7 days',
+      before: 'no pipeline ran',
+    });
+  });
+  it('nor are the days counted so far, when their code is not known', () => {
+    const of = (all: number, known: number) => {
+      const r = answer('days');
+      r.total!.flakes_day = r.total!.flakes_day!.map((n) => n && 0);
+      r.total!.pipelines_day!.fill(all, 25);
+      r.total!.pipelines_known_day!.fill(known, 25);
+      return lead(readFlakes(r));
+    };
+    const title = 'flakes in the 3 days counted so far';
+    expect(of(6, 0)).toEqual({ value: '–', title, before: 'the code that ran is not known' });
+    expect(of(0, 0)).toEqual({ value: '–', title, before: 'no pipeline ran' });
+    expect(of(6, 1)).toMatchObject({ value: '0', title });
+  });
 });
 
 describe('the facts of the week', () => {
@@ -142,14 +190,36 @@ describe('the facts of the week', () => {
       expect(weekFact({ week: some, before: none }, key).rest).toBeUndefined();
     }
   });
+  it('the week before is told only where the flakes are compared too', () => {
+    const week = (all: number, known: number) => ({ lost_s: 60, pulls_hit: 1, pipelines: all, pipelines_known: known });
+    for (const key of ['lost_s', 'pulls_hit'] as const) {
+      const rest = (now: FlakesWeek, before: FlakesWeek) => weekFact({ week: now, before }, key).rest;
+      expect(rest(week(100, 90), week(100, 80))).toMatch(/ before$/);
+      expect(rest(week(100, 90), week(100, 40))).toBeUndefined();
+      expect(rest(week(9, 9), week(0, 0))).toBeUndefined();
+      expect(rest(week(0, 0), week(9, 9))).toBe('no pipeline ran');
+    }
+  });
 });
 
 describe('dayGap', () => {
   /** The days of no numbers, as runs of the reason: c not counted, u not known. */
   const gaps = (mode: FlakesMode) => {
     const f = read(mode);
-    return f.dates.map((_, d) => ({ n: '.', 'not counted in full': 'c' })[dayGap(f, d) ?? 'n'] ?? 'u').join('');
+    return f.dates.map((_, d) => ({ n: '.', 'not counted in full': 'c' })[dayGap(f, d)?.words ?? 'n'] ?? 'u').join('');
   };
+  it('of a week counted in part only the days whose code is not known are told so', () => {
+    const f = readFlakes(partly({ known: 0 }));
+    expect([17, 18, 20, 21].map((d) => dayGap(f, d)?.words)).toEqual([
+      'not counted in full',
+      'the code that ran is not known',
+      'the code that ran is not known',
+      undefined,
+    ]);
+  });
+  it('a day no pipeline ran is no gap in what is known', () => {
+    expect(dayGap(readFlakes(partly({ all: 0, known: 0 })), 19)).toEqual({ words: 'no pipeline ran', idle: true });
+  });
   it('tells the days not counted, and each week whose code is not known, wherever it is', () => {
     expect(gaps('whole')).toBe('.'.repeat(28));
     expect(gaps('days')).toBe('c'.repeat(25) + '...');
@@ -225,6 +295,28 @@ describe('noFailure', () => {
       'Dec 19 is not counted in full yet, so whether the step failed then is not known.',
     );
     expect(noFailure(r, '2026-10-01')).toBe('Oct 1 is not one of these 28 days: its failures are not told here.');
+    expect(noFailure(r)).toBe('It did not fail in the 3 days counted so far.');
+  });
+  it('one that did not run is told as such, and pipelines missed leave it open', () => {
+    const none = { ...r.step, days: { ...r.step.days, runs: Array(28).fill(0), unknown: Array(28).fill(0) } };
+    expect(noFailure({ ...r, step: none }, '2026-12-22')).toBe('It did not run on that day.');
+    const missed = '3 pipelines of the days counted are not in the numbers.';
+    expect(noFailure({ ...r, missed: 3 }, '2026-12-22')).toBe(`No failure of it is known on that day: ${missed}`);
+    expect(noFailure({ ...r, missed: 3 })).toBe(`No failure of it is known in the 3 days counted so far: ${missed}`);
+    expect(noFailure({ ...r, missed: 3, step: none }, '2026-12-22')).toBe(
+      `No run of it is known on that day: ${missed}`,
+    );
+  });
+});
+
+describe('noFlake', () => {
+  const r = readStep(flakyStep(14, 28, false, 'whole', NOW)!);
+  const of = (runs: number, unknownRuns: number) => noFlake({ ...r, step: { ...r.step, runs, unknownRuns } });
+  it('is not told of runs whose code is not known', () => {
+    expect(of(92, 0)).toBe('No flake of it was seen in these 28 days.');
+    expect(of(90, 2)).toMatch(/^No flake .* The code of 2 runs is not known: no flake is told in those\.$/);
+    expect(of(0, 92)).toBe('Whether it flaked in these 28 days is not known: nor is the code of any of its 92 runs.');
+    expect(of(0, 1)).toContain('nor is the code of its one run.');
   });
 });
 
@@ -233,6 +325,18 @@ describe('failuresStamp', () => {
     const stamp = (mode: FlakesMode, days = 84) => failuresStamp(readStep(flakyStep(1, days, false, mode, NOW)!));
     expect(stamp('whole')).toBe(stamp('whole'));
     expect(stamp('month')).not.toBe(stamp('whole'));
+  });
+  it('and with each number of it alone, the days counted being the same', () => {
+    const r = readStep(flakyStep(1, 28, false, 'whole', NOW)!);
+    const before = failuresStamp(r);
+    for (const change of [
+      { flakes: r.step.flakes + 1 },
+      { real: r.step.real + 1 },
+      { unknownFailures: 1 },
+      { lastAt: '2026-12-22T08:59:00Z' },
+    ])
+      expect(failuresStamp({ ...r, step: { ...r.step, ...change } }), Object.keys(change)[0]).not.toBe(before);
+    expect(failuresStamp({ ...r, since: '2026-12-01' })).not.toBe(before);
   });
 });
 
