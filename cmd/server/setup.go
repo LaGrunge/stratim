@@ -232,7 +232,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		return fmt.Errorf("could not setup log store: %w", err)
 	}
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{})
-	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain)
+	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore, server.Config.Services.Explain)
 	// the ends of pipelines, kept as the events tell them, for the metrics
 	// of agents

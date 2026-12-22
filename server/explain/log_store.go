@@ -46,15 +46,21 @@ func (w *Windows) Meta(ctx context.Context, step *model.Step) (*LogMeta, error) 
 	return &LogMeta{StepID: step.ID, StepStatus: string(step.State), LineCount: m.Lines, Bytes: m.Bytes, LastLineTS: m.Time}, nil
 }
 
+// Lines are the lines of logs kept beside the log store.
+type Lines interface {
+	StepLogForget(ctx context.Context, stepID int64) error
+}
+
 // ForgetDeleted wraps a log store so that deleting the log of a step drops
-// what the explainer keeps of it.
-func ForgetDeleted(logs log.Service, x *Explainer) log.Service {
-	return forgetting{Service: logs, explainer: x}
+// what the explainer keeps of it, and clears the lines kept from it.
+func ForgetDeleted(logs log.Service, x *Explainer, kept Lines) log.Service {
+	return forgetting{Service: logs, explainer: x, kept: kept}
 }
 
 type forgetting struct {
 	log.Service
 	explainer *Explainer
+	kept      Lines
 }
 
 // ReadsWhole is that of the store it wraps.
@@ -68,6 +74,10 @@ func (f forgetting) LogMeta(ctx context.Context, step *model.Step) (log.Meta, er
 }
 
 func (f forgetting) LogDelete(ctx context.Context, step *model.Step) error {
+	// first: once the log is gone, nobody asks to delete it again
+	if err := f.kept.StepLogForget(ctx, step.ID); err != nil {
+		return err
+	}
 	err := f.Service.LogDelete(ctx, step)
 	f.explainer.Forget(step.ID)
 	return err
