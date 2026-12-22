@@ -642,8 +642,10 @@ export interface StatsRepo {
 export interface StatsReport {
   archs?: StatsArch[];
   counted_since?: string;
+  counting?: boolean;
   events?: StatsEvent[];
   from?: string;
+  history_from?: string;
   pulls?: StatsPull[];
   repos?: StatsRepo[];
   slowed_most?: StatsSlowed;
@@ -675,7 +677,9 @@ export interface StatsStep {
 
 export interface StatsSteps {
   counted_since?: string;
+  counting?: boolean;
   from?: string;
+  history_from?: string;
   repo_id?: number;
   steps?: StatsStep[];
   to?: string;

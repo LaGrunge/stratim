@@ -10059,6 +10059,10 @@ const docTemplate = `{
                     "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day is yet.",
                     "type": "string"
                 },
+                "counting": {
+                    "description": "Counting tells that those from before the server counted them still are\ncounted, or are to be: down to HistoryFrom.",
+                    "type": "boolean"
+                },
                 "events": {
                     "type": "array",
                     "items": {
@@ -10066,6 +10070,10 @@ const docTemplate = `{
                     }
                 },
                 "from": {
+                    "type": "string"
+                },
+                "history_from": {
+                    "description": "HistoryFrom is the first day that is counted at all.",
                     "type": "string"
                 },
                 "pulls": {
@@ -10185,7 +10193,15 @@ const docTemplate = `{
                     "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day is yet.",
                     "type": "string"
                 },
+                "counting": {
+                    "description": "Counting tells that those from before the server counted them still are\ncounted, or are to be: down to HistoryFrom.",
+                    "type": "boolean"
+                },
                 "from": {
+                    "type": "string"
+                },
+                "history_from": {
+                    "description": "HistoryFrom is the first day that is counted at all.",
                     "type": "string"
                 },
                 "repo_id": {
