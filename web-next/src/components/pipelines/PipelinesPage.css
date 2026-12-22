@@ -22,18 +22,18 @@
     min-height: 0;
     flex: 1;
   }
-  .pls-hd p b {
+  .pls .pls-hd p b {
     color: var(--ink);
     font-weight: 650;
   }
-  .pls-hd p .run {
+  .pls .pls-hd p .run {
     color: var(--run);
     font-weight: 600;
   }
   .pls .sk {
     margin-top: 16px;
   }
-  .pls-body {
+  .pls .pls-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -41,7 +41,7 @@
     padding: 16px 24px 20px;
     scrollbar-width: thin;
   }
-  .pls-inner {
+  .pls .pls-inner {
     position: relative;
     width: 100%;
   }
@@ -112,7 +112,7 @@
     color: var(--ink3);
     font-size: 13.5px;
   }
-  .pls-empty {
+  .pls .pls-empty {
     margin-top: 20px;
     padding: 22px 24px;
     border: 1px solid var(--line);
@@ -121,7 +121,7 @@
     color: var(--ink2);
     max-width: 880px;
   }
-  .pls-empty b {
+  .pls .pls-empty b {
     color: var(--ink);
     font-weight: 600;
   }

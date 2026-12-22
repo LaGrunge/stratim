@@ -52,17 +52,17 @@
     color: var(--fail-ink);
     font-size: 13.5px;
   }
-  .pull-cols {
+  .pull .pull-cols {
     display: grid;
     align-items: start;
     grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 640px);
     gap: 32px;
     margin-top: 18px;
   }
-  .pull-cols > * {
+  .pull .pull-cols > * {
     min-width: 0;
   }
-  .pull-r {
+  .pull .pull-r {
     display: flex;
     flex-direction: column;
     gap: 22px;
@@ -75,7 +75,7 @@
     border-radius: 12px;
     box-shadow: var(--card-shadow);
   }
-  .pull-empty {
+  .pull .pull-empty {
     padding: 16px 18px;
     color: var(--ink2);
     border: 1px dashed var(--line2);
@@ -123,14 +123,14 @@
     overflow-x: auto;
     scrollbar-width: thin;
   }
-  .mx {
+  .pull .mx {
     border-collapse: separate;
     border-spacing: 0;
     width: 100%;
     font-size: 13.5px;
   }
-  .mx th,
-  .mx td {
+  .pull .mx th,
+  .pull .mx td {
     border-top: 1px solid var(--line);
     border-left: 1px solid var(--line);
     padding: 0;
@@ -138,14 +138,14 @@
     text-align: left;
     white-space: nowrap;
   }
-  .mx thead th {
+  .pull .mx thead th {
     border-top: 0;
     height: 62px;
     vertical-align: middle;
     font-weight: 500;
     color: var(--ink3);
   }
-  .mx th.nm {
+  .pull .mx th.nm {
     border-left: 0;
     padding: 0 16px;
     font-weight: 600;
@@ -156,41 +156,41 @@
     z-index: 1;
     min-width: 160px;
   }
-  .mx thead th.nm {
+  .pull .mx thead th.nm {
     color: var(--ink2);
     font-weight: 500;
   }
-  .mx .colh {
+  .pull .mx .colh {
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding: 0 14px;
     color: var(--ink);
   }
-  .mx .colh .a {
+  .pull .mx .colh .a {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  .mx .colh .try {
+  .pull .mx .colh .try {
     font: 500 12px/16px var(--mono);
     padding: 0 5px;
     border-radius: 4px;
     background: var(--accent-t);
     color: var(--run-ink);
   }
-  .mx .colh .s {
+  .pull .mx .colh .s {
     font-size: 12.5px;
     color: var(--ink3);
   }
-  .mx .colh .s b {
+  .pull .mx .colh .s b {
     color: var(--gold-ink);
     font-weight: 600;
   }
-  .mx th.hd {
+  .pull .mx th.hd {
     background: color-mix(in srgb, var(--accent) 7%, transparent);
   }
-  .mx td a {
+  .pull .mx td a {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -198,46 +198,46 @@
     padding: 0 14px;
     color: var(--ink2);
   }
-  .mx td a:hover {
+  .pull .mx td a:hover {
     background: var(--s2);
     color: var(--ink);
   }
-  .mx td .w {
+  .pull .mx td .w {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 132px;
   }
-  .mx td.k-fail .w {
+  .pull .mx td.k-fail .w {
     color: var(--ink);
   }
-  .mx td .d {
+  .pull .mx td .d {
     margin-left: auto;
     font-size: 12.5px;
     color: var(--ink3);
   }
-  .mx td.none {
+  .pull .mx td.none {
     color: var(--ink3);
     text-align: center;
   }
   /* the column of the commit where a check turned red: a gold ground, attention not status */
-  .mx td.broke,
-  .mx th.broke {
+  .pull .mx td.broke,
+  .pull .mx th.broke {
     background: var(--gold-t);
   }
-  .mx td.sup,
-  .mx th.sup {
+  .pull .mx td.sup,
+  .pull .mx th.sup {
     width: 22px;
     min-width: 22px;
     max-width: 22px;
     text-align: center;
     background: color-mix(in srgb, var(--ink3) 8%, transparent);
   }
-  .mx td.sup .g {
+  .pull .mx td.sup .g {
     margin: 0 auto;
     opacity: 0.6;
   }
   /* the verdict stays in view while the attempts scroll */
-  .mx .vd {
+  .pull .mx .vd {
     position: sticky;
     right: 0;
     background: var(--s1);
@@ -246,45 +246,45 @@
     min-width: 150px;
     color: var(--ink2);
   }
-  .mx thead .vd {
+  .pull .mx thead .vd {
     color: var(--ink2);
   }
-  .mx td.vd.t-fail {
+  .pull .mx td.vd.t-fail {
     color: var(--fail-ink);
     font-weight: 500;
   }
-  .mx td.vd.t-flaky {
+  .pull .mx td.vd.t-flaky {
     color: var(--flaky-ink);
   }
-  .mx td.vd.t-ok {
+  .pull .mx td.vd.t-ok {
     color: var(--ok-ink);
   }
-  .mx td.vd.t-run {
+  .pull .mx td.vd.t-run {
     color: var(--run-ink);
   }
-  .mx-legend {
+  .pull .mx-legend {
     display: flex;
     gap: 20px;
     padding: 10px 4px 0;
     color: var(--ink3);
     font-size: 13px;
   }
-  .mx-legend span {
+  .pull .mx-legend span {
     display: flex;
     align-items: center;
     gap: 7px;
   }
-  .mx-legend i {
+  .pull .mx-legend i {
     width: 11px;
     height: 11px;
     border-radius: 3px;
     display: block;
   }
-  .mx-legend .lg-broke {
+  .pull .mx-legend .lg-broke {
     background: var(--gold-t);
     box-shadow: inset 0 0 0 1px var(--gold-l);
   }
-  .mx-legend .lg-sup {
+  .pull .mx-legend .lg-sup {
     background: color-mix(in srgb, var(--ink3) 18%, transparent);
   }
 

@@ -16,7 +16,7 @@
 
 /* A screen of a later step: its title and one calm card. */
 @layer components {
-  .soon-card {
+  .soon .soon-card {
     margin-top: 16px;
     display: flex;
     align-items: center;
@@ -28,7 +28,7 @@
     box-shadow: var(--card-shadow);
     max-width: 880px;
   }
-  .soon-ic {
+  .soon .soon-ic {
     width: 44px;
     height: 44px;
     border-radius: 12px;
@@ -38,15 +38,15 @@
     place-items: center;
     flex: none;
   }
-  .soon-t {
+  .soon .soon-t {
     flex: 1;
     min-width: 0;
   }
-  .soon-w {
+  .soon .soon-w {
     font-weight: 600;
     color: var(--ink);
   }
-  .soon-d {
+  .soon .soon-d {
     margin-top: 4px;
     color: var(--ink2);
     font-size: 14px;

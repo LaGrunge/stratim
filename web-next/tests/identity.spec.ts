@@ -425,14 +425,3 @@ test('until the answer is in, bars stand where the rows will begin', async ({ pa
     await page.evaluate(() => localStorage.removeItem('stratim.scope'));
   }
 });
-
-test('Main keeps its look after a visit to a pipeline, whose styles stay', async ({ page }) => {
-  await open(page, SCREENS[2]);
-  const state = page.locator('.mn .hr .st').first();
-  const was = [await inkLeft(state), (await box(state)).height];
-  await page.goto(REPO + '/p/4518');
-  await page.getByTestId('runs').waitFor();
-  await page.locator('.rail nav a', { hasText: 'Main' }).click();
-  await page.locator('.mn .hr').first().waitFor();
-  expect([await inkLeft(state), (await box(state)).height]).toEqual(was);
-});

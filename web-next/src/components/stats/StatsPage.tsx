@@ -80,7 +80,7 @@ export function StatsPage() {
   });
 
   return (
-    <div className="st">
+    <div className="stats">
       <header className="phd st-hd">
         <ScreenTitle icon="stats">Stats</ScreenTitle>
         <Period days={days} onChange={(d) => onSearch({ days: d })} />

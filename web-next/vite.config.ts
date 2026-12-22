@@ -19,6 +19,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
+import { pageCss } from './scripts/page-css.ts';
 
 // /api goes to the fixture server by default (pnpm fixtures), or to a real
 // Stratim server: STRATIM_URL=https://ci.example.com STRATIM_TOKEN=… pnpm dev
@@ -77,6 +78,7 @@ export default defineConfig(({ command }) => ({
   plugins: [
     guardApi(),
     keepGitkeep(),
+    pageCss(),
     // file-based routes: src/routes → src/routeTree.gen.ts (committed, so tsc needs no build first)
     tanstackRouter({
       target: 'react',

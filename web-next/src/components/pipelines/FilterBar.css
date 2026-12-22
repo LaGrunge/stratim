@@ -16,7 +16,7 @@
 
 /* The filter bar of the pipelines list (mockup H, pipelines). */
 @layer components {
-  .fb-seg {
+  .pls .fb-seg {
     display: flex;
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -25,7 +25,7 @@
     gap: 2px;
     flex: none;
   }
-  .fb-seg button {
+  .pls .fb-seg button {
     padding: 0 10px;
     border-radius: 6px;
     display: flex;
@@ -36,14 +36,14 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .fb-seg button:hover {
+  .pls .fb-seg button:hover {
     color: var(--ink);
   }
-  .fb-seg button.on {
+  .pls .fb-seg button.on {
     background: var(--s3);
     color: var(--ink);
   }
-  .fb-seg .c {
+  .pls .fb-seg .c {
     font: 500 12.5px/18px var(--mono);
     color: var(--ink3);
   }
