@@ -65,3 +65,16 @@ func (c *QueryCounter) AfterProcess(h *contexts.ContextHook) error {
 	c.sql = append(c.sql, h.SQL)
 	return nil
 }
+
+// SetCreated sets when a pipeline of a store made by NewTestStore was
+// created, unix seconds, which the store else sets to now.
+func SetCreated(t testing.TB, s store.Store, pipelineID, created int64) {
+	t.Helper()
+	st, ok := s.(*storage)
+	if !ok {
+		t.Fatalf("SetCreated: %T is not a store of NewTestStore", s)
+	}
+	if _, err := st.engine.Exec("UPDATE pipelines SET created = ? WHERE id = ?", created, pipelineID); err != nil {
+		t.Fatal(err)
+	}
+}

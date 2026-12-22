@@ -42,6 +42,8 @@ relative, log text after `|`.
 4. **More causes:** `ci_explain step=N` for each other failed step the answer names.
    **A test step failed:** `ci_tests pipeline=N` names the tests that failed or were flaky, with their step
    and log line, in one call; then `ci_log step=S around=line:L`.
+   **Is it a flake?** `ci_flakes` lists the steps that failed and passed on the same code; with `flaky_step=N`, all
+   that is known of one, to fix it. A step not listed may flake still: the first lines tell how much was compared.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
    the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once: do not wait for the others to end, they run on and count in the new pipeline.
    **Cancel** (`ci_cancel`) only when the user asks.

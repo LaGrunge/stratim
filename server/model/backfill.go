@@ -27,3 +27,6 @@ type Backfill struct {
 	Whole int64 `json:"whole"`
 	Done  bool  `json:"done"`
 }
+
+// MaxReportDays are the most days a report of what is kept by days is of.
+const MaxReportDays = 84

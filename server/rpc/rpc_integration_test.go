@@ -815,6 +815,7 @@ func TestRPCDone(t *testing.T) {
 		agent := defaultAgent()
 		pipeline := defaultPipeline(model.StatusSuccess)
 		workflow := defaultWorkflow(model.StatusSuccess)
+		mockStore.EXPECT().WorkflowGetTree(mock.Anything).Return(nil, nil).Once() // told as it is
 
 		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 		mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{}, nil)

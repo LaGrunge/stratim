@@ -344,6 +344,8 @@ func (j *endedJobs) Ended(pipelineID int64) error {
 	return nil
 }
 
+func (*endedJobs) WorkflowEnded(int64, int64) error { return nil }
+
 // One delivery of a repo at a time, in order; other repos meanwhile.
 func TestDispatchOnePerRepo(t *testing.T) {
 	fx := newFixture(t)

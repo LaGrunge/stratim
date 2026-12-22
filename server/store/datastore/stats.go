@@ -119,43 +119,29 @@ func addDays(sess *xorm.Session, p *model.StatsPipeline, days []*model.StatsDay)
 	return nil
 }
 
-// statsOldest are the first pipelines created since a time among which the one
-// with the lowest id is looked for: ids and times are not quite in one order.
-const statsOldest = 1000
+// statsUncounted tells the pipelines not counted.
+const statsUncounted = "NOT EXISTS (SELECT 1 FROM stats_pipelines s WHERE s.repo_id = pipelines.repo_id" +
+	" AND s.day = pipelines.created - pipelines.created % 86400 AND s.pipeline_id = pipelines.id)"
 
 // StatsUncounted lists at most limit pipelines created since (unix seconds)
 // with an id below beforeID, the newest first, that ended whole before
 // endedBefore and are not counted: their ids and times created.
 func (s storage) StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	// the primary key is read down to that id, not through all older ones
-	var oldest int64
-	if _, err := s.engine.Context(ctx).SQL("SELECT COALESCE(MIN(o.id), 0) FROM (SELECT id FROM pipelines WHERE created >= ?"+
-		" ORDER BY created LIMIT ?) o", since, statsOldest).Get(&oldest); err != nil {
-		return nil, err
-	}
-	return s.statsLeft(s.engine.Context(ctx).
-		Where("id >= ? AND id < ? AND created >= ? AND finished > 0 AND finished < ?", oldest, beforeID, since, endedBefore).
-		Desc("id"), limit)
+	return s.uncounted(ctx, since, beforeID, endedBefore, limit, statsUncounted)
 }
 
 // StatsMissed lists as StatsUncounted does those that ended whole from
-// endedFrom, up to but not at endedBefore, the last to end first.
-func (s storage) StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	return s.statsLeft(s.engine.Context(ctx).
-		Where("finished >= ? AND finished < ?", max(endedFrom, 1), endedBefore).
-		Desc("finished", "id"), limit)
+// endedFrom, up to but not at endedBefore, the last to end first; of those that
+// ended at endedBefore, the ones with an id below beforeID too.
+func (s storage) StatsMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	return s.missed(ctx, endedFrom, endedBefore, beforeID, limit, statsUncounted)
 }
 
-// statsLeft lists those of the pipelines that ended whole and are not counted.
-func (s storage) statsLeft(of *xorm.Session, limit int) ([]*model.Pipeline, error) {
-	pipelines := make([]*model.Pipeline, 0, limit)
-	return pipelines, of.Cols("id", "created").
-		In("status", model.StatsStatuses).
-		And("NOT EXISTS (SELECT 1 FROM workflows w WHERE w.pipeline_id = pipelines.id AND w.state IN (?, ?))",
-			model.StatusPending, model.StatusRunning).
-		And("NOT EXISTS (SELECT 1 FROM stats_pipelines s WHERE s.repo_id = pipelines.repo_id" +
-			" AND s.day = pipelines.created - pipelines.created % 86400 AND s.pipeline_id = pipelines.id)").
-		Limit(limit).Find(&pipelines)
+// StatsLeft counts the pipelines created since (unix seconds) that ended whole
+// before endedBefore and are not counted.
+func (s storage) StatsLeft(ctx context.Context, since, endedBefore int64) (int64, error) {
+	_, left, err := s.leftByDay(ctx, since, endedBefore, endedBefore, statsUncounted)
+	return left, err
 }
 
 // StatsPulls are the pull requests of the repos whose pipelines of the days

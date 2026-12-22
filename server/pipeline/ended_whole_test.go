@@ -32,14 +32,21 @@ import (
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 )
 
-// recordedJobs are the pipelines told to have ended whole.
+// recordedJobs are the pipelines told to have ended whole, and the workflows
+// told to have ended, each with its pipeline.
 type recordedJobs struct {
 	pipelines []int64
+	workflows [][2]int64
 	err       error
 }
 
 func (j *recordedJobs) Ended(pipelineID int64) error {
 	j.pipelines = append(j.pipelines, pipelineID)
+	return j.err
+}
+
+func (j *recordedJobs) WorkflowEnded(pipelineID, workflowID int64) error {
+	j.workflows = append(j.workflows, [2]int64{pipelineID, workflowID})
 	return j.err
 }
 
@@ -61,6 +68,7 @@ func TestEndedWhole(t *testing.T) {
 	p.end(t, e, p.original, p.slow, model.StatusSuccess, 20)
 	assert.Equal(t, []int64{p.original.ID, p.restarted.ID}, told.take())
 	assert.Equal(t, model.StatusSuccess, p.get(t, p.restarted).Status)
+	assert.Equal(t, [][2]int64{{p.restarted.ID, p.rerun.ID}, {p.original.ID, p.slow.ID}}, told.workflows, "each as it ended, of its own pipeline")
 }
 
 // A restart canceled ended whole once its own workflows did: the one it took

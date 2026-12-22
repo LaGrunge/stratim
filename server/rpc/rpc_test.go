@@ -145,6 +145,7 @@ func TestCompleteChildrenIfParentCompleted(t *testing.T) {
 		}
 		runningService := &model.Step{
 			ID:      2,
+			Type:    model.StepTypeService,
 			State:   model.StatusRunning,
 			Started: 1234567800,
 		}
@@ -173,7 +174,7 @@ func TestCompleteChildrenIfParentCompleted(t *testing.T) {
 
 	t.Run("When the workflow timed out a step that never started is canceled, not killed", func(t *testing.T) {
 		pendingStep := &model.Step{ID: 1, State: model.StatusPending}
-		runningService := &model.Step{ID: 2, State: model.StatusRunning, Started: 1234567800}
+		runningService := &model.Step{ID: 2, Type: model.StepTypeService, State: model.StatusRunning, Started: 1234567800}
 		workflow := model.Workflow{
 			ID:       7,
 			State:    model.StatusRunning,
@@ -202,7 +203,7 @@ func TestCompleteChildrenIfParentCompleted(t *testing.T) {
 		s.completeChildrenIfParentCompleted(&workflow, rpc.WorkflowState{Finished: 1234567900, Canceled: true})
 
 		assert.Equal(t, model.StatusCanceled, pendingStep.State)
-		assert.Equal(t, model.StatusSuccess, runningStep.State, "as for daemons that are killed")
+		assert.Equal(t, model.StatusKilled, runningStep.State)
 	})
 
 	t.Run("When the workflow ended without a cancel a step that never started is killed", func(t *testing.T) {

@@ -35,11 +35,12 @@ type WorkflowEndMetrics interface {
 	WorkflowEnded(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow)
 }
 
-// PipelineJobs queues the background jobs about a pipeline that ended whole:
-// its end written, and none of its own workflows running any more. A pipeline
-// may be told more than once.
+// PipelineJobs queues the background jobs about a pipeline that ended whole,
+// its end written and none of its own workflows running any more, and those
+// about a workflow that ended. Each may be told more than once.
 type PipelineJobs interface {
 	Ended(pipelineID int64) error
+	WorkflowEnded(pipelineID, workflowID int64) error
 }
 
 // WorkflowEnd is what follows the end of a workflow, once written, whoever
@@ -124,6 +125,12 @@ var errNoWorkflowEnd = errors.New("pipeline: no workflow end to cancel with")
 // made, once it followed the rest: EndPipeline writes it later.
 func (e WorkflowEnd) Ended(c context.Context, logger zerolog.Logger, repo *model.Repo, currentPipeline *model.Pipeline, workflow *model.Workflow) error {
 	event := currentPipeline.Event
+	if e.Jobs != nil {
+		if err := e.Jobs.WorkflowEnded(workflow.PipelineID, workflow.ID); err != nil {
+			// looked for later, as the pipelines are
+			logger.Error().Err(err).Msg("cannot queue the jobs of a workflow that ended")
+		}
+	}
 	var err error
 	currentPipeline.Workflows, err = e.Store.WorkflowGetTree(currentPipeline)
 	if err != nil {
