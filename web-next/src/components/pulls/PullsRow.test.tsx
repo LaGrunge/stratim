@@ -104,6 +104,53 @@ function html(
 }
 const text = (h: string) => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
+describe('the marks of a row', () => {
+  it('nothing where the forge tells nothing', () => {
+    const h = html(pull('green', run(7, 'success')));
+    expect(h).not.toMatch(/class="(bm|th|rv)/);
+  });
+
+  it('a conflict, also while it is computed anew, before being behind', () => {
+    const conflict = html(
+      pull('green', null, { conflict_since: '2026-12-01T10:00:00Z', mergeable: 'unknown', merge_state: 'behind' }),
+    );
+    expect(text(conflict)).toContain('→ main conflict');
+    expect(text(conflict)).not.toContain('behind');
+    expect(text(html(pull('green', null, { merge_state: 'behind' })))).toContain('→ main behind');
+    expect(html(pull('green', null, { merge_state: 'blocked' }))).not.toContain('class="bm');
+  });
+
+  it('the open threads', () => {
+    expect(html(pull('green', null, { threads_open: 1 }))).toContain('1 open thread waits for the author');
+    expect(html(pull('green', null, { threads_open: 12 }))).toContain('12 open threads wait for the author');
+  });
+
+  it('the reviewers with their verdicts, and how many more', () => {
+    const h = html(
+      pull('green', null, {
+        reviewers: [
+          { login: 'carl', state: 'changes_requested', team: false, requested: true },
+          { login: 'roman', state: 'approved', team: false, requested: false },
+          { login: 'denis', team: false, requested: true },
+          { login: 'o/team', team: true, requested: true },
+        ],
+      }),
+    );
+    expect(h).toContain('carl: requests changes, asked again');
+    expect(h).toContain('roman: approved');
+    expect(text(h)).toContain('+2');
+    expect(h).toContain('denis: asked to review\no/team (team): asked to review');
+  });
+
+  it('an approval asked for again does not stand', () => {
+    const h = html(
+      pull('green', null, { reviewers: [{ login: 'roman', state: 'approved', team: false, requested: true }] }),
+    );
+    expect(h).toContain('class="r1 wait"');
+    expect(h).toContain('roman: approved, asked again');
+  });
+});
+
 describe('what a row says', () => {
   it('the first cause of a red one, and how many more', () => {
     const failed_steps = [step(1, 'arm'), step(2, 'amd', 'mismatch'), step(3, 'deb', 'mismatch')];

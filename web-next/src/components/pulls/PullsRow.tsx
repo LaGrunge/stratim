@@ -35,6 +35,7 @@ import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { PullDetails } from './PullDetails';
+import { BaseMark, Reviewers, ThreadsMark } from './ReviewMarks';
 
 /** Checks that fit in their column; the worst are first, the title tells the others. */
 const CHECKS_SHOWN = 7;
@@ -89,6 +90,7 @@ export const PullsRow = memo(function PullsRow({
               {title}
             </Link>
             {p.draft && <span className="df">draft</span>}
+            <ThreadsMark n={p.threads_open} />
           </div>
           <div className="s">
             <Says it={it} readAt={readAt} now={now} />
@@ -97,14 +99,18 @@ export const PullsRow = memo(function PullsRow({
         <div className="br">
           <div title={it.source}>{it.source}</div>
           {it.target && (
-            <div className="to" title={'into ' + it.target}>
-              → {it.target}
+            <div className="to">
+              <span title={'into ' + it.target}>→ {it.target}</span>
+              <BaseMark p={p} />
             </div>
           )}
         </div>
         <div className="au">
           <Avatar login={it.author} me={me} size={24} src={it.avatar} />
-          <span className="nm">{it.author}</span>
+          <div className="ar">
+            <div className="nm">{it.author}</div>
+            {!!p.reviewers?.length && <Reviewers of={p.reviewers} me={me} />}
+          </div>
         </div>
         <div>
           <Checks checks={p.workflows} />

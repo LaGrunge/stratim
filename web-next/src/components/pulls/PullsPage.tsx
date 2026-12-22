@@ -526,7 +526,9 @@ function Table({
                 <span>Number</span>
                 <span>Pull request</span>
                 <span>Branch</span>
-                <span className="au">Author</span>
+                <span className="au">
+                  Author<span className="opt"> · reviewers</span>
+                </span>
                 <span>Checks</span>
                 <span className="r">{SORT_META[sort].column}</span>
                 <span />
