@@ -13,6 +13,7 @@
     "gopanic",
     "gotest",
     "mariadbd",
+    "testmain",
     "subtest",
     "subtests",
     "blobtest",
