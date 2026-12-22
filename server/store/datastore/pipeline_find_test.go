@@ -407,11 +407,15 @@ func TestPipelineFindBranchContainsLetters(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, []int64{pr, upper}, find("Ветка"), "as it is written")
-	assert.Equal(t, []int64{pr, upper}, find("FIX/Ветка"))
+	assert.Equal(t, []int64{pr, upper}, find("FIX/"))
 	assert.Equal(t, []int64{pr, upper}, find("етка"))
-	if driver, _ := testDriverConfig(); driver != "sqlite3" {
-		// SQLite knows the case of ASCII only
+	var lower string
+	_, err := store.engine.SQL("SELECT LOWER('В')").Get(&lower)
+	require.NoError(t, err)
+	if lower == "в" {
+		// SQLite, and Postgres of the locale C, know the case of ASCII only
 		assert.Equal(t, []int64{pr, upper}, find("ветка"))
+		assert.Equal(t, []int64{pr, upper}, find("FIX/Ветка"))
 	}
 	assert.Equal(t, []int64{accent}, find("caf\u00e9"), "not the name without the accent")
 	assert.Equal(t, []int64{plain}, find("cafe"), "nor the other way round")
@@ -440,7 +444,7 @@ func (a *askedQueries) BeforeProcess(c *contexts.ContextHook) (context.Context, 
 }
 
 func (a *askedQueries) AfterProcess(c *contexts.ContextHook) error {
-	if a.all || !strings.Contains(c.SQL, "changed_files") {
+	if a.all || strings.HasPrefix(c.SQL, "SELECT") && !strings.Contains(c.SQL, "changed_files") {
 		a.queries = append(a.queries, askedQuery{sql: strings.TrimSpace(c.SQL), args: c.Args})
 	}
 	return nil
@@ -581,6 +585,56 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 	if driver, _ := testDriverConfig(); driver != "postgres" {
 		// Postgres has no ids in its indexes
 		assert.Empty(t, asked.readRows(t, store.engine), "an index is read alone")
+	}
+}
+
+// TestPipelineFindBranchContainsRepos: a page of several repos is before a
+// pipeline of one of them, or a deleted one; each repo finds its part in its
+// last pipelines before it, and reads no whole index.
+func TestPipelineFindBranchContainsRepos(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline))
+	defer closer()
+	const repos, each = 3, 1200
+	pipelines := make([]*model.Pipeline, 0, repos*each)
+	for i := range repos * each {
+		pipelines = append(pipelines, &model.Pipeline{
+			RepoID: int64(1 + i%repos), Number: int64(1 + i/repos), Event: model.EventPush, Branch: fmt.Sprintf("fix/%d", i%7), Status: model.StatusSuccess,
+		})
+	}
+	for part := range slices.Chunk(pipelines, 100) {
+		_, err := store.engine.Insert(part)
+		require.NoError(t, err)
+	}
+	var ids []int64
+	require.NoError(t, store.engine.Table(new(model.Pipeline)).Cols("id").Desc("id").Find(&ids))
+	asked := new(askedQueries)
+	store.engine.AddHook(asked)
+
+	const limit = 20
+	for page, before := 0, int64(0); page < 6; page++ {
+		var got []int64
+		for repo := range repos {
+			found, err := store.PipelineFind(int64(1+repo), &model.PipelineQuery{BranchContains: "fix", Before: before, Limit: limit})
+			require.NoError(t, err)
+			for _, p := range found {
+				got = append(got, p.ID)
+			}
+		}
+		slices.Sort(got)
+		slices.Reverse(got)
+		assert.Equal(t, ids[page*limit:(page+1)*limit], got[:limit], "page %d", page)
+		before = got[limit-1]
+		if page%2 == 1 {
+			_, err := store.engine.ID(before).Delete(new(model.Pipeline))
+			require.NoError(t, err)
+		}
+	}
+	for _, query := range asked.queries {
+		assert.NotContains(t, query.sql, "MAX(id)")
+		assert.NotContains(t, query.sql, "INTERSECT")
+	}
+	if driver, _ := testDriverConfig(); driver != "postgres" {
+		assert.Empty(t, asked.readRows(t, store.engine))
 	}
 }
 

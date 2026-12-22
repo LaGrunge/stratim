@@ -194,7 +194,6 @@ func (s storage) pipelineFilters(q *model.PipelineQuery) (narrow, wide []builder
 			narrow = append(narrow, cond)
 		}
 	}
-	add(q.Branch != "", builder.Eq{"branch": q.Branch})
 	// the start of a sha, hex digits: a range of the index
 	add(q.Commit != "", builder.Like{commit, q.Commit + "%"})
 	add(q.PullRequest != "", builder.Eq{"pull_request": q.PullRequest})
@@ -203,10 +202,13 @@ func (s storage) pipelineFilters(q *model.PipelineQuery) (narrow, wide []builder
 	add(len(q.PullRequests) > 0, builder.In("pull_request", q.PullRequests))
 	add(len(q.Commits) > 0, builder.In(commit, q.Commits))
 	add(q.Cron != "", builder.Eq{"cron": q.Cron})
+	add(len(q.Statuses) > 0 && !slices.Contains(q.Statuses, model.StatusSuccess), builder.In("status", q.Statuses))
+	if q.Branch != "" {
+		// the default one, say
+		wide = append(wide, builder.Eq{"branch": q.Branch})
+	}
 	if slices.Contains(q.Statuses, model.StatusSuccess) {
 		wide = append(wide, builder.In("status", q.Statuses))
-	} else {
-		add(len(q.Statuses) > 0, builder.In("status", q.Statuses))
 	}
 	return narrow, wide
 }
@@ -299,21 +301,9 @@ const lastWindow = 1000
 // further back. What is often there is found at once so, and what is not
 // costs no more than these rows.
 func (s storage) idsOfLast(repoID int64, pulls, others []model.WebhookEvent, q *model.PipelineQuery) (ids []int64, ok bool, err error) {
-	// the numbers of a repo are in the order of the ids, with none of the
-	// other repos between them
-	last := s.engine.Table(new(model.Pipeline)).Where(builder.Eq{"repo_id": repoID})
-	if q.Before > 0 {
-		last = last.And(builder.Eq{"id": q.Before}).Select("number - 1")
-	} else {
-		last = last.Select("MAX(number)")
-	}
-	var top int64
-	if _, err := last.Get(&top); err != nil {
-		return nil, false, err
-	}
-	if top == 0 {
-		// no pipelines, or the one the page is before is deleted
-		return nil, false, nil
+	top, err := s.lastNumber(repoID, q.Before)
+	if err != nil || top == 0 {
+		return nil, true, err
 	}
 
 	window, windowArgs, err := builder.ToSQL(builder.Eq{"repo_id": repoID}.And(builder.Lte{"number": top}, builder.Gt{"number": top - lastWindow}))
@@ -341,109 +331,114 @@ func (s storage) idsOfLast(repoID int64, pulls, others []model.WebhookEvent, q *
 	return ids, len(ids) == q.Limit || top <= lastWindow, err
 }
 
+// lastNumber is the number of the newest pipeline of the repo, or of the
+// newest before the id, which may be of another repo or deleted; 0 if none.
+// The numbers of a repo are in the order of the ids, with none of the other
+// repos between them.
+func (s storage) lastNumber(repoID, before int64) (number int64, err error) {
+	numbers := func() *xorm.Session {
+		return s.engine.Table(new(model.Pipeline)).Where(builder.Eq{"repo_id": repoID})
+	}
+	if before == 0 {
+		_, err = numbers().Select("MAX(number)").Get(&number)
+		return number, err
+	}
+	if ok, err := numbers().And(builder.Eq{"id": before}).Select("number - 1").Get(&number); err != nil || ok {
+		return number, err
+	}
+	// by the index of the numbers alone, down to the id
+	_, err = numbers().And(builder.Lt{anyID: before}).Select("number").Desc("number").Limit(1).Get(&number)
+	return number, err
+}
+
 // idsOfBranchesWith are the ids of the page of pipelinesOfBranchesWith,
 // newest first, of all the pipelines of the repo.
 func (s storage) idsOfBranchesWith(repoID int64, pulls, others []model.WebhookEvent, q *model.PipelineQuery) ([]int64, error) {
-	partOfPulls := len(pulls) > 0 && len(pulls) < len(pullEvents)
+	// the newest of the pull requests, by their source, and of the others
+	newest := func(limit int, find func(column string, events []model.WebhookEvent) ([]int64, error)) ([]int64, error) {
+		var ids []int64
+		if len(pulls) > 0 {
+			// only a pull request has a source
+			found, err := find("source_branch", nil)
+			if err != nil {
+				return nil, err
+			}
+			ids = found
+		}
+		if len(others) > 0 {
+			found, err := find("branch", others)
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, found...)
+		}
+		slices.SortFunc(ids, func(a, b int64) int { return cmp.Compare(b, a) })
+		return ids[:min(len(ids), limit)], nil
+	}
+
 	narrow, wide := s.pipelineFilters(q)
-	if len(narrow)+len(wide) > 0 || partOfPulls {
-		if partOfPulls {
-			// the index of the sources does not tell the events of a pull
-			// request, of which few but EventPull are
-			event := builder.In("event", q.Events)
-			if slices.Contains(pulls, model.EventPull) || len(others) > 0 {
-				wide = append(wide, event)
-			} else {
-				narrow = append(narrow, event)
-			}
+	if len(pulls) > 0 && len(pulls) < len(pullEvents) {
+		// the index of the sources does not tell the events of a pull
+		// request, of which few but EventPull are
+		event := builder.In("event", q.Events)
+		if slices.Contains(pulls, model.EventPull) || len(others) > 0 {
+			wide = append(wide, event)
+		} else {
+			narrow = append(narrow, event)
 		}
-		if len(wide) > 0 {
-			// most of the pipelines, or many: to look at the newest of the
-			// others' takes less than to intersect them
-			ids, err := s.newestIDsOfAll(repoID, len(pulls) > 0, others, narrow, nil, q, lastWindow)
-			if err != nil || len(ids) == 0 {
-				return nil, err
-			}
-			var found []int64
-			if err := s.engine.Table(new(model.Pipeline)).Cols("id").Where(builder.In("id", ids).And(wide...)).
-				Desc("id").Limit(q.Limit).Find(&found); err != nil {
-				return nil, err
-			}
-			if len(found) == q.Limit || len(ids) < lastWindow {
-				return found, nil
-			}
-		}
-		return s.newestIDsOfAll(repoID, len(pulls) > 0, others, narrow, wide, q, q.Limit)
 	}
-	var ids []int64
-	if len(pulls) > 0 {
-		// only a pull request has a source
-		found, err := s.newestIDsByName(repoID, "source_branch", nil, q)
-		if err != nil {
+	if len(narrow)+len(wide) == 0 {
+		return newest(q.Limit, func(column string, events []model.WebhookEvent) ([]int64, error) {
+			return s.newestIDsByName(repoID, column, events, q)
+		})
+	}
+	if len(wide) > 0 {
+		// most of the pipelines, or many: to look at the newest of the
+		// others' takes less than to intersect them
+		ids, err := newest(lastWindow, func(column string, events []model.WebhookEvent) ([]int64, error) {
+			return s.newestIDsOfAll(repoID, column, events, narrow, q, lastWindow)
+		})
+		if err != nil || len(ids) == 0 {
 			return nil, err
 		}
-		ids = found
-	}
-	if len(others) > 0 {
-		found, err := s.newestIDsByName(repoID, "branch", others, q)
-		if err != nil {
+		var found []int64
+		if err := s.engine.Table(new(model.Pipeline)).Cols("id").Where(builder.In("id", ids).And(wide...)).
+			Desc("id").Limit(q.Limit).Find(&found); err != nil {
 			return nil, err
 		}
-		ids = append(ids, found...)
+		if len(found) == q.Limit || len(ids) < lastWindow {
+			return found, nil
+		}
+		// not so wide here
+		narrow = append(narrow, wide...)
 	}
-	slices.SortFunc(ids, func(a, b int64) int { return cmp.Compare(b, a) })
-	return ids[:min(len(ids), q.Limit)], nil
+	return newest(q.Limit, func(column string, events []model.WebhookEvent) ([]int64, error) {
+		return s.newestIDsOfAll(repoID, column, events, narrow, q, q.Limit)
+	})
 }
 
 // newestIDsOfAll are the ids of the newest pipelines of the repo, limit at
-// most, that have q.BranchContains in their source (of a pull request) or
-// their branch (of the others, of these events), and that each of the
-// filters selects.
+// most, that have q.BranchContains in the column, of the events (any if
+// none), and that each of the filters selects.
 //
 // Each condition is a read of its index alone, and the database intersects
 // them: a join, or a subquery, MariaDB may turn into reads of the wide rows
-// by id, and to get the ids here takes longer than to find them. The narrow
-// filters go first and the wide ones last: the first is what is kept.
-func (s storage) newestIDsOfAll(repoID int64, pulls bool, others []model.WebhookEvent, narrow, wide []builder.Cond, q *model.PipelineQuery, limit int) ([]int64, error) {
-	var args []any
-	selectIDs := func(conds ...builder.Cond) (string, error) {
-		where, whereArgs, err := builder.ToSQL(pipelineRange(repoID, q, anyID).And(conds...))
+// by id, and to get the ids here takes longer than to find them. The first
+// of them is what MariaDB keeps, in a table of its own: the filters, which
+// select less than the names do, go before them.
+func (s storage) newestIDsOfAll(repoID int64, column string, events []model.WebhookEvent, filters []builder.Cond, q *model.PipelineQuery, limit int) ([]int64, error) {
+	var (
+		parts []string
+		args  []any
+	)
+	for _, cond := range append(slices.Clone(filters), s.nameContains(column, q.BranchContains).And(eventsCond(events))) {
+		where, whereArgs, err := builder.ToSQL(pipelineRange(repoID, q, anyID).And(cond))
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, "SELECT "+anyID+" AS id FROM pipelines WHERE "+where)
 		args = append(args, whereArgs...)
-		return "SELECT " + anyID + " AS id FROM pipelines WHERE " + where, err
 	}
-
-	var parts []string
-	for _, filter := range narrow {
-		part, err := selectIDs(filter)
-		if err != nil {
-			return nil, err
-		}
-		parts = append(parts, part)
-	}
-	var named []string
-	if pulls {
-		part, err := selectIDs(s.nameContains("source_branch", q.BranchContains))
-		if err != nil {
-			return nil, err
-		}
-		named = append(named, part)
-	}
-	if len(others) > 0 {
-		part, err := selectIDs(s.nameContains("branch", q.BranchContains), eventsCond(others))
-		if err != nil {
-			return nil, err
-		}
-		named = append(named, part)
-	}
-	parts = append(parts, "SELECT id FROM ("+strings.Join(named, " UNION ALL ")+") AS named")
-	for _, filter := range wide {
-		part, err := selectIDs(filter)
-		if err != nil {
-			return nil, err
-		}
-		parts = append(parts, part)
-	}
-
 	var ids []int64
 	query := strings.Join(parts, " INTERSECT ") + fmt.Sprintf(" ORDER BY id DESC LIMIT %d", limit)
 	return ids, s.engine.SQL(query, args...).Find(&ids)
