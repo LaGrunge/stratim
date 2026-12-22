@@ -315,15 +315,15 @@ type firstCause struct {
 }
 
 // findFirstCause looks for the first cause of the step in its log for
-// CauseBudget at most; one not found then is the one found before, if the
-// server found one.
+// CauseBudget at most; of one not found then, or of a log not read through
+// then, it is the one found before, if the server found one: it had longer.
 func (env *Env) findFirstCause(ctx context.Context, step *view.StepView) *firstCause {
 	ctx, cancel := context.WithTimeout(ctx, CauseBudget)
 	defer cancel()
 	f := &firstCause{stepID: step.ID}
 	r, err := env.Backend.Explain(ctx, step.ID)
 	switch {
-	case err != nil && step.Cause != nil:
+	case step.Cause != nil && (err != nil || !r.Whole):
 		f.stored = step.Cause
 	case err != nil:
 		f.none = fmt.Sprintf("not found now (%s)", strings.SplitN(ErrorText(err), ":", 2)[0])

@@ -210,15 +210,15 @@ func TestTestHistory(t *testing.T) {
 	assert.Empty(t, history(12, "ubuntu", "gtest", 10), "no run of the framework up to the step")
 }
 
-// A step with no result of a test: it passed there if the durations have
-// it, and is not known to have run if they do not, if the log lists only
+// A step with no result of a test: it passed there if the names that passed
+// have it, and is not known to have run if they do not, if the log lists only
 // what failed, or if the package failed whole. A test is told by its
 // subtests, and names are compared as they are.
 func TestTestHistoryNotPassed(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult))
 	defer closer()
 	id := int64(0)
-	read := func(unlisted bool, durations string, results ...*model.TestResult) {
+	read := func(unlisted bool, passed []string, results ...*model.TestResult) {
 		id++
 		_, err := store.engine.Insert(&model.Pipeline{ID: id, RepoID: 7, Number: id},
 			&model.Step{ID: id, PipelineID: id, PPID: 1, PID: 2, UUID: fmt.Sprint("s", id), Name: "unit"})
@@ -226,25 +226,32 @@ func TestTestHistoryNotPassed(t *testing.T) {
 		for _, r := range results {
 			r.PipelineID, r.RepoID, r.Framework = id, 7, "gotest"
 		}
+		var names []byte
+		if passed != nil {
+			names = []byte{}
+		}
+		for _, name := range passed {
+			names = append(names, model.TestNameHash(name)...)
+		}
 		require.NoError(t, store.StepTestsSave(t.Context(), id, []*model.StepTests{{
-			PipelineID: id, RepoID: 7, Framework: "gotest", PassedUnlisted: unlisted, Durations: []byte(durations),
+			PipelineID: id, RepoID: 7, Framework: "gotest", PassedUnlisted: unlisted, PassedNames: names,
 		}}, results))
 	}
 	failed := func(name string, line int) *model.TestResult {
 		return &model.TestResult{Name: name, Status: model.TestFailed, Line: line, Runs: 1}
 	}
-	read(false, `{"ci/a.TestParse":3}`)                                                                             // 1
-	read(false, `{"ci/a.TestOther":3}`)                                                                             // 2: not run
-	read(true, `{}`)                                                                                                // 3: not listed
-	read(true, `{"ci/a.TestParse":3}`)                                                                              // 4: listed by one run
-	read(false, `{"ci/b.TestB":1}`, failed("ci/a", 9))                                                              // 5: not built
-	read(false, `{"ci/a.TestParse/host":1}`)                                                                        // 6: its subtest passed
-	read(false, `{"ci/a.TestParse/host":1}`, failed("ci/a.TestParse/port/x", 12), failed("ci/a.TestParse/zone", 5)) // 7
-	read(false, `{"ci/a.TESTPARSE":3,"ci/a.TestParse2":3}`, failed("ci/a.testparse", 4), failed("ci/a.testParse/x", 4), failed("CI/A", 1))
-	read(false, `{}`, &model.TestResult{Name: "ci/a.TestParse/x", Status: model.TestFlaky, Line: 2}, failed("ci/a.TestParse_y/x", 3)) // 9
-	read(false, "")                                                                                                                   // 10: durations not kept
-	read(true, "")                                                                                                                    // 11
-	read(false, `{"ci/a.TestParse/<b>":3}`)                                                                                           // 12: escaped in JSON
+	read(false, []string{"ci/a.TestParse"})                                                                                               // 1
+	read(false, []string{"ci/a.TestOther"})                                                                                               // 2: not run
+	read(true, []string{})                                                                                                                // 3: not listed
+	read(true, []string{"ci/a.TestParse"})                                                                                                // 4: listed by one run
+	read(false, []string{"ci/b.TestB"}, failed("ci/a", 9))                                                                                // 5: not built
+	read(false, []string{"ci/a.TestParse", "ci/a.TestParse/host"})                                                                        // 6: its subtest passed
+	read(false, []string{"ci/a.TestParse", "ci/a.TestParse/host"}, failed("ci/a.TestParse/port/x", 12), failed("ci/a.TestParse/zone", 5)) // 7
+	read(false, []string{"ci/a.TESTPARSE", "ci/a.TestParse2"}, failed("ci/a.testparse", 4), failed("ci/a.testParse/x", 4), failed("CI/A", 1))
+	read(false, []string{}, &model.TestResult{Name: "ci/a.TestParse/x", Status: model.TestFlaky, Line: 2}, failed("ci/a.TestParse_y/x", 3)) // 9
+	read(false, nil)                                                                                                                        // 10: read before the names were kept
+	read(true, nil)                                                                                                                         // 11
+	read(false, []string{}, failed("ci/a.TestParse/a", 8), &model.TestResult{Name: "ci/a.TestParse/b", Status: model.TestFlaky, Line: 2})   // 12: failed is told, flaky before it or not
 
 	history := func(name string) []string {
 		runs, err := store.TestHistory(model.TestHistoryKey{
@@ -259,10 +266,36 @@ func TestTestHistoryNotPassed(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"1 passed 0", "2 unknown 0", "3 unknown 0", "4 passed 0", "5 unknown 0", "6 passed 0", "7 failed 5", "8 unknown 0",
-		"9 flaky 2", "10 passed 0", "11 unknown 0", "12 passed 0",
+		"9 flaky 2", "10 passed 0", "11 unknown 0", "12 failed 8",
 	}, history("ci/a.TestParse"))
 	got := history("ci/a.TestParse/Host")
 	assert.Equal(t, []string{"6 unknown 0", "7 unknown 0"}, got[5:7], "/host is another test")
 	assert.Equal(t, "6 passed 0", history("ci/a.TestParse/host")[5])
 	assert.Equal(t, "7 failed 12", history("ci/a.TestParse/port")[6])
+}
+
+// The failed subtests of one run do not take the place of those of another.
+func TestTestHistoryManySubtests(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult))
+	defer closer()
+	for id := int64(1); id <= 100; id++ {
+		_, err := store.engine.Insert(&model.Pipeline{ID: id, RepoID: 7, Number: id},
+			&model.Step{ID: id, PipelineID: id, PPID: 1, PID: 2, UUID: fmt.Sprint("s", id), Name: "unit"})
+		require.NoError(t, err)
+		results := make([]*model.TestResult, 150)
+		for i := range results {
+			results[i] = &model.TestResult{PipelineID: id, RepoID: 7, Framework: "gotest", Name: fmt.Sprintf("ci/a.TestA/%d", i), Status: model.TestFailed, Line: 200 - i, Runs: 1}
+		}
+		require.NoError(t, store.StepTestsSave(t.Context(), id,
+			[]*model.StepTests{{PipelineID: id, RepoID: 7, Framework: "gotest", PassedNames: []byte{}}}, results))
+	}
+	runs, err := store.TestHistory(model.TestHistoryKey{
+		RepoID: 7, StepID: 100, StepName: "unit", Framework: "gotest", Name: "ci/a.TestA", Subtests: "ci/a.TestA/",
+	}, 100)
+	require.NoError(t, err)
+	require.Len(t, runs, 100)
+	for _, r := range runs {
+		assert.Equal(t, model.TestFailed, r.Status, r.Number)
+		assert.Equal(t, 51, r.Line)
+	}
 }

@@ -312,8 +312,10 @@ func mtr(in *Input) *Cause {
 		if passedOnRetry(in, i) {
 			continue
 		}
-		if flaky[mtrTest(l.Text)] {
-			continue // the lines looked at lack the retry
+		// the lines looked at may lack the retry; of a test the run lists as
+		// failing there was none, though a later run may have passed it
+		if len(failing) == 0 && flaky[mtrTest(l.Text)] {
+			continue
 		}
 		first = i
 		break
@@ -357,10 +359,13 @@ func mtr(in *Input) *Cause {
 }
 
 // passedOnRetry tells whether the MTR test that failed at line i passed when
-// it was run again.
+// it was run again, in the same run of MTR.
 func passedOnRetry(in *Input, i int) bool {
 	test := mtrTest(in.Lines[i].Text)
 	for _, l := range in.Lines[i+1:] {
+		if mtrRunStart(l.Text) || strings.HasPrefix(l.Text, "Completed: ") {
+			return false
+		}
 		if strings.Contains(l.Text, "[ retry-pass ]") && mtrTest(l.Text) == test {
 			return true
 		}

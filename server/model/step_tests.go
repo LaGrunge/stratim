@@ -14,7 +14,11 @@
 
 package model
 
-import "xorm.io/xorm/schemas"
+import (
+	"hash/fnv"
+
+	"xorm.io/xorm/schemas"
+)
 
 // StepTests are the tests a framework ran in a step, as its log tells
 // them: counted, the durations of those that passed kept together, and a
@@ -41,6 +45,10 @@ type StepTests struct {
 	DurationMS int64 `xorm:"'duration_ms'"`
 	// Durations are those of the tests that passed, JSON: {"name": ms}.
 	Durations []byte `xorm:"LONGBLOB 'durations'"`
+	// PassedNames has a TestNameHash of each test that passed, and of the
+	// groups it is in: the history of a test is found by it, without the
+	// names. Null of a step read before it was kept.
+	PassedNames []byte `xorm:"LONGBLOB 'passed_names'"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `xorm:"'truncated'"`
 	// PassedUnlisted tells that the log does not list all the tests that
@@ -62,6 +70,13 @@ func (StepTests) TableIndices() []*schemas.Index {
 	idx := schemas.NewIndex("step_tests_history", schemas.IndexType)
 	idx.AddColumn("repo_id", "framework", "step_name", "workflow", "step_id")
 	return []*schemas.Index{idx}
+}
+
+// TestNameHash is what PassedNames has of a test: 8 bytes.
+func TestNameHash(name string) []byte {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(name))
+	return h.Sum(nil)
 }
 
 // TestStatus is how a test ended.
@@ -132,10 +147,9 @@ type TestRun struct {
 	StepID     int64
 	PipelineID int64
 	Number     int64
-	// Status is TestPassed when the step has no row of the test and its
-	// durations have it, or are not kept; TestUnknown when they do not
-	// have it, the log does not list the tests that passed, or its package
-	// failed whole.
+	// Status is TestPassed when the step has no result of the test and
+	// tells that it passed, TestUnknown when it does not tell: its package
+	// failed whole, or the log lists only the tests that failed.
 	Status TestStatus
 	Runs   int
 	Line   int

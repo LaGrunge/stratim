@@ -200,10 +200,26 @@ func TestKept(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, tests, 1)
 	assert.JSONEq(t, `{"main.a":10}`, string(tests[0].Durations))
+	assert.Equal(t, model.TestNameHash("main.a"), tests[0].PassedNames)
 	require.Len(t, results, 1)
 	assert.Equal(t, model.TestFlaky, results[0].Status)
 
 	_, _, err = kept([]*testparse.Report{{Framework: "x", Results: []testparse.Result{{Name: "a", Status: "timeout"}}}},
 		&model.Pipeline{}, &model.Step{}, 0)
 	assert.True(t, jobs.IsPermanent(err), "a status not kept is a bug of a parser: %v", err)
+}
+
+// The names that passed have the tests the subtests are of, once.
+func TestKeptPassedNames(t *testing.T) {
+	passed := func(name string) testparse.Result { return testparse.Result{Name: name, Status: testparse.Passed} }
+	tests, _, err := kept([]*testparse.Report{{Framework: "gotest", Results: []testparse.Result{
+		passed("ci/a.TestA/x/1"), passed("ci/a.TestA/x/2"), {Name: "ci/a.TestA/y", Status: testparse.Failed},
+	}}, {Framework: "gotest"}}, &model.Pipeline{}, &model.Step{}, 0)
+	require.NoError(t, err)
+	var want []byte
+	for _, name := range []string{"ci/a.TestA/x/1", "ci/a.TestA", "ci/a.TestA/x", "ci/a.TestA/x/2"} {
+		want = append(want, model.TestNameHash(name)...)
+	}
+	assert.Equal(t, want, tests[0].PassedNames)
+	assert.NotNil(t, tests[1].PassedNames, "none passed: known, not null")
 }

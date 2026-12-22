@@ -300,6 +300,18 @@ func TestStatusCauseFoundBefore(t *testing.T) {
 		"title| --- FAIL: TestWaitTimeout (0.02s)\nnext: ci_log step=9912 around=cause · ci_explain step=9915")
 }
 
+// Of a log not read through now, the cause found before is told, from more of
+// it; without one, that of what was read.
+func TestStatusCauseOfALogReadInPart(t *testing.T) {
+	h := newHarness(t)
+	h.backend.causes[9912].Whole = false
+	h.backend.causes[9912].Causes[0].Title = "found in a part"
+	text := h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77})
+	assert.Contains(t, text, "first cause, step 9912 line 1480 · go-test · high ("+DataNote+"):\ntitle| --- FAIL: TestWaitTimeout (0.02s)\n")
+	h.backend.pipelines[0].FailedSteps[0].Cause = nil
+	assert.Contains(t, h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77}), "title| found in a part\n")
+}
+
 // A log the server cannot find: the cause found before, at no line, else
 // why there is none.
 func TestStatusCauseNotFound(t *testing.T) {

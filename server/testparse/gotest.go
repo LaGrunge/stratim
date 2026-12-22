@@ -111,11 +111,11 @@ type goTest struct {
 	name string
 	// status is empty until the test ends
 	status Status
-	// running tells one started and not ended or paused
-	running bool
-	runs    int
-	ms      int64
-	line    int
+	// running tells one started and not ended or paused, live one not ended
+	running, live bool
+	runs          int
+	ms            int64
+	line          int
 	// message is the best line for why it failed, as rank tells, said the
 	// last one: the reason of a skip
 	message, said goNote
@@ -143,9 +143,13 @@ type goRun struct {
 	// the line of the last one
 	failed   *goTest
 	failedAt int
+	// live counts the tests, not subtests, that started and did not end
+	live int
 	// finished tells that the tests ran to their end: FAIL or PASS alone
-	// on its line
+	// on its line, and no test after it; unended is the line before that
+	// ends so, a last output without its end before it
 	finished bool
+	unended  int
 	block    goBlock
 	crash    goCrash
 	// race is the first data race not told by a test yet, raceFunc the
@@ -197,6 +201,9 @@ var (
 	goAction    = []byte(`"Action":"`)
 	goFile      = []byte(".go:")
 	goGoroutine = []byte("goroutine ")
+	goPanicked  = []byte("panic: ")
+	goFatal     = []byte("fatal error: ")
+	goRunning   = []byte("\trunning tests:")
 	goDataRace  = []byte("WARNING: DATA RACE")
 )
 
@@ -265,8 +272,7 @@ func (p *gotest) frame(text []byte) bool {
 	}
 	r.listed = true
 	if t := p.test(r, string(name), false); t != nil {
-		r.started(t)
-		t.running = string(word) != "PAUSE"
+		r.started(t, string(word) != "PAUSE")
 		if t.running {
 			r.open, r.indent, r.until = t, 0, math.MaxInt
 		}
@@ -377,25 +383,35 @@ func spaces(s []byte) int {
 }
 
 // next is told of a line about another test: what was read of the one
-// before ends, and a panic before it did not end the tests.
+// before ends, and a panic, or FAIL alone, before it did not end the tests.
 func (r *goRun) next() {
 	r.endBlock()
+	r.finished, r.unended = false, 0
 	if r.crash.line > 0 {
 		r.crash = goCrash{}
 	}
 }
 
-// started is told of a test that runs, or ran on: a panic after it is not of
-// the one that failed before.
-func (r *goRun) started(t *goTest) {
+// started is told of a test that runs, or ran on, or paused: a panic after it
+// is not of the one that failed before.
+func (r *goRun) started(t *goTest, running bool) {
 	if r.failed != t {
 		r.failed = nil
+	}
+	t.running = running
+	if !t.live && strings.IndexByte(t.name, '/') < 0 {
+		t.live = true
+		r.live++
 	}
 }
 
 // end is the end of a run of a test, the line n told it.
 func (r *goRun) end(t *goTest, status Status, secs float64, n int) {
 	t.running = false
+	if t.live {
+		t.live = false
+		r.live--
+	}
 	if status != Skipped {
 		t.runs++
 	}
@@ -525,10 +541,7 @@ func message(text []byte) string {
 // output reads a line the tests of the package printed; isError tells one
 // known to be of t.Error or t.Fatal.
 func (r *goRun) output(n int, text []byte, isError bool) {
-	if endsTests(text) {
-		// a panic before it was printed, not one that ended the tests
-		r.endBlock()
-		r.crash, r.finished = goCrash{}, true
+	if c := text[len(text)-1]; (c == 'L' || c == 'S' || r.unended > 0) && r.ending(n, text) {
 		return
 	}
 	if r.crash.line > 0 {
@@ -539,14 +552,19 @@ func (r *goRun) output(n int, text []byte, isError bool) {
 	}
 	switch text[0] {
 	case 'p', 'f':
-		if bytes.HasPrefix(text, []byte("panic: ")) || bytes.HasPrefix(text, []byte("fatal error: ")) {
-			r.endBlock()
-			r.crash = goCrash{goNote: goNote{n, message(text)}, in: r.open}
-			if r.failed != nil && r.failed.message.line == 0 {
-				r.crash.after = r.failed
-			}
-			r.crash.timeout = strings.HasPrefix(r.crash.text, "panic: test timed out")
+		if bytes.HasPrefix(text, goPanicked) || bytes.HasPrefix(text, goFatal) {
+			r.crashes(n, text)
 			return
+		}
+	case 'g', '\t':
+		// a panic after output without its end: "working...panic: boom"
+		if r.lastLine > 0 && n <= r.lastLine+2 && (bytes.HasPrefix(text, goGoroutine) || bytes.Equal(text, goRunning)) {
+			i := max(bytes.Index(r.last, goPanicked), bytes.Index(r.last, goFatal))
+			if i > 0 {
+				r.crashes(r.lastLine, r.last[i:])
+				r.crash.read(text)
+				return
+			}
 		}
 	case 'W':
 		if bytes.Equal(text, goDataRace) && (r.race.line == 0 || r.raceTold) {
@@ -564,12 +582,62 @@ func (r *goRun) output(n int, text []byte, isError bool) {
 	r.lastText(n, text)
 }
 
+// crashes keeps the first line of a panic, or of a fatal error.
+func (r *goRun) crashes(n int, text []byte) {
+	r.endBlock()
+	r.crash = goCrash{goNote: goNote{n, message(text)}, in: r.open}
+	if r.failed != nil && r.failed.message.line == 0 {
+		r.crash.after = r.failed
+	}
+	r.crash.timeout = strings.HasPrefix(r.crash.text, "panic: test timed out")
+}
+
+// ending reads a line that may be the end of the tests: true if it is PASS or
+// FAIL alone.
+func (r *goRun) ending(n int, text []byte) bool {
+	switch word := lastWord(text); {
+	case word == "":
+		if !ofGoTest(text) {
+			r.unended = 0
+		}
+	case endsTests(text):
+		// a panic before it was printed, not one that ended the tests
+		r.endBlock()
+		r.crash, r.unended = goCrash{}, 0
+		r.finished = r.mayFinish(word)
+		return true
+	case r.mayFinish(word):
+		r.unended = n
+	}
+	return false
+}
+
+// lastWord is PASS or FAIL if the line ends on it.
+func lastWord(text []byte) string {
+	for _, word := range []string{"FAIL", "PASS"} {
+		if bytes.HasSuffix(text, []byte(word)) {
+			return word
+		}
+	}
+	return ""
+}
+
+// mayFinish tells whether PASS or FAIL can be the end of the tests of the
+// run: not while one of them runs, and not PASS once one failed. A process a
+// test started, as the test binary again, prints them too.
+func (r *goRun) mayFinish(word string) bool {
+	return r.live == 0 && (word == "FAIL" || r.failedAt == 0)
+}
+
+// ofGoTest tells a line go test prints between the end of the tests and the
+// line of the package.
+func ofGoTest(text []byte) bool {
+	return bytes.HasPrefix(text, []byte("exit status ")) || bytes.HasPrefix(text, []byte("coverage: "))
+}
+
 // endsTests tells the line the tests of a package end on, PASS or FAIL
 // alone, after the log of a server without its end too.
 func endsTests(text []byte) bool {
-	if c := text[len(text)-1]; c != 'L' && c != 'S' {
-		return false
-	}
 	if text[0] == '{' {
 		text = text[bytes.LastIndexByte(text, '}')+1:]
 	}
@@ -623,8 +691,6 @@ func (r *goRun) testLine(n int, text []byte, isError bool) bool {
 		said = bytes.TrimSpace(said)
 		rank := rankLogged
 		switch {
-		case isError:
-			rank = rankError
 		case bytes.Equal(said, []byte("race detected during execution of test")):
 			if r.race.line > 0 && !r.raceTold {
 				r.raceTold = true
@@ -632,6 +698,8 @@ func (r *goRun) testLine(n int, text []byte, isError bool) bool {
 				t.take(r.race, rankError)
 				return true
 			}
+			rank = rankError
+		case isError:
 			rank = rankError
 		case len(said) > 0 && looksLikeAssertion(said):
 			rank = rankLikely
@@ -777,7 +845,7 @@ func (c *goCrash) read(text []byte) {
 	switch {
 	case bytes.HasPrefix(text, goGoroutine):
 		c.trace, c.listing = true, false
-	case c.timeout && bytes.Equal(text, []byte("\trunning tests:")):
+	case c.timeout && bytes.Equal(text, goRunning):
 		c.listing = true
 	case c.listing && bytes.HasPrefix(text, []byte("\t\t")):
 		if name, _, ok := bytes.Cut(text[2:], []byte(" (")); ok && isGoTest(name) && len(c.stopped) < goMaxNames {
@@ -861,6 +929,9 @@ func (r *goRun) exited(n int) bool {
 		if !t.running {
 			continue
 		}
+		if top := r.tests[t.name[:max(strings.IndexByte(t.name, '/'), 0)]]; top != nil && !top.live {
+			continue // it ended with the test it is a subtest of
+		}
 		found = true
 		note := goNote{n, "the tests ended before it did"}
 		switch {
@@ -882,6 +953,13 @@ func (r *goRun) exited(n int) bool {
 // endRun keeps the tests of a run of the package that ended at the line n.
 func (p *gotest) endRun(r *goRun, pkg string, failed bool, n int) {
 	r.endBlock()
+	if r.unended > 0 {
+		// "output without its end" + "FAIL": the end of the tests, no reason
+		r.finished, r.crash = true, goCrash{}
+		if r.lastLine == r.unended {
+			r.last, r.lastLine = r.last[:0], 0
+		}
+	}
 	// unnamed tells that a test the log does not name ended the process
 	// after another failed
 	unnamed := false
@@ -1026,10 +1104,8 @@ type goEvent struct {
 // event reads a line of -json, its action from action on; false if it is
 // another line of JSON.
 func (p *gotest) event(n int, text, action []byte) bool {
-	for _, none := range []string{`pause"`, `cont"`, `start"`} {
-		if bytes.HasPrefix(action, []byte(none)) {
-			return true
-		}
+	if bytes.HasPrefix(action, []byte(`start"`)) {
+		return true
 	}
 	var e goEvent
 	if json.Unmarshal(text, &e) != nil || (e.Package == "" && e.ImportPath == "") {
@@ -1066,10 +1142,9 @@ func (p *gotest) event(n int, text, action []byte) bool {
 		return true
 	}
 	switch e.Action {
-	case "run":
+	case "run", "cont", "pause":
 		r.next()
-		r.started(t)
-		t.running = true
+		r.started(t, e.Action != "pause")
 	case "output":
 		p.testOutput(r, t, &e, n)
 	case "pass":
@@ -1086,9 +1161,6 @@ func (p *gotest) event(n int, text, action []byte) bool {
 func (p *gotest) testOutput(r *goRun, t *goTest, e *goEvent, n int) {
 	if strings.HasPrefix(e.Output, "=== ") || strings.HasPrefix(e.Output, "--- ") {
 		r.next()
-		if strings.HasPrefix(e.Output, "=== ") {
-			r.started(t)
-		}
 		if t.line == 0 && strings.HasPrefix(e.Output, "--- FAIL") {
 			t.line = n
 		}

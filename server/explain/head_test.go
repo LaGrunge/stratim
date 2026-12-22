@@ -351,6 +351,26 @@ func TestExplainMTRRetryOfTheWholeLog(t *testing.T) {
 	}
 }
 
+// A test a run of MTR lists as failing is the cause, though a later run with
+// other flags passed it, on a retry too.
+func TestExplainMTRFailedThenPassedInALaterRun(t *testing.T) {
+	for name, later := range map[string]string{
+		"passed":   "main.a                                   w1 [ pass ]     12\n",
+		"on retry": "main.a                                   w1 [ fail ]\nmain.a                                   w1 [ retry-pass ]     12\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := "./mtr --suite=main\nmain.a                                   w1 [ fail ]\nmysqltest: At line 3: query failed\n" +
+				"main.a                                   w1 [ retry-fail ]\nCompleted: Failed 2/2 tests, 0.00% were successful.\n\n" +
+				"Failing test(s): main.a\n./mtr --suite=main --ps-protocol\n" + later + "Completed: All 1 tests were successful.\n"
+			r, err := New(newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), Options{}).Explain(t.Context(), failedStep(1))
+			require.NoError(t, err)
+			assert.Equal(t, "mtr", r.Causes[0].Kind)
+			assert.Equal(t, 2, r.Causes[0].Line)
+			assert.Equal(t, High, r.Causes[0].Confidence)
+		})
+	}
+}
+
 // The excerpt has the assertion, whatever a helper logged before it from
 // the same place, and far from the result too.
 func TestExplainGoTestExcerpt(t *testing.T) {

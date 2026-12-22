@@ -154,9 +154,11 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 		c := rep.Count()
 		durations := make(map[string]int64, c.Passed)
 		size := 0
+		names := newPassedNames(rep.Framework, c.Passed)
 		for i := range rep.Results {
 			res := &rep.Results[i]
 			if res.Status == testparse.Passed {
+				names.add(res.Name)
 				if size += len(res.Name) + durationBytes; size <= maxDurationsBytes {
 					durations[res.Name] = res.DurationMS
 				}
@@ -179,11 +181,46 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 		tests = append(tests, &model.StepTests{
 			StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Framework: rep.Framework,
 			Total: c.Total, Passed: c.Passed, Failed: c.Failed, Flaky: c.Flaky, Skipped: c.Skipped, Disabled: c.Disabled,
-			DurationMS: c.DurationMS, Durations: data, Truncated: rep.Truncated,
+			DurationMS: c.DurationMS, Durations: data, PassedNames: names.hashes, Truncated: rep.Truncated,
 			PassedUnlisted: rep.PassedUnlisted, Created: now,
 		})
 	}
 	return tests, results, nil
+}
+
+// passedNames gathers the PassedNames of a step.
+type passedNames struct {
+	hashes []byte
+	groups map[string]bool
+	gotest bool
+}
+
+func newPassedNames(framework string, tests int) *passedNames {
+	size := len(model.TestNameHash(""))
+	return &passedNames{hashes: make([]byte, 0, tests*size), groups: make(map[string]bool), gotest: framework == testparse.GoTest}
+}
+
+// add adds a test, and the tests of go test it is a subtest of: a test with
+// subtests is no result itself.
+func (p *passedNames) add(name string) {
+	p.hashes = append(p.hashes, model.TestNameHash(name)...)
+	if !p.gotest {
+		return
+	}
+	pkg, test, _ := testparse.CutGoTest(name)
+	for i := range len(test) {
+		if test[i] != '/' {
+			continue
+		}
+		group := test[:i]
+		if pkg != "" {
+			group = pkg + "." + group
+		}
+		if !p.groups[group] {
+			p.groups[group] = true
+			p.hashes = append(p.hashes, model.TestNameHash(group)...)
+		}
+	}
 }
 
 // statusOf is the status a result of a test that did not pass is kept with.

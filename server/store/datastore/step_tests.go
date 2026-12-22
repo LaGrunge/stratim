@@ -16,9 +16,9 @@ package datastore
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
@@ -91,7 +91,7 @@ func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests []*model
 // without their durations.
 func (s storage) StepTestsOfStep(stepID int64) ([]*model.StepTests, error) {
 	rows := []*model.StepTests{}
-	err := s.engine.Omit("durations").Where("step_id = ?", stepID).Asc("framework").Find(&rows)
+	err := s.engine.Omit("durations", "passed_names").Where("step_id = ?", stepID).Asc("framework").Find(&rows)
 	return rows, err
 }
 
@@ -99,7 +99,7 @@ func (s storage) StepTestsOfStep(stepID int64) ([]*model.StepTests, error) {
 // without their durations.
 func (s storage) StepTestsOfPipeline(pipelineID int64) ([]*model.StepTests, error) {
 	rows := []*model.StepTests{}
-	err := s.engine.Omit("durations").Where("pipeline_id = ?", pipelineID).Asc("step_id", "framework").Find(&rows)
+	err := s.engine.Omit("durations", "passed_names").Where("pipeline_id = ?", pipelineID).Asc("step_id", "framework").Find(&rows)
 	return rows, err
 }
 
@@ -117,10 +117,6 @@ func (s storage) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, l
 	err := q.Asc("step_id", "id").Limit(limit).Find(&rows)
 	return rows, err
 }
-
-// maxSubtestRows are the most rows of failed subtests read for the history
-// of the test they are of.
-const maxSubtestRows = 10_000
 
 // TestHistory gives the runs of a test in the steps of the repo of the
 // same names, of the framework, up to the step, the newest first: at most
@@ -207,21 +203,29 @@ func (s storage) testHistoryResults(key model.TestHistoryKey, ids []int64, runs 
 		return told, nil
 	}
 
-	// a test is a result itself only if no subtest failed
-	var below []*model.TestResult
+	// a test is a result itself only if no subtest failed: of each step, the
+	// first that did; the name as it is, after LIKE found it by the index
+	exact := "SUBSTR(name, 1, ?) = ?"
+	if s.engine.Dialect().URI().DBType == schemas.MYSQL {
+		exact = "CAST(SUBSTR(name, 1, ?) AS BINARY) = ?"
+	}
+	var below []struct {
+		StepID int64            `xorm:"'step_id'"`
+		Status model.TestStatus `xorm:"'status'"`
+		Line   int              `xorm:"'line'"`
+		Runs   int              `xorm:"'runs'"`
+	}
 	pattern := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(key.Subtests) + "%"
-	if err := s.engine.Cols("step_id", "name", "status", "line", "runs").
+	if err := s.engine.Table("test_results").Select("step_id, status, MIN(line) AS line, MAX(runs) AS runs").
 		Where("repo_id = ? AND framework = ? AND name LIKE ? ESCAPE '!'", key.RepoID, key.Framework, pattern).
+		And(exact, utf8.RuneCountInString(key.Subtests), key.Subtests).
 		In("status", model.TestFailed, model.TestFlaky).In("step_id", ids).
-		Desc("step_id").Asc("line").Limit(maxSubtestRows).Find(&below); err != nil {
+		GroupBy("step_id, status").Find(&below); err != nil {
 		return nil, err
 	}
 	for _, r := range below {
 		run := runs[r.StepID]
-		if run == nil || !strings.HasPrefix(r.Name, key.Subtests) {
-			continue
-		}
-		if !told[r.StepID] || (run.Status != model.TestFailed && r.Status == model.TestFailed) {
+		if run != nil && (!told[r.StepID] || (run.Status != model.TestFailed && r.Status == model.TestFailed)) {
 			run.Status, run.Runs, run.Line = r.Status, r.Runs, r.Line
 			told[r.StepID] = true
 		}
@@ -229,35 +233,21 @@ func (s storage) testHistoryResults(key model.TestHistoryKey, ids []int64, runs 
 	return told, nil
 }
 
-// testPassedIn tells, of the steps whose durations are kept, whether they
-// have the test, or a subtest of it: it passed there. The durations, up to
-// megabytes a step, are searched where they are.
+// testPassedIn tells, of the steps that keep the names that passed, whether
+// they have the test. They are searched where they are, 8 bytes a test.
 func (s storage) testPassedIn(key model.TestHistoryKey, ids []int64) (map[int64]bool, error) {
 	passed := make(map[int64]bool)
 	if len(ids) == 0 {
 		return passed, nil
 	}
-	name, err := json.Marshal(key.Name)
-	if err != nil {
-		return nil, err
-	}
-	find := "INSTR(durations, ?)"
+	find := "INSTR(passed_names, ?)"
 	switch s.engine.Dialect().URI().DBType {
 	case schemas.MYSQL:
-		find = "LOCATE(?, durations)"
+		find = "LOCATE(?, passed_names)"
 	case schemas.POSTGRES:
-		find = "POSITION(? IN durations)"
+		find = "POSITION(? IN passed_names)"
 	}
-	cond, args := find+" > 0", []any{append(name, ':')}
-	if key.Subtests != "" {
-		below, err := json.Marshal(key.Subtests)
-		if err != nil {
-			return nil, err
-		}
-		cond += " OR " + find + " > 0"
-		args = append(args, below[:len(below)-1])
-	}
-	args = append(args, key.Framework)
+	args := []any{model.TestNameHash(key.Name), key.Framework}
 	for _, id := range ids {
 		args = append(args, id)
 	}
@@ -265,8 +255,8 @@ func (s storage) testPassedIn(key model.TestHistoryKey, ids []int64) (map[int64]
 		StepID int64 `xorm:"'step_id'"`
 		Found  int   `xorm:"'found'"`
 	}
-	if err := s.engine.SQL("SELECT step_id, CASE WHEN "+cond+" THEN 1 ELSE 0 END AS found FROM step_tests "+
-		"WHERE framework = ? AND LENGTH(durations) > 0 AND step_id IN (?"+strings.Repeat(",?", len(ids)-1)+")", args...).
+	if err := s.engine.SQL("SELECT step_id, CASE WHEN "+find+" > 0 THEN 1 ELSE 0 END AS found FROM step_tests "+
+		"WHERE framework = ? AND passed_names IS NOT NULL AND step_id IN (?"+strings.Repeat(",?", len(ids)-1)+")", args...).
 		Find(&rows); err != nil {
 		return nil, err
 	}
