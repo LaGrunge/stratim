@@ -69,6 +69,18 @@ function keepGitkeep(): Plugin {
   };
 }
 
+/**
+ * The code of the pipeline page is read ahead, as a row of a list is pointed
+ * at, and nearly all of it runs on the first opening. V8 would compile it one
+ * function at a time then, in the middle of the transition; told so, it
+ * compiles the file at once, as it loads. For this file only: it costs time
+ * and memory where much of the code does not run. Browsers that do not know
+ * the comment pass it by.
+ */
+const COMPILE_AT_ONCE = /\/routes\/r\.\$owner\.\$repo\.p\.\$number\.tsx/;
+const compileHint = (chunk: { facadeModuleId: string | null }) =>
+  COMPILE_AT_ONCE.test(chunk.facadeModuleId ?? '') ? '//# allFunctionsCalledOnLoad' : '';
+
 // The production build is served by the Go server at {root}/: it is made with
 // the base /BASE_PATH/, and the server replaces the literal /BASE_PATH with its
 // root path as it serves the files. Dev, the unit tests
@@ -104,6 +116,8 @@ export default defineConfig(({ command }) => ({
   build: {
     target: 'es2023',
     sourcemap: true,
+    // after the minifier, which drops comments
+    rolldownOptions: { output: { postBanner: compileHint } },
   },
   test: {
     // unit tests only: tests/ holds the Playwright budget tests
