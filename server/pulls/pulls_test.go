@@ -1147,15 +1147,13 @@ func TestForgeDown(t *testing.T) {
 }
 
 func TestUnanswered(t *testing.T) {
-	for err, want := range map[error]bool{
-		context.DeadlineExceeded: true,
-		&url.Error{Op: "Get", Err: errors.New("connection refused")}:           true,
-		fmt.Errorf("read: %w", &net.OpError{Op: "read", Err: errors.New("x")}): true,
-		errDown:                    false,
-		forge_types.ErrRateLimited: false,
-		nil:                        false,
-	} {
-		assert.Equal(t, want, unanswered(err), "%v", err)
+	refused := &url.Error{Op: "Get", Err: errors.New("connection refused")}
+	reset := fmt.Errorf("read: %w", &net.OpError{Op: "read", Err: errors.New("reset")})
+	for _, err := range []error{context.DeadlineExceeded, refused, reset} {
+		assert.True(t, unanswered(err), "%v", err)
+	}
+	for _, err := range []error{errDown, forge_types.ErrRateLimited, nil} {
+		assert.False(t, unanswered(err), "%v", err)
 	}
 }
 

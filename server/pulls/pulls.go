@@ -12,16 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package pulls keeps the pull requests of the repos in the store as their
-// forges tell them: the open ones of each active repo are read whole at
-// first, then again and again, and at once after a webhook of one. A pull
-// request no longer listed open, or that a webhook told of, is asked for by
-// its number, and kept as merged or closed once the forge tells so; a forge
-// that does not answer changes none.
-//
-// The calls with one token are the calls of one owner: the forge limits them
-// together, so the repos of an owner share a pace, and none is read while the
-// forge takes no more. While it does not answer, one read at a time asks it.
 package pulls
 
 import (

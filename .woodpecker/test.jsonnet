@@ -54,6 +54,10 @@ local afterVendor = { depends_on: ['vendor'] };
 
     test: goStep(['make test-agent', 'make test-server', 'make test-cli', 'make test-lib', 'make test-autoscaler'], afterVendor { when: onChange }),
 
+    // every case of the rules, of which test, with the race detector and the
+    // coverage, tries a sample
+    'test-pull-rules': goStep(['go test -timeout 300s -tags test ./server/pulls'], afterVendor { when: onChange }),
+
     'test-e2e': goStep(['make test-e2e'], afterVendor { when: onChange }),
 
     // The same scenarios on MariaDB. Every scenario recreates its database, so
@@ -130,8 +134,8 @@ local afterVendor = { depends_on: ['vendor'] };
       failure: 'ignore',
     },
   }, [
-    'vendor', 'lint-pipeline', 'dummy-web', 'lint', 'check-openapi', 'lint-license-header', 'test', 'test-e2e',
-    'test-e2e-mariadb', 'test-fuzz', 'sqlite', 'postgres', 'mariadb', 'codecov',
+    'vendor', 'lint-pipeline', 'dummy-web', 'lint', 'check-openapi', 'lint-license-header', 'test', 'test-pull-rules',
+    'test-e2e', 'test-e2e-mariadb', 'test-fuzz', 'sqlite', 'postgres', 'mariadb', 'codecov',
   ]),
 
   services: ci.ordered({
