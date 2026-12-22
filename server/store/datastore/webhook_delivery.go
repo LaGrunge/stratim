@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"errors"
+	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -102,12 +103,18 @@ func (s storage) WebhookDeliveryGet(id int64) (*model.WebhookDelivery, error) {
 
 // WebhookDeliveryUpdate writes the delivery's state, next try, error,
 // pipeline and update time, as the claim of its attempt holds: false if
-// the claim was lost, another attempt taking the delivery.
+// the claim was lost, another attempt taking the delivery. The body of one that
+// is ignored is dropped: nothing reads it again, and it may be of a comment,
+// whose text is not kept.
 func (s storage) WebhookDeliveryUpdate(d *model.WebhookDelivery) (bool, error) {
+	cols := webhookDeliveryUpdateCols
+	if d.State == model.DeliveryIgnored {
+		d.Body, cols = nil, append(slices.Clone(cols), "body")
+	}
 	held := false
 	err := retryWrite(func() error {
 		n, err := s.engine.Where("id = ? AND state = ? AND attempts = ?", d.ID, model.DeliveryProcessing, d.Attempts).
-			Cols(webhookDeliveryUpdateCols...).Update(d)
+			Cols(cols...).Update(d)
 		held = n == 1
 		return wrapUpdate(n, err)
 	})

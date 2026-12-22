@@ -93,7 +93,8 @@ type PullView struct {
 	// SyncedAt is when its forge last told of it as it is here. A new one
 	// alone does not change an ETag.
 	SyncedAt string `json:"synced_at,omitempty"`
-	Bucket   Bucket `json:"bucket"`
+	PullReviewView
+	Bucket Bucket `json:"bucket"`
 	// Since is when it came to its bucket: when its head pipeline finished,
 	// or was made; when it was updated if no pipeline ran on its head.
 	Since string `json:"since,omitempty"`
@@ -164,7 +165,7 @@ func (l *PullList) ETag() string {
 	c.EventID = 0
 	c.Items = slices.Clone(l.Items)
 	for i := range c.Items {
-		c.Items[i].SyncedAt = ""
+		c.Items[i].SyncedAt, c.Items[i].ReviewsReadAt = "", ""
 	}
 	return ETagOf(c)
 }
@@ -485,6 +486,6 @@ func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullVie
 		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, Draft: pr.Draft,
 		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
-		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)),
+		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)), PullReviewView: newPullReviewView(pr),
 	}
 }

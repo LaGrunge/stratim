@@ -374,6 +374,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	} else {
 		server.Config.Server.WebhookHost = serverHost
 	}
+	server.Config.Services.Pulls.UpdateHooks(server.Config.Server.WebhookHost)
 	server.Config.Server.OAuthHost = serverHost
 	server.Config.Server.Port = c.String("server-addr")
 	server.Config.Server.PortTLS = c.String("server-addr-tls")

@@ -10064,6 +10064,33 @@ const docTemplate = `{
                 }
             }
         },
+        "PullReviewer": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string"
+                },
+                "login": {
+                    "description": "Login is the forge's; the full name of a team.",
+                    "type": "string"
+                },
+                "requested": {
+                    "description": "Requested: a review of theirs is asked for now, also one more.",
+                    "type": "boolean"
+                },
+                "reviewed_at": {
+                    "description": "ReviewedAt is when they gave it.",
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is their verdict: approved, changes_requested, commented or\ndismissed; none before they gave one.",
+                    "type": "string"
+                },
+                "team": {
+                    "type": "boolean"
+                }
+            }
+        },
         "PullView": {
             "type": "object",
             "properties": {
@@ -10080,6 +10107,10 @@ const docTemplate = `{
                 },
                 "bucket": {
                     "$ref": "#/definitions/Bucket"
+                },
+                "conflict_since": {
+                    "description": "ConflictSince is since when it conflicts with its base. It is told until it\nis known not to: also while Mergeable is unknown.",
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -10099,6 +10130,14 @@ const docTemplate = `{
                     "description": "HeadSHA is the whole sha of the newest commit of the pull request.",
                     "type": "string"
                 },
+                "merge_state": {
+                    "description": "MergeState is whether the forge lets it be merged: ready, behind when it\nhas to have the newest commits of the base, blocked by a rule of the base,\nconflicts, or unknown.",
+                    "type": "string"
+                },
+                "mergeable": {
+                    "description": "Mergeable is yes or no, unknown while the forge computes whether it merges\ninto its base without conflicts, as after a push to either.",
+                    "type": "string"
+                },
                 "number": {
                     "type": "integer"
                 },
@@ -10107,6 +10146,17 @@ const docTemplate = `{
                 },
                 "repo_id": {
                     "type": "integer"
+                },
+                "reviewers": {
+                    "description": "Reviewers are who was asked for a review or gave one, neither bots nor\nthe author: who requests changes first, then who approved, who only\ncommented, who has yet to review, and the teams.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PullReviewer"
+                    }
+                },
+                "reviews_read_at": {
+                    "description": "ReviewsReadAt is when the forge was last asked for its reviews; empty\nwhen they are not known. A new one alone does not change an ETag.",
+                    "type": "string"
                 },
                 "since": {
                     "description": "Since is when it came to its bucket: when its head pipeline finished,\nor was made; when it was updated if no pipeline ran on its head.",
@@ -10125,6 +10175,10 @@ const docTemplate = `{
                 },
                 "target_branch": {
                     "type": "string"
+                },
+                "threads_open": {
+                    "description": "ThreadsOpen are the threads on its code that are not resolved, the last\nword not the author's.",
+                    "type": "integer"
                 },
                 "title": {
                     "description": "Title is the forge's title of it: text of whoever wrote it.",

@@ -1,0 +1,101 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+import (
+	"cmp"
+	"slices"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+// PullReviewView is what the forge tells of a pull request beside its CI:
+// nothing where a forge does not tell, or was not asked yet.
+type PullReviewView struct {
+	// Reviewers are who was asked for a review or gave one, neither bots nor
+	// the author: who requests changes first, then who approved, who only
+	// commented, who has yet to review, and the teams.
+	Reviewers []PullReviewer `json:"reviewers,omitempty"`
+	// ReviewsReadAt is when the forge was last asked for its reviews; empty
+	// when they are not known. A new one alone does not change an ETag.
+	ReviewsReadAt string `json:"reviews_read_at,omitempty"`
+	// ThreadsOpen are the threads on its code that are not resolved, the last
+	// word not the author's.
+	ThreadsOpen int `json:"threads_open"`
+	// Mergeable is yes or no, unknown while the forge computes whether it merges
+	// into its base without conflicts, as after a push to either.
+	Mergeable string `json:"mergeable,omitempty"`
+	// MergeState is whether the forge lets it be merged: ready, behind when it
+	// has to have the newest commits of the base, blocked by a rule of the base,
+	// conflicts, or unknown.
+	MergeState string `json:"merge_state,omitempty"`
+	// ConflictSince is since when it conflicts with its base. It is told until it
+	// is known not to: also while Mergeable is unknown.
+	ConflictSince string `json:"conflict_since,omitempty"`
+}
+
+// PullReviewer is a reviewer of a pull request.
+type PullReviewer struct {
+	// Login is the forge's; the full name of a team.
+	Login  string `json:"login"`
+	Avatar string `json:"avatar,omitempty"`
+	Team   bool   `json:"team"`
+	// Requested: a review of theirs is asked for now, also one more.
+	Requested bool `json:"requested"`
+	// State is their verdict: approved, changes_requested, commented or
+	// dismissed; none before they gave one.
+	State string `json:"state,omitempty"`
+	// ReviewedAt is when they gave it.
+	ReviewedAt string `json:"reviewed_at,omitempty"`
+} //	@name	PullReviewer
+
+// reviewerOrder is the order of the reviewers by their verdicts.
+var reviewerOrder = []model.PullReviewState{
+	model.PullReviewChangesRequested, model.PullReviewApproved, model.PullReviewCommented, model.PullReviewDismissed, "",
+}
+
+func newPullReviewView(pr *model.Pull) PullReviewView {
+	if pr.ReviewOf == 0 {
+		return PullReviewView{}
+	}
+	v := PullReviewView{
+		ReviewsReadAt: TimeAt(pr.ReviewReadAt), ThreadsOpen: pr.OpenThreads,
+		ConflictSince: TimeAt(pr.ConflictSince),
+	}
+	if pr.State == model.PullOpen {
+		v.Mergeable, v.MergeState = string(pr.Mergeable), string(pr.MergeState)
+	} else {
+		v.ConflictSince = ""
+	}
+	for _, r := range pr.Reviewers {
+		if !r.Requested && r.State == "" {
+			continue // only has a question
+		}
+		v.Reviewers = append(v.Reviewers, PullReviewer{
+			Login: r.Login, Avatar: r.Avatar, Team: r.Team, Requested: r.Requested, State: string(r.State), ReviewedAt: TimeAt(r.StateAt),
+		})
+	}
+	slices.SortStableFunc(v.Reviewers, func(a, b PullReviewer) int {
+		if a.Team != b.Team {
+			if a.Team {
+				return 1
+			}
+			return -1
+		}
+		place := func(r PullReviewer) int { return slices.Index(reviewerOrder, model.PullReviewState(r.State)) }
+		return cmp.Compare(place(a), place(b))
+	})
+	return v
+}

@@ -45,7 +45,7 @@ type PullDetail struct {
 func (d *PullDetail) ETag() string {
 	c := *d
 	c.EventID = 0
-	c.Pull.SyncedAt = ""
+	c.Pull.SyncedAt, c.Pull.ReviewsReadAt = "", ""
 	return ETagOf(c)
 }
 

@@ -48,12 +48,34 @@ type PullView struct {
 	State string `json:"state,omitempty"`
 	// SyncedAt is when its forge last told of it.
 	SyncedAt string `json:"synced_at,omitempty"`
+	// Reviewers are who was asked for a review or gave one; ReviewsReadAt is
+	// when its forge was last asked for them, empty when they are not known.
+	Reviewers     []PullReviewer `json:"reviewers,omitempty"`
+	ReviewsReadAt string         `json:"reviews_read_at,omitempty"`
+	// ThreadsOpen are the threads on its code that wait for the author.
+	ThreadsOpen int `json:"threads_open"`
+	// Mergeable is yes, no or unknown; MergeState ready, behind, blocked,
+	// conflicts or unknown. ConflictSince is told until it is known to merge.
+	Mergeable     string `json:"mergeable,omitempty"`
+	MergeState    string `json:"merge_state,omitempty"`
+	ConflictSince string `json:"conflict_since,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`
 	Attempt   int            `json:"attempt"`
 	Head      *PipelineView  `json:"head"`
 	Workflows []WorkflowChip `json:"workflows"`
+}
+
+// PullReviewer is a reviewer of a pull request, or a team that is asked. State
+// is approved, changes_requested, commented or dismissed, empty before a review.
+type PullReviewer struct {
+	Login      string `json:"login"`
+	Avatar     string `json:"avatar,omitempty"`
+	Team       bool   `json:"team"`
+	Requested  bool   `json:"requested"`
+	State      string `json:"state,omitempty"`
+	ReviewedAt string `json:"reviewed_at,omitempty"`
 }
 
 // WorkflowChip is a workflow by its name and status.

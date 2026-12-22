@@ -76,6 +76,11 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 			pull := &model.Pull{
 				RepoID: repo.ID, Number: n + 1, State: model.PullOpen, Title: "A change of the optimizer", Author: "me", HeadSHA: head,
 				HeadRef: "feature", BaseRef: "main", URL: "https://forge.example.test/pull", CreatedAt: now, ForgeUpdatedAt: now,
+				ReviewOf: now, ReviewReadAt: now, OpenThreads: 2, Reviewers: []model.PullReviewer{
+					{Login: "anna", Avatar: "https://forge.example.test/anna", State: model.PullReviewApproved, StateAt: now, ReviewedAt: now},
+					{Login: "bert", Avatar: "https://forge.example.test/bert", Requested: true, RequestedAt: now},
+					{Login: "me/reviewers", Team: true, Requested: true},
+				},
 			}
 			if n >= open {
 				pull.State = model.PullMerged

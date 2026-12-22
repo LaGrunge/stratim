@@ -148,7 +148,11 @@ type Reader struct {
 	writer  *Writer
 	queue   jobs.Enqueuer
 	reads   *prometheus.CounterVec
-	now     func() time.Time
+	reviews *prometheus.CounterVec
+	// hookLink is where the webhooks of the repos go, empty for them to be left
+	// as they are
+	hookLink string
+	now      func() time.Time
 }
 
 // New makes a Reader that writes with writer.
@@ -159,6 +163,11 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 			Namespace: "woodpecker",
 			Name:      "pull_reads_total",
 			Help:      "Reads of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
+		}, []string{"outcome"}),
+		reviews: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "woodpecker",
+			Name:      "pull_review_reads_total",
+			Help:      "Reads of the reviews of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
 		}, []string{"outcome"}),
 	}
 }
@@ -172,9 +181,16 @@ type payload struct {
 func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer) error {
 	s.queue = runner
 	if registerer != nil {
-		if err := registerer.Register(s.reads); err != nil {
-			return err
+		for _, c := range []prometheus.Collector{s.reads, s.reviews} {
+			if err := registerer.Register(c); err != nil {
+				return err
+			}
 		}
+	}
+	if err := runner.Handle(ReviewJobKind, s.runReviews, jobs.KindOptions{
+		Timeout: 2*reviewTimeout + time.Minute, AtOnce: reviewReadsAtOnce, Lease: lease, MaxRetry: retryMax,
+	}); err != nil {
+		return err
 	}
 	return runner.Handle(JobKind, s.run, jobs.KindOptions{
 		Timeout: readTimeout + againFor + time.Minute, AtOnce: readsAtOnce, Lease: lease, MaxRetry: retryMax,
@@ -189,6 +205,7 @@ func (s *Reader) Run(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		s.sweep()
+		s.sweepReviews()
 		select {
 		case <-ctx.Done():
 			return
@@ -255,12 +272,17 @@ func (s *Reader) Changed(ask model.PullAsk) {
 	}
 }
 
-// Hooked takes what a webhook of the repo told of a pull request. One it tells
+// Hooked takes what a webhook of the repo told of a pull request, of one with no
+// Pull only that its review changed where the forge tells of reviews. One it tells
 // all of is written at once, unless what is kept is newer; only what does not
 // settle how it is, or fails to be written, is asked of the forge.
 func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	ask := model.PullAsk{RepoID: repo.ID, Number: hook.Number}
 	told := hook.Pull
+	if told == nil && s.tellsReviews(repo) {
+		s.reviewed(repo, hook.Number)
+		return
+	}
 	if told == nil || told.State == "" {
 		s.Changed(ask)
 		return
@@ -272,7 +294,7 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	ask.Closed, ask.UpdatedAt = told.State != model.PullOpen, told.UpdatedAt
 	doubtful := false
 	change := merge(told, s.now())
-	_, err := s.writer.Apply(repo, hook.Number, nil, func(row *model.Pull) bool {
+	wrote, err := s.writer.Apply(repo, hook.Number, nil, func(row *model.Pull) bool {
 		// two changes of one second: the forge tells which was the last
 		doubtful = row.Rev != 0 && told.UpdatedAt == row.ForgeUpdatedAt && (told.State != row.State || told.HeadSHA != row.HeadSHA)
 		return !unproven(row, told) && change(row)
@@ -283,24 +305,32 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	if err != nil || doubtful {
 		s.Changed(ask)
 	}
+	if wrote && told.State == model.PullOpen {
+		s.askReviews(repo, reviewSettle)
+	}
 }
 
 // BasePushed takes a push to a branch of the repo: whether the open pull
 // requests into it merge is not known any more.
 func (s *Reader) BasePushed(repo *model.Repo, branch string) {
 	open, err := s.store.PullsOpen(repo.ID)
+	reset := false
 	for _, row := range open {
 		if err != nil {
 			break
 		}
 		if row.BaseRef == branch {
+			reset = true
 			_, err = s.writer.Apply(repo, row.Number, row, func(row *model.Pull) bool {
-				return row.BaseRef == branch && unmergeable(row)
+				return row.BaseRef == branch && unmergeable(row, s.now())
 			})
 		}
 	}
 	if err != nil {
 		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write that the base of pull requests was pushed to")
+	}
+	if reset {
+		s.askReviews(repo, mergeSettle)
 	}
 }
 
@@ -616,6 +646,9 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 		return outcome{failed: failed}, nil
 	}
 	if err := s.refold(repo); err != nil {
+		return out, err
+	}
+	if err := s.reviewsAfterList(repo, src.forge); err != nil {
 		return out, err
 	}
 	out.listed = true

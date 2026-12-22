@@ -474,6 +474,13 @@ type PullStore interface {
 	// gives the row as it was and as it is; nil when nothing was written, as
 	// for a repo that is gone or is of another repo of the forge now.
 	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool) (was, is *model.Pull, err error)
+	// PullApplyReview is PullApply of a read of the review of a pull request,
+	// which stores its threads too: those change gives in place of those kept,
+	// which stay when it gives nil.
+	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) (was, is *model.Pull, err error)
+	// PullThreads gives the threads kept of the pull requests of the repo with
+	// the numbers, by pull request in the order the forge told them.
+	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
 	// PullDelete deletes the row as it was read: false when it was written
 	// meanwhile. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
@@ -525,6 +532,22 @@ type PullStore interface {
 	PullDownProbe(limit *model.PullLimit, until int64) (bool, error)
 	// PullDownClear keeps that it answers again.
 	PullDownClear(userID int64) error
+	// PullReviewSync tells how the reads of the reviews of the repo stand:
+	// nothing is due when nothing is kept.
+	PullReviewSync(repoID int64) (*model.PullReviewSync, error)
+	// PullReviewAsk has the reviews of the repo read at due (unix seconds) at
+	// the latest, or, after a read that failed, when they are to be then.
+	PullReviewAsk(repoID, due int64) error
+	// PullReviewSyncSave stores how a read of the reviews of the repo went.
+	// Asked for since sync was read, they are due at once, but for a read that
+	// failed.
+	PullReviewSyncSave(repo *model.Repo, sync *model.PullReviewSync, now int64) error
+	// PullReviewsDue lists at most limit active repos whose reviews are due to
+	// be read at now (unix seconds), the longest due first: none of except.
+	PullReviewsDue(now int64, except []int64, limit int) ([]int64, error)
+	// PullReviewLimitSave keeps what the forge told of the limit of the calls
+	// that tell of reviews with the token of the user: limit's Review fields.
+	PullReviewLimitSave(limit *model.PullLimit) error
 }
 
 // TestsStore keeps the tests read of the steps' logs.

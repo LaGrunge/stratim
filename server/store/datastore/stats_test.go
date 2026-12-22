@@ -40,7 +40,7 @@ var statsTables = []any{
 	new(model.Repo), new(model.Agent), new(model.Pipeline), new(model.PipelineConfig), new(model.Config), new(model.Workflow),
 	new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.LogEntry), new(model.ForgeStatus),
 	new(model.Perm), new(model.Registry), new(model.Secret), new(model.Redirection),
-	new(model.Job), new(model.ServerConfig), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
+	new(model.Job), new(model.ServerConfig), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync),
 	new(model.StatsPipeline), new(model.StatsDay),
 	new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure), new(model.FlakeDay),
 	new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft),

@@ -62,6 +62,14 @@ type Pull struct {
 	// push to either makes both unknown.
 	Mergeable  PullMergeable  `xorm:"NOT NULL VARCHAR(20) DEFAULT 'unknown' 'mergeable'"`
 	MergeState PullMergeState `xorm:"NOT NULL VARCHAR(20) DEFAULT 'unknown' 'merge_state'"`
+	// MergeResetAt is since when, by the server's clock, that is unknown: of a
+	// push or of when the forge first told it computes it; 0 when it is known.
+	MergeResetAt int64 `xorm:"NOT NULL DEFAULT 0 'merge_reset_at'"`
+	// ConflictSince is when it was first seen to conflict with its base, 0 once
+	// it is known not to: what is unknown leaves it. BaseGoneSince is when its
+	// base was first seen deleted, 0 when it is there.
+	ConflictSince int64 `xorm:"NOT NULL DEFAULT 0 'conflict_since'"`
+	BaseGoneSince int64 `xorm:"NOT NULL DEFAULT 0 'base_gone_since'"`
 	// HeadPipelineID is the newest pipeline of it on its head, 0 for none,
 	// HeadStatus its status and HeadFinishedAt when it finished, else started,
 	// else was made; Attempts counts those on its head. See FoldHead.
@@ -69,6 +77,26 @@ type Pull struct {
 	HeadStatus     StatusValue `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'head_status'"`
 	HeadFinishedAt int64       `xorm:"NOT NULL DEFAULT 0 'head_finished_at'"`
 	Attempts       int         `xorm:"NOT NULL DEFAULT 0 'attempts'"`
+	// AuthorBot: the author is a bot.
+	AuthorBot bool `xorm:"NOT NULL DEFAULT false 'author_bot'"`
+	// HeadPushedAt is when its head was pushed, by the forge's clock, no earlier
+	// than it was; 0 when it had that head before it was first told.
+	HeadPushedAt int64 `xorm:"NOT NULL DEFAULT 0 'head_pushed_at'"`
+	// Reviewers are who reviews it, with what stands between them and the author,
+	// as server/pulls.Fold tells it; then the teams that are asked. ReadySince is
+	// when it stopped being a draft, WithdrawnAt when a request for a review was
+	// last withdrawn. OpenThreads of its Threads wait for the author.
+	Reviewers   []PullReviewer `xorm:"json 'reviewers'"`
+	ReadySince  int64          `xorm:"NOT NULL DEFAULT 0 'ready_since'"`
+	WithdrawnAt int64          `xorm:"NOT NULL DEFAULT 0 'withdrawn_at'"`
+	Threads     int            `xorm:"NOT NULL DEFAULT 0 'threads'"`
+	OpenThreads int            `xorm:"NOT NULL DEFAULT 0 'open_threads'"`
+	// ReviewOf is the ForgeUpdatedAt its review is of, 0 until it was read.
+	// ReviewReadAt is when the forge was asked for it, ReviewAskedAt when a
+	// webhook last told that it changed, by the server's clock.
+	ReviewOf      int64 `xorm:"NOT NULL DEFAULT 0 'review_of'"`
+	ReviewReadAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_read_at'"`
+	ReviewAskedAt int64 `xorm:"NOT NULL DEFAULT 0 'review_asked_at'"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
 	// UnlistedAt is, of one open that the last list of the open ones left
@@ -156,6 +184,13 @@ type PullLimit struct {
 	// DownSince is 0 for a forge that answers. One read at a time asks one
 	// that does not, the others wait for it.
 	DownSince int64 `xorm:"NOT NULL DEFAULT 0 'down_since'"`
+	// The calls that tell of reviews have a limit of their own: none is made
+	// until ReviewUntil. ReviewLeft of ReviewLimit were left when the forge last
+	// told, until ReviewReset.
+	ReviewUntil int64 `xorm:"NOT NULL DEFAULT 0 'review_until'"`
+	ReviewLimit int64 `xorm:"NOT NULL DEFAULT 0 'review_limit'"`
+	ReviewLeft  int64 `xorm:"NOT NULL DEFAULT 0 'review_left'"`
+	ReviewReset int64 `xorm:"NOT NULL DEFAULT 0 'review_reset'"`
 }
 
 // TableName returns the database table name for xorm.

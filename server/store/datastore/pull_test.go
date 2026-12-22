@@ -35,7 +35,7 @@ import (
 func newPullStore(t *testing.T) (*storage, *model.Repo) {
 	t.Helper()
 	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm),
-		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
+		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	t.Cleanup(closer)
@@ -397,9 +397,14 @@ func TestPullsOfDeletedRepo(t *testing.T) {
 		require.True(t, saved)
 		_, err = store.PullSyncSave(r, &model.PullSync{SeededAt: 1})
 		require.NoError(t, err)
+		_, _, err = store.PullApplyReview(r, 1, func(*model.Pull) ([]*model.PullThread, bool) {
+			return []*model.PullThread{{ForgeID: "t1"}}, true
+		})
+		require.NoError(t, err)
+		require.NoError(t, store.PullReviewAsk(r.ID, 5))
 	}
 	require.NoError(t, store.DeleteRepo(repo))
-	for _, bean := range []any{new(model.Pull), new(model.PullSync)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullThread), new(model.PullReviewSync)} {
 		n, err := store.engine.Count(bean)
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, n, "%T", bean)

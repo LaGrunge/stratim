@@ -1011,7 +1011,9 @@ func TestEveryField(t *testing.T) {
 			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
 			// opened, then pushed to twice
 			LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],
-			Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
+			HeadPushedAt: []int64{0, 11, 11}[i],
+			Mergeable:    model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
+			MergeResetAt: []int64{0, fx.at.Unix(), fx.at.Unix()}[i],
 		}, got)
 	}
 }

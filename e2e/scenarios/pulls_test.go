@@ -34,6 +34,19 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
+// getPulls gets the path under /api/v2/pulls as the owner of the repo.
+func getPulls(t *testing.T, env *setup.ServerEnv, path string, out any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.APIURL(t)+"/api/v2/pulls"+path, nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+env.OwnerToken(t))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, path)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+}
+
 // TestPullsKept: the pull requests of the forge are kept in the store: told
 // at once after a restart with no call of the forge, and one that ended
 // keeps its page, told after its webhook how it did.
@@ -48,14 +61,7 @@ func TestPullsKept(t *testing.T) {
 	env.Pulls.Changed(model.PullAsk{RepoID: repo.ID, Number: 0})
 	get := func(path string, out any) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.APIURL(t)+"/api/v2/pulls"+path, nil)
-		require.NoError(t, err)
-		req.Header.Set("Authorization", "Bearer "+env.OwnerToken(t))
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode, path)
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+		getPulls(t, env, path, out)
 	}
 	numbers := func() []int64 {
 		var list view.PullList
@@ -88,6 +94,48 @@ func TestPullsKept(t *testing.T) {
 	require.Eventually(t, func() bool { return len(numbers()) == 1 }, 10*time.Second, 50*time.Millisecond, "the list only those open")
 }
 
+// TestPullReviews: the review of an open pull request is told a moment after it
+// is listed, and one that changes after its webhook, through a restart too.
+func TestPullReviews(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, nil)
+	env.AllowOwner(t, true)
+	repo := env.Fixtures.Repo
+	env.OpenPulls.Set(repo.ID, []*model.PullRequest{{Index: "7", Title: "Fix the join", Author: "anna", HeadSHA: "a7", TargetBranch: "main", UpdatedAt: 100}})
+	review := forge_types.PullSnapshot{
+		Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts,
+		Requested: []forge_types.PullReviewer{{Login: "bert"}},
+	}
+	env.OpenPulls.Review(repo.ID, 7, review)
+	env.Pulls.Changed(model.PullAsk{RepoID: repo.ID})
+	eventually := func(check func(*assert.CollectT, view.PullView)) {
+		t.Helper()
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			var list view.PullList
+			getPulls(t, env, "", &list)
+			if assert.Len(c, list.Items, 1) {
+				check(c, list.Items[0])
+			}
+		}, 15*time.Second, 50*time.Millisecond)
+	}
+	eventually(func(c *assert.CollectT, p view.PullView) {
+		assert.Equal(c, []view.PullReviewer{{Login: "bert", Requested: true}}, p.Reviewers)
+		assert.NotEmpty(c, p.ConflictSince)
+		assert.Equal(c, "conflicts", p.MergeState)
+	})
+
+	env.RestartServer(t)
+	review.Requested = nil
+	review.Events = []forge_types.PullEvent{{Kind: forge_types.PullEventReview, At: 200, Actor: forge_types.PullUser{Login: "bert"}, State: model.PullReviewApproved}}
+	review.Threads = []forge_types.PullThread{{ID: "t", Path: "a.go", Total: 1, Comments: []forge_types.PullComment{{Author: forge_types.PullUser{Login: "bert"}, At: 200}}}}
+	env.OpenPulls.Review(repo.ID, 7, review)
+	status, _ := env.Deliver(t, "review-1", setup.HookPayload{Reviewed: 7})
+	require.Less(t, status, 300)
+	eventually(func(c *assert.CollectT, p view.PullView) {
+		assert.Equal(c, []view.PullReviewer{{Login: "bert", State: "approved", ReviewedAt: view.TimeAt(200)}}, p.Reviewers)
+		assert.Equal(c, 1, p.ThreadsOpen)
+	})
+}
+
 // TestPullWebhook: a webhook of a pull request writes its row and tells it as
 // an event, with no call of the forge; the CI of its head is in the row before
 // the event of its pipeline.
@@ -100,6 +148,10 @@ func TestPullWebhook(t *testing.T) {
 		sync, err := env.Store.PullSyncGet(repo.ID)
 		return err == nil && sync.SeededAt != 0
 	}, 10*time.Second, 50*time.Millisecond, "read from the forge")
+	require.Eventually(t, func() bool {
+		pull, err := env.Store.PullFind(repo.ID, 7)
+		return err == nil && pull.ReviewOf != 0
+	}, 10*time.Second, 50*time.Millisecond, "its review too, which is an event")
 
 	sub, _ := env.Events.Subscribe(events.Filter{RepoIDs: []int64{repo.ID}, MinSeverity: events.Debug}, events.Cursor{})
 	defer sub.Close()

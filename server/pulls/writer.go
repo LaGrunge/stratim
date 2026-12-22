@@ -76,6 +76,19 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 		}
 	}
 	was, is, err := w.store.PullApply(repo, number, w.read, change)
+	return w.applied(repo, number, was, is, err)
+}
+
+// applyReview is Apply of a read of the review of the pull request: change
+// gives its threads too, nil for those kept to stay.
+func (w *Writer) applyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) error {
+	was, is, err := w.store.PullApplyReview(repo, number, change)
+	_, err = w.applied(repo, number, was, is, err)
+	return err
+}
+
+// applied tells of a write of the store, and whether anything was written.
+func (w *Writer) applied(repo *model.Repo, number int64, was, is *model.Pull, err error) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("pull request %d of repo %d: %w", number, repo.ID, err)
 	}
@@ -97,7 +110,22 @@ func shown(was, is *model.Pull) bool {
 		s := *p
 		s.ID, s.Rev, s.SyncedAt, s.UnlistedAt = 0, 0, 0, 0
 		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt = 0, 0, 0
-		s.Mergeable, s.MergeState = "", ""
+		// each push to a base resets whether those into it merge: only a mark of it
+		// is seen, a conflict staying through that (ConflictSince)
+		s.Mergeable = ""
+		if s.MergeState != model.PullMergeStateBehind {
+			s.MergeState = ""
+		}
+		s.HeadPushedAt, s.MergeResetAt, s.BaseGoneSince = 0, 0, 0
+		s.AuthorBot, s.ReadySince, s.WithdrawnAt, s.Threads = false, 0, 0, 0
+		// that it was read is seen once: before, nothing is told of its review
+		s.ReviewOf, s.ReviewReadAt, s.ReviewAskedAt = min(s.ReviewOf, 1), 0, 0
+		s.Reviewers = nil
+		for _, r := range p.Reviewers {
+			s.Reviewers = append(s.Reviewers, model.PullReviewer{
+				Login: r.Login, Avatar: r.Avatar, Team: r.Team, Requested: r.Requested, State: r.State, StateAt: r.StateAt,
+			})
+		}
 		return s
 	}
 	return was.Rev == 0 || !reflect.DeepEqual(seen(was), seen(is))
@@ -209,9 +237,10 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 		case head != "" && head != row.HeadSHA:
 			at := cmp.Or(told.UpdatedAt, now.Unix())
 			row.LastPushAt, row.LastAuthorAt = max(row.LastPushAt, at), max(row.LastAuthorAt, at)
+			row.HeadPushedAt = at
 		}
-		if head != row.HeadSHA || base != row.BaseRef {
-			unmergeable(row)
+		if row.Rev != 0 && (head != row.HeadSHA || base != row.BaseRef) {
+			unmergeable(row, now)
 		}
 		if changed {
 			row.SyncedAt = now.Unix()
@@ -221,11 +250,13 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 }
 
 // unmergeable makes it unknown whether the row merges, as after a push to its
-// head or its base. It tells whether it was known.
-func unmergeable(row *model.Pull) bool {
-	known := row.Mergeable != model.PullMergeableUnknown || row.MergeState != model.PullMergeStateUnknown
+// head or its base at now: what is told of it from before then says nothing. It
+// tells whether that is new.
+func unmergeable(row *model.Pull, now time.Time) bool {
+	was := *row
 	row.Mergeable, row.MergeState = model.PullMergeableUnknown, model.PullMergeStateUnknown
-	return known
+	row.MergeResetAt = now.Unix()
+	return was.Mergeable != row.Mergeable || was.MergeState != row.MergeState || was.MergeResetAt != row.MergeResetAt
 }
 
 // unlisted is the change of an open row the last list left out: listed or

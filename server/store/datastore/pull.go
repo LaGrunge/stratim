@@ -50,6 +50,12 @@ func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 // It gives the row as it was and as it is; nil when nothing was written, as
 // for a repo that is gone or is of another repo of the forge now.
 func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool) (was, is *model.Pull, err error) {
+	return s.pullApply(repo, number, read, change, nil)
+}
+
+// pullApply is PullApply, with after, unless nil, run in the same transaction
+// once the row is written.
+func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
 	err = retryWrite(func() error {
 		was, is = nil, nil
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
@@ -83,6 +89,9 @@ func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*mo
 			} else {
 				_, err = sess.Insert(&row)
 				err = wrapInsert(0, err)
+			}
+			if err == nil && after != nil {
+				err = after(sess)
 			}
 			was, is = before, &row
 			return err
@@ -145,6 +154,10 @@ func (s storage) PullDelete(repo *model.Repo, pull *model.Pull, read int64) (boo
 			}
 			n, err := sess.Where("id = ? AND rev = ?", pull.ID, pull.Rev).Delete(new(model.Pull))
 			deleted = n == 1
+			if err != nil || !deleted {
+				return lockErr(err)
+			}
+			_, err = sess.Where("repo_id = ? AND number = ?", repo.ID, pull.Number).Delete(new(model.PullThread))
 			return lockErr(err)
 		})
 	})
@@ -400,7 +413,7 @@ func (s storage) PullDownClear(userID int64) error {
 
 // deletePulls deletes what is kept of the pull requests of the repo.
 func deletePulls(sess *xorm.Session, repoID int64) error {
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}

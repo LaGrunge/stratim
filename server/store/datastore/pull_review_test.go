@@ -1,0 +1,131 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package datastore
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+// TestPullApplyReview: the reviewers and the threads of a pull request are
+// stored with its row; no threads given leaves those kept, an empty list none.
+func TestPullApplyReview(t *testing.T) {
+	store, repo := newPullStore(t)
+	apply := func(threads []*model.PullThread, ok bool) *model.Pull {
+		t.Helper()
+		_, is, err := store.PullApplyReview(repo, 1, func(row *model.Pull) ([]*model.PullThread, bool) {
+			row.State, row.OpenThreads = model.PullOpen, len(threads)
+			row.Reviewers = []model.PullReviewer{{Login: "anna", Requested: true, RequestedAt: 7}, {Login: "o/team", Team: true}}
+			return threads, ok
+		})
+		require.NoError(t, err)
+		return is
+	}
+	ids := func() []string {
+		t.Helper()
+		threads, err := store.PullThreads(repo.ID, 1, 2)
+		require.NoError(t, err)
+		ids := []string{}
+		for _, thread := range threads {
+			ids = append(ids, thread.ForgeID)
+		}
+		return ids
+	}
+	assert.Nil(t, apply([]*model.PullThread{{ForgeID: "t1"}}, false))
+	assert.Empty(t, ids())
+
+	many := make([]*model.PullThread, 2*threadsAtOnce+1)
+	for i := range many {
+		many[i] = &model.PullThread{ForgeID: fmt.Sprintf("t%03d", i), Path: "a.go", Line: int64(i), Open: true}
+	}
+	require.NotNil(t, apply(many, true))
+	assert.Len(t, ids(), len(many))
+	row, err := store.PullFind(repo.ID, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []model.PullReviewer{{Login: "anna", Requested: true, RequestedAt: 7}, {Login: "o/team", Team: true}}, row.Reviewers)
+
+	apply([]*model.PullThread{{ForgeID: "t2"}, {ForgeID: "t1"}}, true)
+	assert.Equal(t, []string{"t2", "t1"}, ids(), "in the order told")
+	apply(nil, true)
+	assert.Len(t, ids(), 2)
+	apply([]*model.PullThread{}, true)
+	assert.Empty(t, ids())
+
+	is := apply([]*model.PullThread{{ForgeID: "t1"}}, true)
+	deleted, err := store.PullDelete(repo, is, 0)
+	require.NoError(t, err)
+	assert.True(t, deleted)
+	assert.Empty(t, ids(), "they go with it")
+}
+
+// TestPullReviewSync: the reviews of a repo are due once asked for, the earliest
+// time asked for counts, and what is asked for while they are read is not lost.
+func TestPullReviewSync(t *testing.T) {
+	store, repo := newPullStore(t)
+	idle := newPullRepo(t, store, "b", false)
+	due := func(now int64, except ...int64) []int64 {
+		ids, err := store.PullReviewsDue(now, except, 10)
+		require.NoError(t, err)
+		return ids
+	}
+	sync := func() *model.PullReviewSync {
+		sync, err := store.PullReviewSync(repo.ID)
+		require.NoError(t, err)
+		return sync
+	}
+	assert.Zero(t, sync().DueAt)
+	require.NoError(t, store.PullReviewAsk(repo.ID, 100))
+	require.NoError(t, store.PullReviewAsk(repo.ID, 200))
+	require.NoError(t, store.PullReviewAsk(idle.ID, 100))
+	assert.Empty(t, due(99))
+	assert.Equal(t, []int64{repo.ID}, due(100), "not of a repo that is not active")
+	assert.Empty(t, due(100, repo.ID))
+
+	read := sync()
+	read.DueAt, read.Automation, read.MergesAt = 0, []string{"carl"}, 110
+	require.NoError(t, store.PullReviewSyncSave(repo, read, 110))
+	assert.Empty(t, due(1000))
+	assert.Equal(t, []string{"carl"}, sync().Automation)
+
+	read = sync()
+	require.NoError(t, store.PullReviewAsk(repo.ID, 150))
+	read.DueAt = 500
+	require.NoError(t, store.PullReviewSyncSave(repo, read, 160))
+	assert.Equal(t, []int64{repo.ID}, due(160), "asked for meanwhile")
+
+	read = sync()
+	read.DueAt, read.ErrorAt = 300, 170
+	require.NoError(t, store.PullReviewSyncSave(repo, read, 170))
+	require.NoError(t, store.PullReviewAsk(repo.ID, 180))
+	assert.Empty(t, due(299), "the forge failed")
+	assert.Equal(t, []int64{repo.ID}, due(300))
+}
+
+// TestPullReviewLimit: the limit of the calls that tell of reviews and that of
+// the others do not touch each other.
+func TestPullReviewLimit(t *testing.T) {
+	store, _ := newPullStore(t)
+	require.NoError(t, store.PullReviewLimitSave(&model.PullLimit{UserID: 1, ReviewUntil: 50, ReviewLimit: 5000, ReviewLeft: 3, ReviewReset: 60}))
+	require.NoError(t, store.PullLimitSave(1, 70))
+	require.NoError(t, store.PullReviewLimitSave(&model.PullLimit{UserID: 1, ReviewLimit: 5000, ReviewLeft: 2, ReviewReset: 60, Until: 5}))
+	limit, err := store.PullLimit(1)
+	require.NoError(t, err)
+	assert.Equal(t, &model.PullLimit{UserID: 1, Until: 70, ReviewLimit: 5000, ReviewLeft: 2, ReviewReset: 60}, limit)
+}
