@@ -140,26 +140,35 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
     if (stale) void qc.invalidateQueries({ queryKey: keys.pipeline(id) });
   }
 
-  // a workflow runs again: what was read of the last run of its steps (causes,
-  // logs, tests) is not theirs any more, whether shown now or kept
-  function forgetRun(ev: PipelineEvent) {
-    const p = qc.getQueryData<PipelineSummary>(keys.pipeline(ev.pipeline_id));
-    const steps = p?.workflows.find((w) => w.id === ev.workflow_id)?.steps.map((s) => s.id);
-    const ofRun = new Set<unknown>([keys.explain(0)[0], keys.logMeta(0)[0], keys.log(0)[0], keys.tests(0, '')[0]]);
-    void qc.resetQueries({
-      // its steps not known here, those of all are read again
-      predicate: ({ queryKey: [kind, step] }) => ofRun.has(kind) && (!steps || steps.includes(step as number)),
-    });
-    void qc.resetQueries({ queryKey: keys.pipelineTests(ev.pipeline_id) });
+  // workflows run again: what was read of the last run of their steps (causes,
+  // logs, tests) is not theirs any more. What is shown is read again, once for
+  // all the events; of a pipeline not known here nothing can be told, so only
+  // what is kept unshown goes, of any
+  const RUN_KINDS = new Set<unknown>([keys.explain(0)[0], keys.logMeta(0)[0], keys.log(0)[0], keys.tests(0, '')[0]]);
+  function forgetRuns(evs: PipelineEvent[]) {
+    const steps = new Set<unknown>();
+    let unknown = false;
+    for (const ev of evs) {
+      const p = qc.getQueryData<PipelineSummary>(keys.pipeline(ev.pipeline_id));
+      const w = p?.workflows.find((w) => w.id === ev.workflow_id);
+      if (w) w.steps.forEach((s) => steps.add(s.id));
+      else unknown = true;
+    }
+    if (unknown) qc.removeQueries({ type: 'inactive', predicate: ({ queryKey: [kind] }) => RUN_KINDS.has(kind) });
+    if (steps.size)
+      void qc.resetQueries({ predicate: ({ queryKey: [kind, step] }) => RUN_KINDS.has(kind) && steps.has(step) });
+    for (const id of new Set(evs.map((ev) => ev.pipeline_id)))
+      void qc.resetQueries({ queryKey: keys.pipelineTests(id) });
   }
 
   function flush() {
     scheduled = false;
     const batch = pending;
     pending = [];
+    const requeued = batch.filter((ev) => ev.type === 'workflow.requeued');
+    if (requeued.length) forgetRuns(requeued);
     const byPipeline = new Map<number, PipelineEvent[]>();
     for (const ev of batch) {
-      if (ev.type === 'workflow.requeued') forgetRun(ev);
       const list = byPipeline.get(ev.pipeline_id);
       if (list) list.push(ev);
       else byPipeline.set(ev.pipeline_id, [ev]);
