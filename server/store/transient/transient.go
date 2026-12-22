@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Package transient tells the errors of a store that is unavailable for a
-// while from the others, for each driver the server supports. It is the
+// while from the others, for each driver the server supports, and those of a
+// store that fails from those of one row. It is the
 // only package outside the datastore that knows the drivers' errors.
 package transient
 

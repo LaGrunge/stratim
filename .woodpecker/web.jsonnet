@@ -32,7 +32,7 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
     next('next-gen-types-check', ['pnpm gen:types --check'], afterNextInstall),
     // builds, then checks JS ≤ 200 KB and CSS ≤ 15 KB gzip
     next('next-size', ['pnpm size'], { depends_on: ['next-install-dependencies', 'next-format-check'] }),
-    // the tests of the pipeline page, Actions, the pull request page and Main
+    // the tests of the pipeline page, Actions, the pull requests, Main and Stats
     // in Chromium, against a fixture build. Its own install in a copy of
     // web-next: the node_modules of the steps above are for musl (alpine),
     // this image is glibc, and they run meanwhile
@@ -42,7 +42,7 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
       'cd /tmp/e2e',
       'pnpm install --frozen-lockfile',
       'pnpm build:fixtures',
-      'pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts tests/u2b.spec.ts tests/errors.spec.ts',
+      'pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts tests/pulls.spec.ts tests/u2b.spec.ts tests/errors.spec.ts tests/stats.spec.ts',
     ]), { directory: 'web-next/', when: onChangeNext, depends_on: [] }),
   ],
 }

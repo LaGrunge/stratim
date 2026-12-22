@@ -22,11 +22,12 @@ import { useKeep } from '../../lib/routeData';
 import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
 import { headWord } from '../../lib/model/heads';
-import { kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
+import { kindOf, splitTicket } from '../../lib/model/pipeline';
 import { hhmm, repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useScope } from '../../lib/scope';
 import { Glyph } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
 
 const LATEST = 12;
@@ -62,8 +63,8 @@ function HeadMini({ h, now }: { h: HeadView; now: number }) {
   return (
     <div className={'br' + (h.state === 'red' ? ' red' : '')}>
       <span className="nm">
-        <span className={'tag' + (repoTag(h.repo) === 'col' ? '' : ' n')}>{repoTag(h.repo)}</span>
-        {h.name}
+        <RepoTag repo={h.repo} />
+        <span className="n">{h.name}</span>
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>

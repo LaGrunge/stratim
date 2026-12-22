@@ -15,21 +15,22 @@
 // Main v0 (mockup H/main): the default branches and the crons with their last
 // 30 runs, a red one with the cause of its newest run. Incident cards (owner,
 // suspects, class) arrive in U7.
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
-import { useClock, useShortcuts } from '../../lib/hooks';
+import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
+import { runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
-import { clock, repoTag } from '../../lib/model/pipeline';
-import { repoParams } from '../../lib/model/pipelines';
+import { clock } from '../../lib/model/pipeline';
 import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph, Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
 import './MainPage.css';
 
@@ -52,8 +53,11 @@ export function MainPage() {
   const now = useClock(30_000);
   const navigate = useNavigate();
   const items = useMemo(() => headsQ.data?.items ?? [], [headsQ.data]);
-  const [cursor, setCursor] = useState<string | undefined>();
-  const at = cursor === undefined ? -1 : items.findIndex((h) => headKey(h) === cursor);
+  const list = useRef<HTMLDivElement>(null);
+  const itemKeys = useMemo(() => items.map(headKey), [items]);
+  const { at, shortcuts } = useListCursor(itemKeys, repo.join(), (i) =>
+    list.current?.children[i]?.scrollIntoView({ block: 'nearest' }),
+  );
 
   const eventId = headsQ.data?.event_id;
   useEffect(() => {
@@ -66,24 +70,12 @@ export function MainPage() {
     markPainted('main:content');
   }, [hasData]);
 
-  const move = (d: number) => {
-    if (!items.length) return;
-    const i = at < 0 ? (d > 0 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, at + d));
-    setCursor(headKey(items[i]!));
-  };
   useShortcuts({
-    j: () => move(1),
-    k: () => move(-1),
-    ArrowDown: () => move(1),
-    ArrowUp: () => move(-1),
+    ...shortcuts,
     Enter: () => {
       const h = items[at];
       const newest = h?.runs.at(-1);
-      if (h && newest)
-        void navigate({
-          to: '/r/$owner/$repo/p/$number',
-          params: { ...repoParams(h.repo), number: String(newest.number) },
-        });
+      if (h && newest) void navigate(runLink(h.repo, newest.number));
     },
   });
 
@@ -126,7 +118,7 @@ export function MainPage() {
           ) : !items.length ? (
             <div className="mn-empty">No repositories in scope have a default branch with runs.</div>
           ) : (
-            <div className="card mn-list" role="list" data-testid="heads">
+            <div className="card mn-list" role="list" data-testid="heads" ref={list}>
               {items.map((h, i) => (
                 <HeadRow key={headKey(h)} h={h} now={now} selected={i === at} />
               ))}
@@ -141,7 +133,7 @@ export function MainPage() {
                 {crons.map((h) => (
                   <div key={headKey(h)} className="ns">
                     <Icon name="clock" size={15} />
-                    <span className={'tag' + (repoTag(h.repo) === 'col' ? '' : ' n')}>{repoTag(h.repo)}</span>
+                    <RepoTag repo={h.repo} />
                     <span className="nm">{h.name}</span>
                     <span className="mono w">
                       {clockTime(h.next_at)} · {until(h.next_at, now)}
@@ -173,9 +165,7 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
       <Glyph kind={kind} size={16} label={h.state} />
       <div className="nm">
         <div className="a">
-          <span className={'tag' + (repoTag(h.repo) === 'col' ? '' : ' n')} title={h.repo}>
-            {repoTag(h.repo)}
-          </span>
+          <RepoTag repo={h.repo} />
           <b>{h.name}</b>
           <span className="i3">{h.kind === 'cron' ? 'cron' : 'default branch'}</span>
         </div>
@@ -185,9 +175,7 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
       </div>
       <div className={'st t-' + w.tone}>
         {newest && h.state === 'running' ? (
-          <Link to="/r/$owner/$repo/p/$number" params={{ ...repoParams(h.repo), number: String(newest.number) }}>
-            {w.text}
-          </Link>
+          <Link {...runLink(h.repo, newest.number)}>{w.text}</Link>
         ) : (
           <span>{w.text}</span>
         )}

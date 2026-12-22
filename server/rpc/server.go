@@ -113,6 +113,8 @@ func (s *WoodpeckerServer) Update(c context.Context, req *proto.UpdateRequest) (
 		Canceled: req.GetState().GetCanceled(),
 		Skipped:  req.GetState().GetSkipped(),
 		TimedOut: req.GetState().GetTimedOut(),
+
+		BuiltCommit: req.GetState().GetBuiltCommit(),
 	}
 	res := new(proto.Empty)
 	err := s.peer.Update(c, req.GetId(), state)

@@ -19,23 +19,11 @@ import { Icon, type IconName } from '../glyphs';
 import './Soon.css';
 
 export const SECTIONS = {
-  pulls: {
-    title: 'Pull requests',
-    icon: 'pr',
-    when: 'a later phase',
-    what: 'Open pull requests with their runs combined, who has the next move, and the state of their checks.',
-  },
   flakes: {
     title: 'Flakes',
     icon: 'flakes',
     when: 'a later phase',
     what: 'Tests that pass and fail on the same code: how often, since when, and where they cluster.',
-  },
-  stats: {
-    title: 'Stats',
-    icon: 'stats',
-    when: 'a later phase',
-    what: 'Queue and run times, failure rates and their trends, per repository and per workflow.',
   },
   team: {
     title: 'Team',

@@ -53,12 +53,39 @@ causes, so the page has to call explain), `ROOT_PATH` (with `--static`: serve a 
 at `{ROOT_PATH}/`, replacing `/BASE_PATH` as the Go server does). `POST /__fixture/reset`
 starts the live pipeline again; `POST /__fixture/create?repo=` adds a pipeline (created, then
 started a second later); `POST /__fixture/deny?on=1` makes restart and cancel answer 403 (no
-push access) until a reset.
+push access) until a reset; `POST /__fixture/pulls?crowd=190` opens as many more pull requests
+(200 in all) until a reset.
 
 The tab holds one event stream: at `notice` for the lists (a pipeline event patches its row,
 then that pipeline alone is read again by `repo` + `number`, batched, at most once a second), and
 reopened with `focus_pipeline` when a pipeline page opens, from the older of its cursor and the
 summary's, so that the page gets its pipeline's events at debug. Going back to the list keeps it.
+
+## Pull requests
+
+`/pulls`: the open pull requests of everybody in the repositories in scope, from one answer of
+`GET /api/v2/pulls`; the tabs, the search, the menus, the counts and the order are told in the
+browser (`src/lib/model/pullList.ts`) and live in the URL:
+`?state=failing|stopped|norun|approve|running|passed&q=&repo=a/b&author=&into=&sort=updated|opened`
+(no `sort`: the server's order). `e` or the arrow of a row opens its details, which read
+`GET /api/v2/pulls/{owner}/{name}/{number}` once. Other keys: `j`/`k`, `Enter` the pull request, `c`
+its first cause, `f` the search, `Esc` clears the filters. The event stream has the list read again,
+as on Actions and Main; a merge or a new title makes no event, so it is also read each minute, every
+10 seconds while a forge does not answer. A `repo` that is not in scope is asked for by itself.
+
+## Stats
+
+`/stats?days=14|28|56|84&repo=a/b,c/d&by=event|arch&mode=superseded&open=KEY` (none: 28 days, the
+repositories in scope, by workflow, all agent time, no row open): what the pipelines took, from one
+answer of `GET /api/v2/stats`; a workflow opened reads `GET /api/v2/stats/steps`. The numbers are of
+whole UTC days up to yesterday, so no event has them read again: once an hour, after
+midnight, and on coming back to the tab if it is time; every 15 seconds while the server counts its
+history (`counting`), ever less often if that stands still (`src/lib/api/statsHold.ts`). A kept
+report is read again on opening. A day or a week
+that is not counted in full is said so, and never compared. All that knows the shape of the answers
+is `readStats` and `readSteps` (`src/lib/model/stats.ts`); what each measure counts is told by the
+hints of `src/components/stats/How.tsx`, which must say what `server/stats` does. Keys: `j`/`k`,
+`Enter`. The fixtures' counts: `POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error` until a reset.
 
 ## The pipeline page
 

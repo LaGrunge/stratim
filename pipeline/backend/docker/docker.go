@@ -327,11 +327,15 @@ func (e *docker) WaitStep(ctx context.Context, step *backend_types.Step, taskUUI
 		exitCode = -1
 	}
 
-	return &backend_types.State{
+	state := &backend_types.State{
 		Exited:    true,
 		ExitCode:  exitCode,
 		OOMKilled: info.Container.State.OOMKilled,
-	}, nil
+	}
+	if step.Type == backend_types.StepTypeClone && exitCode == 0 {
+		state.BuiltCommit = e.builtCommit(ctx, step)
+	}
+	return state, nil
 }
 
 func (e *docker) TailStep(ctx context.Context, step *backend_types.Step, taskUUID string) (io.ReadCloser, error) {

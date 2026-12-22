@@ -19,12 +19,13 @@ import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
-import { human, kindOf, repoTag, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
-import { firstCause, repoParams } from '../../lib/model/pipelines';
-import { BUCKET_META, nextMove, type MoveTone } from '../../lib/model/pulls';
+import { human, kindOf, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
+import { causeLink, pullLink, runLink } from '../../lib/links';
+import { BUCKET_META, headLine, nextMove, type MoveTone } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { Avatar } from '../avatar';
 import { StoppedCause } from '../StoppedCause';
 
@@ -58,9 +59,8 @@ export const PullRow = memo(function PullRow({
 }) {
   const navigate = useNavigate();
   const [key, title] = splitTicket(p.title);
-  const { owner, repo } = repoParams(p.repo);
   const tone: MoveTone = BUCKET_META[p.bucket as Bucket]?.tone ?? 'idle';
-  const toPull = { to: '/r/$owner/$repo/pull/$number' as const, params: { owner, repo, number: String(p.number) } };
+  const toPull = pullLink(p.repo, p.number);
   return (
     <div
       role="listitem"
@@ -82,10 +82,7 @@ export const PullRow = memo(function PullRow({
       <div className="t">
         <div className="a">
           <span className="id">
-            <span className={'tag' + (repoTag(p.repo) === 'col' ? '' : ' n')} title={p.repo}>
-              {repoTag(p.repo)}
-            </span>
-            #{p.number}
+            <RepoTag repo={p.repo} />#{p.number}
           </span>
           <Link {...toPull} className="tt">
             {key && <span className="k">{key} </span>}
@@ -125,55 +122,53 @@ export const PullRow = memo(function PullRow({
 function Sub({ p, me }: { p: PullView; me: string }) {
   const by = p.author && p.author !== me ? <span className="by">by {p.author} ·</span> : null;
   const head = p.head;
-  switch (p.bucket) {
-    case 'fix_ci': {
-      const fc = head ? firstCause(head) : undefined;
-      if (!fc && head?.error)
-        return (
-          <div className="s" data-testid="pull-error">
-            {by}
-            <StoppedCause error={head.error} />
-          </div>
-        );
-      if (!fc)
-        return (
-          <div className="s">
-            {by}
-            <span>
-              #{head?.number} failed · {head?.steps_failed ?? 0} step{head?.steps_failed === 1 ? '' : 's'}, cause not
-              known
-            </span>
-          </div>
-        );
+  const line = headLine(p);
+  switch (line.t) {
+    case 'error':
       return (
-        <div className="s">
+        <div className="s" data-testid="pull-error">
           {by}
-          <span className="cl">{fc.cause?.kind ?? 'failed'}</span>
-          <span className="mono path">
-            {fc.step.workflow} › {fc.step.name}
-            {fc.cause ? ': ' : ''}
-          </span>
-          {fc.cause && <span className="mono why">{fc.cause.title}</span>}
-          {!fc.cause && <span>exit {fc.step.exit_code ?? '?'}, cause not known yet</span>}
-          {fc.more > 0 && <span className="i3 more">+{fc.more} more</span>}
+          <StoppedCause error={line.error} word={line.word} />
         </div>
       );
-    }
-    case 'rerun_ci':
+    case 'red':
       return (
         <div className="s">
           {by}
           <span>
-            {head ? (
-              <>
-                #{head.number} was {head.status === 'killed' ? 'stopped' : head.status} before it finished
-              </>
-            ) : (
-              <>
-                No run on the head <span className="mono">{p.head_sha.slice(0, 7)}</span> yet
-              </>
-            )}
+            #{head?.number} failed · {head?.steps_failed ?? 0} step{head?.steps_failed === 1 ? '' : 's'}, cause not
+            known
           </span>
+        </div>
+      );
+    case 'failed':
+      return (
+        <div className="s">
+          {by}
+          <span className="cl">{line.cause?.kind ?? 'failed'}</span>
+          <span className="mono path">
+            {line.step.workflow} › {line.step.name}
+            {line.cause ? ': ' : ''}
+          </span>
+          {line.cause && <span className="mono why">{line.cause.title}</span>}
+          {!line.cause && <span>exit {line.step.exit_code ?? '?'}, cause not known yet</span>}
+          {line.more && <span className="i3 more">{line.more}</span>}
+        </div>
+      );
+    case 'norun':
+      return (
+        <div className="s">
+          {by}
+          <span>
+            No run on the head <span className="mono">{p.head_sha.slice(0, 7)}</span> yet
+          </span>
+        </div>
+      );
+    case 'stopped':
+      return (
+        <div className="s">
+          {by}
+          <span>{line.text}</span>
         </div>
       );
     case 'approve':
@@ -183,10 +178,11 @@ function Sub({ p, me }: { p: PullView; me: string }) {
           <span>#{head?.number} waits for a maintainer to approve it</span>
         </div>
       );
+    case 'queued':
     case 'running': {
       if (!head) return <div className="s">{by}</div>;
       const share = head.steps_total ? head.steps_ok / head.steps_total : 0;
-      const queued = head.status === 'pending';
+      const queued = line.t === 'queued';
       return (
         <div className="s">
           {by}
@@ -203,7 +199,7 @@ function Sub({ p, me }: { p: PullView; me: string }) {
         </div>
       );
     }
-    case 'green':
+    case 'passed':
       return (
         <div className="s">
           {by}
@@ -240,12 +236,7 @@ function Move({
     );
   if (action?.t === 'done')
     return (
-      <Link
-        className={cls}
-        to="/r/$owner/$repo/p/$number"
-        params={{ ...repoParams(p.repo), number: String(action.number) }}
-        data-testid="restarted"
-      >
+      <Link className={cls} {...runLink(p.repo, action.number)} data-testid="restarted">
         Restarted: #{action.number}
       </Link>
     );
@@ -256,29 +247,16 @@ function Move({
       </span>
     );
   switch (m.t) {
-    case 'cause': {
-      const step = head?.failed_steps?.find((s) => s.cause) ?? head?.failed_steps?.[0];
+    case 'cause':
       return (
-        <Link
-          className={cls + ' solid'}
-          to="/r/$owner/$repo/p/$number"
-          params={{ ...repoParams(p.repo), number: String(head!.number) }}
-          search={{ step: step?.id }}
-          data-testid="open-cause"
-        >
+        <Link className={cls + ' solid'} {...causeLink(p)!} data-testid="open-cause">
           {m.label}
         </Link>
       );
-    }
     case 'error':
       // the pipeline's page, whose overview tells its errors
       return (
-        <Link
-          className={cls + ' solid'}
-          to="/r/$owner/$repo/p/$number"
-          params={{ ...repoParams(p.repo), number: String(head!.number) }}
-          data-testid="open-error"
-        >
+        <Link className={cls + ' solid'} {...runLink(p.repo, head!.number)} data-testid="open-error">
           {m.label}
         </Link>
       );

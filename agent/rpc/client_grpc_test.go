@@ -331,3 +331,20 @@ func TestFlushLogsIsBounded(t *testing.T) {
 		assert.Equal(t, maxLogFlushWait, time.Since(start))
 	})
 }
+
+type updateRecorderClient struct {
+	proto.WoodpeckerClient
+	state *proto.StepState
+}
+
+func (u *updateRecorderClient) Update(_ context.Context, in *proto.UpdateRequest, _ ...grpc.CallOption) (*proto.Empty, error) {
+	u.state = in.GetState()
+	return &proto.Empty{}, nil
+}
+
+func TestUpdateSendsBuiltCommit(t *testing.T) {
+	server := &updateRecorderClient{}
+	c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
+	require.NoError(t, c.Update(t.Context(), "1", rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc"}))
+	assert.Equal(t, "abc", server.state.GetBuiltCommit())
+}

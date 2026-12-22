@@ -38,6 +38,9 @@ export interface Schema {
   required?: string[];
   enum?: (string | number)[];
   description?: string;
+  /** The value may be null; the items of the array may. */
+  'x-nullable'?: boolean;
+  'x-nullable-items'?: boolean;
 }
 interface Param {
   name: string;
@@ -63,6 +66,7 @@ const refName = (ref: string) => tsName(ref.slice(ref.lastIndexOf('/') + 1));
 
 export function tsType(s: Schema | undefined, indent = ''): string {
   if (!s) return 'unknown';
+  if (s['x-nullable']) return `${tsType({ ...s, 'x-nullable': false }, indent)} | null`;
   if (s.$ref) return refName(s.$ref);
   if (s.allOf) return s.allOf.map((x) => tsType(x, indent)).join(' & ') || 'unknown';
   if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(' | ');
@@ -75,7 +79,7 @@ export function tsType(s: Schema | undefined, indent = ''): string {
     case 'boolean':
       return 'boolean';
     case 'array': {
-      const t = tsType(s.items, indent);
+      const t = tsType(s.items, indent) + (s['x-nullable-items'] ? ' | null' : '');
       return /^[\w.]+$/.test(t) ? `${t}[]` : `(${t})[]`;
     }
     case 'object':

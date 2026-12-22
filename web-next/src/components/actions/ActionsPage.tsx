@@ -22,7 +22,8 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { keys, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
-import { useClock, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
+import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
+import { causeLink, pullLink, runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { groupByBucket, myMoves } from '../../lib/model/pulls';
 import { saveSnapshot } from '../../lib/snapshot';
@@ -33,7 +34,6 @@ import { Avatar } from '../avatar';
 import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
 import { nextMove } from '../../lib/model/pulls';
-import { repoParams } from '../../lib/model/pipelines';
 import { apiPath } from '../../lib/base';
 import { Side } from './Side';
 import './ActionsPage.css';
@@ -68,8 +68,10 @@ export function ActionsPage() {
   const items = useMemo(() => pullsQ.data?.items ?? [], [pullsQ.data]);
   const groups = useMemo(() => groupByBucket(items), [items]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
-  const [cursor, setCursor] = useState<string | undefined>();
-  const at = cursor === undefined ? -1 : flat.findIndex((p) => pullKey(p) === cursor);
+  const flatKeys = useMemo(() => flat.map(pullKey), [flat]);
+  const { at, shortcuts } = useListCursor(flatKeys, [me, ...repo].join(), (i) =>
+    document.querySelector(`[data-pull="${flatKeys[i]}"]`)?.scrollIntoView({ block: 'nearest' }),
+  );
 
   const hasData = pullsQ.data !== undefined;
   useLayoutEffect(() => {
@@ -78,16 +80,9 @@ export function ActionsPage() {
     markPainted('actions:content');
   }, [hasData]);
 
-  const move = (d: number) => {
-    if (!flat.length) return;
-    const i = at < 0 ? (d > 0 ? 0 : flat.length - 1) : Math.min(flat.length - 1, Math.max(0, at + d));
-    setCursor(pullKey(flat[i]!));
-    document.querySelector(`[data-pull="${pullKey(flat[i]!)}"]`)?.scrollIntoView({ block: 'nearest' });
-  };
   const open = () => {
     const p = flat[at];
-    if (!p) return;
-    void navigate({ to: '/r/$owner/$repo/pull/$number', params: { ...repoParams(p.repo), number: String(p.number) } });
+    if (p) void navigate(pullLink(p.repo, p.number));
   };
   const qc = useQueryClient();
   const [acts, setActs] = useState<Record<string, RowAction>>({});
@@ -115,25 +110,16 @@ export function ActionsPage() {
     const p = flat[at];
     const head = p?.head;
     if (!p || !head || p.bucket !== 'fix_ci') return;
-    const step = head.failed_steps?.find((s) => s.cause) ?? head.failed_steps?.[0];
-    void navigate({
-      to: '/r/$owner/$repo/p/$number',
-      params: { ...repoParams(p.repo), number: String(head.number) },
-      search: { step: step?.id },
-    });
+    void navigate(causeLink(p) ?? runLink(p.repo, head.number));
   };
   useShortcuts({
-    j: () => move(1),
-    k: () => move(-1),
-    ArrowDown: () => move(1),
-    ArrowUp: () => move(-1),
+    ...shortcuts,
     Enter: open,
     c: openCause,
     r: () => {
       const p = flat[at];
       if (p && p.head && ['fix_ci', 'rerun_ci'].includes(p.bucket)) {
-        // a restart as its row offers it; none for a config that stops every run
-        // the same way, nor without a run
+        // a restart as its row offers it; none for an error to read first, nor without a run
         const m = nextMove(p);
         if (m.t === 'restart' || m.t === 'cause') void restart(p);
       }

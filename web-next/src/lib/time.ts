@@ -23,3 +23,9 @@ export function shortAge(iso: string | undefined, now: number): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
 }
+
+/** 8m ago, or just now. */
+export function shortAgo(iso: string | undefined, now: number): string {
+  const age = shortAge(iso, now);
+  return age === 'now' ? 'just now' : age && age + ' ago';
+}

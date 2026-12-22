@@ -58,6 +58,7 @@ export function ScopeSwitch() {
         type="button"
         className="scope"
         title="Repositories in scope"
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >

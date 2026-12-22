@@ -38,7 +38,7 @@ func testDriverConfig() (driver, config string) {
 // newTestStore creates a new database connection for testing purposes.
 // The database driver and connection string are provided by
 // environment variables, with fallback to in-memory sqlite.
-func newTestStore(t *testing.T, tables ...any) (store *storage, closer func()) {
+func newTestStore(t testing.TB, tables ...any) (store *storage, closer func()) {
 	engine, err := xorm.NewEngine(testDriverConfig())
 	require.NoError(t, err)
 

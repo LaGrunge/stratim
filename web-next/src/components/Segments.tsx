@@ -1,0 +1,58 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import type { KeyboardEvent } from 'react';
+import { withModifier } from '../lib/focus';
+import './Segments.css';
+
+const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** One of a few, side by side: a group of radio buttons, the arrows choose. */
+export function Segments<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (v: T) => void;
+}) {
+  const key = (e: KeyboardEvent<HTMLElement>) => {
+    const step = STEP[e.key];
+    if (!step || withModifier(e)) return;
+    e.preventDefault();
+    const to = (options.findIndex(([v]) => v === value) + step + options.length) % options.length;
+    e.currentTarget.querySelectorAll('button')[to]?.focus();
+    onChange(options[to]![0]);
+  };
+  return (
+    <div className="segs" role="radiogroup" aria-label={label} onKeyDown={key}>
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={v === value}
+          tabIndex={v === value ? 0 : -1}
+          className={v === value ? 'on' : undefined}
+          onClick={() => onChange(v)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}

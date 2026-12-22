@@ -19,8 +19,10 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/rpc"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stats"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
@@ -37,7 +39,28 @@ func setupJobs(s store.Store, logs service_log.Service, registerer prometheus.Re
 	if err := testresults.Register(runner, s, logs); err != nil {
 		return nil, err
 	}
+	if err := stats.Register(runner, s); err != nil {
+		return nil, err
+	}
 	return runner, nil
+}
+
+// pipelineJobs are the jobs of the pipelines that ended: each kind's that is
+// about a whole pipeline, so that the end of workflows names none.
+type pipelineJobs struct {
+	queue jobs.Enqueuer
+}
+
+// newPipelineJobs queues on runner; nil if there is none.
+func newPipelineJobs(runner *jobs.Runner) pipeline.PipelineJobs {
+	if runner == nil {
+		return nil
+	}
+	return pipelineJobs{queue: runner}
+}
+
+func (j pipelineJobs) Ended(pipelineID int64) error {
+	return stats.Enqueue(j.queue, pipelineID)
 }
 
 // stepJobs are the jobs of the steps that end: each kind's that is about a

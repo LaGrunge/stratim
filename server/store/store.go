@@ -197,6 +197,9 @@ type Store interface {
 	ServerConfigGet(string) (string, error)
 	ServerConfigSet(string, string) error
 	ServerConfigDelete(string) error
+	// BackfillGet is how far the backfill named is, its zero before it began.
+	BackfillGet(key string) (model.Backfill, error)
+	BackfillSet(key string, progress model.Backfill) error
 
 	// Cron
 	CronCreate(*model.Cron) error
@@ -247,7 +250,8 @@ type Store interface {
 	WorkflowsReplace(*model.Pipeline, []*model.Workflow) error
 	WorkflowLoad(int64) (*model.Workflow, error)
 	WorkflowByStep(*model.Step) (*model.Workflow, error)
-	// WorkflowUpdate writes a workflow whole but for superseded_by.
+	// WorkflowUpdate writes a workflow whole but for superseded_by and
+	// built_commit.
 	WorkflowUpdate(*model.Workflow) error
 	// WorkflowsByID are the workflows with the ids that exist, by id, without
 	// their steps.
@@ -259,6 +263,13 @@ type Store interface {
 	// WorkflowsSupersedeUndo gives the workflows by restarted what they had
 	// before it.
 	WorkflowsSupersedeUndo(was map[int64]int64, by int64) error
+	// WorkflowBuiltCommit writes the commit a clone step of the workflow left,
+	// model.BuiltCommitUnknown, or "" for one that passed and told none. First
+	// tells that the step had not ended before. A workflow that has another
+	// commit already, or whose step ended before without one, has run again,
+	// its steps maybe on both: it gets model.BuiltCommitUnknown, which stays.
+	// The same commit told again changes nothing.
+	WorkflowBuiltCommit(id int64, commit string, first bool) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never
@@ -380,6 +391,8 @@ type Store interface {
 
 	TestsStore
 
+	StatsStore
+
 	// Org
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
@@ -444,4 +457,34 @@ type TestsStore interface {
 	// as the step and its workflow, of the framework, up to the step, the
 	// newest first: at most limit.
 	TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error)
+}
+
+// StatsStore keeps the statistics: what the pipelines that ended took, summed
+// by UTC days (unix seconds of their first second).
+type StatsStore interface {
+	// StatsAdd counts a pipeline that ended whole, its row and what it adds
+	// to the days in one transaction: false if it was counted already or its
+	// repo is gone.
+	StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay) (bool, error)
+	// StatsUncounted lists at most limit pipelines created since (unix
+	// seconds) with an id below beforeID, the newest first, that ended whole
+	// before endedBefore and are not counted: their ids and times created.
+	StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// StatsMissed lists as StatsUncounted does those that ended whole from
+	// endedFrom, up to but not at endedBefore, the last to end first.
+	StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// StatsPulls are the pull requests of the repos whose pipelines of the
+	// days from, up to but not to, took most, that first: at most limit.
+	StatsPulls(repoIDs []int64, from, to int64, limit int) ([]*model.StatsPull, error)
+	// StatsTrunk are the pushes to the default branches of the repos, of the
+	// days from, up to but not to, that had their outcome, the oldest first:
+	// without their titles and authors.
+	StatsTrunk(repoIDs []int64, from, to int64) ([]*model.StatsPipeline, error)
+	// StatsSlowest are the pipelines of each repo of the days from, up to but
+	// not to, whose verdict took longest, the oldest first of those that took
+	// as long: only their repo, number and verdict.
+	StatsSlowest(repoIDs []int64, from, to int64) ([]*model.StatsPipeline, error)
+	// StatsDays are the rows of the scope of the repos of the days from, up
+	// to but not to.
+	StatsDays(repoIDs []int64, scope string, from, to int64) ([]*model.StatsDay, error)
 }

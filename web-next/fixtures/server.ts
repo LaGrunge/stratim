@@ -25,7 +25,10 @@
 // POST /__fixture/reset starts again; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
-// access) until a reset. whoami tells a CSRF token, as for a session cookie:
+// access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
+// pull requests (200 in all) until a reset; POST /__fixture/stats?mode= sets
+// how far the statistics are counted, or makes them fail. whoami tells a CSRF
+// token, as for a session cookie:
 // a POST without it is refused (403).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -49,7 +52,8 @@ import {
   SHAPES,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
-import { headList, pullDetail, pullList } from './pulls.ts';
+import { headList, pullDetail, pullList, setCrowd } from './pulls.ts';
+import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TICK = Number(process.env.LIVE_TICK_MS ?? 400);
@@ -70,6 +74,8 @@ const LIVE_ID = 9119;
 const CSRF = 'fixture-csrf-token';
 /** Restart and cancel answer 403, as for a user without push access. */
 let deny = false;
+/** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
+let statsMode: StatsMode = 'whole';
 /** Idempotency-Key → the pipeline its restart made. */
 const restarts = new Map<string, number>();
 
@@ -79,6 +85,8 @@ function init() {
   pipelines.clear();
   restarts.clear();
   deny = false;
+  setCrowd(0);
+  statsMode = 'whole';
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
   pipelines.set(ERRORED_ID, buildErrored(now));
@@ -427,8 +435,10 @@ class BadParam extends Error {
 const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'];
 
 /** A repository by full name or id, as the server takes it. */
+/** A repository by id or by its name in any case, as the server finds it. */
 function repoOf(v: string): string | undefined {
-  for (const [name, id] of Object.entries(REPOS)) if (v === name || v === String(id)) return name;
+  for (const [name, id] of Object.entries(REPOS))
+    if (v.toLowerCase() === name.toLowerCase() || v === String(id)) return name;
   return undefined;
 }
 
@@ -764,6 +774,24 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const d = pullDetail([...pipelines.values()], repo, Number(m[2]), view, Date.now(), nextId - 1);
     return d ? send(req, res, 200, d) : notFound(req, res);
   }
+  if (path === '/api/v2/stats' || path === '/api/v2/stats/steps') {
+    if (statsMode === 'error')
+      return send(req, res, 500, { error: { code: 'internal', message: 'the store does not answer' } });
+    const days = Number(u.searchParams.get('days') ?? 28);
+    if (days < 14 || days > 84 || days % 7)
+      return send(req, res, 400, { error: { code: 'invalid_request', message: 'days: want 14 to 84, whole weeks' } });
+    const names = u.searchParams.getAll('repo').map(repoOf);
+    if (names.includes(undefined)) return notFound(req, res);
+    const scope = new Set(names.length ? (names as string[]) : Object.keys(REPOS));
+    if (path === '/api/v2/stats') return send(req, res, 200, statsReport(scope, days, statsMode, Date.now()));
+    const [repo] = scope;
+    return send(
+      req,
+      res,
+      200,
+      statsSteps(REPOS[repo!]!, u.searchParams.get('workflow') ?? '', days, statsMode, Date.now()),
+    );
+  }
   if (path === '/api/v2/whoami')
     return send(req, res, 200, { user: { id: 1, login: ME, avatar_url: avatarURL(req, ME) }, csrf: CSRF });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
@@ -883,6 +911,16 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/deny' && req.method === 'POST') {
     deny = u.searchParams.get('on') !== '0';
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/pulls' && req.method === 'POST') {
+    setCrowd(Number(u.searchParams.get('crowd') ?? 190));
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/stats' && req.method === 'POST') {
+    statsMode = (u.searchParams.get('mode') ?? 'whole') as StatsMode;
     res.writeHead(204).end();
     return;
   }

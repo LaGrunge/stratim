@@ -46,7 +46,8 @@ type StepState struct {
 	Error         string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
 	Canceled      bool                   `protobuf:"varint,7,opt,name=canceled,proto3" json:"canceled,omitempty"`
 	Skipped       bool                   `protobuf:"varint,8,opt,name=skipped,proto3" json:"skipped,omitempty"`
-	TimedOut      bool                   `protobuf:"varint,9,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"` // ended by its own or its workflow's timeout
+	TimedOut      bool                   `protobuf:"varint,9,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`          // ended by its own or its workflow's timeout
+	BuiltCommit   string                 `protobuf:"bytes,10,opt,name=built_commit,json=builtCommit,proto3" json:"built_commit,omitempty"` // the commit a clone step left checked out, "unknown" if it could not be read; empty from a backend or an older agent that does not tell
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -142,6 +143,13 @@ func (x *StepState) GetTimedOut() bool {
 		return x.TimedOut
 	}
 	return false
+}
+
+func (x *StepState) GetBuiltCommit() string {
+	if x != nil {
+		return x.BuiltCommit
+	}
+	return ""
 }
 
 type WorkflowState struct {
@@ -1271,7 +1279,7 @@ var File_woodpecker_proto protoreflect.FileDescriptor
 
 const file_woodpecker_proto_rawDesc = "" +
 	"\n" +
-	"\x10woodpecker.proto\x12\x05proto\"\xfc\x01\n" +
+	"\x10woodpecker.proto\x12\x05proto\"\x9f\x02\n" +
 	"\tStepState\x12\x1b\n" +
 	"\tstep_uuid\x18\x01 \x01(\tR\bstepUuid\x12\x18\n" +
 	"\astarted\x18\x02 \x01(\x03R\astarted\x12\x1a\n" +
@@ -1281,7 +1289,9 @@ const file_woodpecker_proto_rawDesc = "" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12\x1a\n" +
 	"\bcanceled\x18\a \x01(\bR\bcanceled\x12\x18\n" +
 	"\askipped\x18\b \x01(\bR\askipped\x12\x1b\n" +
-	"\ttimed_out\x18\t \x01(\bR\btimedOut\"\x94\x01\n" +
+	"\ttimed_out\x18\t \x01(\bR\btimedOut\x12!\n" +
+	"\fbuilt_commit\x18\n" +
+	" \x01(\tR\vbuiltCommit\"\x94\x01\n" +
 	"\rWorkflowState\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\x03R\astarted\x12\x1a\n" +
 	"\bfinished\x18\x02 \x01(\x03R\bfinished\x12\x14\n" +

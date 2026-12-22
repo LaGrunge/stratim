@@ -330,6 +330,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.PullV2(views))
 			bots.Handle(v2, http.MethodGet, "/heads", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.HeadsV2(views))
+			bots.Handle(v2, http.MethodGet, "/stats", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.StatsV2(views))
+			bots.Handle(v2, http.MethodGet, "/stats/steps", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.StatsStepsV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),
 				middleware.Gzip, session.MustUser(), api.PipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),

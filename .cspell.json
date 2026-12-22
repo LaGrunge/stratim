@@ -9,6 +9,9 @@
     "node"
   ],
   "words": [
+    "uvarints",
+    "segs",
+    "norun",
     "perfreport",
     "noci",
     "retarget",
@@ -40,6 +43,7 @@
     "appleboy",
     "aquasec",
     "Archlinux",
+    "archs",
     "asan",
     "autoincr",
     "automerge",
