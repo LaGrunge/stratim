@@ -38,6 +38,7 @@ docker-compose.yml
 ### Other ##
 # runetime or build relicts
 *.sqlite
+woodpecker-blobs/
 *.out
 /.env
 /.direnv
