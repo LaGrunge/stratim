@@ -8,12 +8,19 @@ local onChange = [{ path: paths }];  // any event the workflow runs on
 local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'go.*'] }];
 local onPullRequest = [s.when.pull_request() + { path: paths }];
 local waitForMariadb = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep 1; done'";
-
 local waitForS3 = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/s3/7070) 2>/dev/null; do sleep 1; done'";
 
-// The scenarios that wait for minutes, in a job of their own: the one runs
-// them, the other all but them.
-local awayTests = '^(TestServerAwayDuringStep|TestWebhookWhileServerAway)$';
+// The scenarios that mostly wait, for a server that is away or a step that
+// takes its time, by how their names start: in a job of their own beside the
+// one that runs all but them.
+local waitingTests = '^(' + std.join('|', [
+  'TestServerAwayDuringStep',
+  'TestWebhookWhileServerAway',
+  'TestServerRestartKeepsWorkflowOlderThanRetryTimeout',
+  'TestAgentWaitsThroughRestart',
+  'TestRestartFailedWhileRunning',
+  'TestStepStalled',
+]) + ')';
 
 local goStep(commands, extra={}) = { image: ci.images.golang, commands: commands } + extra;
 local afterVendor = { depends_on: ['vendor'] };
@@ -66,10 +73,18 @@ local afterVendor = { depends_on: ['vendor'] };
     // coverage, tries a sample
     'test-pull-rules': goStep(['go test -timeout 300s -tags test ./server/pulls'], afterVendor { when: onChange }),
 
-    'test-e2e': goStep(['make test-e2e'], afterVendor { when: onChange }),
+    'test-e2e': goStep(['make test-e2e'], afterVendor {
+      environment: { E2E_FLAGS: '-skip ' + waitingTests },
+      when: onChange,
+    }),
+
+    'test-e2e-waiting': goStep(['make test-e2e E2E_COVERAGE_FILE=e2e-waiting-coverage.out'], afterVendor {
+      environment: { E2E_FLAGS: '-run ' + waitingTests },
+      when: onChange,
+    }),
 
     // The same scenarios on MariaDB. Every scenario recreates its database, so
-    // each job that shares the service has its own (e2e_test, e2e_away_test,
+    // each job that shares the service has its own (e2e_test, e2e_waiting_test,
     // test of the mariadb job): they run at the same time.
     'test-e2e-mariadb': goStep([
       waitForMariadb,
@@ -77,22 +92,22 @@ local afterVendor = { depends_on: ['vendor'] };
     ], afterVendor {
       environment: {
         STRATIM_E2E_DATASOURCE: 'root@tcp(mariadb:3306)/e2e_test?parseTime=true',
-        E2E_FLAGS: '-skip ' + awayTests,
+        E2E_FLAGS: '-skip ' + waitingTests,
       },
       when: onChange,  // same conditions as the mariadb service it needs
     }),
 
     // The server stays away for the minutes a deploy or a database restart
     // take here (see TestServerAwayDuringStep), not the seconds of test-e2e.
-    'test-e2e-mariadb-away': goStep([
+    'test-e2e-mariadb-waiting': goStep([
       waitForMariadb,
-      'make test-e2e E2E_TIMEOUT=600s E2E_COVERAGE_FILE=e2e-mariadb-away-coverage.out',
+      'make test-e2e E2E_TIMEOUT=600s E2E_COVERAGE_FILE=e2e-mariadb-waiting-coverage.out',
     ], afterVendor {
       environment: {
-        STRATIM_E2E_DATASOURCE: 'root@tcp(mariadb:3306)/e2e_away_test?parseTime=true',
+        STRATIM_E2E_DATASOURCE: 'root@tcp(mariadb:3306)/e2e_waiting_test?parseTime=true',
         STRATIM_E2E_SERVER_AWAY: '3m',
         STRATIM_E2E_HOOK_AWAY: '60s',
-        E2E_FLAGS: '-run ' + awayTests,
+        E2E_FLAGS: '-run ' + waitingTests,
       },
       when: onChange,
     }),
@@ -150,7 +165,7 @@ local afterVendor = { depends_on: ['vendor'] };
     }),
 
     codecov: {
-      depends_on: ['test', 'mariadb', 'test-e2e', 'test-e2e-mariadb', 'test-e2e-mariadb-away'],
+      depends_on: ['test', 'mariadb', 'test-e2e', 'test-e2e-waiting', 'test-e2e-mariadb', 'test-e2e-mariadb-waiting'],
       pull: true,
       image: 'docker.io/woodpeckerci/plugin-codecov:2.3.3',
       settings: {
@@ -161,8 +176,9 @@ local afterVendor = { depends_on: ['vendor'] };
           'server-coverage.out',
           'datastore-coverage.out',
           'e2e-coverage.out',
+          'e2e-waiting-coverage.out',
           'e2e-mariadb-coverage.out',
-          'e2e-mariadb-away-coverage.out',
+          'e2e-mariadb-waiting-coverage.out',
         ],
         token: { from_secret: 'codecov_token' },
       },
@@ -171,8 +187,8 @@ local afterVendor = { depends_on: ['vendor'] };
     },
   }, [
     'vendor', 'lint-pipeline', 'dummy-web', 'lint', 'check-openapi', 'lint-license-header', 'test', 'test-pull-rules',
-    'test-e2e', 'test-e2e-mariadb', 'test-e2e-mariadb-away', 'test-fuzz', 'sqlite', 'postgres', 'mariadb',
-    'test-blob-s3', 'codecov',
+    'test-e2e', 'test-e2e-waiting', 'test-e2e-mariadb', 'test-e2e-mariadb-waiting', 'test-fuzz', 'sqlite', 'postgres',
+    'mariadb', 'test-blob-s3', 'codecov',
   ]),
 
   services: ci.ordered({

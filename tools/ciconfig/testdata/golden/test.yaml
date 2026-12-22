@@ -214,8 +214,30 @@ steps:
   - make test-e2e
   depends_on:
   - vendor
+  environment:
+    E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
   image: docker.io/golang:1.27
   name: test-e2e
+  when:
+  - path:
+    - .woodpecker/test.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - .golangci.yaml
+    - '**/*.go'
+    - go.*
+    - pipeline/schema/**
+    - cmd/server/testdata/**
+    - Makefile
+    - codecov.yaml
+- commands:
+  - make test-e2e E2E_COVERAGE_FILE=e2e-waiting-coverage.out
+  depends_on:
+  - vendor
+  environment:
+    E2E_FLAGS: -run ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
+  image: docker.io/golang:1.27
+  name: test-e2e-waiting
   when:
   - path:
     - .woodpecker/test.jsonnet
@@ -235,7 +257,7 @@ steps:
   depends_on:
   - vendor
   environment:
-    E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway)$
+    E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_test?parseTime=true
   image: docker.io/golang:1.27
   name: test-e2e-mariadb
@@ -254,16 +276,16 @@ steps:
 - commands:
   - timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep
     1; done'
-  - make test-e2e E2E_TIMEOUT=600s E2E_COVERAGE_FILE=e2e-mariadb-away-coverage.out
+  - make test-e2e E2E_TIMEOUT=600s E2E_COVERAGE_FILE=e2e-mariadb-waiting-coverage.out
   depends_on:
   - vendor
   environment:
-    E2E_FLAGS: -run ^(TestServerAwayDuringStep|TestWebhookWhileServerAway)$
-    STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_away_test?parseTime=true
+    E2E_FLAGS: -run ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
+    STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_waiting_test?parseTime=true
     STRATIM_E2E_HOOK_AWAY: 60s
     STRATIM_E2E_SERVER_AWAY: 3m
   image: docker.io/golang:1.27
-  name: test-e2e-mariadb-away
+  name: test-e2e-mariadb-waiting
   when:
   - path:
     - .woodpecker/test.jsonnet
@@ -388,8 +410,9 @@ steps:
   - test
   - mariadb
   - test-e2e
+  - test-e2e-waiting
   - test-e2e-mariadb
-  - test-e2e-mariadb-away
+  - test-e2e-mariadb-waiting
   failure: ignore
   image: docker.io/woodpeckerci/plugin-codecov:2.3.3
   name: codecov
@@ -402,8 +425,9 @@ steps:
     - server-coverage.out
     - datastore-coverage.out
     - e2e-coverage.out
+    - e2e-waiting-coverage.out
     - e2e-mariadb-coverage.out
-    - e2e-mariadb-away-coverage.out
+    - e2e-mariadb-waiting-coverage.out
     token:
       from_secret: codecov_token
   when:
