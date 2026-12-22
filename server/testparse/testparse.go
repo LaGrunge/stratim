@@ -67,6 +67,9 @@ type Result struct {
 	// Message tells why it failed or did not run, one line, if the log
 	// says it.
 	Message string
+	// MessageLine is the line Message starts at, 0 if it is Line or not
+	// told.
+	MessageLine int
 }
 
 // Report is what a framework printed of its tests.

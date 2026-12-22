@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,6 +51,9 @@ func TestGoLogs(t *testing.T) {
 				fmt.Fprintf(&b, "%d %s runs %d, %d ms: %s\n", r.Line, r.Status, r.Runs, r.DurationMS, r.Name)
 				if r.Message != "" {
 					fmt.Fprintf(&b, "\t%s\n", r.Message)
+				}
+				if r.MessageLine > 0 {
+					fmt.Fprintf(&b, "\tat %d\n", r.MessageLine)
 				}
 			}
 			want := strings.TrimSuffix(log, ".log") + ".want"
@@ -103,7 +107,7 @@ func TestGoGroups(t *testing.T) {
 		"    a_test.go:20: want 3",
 		"FAIL", "FAIL\texample.com/ci/a\t0.1s")
 	require.Len(t, rep.Results, 2)
-	assert.Equal(t, Result{Name: "example.com/ci/a.TestA/x/y/z", Status: Failed, Runs: 1, Line: 3, Message: "a_test.go:9: want 1, got 2"}, rep.Results[0])
+	assert.Equal(t, Result{Name: "example.com/ci/a.TestA/x/y/z", Status: Failed, Runs: 1, Line: 3, Message: "a_test.go:9: want 1, got 2", MessageLine: 4}, rep.Results[0])
 	assert.Equal(t, "example.com/ci/a.TestB", rep.Results[1].Name)
 
 	rep = goReport(t,
@@ -138,7 +142,7 @@ func TestGoServerLogBetween(t *testing.T) {
 	require.Len(t, rep.Results, 1)
 	assert.Equal(t, Result{
 		Name: "example.com/ci/a.TestA", Status: Failed, Runs: 1, Line: 1,
-		Message: "a_test.go:438: Not equal: expected: 1 actual  : 2",
+		Message: "a_test.go:438: Not equal: expected: 1 actual  : 2", MessageLine: 3,
 	}, rep.Results[0])
 
 	// a package that failed for what was printed last, not by the server
@@ -152,6 +156,7 @@ func TestGoFirstAssertion(t *testing.T) {
 		{"a_test.go:3: want 1, got 2", "    a_test.go:1: starts\n    a_test.go:3: want 1, got 2\n    a_test.go:4: want 3, got 4"},
 		{"a_test.go:1: starts", "    a_test.go:1: starts\n    a_test.go:3: bad"},
 		{"a_test.go:2: Should be true", "    a_test.go:1: the error is logged\n    a_test.go:2: \n        \tError Trace:\ta_test.go:2\n        \tError:      \tShould be true\n        \tTest:       \tTestA"},
+		{"a_test.go:3: want 1", strings.Repeat("    a_test.go:1: starts\n", 3*goMessageWithin) + "    a_test.go:3: want 1"},
 		{"a_test.go:2: line one line two", "    a_test.go:2: \n        line one\n        line two"},
 		{"", "no place: a_test.go:1: x\n  a_test.go:2: x\n    a_test.go: x\n    a_test.go:x: y"},
 	} {
@@ -197,6 +202,80 @@ func TestGoRunAgain(t *testing.T) {
 	// the short form does not tell whether the second run ran it
 	rep = goReport(t, append(failing, "ok  \texample.com/ci/a\t0.1s")...)
 	assert.Equal(t, Failed, rep.Results[0].Status)
+}
+
+// A package that failed whole, not built or by its TestMain, passed in a run
+// after: flaky, as a test is, whatever form the run has.
+func TestGoPackageRunAgain(t *testing.T) {
+	built := []string{"# example.com/ci/a", "a.go:1:2: undefined: x", "FAIL\texample.com/ci/a [build failed]"}
+	setUp := []string{"no server", "FAIL\texample.com/ci/a\t0.1s"}
+	event := func(s string) string { return `{"Package":"example.com/ci/a",` + s + `}` }
+	for _, failed := range [][]string{built, setUp} {
+		for name, again := range map[string][]string{
+			"short": {"ok  \texample.com/ci/a\t0.1s"},
+			"-v":    {"=== RUN   TestA", "--- PASS: TestA (0.03s)", "PASS", "ok  \texample.com/ci/a\t0.1s"},
+			"-json": {event(`"Action":"run","Test":"TestA"`), event(`"Action":"pass","Test":"TestA"`), event(`"Action":"pass"`)},
+		} {
+			got := byName(goReport(t, slices.Concat(failed, again)...))["example.com/ci/a"]
+			assert.Equal(t, Flaky, got.Status, name)
+			assert.Equal(t, 2, got.Runs, name)
+			assert.NotEmpty(t, got.Message, name)
+		}
+		got := byName(goReport(t, slices.Concat(failed, []string{"ok  \texample.com/ci/a\t0.1s"}, failed)...))["example.com/ci/a"]
+		assert.Equal(t, Failed, got.Status, "failed at last")
+	}
+}
+
+// A package not built for one it needs is told with that one's error only
+// if it can be no other's.
+func TestGoBuildOfADependency(t *testing.T) {
+	own := []string{"# example.com/ci/b", "b.go:1:2: undefined: y"}
+	dep := []string{"# example.com/ci/dep", "dep.go:1:2: undefined: x"}
+	other := []string{"# example.com/ci/dep2", "dep2.go:1:2: undefined: z"}
+	a, b := "FAIL\texample.com/ci/a [build failed]", "FAIL\texample.com/ci/b [build failed]"
+	message := func(lines ...[]string) Result {
+		return byName(goReport(t, slices.Concat(lines...)...))["example.com/ci/a"]
+	}
+
+	assert.Equal(t, "build failed: dep.go:1:2: undefined: x", message(dep, []string{a}).Message)
+	assert.Equal(t, "build failed: dep.go:1:2: undefined: x", message(own, dep, []string{b, a}).Message, "b's is its own")
+	got := message(own, dep, []string{a, b})
+	assert.Equal(t, "build failed", got.Message, "of b or of dep: not known yet")
+	assert.Equal(t, 5, got.Line, "at the package's line")
+	assert.Equal(t, "build failed", message(dep, other, []string{a}).Message)
+	assert.Equal(t, "build failed", message(own, []string{b, a}).Message, "b's alone")
+}
+
+// A panic is of the test that ran, not of the one that failed before it.
+func TestGoPanicAfterAnotherFailed(t *testing.T) {
+	trace := []string{"panic: boom", "", "goroutine 7 [running]:", "example.com/ci/a.helper(0x1)", "\t/src/a.go:9 +0x1", "exit status 2", "FAIL\texample.com/ci/a\t0.1s"}
+	for name, second := range map[string][]string{
+		"run":  {"=== RUN   TestB"},
+		"cont": {"=== CONT  TestB"},
+		"name": {"=== NAME  TestB"},
+	} {
+		got := byName(goReport(t, slices.Concat([]string{"=== RUN   TestA", "--- FAIL: TestA (0.00s)"}, second, trace)...))
+		assert.Equal(t, "panic: boom", got["example.com/ci/a.TestB"].Message, name)
+		assert.Empty(t, got["example.com/ci/a.TestA"].Message, name)
+	}
+	// as go test prints it: the test that failed by the panic, then the panic
+	got := byName(goReport(t, slices.Concat([]string{"=== RUN   TestB", "--- FAIL: TestB (0.00s)"}, trace)...))
+	assert.Equal(t, "panic: boom", got["example.com/ci/a.TestB"].Message)
+
+	// one outside of the tests is of the package, not of a test TestMain
+	got = byName(goReport(t, "panic: no server", "", "goroutine 1 [running]:", "example.com/ci/a.TestMain(0x1)", "FAIL\texample.com/ci/a\t0.1s"))
+	assert.Equal(t, "panic: no server", got["example.com/ci/a"].Message)
+	assert.Len(t, got, 1)
+}
+
+// A package that failed whole ran no test the log lists: with no list in
+// the log, more may have run.
+func TestGoPackageFailedWhole(t *testing.T) {
+	whole := []string{"no server", "FAIL\texample.com/ci/a\t0.1s"}
+	assert.True(t, goReport(t, whole...).PassedUnlisted)
+	listed := []string{"=== RUN   TestB", "--- PASS: TestB (0.00s)", "PASS", "ok  \texample.com/ci/b\t0.1s"}
+	assert.False(t, goReport(t, slices.Concat(whole, listed)...).PassedUnlisted, "-v lists the others")
+	assert.False(t, goReport(t, "FAIL\texample.com/ci/a [build failed]").PassedUnlisted, "no test ran")
 }
 
 // Lines that tell of a failure and are none: quoted by a message, by a

@@ -6646,7 +6646,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/tests/history": {
             "get": {
-                "description": "The runs of the test of the name in the steps of the repo named as the step and its workflow, of\nthe framework (the step's first by default), up to the step, the newest first. A run is passed when the step's tests were\nread and the test was not among those that did not pass: it passed, or did not run.",
+                "description": "The runs of the test of the name in the steps of the repo named as the step and its workflow, of\nthe framework (the step's first by default), up to the step, the newest first. A run is failed when a\nsubtest of the test failed, and unknown when the log does not tell whether the test ran: it lists only\nthe tests that failed, the package of the test failed whole, or the test is not among those it lists.",
                 "produces": [
                     "application/json"
                 ],
@@ -10845,7 +10845,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "status": {
-                    "description": "Status is passed when the step's tests were read and the test was\nnot among those that did not pass: it passed, or did not run.",
+                    "description": "Status is that of the test, failed if a subtest of it did; unknown\nwhen the step's log does not tell whether it ran.",
                     "type": "string"
                 },
                 "step_id": {

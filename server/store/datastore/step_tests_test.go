@@ -17,6 +17,7 @@ package datastore
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -207,4 +208,61 @@ func TestTestHistory(t *testing.T) {
 	assert.Equal(t, []string{"#8 passed 0", "#7 failed 3"}, history(18, "", "mtr", 10), "steps of no workflow, of each other")
 	assert.Equal(t, []string{"#10 failed 9"}, history(20, "ubuntu", "gtest", 10), "another framework: its own results")
 	assert.Empty(t, history(12, "ubuntu", "gtest", 10), "no run of the framework up to the step")
+}
+
+// A step with no result of a test: it passed there if the durations have
+// it, and is not known to have run if they do not, if the log lists only
+// what failed, or if the package failed whole. A test is told by its
+// subtests, and names are compared as they are.
+func TestTestHistoryNotPassed(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult))
+	defer closer()
+	id := int64(0)
+	read := func(unlisted bool, durations string, results ...*model.TestResult) {
+		id++
+		_, err := store.engine.Insert(&model.Pipeline{ID: id, RepoID: 7, Number: id},
+			&model.Step{ID: id, PipelineID: id, PPID: 1, PID: 2, UUID: fmt.Sprint("s", id), Name: "unit"})
+		require.NoError(t, err)
+		for _, r := range results {
+			r.PipelineID, r.RepoID, r.Framework = id, 7, "gotest"
+		}
+		require.NoError(t, store.StepTestsSave(t.Context(), id, []*model.StepTests{{
+			PipelineID: id, RepoID: 7, Framework: "gotest", PassedUnlisted: unlisted, Durations: []byte(durations),
+		}}, results))
+	}
+	failed := func(name string, line int) *model.TestResult {
+		return &model.TestResult{Name: name, Status: model.TestFailed, Line: line, Runs: 1}
+	}
+	read(false, `{"ci/a.TestParse":3}`)                                                                             // 1
+	read(false, `{"ci/a.TestOther":3}`)                                                                             // 2: not run
+	read(true, `{}`)                                                                                                // 3: not listed
+	read(true, `{"ci/a.TestParse":3}`)                                                                              // 4: listed by one run
+	read(false, `{"ci/b.TestB":1}`, failed("ci/a", 9))                                                              // 5: not built
+	read(false, `{"ci/a.TestParse/host":1}`)                                                                        // 6: its subtest passed
+	read(false, `{"ci/a.TestParse/host":1}`, failed("ci/a.TestParse/port/x", 12), failed("ci/a.TestParse/zone", 5)) // 7
+	read(false, `{"ci/a.TESTPARSE":3,"ci/a.TestParse2":3}`, failed("ci/a.testparse", 4), failed("ci/a.testParse/x", 4), failed("CI/A", 1))
+	read(false, `{}`, &model.TestResult{Name: "ci/a.TestParse/x", Status: model.TestFlaky, Line: 2}, failed("ci/a.TestParse_y/x", 3)) // 9
+	read(false, "")                                                                                                                   // 10: durations not kept
+	read(true, "")                                                                                                                    // 11
+	read(false, `{"ci/a.TestParse/<b>":3}`)                                                                                           // 12: escaped in JSON
+
+	history := func(name string) []string {
+		runs, err := store.TestHistory(model.TestHistoryKey{
+			RepoID: 7, StepID: id, StepName: "unit", Framework: "gotest", Name: name, Subtests: name + "/", Package: "ci/a",
+		}, 100)
+		require.NoError(t, err)
+		got := []string{}
+		for _, r := range slices.Backward(runs) {
+			got = append(got, fmt.Sprintf("%d %s %d", r.Number, r.Status, r.Line))
+		}
+		return got
+	}
+	assert.Equal(t, []string{
+		"1 passed 0", "2 unknown 0", "3 unknown 0", "4 passed 0", "5 unknown 0", "6 passed 0", "7 failed 5", "8 unknown 0",
+		"9 flaky 2", "10 passed 0", "11 unknown 0", "12 passed 0",
+	}, history("ci/a.TestParse"))
+	got := history("ci/a.TestParse/Host")
+	assert.Equal(t, []string{"6 unknown 0", "7 unknown 0"}, got[5:7], "/host is another test")
+	assert.Equal(t, "6 passed 0", history("ci/a.TestParse/host")[5])
+	assert.Equal(t, "7 failed 12", history("ci/a.TestParse/port")[6])
 }

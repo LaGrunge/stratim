@@ -121,6 +121,9 @@ export function historyText(runs: readonly TestRun[]): string {
   const passed = runs.filter((r) => r.status === 'passed').length;
   if (bad > 0) return `failed or flaky in ${num(bad)} of the last ${num(runs.length)}`;
   if (passed === runs.length) return `passed the last ${num(runs.length)}`;
+  const unknown = runs.filter((r) => r.status === 'unknown').length;
+  if (unknown === runs.length) return `not known to have run in the last ${num(runs.length)}`;
+  if (unknown > 0) return `passed ${num(passed)} of the last ${num(runs.length)}, not known to have run in the others`;
   // skipped or disabled in some: did not run there
   return `passed ${num(passed)} of the last ${num(runs.length)}, not run in the others`;
 }

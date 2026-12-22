@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 // Limits of the results of a TestsQuery.
@@ -218,8 +219,8 @@ type TestRunSummary struct {
 	PipelineID int64 `json:"pipeline_id"`
 	// Number is the pipeline's.
 	Number int64 `json:"number"`
-	// Status is passed when the step's tests were read and the test was
-	// not among those that did not pass: it passed, or did not run.
+	// Status is that of the test, failed if a subtest of it did; unknown
+	// when the step's log does not tell whether it ran.
 	Status string `json:"status"`
 	Runs   int    `json:"runs,omitempty"`
 	// Line is the line of the step's log of its failure or result, 0 for
@@ -291,6 +292,12 @@ func (s *Service) TestHistory(a *Access, stepID int64, name, framework string, l
 	key := model.TestHistoryKey{
 		RepoID: p.RepoID, StepID: step.ID, StepName: own.StepName, Workflow: own.Workflow,
 		Framework: own.Framework, Name: name,
+	}
+	if own.Framework == testparse.GoTest {
+		key.Subtests = name + "/"
+		if pkg, test, _ := testparse.CutGoTest(name); test != "" {
+			key.Package = pkg
+		}
 	}
 	runs, err := st.TestHistory(key, limit)
 	if err != nil {

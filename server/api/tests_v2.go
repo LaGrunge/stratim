@@ -107,8 +107,9 @@ func testsV2(c *gin.Context, views *view.Service, q view.TestsQuery) {
 //
 //	@Summary		Get the history of a test
 //	@Description	The runs of the test of the name in the steps of the repo named as the step and its workflow, of
-//	@Description	the framework (the step's first by default), up to the step, the newest first. A run is passed when the step's tests were
-//	@Description	read and the test was not among those that did not pass: it passed, or did not run.
+//	@Description	the framework (the step's first by default), up to the step, the newest first. A run is failed when a
+//	@Description	subtest of the test failed, and unknown when the log does not tell whether the test ran: it lists only
+//	@Description	the tests that failed, the package of the test failed whole, or the test is not among those it lists.
 //	@Router			/v2/steps/{step_id}/tests/history [get]
 //	@Produce		json
 //	@Success		200	{object}	view.TestHistoryPage

@@ -90,6 +90,8 @@ test('the failed subtests of go test, their package, and that the tests that pas
   await rows.nth(0).locator('.tt-head').click();
   await expect(rows.nth(0).locator('.tt-line.at')).toContainText('--- FAIL: TestPipelineCheckoutBaseline/a_push');
   await expect(rows.nth(0).locator('.tt-lines')).toContainText('Received unexpected error');
+  await expect(rows.nth(0).locator('.tt-dot.k-unknown')).not.toHaveCount(0);
+  await expect(rows.nth(0).locator('.tt-dot.k-ok')).toHaveCount(0);
   // what a row opens to is under it, the numbers of the lines beside them
   const box = async (at: string) => (await rows.nth(0).locator(at).first().boundingBox())!;
   const [head, lines, number] = [await box('.tt-head'), await box('.tt-lines'), await box('.tt-ln')];

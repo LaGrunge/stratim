@@ -73,6 +73,9 @@ const (
 	TestFlaky    TestStatus = "flaky"
 	TestSkipped  TestStatus = "skipped"
 	TestDisabled TestStatus = "disabled"
+	// TestUnknown is of a TestRun alone: the step's log does not tell
+	// whether the test ran.
+	TestUnknown TestStatus = "unknown"
 )
 
 // TestStatusesKept are the statuses of the tests a TestResult is kept of:
@@ -116,16 +119,23 @@ type TestHistoryKey struct {
 	Workflow  string
 	Framework string
 	Name      string
+	// Subtests is what the names of its subtests start with, if the
+	// framework has them: one of them failed, it failed.
+	Subtests string
+	// Package is the result its package has if it failed whole, if the
+	// framework has them: the test did not run then.
+	Package string
 }
 
-// TestRun is a run of a test in a step of the same name: its history. A
-// step whose tests were read but that has no row of the test ran it and it
-// passed, or did not run it.
+// TestRun is a run of a test in a step of the same name: its history.
 type TestRun struct {
 	StepID     int64
 	PipelineID int64
 	Number     int64
-	// Status is TestPassed when the step has no row of the test.
+	// Status is TestPassed when the step has no row of the test and its
+	// durations have it, or are not kept; TestUnknown when they do not
+	// have it, the log does not list the tests that passed, or its package
+	// failed whole.
 	Status TestStatus
 	Runs   int
 	Line   int

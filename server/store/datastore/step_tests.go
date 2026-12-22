@@ -16,6 +16,9 @@ package datastore
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
+	"strings"
 
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
@@ -115,18 +118,23 @@ func (s storage) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, l
 	return rows, err
 }
 
+// maxSubtestRows are the most rows of failed subtests read for the history
+// of the test they are of.
+const maxSubtestRows = 10_000
+
 // TestHistory gives the runs of a test in the steps of the repo of the
 // same names, of the framework, up to the step, the newest first: at most
 // limit. It reads the step_tests_history index to the limit.
 func (s storage) TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error) {
 	var steps []struct {
-		StepID     int64 `xorm:"'step_id'"`
-		PipelineID int64 `xorm:"'pipeline_id'"`
-		Number     int64 `xorm:"'number'"`
-		Created    int64 `xorm:"'created'"`
+		StepID         int64 `xorm:"'step_id'"`
+		PipelineID     int64 `xorm:"'pipeline_id'"`
+		Number         int64 `xorm:"'number'"`
+		Created        int64 `xorm:"'created'"`
+		PassedUnlisted bool  `xorm:"'passed_unlisted'"`
 	}
 	err := s.engine.Table("step_tests").Alias("t").
-		Select("t.step_id, t.pipeline_id, p.number, t.created").
+		Select("t.step_id, t.pipeline_id, p.number, t.created, t.passed_unlisted").
 		Join("INNER", []string{"pipelines", "p"}, "p.id = t.pipeline_id").
 		Where("t.repo_id = ? AND t.framework = ? AND t.step_name = ? AND t.workflow = ? AND t.step_id <= ?",
 			key.RepoID, key.Framework, key.StepName, key.Workflow, key.StepID).
@@ -143,21 +151,129 @@ func (s storage) TestHistory(key model.TestHistoryKey, limit int) ([]*model.Test
 	for i, st := range steps {
 		ids[i] = st.StepID
 		run := &model.TestRun{StepID: st.StepID, PipelineID: st.PipelineID, Number: st.Number, Status: model.TestPassed, Created: st.Created}
+		if st.PassedUnlisted {
+			run.Status = model.TestUnknown
+		}
 		runs = append(runs, run)
 		byStep[st.StepID] = run
 	}
-	// by the test_result_name index: the test's results in the repo, of these steps
-	var results []*model.TestResult
-	if err := s.engine.Where("repo_id = ? AND name = ? AND framework = ?", key.RepoID, key.Name, key.Framework).
-		In("step_id", ids).Find(&results); err != nil {
+	told, err := s.testHistoryResults(key, ids, byStep)
+	if err != nil {
 		return nil, err
 	}
-	for _, r := range results {
-		if run := byStep[r.StepID]; run != nil {
-			run.Status, run.Runs, run.Line = r.Status, r.Runs, r.Line
+
+	// the steps with no result of it: did it pass there?
+	rest := slices.DeleteFunc(ids, func(id int64) bool { return told[id] })
+	passed, err := s.testPassedIn(key, rest)
+	if err != nil {
+		return nil, err
+	}
+	for id, ok := range passed {
+		byStep[id].Status = model.TestUnknown
+		if ok {
+			byStep[id].Status = model.TestPassed
 		}
 	}
 	return runs, nil
+}
+
+// testHistoryResults sets the runs, by step, that have a result of the test,
+// or of its subtests, and tells those steps. A name is compared as it is: the
+// database may take two that differ in case for one.
+func (s storage) testHistoryResults(key model.TestHistoryKey, ids []int64, runs map[int64]*model.TestRun) (map[int64]bool, error) {
+	told := make(map[int64]bool)
+	names := []string{key.Name}
+	if key.Package != "" {
+		names = append(names, key.Package)
+	}
+	// by the test_result_name index: the test's results in the repo, of these steps
+	var results []*model.TestResult
+	if err := s.engine.Where("repo_id = ? AND framework = ?", key.RepoID, key.Framework).
+		In("name", names).In("step_id", ids).Find(&results); err != nil {
+		return nil, err
+	}
+	for _, r := range results {
+		run := runs[r.StepID]
+		switch {
+		case run == nil:
+		case r.Name == key.Name:
+			run.Status, run.Runs, run.Line = r.Status, r.Runs, r.Line
+			told[r.StepID] = true
+		case r.Name == key.Package && r.Status == model.TestFailed && !told[r.StepID]:
+			run.Status = model.TestUnknown
+		}
+	}
+	if key.Subtests == "" {
+		return told, nil
+	}
+
+	// a test is a result itself only if no subtest failed
+	var below []*model.TestResult
+	pattern := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(key.Subtests) + "%"
+	if err := s.engine.Cols("step_id", "name", "status", "line", "runs").
+		Where("repo_id = ? AND framework = ? AND name LIKE ? ESCAPE '!'", key.RepoID, key.Framework, pattern).
+		In("status", model.TestFailed, model.TestFlaky).In("step_id", ids).
+		Desc("step_id").Asc("line").Limit(maxSubtestRows).Find(&below); err != nil {
+		return nil, err
+	}
+	for _, r := range below {
+		run := runs[r.StepID]
+		if run == nil || !strings.HasPrefix(r.Name, key.Subtests) {
+			continue
+		}
+		if !told[r.StepID] || (run.Status != model.TestFailed && r.Status == model.TestFailed) {
+			run.Status, run.Runs, run.Line = r.Status, r.Runs, r.Line
+			told[r.StepID] = true
+		}
+	}
+	return told, nil
+}
+
+// testPassedIn tells, of the steps whose durations are kept, whether they
+// have the test, or a subtest of it: it passed there. The durations, up to
+// megabytes a step, are searched where they are.
+func (s storage) testPassedIn(key model.TestHistoryKey, ids []int64) (map[int64]bool, error) {
+	passed := make(map[int64]bool)
+	if len(ids) == 0 {
+		return passed, nil
+	}
+	name, err := json.Marshal(key.Name)
+	if err != nil {
+		return nil, err
+	}
+	find := "INSTR(durations, ?)"
+	switch s.engine.Dialect().URI().DBType {
+	case schemas.MYSQL:
+		find = "LOCATE(?, durations)"
+	case schemas.POSTGRES:
+		find = "POSITION(? IN durations)"
+	}
+	cond, args := find+" > 0", []any{append(name, ':')}
+	if key.Subtests != "" {
+		below, err := json.Marshal(key.Subtests)
+		if err != nil {
+			return nil, err
+		}
+		cond += " OR " + find + " > 0"
+		args = append(args, below[:len(below)-1])
+	}
+	args = append(args, key.Framework)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	var rows []struct {
+		StepID int64 `xorm:"'step_id'"`
+		Found  int   `xorm:"'found'"`
+	}
+	if err := s.engine.SQL("SELECT step_id, CASE WHEN "+cond+" THEN 1 ELSE 0 END AS found FROM step_tests "+
+		"WHERE framework = ? AND LENGTH(durations) > 0 AND step_id IN (?"+strings.Repeat(",?", len(ids)-1)+")", args...).
+		Find(&rows); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		passed[r.StepID] = r.Found > 0
+	}
+	return passed, nil
 }
 
 // stepTestsDelete deletes the tests of the steps whose column, step_id or

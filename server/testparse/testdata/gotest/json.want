@@ -6,6 +6,7 @@ unlisted: false
 22 passed runs 1, 0 ms: example.com/ci/panicky.TestBefore
 27 failed runs 1, 0 ms: example.com/ci/panicky.TestBad/sub
 	panic: runtime error: index out of range [3] with length 0 [recovered, repanicked]
+	at 30
 49 passed runs 1, 20 ms: example.com/ci/plain.TestPass
 54 skipped runs 0, 0 ms: example.com/ci/plain.TestSkip
 	a_test.go:4: needs docker
@@ -24,6 +25,7 @@ unlisted: false
 	a_test.go:13: glued
 111 failed runs 1, 0 ms: example.com/ci/plain.Example
 	got: a want: b
+	at 112
 123 failed runs 1, 0 ms: example.com/ci/mainfail
 	cannot start the database
 133 failed runs 1, 0 ms: example.com/ci/exit.TestExit

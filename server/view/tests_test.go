@@ -166,6 +166,23 @@ func TestTestHistory(t *testing.T) {
 	assert.Equal(t, "failed", page.Runs[0].Status)
 	assert.Equal(t, last.ID, page.Runs[0].StepID, "the step's own the first")
 
+	// of go test: a failed subtest, and a package that failed whole
+	for i, name := range []string{"ci/a.TestA/x", "ci/a"} {
+		p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
+		last = &model.Step{UUID: fmt.Sprint("go", i), PID: 1, Name: "unit", State: model.StatusFailure}
+		require.NoError(t, s.CreatePipeline(p, last))
+		require.NoError(t, s.StepTestsSave(t.Context(), last.ID,
+			[]*model.StepTests{{PipelineID: p.ID, RepoID: r.ID, Framework: "gotest", Total: 1, Failed: 1}},
+			[]*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: name, Status: model.TestFailed, Framework: "gotest"}}))
+	}
+	page, err = svc.TestHistory(a, last.ID, "ci/a.TestA", "", 0)
+	require.NoError(t, err)
+	require.Len(t, page.Runs, 2)
+	assert.Equal(t, []string{"unknown", "failed"}, []string{page.Runs[0].Status, page.Runs[1].Status})
+	page, err = svc.TestHistory(a, last.ID, "ci/a", "", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", page.Runs[0].Status)
+
 	page, err = svc.TestHistory(a, unread.ID, "main.a", "", 0)
 	require.NoError(t, err)
 	assert.Empty(t, page.Framework)

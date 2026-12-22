@@ -189,7 +189,7 @@ func TestExplainOfAHeadOfOneLine(t *testing.T) {
 	assert.True(t, r.Whole)
 	assert.Equal(t, "compile", r.Causes[0].Kind)
 	assert.Equal(t, 1, r.Causes[0].Line)
-	assert.EqualValues(t, TailLines+2, logs.read.Load(), "the tail, the line before it and the first of the tail again, which ends the start")
+	assert.EqualValues(t, TailLines+TailLines+1, logs.read.Load(), "the tail, then the log for its tests")
 }
 
 // Asked at once, a step is explained once.
@@ -277,4 +277,108 @@ func TestFixturesBeforeTheTail(t *testing.T) {
 	}
 	t.Logf("the right first cause for %d of %d fixtures before the tail", right, len(paths))
 	assert.GreaterOrEqual(t, float64(right)/float64(len(paths)), 0.95)
+}
+
+// filler are lines of no failure, more than the tail has.
+func filler() string {
+	var b strings.Builder
+	for i := range TailLines + 1000 {
+		fmt.Fprintf(&b, "ok step %d\n", i)
+	}
+	return b.String()
+}
+
+// What tells that a test of go test did not fail may be far from what looks
+// like a cause: the cause is of the tests of the whole log, as the tests of
+// the step are, of a store of either kind.
+func TestExplainGoTestOfTheWholeLog(t *testing.T) {
+	far := strings.Repeat("noise\n", 100)
+	failed := "=== RUN   TestA\n    a_test.go:1: want 1, got 2\n--- FAIL: TestA (0.00s)\nFAIL\nFAIL\texample.com/ci/a\t0.1s\n"
+	for _, tc := range []struct{ name, log, title string }{
+		{
+			"passed when run again",
+			failed + far + "=== RUN   TestA\n--- PASS: TestA (0.00s)\nPASS\nok  \texample.com/ci/a\t0.1s\n" + far +
+				"=== RUN   TestB\n    b_test.go:7: want 3\n--- FAIL: TestB (0.00s)\nFAIL\nFAIL\texample.com/ci/b\t0.1s\n",
+			"go test: b.TestB failed: b_test.go:7: want 3",
+		},
+		{
+			"quoted by a package that passed",
+			"--- FAIL: TestInner (0.00s)\n" + far + "ok  \texample.com/ci/a\t0.1s\n" + far +
+				"--- FAIL: TestB (0.00s)\n    b_test.go:7: want 3\nFAIL\nFAIL\texample.com/ci/b\t0.1s\n",
+			"go test: b.TestB failed: b_test.go:7: want 3",
+		},
+		{
+			"its end far from the exit of another package",
+			"a.cc:1:2: error: quoted\n=== RUN   TestA\n" + far + "--- PASS: TestA (0.00s)\nPASS\nok  \texample.com/ci/a\t0.1s\n" + far +
+				"=== RUN   TestB\ndisk is full\nFAIL\texample.com/ci/b\t0.1s\n",
+			"go test: b.TestB failed: the tests ended before it did: disk is full",
+		},
+		{
+			"more marks than are kept before it",
+			strings.Repeat("a.cc:1:2: error: quoted\n", HeadLines+10) + failed,
+			"go test: a.TestA failed: a_test.go:1: want 1, got 2",
+		},
+	} {
+		for kind, logs := range map[string]Logs{
+			"lines": newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, tc.log+filler())}),
+			"whole": &wholeLogs{fakeLogs: newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, tc.log+filler())})},
+		} {
+			t.Run(tc.name+"/"+kind, func(t *testing.T) {
+				r, err := New(logs, Options{}).Explain(t.Context(), failedStep(1))
+				require.NoError(t, err)
+				require.NotEmpty(t, r.Causes)
+				assert.Equal(t, "gotest", r.Causes[0].Kind)
+				assert.Equal(t, tc.title, r.Causes[0].Title)
+				assert.Equal(t, High, r.Causes[0].Confidence)
+				assert.NotEmpty(t, r.Causes[0].Excerpt)
+			})
+		}
+	}
+}
+
+// An MTR test that passed on a retry the lines looked at lack: more marks
+// than are kept are before it.
+func TestExplainMTRRetryOfTheWholeLog(t *testing.T) {
+	log := "main.flaky                               w1 [ fail ]\n" +
+		strings.Repeat("a.cc:1:2: error: quoted\n", HeadLines+10) +
+		"main.flaky                               w1 [ retry-pass ]     12\nmain.flaky                               w1 [ pass ]     12\n"
+	r, err := New(newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log+filler())}), Options{}).Explain(t.Context(), failedStep(1))
+	require.NoError(t, err)
+	for _, c := range r.Causes {
+		assert.NotEqual(t, "mtr", c.Kind, c.Title)
+	}
+}
+
+// The excerpt has the assertion, whatever a helper logged before it from
+// the same place, and far from the result too.
+func TestExplainGoTestExcerpt(t *testing.T) {
+	for _, helpers := range []int{20, 100} {
+		log := "--- FAIL: TestA (0.00s)\n" + strings.Repeat("    a_test.go:5: logged\n", helpers) +
+			"    a_test.go:5: \n        \tError Trace:\ta_test.go:5\n        \tError:      \tShould be true\nFAIL\nFAIL\texample.com/ci/a\t0.1s\n"
+		r, err := New(newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log+filler())}), Options{}).Explain(t.Context(), failedStep(1))
+		require.NoError(t, err)
+		excerpt := r.Causes[0].Excerpt
+		require.Greater(t, len(excerpt), 1)
+		assert.Equal(t, 1, excerpt[0].N)
+		assert.Equal(t, helpers+2, excerpt[1].N, "the message, after the result")
+		var text strings.Builder
+		for _, l := range excerpt {
+			text.WriteString(l.Text)
+		}
+		assert.Contains(t, text.String(), "Should be true")
+	}
+}
+
+// Of a log not read through in time the lines looked at tell the test, less
+// surely.
+func TestExplainGoTestOfALogReadInPart(t *testing.T) {
+	log := "--- FAIL: TestA (0.00s)\n    a_test.go:5: want 1\nFAIL\nFAIL\texample.com/ci/a\t0.1s\n" + filler()
+	logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), 100}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	r, err := New(logs, Options{}).Explain(ctx, failedStep(1))
+	require.NoError(t, err)
+	assert.False(t, r.Whole)
+	assert.Equal(t, "gotest", r.Causes[0].Kind)
+	assert.Equal(t, Medium, r.Causes[0].Confidence)
 }

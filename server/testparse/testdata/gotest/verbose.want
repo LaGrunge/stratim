@@ -28,9 +28,11 @@ unlisted: false
 64 passed runs 1, 0 ms: example.com/ci/plain.TestNoNewlinePass
 66 failed runs 1, 0 ms: example.com/ci/plain.Example
 	got: a want: b
+	at 67
 75 passed runs 1, 0 ms: example.com/ci/panicky.TestBefore
 79 failed runs 1, 0 ms: example.com/ci/panicky.TestBad/sub
 	panic: runtime error: index out of range [3] with length 0 [recovered, repanicked]
+	at 80
 97 passed runs 1, 0 ms: example.com/ci/slow.TestQuick
 100 failed runs 1, 0 ms: example.com/ci/slow.TestSlow/inner
 	test timed out after 1s

@@ -296,6 +296,7 @@ func mtr(in *Input) *Cause {
 			}
 		}
 	}
+	flaky := in.flaky("mtr")
 	first := -1
 	for i, l := range in.Lines {
 		if allPassed {
@@ -310,6 +311,9 @@ func mtr(in *Input) *Cause {
 		}
 		if passedOnRetry(in, i) {
 			continue
+		}
+		if flaky[mtrTest(l.Text)] {
+			continue // the lines looked at lack the retry
 		}
 		first = i
 		break
@@ -406,15 +410,19 @@ func lastIndex(in *Input, match func(string) bool) int {
 
 // goTest is the first test of go test that failed, as the tests of a step
 // are read, with the first assertion that failed of it: a package that did
-// not build is one too. A test that passed when run again is no cause.
+// not build is one too. A test that passed when run again is no cause. Of a
+// log not read through, the lines looked at tell it, less surely.
 func goTest(in *Input) *Cause {
-	p := testparse.NewGoTest()
-	var buf []byte
-	for _, l := range in.Lines {
-		buf = append(buf[:0], l.Text...)
-		p.Line(l.N, buf)
+	rep, confidence := in.report(testparse.GoTest), High
+	if !in.TestsRead {
+		p := testparse.NewGoTest()
+		var buf []byte
+		for _, l := range in.Lines {
+			buf = append(buf[:0], l.Text...)
+			p.Line(l.N, buf)
+		}
+		rep, confidence = p.Report(), Medium
 	}
-	rep := p.Report()
 	if rep == nil {
 		return nil
 	}
@@ -436,46 +444,51 @@ func goTest(in *Input) *Cause {
 		// what testify says of every error leaves the error no room
 		title += ": " + strings.Replace(first.Message, "Received unexpected error: ", "", 1)
 	}
-	at, _ := slices.BinarySearchFunc(in.Lines, first.Line, func(l Line, n int) int { return l.N - n })
-	said := goSaidAt(in, at, first.Message)
+	return &Cause{Title: title, Line: first.Line, Confidence: confidence, Excerpt: goExcerpt(in, first)}
+}
+
+// goExcerpt are the lines that show a failed test: its result, then its
+// message on, without what it logged before it. A message far from what
+// looks like a cause is not in the lines kept of a long log: it is then
+// given as the test's results tell it.
+func goExcerpt(in *Input, res *testparse.Result) []Line {
 	var excerpt []Line
-	for i := at; i < len(in.Lines) && len(excerpt) < maxExcerptLines; i++ {
+	from := res.Line
+	if res.MessageLine > 0 {
+		if i, ok := in.at(res.Line); ok {
+			excerpt = append(excerpt, in.Lines[i])
+		}
+		from = res.MessageLine
+	}
+	at, ok := in.at(from)
+	if !ok {
+		if res.Message != "" {
+			excerpt = append(excerpt, Line{N: from, Text: res.Message})
+		}
+		return excerpt
+	}
+	excerpt = append(excerpt, in.Lines[at])
+	// of the output of a test that comes before its result, as with -v,
+	// the result ends it
+	indented := res.MessageLine > 0 && strings.HasPrefix(in.Lines[at].Text, " ")
+	verbose := res.MessageLine == 0 && strings.HasPrefix(in.Lines[at].Text, " ") && !goResult(in.Lines[at].Text)
+	for i := at + 1; i < len(in.Lines) && len(excerpt) < maxExcerptLines; i++ {
 		t := in.Lines[i].Text
-		if i > at {
-			if i < said {
-				continue // what the test logged before it failed
+		if strings.HasPrefix(t, "{") || strings.TrimSpace(t) == "" {
+			continue // of the log of a server the tests run
+		}
+		if goResult(t) {
+			if verbose {
+				excerpt = append(excerpt, in.Lines[i])
 			}
-			if said > at && t != "" && t[0] != ' ' && t[0] != '\t' && !goResult(t) {
-				continue // not of the test, whose output is indented
-			}
-			if strings.HasPrefix(t, "{") || strings.TrimSpace(t) == "" {
-				continue // of the log of a server the tests run
-			}
-			if goResult(t) {
-				if strings.HasPrefix(in.Lines[at].Text, " ") && !goResult(in.Lines[at].Text) {
-					excerpt = append(excerpt, in.Lines[i]) // -v: the result after the message
-				}
-				break
-			}
+			break
+		}
+		if indented && t[0] != ' ' && t[0] != '\t' {
+			continue // not of the test, whose output is indented
 		}
 		excerpt = append(excerpt, in.Lines[i])
 	}
-	return &Cause{Title: title, Line: first.Line, Confidence: High, Excerpt: excerpt}
-}
-
-// goSaidAt is the index of the line after at the message of a test starts at,
-// "a_test.go:12: …", or at if none does before the next result.
-func goSaidAt(in *Input, at int, message string) int {
-	place, _, _ := strings.Cut(message, ": ")
-	if !strings.Contains(place, ".go:") {
-		return at
-	}
-	for i := at + 1; i < len(in.Lines) && !goResult(in.Lines[i].Text); i++ {
-		if strings.HasPrefix(strings.TrimSpace(in.Lines[i].Text), place+":") {
-			return i
-		}
-	}
-	return at
+	return excerpt
 }
 
 // goResult tells a line of go test about another test, or a package.

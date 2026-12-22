@@ -92,8 +92,9 @@ The server reads the tests of a step from its log a few seconds after the step e
 Of `go test`:
 
 - A test is named by its package, as `example.com/ci/store.TestOpen/empty`. A test with subtests is counted by them, and by itself only when it failed or was skipped and none of them did.
+- A test that failed and passed in a later run is flaky, if that run lists it; so is a package that did not build, or failed without a failed test, once a later run of it is `ok`.
 - A package that did not build, or that failed without a failed test (a panic outside of one, `os.Exit` in `TestMain`), is a failed result of the package's name.
-- A panic, a `-timeout` and a data race are told of the test they came in.
+- A panic, a `-timeout`, a data race and an exit of the process (`log.Fatal`, `os.Exit`) are told of the test they came in. The short output does not name the test that exited: it is told of the package.
 - The short output lists only the tests that failed. The answer then says that the log does not list the tests that passed or were skipped instead of telling a total, and the API marks it with `passed_unlisted`. With `-v` or `-json` every test is counted.
 - When several runs write to one log at the same time, their lines mix, and a test may be told of the wrong package. `-json` names the package on every line and has no such limit.
 

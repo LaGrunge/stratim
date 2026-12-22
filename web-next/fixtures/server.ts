@@ -1060,12 +1060,14 @@ function goTestsOf(step: Step, spec: LogSpec, none: FixtureTests): FixtureTests 
 /** The history of a test: twenty runs, the step's own the first, failing now and then before. */
 function testHistoryOf(step: Step, page: FixtureTests, name: string) {
   const own = page.results.find((r) => r.name === name);
+  // a log that lists only what failed does not tell a run that passed
+  const passed = page.steps.some((s) => s.passed_unlisted) ? 'unknown' : 'passed';
   const runs = Array.from({ length: 20 }, (_, i) => ({
     step_id: step.id - i * 1000,
     pipeline_id: 0 - i,
     number: 30 - i,
-    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : 'passed',
+    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : passed,
     created_at: new Date(Date.now() - i * 86_400_000).toISOString(),
   }));
-  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: 'mtr', runs };
+  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: own?.framework ?? 'mtr', runs };
 }

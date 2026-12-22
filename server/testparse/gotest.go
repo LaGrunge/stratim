@@ -71,22 +71,25 @@ type gotest struct {
 	// truncated tells a test not kept, unlisted a package whose tests that
 	// passed the log does not list
 	truncated, unlisted bool
+	// verbose tells that a run listed its tests, whole that a package
+	// failed with none listed: without -v more may have run
+	verbose, whole bool
 
 	// text is the run of a package the plain lines tell of, events those
 	// of -json, by package
 	text   goRun
 	events map[string]*goRun
 
-	// builds are the first errors of the packages that did not build;
-	// building are the names of the one whose first error is next, built
-	// the last one
+	// builds are the first errors of the packages that did not build, told
+	// the lines of those a package's line was told with; building are the
+	// names of the one whose first error is next
 	builds   map[string]goNote
+	told     map[int]bool
 	building []string
-	built    goNote
 }
 
 func newGoTest() *gotest {
-	return &gotest{results: make(map[string]*Result), events: make(map[string]*goRun), builds: make(map[string]goNote)}
+	return &gotest{results: make(map[string]*Result), events: make(map[string]*goRun), builds: make(map[string]goNote), told: make(map[int]bool)}
 }
 
 // goNote is a text of a log and its line.
@@ -136,18 +139,25 @@ type goRun struct {
 	open   *goTest
 	indent int
 	until  int
-	// failed is the last test that failed
-	failed *goTest
-	block  goBlock
-	crash  goCrash
+	// failed is the last test that failed, if none started since, failedAt
+	// the line of the last one
+	failed   *goTest
+	failedAt int
+	// finished tells that the tests ran to their end: FAIL or PASS alone
+	// on its line
+	finished bool
+	block    goBlock
+	crash    goCrash
 	// race is the first data race not told by a test yet, raceFunc the
 	// function it is in
 	race     goNote
 	raceFunc string
 	raceTold bool
-	// last is the last line that may tell why a package failed
+	// last is the last line that may tell why a package failed, lastOf the
+	// test whose output it is
 	last     []byte
 	lastLine int
+	lastOf   *goTest
 	exit     goNote
 }
 
@@ -255,6 +265,7 @@ func (p *gotest) frame(text []byte) bool {
 	}
 	r.listed = true
 	if t := p.test(r, string(name), false); t != nil {
+		r.started(t)
 		t.running = string(word) != "PAUSE"
 		if t.running {
 			r.open, r.indent, r.until = t, 0, math.MaxInt
@@ -374,6 +385,14 @@ func (r *goRun) next() {
 	}
 }
 
+// started is told of a test that runs, or ran on: a panic after it is not of
+// the one that failed before.
+func (r *goRun) started(t *goTest) {
+	if r.failed != t {
+		r.failed = nil
+	}
+}
+
 // end is the end of a run of a test, the line n told it.
 func (r *goRun) end(t *goTest, status Status, secs float64, n int) {
 	t.running = false
@@ -381,7 +400,7 @@ func (r *goRun) end(t *goTest, status Status, secs float64, n int) {
 		t.runs++
 	}
 	if status == Failed {
-		r.failed = t
+		r.failed, r.failedAt = t, n
 	}
 	if t.status == Failed {
 		return // run again, -count, in a package that failed for it
@@ -455,7 +474,6 @@ func (p *gotest) buildError(names []string, n int, text []byte) {
 	if note.text == "" {
 		return
 	}
-	p.built = note
 	for _, name := range names {
 		if len(p.builds) < goMaxNames {
 			p.builds[strings.Clone(name)] = note
@@ -464,11 +482,15 @@ func (p *gotest) buildError(names []string, n int, text []byte) {
 }
 
 // notBuilt is the result of a package whose tests were not built; build
-// names what failed to: the package, or one it needs.
+// names what failed to: the package, or one it needs. The line of a package
+// does not name the one it needs: its error is told if it can be no other,
+// the only one of a package without a line of its own.
 func (p *gotest) notBuilt(name, build, what string, n int) {
 	note, ok := p.builds[build]
-	if !ok {
-		note = p.built // of a package it needs
+	if ok {
+		p.told[note.line] = true
+	} else {
+		note = p.onlyError()
 	}
 	text := what
 	if note.line == 0 {
@@ -479,6 +501,22 @@ func (p *gotest) notBuilt(name, build, what string, n int) {
 	p.keep(Result{Name: goName(name), Status: Failed, Runs: 1, Line: note.line, Message: clip(text)}, false)
 }
 
+// onlyError is the error of the only package that did not build and has no
+// line of its own, none if there are more.
+func (p *gotest) onlyError() goNote {
+	var only goNote
+	for _, note := range p.builds {
+		switch {
+		case p.told[note.line] || note.line == only.line:
+		case only.line > 0:
+			return goNote{}
+		default:
+			only = note
+		}
+	}
+	return only
+}
+
 // message is a line as a message keeps it.
 func message(text []byte) string {
 	return strings.Clone(clip(string(text[:min(len(text), goLineBytes)])))
@@ -487,6 +525,12 @@ func message(text []byte) string {
 // output reads a line the tests of the package printed; isError tells one
 // known to be of t.Error or t.Fatal.
 func (r *goRun) output(n int, text []byte, isError bool) {
+	if endsTests(text) {
+		// a panic before it was printed, not one that ended the tests
+		r.endBlock()
+		r.crash, r.finished = goCrash{}, true
+		return
+	}
 	if r.crash.line > 0 {
 		if n <= r.crash.line+goCrashLines {
 			r.crash.read(text)
@@ -520,16 +564,28 @@ func (r *goRun) output(n int, text []byte, isError bool) {
 	r.lastText(n, text)
 }
 
+// endsTests tells the line the tests of a package end on, PASS or FAIL
+// alone, after the log of a server without its end too.
+func endsTests(text []byte) bool {
+	if c := text[len(text)-1]; c != 'L' && c != 'S' {
+		return false
+	}
+	if text[0] == '{' {
+		text = text[bytes.LastIndexByte(text, '}')+1:]
+	}
+	return string(text) == "FAIL" || string(text) == "PASS"
+}
+
 // lastText keeps the line if it may tell why the package failed: not one of
 // the log of a server the tests run, nor one of go test itself.
 func (r *goRun) lastText(n int, text []byte) {
 	switch text[0] {
 	case '{', '=', '+', ' ', '\t':
 		return
-	case 'F', 'P', 'c', 'g', 'e':
+	case 'c', 'g', 'e':
 		s := string(text[:min(len(text), len("exit status 255"))])
 		switch {
-		case s == "FAIL" || s == "PASS" || strings.HasPrefix(s, "coverage: ") || strings.HasPrefix(s, "go: "):
+		case strings.HasPrefix(s, "coverage: ") || strings.HasPrefix(s, "go: "):
 			return
 		case strings.HasPrefix(s, "exit status "):
 			r.exit = goNote{n, s}
@@ -537,7 +593,7 @@ func (r *goRun) lastText(n int, text []byte) {
 		}
 	}
 	r.last = append(r.last[:0], text[:min(len(text), MaxMessage)]...)
-	r.lastLine = n
+	r.lastLine, r.lastOf = n, r.open
 }
 
 // raceFrame reads the first frame of the report of a data race: the
@@ -560,6 +616,7 @@ func (r *goRun) testLine(n int, text []byte, isError bool) bool {
 	t := r.open
 	if at, ok := place(text, r.indent); ok {
 		r.endBlock()
+		r.until = max(r.until, n+goMessageWithin) // its output goes on
 		rest := bytes.TrimSpace(text[at:])
 		_, said, _ := bytes.Cut(rest, goFile)
 		_, said, _ = bytes.Cut(said, []byte(":"))
@@ -737,7 +794,9 @@ func (c *goCrash) read(text []byte) {
 		for end < len(name) && name[end] != '.' && name[end] != '(' && name[end] != ' ' {
 			end++
 		}
-		c.stack = goName(string(name[:end]))
+		if string(name[:end]) != "TestMain" { // it runs the tests
+			c.stack = goName(string(name[:end]))
+		}
 	}
 }
 
@@ -793,38 +852,71 @@ func (r *goRun) group() {
 	}
 }
 
+// exited marks the tests that ran as the process ended, by os.Exit or
+// log.Fatal, as failed: the last line printed tells why, of the test that
+// printed it. It is false if the log names none.
+func (r *goRun) exited(n int) bool {
+	found := false
+	for _, t := range r.order {
+		if !t.running {
+			continue
+		}
+		found = true
+		note := goNote{n, "the tests ended before it did"}
+		switch {
+		case r.lastOf == t:
+			note = goNote{r.lastLine, clip(note.text + ": " + message(r.last))}
+		case r.exit.line > 0:
+			note.text += ": " + r.exit.text
+		}
+		t.running = false
+		t.status, t.line = Failed, note.line
+		t.runs++
+		if t.rank < rankLikely {
+			t.message, t.rank = note, rankError
+		}
+	}
+	return found
+}
+
 // endRun keeps the tests of a run of the package that ended at the line n.
 func (p *gotest) endRun(r *goRun, pkg string, failed bool, n int) {
 	r.endBlock()
+	// unnamed tells that a test the log does not name ended the process
+	// after another failed
+	unnamed := false
 	if failed {
 		p.crashed(r)
-		if r.failed == nil && r.crash.line == 0 {
-			// the tests ended as one ran, as by os.Exit
-			for _, t := range r.order {
-				if t.running {
-					t.status, t.line = Failed, n
-					t.runs++
-					t.message = goNote{n, "the tests ended before it did"}
-					if r.exit.line > 0 {
-						t.message.text += ": " + r.exit.text
-					}
-				}
-			}
+		if !r.finished && !r.crash.trace {
+			unnamed = !r.exited(n) && !r.listed && r.lastLine > r.failedAt
 		}
 	}
 	anyFailed := p.keepRun(r, pkg, failed)
+	p.verbose = p.verbose || r.listed
 	if !failed {
+		// built now, and its TestMain ran
+		if old := p.results[goName(pkg)]; old != nil && old.Status == Failed {
+			old.Status = Flaky
+			old.Runs++
+		}
 		return
 	}
-	if anyFailed {
-		p.unlisted = p.unlisted || !r.listed
-		return
+	if !r.listed {
+		p.unlisted = p.unlisted || anyFailed
+		p.whole = true
 	}
 	res := Result{Name: goName(pkg), Status: Failed, Runs: 1, Line: n}
-	for _, note := range []goNote{{r.crash.line, r.crash.text}, r.race, {r.lastLine, message(r.last)}, r.exit} {
-		if note.line > 0 && note.text != "" {
-			res.Line, res.Message = note.line, note.text
-			break
+	switch {
+	case anyFailed && !unnamed:
+		return
+	case anyFailed:
+		res.Line, res.Message = r.lastLine, clip("the tests ended early: "+message(r.last))
+	default:
+		for _, note := range []goNote{{r.crash.line, r.crash.text}, r.race, {r.lastLine, message(r.last)}, r.exit} {
+			if note.line > 0 && note.text != "" {
+				res.Line, res.Message = note.line, note.text
+				break
+			}
 		}
 	}
 	p.keep(res, false)
@@ -851,8 +943,11 @@ func (p *gotest) keepRun(r *goRun, pkg string, failed bool) bool {
 			group = t.failedBelow
 			if t.message.line > 0 {
 				res.Message = t.message.text
-				if t.message.line < t.line || t.ofRace {
+				switch {
+				case t.message.line < t.line || t.ofRace:
 					res.Line = t.message.line // -v tells it before the result
+				case t.message.line > t.line:
+					res.MessageLine = t.message.line
 				}
 			}
 		case Skipped:
@@ -888,7 +983,7 @@ func (p *gotest) keep(res Result, group bool) {
 	switch res.Status {
 	case Failed:
 		if old.Status != Failed && old.Status != Flaky {
-			old.Line, old.Message = res.Line, res.Message
+			old.Line, old.Message, old.MessageLine = res.Line, res.Message, res.MessageLine
 		}
 		old.Status = Failed
 	case Passed:
@@ -973,6 +1068,7 @@ func (p *gotest) event(n int, text, action []byte) bool {
 	switch e.Action {
 	case "run":
 		r.next()
+		r.started(t)
 		t.running = true
 	case "output":
 		p.testOutput(r, t, &e, n)
@@ -990,6 +1086,9 @@ func (p *gotest) event(n int, text, action []byte) bool {
 func (p *gotest) testOutput(r *goRun, t *goTest, e *goEvent, n int) {
 	if strings.HasPrefix(e.Output, "=== ") || strings.HasPrefix(e.Output, "--- ") {
 		r.next()
+		if strings.HasPrefix(e.Output, "=== ") {
+			r.started(t)
+		}
 		if t.line == 0 && strings.HasPrefix(e.Output, "--- FAIL") {
 			t.line = n
 		}
@@ -1061,6 +1160,7 @@ func (p *gotest) Report() *Report {
 		}
 		*r = goRun{}
 	}
+	p.unlisted = p.unlisted || (p.whole && !p.verbose)
 	if len(p.order) == 0 && !p.unlisted {
 		return nil
 	}

@@ -114,6 +114,11 @@ describe('tests', () => {
     expect(historyText([run(2, 'passed'), run(1, 'skipped'), run(0, 'disabled')])).toBe(
       'passed 1 of the last 3, not run in the others',
     );
+    expect(historyText([run(2, 'passed'), run(1, 'unknown')])).toBe(
+      'passed 1 of the last 2, not known to have run in the others',
+    );
+    expect(historyText([run(1, 'unknown')])).toBe('not known to have run in the last 1');
+    expect(historyText([run(2, 'failed'), run(1, 'unknown')])).toBe('failed or flaky in 1 of the last 2');
     expect(historyText([])).toBe('no runs read before');
   });
 });
