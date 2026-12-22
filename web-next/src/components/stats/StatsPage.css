@@ -26,16 +26,8 @@
     margin-left: -6px;
   }
   .st-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
     margin: 14px -24px 0;
     padding: 0 24px 24px;
-    scrollbar-width: thin;
-  }
-  /* the answer of the period before, while the one asked for is read */
-  .st-body.was {
-    opacity: 0.6;
   }
   .st-cols {
     display: grid;
@@ -50,9 +42,6 @@
     margin: 0;
     padding: 6px 20px 8px 52px;
     font-size: 13px;
-  }
-  .st-body:focus {
-    outline: 0;
   }
   /* the days without a bar */
   .st-ax {

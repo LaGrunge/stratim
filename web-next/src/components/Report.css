@@ -16,6 +16,19 @@
 
 /* What the pages of a report share: what is not counted, a read that failed, a page with nothing to show. */
 @layer components {
+  .rp-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .rp-body:focus {
+    outline: 0;
+  }
+  /* the answer of the filter before, while the one asked for is read */
+  .rp-body.was {
+    opacity: 0.6;
+  }
   .rp-gap {
     display: flex;
     align-items: center;

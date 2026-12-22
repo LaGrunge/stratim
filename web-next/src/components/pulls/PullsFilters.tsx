@@ -16,7 +16,6 @@
 // and the order of the list. They change the URL only; the list follows it.
 import type { RefObject } from 'react';
 import { repoTag } from '../../lib/model/pipeline';
-import { MAX_TEXT } from '../../lib/model/pipelines';
 import {
   optionsOf,
   PULL_SORTS,
@@ -26,6 +25,7 @@ import {
   type PullsSearch,
 } from '../../lib/model/pullList';
 import { Avatar } from '../avatar';
+import { Find } from '../filters/Find';
 import { Pick } from '../filters/Pick';
 import { Icon } from '../glyphs';
 
@@ -55,24 +55,17 @@ export function PullsFilters({
   const avatars = new Map(items.map((it) => [it.author, it.avatar]));
   return (
     <div className="filter-bar" role="toolbar" aria-label="Filters">
-      <label className="find">
-        <Icon name="search" size={15} />
-        <input
-          ref={inputRef}
-          value={text}
-          maxLength={MAX_TEXT}
-          placeholder="Title, author, branch, number or cause"
-          aria-label="Search the open pull requests"
-          spellCheck={false}
-          onChange={(e) => onText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape') return;
-            e.preventDefault();
-            e.currentTarget.blur();
-            onEscape();
-          }}
-        />
-      </label>
+      <Find
+        text={text}
+        label="Search the open pull requests"
+        placeholder="Title, author, branch, number or cause"
+        inputRef={inputRef}
+        onText={onText}
+        onEscape={(input) => {
+          input.blur();
+          onEscape();
+        }}
+      />
       <Pick
         label="Repo"
         icon="repo"

@@ -19,6 +19,7 @@ import { STR_REPO } from '../../../fixtures/history';
 import type { FlakesReport, FlakesWeek } from '../api/generated';
 import {
   dayGap,
+  failureOf,
   failuresStamp,
   noFailure,
   briefLines,
@@ -30,13 +31,11 @@ import {
   listed,
   lost,
   nothing,
-  pair,
   percent,
   rangeSaid,
   reachSaid,
   readFlakes,
   readStep,
-  runSaid,
   weekFact,
   when,
 } from './flakes';
@@ -292,13 +291,13 @@ describe('words', () => {
   it('the runs of a flake in the order they came', () => {
     const f = { failed: { step_id: 5 }, failed_at: '2026-12-22T09:00:00Z', passed: { step_id: 2 } };
     // by time: a step restarted late has a greater id, whichever ended first
-    expect(pair({ ...f, passed_at: '2026-12-22T09:30:00Z' }).map((r) => r.kind)).toEqual(['fail', 'ok']);
-    expect(pair({ ...f, passed_at: '2026-12-22T08:59:59Z' }).map((r) => r.kind)).toEqual(['ok', 'fail']);
-    expect(pair(f).map((r) => r.kind)).toEqual(['fail', 'ok']);
-    expect(pair({ failed: { step_id: 5 } })).toHaveLength(1);
+    expect(failureOf({ ...f, passed_at: '2026-12-22T09:30:00Z' }).runs.map((r) => r.kind)).toEqual(['fail', 'ok']);
+    expect(failureOf({ ...f, passed_at: '2026-12-22T08:59:59Z' }).runs.map((r) => r.kind)).toEqual(['ok', 'fail']);
+    expect(failureOf(f).runs.map((r) => r.kind)).toEqual(['fail', 'ok']);
+    expect(failureOf({ failed: { step_id: 5 } }).runs).toHaveLength(1);
   });
   it('which run it was, and when', () => {
-    expect([runSaid({ run: 2, runs: 3 }), runSaid({ run: 1, runs: 1 }), runSaid({})]).toEqual([
+    expect([failureOf({ run: 2, runs: 3 }).nth, failureOf({ run: 1, runs: 1 }).nth, failureOf({}).nth]).toEqual([
       'run 2 of 3',
       '1 run',
       'code not known',

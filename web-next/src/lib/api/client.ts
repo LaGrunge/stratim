@@ -42,6 +42,7 @@ import type {
   StatsReport,
   StatsSteps,
 } from './generated';
+import type { ReportQuery } from '../model/reportQuery';
 import { flakesAre, statsAre } from './statsHold';
 
 export class HttpError extends Error {
@@ -142,14 +143,8 @@ export interface PullsQuery {
   author?: string;
 }
 
-/** The query of GET /api/v2/stats: no repo is the server's default, the user's own. */
-export interface StatsQuery {
-  repo: readonly string[];
-  days: number;
-}
-
-/** The query of GET /api/v2/flakes, as StatsQuery. */
-export interface FlakesQuery extends StatsQuery {
+/** The query of GET /api/v2/flakes. */
+export interface FlakesQuery extends ReportQuery {
   workflow?: string;
   /** the pipelines started by hand too */
   manual?: true;
@@ -230,7 +225,7 @@ export const api = {
   /** The default branches and the crons of the repositories, with their last runs. */
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** What the pipelines of the repositories took, by whole days up to yesterday. */
-  stats: (query: StatsQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
+  stats: (query: ReportQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
   /** The same of the steps of a workflow; repo is an id or a full name. */
   statsSteps: (repo: number, workflow: string, days: number, signal?: AbortSignal) =>
     get<StatsSteps>('api/v2/stats/steps' + qs({ repo, workflow, days }), signal),
@@ -317,7 +312,7 @@ export const keys = {
   pull: (repo: string, number: number) => ['pull', repo, number] as const,
   allHeads: ['heads'] as const,
   heads: (repo: readonly string[]) => ['heads', repo] as const,
-  stats: (query: StatsQuery) => ['stats', query] as const,
+  stats: (query: ReportQuery) => ['stats', query] as const,
   statsSteps: (repo: number, workflow: string, days: number) => ['stats-steps', repo, workflow, days] as const,
   flakes: (query: FlakesQuery) => ['flakes', query] as const,
   flakyStep: (id: number, days: StepDays) => ['flaky-step', id, days] as const,
@@ -435,7 +430,7 @@ export const q = {
       queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
       staleTime: 60_000,
     }),
-  stats: (query: StatsQuery) =>
+  stats: (query: ReportQuery) =>
     queryOptions({
       queryKey: keys.stats(query),
       queryFn: async ({ signal }): Promise<StatsReport> => statsAre.saw(await api.stats(query, signal)),

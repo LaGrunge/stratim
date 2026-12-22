@@ -17,17 +17,12 @@
 import { isDay } from '../format';
 import { firstOf } from '../search';
 import { MAX_TEXT } from './pipelines';
-import { parseRepos } from './repos';
-import { DEFAULT_DAYS, PERIODS } from './statsQuery';
+import { validateReportSearch, type ReportSearch } from './reportQuery';
 
 export const STEP_TABS = ['overview', 'failures', 'brief'] as const;
 export type StepTab = (typeof STEP_TABS)[number];
 
-export interface FlakesSearch {
-  /** none: DEFAULT_DAYS */
-  days?: number;
-  /** none: the repositories in scope */
-  repo?: string[];
+export interface FlakesSearch extends ReportSearch {
   workflow?: string;
   /** the steps whose name has it */
   q?: string;
@@ -51,11 +46,7 @@ const textOf = (v: unknown) => {
 };
 
 export function validateFlakesSearch(raw: Record<string, unknown>): FlakesSearch {
-  const s: FlakesSearch = {};
-  const days = Number(firstOf(raw.days));
-  if (days !== DEFAULT_DAYS && (PERIODS as readonly number[]).includes(days)) s.days = days;
-  const repo = parseRepos([raw.repo ?? ''].flat().join(','));
-  if (repo.length) s.repo = repo;
+  const s: FlakesSearch = validateReportSearch(raw);
   const workflow = textOf(raw.workflow);
   if (workflow) s.workflow = workflow;
   const q = textOf(raw.q);

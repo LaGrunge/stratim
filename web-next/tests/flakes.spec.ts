@@ -15,7 +15,8 @@
 // Flakes against the fixture server: the list and the map, a step opened with
 // its failures and its brief, the filters in the URL, the keyboard, what is
 // said when there is nothing, and when a part of it is not there.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { LONG_NAME, textRight } from './text';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
 const row = (page: Page, id: number) => page.locator(`[data-row="${id}"]`);
@@ -210,8 +211,8 @@ test('the steps that never flaked are behind a line', async ({ page }) => {
   await page.goto('/flakes');
   await page.getByRole('button', { name: /2 more steps failed/ }).click();
   await page.getByTestId('never-flaked').locator('[data-row]').first().click();
-  await expect(panel(page).locator('[data-outcome="real"]').first()).toBeVisible();
-  await expect(panel(page).locator('[data-outcome="flake"]')).toHaveCount(0);
+  await expect(panel(page).locator('[data-outcome="fail"]').first()).toBeVisible();
+  await expect(panel(page).locator('[data-outcome="flaky"]')).toHaveCount(0);
 });
 
 for (const [m, kind, words] of [
@@ -306,7 +307,7 @@ test('a step opened reads the step, not the report again', async ({ page }) => {
   await page.goto('/flakes');
   await page.getByTestId('ranking').waitFor();
   const read: string[] = [];
-  page.on('request', (r) => r.url().includes('/api/v2/') && read.push(new URL(r.url()).pathname));
+  page.on('request', (r) => r.url().includes('/api/v2/flakes') && read.push(new URL(r.url()).pathname));
   await row(page, 1).click();
   await expect(panel(page)).toContainText('Last 60 runs');
   expect(read).toEqual(['/api/v2/flakes/steps/1']);
@@ -396,6 +397,48 @@ test('a filter hides nothing silently: an empty page offers what it leaves out',
   await empty.getByRole('button', { name: 'All workflows' }).click();
   await empty.getByRole('button', { name: 'With manual runs' }).click();
   await expect.poll(() => params(page)).toEqual({ manual: 'true' });
+});
+
+test('long names of steps and workflows keep to their columns', async ({ page }) => {
+  await mode(page, 'long');
+  const left = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().left);
+  const right = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().right);
+  /** each text of a name ends before what is beside it */
+  const keeps = async (texts: Locator, end: number, what: string) => {
+    expect(await texts.count(), what).toBeGreaterThan(0);
+    for (const text of await texts.all()) expect(await textRight(text), what).toBeLessThanOrEqual(end + 0.5);
+  };
+  for (const width of [1920, 1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const search of ['', '?step=1', '?view=map', '?view=map&step=1', '?step=1&tab=failures']) {
+      const at = `${width} ${search}`;
+      await page.goto('/flakes' + search);
+      const map = search.includes('map');
+      const first = page.locator('[data-row]').first();
+      await expect(first).toContainText(LONG_NAME);
+      const names = first.locator('.nm b, .nm small > span:last-child');
+      await keeps(names, await left(first.locator(map ? '.ws' : '.rate')), at + ' row');
+      if (!search)
+        for (const flake of (await page.locator('.lf').all()).slice(0, 3))
+          await keeps(flake.locator('.a button'), await left(flake.locator('time')), at + ' latest');
+      if (!search.includes('step')) continue;
+      const head = panel(page).locator('.ph');
+      await keeps(head.locator('h2, .s > span:not(.tag)'), await left(head.getByRole('button')), at + ' panel');
+      const body = panel(page).locator('.pb');
+      if (search.includes('failures')) {
+        await body.locator('.cz').first().waitFor();
+        await keeps(
+          body.locator('.cz'),
+          await left(body.getByRole('button', { name: 'Excerpt' }).first()),
+          at + ' cause',
+        );
+      } else await keeps(body.locator('.cl .t').first(), await left(body.locator('.cl .mt').first()), at + ' cause');
+    }
+  }
+  await page.goto('/flakes');
+  await page.getByRole('button', { name: /^Workflow/ }).click();
+  const item = page.getByRole('menuitemradio', { name: LONG_NAME }).first();
+  await keeps(item.locator('span'), await right(item), 'menu');
 });
 
 for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])

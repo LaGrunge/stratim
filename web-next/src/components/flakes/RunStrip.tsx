@@ -16,23 +16,23 @@
 // of the Tab key: Left and Right go over the runs, Enter opens the log.
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { FlakeStepRun } from '../../lib/api/generated';
 import { withModifier } from '../../lib/focus';
 import { long } from '../../lib/format';
 import { runLink } from '../../lib/links';
-import { RUN_SAID, runKind, when, type RunKind } from '../../lib/model/flakes';
+import { RUN_SAID, when, type Run, type RunKind } from '../../lib/model/flakes';
 import { Tip } from '../charts/Tip';
 import { Glyph } from '../glyphs';
+import './RunStrip.css';
 
 const H = 40;
 /** The lowest bar: a short run still shows its color. */
 const LOWEST = 4;
 
-export function RunStrip({ runs, repo }: { runs: readonly FlakeStepRun[]; repo: string }) {
+export function RunStrip({ runs, repo }: { runs: readonly Run[]; repo: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState<number>();
   const [tip, setTip] = useState<{ i: number; x: number; y: number }>();
-  const most = Math.max(...runs.map((r) => r.duration_s ?? 0), 1);
+  const most = Math.max(...runs.map((r) => r.seconds ?? 0), 1);
   const stop = Math.min(on ?? runs.length - 1, runs.length - 1);
   const key = (e: KeyboardEvent) => {
     const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -45,10 +45,9 @@ export function RunStrip({ runs, repo }: { runs: readonly FlakeStepRun[]; repo: 
     const r = el.getBoundingClientRect();
     setTip({ i, x: r.right - 8, y: r.bottom - 8 });
   };
-  const head = (r: FlakeStepRun) => `#${r.pipeline_number}, ${when(r.finished_at).join(' ')} UTC`;
-  const words = (r: FlakeStepRun) =>
-    `${RUN_SAID[runKind(r.outcome)]} in ${long(r.duration_s)}${r.deleted ? '; the pipeline was deleted' : ''}`;
-  const kinds = new Set<RunKind>(['ok', 'flaky', 'fail', ...runs.map((r) => runKind(r.outcome))]);
+  const head = (r: Run) => `#${r.number}, ${when(r.at).join(' ')} UTC`;
+  const words = (r: Run) => `${RUN_SAID[r.kind]} in ${long(r.seconds)}${r.deleted ? '; the pipeline was deleted' : ''}`;
+  const kinds = new Set<RunKind>(['ok', 'flaky', 'fail', ...runs.map((r) => r.kind)]);
   return (
     <>
       <div
@@ -63,8 +62,8 @@ export function RunStrip({ runs, repo }: { runs: readonly FlakeStepRun[]; repo: 
       >
         {runs.map((r, i) => {
           const at = {
-            className: 'sb k-' + runKind(r.outcome),
-            style: { height: Math.max(LOWEST, Math.round(((r.duration_s ?? 0) / most) * H)) },
+            className: 'sb k-' + r.kind,
+            style: { height: Math.max(LOWEST, Math.round(((r.seconds ?? 0) / most) * H)) },
             tabIndex: i === stop ? 0 : -1,
             'aria-label': `${head(r)}: ${words(r)}`,
             onFocus: (e: { currentTarget: Element }) => {
@@ -74,12 +73,8 @@ export function RunStrip({ runs, repo }: { runs: readonly FlakeStepRun[]; repo: 
             onPointerEnter: (e: { currentTarget: Element }) => show(i, e.currentTarget),
           };
           return (
-            <span key={r.step_id} role="listitem">
-              {r.deleted ? (
-                <span role="img" {...at} />
-              ) : (
-                <Link {...runLink(repo, r.pipeline_number ?? 0, r.step_id)} {...at} />
-              )}
+            <span key={r.step} role="listitem">
+              {r.deleted ? <span role="img" {...at} /> : <Link {...runLink(repo, r.number, r.step)} {...at} />}
             </span>
           );
         })}

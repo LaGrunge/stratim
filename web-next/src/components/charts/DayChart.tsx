@@ -18,8 +18,8 @@
 // chart, the sums under its weeks.
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { withModifier } from '../../lib/focus';
-import { dayName, weekday } from '../../lib/format';
-import { WEEK, weeksOf } from '../../lib/model/weeks';
+import { dayName, dayTitle } from '../../lib/format';
+import { WEEK, weeksOf, type Week } from '../../lib/model/weeks';
 import { Tip } from './Tip';
 import './charts.css';
 
@@ -82,7 +82,6 @@ const linesOf = ({ whole, hatched, part, also, format }: DayChartProps, d: numbe
   return lines;
 };
 const daysOf = (from: string, to: string) => `${dayName(from)} – ${dayName(to)}`;
-export const dayTitle = (date: string) => `${weekday(date)}, ${dayName(date)}`;
 
 export function DayChart(p: DayChartProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -203,41 +202,11 @@ const Bars = memo(function Bars({
           </g>
         ))}
       {weeks.map((k) => {
-        const days = many ? dayName(dates[k.first]!) : daysOf(dates[k.first]!, dates[k.first + WEEK - 1]!);
-        const part = k.days && k.days < WEEK ? `in ${k.days}d` : '';
-        const sum = k.days ? <tspan>{format(k.sum)}</tspan> : 'not counted';
-        if (!axis) {
-          const x = left(k.first);
-          // under a narrow week only its sum; of the last one, that it is
-          const room = slot * WEEK;
-          const words =
-            part || (k.first === last ? 'last 7 days' : room > 125 ? days : 'from ' + dayName(dates[k.first]!));
-          return (
-            <g key={k.first}>
-              <line className="gl" x1={x} x2={x + room} y1={foot + 0.5} y2={foot + 0.5} />
-              <text className="w" x={x} y={H - 6}>
-                {k.days ? sum : '–'}
-                {k.days > 0 && room > 100 && (
-                  <tspan className="of" dx="7">
-                    {words}
-                  </tspan>
-                )}
-              </text>
-            </g>
-          );
-        }
-        const words = part || (k.days && k.first === last && !many ? 'last 7 days' : '');
-        const x = left(k.first) + inset;
-        return (
-          <g key={k.first}>
-            <text className="w" x={x} y="14">
-              {sum}
-              {words && ' ' + words}
-            </text>
-            <text x={x} y={H - 6}>
-              {days}
-            </text>
-          </g>
+        const at = { dates, week: k, last: k.first === last, format };
+        return axis ? (
+          <Over key={k.first} {...at} x={left(k.first) + inset} foot={H - 6} many={many} />
+        ) : (
+          <Under key={k.first} {...at} x={left(k.first)} room={slot * WEEK} foot={foot} />
         );
       })}
       {dates.map((date, d) => {
@@ -265,6 +234,54 @@ const Bars = memo(function Bars({
     </svg>
   );
 });
+
+interface CaptionProps {
+  dates: readonly string[];
+  week: Week;
+  /** the last week of all */
+  last: boolean;
+  format: (v: number) => string;
+  x: number;
+  foot: number;
+}
+const ofDays = (k: Week) => (k.days && k.days < WEEK ? `in ${k.days}d` : '');
+
+/** The sum of a week over it, and its days under it: with an axis. */
+function Over({ dates, week: k, last, format, x, foot, many }: CaptionProps & { many: boolean }) {
+  const words = ofDays(k) || (k.days && last && !many ? 'last 7 days' : '');
+  return (
+    <g>
+      <text className="w" x={x} y="14">
+        {k.days ? <tspan>{format(k.sum)}</tspan> : 'not counted'}
+        {words && ' ' + words}
+      </text>
+      <text x={x} y={foot}>
+        {many ? dayName(dates[k.first]!) : daysOf(dates[k.first]!, dates[k.first + WEEK - 1]!)}
+      </text>
+    </g>
+  );
+}
+
+/** The sum of a week under it: of a narrow week no more than that; of the last one, that it is. */
+function Under({ dates, week: k, last, format, x, foot, room }: CaptionProps & { room: number }) {
+  const from = dates[k.first]!;
+  const words =
+    ofDays(k) ||
+    (last ? 'last 7 days' : room > 125 ? daysOf(from, dates[k.first + WEEK - 1]!) : 'from ' + dayName(from));
+  return (
+    <g>
+      <line className="gl" x1={x} x2={x + room} y1={foot + 0.5} y2={foot + 0.5} />
+      <text className="w" x={x} y={foot + BOTTOM - 6}>
+        {k.days ? <tspan>{format(k.sum)}</tspan> : '–'}
+        {k.days > 0 && room > 100 && (
+          <tspan className="of" dx="7">
+            {words}
+          </tspan>
+        )}
+      </text>
+    </g>
+  );
+}
 
 interface BarProps {
   x: number;

@@ -13,11 +13,11 @@
 // limitations under the License.
 
 // The last flakes of all steps: which run failed, and which passed on the same code.
-import type { FlakeFailure } from '../../lib/api/generated';
-import { matrixOf, workflowOf } from '../../lib/model/flakes';
+import type { Failure } from '../../lib/model/flakes';
 import { shortAgo } from '../../lib/time';
 import { RepoTag } from '../RepoTag';
 import { Origin, Runs } from './parts';
+import './Latest.css';
 
 /** The flakes listed. */
 const SHOWN = 13;
@@ -27,7 +27,7 @@ export function Latest({
   now,
   onOpen,
 }: {
-  latest: readonly FlakeFailure[];
+  latest: readonly Failure[];
   now: number;
   onOpen: (id: number) => void;
 }) {
@@ -38,18 +38,18 @@ export function Latest({
       </h2>
       <div className="card">
         {latest.slice(0, SHOWN).map((f) => (
-          <div key={f.failed?.step_id} className="lf">
+          <div key={f.failed.step} className="lf">
             <div className="a">
-              <button type="button" title={`${f.name}\n${workflowOf(f)}`} onClick={() => onOpen(f.flaky_step_id ?? 0)}>
+              <button type="button" title={`${f.name}\n${f.workflow}`} onClick={() => onOpen(f.of)}>
                 {f.name}
-                {f.matrix && <small> {matrixOf(f)}</small>}
+                {f.matrix && <small> {f.matrix}</small>}
               </button>
-              <time dateTime={f.failed_at}>{shortAgo(f.failed_at, now)}</time>
+              <time dateTime={f.at}>{shortAgo(f.at, now)}</time>
             </div>
             <div className="b">
               <Runs f={f} />
               <span className="fr">
-                <RepoTag repo={f.repo ?? ''} />
+                <RepoTag repo={f.repo} />
                 <Origin f={f} />
               </span>
             </div>

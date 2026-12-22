@@ -1,0 +1,164 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The steps ranked. */
+@layer components {
+  .fk .rk .r {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(200px, 1fr) 218px 242px 48px 44px 72px 48px;
+    column-gap: 20px;
+    align-items: center;
+    min-height: 56px;
+    padding: 6px 20px;
+    border-top: 1px solid var(--line);
+    text-align: left;
+  }
+  .fk .rk .h {
+    min-height: 38px;
+    padding-block: 0;
+    border-top: 0;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .fk .so {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    cursor: pointer;
+  }
+  .fk .so:hover {
+    color: var(--ink);
+  }
+  .fk .so.on {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .fk :is(.rk, .nf) button.r {
+    cursor: pointer;
+  }
+  .fk :is(.rk, .nf) button.r:hover {
+    background: color-mix(in srgb, var(--s2) 55%, transparent);
+  }
+  .fk :is(.rk, .nf) button.r.on {
+    border-radius: 10px;
+    background: var(--sel-bg);
+    box-shadow: inset 0 0 0 1px var(--sel-line);
+  }
+  .fk :is(.r, .hr):focus-visible {
+    outline-offset: -2px;
+  }
+  .fk .r:not(.h) .num:not(.i3) {
+    color: var(--ink2);
+  }
+  .fk .nm {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .fk .nm b,
+  .fk .nm small span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fk .nm b {
+    font-weight: 600;
+  }
+  .fk .nm small {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ink2);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .fk .tag {
+    font-size: 12px;
+    line-height: 16px;
+    padding: 0 5px;
+  }
+  .fk .rate {
+    display: grid;
+    grid-template-columns: 22px 64px 1fr;
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+  }
+  .fk .rate > b {
+    font: 650 17px/1 var(--sans);
+    text-align: right;
+  }
+  .fk .of {
+    color: var(--ink3);
+    font-size: 13px;
+  }
+  .fk .of b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .fk .dd {
+    display: flex;
+    gap: 2px;
+  }
+  .fk .dd i {
+    width: 6px;
+    height: 24px;
+    border-radius: 2px;
+  }
+  .fk .dd .w {
+    margin-left: 4px;
+  }
+  .fk .dd.many {
+    gap: 1px;
+  }
+  .fk .dd.many i {
+    width: auto;
+    flex: 1;
+    border-radius: 1px;
+  }
+  .fk .dd.many .w {
+    margin-left: 1px;
+  }
+
+  @container (max-width: 1090px) {
+    .fk .rk .r {
+      grid-template-columns: minmax(200px, 1fr) 218px 48px 44px 72px 48px;
+    }
+    .fk .c-days {
+      display: none;
+    }
+  }
+  @container (max-width: 840px) {
+    .fk .rk .r {
+      grid-template-columns: minmax(180px, 1fr) 210px 44px 40px 66px;
+      column-gap: 16px;
+    }
+    .fk .c-last {
+      display: none;
+    }
+  }
+  @container (max-width: 660px) {
+    .fk .rk .r {
+      grid-template-columns: minmax(180px, 1fr) 210px 36px;
+    }
+    .fk :is(.c-real, .c-lost) {
+      display: none;
+    }
+  }
+}

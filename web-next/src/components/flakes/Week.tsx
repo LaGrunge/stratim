@@ -18,6 +18,7 @@ import { useCallback, type ReactNode } from 'react';
 import { chance, dayGap, lead, weekFact, type Fact, type Flakes } from '../../lib/model/flakes';
 import { DayChart } from '../charts/DayChart';
 import { How } from './How';
+import './Week.css';
 
 export function Week({ f }: { f: Flakes }) {
   const l = lead(f);

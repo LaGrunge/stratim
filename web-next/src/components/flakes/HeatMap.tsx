@@ -17,13 +17,13 @@
 // failures of that day, or the step when none is chosen.
 import { memo, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { withModifier } from '../../lib/focus';
-import { dayName, weekday } from '../../lib/format';
+import { dayName, dayTitle, weekday } from '../../lib/format';
 import { cellOf, percent, type Cell, type Step } from '../../lib/model/flakes';
 import { WEEK } from '../../lib/model/weeks';
-import { dayTitle } from '../charts/DayChart';
 import { Glyph } from '../glyphs';
 import { StepName, stepSaid, type StepsProps } from './Ranking';
 import { cellAt, CellTips } from './CellTips';
+import './HeatMap.css';
 
 export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps) {
   // the day the keys are on, by its date: other days may be drawn; it stays while they go over the steps

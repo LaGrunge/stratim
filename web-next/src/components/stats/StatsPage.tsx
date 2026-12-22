@@ -15,20 +15,18 @@
 // Stats: how much agent time the pipelines took, where it went, and whether
 // the waits get better. By whole days up to yesterday, so no event of the
 // stream has it read again.
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { moveRow } from '../../lib/focus';
 import { useShortcuts } from '../../lib/hooks';
-import { useLive } from '../../lib/live/useLive';
 import { readStats } from '../../lib/model/stats';
-import { DEFAULT_DAYS, type StatsSearch } from '../../lib/model/statsQuery';
-import { mark, markPainted } from '../../lib/perf';
+import { DEFAULT_DAYS } from '../../lib/model/reportQuery';
+import type { StatsSearch } from '../../lib/model/statsQuery';
 import { useChosenScope } from '../../lib/prefs';
-import { useKeepReport } from '../../lib/routeData';
+import { useReport } from '../../lib/useReport';
 import { Period, Repos } from '../filters/ReportMenus';
-import { ReadError, Stale } from '../Report';
+import { ReportBody } from '../Report';
 import { StatsView } from './StatsView';
 import './StatsPage.css';
 
@@ -46,29 +44,8 @@ export function StatsPage() {
   const navigate = route.useNavigate();
   const scope = useChosenScope();
   const days = search.days ?? DEFAULT_DAYS;
-  const options = q.stats({ repo: search.repo ?? scope ?? [], days });
-  const { data, dataUpdatedAt, error, isPlaceholderData, isFetching, refetch } = useQuery(options);
-  // what stands in for another query's answer is not kept as its own
-  useKeepReport(options.queryKey, isPlaceholderData ? undefined : data, dataUpdatedAt);
-  const s = useMemo(() => data && readStats(data), [data]);
+  const report = useReport('stats', q.stats({ repo: search.repo ?? scope ?? [], days }), readStats);
   const tall = useSyncExternalStore(subscribeTall, () => window.matchMedia(TALL).matches);
-  const live = useLive();
-  // for the counts of the rail; nothing here follows it
-  useEffect(() => live.start(), [live]);
-
-  const hasData = s !== undefined;
-  useLayoutEffect(() => {
-    if (!hasData) return;
-    mark('stats:commit');
-    markPainted('stats:content');
-  }, [hasData]);
-
-  // the button goes once the answer is in: the focus is on the page meanwhile
-  const body = useRef<HTMLDivElement>(null);
-  const again = () => {
-    body.current?.focus();
-    void refetch();
-  };
   const onSearch = (patch: Partial<StatsSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
   useShortcuts({
@@ -85,7 +62,7 @@ export function StatsPage() {
         <Period days={days} onChange={(d) => onSearch({ days: d })} />
         <Repos
           value={search.repo}
-          shown={s?.repos.map((r) => r.repo) ?? scope ?? []}
+          shown={report.data?.repos.map((r) => r.repo) ?? scope ?? []}
           onChange={(repo) => onSearch({ repo, open: undefined })}
         />
         <div className="keys" aria-hidden="true">
@@ -96,23 +73,9 @@ export function StatsPage() {
           <span>open</span>
         </div>
       </header>
-      <div
-        className={'st-body' + (isPlaceholderData ? ' was' : '')}
-        aria-busy={isPlaceholderData || (!s && !error)}
-        ref={body}
-        tabIndex={-1}
-      >
-        {s ? (
-          <>
-            {error && <Stale at={dataUpdatedAt} error={error} busy={isFetching} onRetry={again} />}
-            <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />
-          </>
-        ) : error ? (
-          <ReadError what="The statistics" error={error} busy={isFetching} onRetry={again} />
-        ) : (
-          <Skeleton />
-        )}
-      </div>
+      <ReportBody report={report} what="The statistics" loading={<Skeleton />} className="st-body">
+        {(s) => <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />}
+      </ReportBody>
     </div>
   );
 }

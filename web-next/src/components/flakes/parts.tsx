@@ -14,25 +14,24 @@
 
 // The small parts the cards of Flakes share.
 import { Link } from '@tanstack/react-router';
-import type { FlakeFailure } from '../../lib/api/generated';
 import { pullLink, runLink } from '../../lib/links';
-import { originOf, pair } from '../../lib/model/flakes';
+import type { Failure } from '../../lib/model/flakes';
 import { Glyph } from '../glyphs';
+import './parts.css';
 
 /** A run of a failure: its number leads to the log of the step, at the line of its cause. */
-export function RunRef({ f, passed = false, children }: { f: FlakeFailure; passed?: boolean; children?: string }) {
-  const ref = (passed ? f.passed : f.failed) ?? {};
-  const number = ref.pipeline_number ?? 0;
-  if (ref.deleted)
+export function RunRef({ f, passed = false, children }: { f: Failure; passed?: boolean; children?: string }) {
+  const { step, number, deleted } = (passed && f.passed) || f.failed;
+  if (deleted)
     return children ? null : (
       <span className="lg mono i3" title="The pipeline was deleted, and its log with it">
         <Glyph kind={passed ? 'ok' : 'fail'} size={10} />#{number}
       </span>
     );
-  const line = passed ? undefined : f.cause?.line;
+  const line = passed ? undefined : f.line;
   return (
     <Link
-      {...runLink(f.repo ?? '', number, ref.step_id, line)}
+      {...runLink(f.repo, number, step, line)}
       className={children ? 'lnk' : 'lg mono'}
       title={
         passed
@@ -53,8 +52,8 @@ export function RunRef({ f, passed = false, children }: { f: FlakeFailure; passe
 }
 
 /** The runs of a failure in the order they came. */
-export function Runs({ f }: { f: FlakeFailure }) {
-  return pair(f).map(({ kind }, i) => (
+export function Runs({ f }: { f: Failure }) {
+  return f.runs.map(({ kind }, i) => (
     <span key={kind} className="rn">
       {i > 0 && (
         <span className="i3" aria-hidden="true">
@@ -67,12 +66,11 @@ export function Runs({ f }: { f: FlakeFailure }) {
 }
 
 /** The pull request it was of, else the branch or what started it. */
-export function Origin({ f }: { f: FlakeFailure }) {
-  const number = Number(f.pull_request);
-  if (!f.pull_request || !f.repo || !Number.isSafeInteger(number)) return <span className="or">{originOf(f)}</span>;
+export function Origin({ f }: { f: Failure }) {
+  if (f.pull === undefined) return <span className="or">{f.origin}</span>;
   return (
-    <Link {...pullLink(f.repo, number)} className="or">
-      PR #{number}
+    <Link {...pullLink(f.repo, f.pull)} className="or">
+      PR #{f.pull}
     </Link>
   );
 }

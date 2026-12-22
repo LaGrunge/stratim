@@ -1,0 +1,128 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* One card tells the week: a number, the weeks by day, three facts. */
+@layer components {
+  .fk .wk {
+    display: grid;
+    grid-template-columns: auto minmax(280px, 1fr) auto;
+    gap: 36px;
+    padding: 18px 24px 16px;
+    align-items: center;
+    overflow: visible;
+  }
+  .fk .wk .dc {
+    margin: 0;
+    --now: var(--flaky);
+    --past: color-mix(in srgb, var(--flaky) 58%, var(--s1));
+  }
+  .fk .wk .ld {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: 330px;
+  }
+  .fk .wk .ld strong {
+    font: 650 46px/1 var(--sans);
+    color: var(--flaky-ink);
+  }
+  .fk .wk h2 {
+    font: 650 15px/24px var(--sans);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .fk .wk .ld div > span {
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .fk .wk .ld small {
+    display: block;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .fk .wk em {
+    font-style: normal;
+    font-weight: 600;
+  }
+  .fk .wk dl {
+    display: grid;
+    gap: 3px;
+    font-size: 13.5px;
+  }
+  .fk .wk dl > div {
+    display: grid;
+    grid-template-columns: 142px auto;
+    gap: 12px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .fk .wk dt {
+    color: var(--ink3);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .fk .wk dd {
+    color: var(--ink2);
+  }
+  .fk .wk dd b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .fk .wk dd .was {
+    color: var(--ink3);
+    margin-left: 4px;
+  }
+  @container (max-width: 1040px) {
+    .fk .wk {
+      grid-template-columns: auto minmax(0, 1fr);
+      row-gap: 12px;
+    }
+    .fk .wk dl {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 28px;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+    }
+    .fk .wk dl > div {
+      display: flex;
+      gap: 6px;
+    }
+  }
+  @container (max-width: 830px) {
+    .fk .wk dl .more {
+      display: none;
+    }
+  }
+  @container (max-width: 760px) {
+    .fk .wk {
+      gap: 12px 24px;
+      padding: 16px 20px 12px;
+    }
+    .fk .wk .ld {
+      max-width: 250px;
+    }
+    .fk .wk dl {
+      column-gap: 14px;
+    }
+    .fk .wk dl .was {
+      display: none;
+    }
+  }
+}

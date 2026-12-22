@@ -19,6 +19,7 @@
 import type {
   FailedStep,
   FlakeFailure,
+  FlakeFailurePage,
   FlakesReport,
   FlakeRunRef,
   FlakeStepRun,
@@ -79,23 +80,122 @@ export interface Flakes extends Range {
   stepsTotal: number;
   failed: Failed[];
   failedTotal: number;
-  latest: FlakeFailure[];
+  latest: Failure[];
   workflows: string[];
 }
 
 export interface StepReport extends Range {
   step: Step;
-  first?: FlakeFailure;
-  recent: FlakeStepRun[];
-  causes: { signature: string; flakes: number; example: FlakeFailure; excerpt: Line[] }[];
+  first?: Failure;
+  recent: Run[];
+  causes: { signature: string; flakes: number; example: Failure; excerpt: Line[] }[];
   withoutCause: number;
-  latest: FlakeFailure[];
+  latest: Failure[];
 }
 
 export interface Line {
   n: number;
   text: string;
 }
+
+const KIND = { passed: 'ok', flake: 'flaky', real: 'fail' } as const;
+export type RunKind = (typeof KIND)[keyof typeof KIND] | 'unknown';
+export const runKind = (outcome: string | undefined): RunKind => KIND[outcome as keyof typeof KIND] ?? 'unknown';
+
+type OfMatrix = Pick<FlakyStep, 'workflow' | 'matrix'>;
+const matrixOf = ({ matrix = {} }: OfMatrix): string =>
+  Object.keys(matrix)
+    .sort()
+    .map((k) => `${k}=${matrix[k]}`)
+    .join(', ');
+const workflowOf = (s: OfMatrix): string => {
+  const values = matrixOf(s);
+  return values ? `${s.workflow ?? ''} (${values})` : (s.workflow ?? '');
+};
+
+/** A run of a step: its number leads to the log, unless the pipeline is deleted. */
+export interface RunRef {
+  step: number;
+  number: number;
+  deleted: boolean;
+}
+export interface Run extends RunRef {
+  kind: RunKind;
+  at?: string;
+  seconds?: number;
+}
+
+/** A failure of a step, with the run that passed on its code if there is one. */
+export interface Failure {
+  /** the step among the flaky ones */
+  of: number;
+  repo: string;
+  workflow: string;
+  matrix: string;
+  name: string;
+  kind: RunKind;
+  at?: string;
+  failed: RunRef;
+  passed?: RunRef;
+  /** both in the order they came: it may have passed before it failed */
+  runs: (RunRef & { kind: 'fail' | 'ok' })[];
+  /** which of the runs on its code it was */
+  nth: string;
+  commit: string;
+  pull?: number;
+  /** where it came from when it is of no pull request */
+  origin: string;
+  /** of the build: shown as text only */
+  cause?: string;
+  line?: number;
+}
+
+const refOf = (r: FlakeRunRef = {}): RunRef => ({
+  step: r.step_id ?? 0,
+  number: r.pipeline_number ?? 0,
+  deleted: !!r.deleted,
+});
+
+const runOf = (r: FlakeStepRun): Run => ({
+  ...refOf(r),
+  kind: runKind(r.outcome),
+  at: r.finished_at,
+  seconds: r.duration_s,
+});
+
+export function failureOf(f: FlakeFailure): Failure {
+  const failed = refOf(f.failed);
+  const passed = f.passed && refOf(f.passed);
+  const pull = Number(f.pull_request);
+  const runs: Failure['runs'] = [{ ...failed, kind: 'fail' }];
+  if (passed) {
+    // by time: a step restarted late has a greater id, whichever ended first
+    const before = !!f.passed_at && !!f.failed_at && Date.parse(f.passed_at) < Date.parse(f.failed_at);
+    runs.splice(before ? 0 : 1, 0, { ...passed, kind: 'ok' });
+  }
+  return {
+    of: f.flaky_step_id ?? 0,
+    repo: f.repo ?? '',
+    workflow: workflowOf(f),
+    matrix: matrixOf(f),
+    name: f.name ?? '',
+    kind: runKind(f.outcome),
+    at: f.failed_at,
+    failed,
+    passed,
+    runs,
+    nth: !f.runs || !f.run ? 'code not known' : f.runs === 1 ? '1 run' : `run ${f.run} of ${f.runs}`,
+    commit: f.commit ?? '',
+    pull: f.pull_request && f.repo && Number.isSafeInteger(pull) ? pull : undefined,
+    origin: f.trigger === 'manual' ? 'manual run' : f.branch || (f.trigger ?? ''),
+    cause: f.cause?.title || undefined,
+    line: f.cause?.line,
+  };
+}
+
+/** The failures of the pages read so far. */
+export const readFailures = (pages: readonly FlakeFailurePage[]): Failure[] =>
+  pages.flatMap((p) => (p.items ?? []).map(failureOf));
 
 function rangeOf(
   r: Pick<FlakesReport, 'from' | 'to' | 'counted_since' | 'counting' | 'history_from' | 'uncounted_pipelines'>,
@@ -110,17 +210,6 @@ function rangeOf(
     missed: r.uncounted_pipelines ?? 0,
   };
 }
-
-type OfMatrix = Pick<FlakyStep, 'workflow' | 'matrix'>;
-export const matrixOf = ({ matrix = {} }: OfMatrix): string =>
-  Object.keys(matrix)
-    .sort()
-    .map((k) => `${k}=${matrix[k]}`)
-    .join(', ');
-export const workflowOf = (s: OfMatrix): string => {
-  const values = matrixOf(s);
-  return values ? `${s.workflow ?? ''} (${values})` : (s.workflow ?? '');
-};
 
 const failedOf = (s: FailedStep): Failed => ({
   id: s.id ?? 0,
@@ -169,7 +258,7 @@ export function readFlakes(r: FlakesReport): Flakes {
     stepsTotal: r.steps_total ?? steps.length,
     failed,
     failedTotal: r.never_flaked_total ?? failed.length,
-    latest: r.latest ?? [],
+    latest: (r.latest ?? []).map(failureOf),
     workflows: r.workflows ?? [],
   };
 }
@@ -181,8 +270,8 @@ export function readStep(r: FlakyStepReport): StepReport {
   return {
     ...rangeOf(r),
     step: stepOf(r.step ?? {}),
-    first: r.first,
-    recent: r.recent ?? [],
+    first: r.first && failureOf(r.first),
+    recent: (r.recent ?? []).map(runOf),
     causes: (r.causes ?? []).map((c) => {
       const kind = c.example?.cause?.kind;
       const signature = c.signature ?? '';
@@ -190,12 +279,12 @@ export function readStep(r: FlakyStepReport): StepReport {
         // the kind is of the server's own, not of the log
         signature: kind && signature.startsWith(kind + ': ') ? signature.slice(kind.length + 2) : signature,
         flakes: c.flakes ?? 0,
-        example: c.example ?? {},
+        example: failureOf(c.example ?? {}),
         excerpt: linesOf(c.excerpt),
       };
     }),
     withoutCause: r.without_cause ?? 0,
-    latest: r.latest ?? [],
+    latest: (r.latest ?? []).map(failureOf),
   };
 }
 
@@ -470,9 +559,6 @@ export function noFailure(r: Range, day: string): string {
 export const failuresStamp = ({ dates, since, step: s }: StepReport): string =>
   [dates[0], dates.at(-1), since, s.flakes, s.real, s.unknownFailures, s.lastAt].join();
 
-const KIND = { passed: 'ok', flake: 'flaky', real: 'fail' } as const;
-export type RunKind = (typeof KIND)[keyof typeof KIND] | 'unknown';
-export const runKind = (outcome: string | undefined): RunKind => KIND[outcome as keyof typeof KIND] ?? 'unknown';
 export const RUN_SAID: Record<RunKind, string> = {
   ok: 'passed',
   flaky: 'flaked',
@@ -480,31 +566,12 @@ export const RUN_SAID: Record<RunKind, string> = {
   unknown: 'failed, code not known',
 };
 
-/** Which of the runs on its code a failure was. */
-export function runSaid(f: FlakeFailure): string {
-  if (!f.runs || !f.run) return 'code not known';
-  return f.runs === 1 ? '1 run' : `run ${f.run} of ${f.runs}`;
-}
-
-/** The two runs of a flake as they came: it may have passed before it failed. */
-export function pair(f: FlakeFailure): { ref: FlakeRunRef; kind: 'fail' | 'ok' }[] {
-  const failed = { ref: f.failed ?? {}, kind: 'fail' as const };
-  if (!f.passed) return [failed];
-  const passed = { ref: f.passed, kind: 'ok' as const };
-  return f.passed_at && f.failed_at && Date.parse(f.passed_at) < Date.parse(f.failed_at)
-    ? [passed, failed]
-    : [failed, passed];
-}
-
 /** Dec 1 and 21:17, UTC as the days are */
 export function when(at: string | undefined): [string, string] {
   if (!at) return ['', ''];
   const iso = new Date(at).toISOString();
   return [dayName(iso), iso.slice(11, 16)];
 }
-
-/** Where a failure came from when it is of no pull request. */
-export const originOf = (f: FlakeFailure) => (f.trigger === 'manual' ? 'manual run' : f.branch || (f.trigger ?? ''));
 
 /** The lines of a brief: which are heads or quotes, and which are in a fence. */
 export function briefLines(text: string): { text: string; look?: 'head' | 'quote' | 'fence' }[] {

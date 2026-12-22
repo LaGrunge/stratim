@@ -20,7 +20,7 @@ import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
 import { MAX_REPOS } from '../../lib/model/pipelines';
 import { reposShown } from '../../lib/model/repos';
-import { DEFAULT_DAYS, PERIODS } from '../../lib/model/statsQuery';
+import { DEFAULT_DAYS, PERIODS } from '../../lib/model/reportQuery';
 import { useScope } from '../../lib/scope';
 
 export function Period({ days, onChange }: { days: number; onChange: (days: number | undefined) => void }) {

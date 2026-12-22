@@ -171,20 +171,22 @@ function Empty({
       <h2>{none.title}</h2>
       <p>{none.text}</p>
       {real > 0 && none.kind !== 'unknown' && <p>{count(real, 'failure')} of steps had no pass on the same code.</p>}
-      <Link to="/pipelines" search={{ repo, status: ['failure'] }} className="btn sm mv">
-        <Icon name="pipes" size={14} />
-        Failed pipelines
-      </Link>
-      {workflow && (
-        <button type="button" className="btn sm" onClick={() => onSearch({ workflow: undefined })}>
-          All workflows
-        </button>
-      )}
-      {!manual && (
-        <button type="button" className="btn sm" onClick={() => onSearch({ manual: true })}>
-          With manual runs
-        </button>
-      )}
+      <div className="acts">
+        <Link to="/pipelines" search={{ repo, status: ['failure'] }} className="btn sm mv">
+          <Icon name="pipes" size={14} />
+          Failed pipelines
+        </Link>
+        {workflow && (
+          <button type="button" className="btn sm" onClick={() => onSearch({ workflow: undefined })}>
+            All workflows
+          </button>
+        )}
+        {!manual && (
+          <button type="button" className="btn sm" onClick={() => onSearch({ manual: true })}>
+            With manual runs
+          </button>
+        )}
+      </div>
     </section>
   );
 }

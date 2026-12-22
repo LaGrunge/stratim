@@ -34,7 +34,8 @@ import { STR_REPO, STR_REPO_ID } from './history.ts';
  * whose code is known, no code that ran twice, or no flake though some did;
  * the code of the first two weeks, of the last or of the one before it not
  * known; a hundred steps; pipelines that could
- * not be counted; a server that does not answer.
+ * not be counted; long names with
+ * no place to break; a server that does not answer.
  */
 export type FlakesMode =
   | 'whole'
@@ -51,6 +52,7 @@ export type FlakesMode =
   | 'middle'
   | 'many'
   | 'missed'
+  | 'long'
   | 'error';
 
 const DAY_MS = 86_400_000;
@@ -270,9 +272,19 @@ const PULLS: Record<number, number[]> = {
   [STR]: [43, 42, 44, 45, 38, 36],
 };
 
+const LONG = 'nightly_columnstore_regression_every_suite_ubuntu26_04_enterprise_asan';
 /** The steps there are: with many, copies of the first ones up to a hundred of them that flake. */
 const stepsOf = (mode: FlakesMode): Series[] =>
-  mode === 'many' ? Array.from({ length: 100 }, (_, i) => ({ ...SERIES[i % 12]!, id: i + 1 })) : SERIES;
+  mode === 'many'
+    ? Array.from({ length: 100 }, (_, i) => ({ ...SERIES[i % 12]!, id: i + 1 }))
+    : mode === 'long'
+      ? SERIES.map((s) => ({
+          ...s,
+          name: `${LONG}_step_${s.id}`,
+          workflow: `${LONG}_workflow`,
+          causes: s.causes.map((c) => LONG + c),
+        }))
+      : SERIES;
 
 /** Whether the code of the runs of a day is known. */
 function knownAt(ago: number, mode: FlakesMode): boolean {

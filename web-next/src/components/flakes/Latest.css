@@ -1,0 +1,75 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The last flakes. */
+@layer components {
+  .fk .lf {
+    padding: 9px 16px;
+    min-height: 60px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .fk .lf:first-child {
+    border-top: 0;
+  }
+  .fk .lf .a {
+    display: flex;
+    gap: 12px;
+  }
+  .fk .lf .a button {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-weight: 600;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .fk .lf small {
+    color: var(--ink3);
+    font: 450 12.5px/18px var(--mono);
+  }
+  .fk .lf .a button:hover {
+    text-decoration: underline;
+  }
+  .fk .lf .a button:focus-visible {
+    outline-offset: -2px;
+  }
+  .fk .lf time {
+    margin-left: auto;
+    color: var(--ink3);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .fk .lf .b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .fk .lf .fr {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+}

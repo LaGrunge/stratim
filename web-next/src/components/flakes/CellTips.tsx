@@ -13,9 +13,10 @@
 // limitations under the License.
 
 import { useState, type HTMLAttributes, type ReactNode } from 'react';
+import { dayTitle } from '../../lib/format';
 import { cellOf, type Step } from '../../lib/model/flakes';
-import { dayTitle } from '../charts/DayChart';
 import { Tip } from '../charts/Tip';
+import './CellTips.css';
 
 /** The step and the day of what has data-cell. */
 export function cellAt(target: EventTarget): { id: number; d: number } | undefined {

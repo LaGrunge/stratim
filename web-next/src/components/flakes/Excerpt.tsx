@@ -16,12 +16,12 @@
 // else read from the log. They are text of the build, shown as text only.
 import { useQuery } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
-import type { FlakeFailure } from '../../lib/api/generated';
 import { ownArrows } from '../../lib/focus';
-import { linesOf, type Line } from '../../lib/model/flakes';
+import { linesOf, type Failure, type Line } from '../../lib/model/flakes';
+import './Excerpt.css';
 
-export function Excerpt({ f, kept = [] }: { f: FlakeFailure; kept?: readonly Line[] }) {
-  const { step_id: id = 0, deleted } = f.failed ?? {};
+export function Excerpt({ f, kept = [] }: { f: Failure; kept?: readonly Line[] }) {
+  const { step: id, deleted } = f.failed;
   const read = !kept.length && !deleted;
   const { data, error, isFetching, refetch } = useQuery({ ...q.logAround(id), enabled: read });
   if (deleted && !kept.length) return <Said>The pipeline was deleted, and its log with it.</Said>;
@@ -40,7 +40,7 @@ export function Excerpt({ f, kept = [] }: { f: FlakeFailure; kept?: readonly Lin
   const lines = kept.length ? kept : linesOf(data?.lines);
   if (!lines.length) return <Said>The log has no lines: they were deleted, or the step wrote none.</Said>;
   // a window around no cause is the end of the log
-  const at = read ? data?.around : f.cause?.line;
+  const at = read ? data?.around : f.line;
   return (
     <>
       {!at && <Said>No cause was found in the log; it ends with:</Said>}

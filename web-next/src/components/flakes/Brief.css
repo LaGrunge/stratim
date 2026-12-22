@@ -1,0 +1,59 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The task for an agent. */
+@layer components {
+  .fk .bf {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .fk .bfh {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 12px 20px;
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .fk .bfh .btn {
+    margin-left: auto;
+  }
+  .fk .bf pre {
+    flex: 1;
+    overflow: auto;
+    padding: 14px 20px;
+    font-size: 13.5px;
+    line-height: 20px;
+    background: var(--inset);
+    border-top: 1px solid var(--line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ink2);
+    scrollbar-width: thin;
+  }
+  .fk .bf pre:focus-visible {
+    outline-offset: -2px;
+  }
+  .fk .bf .head {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .fk .bf .fence {
+    color: var(--ink3);
+  }
+}

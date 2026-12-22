@@ -14,7 +14,7 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
-import { DEFAULT_DAYS } from '../lib/model/statsQuery';
+import { DEFAULT_DAYS } from '../lib/model/reportQuery';
 import { validateFlakesSearch } from '../lib/model/flakesQuery';
 import { askedRepos, openReport } from '../lib/routeData';
 import { FlakesPage } from '../components/flakes/FlakesPage';

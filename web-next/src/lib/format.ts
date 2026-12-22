@@ -30,6 +30,9 @@ export function isDay(s: string): boolean {
 
 export const weekday = (date: string) => WEEKDAYS[new Date(date).getUTCDay()]!;
 
+/** Mon, Dec 22 */
+export const dayTitle = (date: string) => `${weekday(date)}, ${dayName(date)}`;
+
 /** Agent time: 168h, 9.4h, 12m */
 export function hours(s: number): string {
   if (s >= 9.95 * 3600) return Math.round(s / 3600) + 'h';

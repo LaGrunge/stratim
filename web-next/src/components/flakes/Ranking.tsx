@@ -23,6 +23,7 @@ import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { CellTips } from './CellTips';
 import { Meter } from './parts';
+import './Ranking.css';
 
 export interface StepsProps {
   steps: readonly Step[];
