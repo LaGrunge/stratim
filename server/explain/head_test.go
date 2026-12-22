@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -395,14 +396,16 @@ func TestExplainGoTestExcerpt(t *testing.T) {
 // surely.
 func TestExplainGoTestOfALogReadInPart(t *testing.T) {
 	log := "--- FAIL: TestA (0.00s)\n    a_test.go:5: want 1\nFAIL\nFAIL\texample.com/ci/a\t0.1s\n" + filler()
-	logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), 100}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	r, err := New(logs, Options{}).Explain(ctx, failedStep(1))
-	require.NoError(t, err)
-	assert.False(t, r.Whole)
-	assert.Equal(t, "gotest", r.Causes[0].Kind)
-	assert.Equal(t, Medium, r.Causes[0].Confidence)
+	synctest.Test(t, func(t *testing.T) {
+		logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), 100}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		r, err := New(logs, Options{}).Explain(ctx, failedStep(1))
+		require.NoError(t, err)
+		assert.False(t, r.Whole)
+		assert.Equal(t, "gotest", r.Causes[0].Kind)
+		assert.Equal(t, Medium, r.Causes[0].Confidence)
+	})
 }
 
 // keptTests is a store of the tests of steps.
@@ -422,14 +425,17 @@ func (k keptTests) TestResultsFind([]int64, []model.TestStatus, int) ([]*model.T
 // tell the cause, of a line that was not reached too.
 func TestExplainKeptTestsOfALogReadInPart(t *testing.T) {
 	log := "--- FAIL: TestA (0.00s)\n    a_test.go:5: want 1\nFAIL\nFAIL\texample.com/ci/a\t0.1s\n" + filler()
-	explained := func(kept keptTests) Cause {
-		logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), 100}
-		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-		defer cancel()
-		r, err := New(logs, Options{Tests: kept}).Explain(ctx, failedStep(1))
-		require.NoError(t, err)
-		assert.False(t, r.Whole)
-		return r.Causes[0]
+	explained := func(kept keptTests) (c Cause) {
+		synctest.Test(t, func(t *testing.T) {
+			logs := headThenSlow{newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, log)}), 100}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			r, err := New(logs, Options{Tests: kept}).Explain(ctx, failedStep(1))
+			require.NoError(t, err)
+			assert.False(t, r.Whole)
+			c = r.Causes[0]
+		})
+		return c
 	}
 	read := []*model.StepTests{{StepID: 1, Framework: testparse.GoTest}}
 
