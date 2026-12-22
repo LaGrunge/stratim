@@ -77,6 +77,8 @@ type Store interface {
 	GetPipeline(int64) (*model.Pipeline, error)
 	// GetPipelineNumber gets a pipeline by number.
 	GetPipelineNumber(*model.Repo, int64) (*model.Pipeline, error)
+	// PipelinesKept tells which of the pipelines with the ids are not deleted.
+	PipelinesKept(ids ...int64) (map[int64]bool, error)
 	// GetPipelineBadge gets the last relevant pipeline for the badge.
 	GetPipelineBadge(*model.Repo, string, []model.WebhookEvent) (*model.Pipeline, error)
 	// GetPipelineLastByBranch gets the last pipeline for the branch.
@@ -377,21 +379,31 @@ type Store interface {
 
 	JobStore
 
+	PullStore
+
 	// ForgeStatus
 	ForgeStatusSet(*model.ForgeStatus) error
 	ForgeStatusCandidates(since, before int64, limit int) ([]*model.ForgeStatusCandidate, error)
 
 	// StepCause
 	// StepCauseSave keeps the cause of a failed step, replacing the one it
-	// had; nothing for a step that is gone.
+	// had; nothing for a step that is gone, and no excerpt for one whose log
+	// was deleted.
 	StepCauseSave(context.Context, *model.StepCause) error
+	// StepLogForget clears the lines kept from the log of a step that is
+	// deleted, and has none kept later; the rest of its cause stays.
+	StepLogForget(ctx context.Context, stepID int64) error
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)
+	// StepCausesOf gives the causes of the steps, by step id, with their
+	// excerpts or without.
+	StepCausesOf(stepIDs []int64, excerpts bool) (map[int64]*model.StepCause, error)
 
 	TestsStore
 
 	StatsStore
+	FlakesStore
 
 	// Org
 	OrgCreate(*model.Org) error
@@ -424,7 +436,10 @@ type JobStore interface {
 	// failure of each whose lease expired, in the same write, so that a
 	// run that ends its server each time is still counted; rows
 	// another server is taking are skipped, not waited for.
-	JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error)
+	JobsClaim(kinds []string, now, until int64, limit int, expiredFirst bool) ([]*model.Job, error)
+	// JobRenew leases the job its attempt runs until then, unless ctx is done
+	// before the store took it.
+	JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error)
 	// JobDone deletes the job its attempt ran.
 	JobDone(*model.Job) (bool, error)
 	// JobRetry puts the job back to wait until runAt, with its failures
@@ -434,8 +449,78 @@ type JobStore interface {
 	JobFail(job *model.Job, now int64, failures int, reason string) (bool, error)
 	// JobsPurge deletes at most limit jobs failed before, telling how many.
 	JobsPurge(before int64, limit int) (int64, error)
+	// JobsOfKind gives the jobs of the kind not given up, without their
+	// payloads.
+	JobsOfKind(kind string) ([]*model.Job, error)
 	// JobsCount tells how many jobs of each state are stored.
 	JobsCount() (map[model.JobState]int64, error)
+}
+
+// PullStore keeps the pull requests of the repos as their forges told them,
+// and how far they follow. Times are unix seconds.
+type PullStore interface {
+	// PullFind finds the pull request of the repo with the number.
+	PullFind(repoID, number int64) (*model.Pull, error)
+	// PullsOpen gives the open pull requests of the repo, by number.
+	PullsOpen(repoID int64) ([]*model.Pull, error)
+	// PullSave stores a pull request of the repo not stored yet (Rev 0), or
+	// writes over the row as it was read: false, with nothing written, when
+	// the row was written or stored meanwhile, or the repo is gone or of
+	// another repo of the forge now. A write of a read of the repo, read as
+	// PullSyncBegin numbered it, is types.ErrPullReadOver once a later one
+	// began; read is 0 for a write of none.
+	PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
+	// PullDelete deletes the row as it was read: false when it was written
+	// meanwhile. The read is as of PullSave.
+	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
+	// PullSyncBegin counts a read of the pull requests of the repo that
+	// begins, and tells how they stand: no earlier one writes anything
+	// from then on. types.ErrRecordNotExist when the repo is gone or of
+	// another repo of the forge now.
+	PullSyncBegin(*model.Repo) (*model.PullSync, error)
+	// PullSyncGet tells how far the pull requests of the repo follow.
+	PullSyncGet(repoID int64) (*model.PullSync, error)
+	// PullSyncSave stores how a read of the pull requests of the repo went,
+	// and tells whether they were asked to be read again meanwhile. Nothing is
+	// stored of a repo that is gone or of another repo of the forge now, nor
+	// over a later read: types.ErrPullReadOver once one began.
+	PullSyncSave(*model.Repo, *model.PullSync) (again bool, err error)
+	// PullSyncAsk makes the pull requests of the repo due to be read at the
+	// time of the ask, or, after a read that failed, once retry seconds passed
+	// since; it tells whether they are due. The one with the number, unless 0,
+	// is to be asked for by itself: kept in PullAsks until PullAsksDone, as
+	// the webhook told that is the latest by the forge's clock.
+	PullSyncAsk(ask *model.PullAsk, retry int64) (due bool, err error)
+	// PullAsks gives the pull requests of the repo to be asked for by
+	// themselves, the longest waiting first.
+	PullAsks(repoID int64) ([]*model.PullAsk, error)
+	// PullAsksDone forgets those as they were read, not one asked for again
+	// since.
+	PullAsksDone([]*model.PullAsk) error
+	// PullSyncsDue lists at most limit active repos whose pull requests are
+	// due to be read at now, the longest due first: none of except, nor of an
+	// owner whose token the forge limits then, unless it was never tried.
+	PullSyncsDue(now int64, except []int64, limit int) ([]int64, error)
+	// PullSyncCalls sums the calls the last read took of each active repo of
+	// the user but one, one for a repo never read.
+	PullSyncCalls(userID, exceptRepoID int64) (int64, error)
+	// PullSyncsBehind counts the active repos whose open pull requests were
+	// not read whole since.
+	PullSyncsBehind(since int64) (int64, error)
+	// PullLimit tells until when the forge is not asked with the token of the
+	// user, and why.
+	PullLimit(userID int64) (*model.PullLimit, error)
+	// PullLimitSave keeps that the forge takes no calls with it until then,
+	// unless it is known not to for longer.
+	PullLimitSave(userID, until int64) error
+	// PullDownSave keeps that the forge did not answer since down, and is not
+	// asked until then; not over a limit that holds at now.
+	PullDownSave(userID, now, until, down int64) error
+	// PullDownProbe lets one read ask a forge that did not answer, the others
+	// waiting until then: false when another was let meanwhile.
+	PullDownProbe(limit *model.PullLimit, until int64) (bool, error)
+	// PullDownClear keeps that it answers again.
+	PullDownClear(userID int64) error
 }
 
 // TestsStore keeps the tests read of the steps' logs.
@@ -459,6 +544,61 @@ type TestsStore interface {
 	TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error)
 }
 
+// FlakesStore keeps how the steps of the workflows that ended did, and which of
+// those that failed were flakes: failed on code they passed on too. Its days
+// are the UTC days the pipelines were created, from, up to but not to; manual
+// takes the pipelines started by hand too.
+type FlakesStore interface {
+	// FlakesAdd keeps a run of a workflow that ended, and judges anew the runs
+	// on its code. False, and nothing written, if it is kept already or its
+	// repo is gone.
+	FlakesAdd(ctx context.Context, run *model.FlakeRun) (bool, error)
+	// FlakesUnkept lists at most limit pipelines created since (unix seconds)
+	// with an id below beforeID, the newest first, that ended whole before
+	// endedBefore and of which a workflow is not kept.
+	FlakesUnkept(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// FlakesMissed lists as FlakesUnkept does those that ended whole from
+	// endedFrom, up to but not at endedBefore, the last to end first; of those
+	// that ended at endedBefore, the ones with an id below beforeID too.
+	FlakesMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
+	// FlakesLeft counts anew, for FlakesUncounted, the pipelines created since
+	// that FlakesUnkept would list; it gives how many of them ended before
+	// givenUp.
+	FlakesLeft(ctx context.Context, since, endedBefore, givenUp int64) (int64, error)
+	// FlakesUncounted are the pipelines of the repos FlakesLeft counted.
+	FlakesUncounted(repoIDs []int64, from, to int64) (int64, error)
+	// FlakeStepGet is the run of a step of a pipeline.
+	FlakeStepGet(stepID int64) (*model.FlakeStep, error)
+	// FlakeSeriesFind is the step of a repo with the hash of its names.
+	FlakeSeriesFind(repoID int64, keyHash string) (*model.FlakeSeries, error)
+	// Flakes are the flakes of the repos: only what sums them.
+	Flakes(repoIDs []int64, from, to int64, manual bool) ([]*model.FlakeFailure, error)
+	// FlakesOther count the other failures of the steps of the repos.
+	FlakesOther(repoIDs []int64, from, to int64, manual bool) ([]*model.FlakeOther, error)
+	// FlakeSeriesOf are the steps with the ids, by id.
+	FlakeSeriesOf(ids ...int64) (map[int64]*model.FlakeSeries, error)
+	// FlakeDays are the days of the steps.
+	FlakeDays(seriesIDs []int64, from, to int64, manual bool) ([]*model.FlakeDay, error)
+	// FlakeRepoDays are the days of the repos, of the workflow named or, "",
+	// of all.
+	FlakeRepoDays(repoIDs []int64, workflow string, from, to int64, manual bool) ([]*model.FlakeRepoDay, error)
+	// FlakeCodes counts the codes built in the repos since the day from, by
+	// the workflow named or any, and those of them a workflow ran more than
+	// once on.
+	FlakeCodes(repoIDs []int64, workflow string, from int64, manual bool) (built, rerun int64, err error)
+	// FlakeFailures are the failures the query asks for, the last first.
+	FlakeFailures(q model.FlakeFailuresQuery) ([]*model.FlakeFailure, error)
+	// FlakeFailuresOf are the failures of the steps with the ids, the last
+	// first.
+	FlakeFailuresOf(stepIDs ...int64) ([]*model.FlakeFailure, error)
+	// FlakeRunsOf tells which of the runs of its step on its code each failure
+	// was, by step id: none if that is not known.
+	FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]model.FlakeRunAt, error)
+	// FlakeStepsLast are the last runs of the step, at most limit, the last
+	// first.
+	FlakeStepsLast(seriesID int64, manual bool, limit int) ([]*model.FlakeStepRun, error)
+}
+
 // StatsStore keeps the statistics: what the pipelines that ended took, summed
 // by UTC days (unix seconds of their first second).
 type StatsStore interface {
@@ -471,8 +611,12 @@ type StatsStore interface {
 	// before endedBefore and are not counted: their ids and times created.
 	StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
 	// StatsMissed lists as StatsUncounted does those that ended whole from
-	// endedFrom, up to but not at endedBefore, the last to end first.
-	StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// endedFrom, up to but not at endedBefore, the last to end first; of those
+	// that ended at endedBefore, the ones with an id below beforeID too.
+	StatsMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
+	// StatsLeft counts the pipelines created since that StatsUncounted would
+	// list.
+	StatsLeft(ctx context.Context, since, endedBefore int64) (int64, error)
 	// StatsPulls are the pull requests of the repos whose pipelines of the
 	// days from, up to but not to, took most, that first: at most limit.
 	StatsPulls(repoIDs []int64, from, to int64, limit int) ([]*model.StatsPull, error)

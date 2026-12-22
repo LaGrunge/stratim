@@ -341,6 +341,7 @@ var project4PayloadMergeRequests = []byte(`
 		"id": 1001,
 		"iid": 7,
 		"project_id": 4,
+		"target_project_id": 4,
 		"title": "Add feature X",
 		"state": "opened"
 	}

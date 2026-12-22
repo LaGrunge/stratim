@@ -98,7 +98,7 @@ func TestStepCauseTitleFits(t *testing.T) {
 	// the longest title, of characters of four bytes in UTF-8, with what
 	// not every database takes: NUL, other controls, bytes not UTF-8
 	title := strings.Repeat("😀", model.MaxStepCauseTitle)
-	cause := model.NewStepCause(step, "error", "\x00\x1b\xff"+title, 0, "low", 1)
+	cause := model.NewStepCause(step, "error", "\x00\x1b\xff"+title, 0, "low", nil, 1)
 	require.NoError(t, store.StepCauseSave(t.Context(), cause))
 	causes, err := store.StepCausesFind(1)
 	require.NoError(t, err)

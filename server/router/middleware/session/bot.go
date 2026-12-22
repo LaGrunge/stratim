@@ -42,6 +42,7 @@ const (
 	botPipelineKey = "bot_audit_pipeline"
 	botStepKey     = "bot_audit_step"
 	botResolvedKey = "bot_audit_resolved"
+	botRepoKey     = "bot_audit_repo"
 	botV2Prefix    = "/api/v2/"
 	msgInvalidBot  = "invalid bot token"
 	msgBotRefused  = "bot tokens are not accepted here"
@@ -106,6 +107,12 @@ func SetBotAuditResolved(c *gin.Context, stepID, pipelineID, repoID int64) {
 	}
 }
 
+// SetBotAuditRepo records the repo a call of a route audited with BotAuditSet
+// was about, for one about no pipeline, or about one that is gone.
+func SetBotAuditRepo(c *gin.Context, repoID int64) {
+	c.Set(botRepoKey, repoID)
+}
+
 // SkipBotAudit tells whether the call, answered with 2xx, has no audit
 // line: one that only tells how to call the route, such as the tools of
 // MCP, would flood the audit.
@@ -127,7 +134,7 @@ const (
 	// step_id parameter.
 	BotAuditStep
 	// BotAuditSet records the pipeline, or the step, the handler set with
-	// SetBotAuditTarget.
+	// SetBotAuditTarget, or the repo it set with SetBotAuditRepo.
 	BotAuditSet
 )
 
@@ -303,6 +310,7 @@ func auditTarget(c *gin.Context, s store.Store, audit BotAudit) (repoID, pipelin
 		stepID, _ = strconv.ParseInt(c.Param("step_id"), 10, 64)
 	case BotAuditSet:
 		pipelineID, stepID = c.GetInt64(botPipelineKey), c.GetInt64(botStepKey)
+		repoID = c.GetInt64(botRepoKey)
 	default:
 		return 0, 0
 	}
@@ -313,12 +321,12 @@ func auditTarget(c *gin.Context, s store.Store, audit BotAudit) (repoID, pipelin
 	if pipelineID <= 0 && stepID > 0 {
 		step, err := s.StepGet(stepID)
 		if err != nil {
-			return 0, 0
+			return repoID, 0
 		}
 		pipelineID = step.PipelineID
 	}
 	if pipelineID <= 0 {
-		return 0, 0
+		return repoID, 0
 	}
 	if resolved.pipeline == pipelineID {
 		return resolved.repo, pipelineID

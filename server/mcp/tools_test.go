@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -780,6 +781,88 @@ func TestVerdictEndedIsDone(t *testing.T) {
 	} {
 		assert.Equal(t, s.IsDone(), verdict.Ended(string(s)), s)
 	}
+}
+
+// The flaky steps, with how much is known of them: none told is not none.
+func TestFlakes(t *testing.T) {
+	h := newHarness(t)
+	h.backend.flakes = &view.FlakesReport{
+		From: "2026-11-05", To: "2026-12-02", CountedSince: "2026-11-12", Counting: true,
+		Total: view.FlakesTotal{Flakes: 9, Real: 4, WorkflowRuns: 50, WorkflowRunsKnown: 40, Commits: 30, CommitsRerun: 6},
+		Steps: []view.FlakyStep{
+			{ID: 31, Repo: "lagrunge/stratim", Workflow: "test", Matrix: map[string]string{"db": "maria"}, Name: "go\ntest", Runs: 60, Flakes: 8, Real: 3, PullsHit: 2, LastFlakeAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		},
+		StepsTotal: 2,
+	}
+	text := h.ok("ci_flakes", nil)
+	golden(t, "flakes", text, 200)
+	assert.Equal(t, view.FlakesQuery{}, h.backend.flakesQuery)
+	assert.NotContains(t, text, "go\ntest")
+
+	h.ok("ci_flakes", map[string]any{"repo": "lagrunge/stratim", "days": 14, "manual": true})
+	assert.Equal(t, view.FlakesQuery{Repos: []string{"lagrunge/stratim"}, Days: 14, Manual: true}, h.backend.flakesQuery)
+	h.defaults = Defaults{Repo: "lagrunge/stratim"}
+	h.ok("ci_flakes", nil)
+	assert.Equal(t, []string{"lagrunge/stratim"}, h.backend.flakesQuery.Repos)
+
+	assert.Equal(t, "# Flaky CI step 31, 14 days, true\nMCP: ci_flakes flaky_step=31", h.ok("ci_flakes", map[string]any{"flaky_step": 31, "days": 14, "manual": true}))
+}
+
+// The calls a brief names are of tools there are, with arguments they take.
+func TestFlakyBriefTools(t *testing.T) {
+	h := newHarness(t)
+	h.backend.flakedStep = 9912
+	text := h.ok("ci_flakes", map[string]any{"flaky_step": 31})
+	_, calls, ok := strings.Cut(text, "\nMCP: ")
+	require.True(t, ok)
+	named := make([]string, 0, 3)
+	for call := range strings.SplitSeq(calls, ", ") {
+		words := strings.Fields(call)
+		i := slices.IndexFunc(Tools(), func(tool *Tool) bool { return tool.Name == words[0] })
+		require.GreaterOrEqual(t, i, 0, call)
+		for _, arg := range words[1:] {
+			name, _, _ := strings.Cut(arg, "=")
+			assert.True(t, slices.ContainsFunc(Tools()[i].Props, func(p Prop) bool { return p.Name == name }), arg)
+		}
+		named = append(named, call)
+	}
+	assert.Equal(t, []string{"ci_log step=9912 around=cause", "ci_explain step=9912", "ci_flakes flaky_step=31"}, named)
+}
+
+// Whether the failure of a step of a pipeline is a known flake, of whatever
+// repo the default is.
+func TestFlakesOfStep(t *testing.T) {
+	h := newHarness(t)
+	h.defaults = Defaults{Repo: "lagrunge/other"}
+	asked := &view.FlakesAsked{StepID: 9912, KnownFlake: true, Repo: "lagrunge/stratim", Workflow: "test", Matrix: map[string]string{"db": "maria"}, Name: "go\ntest"}
+	h.backend.flakes = &view.FlakesReport{
+		From: "2026-11-05", To: "2026-12-02", UncountedPipelines: 3, Asked: asked, Total: view.FlakesTotal{Flakes: 8, Real: 3},
+		Steps: []view.FlakyStep{{ID: 31, Repo: "lagrunge/stratim", Workflow: "test", Name: "go test", Runs: 60, Flakes: 8, Real: 3}}, StepsTotal: 1,
+	}
+	text := h.ok("ci_flakes", map[string]any{"step": 9912})
+	assert.Equal(t, view.FlakesQuery{StepID: 9912}, h.backend.flakesQuery)
+	golden(t, "flakes-step", text, 200)
+	for outcome, want := range map[string]string{"flake": "passed too, in #7", "real": "is real so far", "unknown": "is not known"} {
+		asked.Failure = &view.FlakeFailureView{Outcome: outcome, Passed: &view.FlakeRunRef{PipelineNumber: 7}}
+		assert.Contains(t, h.ok("ci_flakes", map[string]any{"step": 9912}), want)
+	}
+	asked.KnownFlake = false
+	assert.Contains(t, h.ok("ci_flakes", map[string]any{"step": 9912}), "no known flake")
+}
+
+// A number that is not one of anything is refused, not left out; and no day
+// counted whole is told.
+func TestFlakesRefused(t *testing.T) {
+	h := newHarness(t)
+	h.backend.flakes = &view.FlakesReport{From: "2026-11-05", To: "2026-12-02"}
+	for _, args := range []map[string]any{
+		{"days": 0}, {"flaky_step": 0}, {"step": 0}, {"days": -7}, {"flaky_step": -1}, {"step": -1}, {"step": 1, "flaky_step": 1},
+	} {
+		text, isError := h.call("ci_flakes", args)
+		assert.True(t, isError, "%v", args)
+		assert.Contains(t, text, "want", "%v", args)
+	}
+	assert.Contains(t, h.ok("ci_flakes", map[string]any{"days": nil}), "no day counted whole yet: there may be more flakes")
 }
 
 func TestTests(t *testing.T) {

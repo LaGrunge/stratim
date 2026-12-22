@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/forgejo/fixtures"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -116,6 +117,16 @@ func TestForgejo(t *testing.T) {
 		assert.Empty(t, prs)
 	})
 
+	t.Run("a page of pull requests tells of which repo they are", func(t *testing.T) {
+		lister, ok := c.(forge.PullRequestLister)
+		require.True(t, ok)
+		prs, more, err := lister.PullRequestPage(ctx, fakeUser, fakeRepo, &model.ListOptions{Page: 1, PerPage: 100})
+		require.NoError(t, err)
+		require.Len(t, prs, 1)
+		assert.Equal(t, fakeRepo.ForgeRemoteID, prs[0].BaseRepoID)
+		assert.Equal(t, model.PullOpen, prs[0].State)
+		assert.False(t, more)
+	})
 	t.Run("register repository", func(t *testing.T) {
 		err := c.Activate(ctx, fakeUser, fakeRepo, "http://localhost")
 		assert.NoError(t, err)

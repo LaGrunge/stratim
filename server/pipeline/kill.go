@@ -27,12 +27,13 @@ import (
 type StepEnd int
 
 const (
-	// StepEndWorkflowDone is its agent reporting it done by itself: a step
-	// still running was a service the end stopped, one never started was
-	// killed.
+	// StepEndWorkflowDone is its agent reporting it done by itself: a service
+	// still running was stopped by the end, any other step was killed, started
+	// or not.
 	StepEndWorkflowDone StepEnd = iota
 	// StepEndWorkflowStopped is its agent reporting it canceled or timed
-	// out: a step still running was a service, one never started canceled.
+	// out: a service still running was stopped by the end, any other step
+	// killed, one never started canceled.
 	StepEndWorkflowStopped
 	// StepEndKilled is the server killing it, no agent stopping it any
 	// more: a step running is killed, one never started canceled.
@@ -42,12 +43,11 @@ const (
 // StepEndState is the state a step left pending or running ends with, its
 // workflow ending so.
 func StepEndState(step *model.Step, end StepEnd) model.StatusValue {
-	started := step.Started != 0
 	switch {
-	case end == StepEndKilled && started:
+	case step.Started != 0 && end != StepEndKilled && step.Daemon():
+		return model.StatusSuccess // it is stopped with the others, always
+	case step.Started != 0:
 		return model.StatusKilled
-	case started:
-		return model.StatusSuccess // for daemons that are killed
 	case end == StepEndWorkflowDone:
 		return model.StatusKilled
 	default:

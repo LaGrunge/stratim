@@ -202,6 +202,7 @@ func TestPoolKeepsTheCause(t *testing.T) {
 	assert.Equal(t, []*model.StepCause{{
 		StepID: 9, PipelineID: 3, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
 		Confidence: "high", Created: at.Unix(),
+		Excerpt: []model.CauseLine{{N: 2, Text: "/src/t.cc:12: Failure"}, {N: 3, Text: "Expected equality"}, {N: 4, Text: "[  FAILED  ] A.B (1 ms)"}},
 	}}, store.causes())
 	assert.Equal(t, []int64{failedID}, store.headsAtSave(), "kept before its step.explained was in the hub")
 	assert.Greater(t, got.Event.ID, failedID)

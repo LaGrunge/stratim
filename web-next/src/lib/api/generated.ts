@@ -186,10 +186,170 @@ export interface ExplainCause {
   title?: string;
 }
 
+export interface FailedStep {
+  id?: number;
+  matrix?: Record<string, string>;
+  name?: string;
+  real?: number;
+  repo?: string;
+  repo_id?: number;
+  unknown_failures?: number;
+  workflow?: string;
+}
+
 export interface FailedStepRef {
   cause_title?: string;
   id?: number;
   name?: string;
+}
+
+export interface FlakeCause {
+  example?: FlakeFailure;
+  excerpt?: CauseLine[];
+  flakes?: number;
+  signature?: string;
+  untrusted?: boolean;
+}
+
+export interface FlakeFailure {
+  branch?: string;
+  cause?: StepCause;
+  commit?: string;
+  failed?: FlakeRunRef;
+  failed_at?: string;
+  flaky_step_id?: number;
+  matrix?: Record<string, string>;
+  name?: string;
+  outcome?: string;
+  passed?: FlakeRunRef;
+  passed_at?: string;
+  pull_request?: string;
+  repo?: string;
+  repo_id?: number;
+  run?: number;
+  runs?: number;
+  trigger?: string;
+  workflow?: string;
+}
+
+export interface FlakeFailurePage {
+  items?: FlakeFailure[];
+  next_cursor?: string;
+}
+
+export interface FlakeRunRef {
+  deleted?: boolean;
+  pipeline_id?: number;
+  pipeline_number?: number;
+  step_id?: number;
+  url?: string;
+}
+
+export interface FlakeStepRun {
+  deleted?: boolean;
+  duration_s?: number;
+  finished_at?: string;
+  outcome?: string;
+  pipeline_id?: number;
+  pipeline_number?: number;
+  step_id?: number;
+  url?: string;
+}
+
+export interface FlakesAsked {
+  failure?: FlakeFailure;
+  flaky_step_id?: number;
+  known_flake?: boolean;
+  matrix?: Record<string, string>;
+  name?: string;
+  repo?: string;
+  repo_id?: number;
+  step_id?: number;
+  workflow?: string;
+}
+
+export interface FlakesReport {
+  asked?: FlakesAsked;
+  counted_since?: string;
+  counting?: boolean;
+  from?: string;
+  history_from?: string;
+  latest?: FlakeFailure[];
+  manual?: boolean;
+  never_flaked?: FailedStep[];
+  never_flaked_total?: number;
+  steps?: FlakyStep[];
+  steps_total?: number;
+  to?: string;
+  total?: FlakesTotal;
+  uncounted_pipelines?: number;
+  weeks?: FlakesWeek[];
+  workflows?: string[];
+}
+
+export interface FlakesTotal {
+  commits?: number;
+  commits_rerun?: number;
+  flakes?: number;
+  flakes_day?: (number | null)[];
+  pipelines_day?: (number | null)[];
+  pipelines_known_day?: (number | null)[];
+  real?: number;
+  unknown_failures?: number;
+  workflow_runs?: number;
+  workflow_runs_known?: number;
+}
+
+export interface FlakesWeek {
+  flakes?: number | null;
+  from?: string;
+  lost_s?: number | null;
+  pipelines?: number | null;
+  pipelines_hit?: number | null;
+  pipelines_known?: number | null;
+  pulls_hit?: number | null;
+}
+
+export interface FlakyStep {
+  flakes?: number;
+  flakes_day?: (number | null)[];
+  id?: number;
+  last_flake_at?: string;
+  lost_s?: number;
+  matrix?: Record<string, string>;
+  name?: string;
+  pulls_hit?: number;
+  real?: number;
+  real_day?: (number | null)[];
+  repo?: string;
+  repo_id?: number;
+  runs?: number;
+  runs_day?: (number | null)[];
+  unknown_failures?: number;
+  unknown_runs?: number;
+  unknown_runs_day?: (number | null)[];
+  workflow?: string;
+}
+
+export interface FlakyStepBrief {
+  text?: string;
+  untrusted?: boolean;
+}
+
+export interface FlakyStepReport {
+  causes?: FlakeCause[];
+  counted_since?: string;
+  counting?: boolean;
+  first?: FlakeFailure;
+  from?: string;
+  history_from?: string;
+  latest?: FlakeFailure[];
+  manual?: boolean;
+  recent?: FlakeStepRun[];
+  step?: FlakyStep;
+  to?: string;
+  uncounted_pipelines?: number;
+  without_cause?: number;
 }
 
 export interface HeadList {
@@ -519,6 +679,7 @@ export interface PullView {
   since?: string;
   source_branch?: string;
   state?: string;
+  synced_at?: string;
   target_branch?: string;
   title?: string;
   updated_at?: string;
@@ -881,6 +1042,11 @@ export interface WorkflowView {
   superseded_by?: number;
 }
 
+export interface CauseLine {
+  n?: number;
+  text?: string;
+}
+
 /** The operations of API v2, by path (under /api) and method. */
 export interface Paths {
   '/v2/bot-tokens': {
@@ -933,6 +1099,42 @@ export interface Paths {
       header: { 'Last-Event-ID'?: string };
       body: never;
       response: EventStreamData;
+    };
+  };
+  '/v2/flakes': {
+    get: {
+      path: never;
+      query: { repo?: string; workflow?: string; step?: number; days?: number; manual?: boolean };
+      header: never;
+      body: never;
+      response: FlakesReport;
+    };
+  };
+  '/v2/flakes/steps/{flaky_step_id}': {
+    get: {
+      path: { flaky_step_id: number };
+      query: { days?: number; manual?: boolean };
+      header: never;
+      body: never;
+      response: FlakyStepReport;
+    };
+  };
+  '/v2/flakes/steps/{flaky_step_id}/brief': {
+    get: {
+      path: { flaky_step_id: number };
+      query: { days?: number; manual?: boolean };
+      header: never;
+      body: never;
+      response: FlakyStepBrief;
+    };
+  };
+  '/v2/flakes/steps/{flaky_step_id}/failures': {
+    get: {
+      path: { flaky_step_id: number };
+      query: { days?: number; day?: string; manual?: boolean; outcome?: string; limit?: number; cursor?: string };
+      header: never;
+      body: never;
+      response: FlakeFailurePage;
     };
   };
   '/v2/heads': {

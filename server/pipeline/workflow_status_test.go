@@ -30,6 +30,9 @@ func TestWorkflowStatus(t *testing.T) {
 		s []*model.Step
 		e model.StatusValue
 	}{
+		{s: []*model.Step{{State: model.StatusSuccess, Failure: model.FailureFail}, {State: model.StatusKilled, Failure: model.FailureCancel}}, e: model.StatusKilled},
+		{s: []*model.Step{{State: model.StatusFailure, Failure: model.FailureCancel}, {State: model.StatusSuccess, Failure: model.FailureFail}}, e: model.StatusFailure},
+		{s: []*model.Step{{State: model.StatusKilled, Failure: model.FailureIgnore}, {State: model.StatusSuccess, Failure: model.FailureCancel}}, e: model.StatusSuccess},
 		{
 			s: []*model.Step{
 				{

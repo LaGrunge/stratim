@@ -15,6 +15,7 @@
 package forge_test
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -89,7 +90,7 @@ func TestRefresh_ExpiredToken(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUserCols", user, mock.Anything).Return(nil)
+	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 
 	forge.Refresh(t.Context(), f, mockStore, user)
 
@@ -246,7 +247,7 @@ func TestRefresh_StoreReloadFails(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUserCols", user, mock.Anything).Return(nil)
+	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 
 	forge.Refresh(t.Context(), f, mockStore, user)
 
@@ -266,4 +267,77 @@ func TestRefresh_NonRefresherForge(t *testing.T) {
 	// Token should be unchanged
 	assert.Equal(t, "old-access-token", user.AccessToken)
 	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
+}
+
+// hungRefresher answers a refresh once let, or once its context is done.
+type hungRefresher struct {
+	*forge_mocks.MockForge
+	started chan context.Context
+	let     chan struct{}
+	broken  bool
+}
+
+func (h *hungRefresher) Refresh(ctx context.Context, u *model.User) (bool, error) {
+	h.started <- ctx
+	if h.broken {
+		var none *model.User
+		u.Login = none.Login // panics
+	}
+	select {
+	case <-h.let:
+		u.AccessToken = "new-access-token"
+		u.Expiry = time.Now().Unix() + 7200
+		return true, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// Whoever waits for a refresh waits no longer than their context lets, the one
+// who began it too; it goes on without them, for so long at most, and its token
+// is stored.
+func TestRefresh_WaitsForTheCallerOnly(t *testing.T) {
+	stored := make(chan string, 1)
+	mockStore := store_mocks.NewMockStore(t)
+	mockStore.On("GetUser", int64(50)).Return(expiredUser(50), nil)
+	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+		if u, ok := args.Get(0).(*model.User); ok {
+			stored <- u.AccessToken
+		}
+	})
+	f := &hungRefresher{MockForge: forge_mocks.NewMockForge(t), started: make(chan context.Context, 2), let: make(chan struct{})}
+
+	for range 2 { // the one who began it, and one who joined
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		returned := make(chan string)
+		go func() {
+			user := expiredUser(50)
+			forge.Refresh(ctx, f, mockStore, user)
+			returned <- user.AccessToken
+		}()
+		select {
+		case token := <-returned:
+			assert.Equal(t, "old-access-token", token)
+		case <-time.After(5 * time.Second):
+			t.Fatal("waits on")
+		}
+	}
+	refresh := <-f.started
+	assert.Empty(t, f.started, "one refresh")
+	assert.NoError(t, refresh.Err(), "goes on without who began it")
+	until, limited := refresh.Deadline()
+	assert.True(t, limited, "a limit of its own")
+	assert.WithinDuration(t, time.Now(), until, time.Minute)
+	close(f.let)
+	assert.Equal(t, "new-access-token", <-stored)
+}
+
+func TestRefresh_Panic(t *testing.T) {
+	mockStore := store_mocks.NewMockStore(t)
+	mockStore.On("GetUser", int64(51)).Return(expiredUser(51), nil)
+	f := &hungRefresher{MockForge: forge_mocks.NewMockForge(t), started: make(chan context.Context, 1), broken: true}
+	user := expiredUser(51)
+	forge.Refresh(t.Context(), f, mockStore, user)
+	assert.Equal(t, "old-access-token", user.AccessToken)
 }

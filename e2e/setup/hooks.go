@@ -54,10 +54,11 @@ type HookPayload struct {
 
 // hookForge is the mock forge keeping the deliveries of the webhook it
 // sends, as GitHub does: the server's reconciliation reads them and has
-// them delivered again.
+// them delivered again. It tells how the pull requests ended too.
 type hookForge struct {
 	*forge_mocks.MockForge
 	*Deliveries
+	*OpenPulls
 }
 
 // Deliveries are the attempts of the mock forge to deliver webhooks.

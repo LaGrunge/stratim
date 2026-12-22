@@ -14,15 +14,6 @@
 
 package pulls
 
-// What each open pull request waits for and whose move it is.
-//
-// Fold makes the review of a pull request, its timeline and threads as the
-// forge has them, into an Activity. Classify makes the facts about it and
-// the time into a Verdict. Both are pure: no store, no forge, no clock.
-//
-// Times are unix seconds, 0 when unknown. Logins are compared by sameLogin
-// and told as they are given.
-
 import (
 	"cmp"
 	"regexp"

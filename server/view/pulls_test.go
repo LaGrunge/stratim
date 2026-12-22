@@ -15,18 +15,13 @@
 package view
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 func TestBucketOf(t *testing.T) {
@@ -76,59 +71,6 @@ func TestSortPulls(t *testing.T) {
 		got = append(got, v.Number)
 	}
 	assert.Equal(t, []int64{3, 2, 4, 5, 1}, got, "by bucket, the longest waiting first, none last")
-}
-
-func TestReadAllPulls(t *testing.T) {
-	repo := &model.Repo{ID: 1}
-	page := func(n int) []*model.PullRequest {
-		out := make([]*model.PullRequest, n)
-		for i := range out {
-			out[i] = &model.PullRequest{Index: model.ForgeRemoteID(strconv.Itoa(i))}
-		}
-		return out
-	}
-	var asked []int
-	all, err := readAllPulls(t.Context(), nil, func(_ context.Context, _ store.Store, _ *model.Repo, p, perPage int) ([]*model.PullRequest, error) {
-		asked = append(asked, p)
-		assert.Equal(t, pullsPerPage, perPage)
-		if p < 3 {
-			return page(pullsPerPage), nil
-		}
-		if p == 3 {
-			return page(5), nil
-		}
-		return nil, nil
-	}, repo)
-	require.NoError(t, err)
-	assert.Len(t, all, 2*pullsPerPage+5)
-	assert.Equal(t, []int{1, 2, 3, 4}, asked, "until a page is empty")
-
-	// a forge whose pages hold 50 at most: 120 in three pages
-	asked = nil
-	all, err = readAllPulls(t.Context(), nil, func(_ context.Context, _ store.Store, _ *model.Repo, p, _ int) ([]*model.PullRequest, error) {
-		asked = append(asked, p)
-		return page(max(0, min(50, 120-50*(p-1)))), nil
-	}, repo)
-	require.NoError(t, err)
-	assert.Len(t, all, 120, "a short page is not the last")
-	assert.Equal(t, []int{1, 2, 3, 4}, asked)
-
-	all, err = readAllPulls(t.Context(), nil, func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
-		return page(pullsPerPage), nil
-	}, repo)
-	require.NoError(t, err)
-	assert.Len(t, all, MaxPullsPerRepo, "at most")
-
-	all, err = readAllPulls(t.Context(), nil, func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
-		return nil, forge_types.ErrNotImplemented
-	}, repo)
-	require.NoError(t, err, "a forge that cannot list them lists none")
-	assert.Empty(t, all)
-
-	_, err = readAllPulls(t.Context(), nil, func(context.Context, store.Store, *model.Repo, int, int) ([]*model.PullRequest, error) {
-		return nil, errors.New("down")
-	}, repo)
-	assert.Error(t, err)
 }
 
 func TestMarkFlaky(t *testing.T) {

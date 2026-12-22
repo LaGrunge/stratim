@@ -230,6 +230,7 @@ func parsePullHook(hook *github.PullRequestEvent, merge bool) (*github.PullReque
 		PullRequestMilestone: hook.GetPullRequest().GetMilestone().GetTitle(),
 		PullRequestDraft:     hook.GetPullRequest().GetDraft(),
 		FromFork:             fromFork,
+		PullUpdatedAt:        unixOf(hook.GetPullRequest().GetUpdatedAt()),
 	}
 	if merge {
 		pipeline.Ref = fmt.Sprintf(mergeRefs, hook.GetPullRequest().GetNumber())

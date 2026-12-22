@@ -33,11 +33,17 @@ func Handler() http.Handler {
 	e.GET("/api/v1/repos/:owner/:name/hooks", listRepoHooks)
 	e.DELETE("/api/v1/repos/:owner/:name/hooks/:id", deleteRepoHook)
 	e.POST("/api/v1/repos/:owner/:name/statuses/:commit", createRepoCommitStatus)
+	e.GET("/api/v1/repos/:owner/:name/pulls", listRepoPulls)
 	e.GET("/api/v1/repos/:owner/:name/pulls/:index/files", getPRFiles)
 	e.GET("/api/v1/user/repos", getUserRepos)
 	e.GET("/api/v1/version", getVersion)
 
 	return e
+}
+
+func listRepoPulls(c *gin.Context) {
+	c.Header("X-Total-Count", "1")
+	c.String(http.StatusOK, `[{"id": 1, "number": 1, "title": "add feature X", "state": "open", "base": {"ref": "main", "repo_id": 5}}]`)
 }
 
 func listRepoHooks(c *gin.Context) {

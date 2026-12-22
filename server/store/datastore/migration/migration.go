@@ -87,10 +87,22 @@ var allBeans = []any{
 	new(model.WebhookDelivery),
 	new(model.StepCause),
 	new(model.Job),
+	new(model.Pull),
+	new(model.PullSync),
+	new(model.PullAsk),
+	new(model.PullLimit),
 	new(model.StepTests),
 	new(model.TestResult),
 	new(model.StatsPipeline),
 	new(model.StatsDay),
+	new(model.FlakeWorkflow),
+	new(model.FlakeSeries),
+	new(model.FlakeStep),
+	new(model.FlakeFailure),
+	new(model.FlakeLeft),
+	new(model.FlakeDay),
+	new(model.FlakeRepoDay),
+	new(model.FlakeCode),
 }
 
 // TODO: make xormigrate context aware

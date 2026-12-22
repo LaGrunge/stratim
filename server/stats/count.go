@@ -64,7 +64,7 @@ func count(repo *model.Repo, p *model.Pipeline, archOf func(*model.Workflow) str
 		for _, s := range w.Children {
 			// a service, or a step detached, lasts as long as the others
 			if !timed(s.Started, s.Finished) || s.State == model.StatusSkipped ||
-				s.Type == model.StepTypeService || s.StallAfter == model.StallNever {
+				s.Daemon() {
 				continue
 			}
 			days.add(&model.StatsDay{Scope: model.StatsSteps(w.Name), Workflow: w.Name, Step: s.Name, Arch: arch},
