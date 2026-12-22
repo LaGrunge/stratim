@@ -155,6 +155,10 @@ describe('filters ↔ URL', () => {
     const push = pipe({ trigger: 'push', branch: 'Feat/x' });
     expect(matchesQuery(push, { repo: ['o/r'], branch_contains: 'feat' })).toBe(true);
     expect(matchesQuery(push, { repo: ['o/r'], branch_contains: 'fix' })).toBe(false);
+    // an accent makes another letter, as on the server
+    const accent = pipe({ trigger: 'push', branch: 'caf\u00e9' });
+    expect(matchesQuery(accent, { repo: ['o/r'], branch_contains: 'CAF\u00c9' })).toBe(true);
+    expect(matchesQuery(accent, { repo: ['o/r'], branch_contains: 'cafe' })).toBe(false);
     expect(matchesQuery(p, { repo: ['o/r'], event: ['push'] })).toBe(false);
     expect(matchesQuery(p, { repo: ['o/r'], status: ['failure'] })).toBe(false);
     expect(matchesQuery(p, { repo: ['o/r'], author: 'denis' })).toBe(false);

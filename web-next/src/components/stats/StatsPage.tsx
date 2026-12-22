@@ -72,6 +72,14 @@ export function StatsPage() {
   };
   const onSearch = (patch: Partial<StatsSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
+  // the row opened is of the repositories before
+  const scopeKey = scope?.join();
+  const wasScope = useRef(scopeKey);
+  useEffect(() => {
+    if (wasScope.current === scopeKey) return;
+    wasScope.current = scopeKey;
+    if (search.open !== undefined) onSearch({ open: undefined });
+  });
   useShortcuts({
     j: () => moveRow(1),
     k: () => moveRow(-1),

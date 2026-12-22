@@ -29,6 +29,20 @@ export interface OnlyReposProps {
   onChange: (repos: string[] | undefined) => void;
 }
 
+/**
+ * Moves the focus off what goes away with a repository of the address: to the
+ * tag beside, else to the filter after the tags, or before them.
+ */
+function focusBeside(tag?: Element) {
+  const tags = document.querySelector('.fb-only');
+  const beside = tag?.nextElementSibling ?? tag?.previousElementSibling;
+  const filters = [...(tags?.parentElement?.querySelectorAll<HTMLElement>('button, input') ?? [])].filter(
+    (e) => !tags!.contains(e),
+  );
+  const after = filters.find((e) => tags!.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+  ((beside as HTMLElement | null | undefined) ?? after ?? filters.at(-1))?.focus();
+}
+
 export function OnlyRepos({ repos, onChange }: OnlyReposProps) {
   if (!repos?.length) return null;
   const tags = repos.length > MAX_TAGS ? [repos] : repos.map((r) => [r]);
@@ -44,7 +58,10 @@ export function OnlyRepos({ repos, onChange }: OnlyReposProps) {
             className="fl set"
             title={`${tag.join('\n')}\nNamed by the address, in place of the repositories in scope. Press to take out.`}
             aria-label={`Take out ${tag.length > 1 ? name : tag[0]}`}
-            onClick={() => onChange(left.length ? left : undefined)}
+            onClick={(e) => {
+              focusBeside(e.currentTarget);
+              onChange(left.length ? left : undefined);
+            }}
           >
             {i ? 'and' : 'Only'} <b>{name}</b>
             <Icon name="x" size={12} />
@@ -59,7 +76,14 @@ export function OnlyRepos({ repos, onChange }: OnlyReposProps) {
 export function ShowScope({ repos, onChange }: OnlyReposProps) {
   if (!repos?.length) return null;
   return (
-    <button type="button" className="btn sm" onClick={() => onChange(undefined)}>
+    <button
+      type="button"
+      className="btn sm"
+      onClick={() => {
+        focusBeside();
+        onChange(undefined);
+      }}
+    >
       Show the repositories in scope
     </button>
   );

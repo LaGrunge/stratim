@@ -127,6 +127,9 @@ for (const path of ['/pipelines', '/pulls', '/stats']) {
     await takeOut(page, COL).click();
     await expect(page).toHaveURL(new RegExp(path + '$'));
     await expect(only(page)).toHaveCount(0);
+    // the focus is on the filter beside, not lost with the tag
+    const beside = { '/pipelines': 'branch', '/pulls': 'author', '/stats': 'last' }[path];
+    await expect(page.locator(`[data-filter=${beside}]`)).toBeFocused();
   });
 
   test(`${path}: a choice in the rail changes what is shown at once, in place of the address`, async ({ page }) => {
@@ -156,6 +159,7 @@ test('an empty list of a repository of the address goes back to those in scope',
   await back.click();
   await expect(page).toHaveURL(/\/pipelines\?branch_contains=no-such$/);
   await expect(back).toHaveCount(0);
+  await expect(page.locator('[data-filter=branch]')).toBeFocused();
 
   await page.goto(`/pulls?repo=${STR}&q=no-such`);
   await back.click();
@@ -170,11 +174,28 @@ test('an empty list of a repository of the address goes back to those in scope',
   await expect(page).toHaveURL(/\/stats$/);
 });
 
+test('Stats: another choice in the rail closes the row that was open', async ({ page }) => {
+  for (const repo of ['', `&repo=${COL}`]) {
+    await page.evaluate(() => localStorage.removeItem('stratim.scope')).catch(() => undefined);
+    await page.goto('/stats?by=event&open=push' + repo);
+    await expect(page.locator('[data-row=push]')).toHaveAttribute('aria-pressed', 'true');
+    // a load of the page is no other choice
+    await expect(page).toHaveURL(/open=push/);
+    await page.locator('button.scope').click();
+    await page
+      .getByRole('dialog', { name: 'Repositories in scope' })
+      .getByRole('menuitemcheckbox', { name: STR })
+      .click();
+    await expect(page).toHaveURL(/\/stats\?by=event$/);
+  }
+});
+
 test('more than three repositories of an address are one tag', async ({ page }) => {
   await page.goto(`/pipelines?repo=${STR},${COL}`);
   await expect(only(page).getByRole('button')).toHaveText(['Only stratim', 'and mariadb-columnstore-engine']);
   await takeOut(page, STR).click();
   await expect(only(page)).toHaveText('Only mariadb-columnstore-engine');
+  await expect(takeOut(page, COL)).toBeFocused();
   await page.goto(`/pipelines?repo=${STR},${COL},a/b,c/d`);
   await expect(only(page)).toHaveText('Only 4 repositories');
   // two of them are not there: the page says so, and goes back

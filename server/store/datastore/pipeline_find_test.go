@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -23,6 +24,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
+	"xorm.io/xorm/contexts"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -219,6 +222,8 @@ func TestPipelineIndexes(t *testing.T) {
 		"pipelines_repo_author": {"repo_id", "author"},
 		"pipelines_repo_event":  {"repo_id", "event"},
 		"pipelines_repo_status": {"repo_id", "status"},
+		// for a part of the name of a branch
+		"pipelines_repo_event_branch": {"repo_id", "event", "branch"},
 	} {
 		assert.ElementsMatch(t, want, cols[name], name)
 	}
@@ -375,16 +380,107 @@ func TestPipelineFindBranchContains(t *testing.T) {
 	assert.Empty(t, ids(model.PipelineQuery{BranchContains: "nosuch"}))
 }
 
-// TestPipelineFindBranchContainsMany: of more names than the pipelines are
-// read by, with filters that leave out most or all of them, every page is
-// what a look at each pipeline tells.
+// TestPipelineFindBranchContainsLetters: the case of the letters of other
+// languages, and accents, which are told apart.
+func TestPipelineFindBranchContainsLetters(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline))
+	defer closer()
+
+	create := func(number int64, event model.WebhookEvent, branch, refspec string) int64 {
+		p := &model.Pipeline{RepoID: 1, Number: number, Event: event, Branch: branch, Refspec: refspec, Status: model.StatusSuccess}
+		_, err := store.engine.Insert(withSource(p))
+		require.NoError(t, err)
+		return p.ID
+	}
+	upper := create(1, model.EventPush, "fix/Ветка", "")
+	accent := create(2, model.EventPush, "caf\u00e9", "")
+	plain := create(3, model.EventPush, "cafe", "")
+	pr := create(4, model.EventPull, "main", "fix/Ветка:main")
+
+	find := func(text string) []int64 {
+		got, err := store.PipelineFind(1, &model.PipelineQuery{BranchContains: text, Limit: 50})
+		require.NoError(t, err)
+		out := make([]int64, 0, len(got))
+		for _, p := range got {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []int64{pr, upper}, find("Ветка"), "as it is written")
+	assert.Equal(t, []int64{pr, upper}, find("FIX/Ветка"))
+	assert.Equal(t, []int64{pr, upper}, find("етка"))
+	if driver, _ := testDriverConfig(); driver != "sqlite3" {
+		// SQLite knows the case of ASCII only
+		assert.Equal(t, []int64{pr, upper}, find("ветка"))
+	}
+	assert.Equal(t, []int64{accent}, find("caf\u00e9"), "not the name without the accent")
+	assert.Equal(t, []int64{plain}, find("cafe"), "nor the other way round")
+	assert.Equal(t, []int64{plain, accent}, find("caf"))
+}
+
+// withSource fills in the source branch, as a create does.
+func withSource(p *model.Pipeline) *model.Pipeline {
+	p.SourceBranch = model.SourceBranchOf(p.Event, p.Refspec)
+	return p
+}
+
+// askedQueries keeps the queries that do not read whole pipelines.
+type askedQueries struct {
+	queries []askedQuery
+}
+
+type askedQuery struct {
+	sql  string
+	args []any
+}
+
+func (a *askedQueries) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	return c.Ctx, nil
+}
+
+func (a *askedQueries) AfterProcess(c *contexts.ContextHook) error {
+	if !strings.Contains(c.SQL, "changed_files") {
+		a.queries = append(a.queries, askedQuery{sql: strings.TrimSpace(c.SQL), args: c.Args})
+	}
+	return nil
+}
+
+// readRows are the reads of the queries that are of more than an index, as
+// MariaDB or SQLite explains them.
+func (a *askedQueries) readRows(t *testing.T, engine *xorm.Engine) []string {
+	t.Helper()
+	var found []string
+	driver, _ := testDriverConfig()
+	for _, query := range slices.Clone(a.queries) {
+		explain := "EXPLAIN "
+		if driver == "sqlite3" {
+			explain = "EXPLAIN QUERY PLAN "
+		}
+		rows, err := engine.QueryString(append([]any{explain + query.sql}, query.args...)...)
+		require.NoError(t, err)
+		for _, row := range rows {
+			wide := row["table"] == "pipelines" && !strings.Contains(row["Extra"], "Using index")
+			if driver == "sqlite3" {
+				wide = strings.Contains(row["detail"], "pipelines") && !strings.Contains(row["detail"], "COVERING INDEX")
+			}
+			if wide {
+				found = append(found, fmt.Sprintf("%v of %.300s", row, query.sql))
+			}
+		}
+	}
+	return found
+}
+
+// TestPipelineFindBranchContainsMany: of many names, with filters that leave
+// out most or all of them, every page is what a look at each pipeline tells,
+// and the pipelines not on it are not read, but an index of them.
 func TestPipelineFindBranchContainsMany(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
 	defer closer()
 
 	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same data each run
-	all := make([]*model.Pipeline, 0, 3*maxNames)
-	for i := range 3 * maxNames {
+	all := make([]*model.Pipeline, 0, 3*500)
+	for i := range 3 * 500 {
 		p := &model.Pipeline{
 			RepoID: 1, Number: int64(i + 1), Branch: "main", Event: model.EventPush, Status: model.StatusSuccess,
 			Author: fmt.Sprintf("dev%d", rnd.IntN(200)),
@@ -397,6 +493,10 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 		default:
 			p.Branch = name
 		}
+		if rnd.IntN(10) == 0 {
+			// of the default branch, which few of the texts below are in
+			p.Event, p.Branch, p.SourceBranch, p.Cron = model.EventCron, "main", "", "nightly"
+		}
 		if rnd.IntN(40) == 0 {
 			p.Status = model.StatusKilled
 		}
@@ -408,6 +508,11 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 	}
 	all = all[:0]
 	require.NoError(t, store.engine.Desc("id").Find(&all))
+	asked := new(askedQueries)
+	if driver, _ := testDriverConfig(); driver != "postgres" {
+		// Postgres has no ids in its indexes
+		store.engine.AddHook(asked)
+	}
 
 	for _, q := range []model.PipelineQuery{
 		{BranchContains: "f"},
@@ -419,6 +524,14 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 		{BranchContains: "f", Statuses: []model.StatusValue{model.StatusBlocked}},
 		{BranchContains: "f", Author: "dev7"},
 		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush}},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventCron}},
+		{BranchContains: "f", Cron: "nightly"},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush, model.EventCron}, Branch: "main"},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush, model.EventCron}},
+		{BranchContains: "ma", Events: []model.WebhookEvent{model.EventCron}, Statuses: []model.StatusValue{model.StatusKilled}},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPull}},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPullClosed}},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPullClosed, model.EventPullClosed, model.EventPullClosed}},
 	} {
 		var want, got []int64
 		for _, p := range all {
@@ -428,7 +541,8 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 			}
 			if strings.Contains(strings.ToLower(name), q.BranchContains) &&
 				(len(q.Statuses) == 0 || slices.Contains(q.Statuses, p.Status)) &&
-				(len(q.Events) == 0 || slices.Contains(q.Events, p.Event)) && (q.Author == "" || q.Author == p.Author) {
+				(len(q.Events) == 0 || slices.Contains(q.Events, p.Event)) && (q.Author == "" || q.Author == p.Author) &&
+				(q.Cron == "" || q.Cron == p.Cron) && (q.Branch == "" || q.Branch == p.Branch) {
 				want = append(want, p.ID)
 			}
 		}
@@ -444,5 +558,9 @@ func TestPipelineFindBranchContainsMany(t *testing.T) {
 			}
 		}
 		assert.Equal(t, want, got, "%+v", q)
+	}
+	if driver, _ := testDriverConfig(); driver != "postgres" {
+		assert.NotEmpty(t, asked.queries)
+		assert.Empty(t, asked.readRows(t, store.engine), "an index is read alone")
 	}
 }
