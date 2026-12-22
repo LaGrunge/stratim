@@ -146,7 +146,8 @@ type RepoError struct {
 	// a moment; forge_unavailable when they were never read, its forge not
 	// answering; stale when they, or some of them, were not read for a while:
 	// they are listed still, as last read; reviews_stale when only their
-	// reviews, or whether they merge, are as they were a while ago; inactive when the repo is not
+	// reviews, or whether they merge, are as they were a while ago, or the forge
+	// does not know for as long whether one merges; inactive when the repo is not
 	// active: its pull requests are not read.
 	Code string `json:"code"`
 } //	@name	RepoError

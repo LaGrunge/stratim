@@ -644,7 +644,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 			return outcome{failed: errors.Join(failed, err)}, nil
 		}
 	}
-	if err := r.keep(listed); err != nil {
+	if err := r.keep(listed, began); err != nil {
 		return out, err
 	}
 	if failed != nil {
@@ -673,7 +673,7 @@ type reading struct {
 	// then is when the last list before this one was read
 	then int64
 	// open are the open ones kept, by number; doubtful those listed as open
-	// that ended, the list not newer
+	// that ended, the list not newer, and those written while it was read
 	open     map[int64]*model.Pull
 	doubtful []int64
 	// behind tells the forge told of one as it was before a webhook
@@ -691,7 +691,7 @@ func (r *reading) answers(ask *model.PullAsk, told *forge_types.PullRequest) boo
 }
 
 // keep writes the pull requests listed open.
-func (r *reading) keep(listed map[int64]*forge_types.PullRequest) error {
+func (r *reading) keep(listed map[int64]*forge_types.PullRequest, began time.Time) error {
 	for number, told := range listed {
 		row := r.open[number]
 		if row == nil {
@@ -704,11 +704,20 @@ func (r *reading) keep(listed map[int64]*forge_types.PullRequest) error {
 				continue
 			}
 		}
-		change := merge(told, r.now)
+		change, over := merge(told, r.now), false
 		if _, err := r.writer.Apply(r.src.repo, number, row, func(row *model.Pull) bool {
-			return !unproven(row, told) && change(row)
+			over = overtaken(row, told, began)
+			return !over && !unproven(row, told) && change(row)
 		}); err != nil {
 			return err
+		}
+		if !over {
+			continue
+		}
+		if _, ok := r.src.forge.(forge.PullRequestReader); ok {
+			r.doubtful = append(r.doubtful, number)
+		} else {
+			r.Changed(model.PullAsk{RepoID: r.src.repo.ID, Number: number, UpdatedAt: told.UpdatedAt})
 		}
 	}
 	return nil
@@ -772,6 +781,8 @@ func (r *reading) lookup(ctx context.Context, listed map[int64]*forge_types.Pull
 	var gone []*model.Pull
 asking:
 	for i, number := range numbers[:len(numbers)-len(waiting)] {
+		// a webhook of the second of the call may be what it is asked for
+		asked := r.Reader.now().Add(time.Second)
 		told, callErr := r.src.one(ctx, number)
 		row := r.open[number]
 		switch {
@@ -794,8 +805,16 @@ asking:
 			}
 			continue
 		default:
-			if _, err := r.writer.Apply(r.src.repo, number, row, merge(told, r.now)); err != nil {
+			change, over := merge(told, r.now), false
+			if _, err := r.writer.Apply(r.src.repo, number, row, func(row *model.Pull) bool {
+				over = overtaken(row, told, asked)
+				return !over && change(row)
+			}); err != nil {
 				return failed, false, err
+			}
+			if over {
+				r.Changed(model.PullAsk{RepoID: r.src.repo.ID, Number: number, UpdatedAt: told.UpdatedAt})
+				continue
 			}
 			if told.State == model.PullOpen && listed[number] == nil {
 				// open, though not listed: told of now

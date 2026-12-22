@@ -550,7 +550,7 @@ func TestSweepReviews(t *testing.T) {
 func TestReviewsAreStale(t *testing.T) {
 	now := time.Unix(100_000, 0)
 	old := now.Add(-StaleAfter).Unix()
-	read := &model.PullReviewSync{Asks: 1}
+	read := &model.PullReviewSync{Asks: 1, MergesAt: now.Unix()}
 	fine := model.Pull{State: model.PullOpen, ForgeUpdatedAt: 5, ReviewOf: 5, ReviewReadAt: old, SyncedAt: old}
 	unread := fine
 	unread.ForgeUpdatedAt = 6
@@ -564,6 +564,156 @@ func TestReviewsAreStale(t *testing.T) {
 	assert.False(t, ReviewsAreStale(read, &lately, now))
 	assert.False(t, ReviewsAreStale(&model.PullReviewSync{}, &unread, now), "of a forge that does not tell them")
 	assert.True(t, ReviewsAreStale(&model.PullReviewSync{Asks: 1, ErrorAt: old}, &fine, now))
+}
+
+// TestMergesAreStale: whether they merge is told as stale once it is of long ago,
+// whatever keeps the forge from being asked or from telling; not of the first
+// pull request of a repo that had none for long.
+func TestMergesAreStale(t *testing.T) {
+	stale := func(t *testing.T, fx *fixture) bool {
+		t.Helper()
+		sync, err := fx.store.PullReviewSync(fx.repo.ID)
+		require.NoError(t, err)
+		return ReviewsAreStale(sync, fx.pull(t, 1), fx.at)
+	}
+	for name, stop := range map[string]func(*testing.T, *fixture, *reviewForge){
+		"little left of the limit": func(_ *testing.T, fx *fixture, f *reviewForge) {
+			f.budget = forge_types.CallBudget{Limit: 100, Left: sureLeaves, Reset: fx.at.Add(3 * time.Hour)}
+		},
+		"the limit used up by another repo": func(t *testing.T, fx *fixture, _ *reviewForge) {
+			require.NoError(t, fx.store.PullReviewLimitSave(&model.PullLimit{UserID: fx.repo.UserID, ReviewUntil: fx.at.Add(3 * time.Hour).Unix()}))
+		},
+		"the calls fail": func(_ *testing.T, _ *fixture, f *reviewForge) { f.err = errDown },
+		"computed for long": func(_ *testing.T, _ *fixture, f *reviewForge) {
+			f.snapshots[1].PullMerge = forge_types.PullMerge{Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx, f := newReviewFixture(t)
+			f.told(1, 1000)
+			fx.read(t)
+			fx.after(t, 0)
+			require.Equal(t, model.PullMergeableYes, fx.pull(t, 1).Mergeable)
+			stop(t, fx, f)
+			fx.after(t, mergesEvery) // the last told, or the first not
+			assert.False(t, stale(t, fx))
+			for range 4 {
+				fx.after(t, mergesEvery)
+			}
+			assert.True(t, stale(t, fx))
+		})
+	}
+	t.Run("asked as it is to be", func(t *testing.T) {
+		fx, f := newReviewFixture(t)
+		f.told(1, 1000)
+		fx.read(t)
+		for range 12 {
+			fx.after(t, mergesEvery)
+			assert.False(t, stale(t, fx))
+		}
+	})
+	t.Run("the first after long", func(t *testing.T) {
+		fx, f := newReviewFixture(t)
+		s := f.told(1, 1000)
+		fx.read(t)
+		fx.after(t, 0)
+		closed := s.PullRequest
+		closed.State, closed.UpdatedAt, closed.BaseRepoID = model.PullClosed, 1001, "r1"
+		fx.hooked(&closed)
+		fx.after(t, reviewSettle)
+		fx.at = fx.at.Add(100 * time.Hour)
+		again := closed
+		again.State, again.UpdatedAt = model.PullOpen, 1002
+		fx.hooked(&again)
+		assert.False(t, stale(t, fx), "opened just now")
+		fx.at = fx.at.Add(StaleAfter)
+		assert.True(t, stale(t, fx), "and never asked for")
+	})
+}
+
+// TestRereadBehind: one read to make sure that the forge tells of as it was
+// before is asked for again every askRetry, not at each read.
+func TestRereadBehind(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	f.told(1, 2000)
+	fx.read(t)
+	fx.after(t, 0)
+	f.told(1, 1000) // of a replica that is late
+	fx.at = fx.at.Add(time.Second)
+	fx.ReviewsMissed(fx.repo, fx.at)
+	fx.at = fx.at.Add(time.Second)
+	before := len(f.read)
+	for range 60 {
+		fx.after(t, 5*time.Second)
+	}
+	assert.InDelta(t, 10, len(f.read)-before, 2)
+}
+
+// TestPushedWhileAsked: a push told of while the forge is asked, in the second of
+// the update it tells of, is not undone by what it tells of before it: it is
+// asked again.
+func TestPushedWhileAsked(t *testing.T) {
+	push := func(fx *fixture) {
+		fx.at = fx.at.Add(2 * time.Second)
+		fx.hooked(&forge_types.PullRequest{
+			Index: "1", Title: "one", Author: "anna", HeadSHA: "h2", TargetBranch: "main", UpdatedAt: 1000,
+			State: model.PullOpen, BaseRepoID: "r1",
+		})
+		require.NoError(t, fx.store.PullAsksDone(must(fx.store.PullAsks(fx.repo.ID)))) // of the webhook itself
+	}
+	t.Run("for its review", func(t *testing.T) {
+		fx, f := newReviewFixture(t)
+		f.told(1, 1000)
+		fx.read(t)
+		f.onRead = func() { push(fx) }
+		fx.after(t, 0)
+		assert.Equal(t, "h2", fx.pull(t, 1).HeadSHA)
+		assert.Len(t, must(fx.store.PullAsks(fx.repo.ID)), 1)
+	})
+	t.Run("for the list", func(t *testing.T) {
+		fx, f := newReviewFixture(t)
+		s := f.told(1, 1000)
+		fx.read(t)
+		now := s.PullRequest
+		now.HeadSHA, now.State = "h2", model.PullOpen
+		f.ended[1] = &now
+		f.onList = func(int) { push(fx) }
+		fx.read(t)
+		assert.Equal(t, "h2", fx.pull(t, 1).HeadSHA)
+		assert.Equal(t, []int64{1}, f.asked, "by itself")
+	})
+	t.Run("for the list of a forge that tells of none by itself", func(t *testing.T) {
+		fx := newFixture(t, nil)
+		fx.queue(t)
+		p := pr(1, 1000, "one")
+		p.HeadSHA, p.TargetBranch = "h", "main"
+		fx.forge.set(p)
+		fx.read(t)
+		fx.forge.onList = func(int) { push(fx) }
+		fx.read(t)
+		assert.Equal(t, "h2", fx.pull(t, 1).HeadSHA)
+		assert.Len(t, must(fx.store.PullAsks(fx.repo.ID)), 1)
+	})
+	t.Run("by itself", func(t *testing.T) {
+		fx, f := newReviewFixture(t)
+		s := f.told(1, 1000)
+		fx.read(t)
+		before := s.PullRequest
+		before.State, before.Title = model.PullOpen, "renamed"
+		f.ended[1] = &before
+		f.set() // the list leaves it out
+		f.onOne = func() { push(fx) }
+		fx.read(t)
+		assert.Equal(t, "h2", fx.pull(t, 1).HeadSHA)
+		assert.Len(t, must(fx.store.PullAsks(fx.repo.ID)), 1)
+	})
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err) //nolint:forbidigo
+	}
+	return v
 }
 
 // TestManyReviews: more than one read asks for are read in turns.

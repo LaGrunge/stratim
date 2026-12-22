@@ -103,6 +103,8 @@ type Pull struct {
 	// has it, 0 when it does; it is not asked for before ReviewRetryAt then.
 	ReviewFailedAt int64 `xorm:"NOT NULL DEFAULT 0 'review_failed_at'"`
 	ReviewRetryAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_retry_at'"`
+	// OpenSince is since when the server keeps it as open, by its own clock.
+	OpenSince int64 `xorm:"NOT NULL DEFAULT 0 'open_since'"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
 	// UnlistedAt is, of one open that the last list of the open ones left

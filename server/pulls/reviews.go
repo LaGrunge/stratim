@@ -179,14 +179,20 @@ func reviewChanged(row *model.Pull) bool {
 		row.State == model.PullOpen && (row.ReviewOf == 0 || row.ForgeUpdatedAt > row.ReviewOf)
 }
 
-// ReviewsAreStale tells whether at now the reviews of the open pull requests of
-// a repo, or whether they merge, are told as they were StaleAfter ago or before,
-// though they changed or the forge fails to tell. Not of a forge that never does.
+// ReviewsAreStale tells whether at now the review of an open pull request of a
+// repo is told as it was StaleAfter ago or before though it changed, or whether
+// it merges, which nothing tells a change of: for whatever reason, the forge
+// failing, its limit or that it computes it for so long. Not of a forge that
+// never tells them.
 func ReviewsAreStale(sync *model.PullReviewSync, row *model.Pull, now time.Time) bool {
 	switch {
 	case sync == nil || sync.Asks == 0:
 		return false
 	case sync.ErrorAt != 0 && IsStale(sync.ErrorAt, now):
+		return true
+	case row.State == model.PullOpen && IsStale(max(sync.MergesAt, row.ReviewReadAt, row.OpenSince), now):
+		return true
+	case row.MergeResetAt != 0 && IsStale(row.MergeResetAt, now):
 		return true
 	}
 	return reviewChanged(row) && IsStale(max(row.ReviewAskedAt, row.SyncedAt), now)
@@ -393,8 +399,8 @@ func (r *reviewing) ask(ctx context.Context) (failed, err error) {
 func (r *reviewing) next(open, ended []*model.Pull, then time.Time) {
 	for _, row := range slices.Concat(open, ended) {
 		changed, due := r.reviewDue(row)
-		if changed && r.tried[row.Number] {
-			// told of as it was before it changed
+		if r.tried[row.Number] {
+			// one still due was told of as it was before
 			due = latest(due, r.now().Add(askRetry))
 		}
 		r.dueBy(latest(due, r.waits(changed)))
@@ -589,12 +595,18 @@ func (r *reviewing) keep(number int64, told *forge_types.PullSnapshot, threads [
 			s.threads = append(s.threads, t)
 		}
 	}
-	return r.writer.applyReview(r.repo, number, func(row *model.Pull) ([]*model.PullThread, bool) {
-		if row.Rev == 0 {
-			return nil, false // forgotten meanwhile
+	over := false
+	err := r.writer.applyReview(r.repo, number, func(row *model.Pull) ([]*model.PullThread, bool) {
+		over = overtaken(row, &told.PullRequest, r.began)
+		if row.Rev == 0 || over {
+			return nil, false // forgotten meanwhile, or pushed to
 		}
 		return s.write(row)
 	})
+	if err == nil && over {
+		r.Changed(model.PullAsk{RepoID: r.repo.ID, Number: number, UpdatedAt: told.UpdatedAt})
+	}
+	return err
 }
 
 // untold has a pull request the forge did not tell asked for again later: what

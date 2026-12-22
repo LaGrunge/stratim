@@ -181,6 +181,15 @@ func unproven(row *model.Pull, told *forge_types.PullRequest) bool {
 	return row.Rev != 0 && row.State != model.PullOpen && told.State == model.PullOpen && told.UpdatedAt <= row.ForgeUpdatedAt
 }
 
+// overtaken tells whether the row was written since the forge was asked at asked
+// for what it told, with another head or base though updated in the same second:
+// what it told may be of before that, which only the forge can tell, asked again.
+func overtaken(row *model.Pull, told *forge_types.PullRequest, asked time.Time) bool {
+	another := func(kept, told string) bool { return told != "" && kept != told }
+	return row.Rev != 0 && told.UpdatedAt != 0 && told.UpdatedAt == row.ForgeUpdatedAt && row.SyncedAt >= asked.Unix() &&
+		(another(row.HeadSHA, told.HeadSHA) || another(row.BaseRef, told.TargetBranch))
+}
+
 // proves tells whether what the forge told is of after the webhook that asked
 // for it. An open one after one that closed it is, only if updated since: the
 // forge may tell of it as it was.
@@ -223,6 +232,9 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 			if row.Rev != 0 && told.State != model.PullOpen {
 				// its last review may have come right before
 				row.ReviewAskedAt = now.Unix()
+			}
+			if told.State == model.PullOpen {
+				row.OpenSince = now.Unix()
 			}
 			row.State, changed = told.State, true
 		}

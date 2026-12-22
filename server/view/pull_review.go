@@ -73,8 +73,11 @@ var reviewerOrder = []model.PullReviewState{
 
 func newPullReviewView(pr *model.Pull) PullReviewView {
 	var v PullReviewView
-	known := pr.Mergeable == model.PullMergeableYes || pr.Mergeable == model.PullMergeableNo || pr.MergeResetAt != 0
-	if pr.State == model.PullOpen && (known || pr.ReviewOf != 0) {
+	// unknown also of a forge that never tells, a push to its base sets that:
+	// only what one told says it does
+	told := pr.ReviewOf != 0 || pr.Mergeable == model.PullMergeableYes || pr.Mergeable == model.PullMergeableNo ||
+		pr.ConflictSince != 0 || pr.BehindSince != 0
+	if pr.State == model.PullOpen && told {
 		v.Mergeable, v.MergeState = string(pr.Mergeable), string(pr.MergeState)
 		v.ConflictSince, v.BehindSince = TimeAt(pr.ConflictSince), TimeAt(pr.BehindSince)
 	}

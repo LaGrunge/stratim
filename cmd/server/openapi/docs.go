@@ -10413,7 +10413,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago; inactive when the repo is not\nactive: its pull requests are not read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago, or the forge\ndoes not know for as long whether one merges; inactive when the repo is not\nactive: its pull requests are not read.",
                     "type": "string"
                 },
                 "repo": {

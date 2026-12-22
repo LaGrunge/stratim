@@ -406,7 +406,11 @@ func TestPullsV2Reviews(t *testing.T) {
 		},
 	}
 	env.keepPull(t, reviewed, now)
-	env.keepPull(t, model.Pull{Number: 4, State: model.PullOpen, Title: "Not read", ConflictSince: 50}, now)
+	env.keepPull(t, model.Pull{Number: 4, State: model.PullOpen, Title: "Not read", BaseRef: "main"}, now)
+	// as of a forge that never tells whether one merges: a push makes that no news
+	reset, err := env.store.PullsBasePushed(env.mine, "main", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, reset)
 	env.withBoard(t)
 
 	pull := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3").Pull
@@ -436,6 +440,10 @@ func TestPullsV2Reviews(t *testing.T) {
 	for _, p := range raw.Items {
 		_, told := p["threads_open"]
 		assert.Equal(t, p["number"] == 3.0, told, "what is not known is not told to be none")
+		for _, field := range []string{"mergeable", "merge_state"} {
+			_, told := p[field]
+			assert.Equal(t, p["number"] == 3.0, told, field)
+		}
 	}
 
 	env.perm(t, env.mine, false)
@@ -455,7 +463,7 @@ func TestPullsV2ReviewsStale(t *testing.T) {
 		Number: 3, State: model.PullOpen, Title: "Kept", ConflictSince: 50, BehindSince: 60,
 		Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts, SyncedAt: now,
 	}, now)
-	sync := &model.PullReviewSync{RepoID: env.mine.ID, Asks: 1, DueAt: now + 60, Error: "no", ErrorAt: now - 60}
+	sync := &model.PullReviewSync{RepoID: env.mine.ID, Asks: 1, DueAt: now + 60, MergesAt: now, Error: "no", ErrorAt: now - 60}
 	require.NoError(t, env.store.PullReviewSyncSave(env.mine, sync, now))
 	env.withBoard(t)
 	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
