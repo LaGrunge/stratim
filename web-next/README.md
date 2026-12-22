@@ -7,8 +7,8 @@ a log of millions of lines: [SPIKE.md](SPIKE.md) (a historical record).
 Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, TanStack Virtual,
 Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
 `web/` or its build. CI (`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck,
-format check, unit tests, build and size budgets, and the Playwright tests of the pipeline page
-(`next-e2e`); the Playwright speed budgets join CI in U4.
+format check, unit tests, build and size budgets, and every Playwright test
+of `tests/` (`next-e2e-…`, in parts) but the speed budgets, which `perf-ui` times (`perf.jsonnet`).
 Dependencies are installed under the same policy as `web/` (`pnpm-workspace.yaml`: no build
 scripts, releases at least a day old).
 
@@ -196,10 +196,14 @@ The contract between the build and the server:
 
 ```bash
 pnpm test              # Vitest: the event layer and the lists, the models, the log pages, the number lookup
-pnpm size              # builds, then size-limit: JS ≤ 200 KB gzip, CSS ≤ 15 KB gzip, fonts
+pnpm size              # builds, then size-limit: the JS and CSS of every page and of each screen, fonts
 pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtures; the budgets (CPU slowed 4×)
                        # and the pipeline page's actions and log tools (tests/pipeline.spec.ts)
 ```
+
+The JS and the CSS have a budget for what every page loads, and one for each screen: its chunk with
+those it shares with other screens. They are in `scripts/size-parts.ts`; a new screen fails `pnpm size` until
+it has its own.
 
 Both `size` and `test:budgets` build first, so they never measure a stale `dist/`. The first
 `pnpm test:budgets` needs `pnpm exec playwright install chromium`. Each test prints
@@ -229,5 +233,7 @@ node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porc
 | `public/`                | the logo; Golos Text and Inconsolata (width 110), latin subsets, OFL                |
 | `fixtures/`              | the fixture server and its synthetic data (two repositories, a week)                |
 | `scripts/gen-types.ts`   | the generator of the API types                                                      |
+| `scripts/page-css.ts`    | the check of the build: the CSS of a screen begins with the screen's root class     |
 | `src/**/*.test.ts`       | the unit tests (Vitest)                                                             |
 | `tests/budgets.spec.ts`  | the budget tests (Playwright)                                                       |
+| `tests/styles.spec.ts`   | every screen looks the same whatever was open before it                             |

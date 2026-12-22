@@ -173,3 +173,60 @@ test('a step that has not ended follows the tail of its log until the user scrol
   await expect(follow).toHaveText(/Following/);
   await expect(last).toHaveAttribute('data-n', String(count));
 });
+
+test('the code of the pipeline page asks to be compiled as it loads', async ({ page }) => {
+  const code = page.waitForResponse((r) => /\/r\._owner\._repo\.p\.[^/]*\.js$/.test(r.url()));
+  await page.goto(P4518);
+  expect(await (await code).text()).toMatch(/^\/\/# allFunctionsCalledOnLoad\n/);
+});
+
+test.describe('keyboard', () => {
+  const open = async (page: Page) => {
+    await page.goto(`${P4518}?step=${BIG_STEP}`);
+    await page.locator('.ln.hit').waitFor();
+  };
+
+  test('j/k move in the tree, Enter opens a step, Esc closes the panel', async ({ page }) => {
+    await open(page);
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP + 1}`));
+    await page.keyboard.press('k');
+    await page.keyboard.press('k');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP - 1}`));
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('first-cause')).toBeVisible();
+    await expect(page).not.toHaveURL(/step=/);
+  });
+
+  test('Enter on a workflow folds it; k stops at the top', async ({ page }) => {
+    await open(page);
+    // from bugfixes, the 13th step of rocky9-arm64, up to its workflow
+    for (let i = 0; i < 13; i++) await page.keyboard.press('k');
+    const wf = page.locator('.tn.wfn.cur');
+    await expect(wf).toContainText('rocky9-arm64');
+    await expect(wf).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.tn.wfn.cur')).toHaveAttribute('aria-expanded', 'false');
+    for (let i = 0; i < 60; i++) await page.keyboard.press('k');
+    // the tree has no root node: the first workflow is the top
+    await expect(page.locator('.tsc .tn.wfn').first()).toHaveClass(/\bcur\b/);
+    await expect(page.locator('.tn.root')).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
+  });
+
+  test('f focuses the filter; keys typed there do not move the tree; Esc there only leaves it', async ({ page }) => {
+    await open(page);
+    await page.keyboard.press('f');
+    const filter = page.getByLabel('Filter steps by name');
+    await expect(filter).toBeFocused();
+    await page.keyboard.type('jk');
+    await expect(filter).toHaveValue('jk');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}(&|$)`));
+    await page.keyboard.press('Escape');
+    await expect(filter).not.toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
+  });
+});

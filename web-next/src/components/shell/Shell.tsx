@@ -59,6 +59,7 @@ export function NavLink({
   className,
   onClick,
   title,
+  'aria-label': name,
 }: {
   item: NavItem;
   on?: boolean;
@@ -66,9 +67,16 @@ export function NavLink({
   className?: string;
   onClick?: () => void;
   title?: string;
+  'aria-label'?: string;
 }) {
   const cls = [className, on ? 'on' : ''].filter(Boolean).join(' ') || undefined;
-  const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick, title };
+  const common = {
+    className: cls,
+    'aria-current': on ? ('page' as const) : undefined,
+    onClick,
+    title,
+    'aria-label': name,
+  };
   const { to } = item;
   if (isBuilt(to))
     return (
@@ -100,6 +108,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const current = currentScreen(path, ROUTER_BASE);
   const counts = useRailCounts();
+  const count: Record<string, number> = { '/': counts.moves, '/pulls': counts.open, '/main': counts.red };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,7 +153,14 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
         <nav aria-label="Main">
           {NAV.map((n) => (
-            <NavLink key={n.to} item={n} on={n.to === current} title={narrow ? n.label : undefined}>
+            <NavLink
+              key={n.to}
+              item={n}
+              on={n.to === current}
+              title={narrow ? n.label : undefined}
+              // without its label a count alone would name it
+              aria-label={narrow ? [n.label, count[n.to] || ''].join(' ').trim() : undefined}
+            >
               <Icon name={n.icon} />
               <span className="lbl">{n.label}</span>
               {n.to === '/' && counts.moves > 0 && (

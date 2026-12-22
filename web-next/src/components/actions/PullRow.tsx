@@ -12,24 +12,29 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pull request on Actions: one line of what it is, one of what CI says
-// (the first cause under a red one), its checks, its head and attempt, its
-// author, how long it has waited, and the next move.
+// A pull request on Actions: the next move, one line of what it is, one of
+// what CI says (the first cause under a red one), its checks, its head and
+// attempt, its author, and how long it has waited.
 import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
-import { human, kindOf, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
+import { human, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
+import { kindOf } from '../../lib/model/kind';
 import { causeLink, pullLink, runLink } from '../../lib/links';
-import { BUCKET_META, headLine, nextMove, type MoveTone } from '../../lib/model/pulls';
+import { BUCKET_META, type MoveTone } from '../../lib/model/moves';
+import { headLine, nextMove } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
 import { Avatar } from '../avatar';
 import { StoppedCause } from '../StoppedCause';
 
 export const pullKey = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
+
+/** The title of a row: what its move, which comes before it, is of. */
+const titleId = (p: PullView) => 'title-' + pullKey(p);
 
 /** What a restart of a row did. */
 export type RowAction = { t: 'busy' } | { t: 'done'; number: number } | { t: 'error'; message: string };
@@ -44,6 +49,7 @@ const BUCKET_GLYPH: Record<string, Parameters<typeof Glyph>[0]['kind']> = {
 
 export const PullRow = memo(function PullRow({
   p,
+  names,
   me,
   now,
   selected,
@@ -51,6 +57,8 @@ export const PullRow = memo(function PullRow({
   onRestart,
 }: {
   p: PullView;
+  /** of the repositories whose tag is another's too */
+  names: ReadonlyMap<string, string>;
   me: string;
   now: number;
   selected: boolean;
@@ -74,6 +82,7 @@ export const PullRow = memo(function PullRow({
         void navigate(toPull);
       }}
     >
+      <Move p={p} tone={tone} action={action} onRestart={onRestart} />
       <Glyph
         kind={BUCKET_GLYPH[p.bucket] ?? 'unknown'}
         size={16}
@@ -84,13 +93,13 @@ export const PullRow = memo(function PullRow({
           <span className="id">
             <RepoTag repo={p.repo} />#{p.number}
           </span>
-          <Link {...toPull} className="tt">
+          <Link {...toPull} className="tt" id={titleId(p)}>
             {key && <span className="k">{key} </span>}
             {title}
           </Link>
           {p.draft && <span className="draft">draft</span>}
         </div>
-        <Sub p={p} me={me} />
+        <Sub p={p} names={names} me={me} />
       </div>
       <span className="cks">
         <span className="ck" aria-label="Checks of the head">
@@ -114,13 +123,17 @@ export const PullRow = memo(function PullRow({
       <span className="age" title="Waiting since">
         {shortAge(p.since, now)}
       </span>
-      <Move p={p} tone={tone} action={action} onRestart={onRestart} />
     </div>
   );
 });
 
-function Sub({ p, me }: { p: PullView; me: string }) {
-  const by = p.author && p.author !== me ? <span className="by">by {p.author} ·</span> : null;
+function Sub({ p, names, me }: { p: PullView; names: ReadonlyMap<string, string>; me: string }) {
+  const by = (
+    <>
+      <RepoName repo={p.repo} names={names} />
+      {p.author && p.author !== me ? <span className="by">by {p.author} ·</span> : null}
+    </>
+  );
   const head = p.head;
   const line = headLine(p);
   switch (line.t) {
@@ -227,7 +240,7 @@ function Move({
 }) {
   const m = nextMove(p);
   const head = p.head;
-  const cls = 'btn sm mv mv-' + tone;
+  const move = { className: 'btn sm mv mv-' + tone, 'aria-describedby': titleId(p) };
   if (action?.t === 'busy')
     return (
       <span className="who" aria-live="polite">
@@ -236,7 +249,7 @@ function Move({
     );
   if (action?.t === 'done')
     return (
-      <Link className={cls} {...runLink(p.repo, action.number)} data-testid="restarted">
+      <Link {...move} {...runLink(p.repo, action.number)} data-testid="restarted">
         Restarted: #{action.number}
       </Link>
     );
@@ -249,20 +262,25 @@ function Move({
   switch (m.t) {
     case 'cause':
       return (
-        <Link className={cls + ' solid'} {...causeLink(p)!} data-testid="open-cause">
+        <Link {...move} className={move.className + ' solid'} {...causeLink(p)!} data-testid="open-cause">
           {m.label}
         </Link>
       );
     case 'error':
       // the pipeline's page, whose overview tells its errors
       return (
-        <Link className={cls + ' solid'} {...runLink(p.repo, head!.number)} data-testid="open-error">
+        <Link
+          {...move}
+          className={move.className + ' solid'}
+          {...runLink(p.repo, head!.number)}
+          data-testid="open-error"
+        >
           {m.label}
         </Link>
       );
     case 'restart':
       return (
-        <button type="button" className={cls} onClick={() => onRestart(p)} data-testid="restart-failed">
+        <button type="button" {...move} onClick={() => onRestart(p)} data-testid="restart-failed">
           <Icon name="restart" size={14} />
           {m.label}
         </button>
@@ -270,7 +288,7 @@ function Move({
     case 'run':
       // no API starts a run yet: the old UI's manual run, on the pull request's branch
       return (
-        <a className={cls} href={`${APP_BASE}legacy/repos/${p.repo_id}/manual`} title="Start a run in the old UI">
+        <a {...move} href={`${APP_BASE}legacy/repos/${p.repo_id}/manual`} title="Start a run in the old UI">
           {m.label}
           <Icon name="ext" size={13} />
         </a>
@@ -278,7 +296,7 @@ function Move({
     case 'approve':
       return (
         <a
-          className={cls}
+          {...move}
           href={`${APP_BASE}legacy/repos/${p.repo_id}/pipeline/${head?.number ?? ''}`}
           title="Approve in the old UI"
         >

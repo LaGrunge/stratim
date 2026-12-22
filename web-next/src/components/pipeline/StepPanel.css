@@ -17,7 +17,7 @@
 /* The step panel. */
 @layer components {
   /* step panel */
-  .panel {
+  .ppl .panel {
     background: var(--s1);
     border: 1px solid var(--line2);
     border-radius: 12px;
@@ -26,38 +26,38 @@
     min-height: 0;
     overflow: hidden;
   }
-  .ph {
+  .ppl .ph {
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 16px 16px 0 20px;
   }
-  .ph .ti {
+  .ppl .ph .ti {
     flex: 1;
     min-width: 0;
   }
-  .ph .ti .a {
+  .ppl .ph .ti .a {
     font: 650 17px/24px var(--sans);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ph .ti .a span {
+  .ppl .ph .ti .a span {
     color: var(--ink3);
     font-weight: 500;
   }
-  .ph .ti .s {
+  .ppl .ph .ti .s {
     color: var(--ink2);
     font-size: 13.5px;
     margin-top: 2px;
   }
-  .tabs {
+  .ppl .tabs {
     display: flex;
     gap: 4px;
     padding: 10px 12px 0;
     border-bottom: 1px solid var(--line);
   }
-  .tabs button {
+  .ppl .tabs button {
     height: 38px;
     padding: 0 10px;
     display: flex;
@@ -69,12 +69,12 @@
     margin-bottom: -1px;
     cursor: pointer;
   }
-  .tabs button.on {
+  .ppl .tabs button.on {
     color: var(--ink);
     border-color: var(--accent);
     font-weight: 650;
   }
-  .pc {
+  .ppl .pc {
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -82,24 +82,24 @@
     background: var(--gold-t);
     border-bottom: 1px solid var(--line);
   }
-  .pc .x {
+  .ppl .pc .x {
     flex: 1;
     min-width: 0;
   }
-  .pc .x .a {
+  .ppl .pc .x .a {
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .pc .x .a b {
+  .ppl .pc .x .a b {
     color: var(--gold-ink);
     font-weight: 650;
   }
-  .pc .g {
+  .ppl .pc .g {
     margin-top: 3px;
   }
-  .pc .x .s {
+  .ppl .pc .x .s {
     color: var(--ink2);
     font-size: 13.5px;
     display: flex;
@@ -107,45 +107,45 @@
     gap: 6px;
     margin-top: 6px;
   }
-  .pc .x .s span {
+  .ppl .pc .x .s span {
     flex: 1;
   }
-  .tb {
+  .ppl .tb {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 10px 16px 10px 20px;
   }
-  .tb .grep {
+  .ppl .tb .grep {
     max-width: 300px;
   }
-  .tb .info {
+  .ppl .tb .info {
     margin-left: auto;
     color: var(--ink3);
     font-size: 13px;
     white-space: nowrap;
   }
 
-  .ph .s .st-fail {
+  .ppl .ph .s .st-fail {
     color: var(--fail);
   }
-  .ph .s .st-run {
+  .ppl .ph .s .st-run {
     color: var(--run);
   }
-  .ph .s .st-ok {
+  .ppl .ph .s .st-ok {
     color: var(--ok);
   }
-  .ph .s b {
+  .ppl .ph .s b {
     font-weight: 650;
   }
-  .ph .btn.on {
+  .ppl .ph .btn.on {
     color: var(--run-ink);
   }
-  .tb .grep.bad {
+  .ppl .tb .grep.bad {
     border-color: var(--fail-l);
   }
   /* the regex toggle inside the search box */
-  .grep .rx {
+  .ppl .grep .rx {
     font: 650 13px/1 var(--mono);
     height: 22px;
     min-width: 26px;
@@ -155,47 +155,47 @@
     color: var(--ink3);
     cursor: pointer;
   }
-  .grep .rx:hover {
+  .ppl .grep .rx:hover {
     color: var(--ink);
     background: var(--s2);
   }
-  .grep .rx.on {
+  .ppl .grep .rx.on {
     color: var(--run-ink);
     background: color-mix(in srgb, var(--accent) var(--sel-tint), transparent);
     border-color: color-mix(in srgb, var(--accent) 75%, transparent);
   }
-  .tb .nav {
+  .ppl .tb .nav {
     display: flex;
     gap: 4px;
   }
-  .tb .nav .btn.sm.icon {
+  .ppl .tb .nav .btn.sm.icon {
     border-color: var(--line);
   }
-  .tb .up {
+  .ppl .tb .up {
     display: block;
     transform: rotate(180deg);
   }
-  .tb .follow.btn.sm {
+  .ppl .tb .follow.btn.sm {
     height: 32px;
   }
-  .tb .follow:not(.on) {
+  .ppl .tb .follow:not(.on) {
     background: transparent;
     border-color: var(--line2);
     color: var(--ink2);
   }
-  .tb .info.bad {
+  .ppl .tb .info.bad {
     color: var(--fail-ink);
     white-space: normal;
     text-align: right;
     max-width: 50%;
   }
-  .tb .seg button[disabled] {
+  .ppl .tb .seg button[disabled] {
     opacity: 0.45;
     cursor: default;
   }
 
   /* the selected lines, and what can be done with them */
-  .sel-bar {
+  .ppl .sel-bar {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -203,34 +203,34 @@
     font-size: 13.5px;
     color: var(--ink2);
   }
-  .sel-bar > span {
+  .ppl .sel-bar > span {
     flex: 1;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .sel-bar b {
+  .ppl .sel-bar b {
     color: var(--ink);
     font-weight: 650;
   }
 
   /* the Details tab */
-  .step-details {
+  .ppl .step-details {
     padding: 8px 20px 20px;
     overflow: auto;
   }
-  .step-details > div {
+  .ppl .step-details > div {
     display: grid;
     grid-template-columns: 130px minmax(0, 1fr);
     gap: 16px;
     padding: 11px 0;
     border-bottom: 1px solid var(--line);
   }
-  .step-details dt {
+  .ppl .step-details dt {
     color: var(--ink3);
   }
-  .step-details dd {
+  .ppl .step-details dd {
     overflow-wrap: anywhere;
   }
 }

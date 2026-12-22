@@ -21,15 +21,8 @@ import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
-import {
-  EVENT_LABEL,
-  EVENTS,
-  STATUS_LABEL,
-  STATUSES,
-  type ListCounts,
-  type ListSearch,
-  type Scope,
-} from '../../lib/model/pipelines';
+import { EVENT_LABEL, EVENTS, STATUS_LABEL, STATUSES, type ListSearch, type Scope } from '../../lib/model/pipelines';
+import { type ListCounts } from '../../lib/model/pipelineList';
 import './FilterBar.css';
 
 export interface FilterBarProps {
@@ -99,7 +92,6 @@ export function FilterBar({ search, counts, href, firstRef, onChange }: FilterBa
         show={(v) => v.map((s) => STATUS_LABEL[s] ?? s).join(', ')}
         onChange={(status) => set({ status })}
       />
-      <span className="fb-sep" aria-hidden="true" />
       <div className="fb-seg" role="radiogroup" aria-label="Quick scope">
         {SCOPE_LABEL.map(([s, label]) => {
           const on = search.scope === s;

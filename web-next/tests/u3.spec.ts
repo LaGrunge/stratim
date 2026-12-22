@@ -355,8 +355,8 @@ test.describe('Main', () => {
     const bars = red.locator('.strip .sb');
     await expect(bars).toHaveCount(30);
     const heights = await bars.evaluateAll((b) => b.map((x) => (x as HTMLElement).getBoundingClientRect().height));
-    expect(Math.max(...heights)).toBeLessThanOrEqual(30);
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(9);
+    expect(Math.max(...heights)).toBeLessThanOrEqual(40);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(12);
     await expect(page.locator('.mn-r')).toContainText('in ');
   });
 
@@ -368,7 +368,7 @@ test.describe('Main', () => {
       await page.goto('/main');
       const row = page.getByTestId('heads').locator('.hr', { hasText: name });
       await expect(row.locator('b', { hasText: name })).toBeVisible();
-      expect(await right(row.locator('.nm .i3'))).toBeLessThanOrEqual(await left(row.locator('.st')));
+      expect(await right(row.locator('.nm .s > span:not(.tag)'))).toBeLessThanOrEqual(await left(row.locator('.st')));
       const over = await page
         .locator('.mn .hr')
         .evaluateAll((rows) =>

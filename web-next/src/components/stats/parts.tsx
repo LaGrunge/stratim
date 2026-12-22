@@ -14,7 +14,7 @@
 
 // The small parts the cards of the statistics share.
 import type { Said } from '../../lib/model/stats';
-import { dayLabel, dayStart, hhmm } from '../../lib/model/pipelines';
+import { dayLabel, dayStart, hhmm } from '../../lib/model/pipelineList';
 
 /** A change in words; an empty cell when the week before is not known. */
 export function Change({ said, className }: { said: Said | undefined; className: string }) {

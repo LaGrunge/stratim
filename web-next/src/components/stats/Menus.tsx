@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The two menus of the statistics: the period and the repositories.
+// The menu of the statistics: the period.
 import { Icon } from '../glyphs';
 import { Trigger } from '../filters/Trigger';
 import { menuKeys, useFocusBack } from '../../lib/focus';

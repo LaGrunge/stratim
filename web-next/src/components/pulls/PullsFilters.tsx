@@ -17,15 +17,8 @@
 import type { ReactNode, RefObject } from 'react';
 import { usePopover } from '../../lib/hooks';
 import { MAX_TEXT } from '../../lib/model/pipelines';
-import {
-  optionsOf,
-  PULL_SORTS,
-  SORT_META,
-  type FilterOption,
-  type PullItem,
-  type PullSort,
-  type PullsSearch,
-} from '../../lib/model/pullList';
+import { optionsOf, SORT_META, type FilterOption, type PullItem } from '../../lib/model/pullList';
+import { PULL_SORTS, type PullSort, type PullsSearch } from '../../lib/model/pullsSearch';
 import { Avatar } from '../avatar';
 import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';

@@ -27,8 +27,8 @@ import {
   stepSeconds,
   workflowKind,
   type AttentionGroup,
-  kindOf,
 } from '../../lib/model/pipeline';
+import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
 import { useRuns } from '../../lib/pipelineHooks';

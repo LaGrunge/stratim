@@ -22,7 +22,7 @@ import { usePopover } from '../../lib/hooks';
 import { setScope as chooseScope } from '../../lib/prefs';
 import { useScope } from '../../lib/scope';
 import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
-import { repoTag } from '../../lib/model/pipeline';
+import { repoTag } from '../../lib/model/kind';
 
 export function ScopeSwitch() {
   const router = useRouter();
