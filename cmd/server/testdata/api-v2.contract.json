@@ -3037,6 +3037,9 @@
         "state": {
           "type": "string"
         },
+        "synced_at": {
+          "type": "string"
+        },
         "target_branch": {
           "type": "string"
         },

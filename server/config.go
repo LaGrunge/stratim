@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
@@ -68,10 +69,10 @@ var Config = struct {
 		// Jobs runs the work the server must not lose, kept in the store
 		// before it is run.
 		Jobs *jobs.Runner
-		// Pulls tell the open pull requests of repos read from their
-		// forges in the background; Board keeps the rows of /api/v2/pulls
-		// and /api/v2/heads, read again after events.
-		Pulls *view.PullSource
+		// Pulls reads the pull requests of the repos from their forges into
+		// the store, in the background; Board keeps the rows of
+		// /api/v2/pulls and /api/v2/heads, read again after events.
+		Pulls *pulls.Reader
 		Board *view.Board
 	}
 	Server struct {

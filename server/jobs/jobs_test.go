@@ -17,6 +17,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -238,7 +239,7 @@ func TestLeaseExpiredRunAgain(t *testing.T) {
 	require.NoError(t, err)
 	// the server that took it went away
 	now := time.Now()
-	taken, err := s.JobsClaim([]string{"w"}, now.UnixMilli(), now.Add(100*time.Millisecond).UnixMilli(), 1)
+	taken, err := s.JobsClaim([]string{"w"}, now.UnixMilli(), now.Add(100*time.Millisecond).UnixMilli(), 1, false)
 	require.NoError(t, err)
 	require.Len(t, taken, 1)
 
@@ -305,7 +306,7 @@ func TestStopAfterDrainLeavesForNext(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not stop after the drain")
 	}
-	jobs, err := s.JobsClaim([]string{"w"}, time.Now().UnixMilli(), time.Now().Add(time.Minute).UnixMilli(), 1)
+	jobs, err := s.JobsClaim([]string{"w"}, time.Now().UnixMilli(), time.Now().Add(time.Minute).UnixMilli(), 1, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1, "due at once for the next server")
 	assert.Equal(t, 2, jobs[0].Attempts)
@@ -326,7 +327,7 @@ func TestLeaseLostAndErrorsCountTogether(t *testing.T) {
 	require.NoError(t, err)
 	// the server that took it went away
 	now := time.Now().UnixMilli()
-	taken, err := s.JobsClaim([]string{"w"}, now, now, 1)
+	taken, err := s.JobsClaim([]string{"w"}, now, now, 1, false)
 	require.NoError(t, err)
 	require.Len(t, taken, 1)
 	start(t, r)
@@ -347,7 +348,7 @@ func TestStoppedKeepsFailures(t *testing.T) {
 	_, err := r.Enqueue("w", "k", nil, 0)
 	require.NoError(t, err)
 	now := time.Now().UnixMilli()
-	_, err = s.JobsClaim([]string{"w"}, now, now, 1)
+	_, err = s.JobsClaim([]string{"w"}, now, now, 1, false)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancelCause(t.Context())
 	done := make(chan struct{})
@@ -358,7 +359,7 @@ func TestStoppedKeepsFailures(t *testing.T) {
 	assert.Equal(t, 1, <-started, "the lease expired, told to the handler")
 	cancel(nil)
 	<-done
-	jobs, err := s.JobsClaim([]string{"w"}, time.Now().UnixMilli(), time.Now().Add(time.Minute).UnixMilli(), 1)
+	jobs, err := s.JobsClaim([]string{"w"}, time.Now().UnixMilli(), time.Now().Add(time.Minute).UnixMilli(), 1, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, 1, jobs[0].Failures, "neither reset nor counted again")
@@ -507,7 +508,7 @@ func TestLeaseLostTooOftenGivenUp(t *testing.T) {
 	require.NoError(t, err)
 	for range fast.MaxAttempts {
 		now := time.Now().UnixMilli()
-		taken, err := s.JobsClaim([]string{"w"}, now, now, 1)
+		taken, err := s.JobsClaim([]string{"w"}, now, now, 1, false)
 		require.NoError(t, err)
 		require.Len(t, taken, 1)
 	}
@@ -527,7 +528,7 @@ func TestUnhandledPutBack(t *testing.T) {
 		RunAt: now.UnixMilli(), Created: now.UnixMilli(), Updated: now.UnixMilli(),
 	})
 	require.NoError(t, err)
-	jobs, err := s.JobsClaim([]string{"gone"}, now.Add(time.Second).UnixMilli(), now.Add(time.Minute).UnixMilli(), 1)
+	jobs, err := s.JobsClaim([]string{"gone"}, now.Add(time.Second).UnixMilli(), now.Add(time.Minute).UnixMilli(), 1, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	r.run(t.Context(), jobs[0])
@@ -555,4 +556,263 @@ func TestHandleAfterRunRefused(t *testing.T) {
 		return r.running
 	}, time.Second, time.Millisecond)
 	assert.ErrorIs(t, r.Handle("b", nil, KindOptions{}), ErrRunning)
+}
+
+// TestAtOnce: no more jobs of a kind with a limit run at once than it lets,
+// the others are run meanwhile, and the next is taken as one ends; one queued
+// with a negative delay goes first.
+func TestAtOnce(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := newRunner(t, s, Options{Workers: 3, Poll: time.Hour})
+	var order []string
+	var mu sync.Mutex
+	started, end := make(chan string, 10), make(chan struct{})
+	require.NoError(t, r.Handle("slow", func(_ context.Context, job Job) error {
+		mu.Lock()
+		order = append(order, job.Key)
+		mu.Unlock()
+		started <- job.Key
+		<-end
+		return nil
+	}, KindOptions{AtOnce: 1}))
+	other := make(chan struct{}, 10)
+	require.NoError(t, r.Handle("quick", func(context.Context, Job) error {
+		other <- struct{}{}
+		return nil
+	}, KindOptions{}))
+	queue := func(kind, key string, delay time.Duration) {
+		created, err := r.Enqueue(kind, key, nil, delay)
+		require.NoError(t, err)
+		require.True(t, created)
+	}
+	queue("slow", "a", 0)
+	start(t, r)
+	assert.Equal(t, "a", <-started)
+	queue("slow", "b", 0)
+	queue("slow", "c", -time.Hour)
+	for i := range 5 {
+		queue("quick", strconv.Itoa(i), 0)
+		select {
+		case <-other:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the other kind waits")
+		}
+	}
+	assert.Empty(t, started, "one at once")
+	jobs, err := s.JobsOfKind("slow")
+	require.NoError(t, err)
+	require.Len(t, jobs, 3)
+	assert.Equal(t, model.JobRunning, jobs[0].State)
+	assert.Equal(t, 0, jobs[1].Attempts, "one that waits counts no run")
+	close(end)
+	assert.Equal(t, "c", <-started, "at once, no poll waited for")
+	assert.Equal(t, "b", <-started)
+	assert.Equal(t, []string{"a", "c", "b"}, order)
+}
+
+// A job of a kind with a lease of its own is not taken by another while it
+// runs, however long; how it ended is told the store until it takes it.
+func TestLeaseRenewed(t *testing.T) {
+	s := &flakyJobs{Store: datastore.NewTestStore(t)}
+	r := newRunner(t, s, Options{Poll: 10 * time.Millisecond, Workers: 4})
+	var runs atomic.Int32
+	require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
+		runs.Add(1)
+		select {
+		case <-time.After(1200 * time.Millisecond):
+		case <-ctx.Done():
+		}
+		s.failDone.Store(2)
+		return ctx.Err()
+	}, KindOptions{AtOnce: 2, Lease: 300 * time.Millisecond}))
+	start(t, r)
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool { return len(counts(t, s.Store)) == 0 }, 10*time.Second, 10*time.Millisecond)
+	assert.EqualValues(t, 1, runs.Load())
+	assert.Zero(t, s.failDone.Load())
+}
+
+// flakyJobs is a store that fails to take that a job is done failDone times,
+// and each renewal while failRenew.
+type flakyJobs struct {
+	store.Store
+	failDone  atomic.Int32
+	failRenew atomic.Bool
+	// hung is told of each renewal, which the store never answers, if any
+	hung chan struct{}
+}
+
+var errGone = errors.New("connection refused")
+
+func (f *flakyJobs) JobDone(job *model.Job) (bool, error) {
+	if f.failDone.Add(-1) >= 0 {
+		return false, errGone
+	}
+	f.failDone.Store(0)
+	return f.Store.JobDone(job)
+}
+
+func (f *flakyJobs) JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error) {
+	if f.failRenew.Load() {
+		return false, errGone
+	}
+	if f.hung != nil {
+		f.hung <- struct{}{}
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
+	return f.Store.JobRenew(ctx, job, until)
+}
+
+// A run whose lease another took, or ran out as the store took no renewal, is
+// stopped.
+func TestLeaseLostStopsTheRun(t *testing.T) {
+	for _, name := range []string{"taken", "not renewed"} {
+		t.Run(name, func(t *testing.T) {
+			s := &flakyJobs{Store: datastore.NewTestStore(t)}
+			s.failRenew.Store(true)
+			r := newRunner(t, s, Options{Poll: time.Hour})
+			started, cause := make(chan struct{}, 10), make(chan error, 10)
+			require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
+				started <- struct{}{}
+				<-ctx.Done()
+				cause <- context.Cause(ctx)
+				return ctx.Err()
+			}, KindOptions{AtOnce: 1, Lease: 300 * time.Millisecond, Timeout: 20 * time.Second}))
+			_, err := r.Enqueue("w", "k", nil, 0)
+			require.NoError(t, err)
+			start(t, r)
+			<-started
+			if name == "taken" {
+				later := time.Now().Add(time.Second)
+				taken, err := s.JobsClaim([]string{"w"}, later.UnixMilli(), later.Add(time.Hour).UnixMilli(), 1, true)
+				require.NoError(t, err)
+				require.Len(t, taken, 1)
+				s.failRenew.Store(false)
+			}
+			select {
+			case err := <-cause:
+				assert.ErrorIs(t, err, errLeaseLost)
+			case <-time.After(5 * time.Second):
+				t.Fatal("goes on")
+			}
+		})
+	}
+	assert.Error(t, newRunner(t, datastore.NewTestStore(t), Options{}).Handle("w", nil, KindOptions{Lease: time.Second}))
+}
+
+// A job of a kind with a limit whose server is gone is run again though the
+// queue never empties.
+func TestOrphanBeforeTheQueue(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := newRunner(t, s, Options{Poll: 5 * time.Millisecond})
+	found := make(chan struct{}, 1)
+	var n atomic.Int32
+	require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
+		if job.Key == "orphan" {
+			found <- struct{}{}
+			return nil
+		}
+		// two more for each
+		for range 2 {
+			if _, err := r.Enqueue("w", strconv.Itoa(int(n.Add(1))), nil, -time.Hour); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, KindOptions{AtOnce: 1, Lease: 100 * time.Millisecond}))
+	_, err := r.Enqueue("w", "orphan", nil, 0)
+	require.NoError(t, err)
+	now := time.Now().UnixMilli()
+	taken, err := s.JobsClaim([]string{"w"}, now, now+100, 1, false)
+	require.NoError(t, err)
+	require.Len(t, taken, 1)
+	_, err = r.Enqueue("w", "first", nil, 0)
+	require.NoError(t, err)
+	start(t, r)
+	select {
+	case <-found:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the orphan waits for the queue to empty")
+	}
+}
+
+// A renewal the store never answers does not keep a run going past its lease,
+// nor its place once it ended.
+func TestRenewalHangs(t *testing.T) {
+	t.Run("the run is stopped", func(t *testing.T) {
+		r := newRunner(t, deafStore{datastore.NewTestStore(t)}, Options{Poll: time.Hour})
+		stopped := make(chan error, 1)
+		require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
+			<-ctx.Done()
+			stopped <- context.Cause(ctx)
+			return ctx.Err()
+		}, KindOptions{AtOnce: 1, Lease: 300 * time.Millisecond, Timeout: 20 * time.Second}))
+		_, err := r.Enqueue("w", "k", nil, 0)
+		require.NoError(t, err)
+		start(t, r)
+		select {
+		case err := <-stopped:
+			assert.ErrorIs(t, err, errLeaseLost)
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatal("goes on past its lease")
+		}
+	})
+	t.Run("its place is free", func(t *testing.T) {
+		s := &flakyJobs{Store: datastore.NewTestStore(t), hung: make(chan struct{}, 100)}
+		r := newRunner(t, s, Options{Poll: time.Hour})
+		ended, second := make(chan time.Time, 1), make(chan time.Time, 1)
+		require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
+			if job.Key == "second" {
+				second <- time.Now()
+				return nil
+			}
+			<-s.hung
+			ended <- time.Now()
+			return nil
+		}, KindOptions{AtOnce: 1, Lease: 6 * time.Second}))
+		for _, key := range []string{"first", "second"} {
+			_, err := r.Enqueue("w", key, nil, 0)
+			require.NoError(t, err)
+		}
+		start(t, r)
+		assert.Less(t, (<-second).Sub(<-ended), time.Second)
+	})
+}
+
+// deafStore answers a renewal two seconds late, whatever its context.
+type deafStore struct{ store.JobStore }
+
+func (deafStore) JobRenew(context.Context, *model.Job, int64) (bool, error) {
+	time.Sleep(2 * time.Second)
+	return false, errGone
+}
+
+// A handler deaf to its context holds its job for the timeout and a lease, not
+// for ever; how a job ended is told however long that takes.
+func TestLeaseEndsWithTheTimeout(t *testing.T) {
+	s := &flakyJobs{Store: datastore.NewTestStore(t)}
+	r := newRunner(t, s, Options{Poll: time.Hour})
+	end := make(chan struct{})
+	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
+		<-end
+		return nil
+	}, KindOptions{AtOnce: 1, Lease: 300 * time.Millisecond, Timeout: 500 * time.Millisecond}))
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	start(t, r)
+	expired := func() bool {
+		jobs, err := s.JobsOfKind("w")
+		require.NoError(t, err)
+		return len(jobs) == 1 && jobs[0].State == model.JobRunning && jobs[0].RunAt < time.Now().UnixMilli()
+	}
+	assert.Never(t, expired, 600*time.Millisecond, 10*time.Millisecond, "held while it may run")
+	assert.Eventually(t, expired, 5*time.Second, 10*time.Millisecond)
+
+	s.failDone.Store(3) // told after 0.5, 1 and 2 s more
+	close(end)
+	assert.Eventually(t, func() bool { return !expired() }, time.Second, 5*time.Millisecond, "held again to be told")
+	assert.Never(t, expired, time.Second, 10*time.Millisecond)
+	assert.Eventually(t, func() bool { return len(counts(t, s.Store)) == 0 }, 10*time.Second, 10*time.Millisecond)
 }

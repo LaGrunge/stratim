@@ -187,6 +187,9 @@ func pipelineFromPullRequest(hook *pullRequestHook) *model.Pipeline {
 		FromFork:             hook.PullRequest.Head.RepoID != hook.PullRequest.Base.RepoID,
 	}
 
+	if updated := hook.PullRequest.Updated; updated != nil {
+		pipeline.PullUpdatedAt = updated.Unix()
+	}
 	if pipeline.Event == model.EventPullMetadata {
 		pipeline.EventReason = []string{hook.Action}
 	}

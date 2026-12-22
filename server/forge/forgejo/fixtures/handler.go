@@ -144,6 +144,7 @@ func listRepoPulls(c *gin.Context) {
 		c.String(http.StatusNotFound, "[]")
 		return
 	}
+	c.Header("X-Total-Count", "1")
 	c.String(http.StatusOK, listRepoPullsPayload)
 }
 
@@ -188,7 +189,8 @@ const listRepoPullsPayload = `
 		"id": 1,
 		"number": 1,
 		"title": "add feature X",
-		"state": "open"
+		"state": "open",
+		"base": {"ref": "main", "repo_id": 5}
 	}
 ]
 `

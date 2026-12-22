@@ -26,11 +26,12 @@ import (
 // PullsV2 lists the open pull requests of repos with the CI of their heads.
 //
 //	@Summary		List the open pull requests with their CI
-//	@Description	The open pull requests of the repos given, or of the user's repos (20 at most), as their forges
-//	@Description	list them (kept for a minute), each with the newest pipeline on its head commit and the bucket its CI
-//	@Description	puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the longest waiting
-//	@Description	first. author keeps those of one forge login; the counts are of all. A repo whose forge did not
-//	@Description	answer is told in errors. With If-None-Match and the ETag of a list that did not change, 304.
+//	@Description	The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps
+//	@Description	them, read from their forges in the background, each with the newest pipeline on its head commit and
+//	@Description	the bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the
+//	@Description	longest waiting first. author keeps those of one forge login; the counts are of all. A repo whose pull
+//	@Description	requests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of
+//	@Description	a list that did not change, 304: synced_at alone does not change it.
 //	@Router			/v2/pulls [get]
 //	@Produce		json
 //	@Success		200	{object}	view.PullList
@@ -58,9 +59,10 @@ func PullsV2(views *view.Service) gin.HandlerFunc {
 //
 //	@Summary		Get a pull request with its checks across its commits
 //	@Description	A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head
-//	@Description	last, each pipeline with its workflows. state is open when the forge lists it open, unknown when only
-//	@Description	its pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that
-//	@Description	did not change, 304. The owner may hold slashes, as GitLab's groups do.
+//	@Description	last, each pipeline with its workflows. state is open, closed or merged as the forge last told,
+//	@Description	unknown when only its pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of
+//	@Description	an answer that did not change, 304: synced_at alone does not change it. The owner may hold slashes,
+//	@Description	as GitLab's groups do.
 //	@Router			/v2/pulls/{owner}/{name}/{number} [get]
 //	@Produce		json
 //	@Success		200	{object}	view.PullDetail

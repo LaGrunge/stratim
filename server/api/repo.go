@@ -640,6 +640,7 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
+	was := repo.ForgeRemoteID
 	repo.Update(from)
 
 	// the owner changed, so re-resolve the org of the repo: org-level
@@ -658,6 +659,7 @@ func MoveRepo(c *gin.Context) {
 		_ = c.AbortWithError(http.StatusInternalServerError, errStore)
 		return
 	}
+	pullsMoved(repo, was)
 	repo.Perm = from.Perm
 	repo.Perm.Synced = time.Now().Unix()
 	repo.Perm.UserID = user.ID
@@ -807,6 +809,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 		}
 	}
 
+	was := repo.ForgeRemoteID
 	repo.Update(from)
 
 	if updatePermissions {
@@ -842,6 +845,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	if err := _store.UpdateRepo(repo); err != nil {
 		return err
 	}
+	pullsMoved(repo, was)
 
 	// remove webhook (deactivate) and recreate it (activate)
 	if err := _forge.Deactivate(c, repoUser, repo, host); err != nil {
@@ -849,6 +853,14 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 
 	return _forge.Activate(c, repoUser, repo, hookURL)
+}
+
+// pullsMoved has the pull requests of the repo read at once if it is of
+// another repo of its forge than was: those of that one are forgotten.
+func pullsMoved(repo *model.Repo, was model.ForgeRemoteID) {
+	if reader := server.Config.Services.Pulls; reader != nil && repo.IsActive && repo.ForgeRemoteID != was {
+		reader.Moved(repo.ID)
+	}
 }
 
 func repairRepoUser(c *gin.Context, repo *model.Repo, _store store.Store) (*model.User, error) {

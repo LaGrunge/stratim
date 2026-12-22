@@ -90,29 +90,33 @@ func TestSnapshotAndDeltas(t *testing.T) {
 			require.NoError(t, err)
 
 			if !tc.running {
-				final := snapshotThenDeltas(t, env, created.ID, func() {
+				final := snapshotThenDeltas(t, env, created.ID, model.StatusPending, func() {
 					agent := setup.StartAgent(t, env.GRPCAddr, setup.WithCapacity(4))
 					setup.WaitForAgentRegistered(t, env.Store, agent)
 				})
 				assert.Equal(t, string(tc.want), final.Status)
 				return
 			}
-			agent := setup.StartAgent(t, env.GRPCAddr, setup.WithCapacity(4))
+			// its steps end once the summary is taken and the events are followed
+			hold := make(chan struct{})
+			agent := setup.StartAgent(t, env.GRPCAddr, setup.WithCapacity(4), setup.WithHold(hold))
 			setup.WaitForAgentRegistered(t, env.Store, agent)
 			setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusRunning, 30*time.Second)
-			final := snapshotThenDeltas(t, env, created.ID, func() {})
+			final := snapshotThenDeltas(t, env, created.ID, model.StatusRunning, func() { close(hold) })
 			assert.Equal(t, string(tc.want), final.Status)
 		})
 	}
 }
 
-// snapshotThenDeltas takes the summary of the pipeline, runs then, follows
-// the events after the summary's event to the end of the pipeline, and
-// checks the summary brought up to date by them is the final one.
-func snapshotThenDeltas(t *testing.T, env *setup.ServerEnv, id int64, then func()) *view.PipelineSummary {
+// snapshotThenDeltas takes the summary of the pipeline, in the status at,
+// follows the events after the summary's event, runs then, reads the events
+// to the end of the pipeline, and checks the summary brought up to date by
+// them is the final one.
+func snapshotThenDeltas(t *testing.T, env *setup.ServerEnv, id int64, at model.StatusValue, then func()) *view.PipelineSummary {
 	t.Helper()
 	var snapshot view.PipelineSummary
 	env.GetV2(t, fmt.Sprintf("pipelines/%d", id), &snapshot)
+	require.Equal(t, string(at), snapshot.Status, "the summary is taken in time")
 	got := statusesOf(&snapshot)
 
 	stream := env.StreamEventsV2(t, fmt.Sprintf("pipeline_id=%d&min_severity=debug", id), strconv.FormatInt(snapshot.EventID, 10))

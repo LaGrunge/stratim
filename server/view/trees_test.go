@@ -50,13 +50,14 @@ func treeStore(t *testing.T, steps int) (*mocks.MockStore, *atomic.Int64) {
 		}
 		return trees, nil
 	}).Maybe()
+	st.On("RepoListAll", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	return st, read
 }
 
 func newTreeBoard(t *testing.T, hub *events.Hub, steps int) (*Board, *clock, *atomic.Int64) {
 	t.Helper()
 	st, read := treeStore(t, steps)
-	b := NewBoard(hub, st, nil)
+	b := NewBoard(hub, st)
 	c := &clock{at: time.Unix(1_800_000_000, 0)}
 	b.now = c.now
 	return b, c, read

@@ -27,6 +27,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -83,6 +84,12 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 		Name:      "jobs",
 		Help:      "Background jobs stored, by state: pending, running or failed.",
 	}, []string{"state"})
+
+	pullsBehind := promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "woodpecker",
+		Name:      "pull_repos_behind",
+		Help:      "Active repos whose pull requests were never read from the forge, or not lately.",
+	})
 
 	if detailedMetricsEnabled {
 		FailurePipelineStepInfoCount = promauto.NewCounterVec(
@@ -143,7 +150,12 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 				}
 			}
 
-			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr); err != nil {
+			behind, behindErr := _store.PullSyncsBehind(time.Now().Add(-pulls.StaleAfter).Unix())
+			if behindErr == nil {
+				pullsBehind.Set(float64(behind))
+			}
+
+			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr, behindErr); err != nil {
 				log.Error().Err(err).Msg("could not update store information for metrics")
 			}
 
