@@ -16,6 +16,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -51,7 +52,7 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	}
 	workflows, err := store.WorkflowGetTree(pipeline)
 	if err != nil {
-		return &ErrNotFound{Msg: err.Error()}
+		return &ErrNotFound{Msg: err.Error(), Err: err}
 	}
 
 	if !pipelineCancelable(pipeline) {
@@ -85,7 +86,16 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	}
 	// the end is told as of now, not after the workflows are stopped
 	killed.EndedAt = time.Now()
+	return followCancel(ctx, store, end, repo, &killed, workflows)
+}
 
+// followCancel stops the workflows, as read before, of a pipeline whose cancel
+// was written, and tells of it. Made again after one that stopped halfway it
+// does what is left: what it writes is written once, and the queue is not told
+// to stop finalizers. The error is that of telling; for a cancel a step made,
+// whose agent then reports again, also of what was not stopped.
+func followCancel(ctx context.Context, store store.Store, end WorkflowEnd, repo *model.Repo, killed *model.Pipeline, workflows []*model.Workflow) error {
+	var left error
 	// Then cancel/evict the running and pending workflows from the queue:
 	// the ones it reports canceling run on for their finalizers, whatever
 	// the tree read above says (a workflow its agent polled may not be
@@ -98,13 +108,15 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	}
 	canceling, err := server.Config.Services.Scheduler.CancelWorkflows(ctx, workflowsToCancel, false)
 	if err != nil {
+		left = errors.Join(left, err)
 		log.Error().Err(err).Msgf("cancel workflows: %v", workflowsToCancel)
 	}
 	if killed.Status == model.StatusCanceled && len(canceling) > 0 {
 		// a workflow its agent polled runs its finalizers: the pipeline ran
 		killed.Status = model.StatusKilled
-		if _, err := store.PipelineCanceledKilled(&killed); err != nil {
-			log.Error().Err(err).Msgf("cannot write pipeline %d killed", pipeline.ID)
+		if _, err := store.PipelineCanceledKilled(killed); err != nil {
+			left = errors.Join(left, err)
+			log.Error().Err(err).Msgf("cannot write pipeline %d killed", killed.ID)
 		}
 	}
 
@@ -120,6 +132,7 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 		for _, step := range workflow.Children {
 			if step.State == model.StatusPending && (agentStops && !step.Finalizer || !agentStops && workflow.State == model.StatusPending) {
 				if _, _, err = UpdateStepToStatusSkipped(store, *step, 0, model.StatusCanceled); err != nil {
+					left = errors.Join(left, err)
 					log.Error().Err(err).Msgf("cannot update workflow with id %d state", workflow.ID)
 				}
 			}
@@ -128,27 +141,32 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 		case agentStops:
 		case workflow.State == model.StatusPending:
 			if _, _, err = UpdateWorkflowToStatusSkipped(store, *workflow); err != nil {
+				left = errors.Join(left, err)
 				log.Error().Err(err).Msgf("cannot update workflow with id %d state", workflow.ID)
 			}
 			skipped = true
 		case workflow.State == model.StatusRunning:
 			// no agent holds it any more
 			if err := end.KillAndEnd(ctx, log.Logger, workflow); err != nil {
+				left = errors.Join(left, err)
 				log.Error().Err(err).Msgf("cannot kill workflow with id %d", workflow.ID)
 			}
 		}
 	}
 
-	updatePipelineStatus(&killed)
+	updatePipelineStatus(killed)
 	if skipped {
 		// no end of theirs is followed: tell the restarts that took them over
-		end.endTakers(ctx, log.Logger, repo, &killed)
+		end.endTakers(ctx, log.Logger, repo, killed)
 	}
 
-	err = publishCanceled(ctx, store, repo, &killed)
+	err = publishCanceled(ctx, store, repo, killed)
 	if err == nil && !model.IsThereRunningStage(killed.Workflows) {
 		// no workflow's end may follow: they were pending, or none was made
 		end.endedWhole(log.Logger, killed.ID)
+	}
+	if killed.CancelInfo != nil && killed.CancelInfo.CanceledByStep != "" {
+		return errors.Join(left, err)
 	}
 	return err
 }

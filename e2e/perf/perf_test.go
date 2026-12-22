@@ -38,6 +38,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/synth"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -93,6 +94,7 @@ func newWorld(t *testing.T, files []*forge_types.FileMeta) *world {
 	t.Logf("synthetic store made in %s", w.Took.Round(time.Millisecond))
 	for repoID, pulls := range w.Pulls {
 		env.OpenPulls.Set(repoID, pulls)
+		env.Pulls.Changed(model.PullAsk{RepoID: repoID, Number: 0})
 	}
 	tok, err := env.OwnerBrowserClient(t).BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "perf", Scopes: []string{woodpecker.BotScopeRead}})
 	require.NoError(t, err)

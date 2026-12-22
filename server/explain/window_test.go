@@ -104,11 +104,28 @@ func TestForgetDeleted(t *testing.T) {
 	_, err := x.Explain(t.Context(), failedStep(1))
 	require.NoError(t, err)
 
-	store := &deletingLogs{}
-	require.NoError(t, ForgetDeleted(store, x).LogDelete(t.Context(), &model.Step{ID: 1}))
+	store, kept := &deletingLogs{}, &keptLines{}
+	require.NoError(t, ForgetDeleted(store, x, kept).LogDelete(t.Context(), &model.Step{ID: 1}))
 	assert.Equal(t, []int64{1}, store.deleted)
-	_, kept := x.cache.byID[1]
-	assert.False(t, kept, "the result of a deleted log is dropped")
+	_, cached := x.cache.byID[1]
+	assert.False(t, cached, "the result of a deleted log is dropped")
+	assert.Equal(t, []int64{1}, kept.forgotten)
+
+	// its lines not cleared, the log stays, to be deleted again
+	kept.err = errors.New("away")
+	require.ErrorIs(t, ForgetDeleted(store, x, kept).LogDelete(t.Context(), &model.Step{ID: 2}), kept.err)
+	assert.Equal(t, []int64{1}, store.deleted)
+}
+
+// keptLines are the lines kept beside the logs.
+type keptLines struct {
+	forgotten []int64
+	err       error
+}
+
+func (k *keptLines) StepLogForget(_ context.Context, stepID int64) error {
+	k.forgotten = append(k.forgotten, stepID)
+	return k.err
 }
 
 // numbered is a log of n lines "line i", each at second i.
@@ -258,7 +275,7 @@ func (*metaLogs) LogMeta(context.Context, *model.Step) (service_log.Meta, error)
 }
 
 func TestForgetDeletedTellsTheMetaOfItsStore(t *testing.T) {
-	m, err := service_log.ReadMeta(t.Context(), ForgetDeleted(&metaLogs{}, New(newFakeLogs(nil), Options{})), &model.Step{ID: 1})
+	m, err := service_log.ReadMeta(t.Context(), ForgetDeleted(&metaLogs{}, New(newFakeLogs(nil), Options{}), &keptLines{}), &model.Step{ID: 1})
 	require.NoError(t, err)
 	assert.Equal(t, service_log.Meta{Lines: 3, Bytes: 42, Time: 5}, m)
 }

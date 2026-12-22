@@ -26,7 +26,7 @@ const (
 	pathHeadsV2 = "%s/api/v2/heads"
 )
 
-// PullView is an open pull request with the CI of its head commit: the twin
+// PullView is a pull request with the CI of its head commit: the twin
 // of the server's view.PullView.
 type PullView struct {
 	Repo         string `json:"repo"`
@@ -42,9 +42,11 @@ type PullView struct {
 	URL          string `json:"url,omitempty"`
 	CreatedAt    string `json:"created_at,omitempty"`
 	UpdatedAt    string `json:"updated_at,omitempty"`
-	// State is told by Pull only: open, or unknown when only its pipelines
-	// tell of it.
+	// State is open, closed or merged, or unknown when only its pipelines
+	// tell of it. Those of a list are open.
 	State string `json:"state,omitempty"`
+	// SyncedAt is when its forge last told of it.
+	SyncedAt string `json:"synced_at,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`

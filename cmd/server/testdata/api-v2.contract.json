@@ -294,6 +294,265 @@
         }
       }
     },
+    "/v2/flakes": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "workflow",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "type": "integer",
+            "default": 28
+          },
+          {
+            "name": "manual",
+            "in": "query",
+            "type": "boolean"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/FlakesReport"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/flakes/steps/{flaky_step_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "flaky_step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "type": "integer",
+            "default": 28
+          },
+          {
+            "name": "manual",
+            "in": "query",
+            "type": "boolean"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/FlakyStepReport"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/flakes/steps/{flaky_step_id}/brief": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "flaky_step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "type": "integer",
+            "default": 28
+          },
+          {
+            "name": "manual",
+            "in": "query",
+            "type": "boolean"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/FlakyStepBrief"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/flakes/steps/{flaky_step_id}/failures": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "flaky_step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "type": "integer",
+            "default": 28
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "manual",
+            "in": "query",
+            "type": "boolean"
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "type": "string",
+            "enum": [
+              "flake",
+              "real",
+              "unknown"
+            ]
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 50
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/FlakeFailurePage"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/heads": {
       "get": {
         "produces": [
@@ -2065,6 +2324,38 @@
         }
       }
     },
+    "FailedStep": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "real": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "unknown_failures": {
+          "type": "integer"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
     "FailedStepRef": {
       "type": "object",
       "properties": {
@@ -2076,6 +2367,502 @@
         },
         "name": {
           "type": "string"
+        }
+      }
+    },
+    "FlakeCause": {
+      "type": "object",
+      "properties": {
+        "example": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakeFailure"
+            }
+          ]
+        },
+        "excerpt": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/model.CauseLine"
+          }
+        },
+        "flakes": {
+          "type": "integer"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "FlakeFailure": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "cause": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepCause"
+            }
+          ]
+        },
+        "commit": {
+          "type": "string"
+        },
+        "failed": {
+          "$ref": "#/definitions/FlakeRunRef"
+        },
+        "failed_at": {
+          "type": "string"
+        },
+        "flaky_step_id": {
+          "type": "integer"
+        },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "passed": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakeRunRef"
+            }
+          ]
+        },
+        "passed_at": {
+          "type": "string"
+        },
+        "pull_request": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "run": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "FlakeFailurePage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakeFailure"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      }
+    },
+    "FlakeRunRef": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "FlakeStepRun": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "duration_s": {
+          "type": "integer"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "FlakesAsked": {
+      "type": "object",
+      "properties": {
+        "failure": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakeFailure"
+            }
+          ]
+        },
+        "flaky_step_id": {
+          "type": "integer"
+        },
+        "known_flake": {
+          "type": "boolean"
+        },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "FlakesReport": {
+      "type": "object",
+      "properties": {
+        "asked": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakesAsked"
+            }
+          ]
+        },
+        "counted_since": {
+          "type": "string"
+        },
+        "counting": {
+          "type": "boolean"
+        },
+        "from": {
+          "type": "string"
+        },
+        "history_from": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakeFailure"
+          }
+        },
+        "manual": {
+          "type": "boolean"
+        },
+        "never_flaked": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FailedStep"
+          }
+        },
+        "never_flaked_total": {
+          "type": "integer"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakyStep"
+          }
+        },
+        "steps_total": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "string"
+        },
+        "total": {
+          "$ref": "#/definitions/FlakesTotal"
+        },
+        "uncounted_pipelines": {
+          "type": "integer"
+        },
+        "weeks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakesWeek"
+          }
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "FlakesTotal": {
+      "type": "object",
+      "properties": {
+        "commits": {
+          "type": "integer"
+        },
+        "commits_rerun": {
+          "type": "integer"
+        },
+        "flakes": {
+          "type": "integer"
+        },
+        "flakes_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "pipelines_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "pipelines_known_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "real": {
+          "type": "integer"
+        },
+        "unknown_failures": {
+          "type": "integer"
+        },
+        "workflow_runs": {
+          "type": "integer"
+        },
+        "workflow_runs_known": {
+          "type": "integer"
+        }
+      }
+    },
+    "FlakesWeek": {
+      "type": "object",
+      "properties": {
+        "flakes": {
+          "type": "integer",
+          "x-nullable": true
+        },
+        "from": {
+          "type": "string"
+        },
+        "lost_s": {
+          "type": "integer",
+          "x-nullable": true
+        },
+        "pipelines": {
+          "type": "integer",
+          "x-nullable": true
+        },
+        "pipelines_hit": {
+          "type": "integer",
+          "x-nullable": true
+        },
+        "pipelines_known": {
+          "type": "integer",
+          "x-nullable": true
+        },
+        "pulls_hit": {
+          "type": "integer",
+          "x-nullable": true
+        }
+      }
+    },
+    "FlakyStep": {
+      "type": "object",
+      "properties": {
+        "flakes": {
+          "type": "integer"
+        },
+        "flakes_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "id": {
+          "type": "integer"
+        },
+        "last_flake_at": {
+          "type": "string"
+        },
+        "lost_s": {
+          "type": "integer"
+        },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "pulls_hit": {
+          "type": "integer"
+        },
+        "real": {
+          "type": "integer"
+        },
+        "real_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "runs_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "unknown_failures": {
+          "type": "integer"
+        },
+        "unknown_runs": {
+          "type": "integer"
+        },
+        "unknown_runs_day": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "x-nullable-items": true
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "FlakyStepBrief": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "FlakyStepReport": {
+      "type": "object",
+      "properties": {
+        "causes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakeCause"
+          }
+        },
+        "counted_since": {
+          "type": "string"
+        },
+        "counting": {
+          "type": "boolean"
+        },
+        "first": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakeFailure"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "history_from": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakeFailure"
+          }
+        },
+        "manual": {
+          "type": "boolean"
+        },
+        "recent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FlakeStepRun"
+          }
+        },
+        "step": {
+          "$ref": "#/definitions/FlakyStep"
+        },
+        "to": {
+          "type": "string"
+        },
+        "uncounted_pipelines": {
+          "type": "integer"
+        },
+        "without_cause": {
+          "type": "integer"
         }
       }
     },
@@ -3040,6 +3827,9 @@
           "type": "string"
         },
         "state": {
+          "type": "string"
+        },
+        "synced_at": {
           "type": "string"
         },
         "target_branch": {
@@ -4101,6 +4891,17 @@
         },
         "superseded_by": {
           "type": "integer"
+        }
+      }
+    },
+    "model.CauseLine": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
         }
       }
     }

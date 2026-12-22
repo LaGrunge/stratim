@@ -18,7 +18,6 @@ import { parseSearch, stringifySearch } from '../search';
 import {
   etaLeft,
   forgeOf,
-  fullRepos,
   isFiltered,
   isOutside,
   isWhole,
@@ -240,9 +239,17 @@ describe('the URL', () => {
 
 describe('a list that is not whole', () => {
   it('tells its repositories by why, an unknown code as not listed', () => {
-    const errors = ['warming', 'stale', 'forge_unavailable', 'new_code'].map((code, i) => ({ repo: 'o/' + i, code }));
-    expect(listTroubles({ errors })).toEqual({ warming: ['o/0'], stale: ['o/1'], down: ['o/2', 'o/3'] });
-    expect(listTroubles(undefined)).toEqual({ warming: [], stale: [], down: [] });
+    const errors = ['warming', 'stale', 'forge_unavailable', 'new_code', 'inactive'].map((code, i) => ({
+      repo: 'o/' + i,
+      code,
+    }));
+    expect(listTroubles({ errors })).toEqual({
+      warming: ['o/0'],
+      stale: ['o/1'],
+      inactive: ['o/4'],
+      down: ['o/2', 'o/3'],
+    });
+    expect(listTroubles(undefined)).toEqual({ warming: [], stale: [], inactive: [], down: [] });
   });
 
   it('is whole when only read a while ago', () => {
@@ -250,6 +257,7 @@ describe('a list that is not whole', () => {
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'stale' }] })).toBe(true);
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'warming' }] })).toBe(false);
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'forge_unavailable' }] })).toBe(false);
+    expect(isWhole({ errors: [{ repo: 'o/r', code: 'inactive' }] })).toBe(false);
   });
 });
 
@@ -272,12 +280,6 @@ it('names the forge of repositories by their own pull requests only', () => {
   expect(forgeOf(l, ['o/a', 'o/b'])).toBeUndefined();
   expect(forgeOf(l, ['o/a', 'o/none'])).toBeUndefined();
   expect(forgeOf(l, ['o/c'])).toBeUndefined();
-});
-
-it('knows a repository of which the server may keep no more', () => {
-  const many = (n: number) => pullItems(Array.from({ length: n }, (_, i) => pull(i, 'green')));
-  expect(fullRepos(many(299))).toEqual([]);
-  expect(fullRepos(many(300))).toEqual(['o/engine']);
 });
 
 it('asks for a repository by itself when it is not of the scope', () => {

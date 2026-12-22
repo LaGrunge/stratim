@@ -297,6 +297,10 @@ func (c Causes) of(s *model.Step) *CauseView {
 	if cause == nil || !summary.Failed(s.State) {
 		return nil
 	}
+	return causeView(cause)
+}
+
+func causeView(cause *model.StepCause) *CauseView {
 	return &CauseView{
 		Kind: cause.Kind, Title: cause.Title, Line: cause.Line, Confidence: cause.Confidence, Untrusted: true,
 	}

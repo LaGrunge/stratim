@@ -39,6 +39,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -73,6 +74,14 @@ const (
 
 	// The longest error kept of a job, in bytes.
 	maxErrorLen = 1000
+
+	// A lease of a kind's own is renewed renewals times as long as it lasts.
+	renewals = 3
+	// How a job of such a kind ended is told the store again, after a wait of
+	// settleWait growing to settleWaitMax, for settleFor.
+	settleWait    = 500 * time.Millisecond
+	settleWaitMax = 5 * time.Second
+	settleFor     = 5 * time.Minute
 
 	// How long a stopping server waits for the jobs it stopped after the
 	// drain: one that ignores its context is left to its lease.
@@ -141,6 +150,18 @@ type KindOptions struct {
 	// MaxRetry.
 	FirstRetry time.Duration
 	MaxRetry   time.Duration
+	// AtOnce is how many jobs of the kind a server runs at once, as many as
+	// it has workers if 0: the others stay queued, no run of theirs counted.
+	// The lease of a job of a kind with a limit is of its own Timeout, and
+	// one whose lease expired goes before those queued: it is found however
+	// many are.
+	AtOnce int
+	// Lease, for a kind with a limit, is how long a job outlives the server
+	// that ran it before another runs it again: renewed while it runs, and
+	// how it ended is told again when the store does not take it. A run that
+	// loses its lease is stopped; one that goes on past its Timeout and a Lease
+	// loses it. 0 for one lease of the whole Timeout.
+	Lease time.Duration
 }
 
 // Options tune a Runner; zero values take the defaults.
@@ -162,9 +183,13 @@ type Options struct {
 type Enqueuer interface {
 	// Enqueue stores a job of the kind with the key and payload, run
 	// after the delay; false if a job of the kind and key is stored
-	// already.
+	// already. With a negative delay it goes before those queued less than
+	// that ago.
 	Enqueue(kind, key string, payload any, delay time.Duration) (bool, error)
 }
+
+// errLeaseLost stops a run whose job another may run by now.
+var errLeaseLost = errors.New("jobs: the lease of the job was lost")
 
 // errDrained stops the jobs still running when the drain is over.
 var errDrained = errors.New("jobs: the server stops")
@@ -224,12 +249,16 @@ type Runner struct {
 	drain   time.Duration
 	now     func() time.Time
 
-	mu      sync.Mutex
-	kinds   map[string]kind
+	mu    sync.Mutex
+	kinds map[string]kind
+	// names are the kinds without a limit of their own, limited the others
 	names   []string
+	limited []string
+	// taken counts the jobs of the limited kinds that are run now
+	taken   map[string]int
 	running bool
 	// lease is how long a claim holds: the longest timeout of the kinds
-	// handled, and a margin
+	// without a limit, and a margin
 	lease time.Duration
 
 	kick    chan struct{}
@@ -254,6 +283,7 @@ func New(s store.JobStore, opts Options) (*Runner, error) {
 		drain:   opts.Drain,
 		now:     opts.Now,
 		kinds:   make(map[string]kind),
+		taken:   make(map[string]int),
 		kick:    make(chan struct{}, 1),
 		metrics: m,
 	}
@@ -300,16 +330,25 @@ func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
 	if opts.WaitFor <= 0 {
 		opts.WaitFor = defaultWaitFor
 	}
+	if opts.Lease > 0 && opts.AtOnce <= 0 {
+		return fmt.Errorf("jobs: kind %q: a lease of its own is for a kind with a limit", name)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.running {
 		return ErrRunning
 	}
 	if _, ok := r.kinds[name]; !ok {
-		r.names = append(r.names, name)
+		if opts.AtOnce > 0 {
+			r.limited = append(r.limited, name)
+		} else {
+			r.names = append(r.names, name)
+		}
 	}
 	r.kinds[name] = kind{handler: h, opts: opts}
-	r.lease = max(r.lease, opts.Timeout+leaseMargin)
+	if opts.AtOnce <= 0 {
+		r.lease = max(r.lease, opts.Timeout+leaseMargin)
+	}
 	return nil
 }
 
@@ -355,7 +394,6 @@ func (r *Runner) Kick() {
 func (r *Runner) Run(ctx context.Context) {
 	r.mu.Lock()
 	r.running = true
-	names := append([]string(nil), r.names...)
 	r.mu.Unlock()
 
 	poll := time.NewTicker(r.poll)
@@ -369,9 +407,7 @@ func (r *Runner) Run(ctx context.Context) {
 
 	r.purge()
 	for {
-		if len(names) > 0 {
-			r.dispatch(ctx, work, names)
-		}
+		r.dispatch(ctx, work)
 		select {
 		case <-ctx.Done():
 			drained := make(chan struct{})
@@ -401,47 +437,79 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
-// dispatch takes as many jobs due as there are free workers and runs them.
-func (r *Runner) dispatch(ctx, work context.Context, names []string) {
-	for ctx.Err() == nil {
-		n := 0
-	take:
-		for n < r.workers {
-			select {
-			case <-r.free:
-				n++
-			default:
-				break take
-			}
+// dispatch takes as many jobs due as there are free workers and runs them:
+// first those of the kinds with a limit, which leave workers to the others.
+func (r *Runner) dispatch(ctx, work context.Context) {
+	for _, name := range r.limited {
+		r.mu.Lock()
+		opts, left := r.kinds[name].opts, r.kinds[name].opts.AtOnce-r.taken[name]
+		r.mu.Unlock()
+		if ctx.Err() == nil {
+			r.claim(work, []string{name}, opts.lease(), left, true)
 		}
-		if n == 0 {
-			return
-		}
-		now := r.now()
-		jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(r.lease).UnixMilli(), n)
-		if err != nil {
-			r.metrics.claimErrors.Inc()
-			log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
-		}
-		for i := len(jobs); i < n; i++ {
-			r.free <- struct{}{}
-		}
-		for _, job := range jobs {
-			r.wg.Add(1)
-			go func() {
-				defer func() {
-					r.free <- struct{}{}
-					// a worker free: more may be due
-					r.Kick()
-					r.wg.Done()
-				}()
-				r.run(work, job)
-			}()
-		}
-		if err != nil || len(jobs) < n {
+	}
+	for ctx.Err() == nil && len(r.names) > 0 {
+		if !r.claim(work, r.names, r.lease, r.workers, false) {
 			return
 		}
 	}
+}
+
+// lease is how long a claim of a job of a kind with a limit holds.
+func (o KindOptions) lease() time.Duration {
+	if o.Lease > 0 {
+		return o.Lease
+	}
+	return o.Timeout + leaseMargin
+}
+
+// claim takes at most limit jobs due of the kinds, as far as workers are
+// free, and runs them: false when no more are to be taken. With expiredFirst
+// those whose lease expired go before those queued.
+func (r *Runner) claim(work context.Context, names []string, lease time.Duration, limit int, expiredFirst bool) bool {
+	n := 0
+take:
+	for n < limit {
+		select {
+		case <-r.free:
+			n++
+		default:
+			break take
+		}
+	}
+	if n == 0 {
+		return false
+	}
+	now := r.now()
+	jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(lease).UnixMilli(), n, expiredFirst)
+	if err != nil {
+		r.metrics.claimErrors.Inc()
+		log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
+	}
+	for i := len(jobs); i < n; i++ {
+		r.free <- struct{}{}
+	}
+	r.mu.Lock()
+	for _, job := range jobs {
+		r.taken[job.Kind]++
+	}
+	r.mu.Unlock()
+	for _, job := range jobs {
+		r.wg.Add(1)
+		go func() {
+			defer func() {
+				r.mu.Lock()
+				r.taken[job.Kind]--
+				r.mu.Unlock()
+				r.free <- struct{}{}
+				// a worker free: more may be due
+				r.Kick()
+				r.wg.Done()
+			}()
+			r.run(work, job)
+		}()
+	}
+	return err == nil && len(jobs) == n
 }
 
 // run runs a job and settles it: deleted when done, given up, or put back
@@ -454,6 +522,7 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	start := r.now()
 	var err error
 	ran := false
+	settling := func() {}
 	switch {
 	case !ok:
 		// claimed by kind, so a store comparing kinds otherwise: looked at
@@ -466,32 +535,44 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	default:
 		ran = true
 		ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
+		if k.opts.Lease > 0 {
+			var lost context.CancelCauseFunc
+			ctx, lost = context.WithCancelCause(ctx)
+			var release func()
+			settling, release = r.hold(ctx, job, k.opts, lost)
+			defer release()
+		}
 		err = call(ctx, k.handler, Job{
 			Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts, Failures: job.Failures,
 		})
+		settling()
 		cancel()
 	}
 	now := r.now()
 
 	outcome := "done"
 	failures := job.Failures
-	var held bool
-	var settleErr error
+	var settle func() (bool, error)
 	var perm permanent
 	var wait notYet
+	retryAt := func(at time.Time) func() (bool, error) {
+		return func() (bool, error) {
+			return r.store.JobRetry(job, at.UnixMilli(), now.UnixMilli(), failures, reason(err))
+		}
+	}
 	switch {
 	case err == nil:
-		held, settleErr = r.store.JobDone(job)
+		settle = func() (bool, error) { return r.store.JobDone(job) }
 	case !ok:
 		outcome = "unhandled"
-		held, settleErr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now.Add(unhandledDelay))
 	case work.Err() != nil:
 		// the server stops: the next runs it again at once
 		outcome = "stopped"
-		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now)
 	case errors.As(err, &wait) && now.Sub(time.UnixMilli(job.Created)) < k.opts.WaitFor:
 		outcome = "waiting"
-		held, settleErr = r.store.JobRetry(job, now.Add(k.opts.FirstRetry).UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now.Add(k.opts.FirstRetry))
 	default:
 		if ran {
 			failures++
@@ -501,12 +582,15 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 		}
 		if errors.As(err, &perm) || failures >= k.opts.MaxAttempts {
 			outcome = "failed"
-			held, settleErr = r.store.JobFail(job, now.UnixMilli(), failures, reason(err))
+			settle = func() (bool, error) { return r.store.JobFail(job, now.UnixMilli(), failures, reason(err)) }
 			break
 		}
 		outcome = "retry"
-		next := now.Add(retryDelay(k.opts, failures))
-		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now.Add(retryDelay(k.opts, failures)))
+	}
+	held, settleErr := settle()
+	if k.opts.Lease > 0 {
+		held, settleErr = settleAgain(work, settle, held, settleErr)
 	}
 	r.metrics.runsTotal.WithLabelValues(job.Kind, outcome).Inc()
 	r.metrics.runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
@@ -526,6 +610,78 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	case outcome == "waiting":
 		logger.Debug().Err(err).Msg("jobs: job waits for what it follows")
 	}
+}
+
+// hold renews the lease of the job until release is called, and calls lost once
+// another took the job, or may have: the lease ran out, whether or not the
+// store answers. It renews it for the timeout of the kind and a lease more, so
+// that a handler deaf to its context does not hold the job for ever, and, once
+// settling is called, as long as how the job ended is not told the store.
+func (r *Runner) hold(ctx context.Context, job *model.Job, opts KindOptions, lost context.CancelCauseFunc) (settling, release func()) {
+	lease := opts.Lease
+	attempt := *job
+	end := r.now().Add(opts.Timeout + lease)
+	var ended atomic.Bool
+	expiry := time.AfterFunc(time.UnixMilli(attempt.RunAt).Sub(r.now()), func() { lost(errLeaseLost) })
+	// a run told to stop holds its job until it did
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(lease / renewals)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			next := r.now().Add(lease)
+			if !ended.Load() && r.now().After(end) {
+				continue
+			}
+			held, err := r.renew(ctx, &attempt, next, lease/renewals)
+			switch {
+			case ctx.Err() != nil:
+				return
+			case err != nil:
+				log.Warn().Err(err).Str("kind", attempt.Kind).Str("key", attempt.Key).Msg("jobs: cannot renew the lease of a job")
+			case !held:
+				lost(errLeaseLost)
+				return
+			default:
+				expiry.Reset(next.Sub(r.now()))
+			}
+		}
+	}()
+	return func() { ended.Store(true) }, func() {
+		cancel(nil)
+		<-stopped
+		expiry.Stop()
+		lost(nil)
+	}
+}
+
+// renew leases the job until then, given up after wait: the next is due.
+func (r *Runner) renew(ctx context.Context, job *model.Job, until time.Time, wait time.Duration) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	return r.store.JobRenew(ctx, job, until.UnixMilli())
+}
+
+// settleAgain settles a job again as long as the store fails to, until work
+// ends: its place and its key are not held until the lease runs out.
+func settleAgain(work context.Context, settle func() (bool, error), held bool, err error) (bool, error) {
+	wait := settleWait
+	for until := time.Now().Add(settleFor); err != nil && time.Now().Before(until); wait = min(wait+wait, settleWaitMax) {
+		select {
+		case <-work.Done():
+			return held, err
+		case <-time.After(wait):
+		}
+		held, err = settle()
+	}
+	return held, err
 }
 
 // call runs h, a panic made an error.

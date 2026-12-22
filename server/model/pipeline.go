@@ -77,6 +77,10 @@ type Pipeline struct {
 	// its clock, for the event of the end; zero when it did not, or it is
 	// not known. It is not stored.
 	EndedAt time.Time `json:"-" xorm:"-"`
+	// PullUpdatedAt is when the pull request of a webhook was last updated, by
+	// the forge's clock, unix seconds; zero when the webhook does not tell. It
+	// is not stored.
+	PullUpdatedAt int64 `json:"-" xorm:"-"`
 
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`

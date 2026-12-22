@@ -50,6 +50,12 @@ export function PullPage() {
   return <Pull d={data} owner={owner} repo={repo} />;
 }
 
+/** What was to be done with the commits of one no longer open; of the others it wants to merge them. */
+const INTENT: Record<string, string> = { closed: 'wanted to merge', merged: 'merged', unknown: 'wanted to merge' };
+
+/** What the state of a pull request no longer open says. */
+const ENDED: Record<string, string> = { closed: 'Closed', merged: 'Merged', unknown: 'Not open' };
+
 /** The newest attempt of the head commit: what CI says now. */
 function latestOf(d: PullDetail): Pipeline | undefined {
   const head = d.commits.find((c) => c.is_head);
@@ -99,6 +105,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
     });
   useShortcuts({ r: () => void restart(), p: openPipeline, c: openCause });
 
+  const ended = p.state ? ENDED[p.state] : undefined;
   const kind = latest ? kindOf(latest.status) : 'pend';
   const commits = d.commits.filter((c) => c.attempts.length || c.is_head);
   const pipelines = d.commits.flatMap((c) => c.attempts.map((a) => ({ a, c }))).reverse();
@@ -148,8 +155,8 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
         )}
       </div>
       <div className="meta">
-        <span className={'state ' + (p.state === 'unknown' ? 'gone' : p.draft ? 'draft' : 'open')}>
-          {p.state === 'unknown' ? 'Not open' : p.draft ? 'Draft' : 'Open'}
+        <span className={'state ' + (ended ? 'gone' : p.draft ? 'draft' : 'open')} data-testid="pull-state">
+          {ended ?? (p.draft ? 'Draft' : 'Open')}
         </span>
         {p.author && (
           <b className="by">
@@ -158,7 +165,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
           </b>
         )}
         <span>
-          wants to merge {commits.length} commit{commits.length === 1 ? '' : 's'}
+          {INTENT[p.state ?? ''] ?? 'wants to merge'} {commits.length} commit{commits.length === 1 ? '' : 's'}
           {p.target_branch && (
             <>
               {' '}

@@ -24,6 +24,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
@@ -334,6 +335,67 @@ func TestUpdateStepStatus(t *testing.T) {
 		s.AssertCalled(t, "StepReport", mock.Anything, model.StatusRunning)
 	})
 
+	// The end made again after the cancel failed: the cancel is tried again,
+	// not for a step something else ended.
+	t.Run("FailureCancelToldAgain", func(t *testing.T) {
+		t.Parallel()
+		away := errors.New("store unavailable")
+		s := mocks.NewMockStore(t)
+		s.On("GetPipeline", int64(7)).Return(nil, away).Once()
+		step := &model.Step{State: model.StatusFailure, Started: 42, Finished: 100, ExitCode: 1, PipelineID: 7, Failure: model.FailureCancel}
+		state := rpc.StepState{Exited: true, Finished: 100, ExitCode: 1}
+		assert.ErrorIs(t, UpdateStepStatus(t.Context(), s, WorkflowEnd{}, step, state), away)
+
+		// no call of the store is expected any more
+		for name, change := range map[string]func(*model.Step, *rpc.StepState){
+			"killed meanwhile":  func(step *model.Step, _ *rpc.StepState) { step.State = model.StatusKilled },
+			"ended before":      func(step *model.Step, _ *rpc.StepState) { step.Finished = 99 },
+			"another exit code": func(step *model.Step, _ *rpc.StepState) { step.ExitCode = 2 },
+			"canceled":          func(step *model.Step, state *rpc.StepState) { state.Canceled = true },
+			"not an end":        func(_ *model.Step, state *rpc.StepState) { state.Exited = false },
+			"failure: fail":     func(step *model.Step, _ *rpc.StepState) { step.Failure = model.FailureFail },
+			"failure: ignore":   func(step *model.Step, _ *rpc.StepState) { step.Failure = model.FailureIgnore },
+		} {
+			step, state := *step, state
+			change(&step, &state)
+			err := UpdateStepStatus(t.Context(), s, WorkflowEnd{}, &step, state)
+			assert.ErrorContains(t, err, "does not expect rpc state updates", name)
+		}
+	})
+
+	// The cancel this step made was written, what follows it not: it is done
+	// now, the finalizers left to run. Nothing is, of another's cancel.
+	t.Run("FailureCancelStoppedHalfway", func(t *testing.T) {
+		step := &model.Step{Name: "build", State: model.StatusFailure, Started: 42, Finished: 100, ExitCode: 1, PipelineID: 7, Failure: model.FailureCancel}
+		state := rpc.StepState{Exited: true, Finished: 100, ExitCode: 1}
+		canceled := &model.Pipeline{ID: 7, RepoID: 3, Status: model.StatusKilled, CancelInfo: &model.CancelInfo{CanceledByStep: "build"}}
+		workflows := []*model.Workflow{{ID: 2, PipelineID: 7, State: model.StatusRunning}, {ID: 5, PipelineID: 7, State: model.StatusPending}}
+		away := errors.New("store unavailable")
+
+		s := mocks.NewMockStore(t)
+		s.EXPECT().GetPipeline(int64(7)).RunAndReturn(func(int64) (*model.Pipeline, error) {
+			p := *canceled
+			return &p, nil
+		})
+		s.EXPECT().GetRepo(int64(3)).Return(&model.Repo{ID: 3}, nil)
+		s.EXPECT().WorkflowGetTree(mock.Anything).Return(workflows, nil)
+		s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil)
+		s.EXPECT().WorkflowSkip(mock.MatchedBy(func(w *model.Workflow) bool { return w.ID == 5 })).Return(false, away).Once()
+		s.EXPECT().WorkflowSkip(mock.MatchedBy(func(w *model.Workflow) bool { return w.ID == 5 })).Return(true, nil).Once()
+		scheduler := scheduler_mocks.NewMockScheduler(t)
+		scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2", "5"}, false).Return([]string{"2"}, nil).Twice()
+		scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Twice()
+		withScheduler(t, scheduler)
+
+		assert.ErrorIs(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state), away, "told again until all is stopped")
+		assert.NoError(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state))
+
+		canceled.CancelInfo = &model.CancelInfo{CanceledByUser: "octocat"}
+		assert.NoError(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state))
+		canceled.CancelInfo, workflows[0].State, workflows[1].State = &model.CancelInfo{CanceledByStep: "build"}, model.StatusKilled, model.StatusSkipped
+		assert.NoError(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state), "all ended")
+	})
+
 	t.Run("Skipped", func(t *testing.T) {
 		t.Parallel()
 
@@ -444,7 +506,7 @@ func TestUpdateStepToStatusSkipped(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.False(t, won, "its agent ended it meanwhile")
-		assert.Equal(t, model.StatusSuccess, step.State)
+		assert.Equal(t, model.StatusKilled, step.State)
 		assert.Equal(t, int64(100), step.Finished)
 	})
 }

@@ -42,6 +42,24 @@ func (s storage) GetPipelineNumber(repo *model.Repo, num int64) (*model.Pipeline
 	).Get(pipeline))
 }
 
+// pipelinesBatch are the ids of one statement.
+const pipelinesBatch = 500
+
+// PipelinesKept tells which of the pipelines with the ids are not deleted.
+func (s storage) PipelinesKept(ids ...int64) (map[int64]bool, error) {
+	kept := make(map[int64]bool, len(ids))
+	for batch := range slices.Chunk(ids, pipelinesBatch) {
+		var found []int64
+		if err := s.engine.Table("pipelines").In("id", batch).Cols("id").Find(&found); err != nil {
+			return nil, err
+		}
+		for _, id := range found {
+			kept[id] = true
+		}
+	}
+	return kept, nil
+}
+
 func (s storage) GetPipelineBadge(repo *model.Repo, branch string, events []model.WebhookEvent) (*model.Pipeline, error) {
 	pipeline := new(model.Pipeline)
 	return pipeline, wrapGet(s.engine.

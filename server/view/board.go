@@ -49,6 +49,9 @@ const (
 	boardIdle = 10 * time.Minute
 	// At most boardReaders repos are read again at once.
 	boardReaders = 4
+	// The pull requests of boardWarm active repos at most are read when the
+	// board starts.
+	boardWarm = 200
 	// A subscription ended as too slow is made again after boardBackoff,
 	// twice as long each time in a row, boardBackoffMax at most.
 	boardBackoff    = time.Second
@@ -62,7 +65,6 @@ const (
 type Board struct {
 	hub     *events.Hub
 	st      store.Store
-	src     *PullSource
 	settle  time.Duration
 	refresh time.Duration
 	hot     time.Duration
@@ -123,11 +125,11 @@ type boardEntry struct {
 	heads kept[[]headRow]
 }
 
-// NewBoard makes a board of the events of the hub, reading the store and
-// the open pull requests of src; it keeps nothing until Start.
-func NewBoard(hub *events.Hub, st store.Store, src *PullSource) *Board {
+// NewBoard makes a board of the events of the hub, reading the store; it
+// keeps nothing until Start.
+func NewBoard(hub *events.Hub, st store.Store) *Board {
 	return &Board{
-		hub: hub, st: st, src: src, settle: boardSettle, refresh: boardRefresh, hot: boardHot,
+		hub: hub, st: st, settle: boardSettle, refresh: boardRefresh, hot: boardHot,
 		stale: boardStale, lag: boardLag, idle: boardIdle, backoff: boardBackoff, now: time.Now,
 		repos: make(map[int64]*boardEntry), dirty: make(map[int64]bool), kick: make(chan struct{}, 1),
 		trees: make(map[int64]*treeEntry), dirtyTrees: make(map[int64]bool), maxTreeSteps: treeSteps,
@@ -135,11 +137,53 @@ func NewBoard(hub *events.Hub, st store.Store, src *PullSource) *Board {
 }
 
 // Start takes the events of the hub and reads the rows of the repos they
-// change again, until ctx ends.
+// change again, until ctx ends. It reads the pull requests of the active
+// repos first, for the first request to find them.
 func (b *Board) Start(ctx context.Context) {
 	sub := b.subscribe()
 	b.wg.Go(func() { b.take(ctx, sub) })
 	b.wg.Go(func() { b.work(ctx) })
+	b.wg.Go(func() { b.warm(ctx) })
+}
+
+// warm reads the pull requests of the active repos, as if asked for now.
+func (b *Board) warm(ctx context.Context) {
+	repos, err := b.st.RepoListAll(true, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: boardWarm}})
+	if err != nil {
+		log.Error().Err(err).Msg("view: cannot list the repos to read the pull requests of")
+		return
+	}
+	reads := make([]func(), 0, len(repos))
+	for _, repo := range repos {
+		reads = append(reads, func() {
+			defer recoverRead("the board", repo.ID)
+			if _, _, err := b.pullsOf(b.st, repo); err != nil {
+				log.Warn().Err(err).Int64("repo", repo.ID).Msg("view: cannot read the pull requests of a repo")
+			}
+		})
+	}
+	runAll(ctx, reads)
+}
+
+// runAll runs the reads, boardReaders at once, until ctx ends.
+func runAll(ctx context.Context, reads []func()) {
+	next := make(chan func(), len(reads))
+	for _, read := range reads {
+		next <- read
+	}
+	close(next)
+	var wg sync.WaitGroup
+	for range boardReaders {
+		wg.Go(func() {
+			for read := range next {
+				if ctx.Err() != nil {
+					return
+				}
+				read()
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // Wait waits for the board's reads to end, once the context of Start
@@ -218,7 +262,7 @@ func (b *Board) take(ctx context.Context, sub *events.Subscription) {
 }
 
 // Changed makes the pull request rows of a repo stale, as a change without
-// an event does: its open pull requests read from the forge.
+// an event does: what its forge tells of them.
 func (b *Board) Changed(repoID int64) {
 	b.mu.Lock()
 	if e, ok := b.repos[repoID]; ok {
@@ -297,29 +341,17 @@ func (b *Board) age() {
 // read again too: its default branch may have changed.
 func (b *Board) readDirty(ctx context.Context) {
 	b.mu.Lock()
-	jobs := make(chan func(), len(b.dirty)+len(b.dirtyTrees))
+	reads := make([]func(), 0, len(b.dirty)+len(b.dirtyTrees))
 	for id := range b.dirty {
-		jobs <- func() { b.readAgain(id) }
+		reads = append(reads, func() { b.readAgain(id) })
 	}
 	for id := range b.dirtyTrees {
-		jobs <- func() { b.readTreeAgain(id) }
+		reads = append(reads, func() { b.readTreeAgain(id) })
 	}
 	clear(b.dirty)
 	clear(b.dirtyTrees)
 	b.mu.Unlock()
-	close(jobs)
-	var wg sync.WaitGroup
-	for range boardReaders {
-		wg.Go(func() {
-			for job := range jobs {
-				if ctx.Err() != nil {
-					return
-				}
-				job()
-			}
-		})
-	}
-	wg.Wait()
+	runAll(ctx, reads)
 }
 
 // readAgain reads again the rows kept of a repo.
@@ -370,10 +402,10 @@ func (b *Board) entry(repo *model.Repo) *boardEntry {
 
 // pullsOf are the rows of the open pull requests of a repo: those kept, or
 // read now and kept, with the newest event they have the changes of.
-// Without a board they are read of st and src, as of no event.
-func (b *Board) pullsOf(st store.Store, repo *model.Repo, src *PullSource) (*repoPulls, int64, error) {
+// Without a board they are read of st, as of no event.
+func (b *Board) pullsOf(st store.Store, repo *model.Repo) (*repoPulls, int64, error) {
 	if b == nil {
-		rows, _, err := readPulls(st, repo, src, b.treesOf(st))
+		rows, _, err := readPulls(st, repo, b.treesOf(st))
 		return rows, 0, err
 	}
 	return held(b, repo, "", func(e *boardEntry) *kept[*repoPulls] { return &e.pulls }, b.readPulls)
@@ -412,7 +444,7 @@ func held[T any](b *Board, repo *model.Repo, key string, of func(*boardEntry) *k
 
 func (b *Board) readPulls(repo *model.Repo) (*repoPulls, int64, error) {
 	return keep(b, repo, "pulls", "", func(e *boardEntry) *kept[*repoPulls] { return &e.pulls }, func() (*repoPulls, int64, error) {
-		return readPulls(b.st, repo, b.src, b.freshTrees())
+		return readPulls(b.st, repo, b.freshTrees())
 	})
 }
 

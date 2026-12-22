@@ -203,6 +203,10 @@ func (s storage) DeleteUser(user *model.User) error {
 			return fmt.Errorf("failed to delete bot tokens: %w", err)
 		}
 
+		if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.PullLimit)); err != nil {
+			return fmt.Errorf("failed to delete the limit of the user's token: %w", err)
+		}
+
 		return sess.Commit()
 	})
 }

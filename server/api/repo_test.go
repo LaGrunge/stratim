@@ -30,7 +30,9 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
@@ -313,6 +315,22 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 			manager.On("ForgeFromRepo", mock.Anything).Return(driver, nil)
 			server.Config.Services.Manager = manager
 			server.Config.Server.WebhookHost = "https://woodpecker.example"
+			// the pull requests of a repo that is another now are read at once
+			runner, err := jobs.New(s, jobs.Options{})
+			require.NoError(t, err)
+			reader := pulls.New(s, nil, nil)
+			require.NoError(t, reader.Register(runner, nil))
+			server.Config.Services.Pulls = reader
+			t.Cleanup(func() {
+				server.Config.Services.Pulls = nil
+				queued, err := s.JobsOfKind(pulls.JobKind)
+				require.NoError(t, err)
+				if test.remoteID.IsValid() {
+					assert.Len(t, queued, 1)
+				} else {
+					assert.Empty(t, queued)
+				}
+			})
 			driver.On("Repo", mock.Anything, mock.Anything, mock.Anything, repo.Owner, repo.Name).Return(from, test.lookupErr)
 
 			var oldSecret string
