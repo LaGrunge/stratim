@@ -26,7 +26,8 @@
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
 // access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
-// pull requests (200 in all) until a reset; POST /__fixture/stats?mode= sets
+// pull requests (200 in all) until a reset; POST /__fixture/merge?number=
+// merges one, with its event; POST /__fixture/stats?mode= sets
 // how far the statistics are counted, or makes them fail. whoami tells a CSRF
 // token, as for a session cookie:
 // a POST without it is refused (403).
@@ -52,7 +53,7 @@ import {
   SHAPES,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
-import { headList, pullDetail, pullList, setCrowd } from './pulls.ts';
+import { endPull, headList, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -86,6 +87,7 @@ function init() {
   restarts.clear();
   deny = false;
   setCrowd(0);
+  reopenPulls();
   statsMode = 'whole';
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
@@ -169,6 +171,29 @@ function emit(p: PipelineSummary, type: string, severity: string, extra: Partial
     ...extra,
   };
   p.event_id = ev.id;
+  send_(ev);
+}
+
+/** The event of a pull request of the engine's repository. */
+function pullEvent(number: number, state: string) {
+  const { repo, repo_id } = pipelines.get(LIVE_ID)!;
+  send_({
+    v: 1,
+    id: nextId++,
+    type: 'pr.updated',
+    severity: 'notice',
+    ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    repo_id,
+    repo,
+    pipeline_id: 0,
+    pipeline_number: 0,
+    pull: number,
+    status: state,
+    summary: `pull request #${number} changed: ${state}`,
+  });
+}
+
+function send_(ev: PipelineEvent) {
   const data = JSON.stringify(ev);
   events.push({ ev, data });
   if (events.length > 10_000) events.shift();
@@ -765,7 +790,15 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       req,
       res,
       200,
-      pullList([...pipelines.values()], scope, u.searchParams.get('author') ?? '', view, now, nextId - 1),
+      pullList(
+        [...pipelines.values()],
+        scope,
+        u.searchParams.get('author') ?? '',
+        view,
+        now,
+        nextId - 1,
+        u.searchParams.getAll('number').map(Number),
+      ),
     );
   }
   if ((m = /^\/api\/v2\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path))) {
@@ -916,6 +949,13 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/pulls' && req.method === 'POST') {
     setCrowd(Number(u.searchParams.get('crowd') ?? 190));
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/merge' && req.method === 'POST') {
+    const number = Number(u.searchParams.get('number'));
+    endPull(number);
+    pullEvent(number, 'merged');
     res.writeHead(204).end();
     return;
   }

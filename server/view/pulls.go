@@ -60,6 +60,8 @@ const (
 	MaxPullPipelines = 60
 	// MaxChipWorkflows are the workflows a row of the list tells of.
 	MaxChipWorkflows = 12
+	// MaxPullNumbers are the pull requests a list may be asked of by number.
+	MaxPullNumbers = 100
 	// A list reads pullsReaders repos at once.
 	pullsReaders = 8
 )
@@ -173,6 +175,9 @@ type PullQuery struct {
 	Repos []string
 	// Author is the forge login of an author; "" for every author.
 	Author string
+	// Numbers are those listed, MaxPullNumbers at most; none for all. One of
+	// them not listed is not open.
+	Numbers []int64
 }
 
 // repoPulls are the open pull requests of a repo with the newest pipelines
@@ -287,6 +292,9 @@ func pullSyncOf(st store.Store, repoID int64) (*model.PullSync, error) {
 // whose pull requests are not told, or not as they are now, is told in
 // Errors, the others still are.
 func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, error) {
+	if len(q.Numbers) > MaxPullNumbers {
+		return nil, Errorf(Invalid, "number: at most %d", MaxPullNumbers)
+	}
 	eventID, kept := s.Board.Seen()
 	if !kept {
 		eventID = s.head()
@@ -332,7 +340,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.head))
-			if q.Author == "" || r.pull.Author == q.Author {
+			if (q.Author == "" || r.pull.Author == q.Author) && (len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {
 				rows = append(rows, row{repo: repo, sync: rp.sync, causes: rp.causes, pullRow: r})
 			}
 		}

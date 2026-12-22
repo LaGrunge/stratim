@@ -116,13 +116,13 @@ export function idempotencyKey(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
-type Param = string | number | boolean | undefined | readonly string[];
+type Param = string | number | boolean | undefined | readonly (string | number)[];
 
 /** A query string; an array is a repeated parameter (repo=a&repo=b). */
 export function qs(params: Record<string, Param>): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (Array.isArray(v)) for (const x of v) p.append(k, x);
+    if (Array.isArray(v)) for (const x of v) p.append(k, String(x));
     else if (v !== undefined && v !== '') p.set(k, String(v));
   }
   const s = p.toString();
@@ -133,6 +133,8 @@ export function qs(params: Record<string, Param>): string {
 export interface PullsQuery {
   repo?: string[];
   author?: string;
+  /** only those with one of the numbers */
+  number?: number[];
 }
 
 /** The query of GET /api/v2/stats: no repo is the server's default, the user's own. */
@@ -163,8 +165,9 @@ const FORGE_DOWN_MS = 10_000;
 const PULLS_MS = 60_000;
 
 /**
- * How often the page of the open pull requests reads its list again: a merge,
- * a new title or a forge that answers again makes no event.
+ * How often the page of the open pull requests reads its list again besides
+ * the rows its events name: a forge that answers again makes no event, and
+ * there is none while the stream is down.
  */
 export function pullsEvery(list: PullList | undefined): number {
   return warming(list) ? WARMING_MS : list?.errors?.length ? FORGE_DOWN_MS : PULLS_MS;
@@ -378,8 +381,8 @@ export const q = {
       refetchInterval: running ? 3000 : false,
     }),
   /**
-   * Open pull requests: kept current by the event stream (read again a moment
-   * after a pipeline of a repository in scope changes), not on a revisit. A
+   * Open pull requests: kept current by the event stream (each is read again a
+   * moment after it or a pipeline of its head changes), not on a revisit. A
    * repository whose pull requests the server reads for the first time is
    * told as warming: asked again each second until it is not.
    */

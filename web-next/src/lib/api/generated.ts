@@ -1049,7 +1049,7 @@ export interface Paths {
   '/v2/pulls': {
     get: {
       path: never;
-      query: { repo?: string; author?: string };
+      query: { repo?: string; author?: string; number?: string };
       header: never;
       body: never;
       response: PullList;

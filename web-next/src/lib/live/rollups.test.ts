@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { expect, it, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { keys, pullsEvery } from '../api/client';
 import type { PipelineEvent } from '../api/types';
 import { event } from '../testing';
@@ -90,4 +90,42 @@ it('the list is read again each minute, sooner while it is not whole', () => {
     pullsEvery({ items: [], counts: {} as never, event_id: 1, errors: codes.map((code) => ({ repo: 'o/r', code })) });
   expect([pullsEvery(undefined), every()]).toEqual([60_000, 60_000]);
   expect([every('stale'), every('forge_unavailable'), every('stale', 'warming')]).toEqual([10_000, 10_000, 1000]);
+});
+
+it('leaves the rows of the lists on the screen to pulls.ts, and marks the others stale', async () => {
+  const qc = new QueryClient();
+  const list = { items: [], counts: {}, event_id: 1 };
+  const [shown, other] = [keys.pulls({ repo: ['o/r'] }), keys.pulls({ repo: ['o/r'], author: 'me' })];
+  for (const key of [shown, other]) qc.setQueryData(key, list);
+  const queryFn = vi.fn(() => Promise.resolve(list));
+  const off = new QueryObserver(qc, { queryKey: shown, queryFn, staleTime: Infinity }).subscribe(() => {});
+  const apply = vi.fn();
+  createRollupLive(
+    qc,
+    0,
+    (fn) => fn(),
+    () => Promise.resolve({ apply }),
+  ).apply([ev('pr.updated', 0)]);
+  await vi.waitFor(() => expect(apply).toHaveBeenCalledOnce());
+  expect(queryFn).not.toHaveBeenCalled();
+  expect([shown, other].map((k) => qc.getQueryState(k)!.isInvalidated)).toEqual([false, true]);
+  createRollupLive(
+    qc,
+    0,
+    (fn) => fn(),
+    () => Promise.reject(new Error('no such chunk')),
+  ).apply([ev('pr.updated', 0)]);
+  await vi.waitFor(() => expect(queryFn).toHaveBeenCalled());
+  off();
+});
+
+it('reads the details of a pull request that changed, and no heads', () => {
+  const qc = new QueryClient();
+  for (const n of [1, 2]) qc.setQueryData(keys.pull('o/r', n), detail('o/r', n));
+  qc.setQueryData(keys.heads([]), {});
+  createRollupLive(qc, 0, (fn) => fn()).apply([event(1, 'pr.updated', { pipeline_id: 0, pull: 2 })]);
+  const stale = [keys.pull('o/r', 1), keys.pull('o/r', 2), keys.heads([])].map(
+    (k) => qc.getQueryState(k)!.isInvalidated,
+  );
+  expect(stale).toEqual([false, true, false]);
 });

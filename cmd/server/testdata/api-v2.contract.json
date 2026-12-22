@@ -875,6 +875,11 @@
             "name": "author",
             "in": "query",
             "type": "string"
+          },
+          {
+            "name": "number",
+            "in": "query",
+            "type": "string"
           }
         ],
         "responses": {

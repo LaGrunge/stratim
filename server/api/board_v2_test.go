@@ -18,6 +18,8 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -211,4 +213,23 @@ func TestReposV2PermissionsAtOnce(t *testing.T) {
 		}
 	}
 	assert.Len(t, perms, 1, "one read of the permissions: %v", perms)
+}
+
+// TestPullsV2Numbers: a list asked for by number tells of those only, with the
+// counts of all; one of them that is not open is left out.
+func TestPullsV2Numbers(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	env.withBoard(t)
+	path := "/api/v2/pulls?repo=me/mine"
+	all := env.pulls(t, path)
+	require.Len(t, all.Items, 3)
+	some := fetchJSON[view.PullList](t, env, fmt.Sprintf("%s&number=%d,404&number=%d", path, all.Items[2].Number, all.Items[0].Number))
+	assert.Equal(t, []view.PullView{all.Items[0], all.Items[2]}, some.Items)
+	assert.Equal(t, all.Counts, some.Counts)
+	for _, bad := range []string{"x", "0", "-1", strings.Repeat("7,", view.MaxPullNumbers+1)} {
+		resp := env.fetch(t, path+"&number="+bad)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, bad)
+	}
 }

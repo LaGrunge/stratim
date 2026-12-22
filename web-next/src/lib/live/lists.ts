@@ -155,7 +155,7 @@ export function createListLive(deps: ListLiveDeps): ListLive {
       if (!cached.length) return;
       for (const ev of evs) {
         // the lists move at notice; the debug events of a focused pipeline are its page's
-        if (ev.severity === 'debug' || ev.severity === 'info') continue;
+        if (ev.severity === 'debug' || ev.severity === 'info' || !ev.pipeline_id) continue;
         let known = false;
         if (ev.type.startsWith('pipeline.')) {
           for (const [key, data] of cached) {

@@ -5982,7 +5982,7 @@ const docTemplate = `{
         },
         "/v2/pulls": {
             "get": {
-                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. author keeps those of one forge login; the counts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
+                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. author keeps those of one forge login, number those with one of the numbers; the\ncounts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
                 "produces": [
                     "application/json"
                 ],
@@ -6009,6 +6009,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "the forge login of an author",
                         "name": "author",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the numbers of the pull requests to list, 100 at most; may repeat or be separated by commas",
+                        "name": "number",
                         "in": "query"
                     }
                 ],
