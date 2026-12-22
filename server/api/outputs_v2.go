@@ -17,12 +17,14 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -45,7 +47,8 @@ func OutputsReader(public bool) gin.HandlerFunc {
 //
 //	@Summary		Get the outputs of a pipeline
 //	@Description	The files its steps declare to keep, each output with what became of it: of every attempt
-//	@Description	of the steps, by step and attempt.
+//	@Description	of the steps, by step and attempt. Those of the workflows that a restart of the failed ones took over
+//	@Description	are not among them: they are in the pipeline that reused of the pipeline tells.
 //	@Router			/v2/pipelines/{pipeline_id}/outputs [get]
 //	@Produce		json
 //	@Success		200	{object}	view.OutputsPage
@@ -189,7 +192,12 @@ func StepOutputFileV2(kept *outputs.Service) gin.HandlerFunc {
 			abortV2f(c, view.Unavailable, "the server keeps no outputs")
 			return
 		}
-		file, err := store.FromContext(c).FileSetFile(o.SetID, strings.TrimPrefix(c.Param("path"), "/"))
+		path, err := wildcardOf(c)
+		if err != nil {
+			writeV2Error(c, badRequest("path: %s", err))
+			return
+		}
+		file, err := store.FromContext(c).FileSetFile(o.SetID, path)
 		if err != nil {
 			writeV2Error(c, notFoundOr(err))
 			return
@@ -202,10 +210,14 @@ func StepOutputFileV2(kept *outputs.Service) gin.HandlerFunc {
 			c.Redirect(http.StatusFound, link)
 			return
 		case !errors.Is(err, blob.ErrUnsupported):
-			writeV2Error(c, err)
+			writeV2Error(c, contentError(err))
 			return
 		}
-		content := kept.Content(ctx, file)
+		content, err := kept.Open(ctx, file)
+		if err != nil {
+			writeV2Error(c, contentError(err))
+			return
+		}
 		defer content.Close()
 		c.Header("Cache-Control", "private, no-cache")
 		c.Header("Content-Type", outputs.ContentType)
@@ -213,7 +225,44 @@ func StepOutputFileV2(kept *outputs.Service) gin.HandlerFunc {
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("ETag", `"`+file.SHA256+`"`)
 		http.ServeContent(c.Writer, c.Request, "", time.Time{}, content)
+		if err := content.Err(); err != nil && ctx.Err() == nil {
+			// the client got less than it was told of
+			log.Error().Err(err).Int64("step", o.StepID).Str("output", o.Name).Str("path", path).Msg("outputs: a file could not be read to its end")
+		}
 	}
+}
+
+// storeRetryAfter is when to ask again for a file that the blob store did not
+// give.
+const storeRetryAfter = 10 * time.Second
+
+// contentError is why a file cannot be sent.
+func contentError(err error) error {
+	switch {
+	case errors.Is(err, outputs.ErrLost):
+		return view.Errorf(view.NotFound, "%s", err)
+	case errors.Is(err, blob.ErrTemporary):
+		log.Error().Err(err).Msg("outputs: the blob store cannot be read now")
+		e := view.Errorf(view.Unavailable, "the store of the files cannot be read now")
+		e.RetryAfter = storeRetryAfter
+		return e
+	}
+	return err
+}
+
+// wildcardOf is what the last part of the route, "*...", has of the path of the
+// request, without the slash before it. Gin gives it as if it were of a query,
+// with a space for each "+", if anything in the path is escaped.
+func wildcardOf(c *gin.Context) (string, error) {
+	rest := c.Request.URL.EscapedPath()
+	for range strings.Count(c.FullPath(), "/") {
+		_, after, found := strings.Cut(rest, "/")
+		if !found {
+			return "", errors.New("too short")
+		}
+		rest = after
+	}
+	return url.PathUnescape(rest)
 }
 
 func writeOutputs(c *gin.Context, rows []*model.StepOutput) {

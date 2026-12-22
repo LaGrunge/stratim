@@ -17,16 +17,23 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,7 +48,28 @@ import (
 // outputsV2Env serves the outputs of the steps of a stepsV2Env.
 type outputsV2Env struct {
 	*stepsV2Env
-	blobs blob.Store
+	// blobs fail with away, if it is set.
+	blobs *awayStore
+}
+
+// awayStore is a store that can be away, or gone in the middle of a file.
+type awayStore struct {
+	blob.Store
+	away, midway error
+}
+
+func (s *awayStore) Get(ctx context.Context, key string, rng blob.Range) (io.ReadCloser, blob.Info, error) {
+	if s.away != nil {
+		return nil, blob.Info{}, s.away
+	}
+	r, info, err := s.Store.Get(ctx, key, rng)
+	if err == nil && s.midway != nil {
+		return struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(io.LimitReader(r, 3), iotest.ErrReader(s.midway)), r}, info, nil
+	}
+	return r, info, err
 }
 
 func newOutputsV2Env(t *testing.T, public bool) *outputsV2Env {
@@ -49,10 +77,11 @@ func newOutputsV2Env(t *testing.T, public bool) *outputsV2Env {
 	dir, err := file.New(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { dir.Close() })
-	env.blobs = dir
-	kept, err := outputs.New(env.store, env.store, dir, outputs.Options{MaxStep: 1, MaxFile: 1, MaxFiles: 1, Keep: time.Hour, ReadTimeout: time.Second})
+	env.blobs = &awayStore{Store: dir}
+	kept, err := outputs.New(env.store, env.store, env.blobs, outputs.Options{MaxStep: 1, MaxFile: 1, MaxFiles: 1, Keep: time.Hour, ReadTimeout: time.Second})
 	require.NoError(t, err)
 	e := gin.New()
+	e.UseRawPath = true // as the router has it
 	e.Use(apiv2.Middleware("/api/v2/"), func(c *gin.Context) {
 		c.Set("store", env.store)
 		if c.GetHeader("X-Test-User") != "" {
@@ -79,17 +108,19 @@ func (env *outputsV2Env) keep(t *testing.T, step *model.Step, name string, keep 
 	if len(paths) == 0 {
 		return
 	}
+	id, err := blob.ID(t.Context(), env.blobs)
+	require.NoError(t, err)
 	r := &model.OutputResult{Name: name, State: model.OutputKept, Digest: "d"}
 	for _, p := range paths {
 		key := fmt.Sprintf("outputs/%d-%x", step.ID, name+p)
 		written, err := env.blobs.Put(t.Context(), key, strings.NewReader(p), int64(len(p)), blob.PutOptions{})
 		require.NoError(t, err)
 		require.NoError(t, env.store.BlobsCreate([]*model.Blob{{
-			Key: key, SHA256: written.SHA256, Size: written.Size, RepoID: 1, State: model.BlobStored,
-		}}))
+			Key: key, SHA256: written.SHA256, Size: written.Size, RepoID: 1, StoreID: id, StepID: step.ID, State: model.BlobStored,
+		}}, model.BlobLimit{Files: 100, Size: 10000}))
 		r.Files = append(r.Files, model.OutputFile{Path: p, SHA256: written.SHA256, Size: written.Size, Mode: 0o644})
 	}
-	missing, err := env.store.OutputsPublish(t.Context(), model.BlobScope{RepoID: 1, AnyRepo: true}, step.ID, 1, []*model.OutputResult{r}, time.Now().Unix())
+	missing, err := env.store.OutputsPublish(t.Context(), model.BlobScope{StoreID: id, RepoID: 1, AnyRepo: true}, step.ID, 1, []*model.OutputResult{r}, time.Now().Unix())
 	require.NoError(t, err)
 	require.Empty(t, missing)
 }
@@ -211,4 +242,87 @@ func TestOutputsV2Access(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A file is the one of the path that was asked for, however that is escaped.
+func TestOutputFileV2Paths(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	paths := []string{"x+y,1.deb", "x y,1.deb", "a+b", "a b", "100%.log", "100%25.log", "f(1)/[x]/?#&=;.log", "dir/ä+.log"}
+	env.keep(t, env.mine, "packages", time.Hour, paths...)
+	for _, path := range paths {
+		parts := strings.Split(path, "/")
+		for i := range parts {
+			parts[i] = url.PathEscape(parts[i])
+		}
+		every := ""
+		for _, b := range []byte(path) {
+			every += fmt.Sprintf("%%%02X", b)
+		}
+		for _, escaped := range []string{strings.Join(parts, "/"), url.PathEscape(path), every, (&url.URL{Path: path}).EscapedPath()} {
+			status, body := env.get(t, fmt.Sprintf("steps/%d/outputs/packages/files/%s", env.mine.ID, escaped), true)
+			assert.Equal(t, http.StatusOK, status, escaped)
+			assert.Equal(t, path, body, escaped)
+		}
+	}
+}
+
+// What is wrong with the store is told before a file is said to come, and what
+// goes wrong later is in the log.
+func TestOutputFileV2Unreadable(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	env.keep(t, env.mine, "logs", time.Hour, "0123456789")
+	ask := func(header string) (int, string, error) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("%s/api/v2/steps/%d/outputs/logs/files/0123456789", env.srv.URL, env.mine.ID), nil)
+		require.NoError(t, err)
+		req.Header.Set("X-Test-User", "1")
+		if header != "" {
+			req.Header.Set("Range", header)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body), err
+	}
+	for _, header := range []string{"", "bytes=3-5"} {
+		env.blobs.away = fmt.Errorf("%w: at s3.example.com", blob.ErrTemporary)
+		status, body, err := ask(header)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusServiceUnavailable, status)
+		assert.NotContains(t, body, "example.com")
+		assert.Contains(t, body, `"retryable":true,"retry_after_s":10`)
+		env.blobs.away = blob.ErrNotFound
+		status, body, err = ask(header)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusNotFound, status)
+		assert.Contains(t, body, "not in the blob store any more")
+		env.blobs.away = nil
+	}
+
+	var logged syncBuffer
+	was := log.Logger
+	log.Logger = zerolog.New(&logged)
+	defer func() { log.Logger = was }()
+	env.blobs.midway = errors.New("the disk failed")
+	_, body, err := ask("")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assert.Equal(t, "012", body)
+	assert.Eventually(t, func() bool { return strings.Contains(logged.String(), "the disk failed") }, 10*time.Second, time.Millisecond)
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
 }

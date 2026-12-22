@@ -587,9 +587,9 @@ The outputs of a step are the files it leaves that the server keeps, each output
 | `failed`  | the files could not be kept, `reason` tells why; the step itself is as it was |
 | `expired` | the files were deleted                                                     |
 
-An output still `pending` an hour after its workflow ended becomes `failed`. `sha256` of an output is the same for the same files: it is that of a line `<sha256> <size> <mode in octal> <path>` for each of them, by path. `attempt` asks for the outputs of another attempt of the step than the current one.
+An output still `pending` an hour after its workflow ended becomes `failed`. `sha256` of an output is the same for the same files: it is that of a line `<sha256> <size> <mode in octal> <path>` for each of them, by path. `attempt` asks for the outputs of another attempt of the step than the current one. A restart of the failed workflows does not take over the outputs of the others: they are in the pipeline that `reused` of the pipeline tells.
 
-A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set.
+A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why; so is one that the blob store does not have any more. While the blob store cannot be read, the answer is `503` with `retryable` and `retry_after_s`. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set.
 
 ## Untrusted text
 
@@ -622,7 +622,7 @@ Every answer of API v2 that is not a success has the same JSON body:
 | `conflict`        | 409    | no        | e.g. too many bot tokens, or an `Idempotency-Key` used for another request          |
 | `overloaded`      | 429    | yes       | the server is too busy for the request now                                          |
 | `timeout`         | 504    | yes       | the answer was not found in time                                                    |
-| `unavailable`     | 503    | no        | the server does not offer it, as it is configured: see `features` of `/api/v2/meta` |
+| `unavailable`     | 503    | no        | the server does not offer it, as it is configured: see `features` of `/api/v2/meta`; with `retry_after_s` it is retryable |
 | `server_stopping` | 503    | yes       | the server stops: ask again, of another server or of this one once it is back       |
 | `internal`        | 500    | yes       | a failure of the server                                                             |
 

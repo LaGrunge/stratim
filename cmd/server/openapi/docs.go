@@ -6081,7 +6081,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/outputs": {
             "get": {
-                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt.",
+                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt. Those of the workflows that a restart of the failed ones took over\nare not among them: they are in the pipeline that reused of the pipeline tells.",
                 "produces": [
                     "application/json"
                 ],

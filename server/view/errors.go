@@ -85,7 +85,8 @@ type Error struct {
 	Param string
 	// Scope is the scope a bot token lacks, of MissingScope.
 	Scope string
-	// RetryAfter is how long to wait before asking again, if known.
+	// RetryAfter is how long to wait before asking again, if known: the same
+	// request may succeed then, whatever the kind.
 	RetryAfter time.Duration
 }
 

@@ -119,7 +119,7 @@ func Abort(c *gin.Context, err error) {
 func Write(w http.ResponseWriter, status int, e *view.Error) {
 	body := Error{Error: Body{
 		Code: string(e.Kind), Message: e.Msg, Param: e.Param, Scope: e.Scope,
-		Retryable: e.Kind.Retryable(), RetryAfterS: int64(e.RetryAfter / time.Second),
+		Retryable: e.Kind.Retryable() || e.RetryAfter > 0, RetryAfterS: int64(e.RetryAfter / time.Second),
 	}}
 	h := w.Header()
 	if body.Error.RetryAfterS > 0 {
