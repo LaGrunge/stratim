@@ -20,7 +20,7 @@ import { Hint } from '../Hint';
 const HOW = {
   rule: [
     'Flaky steps',
-    'A step flaked when it failed and passed on the same code: the same commit checked out, in the same workflow with the same matrix values. Which came first does not matter.',
+    'A step flaked when it failed and passed on the same code: the same commit checked out, in the same workflow with the same matrix values, config and variables. Which came first does not matter.',
     'For a pull request the commit is the merge that was built, not its head: once the target branch moved on, it is other code, and the runs are not compared.',
     'Failures on different code are never counted: the change between them may be the reason. A step that was killed, canceled or skipped, or whose failure is ignored, neither failed nor passed.',
   ],
