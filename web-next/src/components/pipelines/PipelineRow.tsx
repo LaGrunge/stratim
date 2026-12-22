@@ -19,8 +19,10 @@
 import { memo, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline } from '../../lib/api/types';
-import { clock, kindOf, splitTicket, repoTag, spanSeconds, human } from '../../lib/model/pipeline';
-import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, repoParams, type Section } from '../../lib/model/pipelines';
+import { clock, splitTicket, spanSeconds, human } from '../../lib/model/pipeline';
+import { kindOf, repoTag } from '../../lib/model/kind';
+import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, type Section } from '../../lib/model/pipelineList';
+import { repoParams } from '../../lib/model/pipelines';
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
 import { shortAge, shortAgo } from '../../lib/time';

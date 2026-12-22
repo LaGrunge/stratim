@@ -19,18 +19,13 @@ import {
   dayLabel,
   firstCause,
   listCounts,
-  listQuery,
   listRows,
-  MAX_REPOS,
-  matchesQuery,
   moveSelection,
-  REPO_RE,
-  repoParams,
   scopeFilter,
   uniqueItems,
-  validateListSearch,
   type ListRow,
-} from './pipelines';
+} from './pipelineList';
+import { listQuery, MAX_REPOS, matchesQuery, REPO_RE, repoParams, validateListSearch } from './pipelines';
 
 // local times, so that the days do not depend on the time zone of the run (day 0 is 30 November)
 const NOW = new Date(2026, 11, 1, 17, 10).getTime();

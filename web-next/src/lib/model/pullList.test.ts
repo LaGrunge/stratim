@@ -20,7 +20,6 @@ import {
   forgeOf,
   fullRepos,
   isFiltered,
-  isOutside,
   isWhole,
   listNames,
   listTroubles,
@@ -30,8 +29,8 @@ import {
   pullItems,
   stateCounts,
   stateOf,
-  validatePullsSearch,
 } from './pullList';
+import { isOutside, validatePullsSearch } from './pullsSearch';
 
 function head(status: string, extra: Partial<Pipeline> = {}): Pipeline {
   return {

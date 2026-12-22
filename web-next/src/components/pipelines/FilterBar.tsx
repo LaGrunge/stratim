@@ -19,7 +19,7 @@ import { useState, type ReactNode, type RefObject } from 'react';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
-import { repoTag } from '../../lib/model/pipeline';
+import { repoTag } from '../../lib/model/kind';
 import {
   EVENT_LABEL,
   EVENTS,
@@ -27,10 +27,10 @@ import {
   REPO_RE,
   STATUS_LABEL,
   STATUSES,
-  type ListCounts,
   type ListSearch,
   type Scope,
 } from '../../lib/model/pipelines';
+import { type ListCounts } from '../../lib/model/pipelineList';
 import './FilterBar.css';
 
 export interface FilterBarProps {

@@ -18,14 +18,9 @@
 // it is tested without one.
 import type { PullList, PullView } from '../api/types';
 import { forgeName } from '../forge';
-import { firstOf } from '../search';
-import { kindOf, type Kind } from './pipeline';
-import { REPO_RE, textParam } from './pipelines';
+import { kindOf, type Kind } from './kind';
 import { headLine, type HeadLine } from './pulls';
-
-/** The states of the tabs, in their order: the server's buckets, rerun_ci cut in two by whether the head has a run. */
-export const PULL_STATES = ['failing', 'stopped', 'norun', 'approve', 'running', 'passed'] as const;
-export type PullState = (typeof PULL_STATES)[number];
+import { type PullSort, type PullsSearch, type PullState } from './pullsSearch';
 
 export const STATE_META: Record<PullState, { label: string; kind: Kind }> = {
   failing: { label: 'Failing', kind: 'fail' },
@@ -54,9 +49,6 @@ export function stateOf(p: PullView): PullState | undefined {
   }
 }
 
-export const PULL_SORTS = ['ci', 'updated', 'opened'] as const;
-export type PullSort = (typeof PULL_SORTS)[number];
-
 export const SORT_META: Record<
   PullSort,
   { label: string; column: string; time: 'since' | 'updated_at' | 'created_at' }
@@ -65,34 +57,6 @@ export const SORT_META: Record<
   updated: { label: 'last updated', column: 'Updated', time: 'updated_at' },
   opened: { label: 'newest first', column: 'Opened', time: 'created_at' },
 };
-
-/** The search params of /pulls; what is left out is the default. */
-export interface PullsSearch {
-  state?: PullState;
-  q?: string;
-  repo?: string;
-  author?: string;
-  into?: string;
-  sort?: Exclude<PullSort, 'ci'>;
-}
-
-/** The router's validateSearch of /pulls: what is not understood is dropped. */
-export function validatePullsSearch(raw: Record<string, unknown>): PullsSearch {
-  const s: PullsSearch = {};
-  const state = firstOf(raw.state);
-  if ((PULL_STATES as readonly unknown[]).includes(state)) s.state = state as PullState;
-  const text = textParam(raw.q);
-  if (text) s.q = text;
-  const repo = textParam(raw.repo);
-  if (repo && REPO_RE.test(repo)) s.repo = repo;
-  const author = textParam(raw.author);
-  if (author) s.author = author;
-  const into = textParam(raw.into);
-  if (into) s.into = into;
-  const sort = firstOf(raw.sort);
-  if (sort === 'updated' || sort === 'opened') s.sort = sort;
-  return s;
-}
 
 /** Whether anything but the order is set. */
 export const isFiltered = (s: PullsSearch): boolean => !!(s.state || s.q || s.repo || s.author || s.into);
@@ -253,17 +217,6 @@ export function fullRepos(items: readonly PullItem[]): string[] {
   return optionsOf(items, (it) => it.p.repo, undefined)
     .filter((o) => o.count >= MAX_LISTED_PULLS)
     .map((o) => o.value);
-}
-
-/**
- * Whether a repository is to be asked for by itself: it is not of the scope.
- * No repositories chosen (an empty scope), the server takes the user's own:
- * then its list tells which it has.
- */
-export function isOutside(repo: string | undefined, scope: readonly string[], list: PullList | undefined): boolean {
-  if (repo === undefined) return false;
-  if (scope.length) return !scope.includes(repo);
-  return !!list && !list.items.some((p) => p.repo === repo) && !list.errors?.some((e) => e.repo === repo);
 }
 
 /** a, b and c */

@@ -16,17 +16,10 @@
 // and the order of the list. They change the URL only; the list follows it.
 import type { ReactNode, RefObject } from 'react';
 import { usePopover } from '../../lib/hooks';
-import { repoTag } from '../../lib/model/pipeline';
+import { repoTag } from '../../lib/model/kind';
 import { MAX_TEXT } from '../../lib/model/pipelines';
-import {
-  optionsOf,
-  PULL_SORTS,
-  SORT_META,
-  type FilterOption,
-  type PullItem,
-  type PullSort,
-  type PullsSearch,
-} from '../../lib/model/pullList';
+import { optionsOf, SORT_META, type FilterOption, type PullItem } from '../../lib/model/pullList';
+import { PULL_SORTS, type PullSort, type PullsSearch } from '../../lib/model/pullsSearch';
 import { Avatar } from '../avatar';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';

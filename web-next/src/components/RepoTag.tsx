@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { repoTag } from '../lib/model/pipeline';
+import { repoTag } from '../lib/model/kind';
 
 /** The short tag of a repository, its full name in the hint. */
 export function RepoTag({ repo }: { repo: string }) {

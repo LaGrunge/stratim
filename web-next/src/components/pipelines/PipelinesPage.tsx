@@ -25,15 +25,13 @@ import { useClock, useMe, typing } from '../../lib/hooks';
 import { useLive } from '../../lib/live/useLive';
 import {
   listCounts,
-  listQuery,
   listRows,
   moveSelection,
-  repoParams,
   scopeFilter,
   uniqueItems,
   type ListRow,
-  type ListSearch,
-} from '../../lib/model/pipelines';
+} from '../../lib/model/pipelineList';
+import { listQuery, repoParams, type ListSearch } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
 import { ScreenTitle } from '../Sign';

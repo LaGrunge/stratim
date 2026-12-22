@@ -26,29 +26,12 @@ import {
   type Step,
   type WorkflowCell,
 } from '../api/types';
-import { KIND_WORD, kindOf, type Kind } from './pipeline';
-import { firstCause } from './pipelines';
+import { KIND_WORD } from './pipeline';
+import { kindOf, type Kind } from './kind';
+import { BUCKET_META, type BucketMeta } from './moves';
+import { firstCause } from './pipelineList';
 
 /** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
-export type MoveTone = 'bad' | 'warn' | 'acc' | 'good' | 'run' | 'idle';
-
-export interface BucketMeta {
-  title: string;
-  tone: MoveTone;
-  /** the hint at the right of the bucket's head */
-  hint?: string;
-  /** whose move it is: the author's (counted as "yours" on Actions) */
-  mine: boolean;
-}
-
-export const BUCKET_META: Record<Bucket, BucketMeta> = {
-  fix_ci: { title: 'Fix CI', tone: 'bad', mine: true },
-  rerun_ci: { title: 'Rerun CI', tone: 'warn', hint: 'no run on the head commit, or it was stopped', mine: true },
-  approve: { title: 'Approve it', tone: 'acc', hint: 'waiting for approval to run', mine: false },
-  running: { title: 'Running', tone: 'run', hint: 'nothing to do here yet', mine: false },
-  green: { title: 'Green', tone: 'good', hint: 'CI passed on the head commit', mine: false },
-};
-
 export interface BucketGroup {
   bucket: Bucket | string;
   meta: BucketMeta;
@@ -69,11 +52,6 @@ export function groupByBucket(items: readonly PullView[]): BucketGroup[] {
     .sort()
     .map((b) => ({ bucket: b, meta: { title: b, tone: 'idle' as const, mine: false }, items: by.get(b)! }));
   return [...known, ...other];
-}
-
-/** The moves that are the author's: fix CI and rerun CI. */
-export function myMoves(items: readonly PullView[]): number {
-  return items.filter((p) => BUCKET_META[p.bucket as Bucket]?.mine).length;
 }
 
 /** The next move of a row: what its button says, or the text in its place. */

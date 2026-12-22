@@ -31,24 +31,20 @@ import {
   forgeOf,
   fullRepos,
   isFiltered,
-  isOutside,
   isWhole,
   listNames,
   listTroubles,
   matchPulls,
   MAX_LISTED_PULLS,
   orderPulls,
-  PULL_STATES,
   pullItems,
   repoName,
   SORT_META,
   STATE_META,
   stateCounts,
   type PullItem,
-  type PullSort,
-  type PullsSearch,
-  type PullState,
 } from '../../lib/model/pullList';
+import { isOutside, PULL_STATES, type PullSort, type PullsSearch, type PullState } from '../../lib/model/pullsSearch';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';

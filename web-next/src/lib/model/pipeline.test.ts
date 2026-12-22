@@ -22,7 +22,6 @@ import {
   countSteps,
   human,
   killedNote,
-  kindOf,
   moveCursor,
   num,
   statusWord,
@@ -30,8 +29,8 @@ import {
   treeRows,
   workflowCounts,
   workflowKind,
-  sameTagged,
 } from './pipeline';
+import { kindOf, sameTagged } from './kind';
 import { step, summary, workflow } from '../testing';
 
 const cause = (title: string, confidence = 'high'): Cause => ({ kind: 'mtr', title, confidence });

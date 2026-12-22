@@ -18,7 +18,7 @@
 // readSteps. Pure, so it is tested without a browser.
 import type { StatsEvent, StatsReport, StatsStep, StatsSteps } from '../api/generated';
 import { count, dayName, hours, long, longPair } from '../format';
-import { repoTag } from './pipeline';
+import { repoTag } from './kind';
 import { lastWeeks, sum, WEEK, weeksOf } from './weeks';
 
 const DAY_MS = 86_400_000;

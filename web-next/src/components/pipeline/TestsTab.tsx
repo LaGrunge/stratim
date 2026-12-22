@@ -22,7 +22,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api, keys } from '../../lib/api/client';
 import type { Step, TestResult, TestRun, TestsPage } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
-import { num, TERMINAL, type Kind } from '../../lib/model/pipeline';
+import { num } from '../../lib/model/pipeline';
+import { TERMINAL, type Kind } from '../../lib/model/kind';
 import {
   countsText,
   historyDots,
