@@ -1,4 +1,4 @@
-# want: panic
+# want: gotest
 # exit: 1
 # state: failure
 ---

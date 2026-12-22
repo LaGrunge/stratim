@@ -59,7 +59,7 @@ func (s *EventsV2Stream) Close() {
 
 // eventsV2URL serves /api/v2 of the test server over HTTP, once, to the
 // fixture owner, who may pull the fixture repo (a private one): the events,
-// the pipelines, their summaries and waits, and the explanations and windows
+// the pipelines, their summaries, waits and tests, and the explanations and windows
 // of the steps' logs.
 func (env *ServerEnv) eventsV2URL(t *testing.T) string {
 	t.Helper()
@@ -76,6 +76,7 @@ func (env *ServerEnv) eventsV2URL(t *testing.T) string {
 		e.GET("/api/v2/pipelines", session.MustUser(), api.PipelinesV2(views))
 		e.GET("/api/v2/pipelines/:pipeline_id", session.MustUser(), api.PipelineV2(views))
 		e.GET("/api/v2/pipelines/:pipeline_id/wait", session.MustUser(), api.WaitPipelineV2(views))
+		e.GET("/api/v2/pipelines/:pipeline_id/tests", session.MustUser(), api.PipelineTestsV2(views))
 		e.GET("/api/v2/steps/:step_id/explain", session.MustUser(), api.StepExplainV2(env.Explain))
 		e.GET("/api/v2/steps/:step_id/log", session.MustUser(), api.StepLogV2(env.LogWindows))
 		e.GET("/api/v2/steps/:step_id/log/meta", session.MustUser(), api.StepLogMetaV2(env.LogWindows))

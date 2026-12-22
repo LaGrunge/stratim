@@ -1,0 +1,67 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gotest",
+      "title": "go test: race.TestRace failed: DATA RACE: example.com/ci/race.TestRace.func1 (r_test.go:3)",
+      "line": 3,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 3,
+          "text": "WARNING: DATA RACE"
+        },
+        {
+          "n": 4,
+          "text": "Read at 0x00c0000182b8 by goroutine 9:"
+        },
+        {
+          "n": 5,
+          "text": "  example.com/ci/race.TestRace.func1()"
+        },
+        {
+          "n": 6,
+          "text": "      /src/race/r_test.go:3 +0x33"
+        },
+        {
+          "n": 8,
+          "text": "Previous write at 0x00c0000182b8 by goroutine 8:"
+        },
+        {
+          "n": 9,
+          "text": "  example.com/ci/race.TestRace()"
+        },
+        {
+          "n": 10,
+          "text": "      /src/race/r_test.go:3 +0x116"
+        },
+        {
+          "n": 11,
+          "text": "  testing.tRunner()"
+        },
+        {
+          "n": 12,
+          "text": "      /usr/local/go/src/testing/testing.go:2036 +0x21c"
+        },
+        {
+          "n": 13,
+          "text": "  testing.(*T).Run.gowrap1()"
+        },
+        {
+          "n": 14,
+          "text": "      /usr/local/go/src/testing/testing.go:2101 +0x38"
+        },
+        {
+          "n": 16,
+          "text": "Goroutine 9 (running) created at:"
+        }
+      ]
+    }
+  ],
+  "line_count": 42,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

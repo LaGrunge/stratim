@@ -1,0 +1,17 @@
+# want: gotest
+# exit: 1
+# state: failure
+---
+go: finding module for package nosuch.example/x
+go: finding module for package example.com/ci/nothere
+# example.com/ci/setup
+setup/s_test.go:2:19: cannot find module providing package example.com/ci/nothere: unrecognized import path "example.com/ci/nothere": reading https://example.com/ci/nothere?go-get=1: 404 Not Found
+FAIL	example.com/ci/setup [setup failed]
+# example.com/ci/build [example.com/ci/build.test]
+build/b.go:2:23: cannot use "x" (untyped string constant) as int value in return statement
+# example.com/ci/vet
+# [example.com/ci/vet]
+vet/v_test.go:3:39: fmt.Printf format %d has arg "x" of wrong type string
+ok  	example.com/ci/okpkg	0.003s
+FAIL	example.com/ci/build [build failed]
+FAIL

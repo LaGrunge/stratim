@@ -1,0 +1,16 @@
+unlisted: true
+1 failed runs 1, 0 ms: example.com/ci/fatal.TestA
+	a_test.go:3: want 1, got 2
+	at 2
+3 failed runs 1, 0 ms: example.com/ci/fatal
+	the tests ended early: 2026/12/22 18:38:21 cannot reach the database
+5 failed runs 1, 0 ms: example.com/ci/mainx
+	no server
+7 failed runs 1, 0 ms: example.com/ci/par.TestA
+	a_test.go:3: bad
+	at 8
+9 failed runs 1, 0 ms: example.com/ci/par
+	the tests ended early: disk is full
+11 failed runs 1, 0 ms: example.com/ci/printed.TestA
+	a_test.go:3: want 1, got 2
+	at 12

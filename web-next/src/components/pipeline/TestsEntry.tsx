@@ -48,7 +48,7 @@ export function TestsEntry({ p, onOpen }: { p: PipelineSummary; onOpen: (stepId:
       onClick={() => to !== undefined && onOpen(to)}
       title="Open the tests of the first step with a failed test"
     >
-      <b>Tests</b> {num(t.total)}
+      <b>Tests</b> {!t.passed_unlisted ? num(t.total) : t.failed + t.flaky === 0 && 'none failed'}
       {t.failed > 0 && (
         <>
           {' · '}

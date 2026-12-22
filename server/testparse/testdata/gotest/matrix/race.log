@@ -1,0 +1,1257 @@
+@@ one verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+--- PASS: TestCParked (0.00s)
+=== RUN   TestDBad
+==================
+WARNING: DATA RACE
+Read at 0x00c000018398 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c000018398 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (0.00s)
+=== RUN   TestEParked
+--- PASS: TestEParked (0.00s)
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+FAIL
+FAIL	example.com/ci/b	0.008s
+FAIL
+@@ one short
+==================
+WARNING: DATA RACE
+Read at 0x00c000122218 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c000122218 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (0.00s)
+    testing.go:1865: race detected during execution of test
+FAIL
+FAIL	example.com/ci/b	0.008s
+FAIL
+@@ one json
+{"Time":"2026-12-22T19:22:00.170235687Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:00.177115534Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:00.177182076Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177210814Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177215705Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.177221941Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:00.177224732Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177234932Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177248338Z","Action":"pass","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.177252396Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:00.177254423Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177283848Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177287209Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.177298952Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:00.177300818Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177886057Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:00.177890759Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:00.177892628Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c00011e258 by goroutine 12:\n"}
+{"Time":"2026-12-22T19:22:00.177893976Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:00.177895346Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:00.177896564Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:00.177897727Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c00011e258 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:00.177900639Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:00.177901961Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:00.177903125Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:00.177905088Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:00.177906436Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:00.177908748Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:00.17790981Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:00.177911037Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 12 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:00.177912192Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:00.177913488Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:00.177914966Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:00.177917182Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:00.177920992Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:00.177922254Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:00.177923313Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:00.177924759Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:00.177926199Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:00.177928311Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:00.177930097Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:00.177931563Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:00.177932713Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:00.177934283Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:00.177935401Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:00.177937624Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:00.177940402Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:00.177942082Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:00.177944391Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:00.177946547Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:00.177949992Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:00.177951864Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:00.177952948Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:00.177954333Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:00.177960399Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.177973335Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.177988763Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:00.178000251Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.178019622Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.178025521Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.178038318Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:00.178041849Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.178065298Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.178076294Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.178093076Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.17957733Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t0.009s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.179599435Z","Action":"fail","Package":"example.com/ci/b","Elapsed":0.009}
+@@ after verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+    ci_test.go:27: want 3, got 4
+--- FAIL: TestBEarlier (0.00s)
+=== RUN   TestCParked
+--- PASS: TestCParked (0.00s)
+=== RUN   TestDBad
+==================
+WARNING: DATA RACE
+Read at 0x00c0000183d8 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c0000183d8 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (0.00s)
+=== RUN   TestEParked
+--- PASS: TestEParked (0.00s)
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+FAIL
+FAIL	example.com/ci/b	0.011s
+FAIL
+@@ after short
+--- FAIL: TestBEarlier (0.00s)
+    ci_test.go:27: want 3, got 4
+==================
+WARNING: DATA RACE
+Read at 0x00c000018398 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c000018398 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (0.00s)
+    testing.go:1865: race detected during execution of test
+FAIL
+FAIL	example.com/ci/b	0.008s
+FAIL
+@@ after json
+{"Time":"2026-12-22T19:22:00.93762374Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:00.94883297Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:00.948874099Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.94889226Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.948914702Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.94892924Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:00.94893072Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.948962079Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"    ci_test.go:27: want 3, got 4\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:00.948988066Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- FAIL: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.949020609Z","Action":"fail","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.950070737Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:00.95008064Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950089889Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950092148Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.950094906Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:00.95009613Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.95009986Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:00.950102171Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:00.950104197Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c00011c268 by goroutine 12:\n"}
+{"Time":"2026-12-22T19:22:00.950106065Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:00.950108306Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:00.950111093Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:00.950113403Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c00011c268 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:00.950117403Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:00.950119241Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:00.950122912Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:00.950124918Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:00.950128741Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:00.950130386Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:00.950153653Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:00.950155185Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 12 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:00.950157014Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:00.950158555Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:00.950159915Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:00.950161665Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:00.950164449Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:00.950167098Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:00.950168508Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:00.950169838Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:00.950172378Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:00.95017478Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:00.950176344Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:00.950178395Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:00.950180959Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:00.950182408Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:00.95018389Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:00.950185793Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:00.950188304Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:00.95019138Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:00.950192905Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:00.950195456Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:00.95019805Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:00.9501996Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:00.950202023Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:00.95020371Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:00.950209846Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950213513Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.950215352Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:00.950217097Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950219388Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.95022222Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.950223804Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:00.950225459Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.95022762Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950230344Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:00.950232459Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950505363Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t0.013s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:00.950524618Z","Action":"fail","Package":"example.com/ci/b","Elapsed":0.013}
+@@ two verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+--- PASS: TestCParked (0.00s)
+=== RUN   TestDBad
+    ci_test.go:48: want 1, got 2
+--- FAIL: TestDBad (0.00s)
+=== RUN   TestEParked
+--- PASS: TestEParked (0.00s)
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+FAIL
+FAIL	example.com/ci/a	0.002s
+FAIL
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+--- PASS: TestCParked (0.00s)
+=== RUN   TestDBad
+==================
+WARNING: DATA RACE
+Read at 0x00c00019c208 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c00019c208 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (0.00s)
+=== RUN   TestEParked
+--- PASS: TestEParked (0.00s)
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+FAIL
+FAIL	example.com/ci/b	0.010s
+FAIL
+@@ two short
+--- FAIL: TestDBad (0.00s)
+    ci_test.go:48: want 1, got 2
+FAIL
+FAIL	example.com/ci/a	0.001s
+FAIL
+==================
+WARNING: DATA RACE
+Read at 0x00c000018358 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c000018358 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (0.00s)
+    testing.go:1865: race detected during execution of test
+FAIL
+FAIL	example.com/ci/b	0.009s
+FAIL
+@@ two json
+{"Time":"2026-12-22T19:22:02.015990554Z","Action":"start","Package":"example.com/ci/a"}
+{"Time":"2026-12-22T19:22:02.01750144Z","Action":"run","Package":"example.com/ci/a","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:02.017557285Z","Action":"output","Package":"example.com/ci/a","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017577578Z","Action":"output","Package":"example.com/ci/a","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017580545Z","Action":"pass","Package":"example.com/ci/a","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.017586499Z","Action":"run","Package":"example.com/ci/a","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:02.017587961Z","Action":"output","Package":"example.com/ci/a","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017590458Z","Action":"output","Package":"example.com/ci/a","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017592161Z","Action":"pass","Package":"example.com/ci/a","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.0175938Z","Action":"run","Package":"example.com/ci/a","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:02.017597862Z","Action":"output","Package":"example.com/ci/a","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017600415Z","Action":"output","Package":"example.com/ci/a","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017602699Z","Action":"pass","Package":"example.com/ci/a","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.017604326Z","Action":"run","Package":"example.com/ci/a","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:02.01760566Z","Action":"output","Package":"example.com/ci/a","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.01760866Z","Action":"output","Package":"example.com/ci/a","Test":"TestDBad","Output":"    ci_test.go:48: want 1, got 2\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:02.017611183Z","Action":"output","Package":"example.com/ci/a","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017612893Z","Action":"fail","Package":"example.com/ci/a","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.017614397Z","Action":"run","Package":"example.com/ci/a","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:02.017615704Z","Action":"output","Package":"example.com/ci/a","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017617981Z","Action":"output","Package":"example.com/ci/a","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017619655Z","Action":"pass","Package":"example.com/ci/a","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.017621205Z","Action":"run","Package":"example.com/ci/a","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:02.017622483Z","Action":"output","Package":"example.com/ci/a","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017624453Z","Action":"output","Package":"example.com/ci/a","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017626295Z","Action":"pass","Package":"example.com/ci/a","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.017629586Z","Action":"output","Package":"example.com/ci/a","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017798087Z","Action":"output","Package":"example.com/ci/a","Output":"FAIL\texample.com/ci/a\t0.002s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.017812027Z","Action":"fail","Package":"example.com/ci/a","Elapsed":0.002}
+{"Time":"2026-12-22T19:22:02.252258567Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:02.260496484Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:02.260559428Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.260581828Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.260585926Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.260595973Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:02.260597524Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.260599601Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.260603649Z","Action":"pass","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.260607032Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:02.260608497Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.260618965Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.260635015Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.260641053Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:02.260642395Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.261391274Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:02.261407958Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:02.261410324Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c000124248 by goroutine 12:\n"}
+{"Time":"2026-12-22T19:22:02.261414746Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:02.261416921Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:02.261420541Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:02.261422438Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c000124248 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:02.261424907Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:02.261427131Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:02.261429083Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:02.261430689Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:02.26143243Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:02.261434284Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:02.261436111Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:02.261437518Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 12 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:02.261438988Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:02.261440567Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:02.261441986Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:02.261444295Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:02.261446454Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:02.26144816Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:02.261450401Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:02.26145209Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:02.261453651Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:02.261455667Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:02.26145809Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:02.261459699Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:02.261461031Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:02.261462518Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:02.261464283Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:02.261466386Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:02.261469481Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:02.261470958Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:02.26147246Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:02.261473927Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:02.261475238Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:02.261476642Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:02.26147797Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:02.26149591Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:02.261516308Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.261530966Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.261711046Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:02.261725873Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.261732974Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.261737669Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.26174126Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:02.261742991Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.261745891Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.261749051Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:02.261750689Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.262440072Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t0.010s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:02.26245913Z","Action":"fail","Package":"example.com/ci/b","Elapsed":0.01}
+@@ parallel verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+=== PAUSE TestCParked
+=== RUN   TestDBad
+=== PAUSE TestDBad
+=== RUN   TestEParked
+=== PAUSE TestEParked
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+=== CONT  TestDBad
+==================
+WARNING: DATA RACE
+Read at 0x00c0000183b8 by goroutine 14:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c0000183b8 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 14 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (0.00s)
+=== CONT  TestEParked
+--- PASS: TestEParked (0.00s)
+=== CONT  TestCParked
+--- PASS: TestCParked (0.00s)
+FAIL
+FAIL	example.com/ci/b	0.009s
+FAIL
+@@ parallel short
+==================
+WARNING: DATA RACE
+Read at 0x00c00019c288 by goroutine 14:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c00019c288 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 14 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (0.00s)
+    testing.go:1865: race detected during execution of test
+FAIL
+FAIL	example.com/ci/b	0.010s
+FAIL
+@@ parallel json
+{"Time":"2026-12-22T19:22:03.015780281Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:03.024300378Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:03.024368007Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024391353Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024395882Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.024400575Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:03.024401882Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024416397Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024427484Z","Action":"pass","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.024443219Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:03.024458579Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024463429Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== PAUSE TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024464915Z","Action":"pause","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:03.024548378Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:03.024550657Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024634542Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== PAUSE TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.02464064Z","Action":"pause","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:03.024643401Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:03.024644591Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024678706Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== PAUSE TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024681116Z","Action":"pause","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:03.024684698Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:03.024686017Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024766611Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024771235Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.024785106Z","Action":"cont","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:03.024803265Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== CONT  TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.024806303Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.025471304Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.025485412Z","Action":"cont","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:03.025488111Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== CONT  TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.025579728Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:03.025585023Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:03.025587095Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c000018228 by goroutine 14:\n"}
+{"Time":"2026-12-22T19:22:03.025599194Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:03.025602302Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:03.025604217Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:03.025606069Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c000018228 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:03.025609635Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:03.025611393Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:03.025613186Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:03.025614988Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:03.025616963Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:03.025618638Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:03.025620303Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:03.025622735Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 14 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:03.025624663Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:03.025626678Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:03.025628155Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:03.025629472Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:03.025631744Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:03.025635313Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:03.025636704Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:03.025638065Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:03.025639772Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:03.025643453Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:03.025645272Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:03.02564694Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:03.025648601Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:03.025650567Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:03.0256528Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:03.025655307Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:03.025656784Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:03.025658351Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:03.025660066Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:03.025662244Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:03.025668577Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:03.025670112Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:03.02567149Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:03.025675013Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:03.025681804Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.025684884Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.025686341Z","Action":"cont","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:03.025688153Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== CONT  TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.025726105Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.025752068Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.02575428Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.026932863Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t0.011s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.026952185Z","Action":"fail","Package":"example.com/ci/b","Elapsed":0.011}
+@@ parked verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+=== PAUSE TestCParked
+=== RUN   TestDBad
+==================
+WARNING: DATA RACE
+Read at 0x00c000112238 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c000112238 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (0.00s)
+=== RUN   TestEParked
+=== PAUSE TestEParked
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+=== CONT  TestCParked
+--- PASS: TestCParked (0.00s)
+=== CONT  TestEParked
+--- PASS: TestEParked (0.00s)
+FAIL
+FAIL	example.com/ci/b	0.008s
+FAIL
+@@ parked short
+==================
+WARNING: DATA RACE
+Read at 0x00c00011c1e8 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c00011c1e8 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (0.00s)
+    testing.go:1865: race detected during execution of test
+FAIL
+FAIL	example.com/ci/b	0.010s
+FAIL
+@@ parked json
+{"Time":"2026-12-22T19:22:03.83658558Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:03.844885838Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:03.844941476Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.844962296Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.844965939Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.844973377Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:03.844977852Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.845006592Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.8450177Z","Action":"pass","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.845029872Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:03.845032187Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.84507479Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== PAUSE TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.845078484Z","Action":"pause","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:03.845080524Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:03.845082209Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.845801757Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:03.846166606Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:03.846173477Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c00011c228 by goroutine 12:\n"}
+{"Time":"2026-12-22T19:22:03.846175758Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:03.8461776Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:03.846180963Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:03.846183046Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c00011c228 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:03.846187662Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:03.846189415Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:03.846192039Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:03.846193965Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:03.846195853Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:03.846197675Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:03.846199171Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:03.846200837Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 12 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:03.84620243Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:03.846204515Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:03.846206118Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:03.846207973Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:03.84621029Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:03.846211933Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:03.846213329Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:03.846214747Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:03.846216839Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:03.846218922Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:03.846220762Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:03.846222463Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:03.846224592Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:03.846227163Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:03.846228822Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:03.846230377Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:03.846232042Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:03.846233701Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:03.846235333Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:03.846237072Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:03.846238727Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:03.846240527Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:03.846242333Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:03.846244365Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:03.846250669Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846253209Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.846256653Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:03.846258287Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.84626059Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== PAUSE TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.84626213Z","Action":"pause","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:03.846264397Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:03.846265786Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846268566Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846270605Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.846272439Z","Action":"cont","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:03.846273924Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== CONT  TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846276599Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.8462785Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.846279718Z","Action":"cont","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:03.846280989Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== CONT  TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846282971Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846285418Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:03.846287133Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.846601961Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t0.010s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:03.84662317Z","Action":"fail","Package":"example.com/ci/b","Elapsed":0.01}
+@@ child verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+--- PASS: TestCParked (0.00s)
+=== RUN   TestDBad
+PASS
+==================
+WARNING: DATA RACE
+Read at 0x00c0000183a8 by goroutine 13:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c0000183a8 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 13 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (1.01s)
+=== RUN   TestEParked
+--- PASS: TestEParked (0.00s)
+=== RUN   TestFLast
+--- PASS: TestFLast (0.00s)
+FAIL
+FAIL	example.com/ci/b	1.020s
+FAIL
+@@ child short
+PASS
+==================
+WARNING: DATA RACE
+Read at 0x00c00012c248 by goroutine 13:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c00012c248 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 13 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (1.02s)
+    testing.go:1865: race detected during execution of test
+FAIL
+FAIL	example.com/ci/b	1.026s
+FAIL
+@@ child json
+{"Time":"2026-12-22T19:22:06.903279355Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:06.910219276Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:06.910260975Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.910280012Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.910283827Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:06.910291014Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:06.910292361Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.910332535Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.910336164Z","Action":"pass","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:06.910349087Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:06.910363054Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.910377374Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.910385528Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:06.910407127Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:06.910410929Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:06.94451214Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"PASS\n"}
+{"Time":"2026-12-22T19:22:07.946732Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:07.946787571Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:07.946790614Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c0000183b8 by goroutine 13:\n"}
+{"Time":"2026-12-22T19:22:07.946796463Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:07.946798237Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:07.946801331Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:07.946803083Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c0000183b8 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:07.946806643Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:07.946808408Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:07.946809788Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:07.946811393Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:07.946812893Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:07.946815426Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:07.946816748Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:07.946818077Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 13 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:07.946819926Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:07.946821425Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:07.946822925Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:07.946824473Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:07.946825843Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:07.946827189Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:07.946828292Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:07.946830114Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:07.946831501Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:07.946833206Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:07.946835232Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:07.946836633Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:07.946838146Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:07.946841254Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:07.946843954Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:07.946845402Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:07.946846878Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:07.946848702Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:07.946850067Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:07.946851589Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:07.946853142Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:07.946855169Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:07.946857224Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:07.946865872Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:07.946875714Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (1.04s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.946878987Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":1.04}
+{"Time":"2026-12-22T19:22:07.94688588Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:07.94688854Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.946922928Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.946927304Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:07.946940536Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:07.946942702Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.946973919Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.94698138Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:07.947030142Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.948923186Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t1.045s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:07.948946326Z","Action":"fail","Package":"example.com/ci/b","Elapsed":1.046}
+@@ unended verbose
+=== RUN   TestAPassed
+--- PASS: TestAPassed (0.00s)
+=== RUN   TestBEarlier
+--- PASS: TestBEarlier (0.00s)
+=== RUN   TestCParked
+--- PASS: TestCParked (0.00s)
+=== RUN   TestDBad
+working...==================
+WARNING: DATA RACE
+Read at 0x00c00011e238 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c00011e238 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+    testing.go:1865: race detected during execution of test
+--- FAIL: TestDBad (0.00s)
+=== RUN   TestEParked
+--- PASS: TestEParked (0.00s)
+=== RUN   TestFLast
+working...--- PASS: TestFLast (0.00s)
+FAIL
+FAIL	example.com/ci/b	0.009s
+FAIL
+@@ unended short
+working...==================
+WARNING: DATA RACE
+Read at 0x00c00011c218 by goroutine 12:
+  example.com/ci/b.TestDBad.func1()
+      example.com/ci/b/ci_test.go:64 +0x33
+
+Previous write at 0x00c00011c218 by goroutine 11:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:65 +0x619
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 12 (running) created at:
+  example.com/ci/b.TestDBad()
+      example.com/ci/b/ci_test.go:64 +0x5f2
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.(*T).Run.gowrap1()
+      testing/testing.go:2258 +0x38
+
+Goroutine 11 (running) created at:
+  testing.(*T).Run()
+      testing/testing.go:2258 +0xb12
+  testing.runTests.func1()
+      testing/testing.go:2742 +0x84
+  testing.tRunner()
+      testing/testing.go:2193 +0x21c
+  testing.runTests()
+      testing/testing.go:2740 +0x9e9
+  testing.(*M).Run()
+      testing/testing.go:2600 +0xf44
+  example.com/ci/b.TestMain()
+      example.com/ci/b/ci_test.go:15 +0x2e
+  main.main()
+      _testmain.go:58 +0x171
+==================
+--- FAIL: TestDBad (0.00s)
+    testing.go:1865: race detected during execution of test
+working...FAIL
+FAIL	example.com/ci/b	0.008s
+FAIL
+@@ unended json
+{"Time":"2026-12-22T19:22:09.145356199Z","Action":"start","Package":"example.com/ci/b"}
+{"Time":"2026-12-22T19:22:09.153725262Z","Action":"run","Package":"example.com/ci/b","Test":"TestAPassed"}
+{"Time":"2026-12-22T19:22:09.153783899Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"=== RUN   TestAPassed\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.15380746Z","Action":"output","Package":"example.com/ci/b","Test":"TestAPassed","Output":"--- PASS: TestAPassed (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153811091Z","Action":"pass","Package":"example.com/ci/b","Test":"TestAPassed","Elapsed":0}
+{"Time":"2026-12-22T19:22:09.153816803Z","Action":"run","Package":"example.com/ci/b","Test":"TestBEarlier"}
+{"Time":"2026-12-22T19:22:09.153818234Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"=== RUN   TestBEarlier\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153820522Z","Action":"output","Package":"example.com/ci/b","Test":"TestBEarlier","Output":"--- PASS: TestBEarlier (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.15382228Z","Action":"pass","Package":"example.com/ci/b","Test":"TestBEarlier","Elapsed":0}
+{"Time":"2026-12-22T19:22:09.153823754Z","Action":"run","Package":"example.com/ci/b","Test":"TestCParked"}
+{"Time":"2026-12-22T19:22:09.153825223Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"=== RUN   TestCParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153827093Z","Action":"output","Package":"example.com/ci/b","Test":"TestCParked","Output":"--- PASS: TestCParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153828568Z","Action":"pass","Package":"example.com/ci/b","Test":"TestCParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:09.153829911Z","Action":"run","Package":"example.com/ci/b","Test":"TestDBad"}
+{"Time":"2026-12-22T19:22:09.153831134Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"=== RUN   TestDBad\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153834Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"working...==================\n"}
+{"Time":"2026-12-22T19:22:09.153835745Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-22T19:22:09.153838226Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Read at 0x00c0000183a8 by goroutine 12:\n"}
+{"Time":"2026-12-22T19:22:09.153839931Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad.func1()\n"}
+{"Time":"2026-12-22T19:22:09.153841448Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x33\n"}
+{"Time":"2026-12-22T19:22:09.153842809Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:09.153844716Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Previous write at 0x00c0000183a8 by goroutine 11:\n"}
+{"Time":"2026-12-22T19:22:09.153847271Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:09.153848727Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:65 +0x619\n"}
+{"Time":"2026-12-22T19:22:09.153850033Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:09.153851604Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:09.153852994Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:09.153854425Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:09.153855783Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:09.153857086Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 12 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:09.153859906Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestDBad()\n"}
+{"Time":"2026-12-22T19:22:09.153861542Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:64 +0x5f2\n"}
+{"Time":"2026-12-22T19:22:09.153862928Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:09.153864373Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:09.15386573Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-22T19:22:09.153867057Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0x38\n"}
+{"Time":"2026-12-22T19:22:09.153868337Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"\n"}
+{"Time":"2026-12-22T19:22:09.153869631Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"Goroutine 11 (running) created at:\n"}
+{"Time":"2026-12-22T19:22:09.153871012Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*T).Run()\n"}
+{"Time":"2026-12-22T19:22:09.153872431Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2258 +0xb12\n"}
+{"Time":"2026-12-22T19:22:09.153873775Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests.func1()\n"}
+{"Time":"2026-12-22T19:22:09.153876407Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2742 +0x84\n"}
+{"Time":"2026-12-22T19:22:09.153877815Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.tRunner()\n"}
+{"Time":"2026-12-22T19:22:09.153879238Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2193 +0x21c\n"}
+{"Time":"2026-12-22T19:22:09.153880522Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.runTests()\n"}
+{"Time":"2026-12-22T19:22:09.153881882Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2740 +0x9e9\n"}
+{"Time":"2026-12-22T19:22:09.153883289Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  testing.(*M).Run()\n"}
+{"Time":"2026-12-22T19:22:09.153884658Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      testing/testing.go:2600 +0xf44\n"}
+{"Time":"2026-12-22T19:22:09.153886089Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  example.com/ci/b.TestMain()\n"}
+{"Time":"2026-12-22T19:22:09.153887556Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      example.com/ci/b/ci_test.go:15 +0x2e\n"}
+{"Time":"2026-12-22T19:22:09.15388891Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"  main.main()\n"}
+{"Time":"2026-12-22T19:22:09.153890368Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"      _testmain.go:58 +0x171\n"}
+{"Time":"2026-12-22T19:22:09.153891675Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"==================\n"}
+{"Time":"2026-12-22T19:22:09.153893246Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"    testing.go:1865: race detected during execution of test\n","OutputType":"error"}
+{"Time":"2026-12-22T19:22:09.153896246Z","Action":"output","Package":"example.com/ci/b","Test":"TestDBad","Output":"--- FAIL: TestDBad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153897761Z","Action":"fail","Package":"example.com/ci/b","Test":"TestDBad","Elapsed":0}
+{"Time":"2026-12-22T19:22:09.153899105Z","Action":"run","Package":"example.com/ci/b","Test":"TestEParked"}
+{"Time":"2026-12-22T19:22:09.153901108Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"=== RUN   TestEParked\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153903038Z","Action":"output","Package":"example.com/ci/b","Test":"TestEParked","Output":"--- PASS: TestEParked (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153904686Z","Action":"pass","Package":"example.com/ci/b","Test":"TestEParked","Elapsed":0}
+{"Time":"2026-12-22T19:22:09.153906053Z","Action":"run","Package":"example.com/ci/b","Test":"TestFLast"}
+{"Time":"2026-12-22T19:22:09.153907293Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"=== RUN   TestFLast\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153909152Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"working..."}
+{"Time":"2026-12-22T19:22:09.153910981Z","Action":"output","Package":"example.com/ci/b","Test":"TestFLast","Output":"--- PASS: TestFLast (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.153913321Z","Action":"pass","Package":"example.com/ci/b","Test":"TestFLast","Elapsed":0}
+{"Time":"2026-12-22T19:22:09.153914627Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.154241929Z","Action":"output","Package":"example.com/ci/b","Output":"FAIL\texample.com/ci/b\t0.009s\n","OutputType":"frame"}
+{"Time":"2026-12-22T19:22:09.154269934Z","Action":"fail","Package":"example.com/ci/b","Elapsed":0.009}

@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { TestCounts, TestResult, TestRun, TestsPage } from '../api/types';
-import { countsText, historyDots, historyText, listed, shortCounts, statusQuery, testsState } from './tests';
+import { countsText, historyDots, historyText, listed, shortCounts, splitName, statusQuery, testsState } from './tests';
 
 const r = (name: string, status: string, line: number): TestResult => ({ step_id: 1, name, status, runs: 1, line });
 const counts = (c: Partial<TestCounts>): TestCounts => ({
@@ -54,6 +54,22 @@ describe('tests', () => {
     expect(countsText(counts({ total: 1, passed: 1 }))).toBe('1 test · 1 passed');
     expect(shortCounts(counts({ total: 467, failed: 1, flaky: 2 }))).toBe('467 · 1 failed · 2 flaky');
     expect(shortCounts(counts({ total: 3, passed: 3 }))).toBe('3 · all passed');
+  });
+
+  it('tells no total of a log that does not list the tests that passed', () => {
+    expect(countsText(counts({ total: 6, failed: 6, passed_unlisted: true }))).toBe('6 failed');
+    expect(countsText(counts({ passed_unlisted: true }))).toBe('none failed');
+    expect(countsText(counts({ total: 4, passed: 3, failed: 1, passed_unlisted: true }))).toBe(
+      '3 listed as passed · 1 failed',
+    );
+  });
+
+  it('splits the name of a test from its suite or package', () => {
+    const go = (name: string) => splitName({ name, framework: 'gotest' });
+    expect(go('example.com/ci/v3/store.TestOpen/v1.2/a.b')).toEqual(['example.com/ci/v3/store.', 'TestOpen/v1.2/a.b']);
+    expect(go('example.com/ci/store')).toEqual(['', 'example.com/ci/store']);
+    expect(go('TestOpen')).toEqual(['', 'TestOpen']);
+    expect(splitName({ name: "main.xa 'innodb'", framework: 'mtr' })).toEqual(['main.', "xa 'innodb'"]);
   });
 
   it('asks for the statuses of a filter', () => {
@@ -98,6 +114,11 @@ describe('tests', () => {
     expect(historyText([run(2, 'passed'), run(1, 'skipped'), run(0, 'disabled')])).toBe(
       'passed 1 of the last 3, not run in the others',
     );
+    expect(historyText([run(2, 'passed'), run(1, 'unknown')])).toBe(
+      'passed 1 of the last 2, not known to have run in the others',
+    );
+    expect(historyText([run(1, 'unknown')])).toBe('not known to have run in the last 1');
+    expect(historyText([run(2, 'failed'), run(1, 'unknown')])).toBe('failed or flaky in 1 of the last 2');
     expect(historyText([])).toBe('no runs read before');
   });
 });
