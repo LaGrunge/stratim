@@ -1531,6 +1531,15 @@ How long an agent may take to read the files of a step once it ended.
 
 ---
 
+### OUTPUTS_PUBLIC
+
+- Name: `STRATIM_OUTPUTS_PUBLIC`
+- Default: `false`
+
+Have the outputs of the steps of public repositories read by anybody. By default a login or a token is needed for them too.
+
+---
+
 ### EXPERT_WEBHOOK_HOST
 
 - Name: `WOODPECKER_EXPERT_WEBHOOK_HOST`

@@ -604,6 +604,11 @@ var flags = append([]cli.Flag{
 		Usage:   "how long an agent may take to read the outputs of a step",
 		Value:   2 * time.Minute,
 	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_PUBLIC"),
+		Name:    "outputs-public",
+		Usage:   "have the outputs of public repos read by anybody, without a login",
+	},
 	//
 	// backend options for pipeline compiler
 	//

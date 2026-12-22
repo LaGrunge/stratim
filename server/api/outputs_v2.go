@@ -1,0 +1,263 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package api
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// OutputsReader lets requests for outputs through: of a user or a bot token
+// only, or with public of anybody, who then may read those of public repos.
+func OutputsReader(public bool) gin.HandlerFunc {
+	if public {
+		return func(*gin.Context) {}
+	}
+	return session.MustUser()
+}
+
+// PipelineOutputsV2 tells the outputs of the steps of a pipeline.
+//
+//	@Summary		Get the outputs of a pipeline
+//	@Description	The files its steps declare to keep, each output with what became of it: of every attempt
+//	@Description	of the steps, by step and attempt.
+//	@Router			/v2/pipelines/{pipeline_id}/outputs [get]
+//	@Produce		json
+//	@Success		200	{object}	view.OutputsPage
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			pipeline_id		path	int		true	"the id of the pipeline"
+func PipelineOutputsV2(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("pipeline_id"), 10, 64)
+	if err != nil || id <= 0 {
+		abortV2f(c, view.Invalid, "pipeline_id: want a pipeline id")
+		return
+	}
+	if err := readablePipeline(c.Request.Context(), c, id, 0); err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	rows, err := store.FromContext(c).OutputsOfPipeline(id)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	writeOutputs(c, rows)
+}
+
+// StepOutputsV2 tells the outputs of a step.
+//
+//	@Summary		Get the outputs of a step
+//	@Description	The files the step declares to keep, each output with what became of it.
+//	@Router			/v2/steps/{step_id}/outputs [get]
+//	@Produce		json
+//	@Success		200	{object}	view.OutputsPage
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			step_id			path	int		true	"the id of the step"
+//	@Param			attempt			query	int		false	"the attempt of the step, the current one by default"
+func StepOutputsV2(c *gin.Context) {
+	rows, err := outputsOfStep(c)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	writeOutputs(c, rows)
+}
+
+// StepOutputV2 tells of an output of a step and its files.
+//
+//	@Summary		Get an output of a step
+//	@Description	What became of the output, and a page of its files, by path. next, if there is one, is the cursor of
+//	@Description	the next page.
+//	@Router			/v2/steps/{step_id}/outputs/{output} [get]
+//	@Produce		json
+//	@Success		200	{object}	view.OutputPage
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			step_id			path	int		true	"the id of the step"
+//	@Param			output			path	string	true	"the name of the output"
+//	@Param			attempt			query	int		false	"the attempt of the step, the current one by default"
+//	@Param			cursor			query	string	false	"next of the page before"
+//	@Param			limit			query	int		false	"the most files, 100 by default, 1000 at most"
+func StepOutputV2(c *gin.Context) {
+	limit, after := view.DefaultOutputFiles, int64(0)
+	if s := c.Query("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n <= 0 {
+			abortV2f(c, view.Invalid, "limit: want a number above 0")
+			return
+		}
+		limit = min(n, view.MaxOutputFiles)
+	}
+	if s := c.Query("cursor"); s != "" {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n <= 0 {
+			abortV2f(c, view.Invalid, "cursor: want next of a page")
+			return
+		}
+		after = n
+	}
+	o, err := outputOfStep(c)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	summary := view.OutputOf(o, time.Now())
+	var files []*model.StoredFile
+	if summary.Readable() == nil {
+		if files, err = store.FromContext(c).FileSetFiles(o.SetID, after, limit+1); err != nil {
+			writeV2Error(c, err)
+			return
+		}
+	}
+	page := view.OutputPageOf(summary, files, limit)
+	writeTagged(c, page, view.ETagOf(page))
+}
+
+// StepOutputFileV2 gives a file of an output of a step.
+//
+//	@Summary		Download a file of an output
+//	@Description	The bytes of the file, as an attachment: from the server, which answers ranges too, or by a redirect to
+//	@Description	a link of the blob store that works for 5 minutes. The answer of an output that expired or is not kept
+//	@Description	is 404 and tells so.
+//	@Router			/v2/steps/{step_id}/outputs/{output}/files/{path} [get]
+//	@Produce		octet-stream
+//	@Success		200	{file}	binary
+//	@Success		206	{file}	binary
+//	@Success		302
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		416
+//	@Failure		503	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			step_id			path	int		true	"the id of the step"
+//	@Param			output			path	string	true	"the name of the output"
+//	@Param			path			path	string	true	"the path of the file in the output"
+//	@Param			attempt			query	int		false	"the attempt of the step, the current one by default"
+func StepOutputFileV2(kept *outputs.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		o, err := outputOfStep(c)
+		if err == nil {
+			err = view.OutputOf(o, time.Now()).Readable()
+		}
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		if kept == nil {
+			abortV2f(c, view.Unavailable, "the server keeps no outputs")
+			return
+		}
+		file, err := store.FromContext(c).FileSetFile(o.SetID, strings.TrimPrefix(c.Param("path"), "/"))
+		if err != nil {
+			writeV2Error(c, notFoundOr(err))
+			return
+		}
+		ctx := c.Request.Context()
+		link, err := kept.ReadLink(ctx, file)
+		switch {
+		case err == nil:
+			c.Header("Cache-Control", "no-store") // the link stops to work
+			c.Redirect(http.StatusFound, link)
+			return
+		case !errors.Is(err, blob.ErrUnsupported):
+			writeV2Error(c, err)
+			return
+		}
+		content := kept.Content(ctx, file)
+		defer content.Close()
+		c.Header("Cache-Control", "private, no-cache")
+		c.Header("Content-Type", outputs.ContentType)
+		c.Header("Content-Disposition", outputs.Disposition(file))
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("ETag", `"`+file.SHA256+`"`)
+		http.ServeContent(c.Writer, c.Request, "", time.Time{}, content)
+	}
+}
+
+func writeOutputs(c *gin.Context, rows []*model.StepOutput) {
+	now := time.Now()
+	page := view.OutputsPage{Outputs: []view.OutputSummary{}}
+	for _, o := range rows {
+		page.Outputs = append(page.Outputs, view.OutputOf(o, now))
+	}
+	writeTagged(c, page, view.ETagOf(page))
+}
+
+// outputsOfStep gives the outputs of the step a request is about, that its
+// user may read, of the attempt it asks for or the current one.
+func outputsOfStep(c *gin.Context) ([]*model.StepOutput, error) {
+	id, err := strconv.ParseInt(c.Param("step_id"), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, badRequest("step_id: want a step id")
+	}
+	attempt := 0
+	if s := c.Query("attempt"); s != "" {
+		if attempt, err = strconv.Atoi(s); err != nil || attempt <= 0 {
+			return nil, badRequest("attempt: want a number above 0")
+		}
+	}
+	step, err := readableStep(c.Request.Context(), c, id)
+	if err != nil {
+		return nil, err
+	}
+	if attempt == 0 {
+		attempt = outputs.Attempt(step)
+	}
+	rows, err := store.FromContext(c).OutputsOfStep(id)
+	return slices.DeleteFunc(rows, func(o *model.StepOutput) bool { return o.Attempt != attempt }), err
+}
+
+// outputOfStep gives the output of the name a request is about.
+func outputOfStep(c *gin.Context) (*model.StepOutput, error) {
+	rows, err := outputsOfStep(c)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(rows, func(o *model.StepOutput) bool { return o.Name == c.Param("output") })
+	if i < 0 {
+		return nil, view.Errorf(view.NotFound, "the step declares no output of the name")
+	}
+	return rows[i], nil
+}
