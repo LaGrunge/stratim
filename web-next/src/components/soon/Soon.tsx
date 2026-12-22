@@ -25,12 +25,6 @@ export const SECTIONS = {
     when: 'a later phase',
     what: 'Tests that pass and fail on the same code: how often, since when, and where they cluster.',
   },
-  stats: {
-    title: 'Stats',
-    icon: 'stats',
-    when: 'a later phase',
-    what: 'Queue and run times, failure rates and their trends, per repository and per workflow.',
-  },
   team: {
     title: 'Team',
     icon: 'team',

@@ -15,6 +15,7 @@ import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as MainRouteImport } from './routes/main'
 import { Route as PipelinesRouteImport } from './routes/pipelines'
 import { Route as PullsRouteImport } from './routes/pulls'
+import { Route as StatsRouteImport } from './routes/stats'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
 import { Route as ROwnerRepoPNumberRouteImport } from './routes/r.$owner.$repo.p.$number'
 import { Route as ROwnerRepoPullNumberRouteImport } from './routes/r.$owner.$repo.pull.$number'
@@ -49,6 +50,11 @@ const PullsRoute = PullsRouteImport.update({
   path: '/pulls',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StatsRoute = StatsRouteImport.update({
+  id: '/stats',
+  path: '/stats',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ROwnerRepoIndexRoute = ROwnerRepoIndexRouteImport.update({
   id: '/r/$owner/$repo/',
   path: '/r/$owner/$repo/',
@@ -72,6 +78,7 @@ export interface FileRoutesByFullPath {
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
+  '/stats': typeof StatsRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -83,6 +90,7 @@ export interface FileRoutesByTo {
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
+  '/stats': typeof StatsRoute
   '/r/$owner/$repo': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -95,6 +103,7 @@ export interface FileRoutesById {
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
+  '/stats': typeof StatsRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -108,6 +117,7 @@ export interface FileRouteTypes {
     | '/main'
     | '/pipelines'
     | '/pulls'
+    | '/stats'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -119,6 +129,7 @@ export interface FileRouteTypes {
     | '/main'
     | '/pipelines'
     | '/pulls'
+    | '/stats'
     | '/r/$owner/$repo'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -130,6 +141,7 @@ export interface FileRouteTypes {
     | '/main'
     | '/pipelines'
     | '/pulls'
+    | '/stats'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -142,6 +154,7 @@ export interface RootRouteChildren {
   MainRoute: typeof MainRoute
   PipelinesRoute: typeof PipelinesRoute
   PullsRoute: typeof PullsRoute
+  StatsRoute: typeof StatsRoute
   ROwnerRepoIndexRoute: typeof ROwnerRepoIndexRoute
   ROwnerRepoPNumberRoute: typeof ROwnerRepoPNumberRoute
   ROwnerRepoPullNumberRoute: typeof ROwnerRepoPullNumberRoute
@@ -191,6 +204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PullsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/stats': {
+      id: '/stats'
+      path: '/stats'
+      fullPath: '/stats'
+      preLoaderRoute: typeof StatsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/r/$owner/$repo/': {
       id: '/r/$owner/$repo/'
       path: '/r/$owner/$repo'
@@ -222,6 +242,7 @@ const rootRouteChildren: RootRouteChildren = {
   MainRoute: MainRoute,
   PipelinesRoute: PipelinesRoute,
   PullsRoute: PullsRoute,
+  StatsRoute: StatsRoute,
   ROwnerRepoIndexRoute: ROwnerRepoIndexRoute,
   ROwnerRepoPNumberRoute: ROwnerRepoPNumberRoute,
   ROwnerRepoPullNumberRoute: ROwnerRepoPullNumberRoute,

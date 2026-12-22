@@ -25,11 +25,12 @@ import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
-import { clock, repoTag } from '../../lib/model/pipeline';
+import { clock } from '../../lib/model/pipeline';
 import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph, Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
 import './MainPage.css';
 
@@ -129,7 +130,7 @@ export function MainPage() {
                 {crons.map((h) => (
                   <div key={headKey(h)} className="ns">
                     <Icon name="clock" size={15} />
-                    <span className={'tag' + (repoTag(h.repo) === 'col' ? '' : ' n')}>{repoTag(h.repo)}</span>
+                    <RepoTag repo={h.repo} />
                     <span className="nm">{h.name}</span>
                     <span className="mono w">
                       {clockTime(h.next_at)} · {until(h.next_at, now)}
@@ -161,9 +162,7 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
       <Glyph kind={kind} size={16} label={h.state} />
       <div className="nm">
         <div className="a">
-          <span className={'tag' + (repoTag(h.repo) === 'col' ? '' : ' n')} title={h.repo}>
-            {repoTag(h.repo)}
-          </span>
+          <RepoTag repo={h.repo} />
           <b>{h.name}</b>
           <span className="i3">{h.kind === 'cron' ? 'cron' : 'default branch'}</span>
         </div>

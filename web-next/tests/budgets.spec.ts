@@ -497,6 +497,54 @@ test.describe('200 pull requests', () => {
   });
 });
 
+test.describe('stats', () => {
+  test('one request before content, painted in time', async ({ page }) => {
+    await page.goto('/stats?days=84');
+    const content = await markAt(page, 'stats:content');
+    const commit = await markAt(page, 'stats:commit');
+    const api = await page.evaluate(
+      (at) =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.includes('/api/v2/') && !e.name.includes('/events') && e.startTime < at)
+          .map((e) => new URL(e.name).pathname),
+      commit,
+    );
+    report('stats-content-painted', content, 1500);
+    report('stats-requests-before-content', api.length, 2, '');
+    console.log('  requests:', api.join(', '));
+    expect(api).toContain('/api/v2/stats');
+    expect(api.length).toBeLessThanOrEqual(2);
+    expect(content).toBeLessThan(1500);
+  });
+
+  test('another cut of the time ≤ 100 ms', async ({ page }) => {
+    await page.goto('/stats?days=84');
+    await markAt(page, 'stats:content');
+    await page.locator('.rail nav .n.mine').waitFor();
+    await page.waitForTimeout(300);
+    // from the click to the frame with the other rows
+    const took = await page.evaluate(
+      () =>
+        new Promise<number>((done) => {
+          const where = document.querySelector('[data-testid=where]')!;
+          const button = [...document.querySelectorAll<HTMLElement>('.segs button')].find(
+            (b) => b.textContent === 'Event',
+          )!;
+          const start = performance.now();
+          new MutationObserver((_, seen) => {
+            if (!where.querySelector('[data-row="push"]')) return;
+            seen.disconnect();
+            requestAnimationFrame(() => setTimeout(() => done(performance.now() - start), 0));
+          }).observe(where, { childList: true, subtree: true });
+          button.click();
+        }),
+    );
+    report('stats-cut', took, 100, 'ms', GATE_AT_4X);
+    expect(took).toBeLessThanOrEqual(GATE_AT_4X);
+  });
+});
+
 test.describe('keyboard', () => {
   const open = async (page: Page) => {
     await page.goto(`${P4518}?step=${BIG_STEP}`);
