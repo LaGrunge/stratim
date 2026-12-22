@@ -1,0 +1,158 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The flaky steps by days: a number in a cell says what its color does. A
+// step is one button: Left and Right choose a day of it, Enter opens the
+// failures of that day, or the step when none is chosen.
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { withModifier } from '../../lib/focus';
+import { dayName, weekday } from '../../lib/format';
+import { cellOf, percent, type Cell, type Step } from '../../lib/model/flakes';
+import { WEEK } from '../../lib/model/weeks';
+import { dayTitle } from '../charts/DayChart';
+import { Glyph } from '../glyphs';
+import { StepName, stepSaid, type StepsProps } from './Ranking';
+import { cellAt, useTip } from './useTip';
+
+export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps) {
+  const { tip, setAt, handlers } = useTip(steps, dates, counted);
+  // the day the keys are on; it stays while they go over the steps
+  const [day, setDay] = useState<number>();
+  const [on, setOn] = useState<number>();
+  const n = dates.length;
+  const weeks = Array.from({ length: n / WEEK }, (_, i) => i * WEEK);
+  const key = (e: KeyboardEvent) => {
+    const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!by || withModifier(e)) return;
+    e.preventDefault();
+    setAt(undefined);
+    setDay((d) => (d === undefined ? (by < 0 ? n - 1 : 0) : d + by < 0 || d + by >= n ? undefined : d + by));
+  };
+  const click = (e: MouseEvent, s: Step) => {
+    // detail 0: a key, not a click
+    const d = e.detail ? cellAt(e.target)?.d : day;
+    if (d !== undefined) onOpen(s.id, dates[d]);
+    else onOpen(s.id === open ? undefined : s.id);
+  };
+  const focused = steps.find((s) => s.id === on);
+  const looks = new Set(steps.flatMap((s) => dates.map((_, d) => cellOf(s, d, counted).look)));
+  return (
+    <div className={'card hm' + (weeks.length > 4 ? ' many' : '')} data-testid="heat-map" {...handlers}>
+      <div className="hr hh" aria-hidden="true">
+        <span />
+        <div className="ws">
+          {weeks.map((first) => (
+            <span key={first}>
+              <b>
+                {first === n - WEEK ? (
+                  <>
+                    <s>Last </s>7 days
+                  </>
+                ) : (
+                  <>
+                    <s>Week of </s>
+                    {dayName(dates[first]!)}
+                  </>
+                )}
+              </b>
+              <span className="ds">
+                {dates.slice(first, first + WEEK).map((date) => (
+                  <i key={date} className={/^S/.test(weekday(date)) ? 'we' : undefined}>
+                    {Number(date.slice(8))}
+                  </i>
+                ))}
+              </span>
+            </span>
+          ))}
+        </div>
+        <span className="num">Flakes</span>
+      </div>
+      {steps.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className={'hr' + (s.id === open ? ' on' : '')}
+          aria-expanded={s.id === open}
+          aria-label={`${stepSaid(s, now)}. Left and Right go over the days`}
+          data-row={s.id}
+          onKeyDown={key}
+          onClick={(e) => click(e, s)}
+          onFocus={() => setOn(s.id)}
+          onBlur={() => setOn(undefined)}
+        >
+          <StepName s={s} />
+          <span className="ws" aria-hidden="true">
+            {weeks.map((first) => (
+              <span key={first} className="wc">
+                {dates.slice(first, first + WEEK).map((date, i) => {
+                  const d = first + i;
+                  const cell = cellOf(s, d, counted);
+                  return (
+                    <i
+                      key={date}
+                      className={'c-' + cell.look + (s.id === on && d === day ? ' at' : '')}
+                      data-cell={`${s.id}.${d}`}
+                    >
+                      {cell.flakes > 0 && <b>{cell.flakes}</b>}
+                      {cell.real > 0 && <Glyph kind="fail" size={8} />}
+                    </i>
+                  );
+                })}
+              </span>
+            ))}
+          </span>
+          <span className="tot">
+            <b>{s.flakes}</b>
+            <small>{percent(s.flakes, s.runs)}</small>
+          </span>
+        </button>
+      ))}
+      <Legend looks={looks} />
+      <span className="vh" role="status">
+        {focused && day !== undefined && `${dayTitle(dates[day]!)}: ${cellOf(focused, day, counted).words}`}
+      </span>
+      {tip}
+    </div>
+  );
+}
+
+const LOOKS: [Cell['look'], string][] = [
+  ['ran', 'ran, no flakes'],
+  ['f1', '1'],
+  ['f2', '2'],
+  ['f3', '3 and more flakes'],
+  ['none', 'did not run'],
+  ['unknown', 'ran, code not known'],
+  ['open', 'not counted in full'],
+];
+/** Told only when the map has some. */
+const RARE = new Set<Cell['look']>(['unknown', 'open']);
+
+function Legend({ looks }: { looks: ReadonlySet<Cell['look']> }) {
+  return (
+    <div className="lgd">
+      {LOOKS.filter(([look]) => !RARE.has(look) || looks.has(look)).map(([look, words]) => (
+        <span key={look}>
+          <i className={'c-' + look} />
+          {words}
+        </span>
+      ))}
+      <span>
+        <Glyph kind="fail" size={8} />
+        failed for real
+      </span>
+      <em>Click a day for its failures, a step for its panel</em>
+    </div>
+  );
+}

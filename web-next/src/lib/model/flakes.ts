@@ -1,0 +1,460 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The flakes as data: the answers of GET /api/v2/flakes and of a step read
+// into what the page draws, and the words it says about them. A number the
+// server does not know yet is never told as none. Pure, so it is tested
+// without a browser.
+import type {
+  FailedStep,
+  FlakeFailure,
+  FlakesReport,
+  FlakeRunRef,
+  FlakeStepRun,
+  FlakesWeek,
+  FlakyStep,
+  FlakyStepReport,
+} from '../api/generated';
+import { count, dayName, hours, long } from '../format';
+import { countedFrom, datesOf, daysSaid, WEEK, weeksOf, type Counted } from './weeks';
+
+// ---------- the answers, read ----------
+
+export interface Step {
+  id: number;
+  repo: string;
+  /** with the values of its matrix */
+  workflow: string;
+  name: string;
+  /** those on code that is known */
+  runs: number;
+  flakes: number;
+  real: number;
+  unknownRuns: number;
+  unknownFailures: number;
+  pulls: number;
+  lost: number;
+  lastAt?: string;
+  days: { runs: number[]; flakes: number[]; real: number[]; unknown: number[] };
+}
+
+/** A step that failed and did not flake. */
+export type Failed = Pick<Step, 'id' | 'repo' | 'workflow' | 'name' | 'real' | 'unknownFailures'>;
+
+/** Up to where the days are counted, and how far back they will be. */
+export interface Range extends Counted {
+  /** YYYY-MM-DD; undefined when no day is counted in full yet */
+  since?: string;
+  historyFrom?: string;
+}
+
+export interface Flakes extends Range {
+  days: number[];
+  total: { flakes: number; real: number; unknownFailures: number };
+  /** the runs of workflows, and those of them whose code is known */
+  workflowRuns: number;
+  workflowRunsKnown: number;
+  commits: number;
+  commitsRerun: number;
+  /** the last week and the one before it: null in a number that is not counted */
+  week: FlakesWeek;
+  before: FlakesWeek;
+  /** all of the range, the oldest first */
+  weeks: FlakesWeek[];
+  steps: Step[];
+  /** all that flaked: more than are listed */
+  stepsTotal: number;
+  failed: Failed[];
+  failedTotal: number;
+  latest: FlakeFailure[];
+  workflows: string[];
+}
+
+export interface StepReport extends Range {
+  step: Step;
+  first?: FlakeFailure;
+  recent: FlakeStepRun[];
+  causes: { signature: string; flakes: number; example: FlakeFailure; excerpt: Line[] }[];
+  withoutCause: number;
+  latest: FlakeFailure[];
+}
+
+export interface Line {
+  n: number;
+  text: string;
+}
+
+function rangeOf(r: Pick<FlakesReport, 'from' | 'to' | 'counted_since' | 'counting' | 'history_from'>): Range {
+  const dates = datesOf(r.from, r.to);
+  return {
+    dates,
+    counted: countedFrom(dates, r.counted_since),
+    since: r.counted_since || undefined,
+    counting: !!r.counting,
+    historyFrom: r.history_from || undefined,
+  };
+}
+
+const workflowOf = ({ workflow = '', matrix = {} }: Pick<FlakyStep, 'workflow' | 'matrix'>) => {
+  const values = Object.keys(matrix)
+    .sort()
+    .map((k) => `${k}=${matrix[k]}`);
+  return values.length ? `${workflow} (${values.join(', ')})` : workflow;
+};
+
+const failedOf = (s: FailedStep): Failed => ({
+  id: s.id ?? 0,
+  repo: s.repo ?? '',
+  workflow: workflowOf(s),
+  name: s.name ?? '',
+  real: s.real ?? 0,
+  unknownFailures: s.unknown_failures ?? 0,
+});
+
+const stepOf = (s: FlakyStep): Step => ({
+  ...failedOf(s),
+  runs: s.runs ?? 0,
+  flakes: s.flakes ?? 0,
+  unknownRuns: s.unknown_runs ?? 0,
+  pulls: s.pulls_hit ?? 0,
+  lost: s.lost_s ?? 0,
+  lastAt: s.last_flake_at,
+  days: {
+    runs: s.runs_day ?? [],
+    flakes: s.flakes_day ?? [],
+    real: s.real_day ?? [],
+    unknown: s.unknown_runs_day ?? [],
+  },
+});
+
+export function readFlakes(r: FlakesReport): Flakes {
+  const t = r.total ?? {};
+  const steps = (r.steps ?? []).map(stepOf);
+  const failed = (r.never_flaked ?? []).map(failedOf);
+  return {
+    ...rangeOf(r),
+    days: t.flakes_day ?? [],
+    total: { flakes: t.flakes ?? 0, real: t.real ?? 0, unknownFailures: t.unknown_failures ?? 0 },
+    workflowRuns: t.workflow_runs ?? 0,
+    workflowRunsKnown: t.workflow_runs_known ?? 0,
+    commits: t.commits ?? 0,
+    commitsRerun: t.commits_rerun ?? 0,
+    week: r.weeks?.at(-1) ?? {},
+    before: r.weeks?.at(-2) ?? {},
+    weeks: r.weeks ?? [],
+    steps,
+    stepsTotal: r.steps_total ?? steps.length,
+    failed,
+    failedTotal: r.never_flaked_total ?? failed.length,
+    latest: r.latest ?? [],
+    workflows: r.workflows ?? [],
+  };
+}
+
+export const linesOf = (lines: readonly { n?: number; text?: string }[] | undefined): Line[] =>
+  (lines ?? []).map((l) => ({ n: l.n ?? 0, text: l.text ?? '' }));
+
+export function readStep(r: FlakyStepReport): StepReport {
+  return {
+    ...rangeOf(r),
+    step: stepOf(r.step ?? {}),
+    first: r.first,
+    recent: r.recent ?? [],
+    causes: (r.causes ?? []).map((c) => {
+      const kind = c.example?.cause?.kind;
+      const signature = c.signature ?? '';
+      return {
+        // the kind is of the server's own, not of the log
+        signature: kind && signature.startsWith(kind + ': ') ? signature.slice(kind.length + 2) : signature,
+        flakes: c.flakes ?? 0,
+        example: c.example ?? {},
+        excerpt: linesOf(c.excerpt),
+      };
+    }),
+    withoutCause: r.without_cause ?? 0,
+    latest: r.latest ?? [],
+  };
+}
+
+/** The steps whose name has the text, in the order asked for: the server's is by flakes. */
+export function listed(steps: readonly Step[], q: string | undefined, byLost: boolean): Step[] {
+  const has = named(q);
+  const out = steps.filter((s) => has(s.name));
+  return byLost ? out.sort((a, b) => b.lost - a.lost) : out;
+}
+
+/** Whether a name has the text, in any case. */
+export function named(q: string | undefined): (name: string | undefined) => boolean {
+  const text = q?.trim().toLowerCase();
+  return (name) => !text || !!name?.toLowerCase().includes(text);
+}
+
+// ---------- words ----------
+
+/** 8.7%, 10%; less than what it shows, never none */
+export function percent(part: number, of: number): string {
+  if (!of) return '–';
+  const p = (part / of) * 100;
+  if (p >= 9.95) return Math.round(p) + '%';
+  return part && p < 0.05 ? '<0.1%' : p.toFixed(1) + '%';
+}
+
+/** 6h 05m, 24m */
+export const lost = (s: number) => (s >= 59.5 * 60 ? long(s) : hours(s));
+
+/** 9 flakes, 1 real failure and 2 on code not known */
+export function failuresSaid(s: Pick<Step, 'flakes' | 'real' | 'unknownFailures'>): string {
+  const parts = [count(s.flakes, 'flake'), count(s.real, 'real failure')];
+  if (s.unknownFailures) parts.push(`${s.unknownFailures} on code not known`);
+  const last = parts.pop();
+  return `${parts.join(', ')} and ${last}`;
+}
+
+export const failuresOf = (s: Pick<Step, 'flakes' | 'real' | 'unknownFailures'>) =>
+  s.flakes + s.real + s.unknownFailures;
+
+/** What a step did on a day, for its cell. */
+export interface Cell {
+  /** none: it did not run, as far as it is counted */
+  look: 'none' | 'open' | 'unknown' | 'ran' | 'f1' | 'f2' | 'f3';
+  flakes: number;
+  real: number;
+  words: string;
+}
+
+export function cellOf(s: Step, d: number, counted: number): Cell {
+  const [runs, flakes, real, unknown] = [s.days.runs, s.days.flakes, s.days.real, s.days.unknown].map((a) => a[d] ?? 0);
+  const open = d < counted;
+  const words: string[] = [];
+  if (runs)
+    words.push(`${count(flakes!, 'flake')}${real ? `, ${count(real, 'real failure')}` : ''} in ${count(runs, 'run')}`);
+  if (unknown) words.push(`${count(unknown, 'run')} on code not known`);
+  if (open) words.push('not counted in full');
+  return {
+    look: flakes
+      ? (`f${Math.min(3, flakes)}` as Cell['look'])
+      : runs
+        ? 'ran'
+        : unknown
+          ? 'unknown'
+          : open
+            ? 'open'
+            : 'none',
+    flakes: flakes!,
+    real: real!,
+    words: words.join('; ') || 'did not run',
+  };
+}
+
+/** Pipelines ran, and of none the code is known: no flakes there tells nothing. */
+const untold = (w: FlakesWeek) => !!w.pipelines && w.pipelines_known === 0;
+
+/** The day from which flakes can be told: what is before is not counted, or on code not known. */
+export function toldFrom(f: Pick<Flakes, 'counted' | 'weeks'>): number {
+  let w = Math.floor(f.counted / WEEK);
+  while (w < f.weeks.length && untold(f.weeks[w]!)) w++;
+  return Math.max(f.counted, w * WEEK);
+}
+
+export interface Lead {
+  value: string;
+  title: string;
+  /** what it is compared with, or why it is not */
+  before: string;
+  change?: { text: string; tone: 'ok' | 'bad' };
+}
+
+/** The flakes of the last 7 days, or of its days counted so far, against the 7 before. */
+export function lead(f: Flakes): Lead {
+  const last = weeksOf(f.days, f.counted).at(-1);
+  const n = f.week.flakes ?? undefined;
+  if (n === undefined) {
+    if (!last?.days) return { value: '–', title: 'flakes in 7 days', before: 'not counted in full yet' };
+    return {
+      value: String(last.sum),
+      title: `${last.sum === 1 ? 'flake' : 'flakes'} in ${daysSaid(f, WEEK)}`,
+      before: 'a week is compared once it is counted in full',
+    };
+  }
+  if (untold(f.week)) return { value: '–', title: 'flakes in 7 days', before: 'the code that ran is not known' };
+  const title = `${n === 1 ? 'flake' : 'flakes'} in 7 days`;
+  const was = f.before.flakes ?? undefined;
+  if (was === undefined) return { value: String(n), title, before: 'the week before is not counted in full' };
+  if (untold(f.before)) return { value: String(n), title, before: 'the code of the week before is not known' };
+  const change = was && was !== n ? Math.round(((n - was) / was) * 100) : 0;
+  return {
+    value: String(n),
+    title,
+    before: `${was} the week before`,
+    change: change
+      ? { text: `${change < 0 ? '−' : '+'}${Math.abs(change)}%`, tone: change < 0 ? 'ok' : 'bad' }
+      : undefined,
+  };
+}
+
+/** A number of the last week, and what is said after it. */
+export interface Fact {
+  value: string;
+  rest?: string;
+  /** said where there is room */
+  more?: string;
+}
+const NOT_COUNTED: Fact = { value: '–', rest: 'not counted in full yet' };
+
+/** 1 in 5 pipelines hits a flake: of those whose code is known. */
+export function chance({ week }: Pick<Flakes, 'week'>): Fact {
+  const { pipelines_known: known, pipelines_hit: hit, pipelines: all } = week;
+  if (typeof known !== 'number' || typeof hit !== 'number') return NOT_COUNTED;
+  if (!all) return { value: '–', rest: 'no pipeline ran' };
+  if (!known) return { value: '–', rest: 'the code of no pipeline is known' };
+  if (!hit) return { value: 'none', rest: `of ${count(known, 'pipeline')}`, more: 'hit a flake' };
+  const n = Math.round(known / hit);
+  return n >= 2
+    ? { value: `1 in ${n}`, rest: 'pipelines', more: 'hits a flake' }
+    : { value: `${hit} of ${known}`, rest: 'pipelines', more: 'hit a flake' };
+}
+
+/** A number of the last week, and that of the week before when it is known. */
+export function weekFact(f: Pick<Flakes, 'week' | 'before'>, key: 'lost_s' | 'pulls_hit'): Fact {
+  const [now, was] = [f.week[key], f.before[key]];
+  if (typeof now !== 'number') return NOT_COUNTED;
+  const say = key === 'lost_s' ? lost : String;
+  return { value: say(now), rest: typeof was === 'number' ? `${say(was)} before` : undefined };
+}
+
+/** The share of the workflow runs whose code is known under which it is said on top. */
+const MOSTLY = 0.9;
+
+/** Where a flake cannot show: said under the list. */
+export function reachSaid(f: Flakes): string {
+  const unknown = f.workflowRuns - f.workflowRunsKnown;
+  return (
+    `A flake shows only on code that ran more than once: ${f.commitsRerun} of ${count(f.commits, 'commit')} did.` +
+    (unknown > 0 ? ` ${unknownSaid(f)}` : '')
+  );
+}
+const unknownSaid = (f: Flakes) =>
+  `The code of ${f.workflowRuns - f.workflowRunsKnown} of ${count(f.workflowRuns, 'workflow run')} is not known: no flake is told in those.`;
+
+/** What is not counted, or cannot be told, said once on top of the page; nothing when little is. */
+export function gapSaid(f: Flakes): string | undefined {
+  const words: string[] = [];
+  if (f.counted > 0) {
+    const back = f.historyFrom ? `, back to ${dayName(f.historyFrom)},` : '';
+    words.push(
+      f.since ? `Every workflow since ${dayName(f.since)} is counted.` : 'No day is counted in full yet.',
+      f.counting
+        ? `The days before${back} are still being counted: there may be more flakes than are shown.`
+        : 'The days before are not counted.',
+    );
+  }
+  if (f.workflowRuns && f.workflowRunsKnown < MOSTLY * f.workflowRuns) words.push(unknownSaid(f));
+  return words.join(' ') || undefined;
+}
+
+export interface Nothing {
+  kind: 'counting' | 'idle' | 'unknown' | 'once' | 'none';
+  title: string;
+  text: string;
+}
+
+/** Why no step is listed: each reason is another thing to do. */
+export function nothing(f: Flakes): Nothing | undefined {
+  if (f.steps.length) return undefined;
+  const days = daysSaid(f);
+  const more = f.counting ? ' Older days are still being counted.' : '';
+  if (f.counting && f.counted >= f.dates.length)
+    return {
+      kind: 'counting',
+      title: 'The last weeks are being counted',
+      text:
+        (f.historyFrom ? `Flakes go back to ${dayName(f.historyFrom)}. ` : '') +
+        'The workflows that ended before are counted now, the newest first. No flake was found so far; the first ones appear here by themselves.',
+    };
+  if (!f.workflowRuns)
+    return {
+      kind: 'idle',
+      title: `No workflow ended in ${days}`,
+      text: 'A step is looked at once its workflow has ended.' + more,
+    };
+  if (!f.workflowRunsKnown)
+    return {
+      kind: 'unknown',
+      title: 'Flakes cannot be told: the code that ran is not known',
+      text:
+        `A flake is a step that failed and passed on the same code. None of the ${count(f.workflowRuns, 'workflow run')} in ${days} told which commit it checked out, ` +
+        'so their failures are compared with nothing. The agent reports the commit with the clone step: an older agent does not, nor does a workflow without that step.' +
+        more,
+    };
+  const rest = f.workflowRunsKnown < f.workflowRuns ? ' ' + unknownSaid(f) : '';
+  if (!f.commitsRerun)
+    return {
+      kind: 'once',
+      title: `Nothing ran twice in ${days}`,
+      text: `A flake shows only when the same code runs more than once. ${f.commits === 1 ? 'The one commit' : `Each of the ${f.commits} commits`} ran once, so whether a step flakes is not known.${rest}${more}`,
+    };
+  return {
+    kind: 'none',
+    title: `No step was seen to flake in ${days}`,
+    text: `A flake shows only when the same code runs more than once. Of ${count(f.commits, 'commit')}, ${f.commitsRerun} did, and no step both failed and passed on one of them.${rest}${more}`,
+  };
+}
+
+const KIND = { passed: 'ok', flake: 'flaky', real: 'fail' } as const;
+export type RunKind = (typeof KIND)[keyof typeof KIND] | 'unknown';
+export const runKind = (outcome: string | undefined): RunKind => KIND[outcome as keyof typeof KIND] ?? 'unknown';
+export const RUN_SAID: Record<RunKind, string> = {
+  ok: 'passed',
+  flaky: 'flaked',
+  fail: 'failed for real',
+  unknown: 'failed, code not known',
+};
+
+/** Which of the runs on its code a failure was. */
+export function runSaid(f: FlakeFailure): string {
+  if (!f.runs || !f.run) return 'code not known';
+  return f.runs === 1 ? '1 run' : `run ${f.run} of ${f.runs}`;
+}
+
+/** The two runs of a flake as they came: it may have passed before it failed. */
+export function pair(f: FlakeFailure): { ref: FlakeRunRef; kind: 'fail' | 'ok' }[] {
+  const failed = { ref: f.failed ?? {}, kind: 'fail' as const };
+  if (!f.passed) return [failed];
+  const passed = { ref: f.passed, kind: 'ok' as const };
+  return (f.passed.step_id ?? 0) < (f.failed?.step_id ?? 0) ? [passed, failed] : [failed, passed];
+}
+
+/** Dec 1 and 21:17, UTC as the days are */
+export function when(at: string | undefined): [string, string] {
+  if (!at) return ['', ''];
+  const iso = new Date(at).toISOString();
+  return [dayName(iso), iso.slice(11, 16)];
+}
+
+/** Where a failure came from when it is of no pull request. */
+export const originOf = (f: FlakeFailure) => (f.trigger === 'manual' ? 'manual run' : f.branch || (f.trigger ?? ''));
+
+/** The lines of a brief: which are heads or quotes, and which are in a fence. */
+export function briefLines(text: string): { text: string; look?: 'head' | 'quote' | 'fence' }[] {
+  let fence: string | undefined;
+  return text.split('\n').map((line) => {
+    const ticks = /^`{3,}/.exec(line)?.[0];
+    if (fence === undefined ? ticks : line === fence) {
+      fence = fence === undefined ? ticks : undefined;
+      return { text: line, look: 'fence' };
+    }
+    if (fence !== undefined) return { text: line };
+    return { text: line, look: line.startsWith('#') ? 'head' : line.startsWith('>') ? 'quote' : undefined };
+  });
+}

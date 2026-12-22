@@ -545,6 +545,28 @@ test.describe('stats', () => {
   });
 });
 
+test.describe('flakes', () => {
+  test('one request before content, painted in time', async ({ page }) => {
+    await page.goto('/flakes?days=84&view=map');
+    const content = await markAt(page, 'flakes:content');
+    const commit = await markAt(page, 'flakes:commit');
+    const api = await page.evaluate(
+      (at) =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.includes('/api/v2/') && !e.name.includes('/events') && e.startTime < at)
+          .map((e) => new URL(e.name).pathname),
+      commit,
+    );
+    report('flakes-content-painted', content, 1500);
+    report('flakes-requests-before-content', api.length, 2, '');
+    console.log('  requests:', api.join(', '));
+    expect(api).toContain('/api/v2/flakes');
+    expect(api.length).toBeLessThanOrEqual(2);
+    expect(content).toBeLessThan(1500);
+  });
+});
+
 test.describe('keyboard', () => {
   const open = async (page: Page) => {
     await page.goto(`${P4518}?step=${BIG_STEP}`);

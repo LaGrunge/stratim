@@ -1,0 +1,260 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Flakes against the fixture server: the list and the map, a step opened with
+// its failures and its brief, the filters in the URL, the keyboard, what is
+// said when there is nothing, and when a part of it is not there.
+import { test, expect, type Page } from '@playwright/test';
+
+const COL = 'mariadb-corporation/mariadb-columnstore-engine';
+const row = (page: Page, id: number) => page.locator(`[data-row="${id}"]`);
+const panel = (page: Page) => page.getByTestId('step-panel');
+const mode = (page: Page, m: string) => page.request.post('/__fixture/flakes?mode=' + m);
+const params = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams);
+
+test.beforeEach(async ({ page }) => {
+  await page.request.post('/__fixture/reset');
+});
+
+test('the rail leads to it; a step opens beside the list, and Esc gives the focus back', async ({ page }) => {
+  await page.goto('/pipelines');
+  await page.locator('.rail nav').getByRole('link', { name: 'Flakes' }).click();
+  await expect(page).toHaveURL(/\/flakes$/);
+  await expect(page.getByTestId('week')).toContainText('flakes in 7 days');
+  await expect(page.getByTestId('latest')).toBeVisible();
+  await row(page, 1).click();
+  await expect(panel(page)).toBeFocused();
+  await expect(panel(page)).toContainText('Last 60 runs');
+  await expect(page.getByTestId('latest')).toHaveCount(0);
+  await expect(page.getByTestId('cause-log').locator('.hit')).toContainText('mcs4049');
+  expect(params(page)).toEqual({ step: '1' });
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(row(page, 1)).toBeFocused();
+  await expect(page).toHaveURL(/\/flakes$/);
+});
+
+test('another cause has its lines read from the log', async ({ page }) => {
+  await page.goto('/flakes?step=1');
+  const log = page.waitForRequest((r) => /\/steps\/\d+\/log/.test(r.url()));
+  await panel(page)
+    .getByRole('button', { name: /timed out waiting for writer/ })
+    .click();
+  expect(new URL((await log).url()).searchParams.get('around')).toBe('cause');
+  await expect(page.getByTestId('cause-log').locator('.hit')).toContainText('timed out waiting for writer');
+});
+
+test('a log that is gone, one that has no cause, and one that cannot be read', async ({ page }) => {
+  await page.goto('/flakes?step=11');
+  await panel(page).getByRole('button', { name: 'Excerpt' }).first().click();
+  await expect(panel(page)).toContainText('There is no log of this step any more.');
+
+  await page.goto('/flakes?step=10&tab=failures');
+  await panel(page).getByRole('button', { name: 'Excerpt' }).first().click();
+  await expect(panel(page)).toContainText('No cause was found in the log; it ends with:');
+  await expect(page.getByTestId('excerpt')).toContainText('exit status 128');
+
+  await page.route(/\/steps\/\d+\/log/, (r) => r.fulfill({ status: 500, body: '{}' }));
+  await page.goto('/flakes?step=4&tab=failures');
+  await panel(page).getByRole('button', { name: 'Excerpt' }).first().click();
+  await expect(panel(page)).toContainText('The log could not be read');
+  await page.unroute(/\/steps\/\d+\/log/);
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('excerpt').locator('.hit')).toContainText('read-only mode');
+});
+
+test('the failures of a step come a page at a time', async ({ page }) => {
+  await page.goto('/flakes?days=84&step=1&tab=failures');
+  const failures = panel(page).locator('[data-outcome]');
+  await expect(failures).toHaveCount(20);
+  await panel(page).getByRole('button', { name: 'Older failures' }).click();
+  await expect(failures).toHaveCount(22);
+  await expect(failures.nth(20).locator('a').first()).toBeFocused();
+  await expect(panel(page).getByRole('button', { name: 'Older failures' })).toHaveCount(0);
+});
+
+test('a run leads to the log of its step, at the cause', async ({ page }) => {
+  await page.goto('/flakes?step=1');
+  await expect(panel(page).getByRole('link', { name: 'Failing log' })).toHaveAttribute(
+    'href',
+    new RegExp(`/r/${COL}/p/\\d+\\?step=\\d+&L=\\d+$`),
+  );
+  const runs = page.getByTestId('runs');
+  await runs.locator('[tabindex="0"]').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(runs.locator('.sb').nth(58)).toBeFocused();
+  await expect(page.locator('.dc-tip')).toContainText(/passed|flaked/);
+});
+
+test('the brief is shown and copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/flakes?step=1');
+  await panel(page).getByRole('tab', { name: 'Overview' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(panel(page).getByRole('tab', { name: 'Brief for an agent' })).toBeFocused();
+  await expect(page.getByTestId('brief')).toContainText('# Flaky CI step');
+  expect(params(page)).toEqual({ step: '1', tab: 'brief' });
+  await panel(page).getByRole('button', { name: 'Copy' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^# Flaky CI step `mtr/);
+});
+
+test('the filters, the order and the view live in the URL', async ({ page }) => {
+  await page.goto('/flakes');
+  await page.locator('[data-filter=last]').click();
+  await page.getByRole('menuitemradio', { name: /84 days/ }).click();
+  await page.locator('[data-filter=repo]').click();
+  await page.getByRole('menuitemcheckbox', { name: COL }).click();
+  await page.keyboard.press('Escape');
+  await expect(row(page, 8)).toHaveCount(0);
+  await page.getByRole('switch', { name: 'With manual runs' }).click();
+  await page.getByRole('button', { name: 'Lost', exact: true }).click();
+  await page.getByRole('radio', { name: 'Heat map' }).click();
+  await page.getByRole('textbox', { name: 'Filter steps by name' }).fill('mtr');
+  await expect(page.locator('[data-row]')).toHaveCount(4);
+  const want = { days: '84', repo: COL, q: 'mtr', manual: 'true', sort: 'lost', view: 'map' };
+  await expect.poll(() => params(page)).toEqual(want);
+  await page.reload();
+  await expect(page.getByTestId('heat-map').locator('[data-row]')).toHaveCount(4);
+  await expect(page.getByRole('textbox', { name: 'Filter steps by name' })).toHaveValue('mtr');
+  await expect(page.getByRole('switch', { name: 'With manual runs' })).toBeChecked();
+});
+
+test('one workflow only', async ({ page }) => {
+  await page.goto('/flakes');
+  await page.getByRole('button', { name: /^Workflow/ }).click();
+  await page.getByRole('menuitemradio', { name: 'packaging' }).click();
+  await expect(page.locator('[data-row]')).toHaveCount(1);
+  expect(params(page)).toEqual({ workflow: 'packaging' });
+});
+
+test('j, k and m; the keys go over the days of the map', async ({ page }) => {
+  await page.goto('/flakes');
+  await page.getByTestId('ranking').waitFor();
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await expect(row(page, 1)).toBeFocused();
+  await page.keyboard.press('m');
+  await expect(page.getByTestId('heat-map')).toBeVisible();
+  await page.keyboard.press('j');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('[data-testid=heat-map] [role=status]')).toHaveText(/22: 1 flake/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('failures')).toContainText('Failures of the pipelines of');
+  await expect(panel(page).locator('[data-outcome]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'All 28 days' }).click();
+  await expect(panel(page).locator('[data-outcome]')).toHaveCount(10);
+});
+
+test('a click on a day of the map opens its failures, one on the name the step', async ({ page }) => {
+  await page.goto('/flakes?view=map');
+  await page.locator('[data-cell="3.19"]').click();
+  await expect(panel(page).locator('[data-outcome]')).toHaveCount(3);
+  await row(page, 2).locator('.nm').click();
+  await expect(panel(page)).toContainText('Last 60 runs');
+  expect(params(page)).toEqual({ view: 'map', step: '2' });
+});
+
+test('the steps that never flaked are behind a line', async ({ page }) => {
+  await page.goto('/flakes');
+  await page.getByRole('button', { name: /2 more steps failed/ }).click();
+  await page.getByTestId('never-flaked').locator('[data-row]').first().click();
+  await expect(panel(page).locator('[data-outcome="real"]').first()).toBeVisible();
+  await expect(panel(page).locator('[data-outcome="flake"]')).toHaveCount(0);
+});
+
+for (const [m, kind, words] of [
+  ['none', 'counting', 'being counted'],
+  ['empty', 'idle', 'No workflow ended'],
+  ['unknown', 'unknown', 'which commit it checked out'],
+  ['once', 'once', 'Nothing ran twice'],
+  ['quiet', 'none', 'No step was seen to flake'],
+] as const)
+  test(`nothing to list: ${kind}`, async ({ page }) => {
+    await mode(page, m);
+    await page.goto('/flakes');
+    await expect(page.getByTestId('flakes-empty')).toHaveAttribute('data-kind', kind);
+    await expect(page.getByTestId('flakes-empty')).toContainText(words);
+    // zeroes only of what was counted
+    await expect(page.getByTestId('week')).toHaveCount(kind === 'none' ? 1 : 0);
+  });
+
+test('a history still being counted: it says so, and the page follows by itself', async ({ page }) => {
+  await page.clock.install();
+  await mode(page, 'days');
+  await page.goto('/flakes');
+  await expect(page.getByTestId('week')).toContainText('flakes in the 3 days counted so far');
+  await expect(page.getByTestId('week')).toContainText('not counted in full yet');
+  await expect(page.getByTestId('flakes-gap')).toContainText('still being counted');
+  await mode(page, 'whole');
+  await page.clock.runFor(16_000);
+  await expect(page.getByTestId('week')).toContainText('the week before');
+  await expect(page.getByTestId('flakes-gap')).toHaveCount(0);
+});
+
+test('weeks whose code is not known are not weeks without flakes', async ({ page }) => {
+  await mode(page, 'part');
+  await page.goto('/flakes?view=map');
+  await expect(page.getByTestId('flakes-gap')).toContainText('504 of 1008 workflow runs is not known');
+  await expect(page.locator('.lgd')).toContainText('ran, code not known');
+  await page.locator('[data-cell="1.2"]').hover();
+  await expect(page.locator('.dc-tip')).toContainText('on code not known');
+});
+
+test('a server that does not answer: said, and tried again', async ({ page }) => {
+  await mode(page, 'error');
+  await page.goto('/flakes');
+  await expect(page.getByTestId('report-error')).toContainText('could not be read', { timeout: 15_000 });
+  await mode(page, 'whole');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('ranking')).toBeVisible();
+});
+
+test('a read that fails later leaves the page as it was, and says so', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/flakes');
+  await expect(page.getByTestId('ranking')).toBeVisible();
+  await mode(page, 'error');
+  await expect(async () => {
+    await page.clock.runFor(30_000);
+    await expect(page.getByTestId('report-stale')).toBeVisible({ timeout: 200 });
+  }).toPass();
+  await expect(page.getByTestId('ranking')).toBeVisible();
+});
+
+test('a step that is not there', async ({ page }) => {
+  await page.goto('/flakes?step=999');
+  await expect(panel(page).getByTestId('report-error')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('ranking')).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await expect(panel(page)).toHaveCount(0);
+});
+
+for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])
+  test(`${theme}: nothing is wider than its place, at any width`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
+    for (const width of [1920, 1440, 1180])
+      for (const search of ['', '?view=map', '?step=1', '?view=map&step=1&tab=failures']) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/flakes' + search);
+        await (search.includes('step') ? panel(page).locator('.pb') : page.getByTestId('week')).waitFor();
+        const over = await page.evaluate(() =>
+          [document.documentElement, ...document.querySelectorAll('.fk-body, .fk .card, .fk .pb')]
+            .filter((e) => e.scrollWidth > e.clientWidth + 1)
+            .map((e) => e.className),
+        );
+        expect(over, `${width} ${search}`).toEqual([]);
+      }
+  });

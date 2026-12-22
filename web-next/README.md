@@ -87,6 +87,22 @@ is `readStats` and `readSteps` (`src/lib/model/stats.ts`); what each measure cou
 hints of `src/components/stats/How.tsx`, which must say what `server/stats` does. Keys: `j`/`k`,
 `Enter`. The fixtures' counts: `POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error` until a reset.
 
+## Flakes
+
+`/flakes?days=14|28|56|84&repo=a/b,c/d&workflow=&q=&manual=true&sort=lost&view=map&step=ID&tab=failures|brief&day=YYYY-MM-DD`
+(none: 28 days, the repositories in scope, the most flakes first, no step open): the steps that
+failed and passed on the same code, from one answer of `GET /api/v2/flakes`. A step opened reads
+`GET /api/v2/flakes/steps/{id}`, and by tab its `/failures`, a page at a time, or its `/brief`; the
+lines around a cause that were not kept are read from its log (`/log?around=cause`). The days are UTC
+and end today: the answers are read again each minute, every 15 seconds while the server counts its
+history (`counting`). A number that is not counted, or is of code that is not known, is told as
+that and never as none; an empty page says which of five reasons it is (`nothing` in
+`src/lib/model/flakes.ts`, which alone knows the shape of the answers). What is counted is told by
+`src/components/flakes/How.tsx`, which must say what `server/flakes` does. Titles of causes, logs
+and the brief are text of the build: they are drawn as text only. Keys: `j`/`k`, `Enter`, `m` the
+heat map (there Left and Right choose a day), `f` the filter, `Esc` closes the step. The fixtures'
+flakes: `POST /__fixture/flakes?mode=` (`FlakesMode` in `fixtures/flakes.ts`) until a reset.
+
 ## The pipeline page
 
 `/r/{owner}/{repo}/p/{number}`, three levels of disclosure: the overview (header, step bar, the
