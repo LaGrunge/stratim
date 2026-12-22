@@ -214,7 +214,8 @@ func (p *gotest) Line(n int, text []byte) {
 		p.building = nil
 	}
 	if text[len(text)-1] == ')' {
-		if i := bytes.LastIndex(text, goDashes); i >= 0 && p.result(n, text, i) {
+		// Index is many times faster than LastIndex, and most lines have none
+		if bytes.Contains(text, goDashes) && p.result(n, text, bytes.LastIndex(text, goDashes)) {
 			return
 		}
 	}
