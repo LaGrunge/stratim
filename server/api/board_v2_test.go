@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -43,14 +44,26 @@ const (
 // boardTables are the tables a request served by the board does not read.
 var boardTables = []string{"pipelines", "workflows", "steps", "step_causes", "crons", "pulls", "pull_syncs"}
 
-// withBoard serves the env's pull requests and heads from a board.
-func (env *eventsV2Env) withBoard(t *testing.T) {
+// unlistedRepos is a store that lists no repos: a board of it reads none on its
+// own as it starts, only those asked for.
+type unlistedRepos struct{ store.Store }
+
+func (unlistedRepos) RepoListAll(bool, *model.ListOptionsWithAll) ([]*model.Repo, error) {
+	return nil, nil
+}
+
+// withBoard serves the env's pull requests and heads from a board. It counts
+// the statements from before the board starts: a counter is not added to a
+// store that is read meanwhile.
+func (env *eventsV2Env) withBoard(t *testing.T) *datastore.QueryCounter {
 	t.Helper()
-	board := view.NewBoard(env.hub, env.store)
+	queries := datastore.CountQueries(t, env.store)
+	board := view.NewBoard(env.hub, unlistedRepos{env.store})
 	ctx, stop := context.WithCancelCause(t.Context())
 	t.Cleanup(func() { stop(nil) })
 	board.Start(ctx)
 	env.views.Board = board
+	return queries
 }
 
 // readsKept tells the statements that read what the board keeps.
@@ -76,12 +89,12 @@ func TestBoardV2PullsGate(t *testing.T) {
 		forgeReads++
 		return list(repo)
 	}
-	env.withBoard(t)
+	queries := env.withBoard(t)
 	path := "/api/v2/pulls?repo=me/mine"
 	first := env.pulls(t, path)
 	require.Len(t, first.Items, 3)
 
-	queries := datastore.CountQueries(t, env.store)
+	queries.Take()
 	forgeReads = 0
 	for range 3 {
 		list := fetchJSON[view.PullList](t, env, path)
@@ -126,13 +139,13 @@ func TestBoardV2HeadsGate(t *testing.T) {
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	push(model.StatusSuccess, 1000)
 	push(model.StatusFailure, 2000)
-	env.withBoard(t)
+	queries := env.withBoard(t)
 	path := "/api/v2/heads?repo=me/mine"
 	first := fetchJSON[view.HeadList](t, env, path)
 	require.Len(t, first.Items, 1)
 	assert.Equal(t, view.HeadRed, first.Items[0].State)
 
-	queries := datastore.CountQueries(t, env.store)
+	queries.Take()
 	for range 3 {
 		list := fetchJSON[view.HeadList](t, env, path)
 		assert.Equal(t, first.Items, list.Items, "the same rows, kept")
