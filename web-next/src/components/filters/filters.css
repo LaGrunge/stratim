@@ -16,7 +16,7 @@
 
 /* What the filter bars of the lists share: the bar, the button of a filter, the address of the list. */
 @layer components {
-  .fb {
+  .filter-bar {
     display: flex;
     align-items: center;
     gap: 8px;

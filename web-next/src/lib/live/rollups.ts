@@ -17,7 +17,7 @@
 // events that changes a pipeline's state reads them again, at most once per
 // window, and only those somebody looks at (TanStack Query refetches active
 // queries and marks the others stale).
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { keys } from '../api/client';
 import type { PipelineEvent, PullDetail } from '../api/types';
 
@@ -37,10 +37,13 @@ export interface RollupLive {
 }
 
 /** Whether an event may change a pull request's details: it is of a run of theirs, or a new run of their repository. */
-function concerns(ev: PipelineEvent, repo: unknown, d: PullDetail | undefined): boolean {
-  if (ev.repo !== repo) return false;
-  // not read yet, or the read under way may miss it
+function concerns(ev: PipelineEvent, { queryKey, state }: Query): boolean {
+  const d = state.data as PullDetail | undefined;
+  // the key has the name the URL gave: of any case, or one it had before
+  if (ev.repo !== (d?.pull.repo ?? queryKey[1])) return false;
   if (!d || ev.type === 'pipeline.created' || ev.type === 'pipeline.blocked') return true;
+  // behind the server: a run they do not know may be theirs
+  if (state.isInvalidated || state.status === 'error' || state.fetchStatus === 'fetching') return true;
   return d.commits.some((c) => c.attempts.some((a) => a.pipeline.id === ev.pipeline_id));
 }
 
@@ -64,8 +67,7 @@ export function createRollupLive(
         void qc.invalidateQueries({ queryKey: keys.allPulls });
         void qc.invalidateQueries({
           queryKey: keys.allPull,
-          predicate: ({ queryKey, state }) =>
-            told.some((ev) => concerns(ev, queryKey[1], state.data as PullDetail | undefined)),
+          predicate: (query) => told.some((ev) => concerns(ev, query)),
         });
         void qc.invalidateQueries({ queryKey: keys.allHeads });
       }, waitMs);

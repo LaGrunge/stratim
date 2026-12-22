@@ -26,7 +26,7 @@ import {
   type Step,
   type WorkflowCell,
 } from '../api/types';
-import { kindOf, type Kind } from './pipeline';
+import { KIND_WORD, kindOf, type Kind } from './pipeline';
 import { firstCause } from './pipelines';
 
 /** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
@@ -165,6 +165,12 @@ function moreCauses(head: Pipeline, more: number): string {
   return more > 0 ? `+${more} or more` : `${head.steps_failed} steps failed`;
 }
 
+/** How a run ended or stands, in a word; each of those that ended without a verdict by its own. */
+export function runWord(status: string): string {
+  const k = kindOf(status);
+  return k === 'unknown' || k === 'skip' ? status : KIND_WORD[k];
+}
+
 /** Why a run ended without a verdict. */
 function stoppedText({ number, status }: Pipeline): string {
   switch (status) {
@@ -173,7 +179,7 @@ function stoppedText({ number, status }: Pipeline): string {
     case 'skipped':
       return `#${number} was skipped: nothing in it ran`;
     default:
-      return `#${number} was ${status === 'killed' ? 'stopped' : status} before it finished`;
+      return `#${number} was ${runWord(status)} before it finished`;
   }
 }
 

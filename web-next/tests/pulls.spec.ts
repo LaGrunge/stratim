@@ -219,21 +219,34 @@ test('j goes on from where its pull request was when that is gone; another tab s
   await expect(sel).toHaveCount(0);
   await page.keyboard.press('j');
   await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
+  // through another tab and back: from the top as well, not from where it was left
+  await page.keyboard.press('j');
+  await tab(page, 'all').click();
+  await expect(rows(page)).toHaveCount(ids.length - 1);
+  await tab(page, 'running').click();
+  await expect(rows(page)).not.toHaveCount(ids.length - 1);
+  await expect(sel).toHaveCount(0);
+  await page.keyboard.press('j');
+  await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
 });
 
-test('a merge, which makes no event, is seen within a minute; not asked for in a hidden tab', async ({ page }) => {
+test('a merge, which makes no event, is seen within a minute, and at once on coming back; a hidden tab does not ask', async ({
+  page,
+}) => {
   await page.clock.install();
   // no events: only the clock has it read again
   await page.route('**/api/v2/events?*', (r) => r.abort());
-  let merged = false;
+  let merged = 0;
   let asked = 0;
   await answer(page, (l) => {
     asked++;
-    if (merged) l.items = l.items.filter((p) => (p as { number: number }).number !== 3312);
+    l.items = l.items.filter((p) => (p as { number: number }).number !== merged);
   });
   await open(page);
   await expect(page.getByTestId('pull-3312')).toBeVisible();
-  merged = true;
+  merged = 3312;
+  await page.clock.runFor(61_000);
+  await expect(page.getByTestId('pull-3312')).toHaveCount(0);
   const visibility = (state: string) =>
     page.evaluate((s) => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
@@ -243,9 +256,23 @@ test('a merge, which makes no event, is seen within a minute; not asked for in a
   const before = asked;
   await page.clock.runFor(180_000);
   expect(asked).toBe(before);
+  merged = 3315;
   await visibility('visible');
-  await page.clock.runFor(61_000);
-  await expect(page.getByTestId('pull-3312')).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(page.getByTestId('pull-3315')).toHaveCount(0);
+  expect(asked).toBe(before + 1);
+  // back and forth, a merge right after a read: one read, a few seconds after the last
+  merged = 3314;
+  for (let i = 0; i < 5; i++) {
+    await visibility('hidden');
+    await page.clock.runFor(200);
+    await visibility('visible');
+    await page.clock.runFor(200);
+  }
+  expect(asked).toBe(before + 1);
+  await page.clock.runFor(5000);
+  await expect(page.getByTestId('pull-3314')).toHaveCount(0);
+  expect(asked).toBe(before + 2);
 });
 
 test('a repository out of the scope is asked for by itself', async ({ page }) => {
@@ -263,6 +290,39 @@ test('a repository out of the scope is asked for by itself', async ({ page }) =>
   await expect(page.locator('.phd p')).toContainText('2 open');
   await page.keyboard.press('Escape');
   await expect(rows(page)).toHaveCount(2);
+});
+
+test('a repository by its name in another case is listed, whatever is chosen', async ({ page }) => {
+  for (const scope of ['', 'LaGrunge/stratim', COL]) {
+    await page.goto('/main');
+    await page.evaluate((s) => localStorage.setItem('stratim.scope', s), scope);
+    await open(page, `/pulls?repo=${COL.toUpperCase()}`);
+    await expect(count(page, 'all')).toHaveText('8');
+    await expect(page.getByTestId('pull-3312')).toBeVisible();
+    // the menu has it once, by its own name
+    await page.locator('[data-filter="repo"]').click();
+    const chosen = page.getByRole('menuitemradio', { name: /columnstore/i });
+    await expect(chosen).toHaveCount(1);
+    await expect(chosen).toHaveText(COL + '8');
+    await expect(chosen).toHaveAttribute('aria-checked', 'true');
+  }
+});
+
+test('the keys are not the list’s while a menu is open', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('j');
+  const at = (await page.locator('.it.sel').getAttribute('data-testid'))!;
+  await page.locator('[data-filter="author"]').click();
+  const menu = page.getByRole('dialog', { name: 'Author' });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Tab');
+  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
+  await expect(page.locator('.it.sel')).toHaveAttribute('data-testid', at);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await expect(page.locator('.it.sel')).not.toHaveAttribute('data-testid', at);
 });
 
 test('details that cannot be read again say so and stay', async ({ page }) => {
@@ -468,7 +528,7 @@ test('narrow screens: nothing is cut off, the author is a picture', async ({ pag
   await open(page, `/pulls?repo=${COL}&author=LaGrunge&into=stable-23.10&q=mcol`);
   const box = page.getByTestId('pulls-scroll');
   expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
-  const bar = (await page.locator('.pulls .fb').boundingBox())!;
+  const bar = (await page.locator('.pulls .filter-bar').boundingBox())!;
   const last = (await page.locator('[data-filter="into"]').boundingBox())!;
   expect(last.x + last.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
   await expect(rows(page).first().locator('.au .nm')).toBeHidden();

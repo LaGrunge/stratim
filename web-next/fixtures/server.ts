@@ -429,8 +429,10 @@ class BadParam extends Error {
 const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'];
 
 /** A repository by full name or id, as the server takes it. */
+/** A repository by id or by its name in any case, as the server finds it. */
 function repoOf(v: string): string | undefined {
-  for (const [name, id] of Object.entries(REPOS)) if (v === name || v === String(id)) return name;
+  for (const [name, id] of Object.entries(REPOS))
+    if (v.toLowerCase() === name.toLowerCase() || v === String(id)) return name;
   return undefined;
 }
 

@@ -23,7 +23,7 @@ import { getRouteApi, Link, useNavigate, useRouterState } from '@tanstack/react-
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { pullsEvery, q } from '../../lib/api/client';
 import type { PullList } from '../../lib/api/types';
-import { useClock, useListCursor, useMe, useShortcuts } from '../../lib/hooks';
+import { useClock, useListCursor, useMe, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
 import { causeLink, pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { MAX_REPOS } from '../../lib/model/pipelines';
@@ -83,8 +83,15 @@ export function PullsPage() {
   // a link may name a repository that is not in scope: asked for by itself
   const outside = isOutside(search.repo, repo, inScope);
   const outsideQ = useQuery({ ...q.pulls({ repo: [search.repo ?? ''] }), refetchInterval, enabled: outside });
+  // a merge or a new title makes no event, and is often why the user was away
+  useRereadOnReturn(scopeQ);
+  useRereadOnReturn(outsideQ, outside);
   const pullsQ = outside ? outsideQ : scopeQ;
   const list = pullsQ.data;
+  // the server answers with a repository's own name, the URL may have another
+  // (of another case, from before a rename): what was asked for alone is not
+  // looked for by name
+  const only = outside ? undefined : search.repo;
   const live = useLive();
   const me = useMe();
   const now = useClock(30_000);
@@ -97,7 +104,7 @@ export function PullsPage() {
   }, [live, eventId]);
   const hasData = list !== undefined;
   // of a repository that is not read, or of none that is, how many there are is not known
-  const told = hasData && (isWhole(list, search.repo) || (!search.repo && list.items.length > 0));
+  const told = hasData && (isWhole(list, only) || (!only && list.items.length > 0));
   useLayoutEffect(() => {
     if (!hasData) return;
     mark('pulls:commit');
@@ -134,10 +141,11 @@ export function PullsPage() {
   const sort: PullSort = search.sort ?? 'ci';
   const items = useMemo(() => pullItems(list?.items ?? []), [list]);
   const scopeItems = useMemo(() => pullItems(inScope?.items ?? []), [inScope]);
-  const matched = useMemo(() => matchPulls(items, { ...search, q: typed }), [items, search, typed]);
+  const matched = useMemo(() => matchPulls(items, { ...search, repo: only, q: typed }), [items, search, only, typed]);
   const counts = useMemo(() => stateCounts(matched), [matched]);
   const shown = useMemo(() => orderPulls(matched, search.state, sort), [matched, search.state, sort]);
-  const full = useMemo(() => fullRepos(items).filter((r) => !search.repo || r === search.repo), [items, search.repo]);
+  const full = useMemo(() => fullRepos(items).filter((r) => !only || r === only), [items, only]);
+  const named = (outside && (list?.items[0] ?? list?.errors?.[0])?.repo) || search.repo;
 
   return (
     <div className="pulls">
@@ -161,8 +169,8 @@ export function PullsPage() {
         </div>
       </div>
       <PullsFilters
-        items={outside ? [...scopeItems, ...items] : items}
-        search={search}
+        items={outside ? [...scopeItems.filter((it) => it.p.repo !== named), ...items] : items}
+        search={{ ...search, repo: named }}
         text={text}
         me={me}
         href={href}
@@ -217,7 +225,7 @@ export function PullsPage() {
             <Skeleton />
           )
         ) : !told ? (
-          <Unknown list={list} repo={search.repo} />
+          <Unknown list={list} repo={only} />
         ) : items.length || outside ? (
           <None
             icon="search"

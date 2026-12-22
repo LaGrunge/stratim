@@ -149,6 +149,45 @@ test.describe('Actions', () => {
     await expect(page).toHaveURL(/\/p\/\d+$/);
   });
 
+  test('the bar of the buckets keeps its height after a visit to Pull requests and Pipelines', async ({ page }) => {
+    for (const screen of ['Pull requests', 'Pipelines']) {
+      await page.goto('/');
+      const bar = page.getByTestId('actions-foot').locator('.fb i');
+      const heights = () => bar.evaluateAll((l) => l.map((i) => i.getBoundingClientRect().height));
+      await bar.first().waitFor();
+      const before = await heights();
+      expect(Math.min(...before)).toBe(8);
+      await page.locator('.rail nav a', { hasText: screen }).click();
+      await page.locator('.filter-bar').waitFor();
+      await page.locator('.rail nav a', { hasText: 'Actions' }).click();
+      await bar.first().waitFor();
+      expect(await heights()).toEqual(before);
+    }
+  });
+
+  test('an open menu of the rail keeps the arrows from the list, on Actions and Main', async ({ page }) => {
+    for (const [at, row] of [
+      ['/', '.pr'],
+      ['/main', '.hr'],
+    ] as const) {
+      await page.goto(at);
+      await page.locator(row).first().waitFor();
+      for (const title of ['Repositories in scope', 'Theme']) {
+        const button = page.locator(`.rail .bot button[title="${title}"]`);
+        await button.click();
+        await expect(button).toHaveAttribute('aria-expanded', 'true');
+        await page.keyboard.press('ArrowDown');
+        // inside it too
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator(row + '.sel')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+      }
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator(row + '.sel')).toHaveCount(1);
+    }
+  });
+
   test('r restarts the row under the cursor: a stopped run whole', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('pull-3301').waitFor();
@@ -170,7 +209,6 @@ test.describe('Actions while the server reads the pull requests', () => {
     let first = true;
     await page.route('**/api/v2/pulls?*', async (r) => {
       if (!first) return r.fallback();
-      first = false;
       await r.fulfill({
         json: {
           items: [],
@@ -182,6 +220,8 @@ test.describe('Actions while the server reads the pull requests', () => {
     });
     await page.goto('/');
     await expect(page.getByTestId('pulls-warming')).toContainText('mariadb-columnstore-engine');
+    // only once seen: a second is less than a busy machine may take to look
+    first = false;
     await expect(page.getByTestId('pull-3312')).toBeVisible({ timeout: 5_000 });
     await expect(page.getByTestId('pulls-warming')).toHaveCount(0);
   });

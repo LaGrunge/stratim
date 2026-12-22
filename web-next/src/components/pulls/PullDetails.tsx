@@ -23,7 +23,7 @@ import { forgeName } from '../../lib/forge';
 import { causeLink, pullLink, runLink } from '../../lib/links';
 import { clock, KIND_WORD, kindOf, type Kind } from '../../lib/model/pipeline';
 import { MAX_LISTED_CHECKS, type PullItem, type PullState } from '../../lib/model/pullList';
-import { causeGroups, stopError, type HeadLine } from '../../lib/model/pulls';
+import { causeGroups, runWord, stopError, type HeadLine } from '../../lib/model/pulls';
 import { shortAge, shortAgo } from '../../lib/time';
 import { Glyph, Icon } from '../glyphs';
 
@@ -286,9 +286,7 @@ function Runs({
             ? 'did not run'
             : failed
               ? `${failed} failed`
-              : k === 'unknown'
-                ? run.status
-                : KIND_WORD[k];
+              : runWord(run.status);
         return (
           <div key={run.id} className={'ln rn' + (a.superseded ? ' old' : '')}>
             <Glyph kind={k} label={word} />

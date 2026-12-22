@@ -317,6 +317,17 @@ describe('what a row opens into', () => {
     expect([...h.matchAll(/mono nm"[^>]*>#(?:<!-- -->)?(\d+)/g)].map((m) => m[1])).toEqual(['9', '7', '2', '1']);
   });
 
+  it('the runs that were declined or canceled as that, not as skipped', () => {
+    const attempts = ['declined', 'canceled'].map((status, i) => ({
+      attempt: i + 1,
+      superseded: false,
+      pipeline: run(i + 1, status),
+      workflows: [],
+    }));
+    const t = text(html(p, { open: true, detail: { ...detail, commits: [{ sha: 'a', is_head: true, attempts }] } }));
+    expect(t).toMatch(/try 2 canceled .*try 1 declined/);
+  });
+
   it('says that the details could not be read again; the states are then the list’s', () => {
     const now = pull(
       'running',

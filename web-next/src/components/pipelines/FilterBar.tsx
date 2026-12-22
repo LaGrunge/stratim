@@ -66,7 +66,7 @@ export function FilterBar({ search, scope, counts, href, firstRef, onChange }: F
   const repos = [...new Set([...scope, ...(search.repo ?? [])])].sort();
   const scopeCount: Partial<Record<Scope, number>> = { mine: counts.mine, 'failed-today': counts.failedToday };
   return (
-    <div className="fb" role="toolbar" aria-label="Filters">
+    <div className="filter-bar" role="toolbar" aria-label="Filters">
       <Multi
         label="Repo"
         icon="repo"

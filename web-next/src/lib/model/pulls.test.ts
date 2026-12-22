@@ -14,7 +14,17 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullAttempt, PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { blockerLine, buildMatrix, causeGroups, groupByBucket, headLine, myMoves, nextMove, stopError } from './pulls';
+import {
+  blockerLine,
+  buildMatrix,
+  causeGroups,
+  groupByBucket,
+  headLine,
+  myMoves,
+  nextMove,
+  runWord,
+  stopError,
+} from './pulls';
 import { shortAge, shortAgo } from '../time';
 
 function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
@@ -180,15 +190,17 @@ describe('headLine', () => {
   });
 
   it.each([
-    ['killed', '#7 was stopped before it finished'],
-    ['canceled', '#7 was canceled before it finished'],
-    ['declined', 'A maintainer declined to run #7'],
-    ['skipped', '#7 was skipped: nothing in it ran'],
-  ])('of a run that is %s', (status, text) => {
+    ['killed', 'stopped', '#7 was stopped before it finished'],
+    ['canceled', 'canceled', '#7 was canceled before it finished'],
+    ['declined', 'declined', 'A maintainer declined to run #7'],
+    ['skipped', 'skipped', '#7 was skipped: nothing in it ran'],
+  ])('of a run that is %s', (status, word, text) => {
+    expect(runWord(status)).toBe(word);
     expect(line('rerun_ci', status)).toEqual({ t: 'stopped', text });
   });
 
   it('of the others', () => {
+    expect(['success', 'failure', 'pending', 'frozen'].map(runWord)).toEqual(['passed', 'failed', 'waiting', 'frozen']);
     expect(headLine(pull(1, 'rerun_ci'))).toEqual({ t: 'norun' });
     expect(line('approve', 'blocked').t).toBe('approve');
     expect(line('running', 'pending').t).toBe('queued');

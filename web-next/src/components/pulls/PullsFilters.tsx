@@ -56,7 +56,7 @@ export function PullsFilters({
 }) {
   const avatars = new Map(items.map((it) => [it.author, it.avatar]));
   return (
-    <div className="fb" role="toolbar" aria-label="Filters">
+    <div className="filter-bar" role="toolbar" aria-label="Filters">
       <label className="find">
         <Icon name="search" size={15} />
         <input
