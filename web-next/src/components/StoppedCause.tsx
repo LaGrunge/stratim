@@ -17,11 +17,19 @@
 // rows of Pipelines and Actions.
 import { Glyph } from './glyphs';
 
-export function StoppedCause({ error, glyph = false }: { error: string; glyph?: boolean }) {
+export function StoppedCause({
+  error,
+  word = 'did not run',
+  glyph = false,
+}: {
+  error: string;
+  word?: string;
+  glyph?: boolean;
+}) {
   return (
     <>
       {glyph && <Glyph kind="fail" size={12} />}
-      <span className="cl">did not run</span>
+      <span className="cl">{word}</span>
       <span className="mono why">{error}</span>
     </>
   );

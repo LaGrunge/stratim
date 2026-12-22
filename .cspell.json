@@ -10,6 +10,7 @@
   ],
   "words": [
     "uvarints",
+    "norun",
     "perfreport",
     "baselist",
     "microbenchmarks",
