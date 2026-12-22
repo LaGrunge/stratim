@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -82,7 +81,7 @@ func cleanLine(s string) string {
 		switch {
 		case r == '\t':
 			b.WriteString("  ")
-		case breaksLines(r):
+		case view.BreaksLines(r):
 			b.WriteRune(utf8.RuneError)
 		default:
 			// a byte that is not UTF-8 is RuneError too
@@ -91,13 +90,6 @@ func cleanLine(s string) string {
 		runes++
 	}
 	return b.String()
-}
-
-// breaksLines tells a character that may end a line, or reorder text, as
-// a model or a terminal reads it: controls, the separators of lines and
-// paragraphs, and the characters of formatting, such as bidi overrides.
-func breaksLines(r rune) bool {
-	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Cf, r)
 }
 
 // oneLine is text of a user, such as a branch, on one line and at most

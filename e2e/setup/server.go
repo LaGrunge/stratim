@@ -239,7 +239,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Explain = explainer
 	server.Config.Services.Membership = cache.NewMembershipService(memStore)
 	server.Config.Services.Manager = mgr
-	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer)
+	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer, memStore)
 	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
 	friction, counters, objectives, err := mcp.Setup(prometheus.NewRegistry(), ends)
 	require.NoError(t, err)
@@ -444,6 +444,23 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 // reports fail with err, as the database going away would.
 func (env *ServerEnv) FailWorkflowFinish(n int, err error) {
 	env.rpcStore.failWorkflowFinish(n, err)
+}
+
+// LoseCancel has the next cancel of a pipeline a step makes written, its
+// answer lost with err.
+func (env *ServerEnv) LoseCancel(err error) {
+	env.rpcStore.loseCancel(err)
+}
+
+// FailStepSkip has the next write of a step skipped fail with err.
+func (env *ServerEnv) FailStepSkip(err error) {
+	env.rpcStore.failStepSkip(err)
+}
+
+// FailStepEnd has the next n writes of a step's end its agent reports fail
+// with err.
+func (env *ServerEnv) FailStepEnd(n int, err error) {
+	env.rpcStore.failStepEnd(n, err)
 }
 
 // WorkflowFinishFailed tells how many writes of a workflow's end failed so

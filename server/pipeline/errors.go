@@ -18,10 +18,17 @@ import "errors"
 
 type ErrNotFound struct {
 	Msg string
+	// Err is what was not read, if that is why: the store away for a while is
+	// told from what is not there.
+	Err error
 }
 
 func (e ErrNotFound) Error() string {
 	return e.Msg
+}
+
+func (e ErrNotFound) Unwrap() error {
+	return e.Err
 }
 
 func (e ErrNotFound) Is(target error) bool {

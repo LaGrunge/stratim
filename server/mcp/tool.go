@@ -51,6 +51,9 @@ type Backend interface {
 	LogMeta(ctx context.Context, stepID int64) (*explain.LogMeta, error)
 	// Tests are the tests of a pipeline or a step, as their logs told.
 	Tests(q view.TestsQuery) (*view.TestsPage, error)
+	// Flakes are the steps of repos that flaked, FlakyStepBrief all of one.
+	Flakes(q view.FlakesQuery) (*view.FlakesReport, error)
+	FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error)
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
 	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)

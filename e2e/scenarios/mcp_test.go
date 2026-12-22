@@ -200,6 +200,7 @@ func TestMCPFailedPR(t *testing.T) {
 		"wait":    {[]string{"pipeline=" + pid, "timeout_s=5"}, "END failure", 2},
 		"explain": {[]string{"step=" + sid}, "gtest", 0},
 		"tests":   {[]string{"pipeline=#" + pid}, "pipeline " + pid, 0},
+		"flakes":  {[]string{"days=14"}, repo.FullName + " · ", 0},
 		"log":     {[]string{"step=" + sid, "lines=3", "grep=FAILED"}, fmt.Sprintf("step %d failure", stepID), 0},
 		"restart": {[]string{"pipeline=" + pid, "failed_only=true", "reason=e2e"}, "restarted the failed workflows of pipeline", 0},
 		"cancel":  {nil, "canceled pipeline", 0},

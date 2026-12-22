@@ -24,8 +24,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	"go.woodpecker-ci.org/woodpecker/v3/server/backfill"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -47,12 +45,6 @@ const (
 	// The wait after a pipeline's end before it is counted: the end is
 	// written right after the job is queued.
 	countDelay = 2 * time.Second
-
-	// The pipelines that ended within missedWindow, but for the last
-	// backfill.Grace, are looked for every missedEvery.
-	missedEvery  = time.Hour
-	missedWindow = 3 * 24 * time.Hour
-	missedBatch  = 100
 )
 
 // Store is what the counting needs of the store.
@@ -63,7 +55,8 @@ type Store interface {
 	AgentFind(id int64) (*model.Agent, error)
 	StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay) (bool, error)
 	StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
-	StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	StatsMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
+	StatsLeft(ctx context.Context, since, endedBefore int64) (int64, error)
 	backfill.Store
 }
 
@@ -83,7 +76,6 @@ func Register(r *jobs.Runner, s Store) error {
 	c := &counter{store: s, now: time.Now}
 	return errors.Join(
 		r.Handle(KindPipeline, c.pipeline, jobs.KindOptions{}),
-		r.Handle(KindMissed, c.missed, jobs.KindOptions{}),
 		c.history().Register(r),
 	)
 }
@@ -91,26 +83,7 @@ func Register(r *jobs.Runner, s Store) error {
 // Run queues, now and every hour, the count of the pipelines missed, and that
 // of the history until it is done, until ctx ends. Two servers queue one job.
 func Run(ctx context.Context, q jobs.Enqueuer, s Store) {
-	runEvery(ctx, q, s, missedEvery)
-}
-
-func runEvery(ctx context.Context, q jobs.Enqueuer, s Store, every time.Duration) {
-	history := (&counter{store: s, now: time.Now}).history()
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		if err := history.Queue(q); err != nil {
-			log.Error().Err(err).Msg("stats: cannot queue the count of the history")
-		}
-		if _, err := q.Enqueue(KindMissed, "missed", struct{}{}, backfill.Pause); err != nil {
-			log.Error().Err(err).Msg("stats: cannot queue the count of the pipelines missed")
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
+	(&counter{store: s, now: time.Now}).history().Run(ctx, q)
 }
 
 type counter struct {
@@ -201,22 +174,13 @@ func (c *counter) archs(workflows []*model.Workflow) (map[int64]string, error) {
 	return archs, nil
 }
 
-// missed counts the pipelines that ended a while ago and were not counted.
-func (c *counter) missed(ctx context.Context, _ jobs.Job) error {
-	now := c.now()
-	pipelines, err := c.store.StatsMissed(ctx, now.Add(-missedWindow).Unix(), now.Add(-backfill.Grace).Unix(), missedBatch)
-	if err != nil {
-		return err
-	}
-	return backfill.Each(ctx, c.store, model.StatsHistory, pipelines, func(ctx context.Context, p *model.Pipeline) error {
-		return c.count(ctx, p.ID)
-	})
-}
-
 // history counts the pipelines from before the first start.
 func (c *counter) history() *backfill.Backfill {
 	return &backfill.Backfill{
-		Key: model.StatsHistory, Kind: KindHistory, Days: model.StatsHistoryDays,
-		Store: c.store, Left: c.store.StatsUncounted, Do: c.count, Now: c.now,
+		Key: model.StatsHistory, Kind: KindHistory, KindMissed: KindMissed, Days: model.StatsHistoryDays,
+		Store: c.store, Left: c.store.StatsUncounted, Missed: c.store.StatsMissed, Do: c.count, Now: c.now,
+		Count: func(ctx context.Context, since, _, givenUp int64) (int64, error) {
+			return c.store.StatsLeft(ctx, since, givenUp)
+		},
 	}
 }

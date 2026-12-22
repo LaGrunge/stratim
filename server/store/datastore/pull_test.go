@@ -36,7 +36,8 @@ func newPullStore(t *testing.T) (*storage, *model.Repo) {
 	t.Helper()
 	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm),
 		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
-		new(model.StatsPipeline), new(model.StatsDay))
+		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
+		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	t.Cleanup(closer)
 	if driver, _ := testDriverConfig(); driver != "sqlite3" {
 		store.engine.SetMaxOpenConns(8)
@@ -446,7 +447,7 @@ func TestPullsOfRepoDeletedMeanwhile(t *testing.T) {
 		sess := store.engine.NewSession()
 		defer sess.Close()
 		require.NoError(t, sess.Begin())
-		require.NoError(t, deleteRepoRow(sess, repo.ID))
+		require.NoError(t, store.deleteRepoRow(sess, repo.ID))
 		saved := make(chan bool, 1)
 		synced := make(chan error, 1)
 		go func() {

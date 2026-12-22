@@ -18,6 +18,8 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -53,12 +55,46 @@ type sharedPipelines struct {
 	slow, rerun         *model.Workflow
 }
 
-func newSharedPipelines(t *testing.T, reused ...*model.ReusedWorkflow) *sharedPipelines {
+// openStore opens the sqlite database of the file.
+func openStore(path string) (store.Store, error) {
+	return datastore.NewEngine(&store.Opts{Driver: "sqlite3", Config: path + "?_busy_timeout=5000", XORM: store.XORM{MaxOpenConns: 1, MaxIdleConns: 1}})
+}
+
+// migrated is the file of an empty database, migrated once for all tests: that
+// takes longer than most of them.
+var migrated = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "migrated")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "test.sqlite")
+	s, err := openStore(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(s.Migrate(context.Background(), true), s.Close()); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// newMigratedStore is an empty store of the test's own.
+func newMigratedStore(t *testing.T) store.Store {
 	t.Helper()
-	s, err := datastore.NewEngine(&store.Opts{Driver: "sqlite3", Config: filepath.Join(t.TempDir(), "test.sqlite") + "?_busy_timeout=5000", XORM: store.XORM{MaxOpenConns: 1, MaxIdleConns: 1}})
+	empty, err := migrated()
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "test.sqlite")
+	require.NoError(t, os.WriteFile(path, empty, 0o600))
+	s, err := openStore(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
-	require.NoError(t, s.Migrate(t.Context(), true))
+	return s
+}
+
+func newSharedPipelines(t *testing.T, reused ...*model.ReusedWorkflow) *sharedPipelines {
+	t.Helper()
+	s := newMigratedStore(t)
 
 	p := &sharedPipelines{store: s, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}}
 	require.NoError(t, s.CreateRepo(p.repo))
