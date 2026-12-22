@@ -16,35 +16,35 @@
 
 /* The Tests tab of the step panel. */
 @layer components {
-  .tt {
+  .ppl .tt {
     display: flex;
     flex-direction: column;
     min-height: 0;
     overflow: auto;
   }
-  .tt-note {
+  .ppl .tt-note {
     padding: 18px 20px;
     color: var(--ink2);
   }
-  .tt-note.bad {
+  .ppl .tt-note.bad {
     color: var(--fail);
   }
-  .tt-note.warn {
+  .ppl .tt-note.warn {
     padding-top: 0;
     color: var(--flaky);
   }
-  .tt-sum {
+  .ppl .tt-sum {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 16px 20px 10px;
     font-weight: 600;
   }
-  .tt-fw {
+  .ppl .tt-fw {
     color: var(--ink2);
     font-weight: 500;
   }
-  .tt-bar {
+  .ppl .tt-bar {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -52,11 +52,11 @@
     border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
   }
-  .tt-filters {
+  .ppl .tt-filters {
     display: flex;
     gap: 4px;
   }
-  .tt-search {
+  .ppl .tt-search {
     margin-left: auto;
     display: flex;
     align-items: center;
@@ -67,22 +67,22 @@
     border-radius: 8px;
     color: var(--ink2);
   }
-  .tt-search input {
+  .ppl .tt-search input {
     background: none;
     border: 0;
     outline: none;
     color: var(--ink);
     width: 220px;
   }
-  .tt-list {
+  .ppl .tt-list {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  .tt-row {
+  .ppl .tt-row {
     border-bottom: 1px solid var(--line);
   }
-  .tt-head {
+  .ppl .tt-head {
     width: 100%;
     min-height: 48px;
     display: flex;
@@ -93,15 +93,15 @@
     cursor: pointer;
     color: var(--ink);
   }
-  .tt-head:hover {
+  .ppl .tt-head:hover {
     background: var(--hover, color-mix(in srgb, var(--ink) 5%, transparent));
   }
-  .tt-name {
+  .ppl .tt-name {
     font-family: var(--mono);
     font-weight: 550;
     overflow-wrap: anywhere;
   }
-  .tt-msg {
+  .ppl .tt-msg {
     font-family: var(--mono);
     font-size: 13.5px;
     color: var(--ink2);
@@ -109,7 +109,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tt-meta {
+  .ppl .tt-meta {
     margin-left: auto;
     display: flex;
     gap: 12px;
@@ -117,57 +117,57 @@
     font-size: 13.5px;
     white-space: nowrap;
   }
-  .tt-detail {
+  .ppl .tt-detail {
     padding: 4px 20px 16px 48px;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
-  .tt-label {
+  .ppl .tt-label {
     color: var(--ink2);
     font-size: 13.5px;
     font-weight: 600;
     min-width: 64px;
   }
-  .tt-hist {
+  .ppl .tt-hist {
     display: flex;
     align-items: center;
     gap: 12px;
   }
-  .tt-histtext {
+  .ppl .tt-histtext {
     color: var(--ink2);
     font-size: 13.5px;
   }
-  .tt-dots {
+  .ppl .tt-dots {
     display: flex;
     gap: 4px;
   }
-  .tt-dot {
+  .ppl .tt-dot {
     width: 10px;
     height: 10px;
     border-radius: 50%;
     background: var(--line);
   }
-  .tt-dot.k-ok {
+  .ppl .tt-dot.k-ok {
     background: var(--ok);
   }
-  .tt-dot.k-fail {
+  .ppl .tt-dot.k-fail {
     background: var(--fail);
   }
-  .tt-dot.k-flaky {
+  .ppl .tt-dot.k-flaky {
     background: var(--flaky);
   }
-  .tt-dot.self {
+  .ppl .tt-dot.self {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  .tt-outhead {
+  .ppl .tt-outhead {
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 6px;
   }
-  .tt-lines {
+  .ppl .tt-lines {
     margin: 0;
     padding: 8px 0;
     border: 1px solid var(--line);
@@ -178,24 +178,24 @@
     overflow-x: auto;
     max-height: 480px;
   }
-  .tt-line {
+  .ppl .tt-line {
     display: flex;
     gap: 14px;
     padding: 0 12px;
   }
-  .tt-line.at {
+  .ppl .tt-line.at {
     background: color-mix(in srgb, var(--fail) 14%, transparent);
   }
-  .tt-ln {
+  .ppl .tt-ln {
     color: var(--ink3);
     min-width: 5ch;
     text-align: right;
     user-select: none;
   }
-  .tt-line .tx {
+  .ppl .tt-line .tx {
     white-space: pre;
   }
-  .tt-tabn {
+  .ppl .tt-tabn {
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -203,12 +203,12 @@
     font-size: 13px;
     font-weight: 600;
   }
-  .tt-n {
+  .ppl .tt-n {
     color: var(--ink2);
     font-weight: 500;
     margin-left: 4px;
   }
-  .tt-calm {
+  .ppl .tt-calm {
     margin: 16px 20px;
     padding: 18px 20px;
     border: 1px solid var(--line);
@@ -217,15 +217,15 @@
     align-items: center;
     gap: 12px;
   }
-  .tt-calm .btn {
+  .ppl .tt-calm .btn {
     margin-left: auto;
   }
-  .tt-group {
+  .ppl .tt-group {
     padding: 16px 20px 6px;
     font-weight: 650;
     color: var(--ink);
   }
-  .tt-text {
+  .ppl .tt-text {
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -233,21 +233,21 @@
     gap: 2px;
     padding: 8px 0;
   }
-  .tt-suite {
+  .ppl .tt-suite {
     color: var(--ink2);
     font-weight: 400;
   }
-  .tt-acts {
+  .ppl .tt-acts {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
   }
-  .tt-foot {
+  .ppl .tt-foot {
     padding: 14px 20px;
     color: var(--ink2);
     font-size: 13.5px;
   }
-  .tt-foot::first-letter {
+  .ppl .tt-foot::first-letter {
     text-transform: uppercase;
   }
 }

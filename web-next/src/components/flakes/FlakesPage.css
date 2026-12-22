@@ -1,0 +1,203 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Flakes: its filters, the places of its cards, and the steps that never flaked. */
+@layer components {
+  .fk {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .fk .phd {
+    gap: 8px;
+  }
+  .fk .phd h1 {
+    margin-right: 8px;
+  }
+  .fk .phd > p {
+    font-size: 14px;
+    color: var(--ink3);
+  }
+  .fk .find {
+    flex: 0 1 236px;
+    min-width: 120px;
+  }
+  .fk .sep {
+    width: 1px;
+    height: 22px;
+    background: var(--line);
+    margin: 0 6px;
+    flex: none;
+  }
+  .fk .ck b {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .fk .ck.set b {
+    color: var(--run-ink);
+  }
+  .fk .box {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid var(--line2);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .fk .set .box {
+    border-color: var(--accent);
+  }
+  .fk .set .box .ic {
+    color: var(--run-ink);
+    stroke-width: 2;
+  }
+  .fk .fk-body {
+    margin: 0 -24px;
+    padding: 20px 24px 24px;
+  }
+  .fk .fk-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 22vw, 440px);
+    gap: 32px;
+    align-items: start;
+  }
+  .fk .fk-cols.open {
+    grid-template-columns: minmax(0, 1fr) clamp(540px, 34vw, 680px);
+    gap: 24px;
+  }
+  .fk .fk-cols.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fk .fk-m {
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .fk .fk-r {
+    min-width: 0;
+  }
+  .fk .fk-n {
+    color: var(--ink2);
+    font-size: 13.5px;
+    padding: 12px 0 8px;
+  }
+  .fk .fk-r .fk-n {
+    padding: 14px 16px;
+  }
+  .fk .fk-n b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .fk .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .fk .acts {
+    display: flex;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .fk .acts .btn {
+    margin: 0;
+  }
+  .fk .rp-e.under {
+    margin-top: 24px;
+  }
+  .fk .reach {
+    padding: 6px;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+
+  .fk .how .pop {
+    white-space: normal;
+  }
+  .fk .sec-h {
+    align-items: center;
+    padding: 14px 4px 10px;
+    gap: 6px;
+  }
+  .fk .sec-h h2 {
+    white-space: nowrap;
+  }
+  .fk .sec-h .hint {
+    margin-left: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fk .sec-h .segs {
+    margin-left: auto;
+  }
+
+  .fk .rest {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px;
+    margin-top: 8px;
+    color: var(--ink3);
+    font-size: 13.5px;
+    cursor: pointer;
+  }
+  .fk .rest b {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .fk .rest:hover b {
+    color: var(--ink);
+  }
+  .fk .rest[aria-expanded='true'] .ic {
+    transform: rotate(90deg);
+  }
+  .fk .nf {
+    margin-top: 6px;
+  }
+  .fk .nf .r {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    min-height: 52px;
+    padding: 4px 20px;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .fk .nf .r + .r {
+    border-top: 1px solid var(--line);
+  }
+  .fk .nf .fk-n {
+    padding: 10px 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  /* no room for both: the step stands over the list */
+  @media (max-width: 1360px) {
+    .fk .fk-cols.open {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .fk .fk-cols.open > * {
+      grid-area: 1 / 1;
+    }
+    .fk .fp {
+      justify-self: end;
+      width: 560px;
+      z-index: 5;
+    }
+  }
+}

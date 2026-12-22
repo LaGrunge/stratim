@@ -15,19 +15,12 @@
 // What is asked for on Stats: its address. Apart from stats.ts, as the first
 // screen of any page loads this.
 import { firstOf } from '../search';
-import { parseRepos } from './repos';
+import { validateReportSearch, type ReportSearch } from './reportQuery';
 
-/** The periods offered, in days: whole weeks, as the server takes them. */
-export const PERIODS = [14, 28, 56, 84] as const;
-export const DEFAULT_DAYS = 28;
 export const CUTS = ['workflow', 'event', 'arch'] as const;
 export type Cut = (typeof CUTS)[number];
 
-export interface StatsSearch {
-  /** none: DEFAULT_DAYS */
-  days?: number;
-  /** none: the repositories in scope */
-  repo?: string[];
+export interface StatsSearch extends ReportSearch {
   /** what the time is cut by; none: workflow */
   by?: Cut;
   /** the superseded time alone */
@@ -37,11 +30,7 @@ export interface StatsSearch {
 }
 
 export function validateStatsSearch(raw: Record<string, unknown>): StatsSearch {
-  const s: StatsSearch = {};
-  const days = Number(firstOf(raw.days));
-  if (days !== DEFAULT_DAYS && (PERIODS as readonly number[]).includes(days)) s.days = days;
-  const repo = parseRepos([raw.repo ?? ''].flat().join(','));
-  if (repo.length) s.repo = repo;
+  const s: StatsSearch = validateReportSearch(raw);
   const by = firstOf(raw.by);
   if (by === 'event' || by === 'arch') s.by = by;
   if (firstOf(raw.mode) === 'superseded') s.mode = 'superseded';

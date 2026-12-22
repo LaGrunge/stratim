@@ -1189,6 +1189,7 @@ export interface Paths {
         repo: string;
         number?: number;
         branch?: string;
+        branch_contains?: string;
         commit?: string;
         pull_request?: string;
         status?: string;

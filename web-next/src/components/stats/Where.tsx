@@ -21,14 +21,15 @@ import { Icon, type IconName } from '../glyphs';
 import { q } from '../../lib/api/client';
 import { focusRow, useMore } from '../../lib/focus';
 import { count, hours, long } from '../../lib/format';
-import { daysSaid, more, readSteps, slower, type Row, type Stats } from '../../lib/model/stats';
+import { more, readSteps, slower, type Row, type Stats } from '../../lib/model/stats';
 import type { Cut } from '../../lib/model/statsQuery';
-import { lastWeeks } from '../../lib/model/weeks';
+import { daysSaid, lastWeeks } from '../../lib/model/weeks';
 import { Spark } from '../charts/Spark';
 import { RepoTag } from '../RepoTag';
 import { Segments } from '../Segments';
 import { How } from './How';
-import { Change, Stale } from './parts';
+import { Stale } from '../Report';
+import { Change } from './parts';
 
 /** The steps listed at once; the rest behind a line that sums them. */
 const STEPS = 7;

@@ -26,11 +26,13 @@ import { runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
 import { clock } from '../../lib/model/pipeline';
+import { sameTagged } from '../../lib/model/kind';
 import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph, Icon } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
+import { ScreenTitle } from '../Sign';
 import { Strip } from '../heads/Strip';
 import './MainPage.css';
 
@@ -79,13 +81,14 @@ export function MainPage() {
     },
   });
 
+  const names = useMemo(() => sameTagged(items.map((h) => h.repo)), [items]);
   const c = headCounts(items);
   const crons = items.filter((h) => h.kind === 'cron' && h.next_at).sort((a, b) => (a.next_at! < b.next_at! ? -1 : 1));
 
   return (
     <div className="mn">
       <div className="phd mn-hd">
-        <h1>Main</h1>
+        <ScreenTitle icon="main">Main</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
             {c.red > 0 && <b className="red">{c.red} red</b>}
@@ -114,13 +117,13 @@ export function MainPage() {
               <b>The branches could not be read.</b> {headsQ.error.message}
             </div>
           ) : !hasData ? (
-            <div className="card mn-list sk" aria-hidden="true" />
+            <Skeleton />
           ) : !items.length ? (
             <div className="mn-empty">No repositories in scope have a default branch with runs.</div>
           ) : (
             <div className="card mn-list" role="list" data-testid="heads" ref={list}>
               {items.map((h, i) => (
-                <HeadRow key={headKey(h)} h={h} now={now} selected={i === at} />
+                <HeadRow key={headKey(h)} h={h} names={names} now={now} selected={i === at} />
               ))}
             </div>
           )}
@@ -134,6 +137,7 @@ export function MainPage() {
                   <div key={headKey(h)} className="ns">
                     <Icon name="clock" size={15} />
                     <RepoTag repo={h.repo} />
+                    <RepoName repo={h.repo} names={names} />
                     <span className="nm">{h.name}</span>
                     <span className="mono w">
                       {clockTime(h.next_at)} · {until(h.next_at, now)}
@@ -149,7 +153,33 @@ export function MainPage() {
   );
 }
 
-function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boolean }) {
+function Skeleton() {
+  return (
+    <div className="card mn-list sk" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="hr">
+          <i className="o" style={{ height: 22 }} />
+          <i />
+          <i />
+          <i style={{ height: 40 }} />
+          <i />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function HeadRow({
+  h,
+  names,
+  now,
+  selected,
+}: {
+  h: HeadView;
+  names: ReadonlyMap<string, string>;
+  now: number;
+  selected: boolean;
+}) {
   const w = headWord(h);
   const newest = h.runs.at(-1);
   const kind = h.state === 'red' ? 'fail' : h.state === 'running' ? 'run' : h.state === 'green' ? 'ok' : 'pend';
@@ -162,15 +192,19 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
       data-testid={`head-${h.repo}/${h.kind}/${h.name}`}
       aria-current={selected ? 'true' : undefined}
     >
-      <Glyph kind={kind} size={16} label={h.state} />
+      <Glyph kind={kind} size={22} label={h.state} />
       <div className="nm">
-        <div className="a">
-          <RepoTag repo={h.repo} />
-          <b>{h.name}</b>
-          <span className="i3">{h.kind === 'cron' ? 'cron' : 'default branch'}</span>
-        </div>
+        <b>{h.name}</b>
         <div className="s">
-          {h.repo.slice(h.repo.lastIndexOf('/') + 1)} · {h.kind === 'cron' ? (h.schedule ?? h.branch) : 'push'}
+          <RepoTag repo={h.repo} />
+          <RepoName repo={h.repo} names={names} />
+          {h.kind === 'cron' ? (
+            <span>
+              cron · <span className="mono">{h.schedule ?? h.branch}</span>
+            </span>
+          ) : (
+            <span>default branch</span>
+          )}
         </div>
       </div>
       <div className={'st t-' + w.tone}>
@@ -179,9 +213,10 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
         ) : (
           <span>{w.text}</span>
         )}
-        <small>{w.sub}</small>
+        {/* two lines where one has no room, never the number apart from its words */}
+        <small>{w.sub.replace('last green ', 'last\u00a0green\u00a0')}</small>
       </div>
-      <Strip runs={h.runs} repo={h.repo} height={30} bar={9} />
+      <Strip runs={h.runs} repo={h.repo} height={40} />
       <div className="nw">
         {newest ? (
           <>

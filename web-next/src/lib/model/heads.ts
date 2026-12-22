@@ -15,7 +15,7 @@
 // The default branches and the crons (Main v0 and the strips on Actions):
 // what each says in a word, and the bars of its last runs.
 import type { HeadView, RunCell } from '../api/types';
-import { kindOf, type Kind } from './pipeline';
+import { kindOf, type Kind } from './kind';
 
 export interface StripBar {
   run: RunCell;

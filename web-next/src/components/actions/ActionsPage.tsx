@@ -25,11 +25,14 @@ import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
 import { causeLink, pullLink, runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
-import { groupByBucket, myMoves } from '../../lib/model/pulls';
+import { sameTagged } from '../../lib/model/kind';
+import { groupByBucket } from '../../lib/model/pulls';
+import { myMoves } from '../../lib/model/moves';
 import { saveSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
+import { ScreenTitle } from '../Sign';
 import { Avatar } from '../avatar';
 import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
@@ -68,6 +71,7 @@ export function ActionsPage() {
   const items = useMemo(() => pullsQ.data?.items ?? [], [pullsQ.data]);
   const groups = useMemo(() => groupByBucket(items), [items]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const names = useMemo(() => sameTagged(items.map((p) => p.repo)), [items]);
   const flatKeys = useMemo(() => flat.map(pullKey), [flat]);
   const { at, shortcuts } = useListCursor(flatKeys, [me, ...repo].join(), (i) =>
     document.querySelector(`[data-pull="${flatKeys[i]}"]`)?.scrollIntoView({ block: 'nearest' }),
@@ -132,7 +136,7 @@ export function ActionsPage() {
   return (
     <div className="act">
       <div className="phd act-hd">
-        <h1>Actions</h1>
+        <ScreenTitle icon="actions">Actions</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
             {moves > 0 ? (
@@ -198,6 +202,7 @@ export function ActionsPage() {
                     <PullRow
                       key={pullKey(p)}
                       p={p}
+                      names={names}
                       me={me}
                       now={now}
                       selected={flat[at] === p}
@@ -257,6 +262,7 @@ function Skeleton() {
     <div className="list sk" aria-hidden="true">
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="pr">
+          <i className="mv" />
           <i />
         </div>
       ))}

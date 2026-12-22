@@ -24,7 +24,6 @@ import { count, dayName, hours, long } from '../../lib/format';
 import { useMore } from '../../lib/focus';
 import {
   activeRepos,
-  daysSaid,
   redRuns,
   redWords,
   shareOf,
@@ -36,6 +35,7 @@ import {
   type RepoStats,
   type Stats,
 } from '../../lib/model/stats';
+import { daysSaid } from '../../lib/model/weeks';
 import { Spark } from '../charts/Spark';
 import { RepoTag } from '../RepoTag';
 import { How, type Measure } from './How';
