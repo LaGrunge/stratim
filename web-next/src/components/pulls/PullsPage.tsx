@@ -21,17 +21,22 @@ import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, use
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { q } from '../../lib/api/client';
+import { pullsEvery, q } from '../../lib/api/client';
 import type { PullList } from '../../lib/api/types';
-import { useClock, useMe, useShortcuts } from '../../lib/hooks';
+import { useClock, useListCursor, useMe, useShortcuts } from '../../lib/hooks';
+import { causeLink, pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
+import { MAX_REPOS } from '../../lib/model/pipelines';
 import {
-  forgeName,
+  forgeOf,
+  fullRepos,
   isFiltered,
+  isOutside,
   isWhole,
   listNames,
   listTroubles,
   matchPulls,
+  MAX_LISTED_PULLS,
   orderPulls,
   PULL_STATES,
   pullItems,
@@ -49,7 +54,6 @@ import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useScope } from '../../lib/scope';
 import { Glyph, Icon } from '../glyphs';
-import { causeLink, pullLink } from './links';
 import { PullsFilters, SortMenu } from './PullsFilters';
 import { PullsRow } from './PullsRow';
 import './PullsPage.css';
@@ -68,9 +72,19 @@ export function PullsPage() {
   const search = route.useSearch();
   const navigate = useNavigate();
   const repo = useChosenScope() ?? askedRepos();
-  const pullsQ = useQuery(q.pulls({ repo }));
+  const refetchInterval = ({ state }: { state: { data?: PullList } }) => pullsEvery(state.data);
+  const scopeQ = useQuery({ ...q.pulls({ repo }), refetchInterval });
+  const inScope = scopeQ.data;
+  useKeep(
+    q.pulls({ repo }).queryKey,
+    inScope && inScope.items.length <= MAX_KEPT ? inScope : undefined,
+    scopeQ.dataUpdatedAt,
+  );
+  // a link may name a repository that is not in scope: asked for by itself
+  const outside = isOutside(search.repo, repo, inScope);
+  const outsideQ = useQuery({ ...q.pulls({ repo: [search.repo ?? ''] }), refetchInterval, enabled: outside });
+  const pullsQ = outside ? outsideQ : scopeQ;
   const list = pullsQ.data;
-  useKeep(q.pulls({ repo }).queryKey, list && list.items.length <= MAX_KEPT ? list : undefined, pullsQ.dataUpdatedAt);
   const live = useLive();
   const me = useMe();
   const now = useClock(30_000);
@@ -82,8 +96,8 @@ export function PullsPage() {
     if (eventId !== undefined) live.start(eventId);
   }, [live, eventId]);
   const hasData = list !== undefined;
-  // empty while a repository is not read: how many there are is not known
-  const told = hasData && (list.items.length > 0 || isWhole(list));
+  // of a repository that is not read, or of none that is, how many there are is not known
+  const told = hasData && (isWhole(list, search.repo) || (!search.repo && list.items.length > 0));
   useLayoutEffect(() => {
     if (!hasData) return;
     mark('pulls:commit');
@@ -119,17 +133,19 @@ export function PullsPage() {
   const typed = useDeferredValue(text);
   const sort: PullSort = search.sort ?? 'ci';
   const items = useMemo(() => pullItems(list?.items ?? []), [list]);
+  const scopeItems = useMemo(() => pullItems(inScope?.items ?? []), [inScope]);
   const matched = useMemo(() => matchPulls(items, { ...search, q: typed }), [items, search, typed]);
   const counts = useMemo(() => stateCounts(matched), [matched]);
   const shown = useMemo(() => orderPulls(matched, search.state, sort), [matched, search.state, sort]);
+  const full = useMemo(() => fullRepos(items).filter((r) => !search.repo || r === search.repo), [items, search.repo]);
 
   return (
     <div className="pulls">
       <div className="phd">
         <h1>Pull requests</h1>
-        {list && (
+        {inScope && (
           <p aria-live="polite">
-            <Total items={items} list={list} />
+            <Total items={scopeItems} list={inScope} />
           </p>
         )}
         <div className="keys" aria-hidden="true">
@@ -145,7 +161,7 @@ export function PullsPage() {
         </div>
       </div>
       <PullsFilters
-        items={items}
+        items={outside ? [...scopeItems, ...items] : items}
         search={search}
         text={text}
         me={me}
@@ -159,16 +175,17 @@ export function PullsPage() {
         // another tab, filter or order starts at its top
         view={[search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
         rows={shown}
+        readAt={pullsQ.dataUpdatedAt}
         me={me}
         now={now}
         sort={sort}
-        notes={list && <Notes list={list} />}
+        notes={list && <Notes list={list} full={full} auto={!repo.length && !outside} />}
         head={
           <div className="tabs">
             <div className="tabs-l" role="radiogroup" aria-label="State of CI">
               <Tab
                 label="All"
-                n={told ? counts.all : undefined}
+                n={told ? counts.all + (full.length ? '+' : '') : undefined}
                 on={!search.state}
                 onPick={() => set({ state: undefined })}
               />
@@ -199,7 +216,9 @@ export function PullsPage() {
           ) : (
             <Skeleton />
           )
-        ) : items.length ? (
+        ) : !told ? (
+          <Unknown list={list} repo={search.repo} />
+        ) : items.length || outside ? (
           <None
             icon="search"
             title="No open pull request matches"
@@ -214,7 +233,7 @@ export function PullsPage() {
             </button>
           </None>
         ) : (
-          <NoneOpen list={list} />
+          <NoneOpen />
         )}
       </Table>
     </div>
@@ -228,7 +247,10 @@ function Total({ items, list }: { items: readonly PullItem[]; list: PullList }) 
   const repos = new Set(items.map((it) => it.p.repo));
   return (
     <>
-      <b>{items.length} open</b>
+      <b>
+        {items.length}
+        {fullRepos(items).length > 0 && '+'} open
+      </b>
       {people > 0 && ` from ${people} ${people === 1 ? 'person' : 'people'}`} in{' '}
       {repos.size === 1 ? repoName(items[0]!.p.repo) : `${repos.size} repositories`}
     </>
@@ -244,7 +266,7 @@ function Tab({
 }: {
   state?: PullState;
   label: string;
-  n: number | undefined;
+  n: number | string | undefined;
   on: boolean;
   onPick: () => void;
 }) {
@@ -264,13 +286,34 @@ function Tab({
   );
 }
 
-/** The repositories whose list is not whole, and why. */
-function Notes({ list }: { list: PullList }) {
+/** What the list does not hold, and why; auto: no repositories are chosen, the server took the user's. */
+function Notes({ list, full, auto }: { list: PullList; full: string[]; auto: boolean }) {
   const { warming, stale, down } = listTroubles(list);
-  const forge = forgeName(list.items[0]?.url) ?? 'The forge';
   const names = (repos: string[]) => listNames(repos.map(repoName));
+  // the answer does not tell which it read: only those with pull requests, or in trouble
+  const read = new Set([...list.items, ...(list.errors ?? [])].map((x) => x.repo)).size;
   return (
     <>
+      {auto && read >= MAX_REPOS && (
+        <div className="note" role="status" data-testid="pulls-most-repos">
+          <Glyph kind="unknown" size={14} />
+          <span>
+            <b>No more than {MAX_REPOS} of your repositories are listed,</b> those with the newest pipelines. Choose
+            others in the rail.
+          </span>
+        </div>
+      )}
+      {full.length > 0 && (
+        <div className="note" role="status" data-testid="pulls-full">
+          <Glyph kind="unknown" size={14} />
+          <span>
+            <b>
+              {names(full)} {full.length > 1 ? 'have' : 'has'} {MAX_LISTED_PULLS} or more open.
+            </b>{' '}
+            Those past the first {MAX_LISTED_PULLS} are not listed.
+          </span>
+        </div>
+      )}
       {down.length > 0 && (
         <div className="note" role="status" data-testid="pulls-down">
           <Glyph kind="unknown" size={14} />
@@ -278,7 +321,7 @@ function Notes({ list }: { list: PullList }) {
             <b>
               {names(down)} {down.length > 1 ? 'are' : 'is'} not listed.
             </b>{' '}
-            {forge} does not answer, and there is no earlier list to show.
+            The forge does not answer, and there is no earlier list to show.
           </span>
           <Link className="lnk" to="/pipelines" search={{ repo: [...down].sort(), event: ['pull_request'] }}>
             {down.length > 1 ? 'Their' : 'Its'} pull request runs
@@ -292,8 +335,8 @@ function Notes({ list }: { list: PullList }) {
             <b>
               {names(stale)} {stale.length > 1 ? 'are' : 'is'} as last read.
             </b>{' '}
-            {forge} has not answered for over 10 minutes: pull requests opened, closed or pushed to since then are not
-            seen.
+            {forgeOf(list.items, stale) ?? 'The forge'} has not answered for over 10 minutes: pull requests opened,
+            closed or pushed to since then are not seen.
           </span>
         </div>
       )}
@@ -307,19 +350,21 @@ function Notes({ list }: { list: PullList }) {
   );
 }
 
-/** Nothing to list: nothing is open, or it is not known yet. */
-function NoneOpen({ list }: { list: PullList }) {
-  const { warming, down } = listTroubles(list);
+/** In place of the rows while it is not known whether there are any (of the repository, when one is chosen). */
+function Unknown({ list, repo }: { list: PullList; repo: string | undefined }) {
+  if (listTroubles(list, repo).warming.length) return <Skeleton />;
+  return (
+    <None
+      icon="pr"
+      title="No list to show yet"
+      text="Whether pull requests are open is not known until the forge answers."
+    />
+  );
+}
+
+/** Nothing is open in the repositories in scope. */
+function NoneOpen() {
   const scope = useScope({ auto: false }).repos;
-  if (warming.length) return <Skeleton />;
-  if (down.length)
-    return (
-      <None
-        icon="pr"
-        title="No list to show yet"
-        text="Whether pull requests are open is not known until the forge answers."
-      />
-    );
   const where =
     scope.length === 0
       ? 'your repositories'
@@ -380,6 +425,7 @@ function Table({
   rows,
   me,
   now,
+  readAt,
   sort,
   notes,
   head,
@@ -391,6 +437,7 @@ function Table({
   rows: readonly PullItem[];
   me: string | undefined;
   now: number;
+  readAt: number;
   sort: PullSort;
   notes: React.ReactNode;
   head: React.ReactNode;
@@ -401,9 +448,7 @@ function Table({
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const [cursor, setCursor] = useState<string | undefined>();
   const [open, setOpen] = useState<string | undefined>();
-  const at = cursor === undefined ? -1 : rows.findIndex((it) => it.key === cursor);
   /** the notes and the head are over the rows, in the same scroller */
   const [margin, setMargin] = useState(0);
   useLayoutEffect(() => setMargin(body.current?.offsetTop ?? 0));
@@ -426,18 +471,15 @@ function Table({
     if (i === 0) v.scrollToOffset(0);
     else v.scrollToIndex(i, { align: 'auto' });
   };
-  const move = (d: number) => {
-    if (!rows.length) return;
-    const i = at < 0 ? (d > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + d));
-    setCursor(rows[i]!.key);
-    // the button of a row left behind does not take the next Enter
-    if (body.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-    see(i);
-  };
-  const toggle = useCallback((key: string) => {
-    setCursor(key);
-    setOpen((o) => (o === key ? undefined : key));
-  }, []);
+  const rowKeys = useMemo(() => rows.map((it) => it.key), [rows]);
+  const { at, select, shortcuts } = useListCursor(rowKeys, view, see);
+  const toggle = useCallback(
+    (key: string) => {
+      select(key);
+      setOpen((o) => (o === key ? undefined : key));
+    },
+    [select],
+  );
   const openAt = open === undefined ? -1 : rows.findIndex((it) => it.key === open);
   useEffect(() => {
     if (open === undefined || openAt < 0) return;
@@ -452,10 +494,7 @@ function Table({
   }, [open]);
 
   useShortcuts({
-    j: () => move(1),
-    k: () => move(-1),
-    ArrowDown: () => move(1),
-    ArrowUp: () => move(-1),
+    ...shortcuts,
     Enter: () => {
       const it = rows[at];
       if (it) void navigate(pullLink(it.p.repo, it.p.number));
@@ -465,7 +504,7 @@ function Table({
       if (it) toggle(it.key);
     },
     c: () => {
-      const cause = rows[at] && causeLink(rows[at]);
+      const cause = rows[at] && causeLink(rows[at].p);
       if (cause) void navigate(cause);
     },
     f: onFilter,
@@ -520,6 +559,8 @@ function Table({
                     it={it}
                     me={me}
                     now={now}
+                    // only a running one counts down: the others are not drawn again for it
+                    readAt={it.line.t === 'running' ? readAt : 0}
                     sort={sort}
                     selected={vi.index === at}
                     open={it.key === open}

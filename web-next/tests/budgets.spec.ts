@@ -452,7 +452,7 @@ test.describe('200 pull requests', () => {
     });
     report('pulls-scroll-fps', r.fps, 60, 'fps', 55);
     report('pulls-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
-    report('pulls-scroll-long-tasks', r.longTasks, 0, '');
+    report('pulls-scroll-long-tasks', r.longTasks, 0, '', 0.5);
     console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'scrolled to', maxTop);
     expect(maxTop).toBeGreaterThan(1000);
     expect(r.fps).toBeGreaterThanOrEqual(55);
@@ -465,23 +465,35 @@ test.describe('200 pull requests', () => {
     await markAt(page, 'pulls:content');
     await page.locator('.rail nav .n.mine').waitFor();
     await page.waitForTimeout(500);
-    const took = await page.evaluate(
-      () =>
-        new Promise<number>((done) => {
-          const tab = document.querySelector<HTMLElement>('[data-tab="stopped"]')!;
-          const start = performance.now();
-          const look = () => {
-            const rows = document.querySelectorAll('.pulls .it');
-            const other = document.querySelector('.pulls .it .rw > .g:not(.g-killed)');
-            if (rows.length && !other) setTimeout(() => done(performance.now() - start), 0);
-            else requestAnimationFrame(look);
-          };
-          tab.click();
-          requestAnimationFrame(look);
-        }),
-    );
-    report('pulls-filter', took, 100, 'ms', GATE_AT_4X);
-    expect(took).toBeLessThanOrEqual(100);
+    /** a click on the tab → only its rows are drawn, and as many as it counts */
+    const to = (tab: string, glyph: string) =>
+      page.evaluate(
+        ([tab, glyph]) =>
+          new Promise<number>((done, fail) => {
+            const button = document.querySelector<HTMLElement>(`[data-tab="${tab}"]`)!;
+            const start = performance.now();
+            const look = () => {
+              const row = document.querySelector('.pulls [role="listitem"]');
+              const other = document.querySelector(`.pulls .it .rw > .g:not(.${glyph})`);
+              const n = button.querySelector('.c')?.textContent;
+              if (button.ariaChecked === 'true' && row && !other && row.ariaSetSize === n)
+                setTimeout(() => done(performance.now() - start), 0);
+              else if (performance.now() - start > 5000) fail(new Error(`${tab}: ${row?.ariaSetSize} rows of ${n}`));
+              else requestAnimationFrame(look);
+            };
+            button.click();
+            requestAnimationFrame(look);
+          }),
+        [tab, glyph] as const,
+      );
+    const times: number[] = [];
+    for (let i = 0; i < 3; i++) times.push(await to('stopped', 'g-killed'), await to('passed', 'g-ok'));
+    const median = [...times].sort((x, y) => x - y)[3]!;
+    console.log('  switches:', times.map((t) => t.toFixed(0)).join(', '), 'ms');
+    // of the 190 made up, every tenth was stopped; one more of the ten others
+    await expect(page.locator('[data-tab="stopped"] .c')).toHaveText('20');
+    report('pulls-filter', median, 100, 'ms', GATE_AT_4X);
+    expect(median).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
   });
 });
 

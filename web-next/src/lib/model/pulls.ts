@@ -19,6 +19,7 @@ import {
   BUCKETS,
   type Bucket,
   type Cause,
+  type Pipeline,
   type PullCommit,
   type PullDetail,
   type PullView,
@@ -26,6 +27,7 @@ import {
   type WorkflowCell,
 } from '../api/types';
 import { kindOf, type Kind } from './pipeline';
+import { firstCause } from './pipelines';
 
 /** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
 export type MoveTone = 'bad' | 'warn' | 'acc' | 'good' | 'run' | 'idle';
@@ -88,8 +90,8 @@ export function nextMove(p: PullView): NextMove {
     case 'fix_ci':
       // a cause found: read it first
       if (p.head?.failed_steps?.some((s) => s.cause)) return { t: 'cause', label: 'Open cause' };
-      // the config stopped it, no step failed: a restart stops the same way, read it
-      if (p.head?.error && !p.head.failed_steps?.length) return { t: 'error', label: 'Open error' };
+      // it stopped before a step failed: its error tells whether to fix the config or to restart it
+      if (stopError(p.head)) return { t: 'error', label: 'Open error' };
       // no workflow ran: nothing failed to restart, all of it runs again
       if (!p.workflows?.length) return { t: 'restart', label: 'Restart', failedOnly: false };
       // no cause: the run may be infra, restart what failed
@@ -105,6 +107,73 @@ export function nextMove(p: PullView): NextMove {
       return { t: 'text', label: 'green' };
     default:
       return { t: 'text', label: p.bucket };
+  }
+}
+
+/**
+ * The error of a pipeline that no failed step explains: its config, the forge
+ * or the server stopped it. The error itself tells which, the client does not.
+ */
+export function stopError(p: Pick<Pipeline, 'error' | 'failed_steps'> | null | undefined): string | undefined {
+  return p?.failed_steps?.length ? undefined : p?.error || undefined;
+}
+
+/** What CI says of the head of a pull request, for the line of its row. */
+export type HeadLine =
+  /** no run on the head */
+  | { t: 'norun' }
+  /** it stopped with an error; word: whether any step of it ran */
+  | { t: 'error'; error: string; word: 'did not run' | 'failed' }
+  | { t: 'failed'; step: Step; cause: Cause | undefined; more: string }
+  /** it failed, no failed step is known */
+  | { t: 'red' }
+  | { t: 'stopped'; text: string }
+  | { t: 'approve' }
+  | { t: 'queued' }
+  | { t: 'running' }
+  | { t: 'passed' }
+  | { t: 'unknown' };
+
+export function headLine(p: PullView): HeadLine {
+  const head = p.head;
+  if (!head) return { t: p.bucket === 'rerun_ci' ? 'norun' : 'unknown' };
+  switch (p.bucket) {
+    case 'fix_ci': {
+      const error = stopError(head);
+      if (error) return { t: 'error', error, word: head.steps_ok || head.steps_failed ? 'failed' : 'did not run' };
+      const first = firstCause(head);
+      return first
+        ? { t: 'failed', step: first.step, cause: first.cause, more: moreCauses(head, first.more) }
+        : { t: 'red' };
+    }
+    case 'rerun_ci':
+      return { t: 'stopped', text: stoppedText(head) };
+    case 'approve':
+      return { t: 'approve' };
+    case 'running':
+      return { t: kindOf(head.status) === 'pend' ? 'queued' : 'running' };
+    case 'green':
+      return { t: 'passed' };
+    default:
+      return { t: 'unknown' };
+  }
+}
+
+/** How many other causes there are; the server names a few failed steps only, so past them the least. */
+function moreCauses(head: Pipeline, more: number): string {
+  if (head.steps_failed <= (head.failed_steps?.length ?? 0)) return more > 0 ? `+${more} more` : '';
+  return more > 0 ? `+${more} or more` : `${head.steps_failed} steps failed`;
+}
+
+/** Why a run ended without a verdict. */
+function stoppedText({ number, status }: Pipeline): string {
+  switch (status) {
+    case 'declined':
+      return `A maintainer declined to run #${number}`;
+    case 'skipped':
+      return `#${number} was skipped: nothing in it ran`;
+    default:
+      return `#${number} was ${status === 'killed' ? 'stopped' : status} before it finished`;
   }
 }
 

@@ -19,13 +19,20 @@
 import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
-import { human, kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
-import { firstCause } from '../../lib/model/pipelines';
-import { SORT_META, STATE_META, type PullItem, type PullSort } from '../../lib/model/pullList';
+import { pullLink } from '../../lib/links';
+import { human, KIND_WORD, kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
+import {
+  etaLeft,
+  MAX_LISTED_CHECKS,
+  SORT_META,
+  STATE_META,
+  type PullItem,
+  type PullSort,
+} from '../../lib/model/pullList';
+import type { HeadLine } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
-import { KIND_WORD, pullLink } from './links';
 import { PullDetails } from './PullDetails';
 
 /** Checks that fit in their column; the worst are first, the title tells the others. */
@@ -35,6 +42,7 @@ export const PullsRow = memo(function PullsRow({
   it,
   me,
   now,
+  readAt,
   sort,
   selected,
   open,
@@ -43,6 +51,8 @@ export const PullsRow = memo(function PullsRow({
   it: PullItem;
   me: string | undefined;
   now: number;
+  /** when the list was read, for what counts down from then: a running one's only */
+  readAt: number;
   sort: PullSort;
   selected: boolean;
   open: boolean;
@@ -83,7 +93,7 @@ export const PullsRow = memo(function PullsRow({
             {p.draft && <span className="df">draft</span>}
           </div>
           <div className="s">
-            <Says it={it} />
+            <Says it={it} readAt={readAt} now={now} />
           </div>
         </div>
         <div className="br">
@@ -133,16 +143,18 @@ function Checks({ checks }: { checks: readonly PullCheck[] }) {
       </div>
     );
   const shown = checks.length > CHECKS_SHOWN ? checks.slice(0, CHECKS_SHOWN - 1) : checks;
-  const rest = checks.slice(shown.length);
+  const rest = checks.slice(shown.length).map(word);
+  if (checks.length >= MAX_LISTED_CHECKS) rest.push(`These are the first ${MAX_LISTED_CHECKS}, the worst.`);
   return (
     <div className="ck">
-      {shown.map((w) => (
-        <span key={w.name} title={word(w)}>
+      {shown.map((w, i) => (
+        // a matrix gives several checks one name
+        <span key={i} title={word(w)}>
           <Glyph kind={kindOf(w.status)} label={word(w)} />
         </span>
       ))}
       {rest.length > 0 && (
-        <span className="i3" title={rest.map(word).join('\n')}>
+        <span className="i3" title={rest.join('\n')}>
           …
         </span>
       )}
@@ -151,31 +163,32 @@ function Checks({ checks }: { checks: readonly PullCheck[] }) {
 }
 
 /** What CI says of the head, in one line. */
-function Says({ it }: { it: PullItem }) {
+function Says({ it, readAt, now }: { it: PullItem; readAt: number; now: number }) {
+  const { line } = it;
   const head = it.p.head;
-  if (!head) return <span>{it.state === 'norun' ? 'No run on the head commit yet' : it.p.bucket}</span>;
-  if (it.configError)
-    return (
-      <>
-        <span className="cl bad">Config error</span>
-        <span className="mono why" title={it.configError}>
-          {it.configError}
-        </span>
-      </>
-    );
-  switch (it.state) {
-    case 'failing':
-      return <Failure head={head} />;
-    case 'stopped':
+  if (!head) return <span>{line.t === 'norun' ? 'No run on the head commit yet' : it.p.bucket}</span>;
+  switch (line.t) {
+    case 'error':
       return (
-        <span>
-          #{head.number} was {head.status === 'killed' ? 'stopped' : head.status} before it finished
-        </span>
+        <>
+          <span className="cl bad">{line.word === 'failed' ? 'Failed' : 'Did not run'}</span>
+          <span className="mono why" title={line.error}>
+            {line.error}
+          </span>
+        </>
       );
+    case 'failed':
+      return <Failure {...line} />;
+    case 'red':
+      return <span>#{head.number} failed, cause not found yet</span>;
+    case 'stopped':
+      return <span>{line.text}</span>;
     case 'approve':
       return <span>#{head.number} waits for a maintainer to approve it</span>;
+    case 'queued':
+      return <span>#{head.number} waits for an agent</span>;
     case 'running':
-      return <Progress head={head} />;
+      return <Progress head={head} readAt={readAt} now={now} />;
     case 'passed':
       return <span>Passed in #{head.number}</span>;
     default:
@@ -187,20 +200,7 @@ function Says({ it }: { it: PullItem }) {
   }
 }
 
-function Failure({ head }: { head: Pipeline }) {
-  const first = firstCause(head);
-  if (!first)
-    return head.error ? (
-      <>
-        <span className="cl bad">Failed</span>
-        <span className="mono why" title={head.error}>
-          {head.error}
-        </span>
-      </>
-    ) : (
-      <span>#{head.number} failed, cause not found yet</span>
-    );
-  const { step, cause, more } = first;
+function Failure({ step, cause, more }: Extract<HeadLine, { t: 'failed' }>) {
   const path = `${step.workflow} › ${step.name}`;
   return (
     <>
@@ -210,14 +210,14 @@ function Failure({ head }: { head: Pipeline }) {
       <span className="why" title={cause ? `${path}: ${cause.title}` : path}>
         {cause ? cause.title : 'cause not found yet'}
       </span>
-      {more > 0 && <span className="more">+{more} more</span>}
+      {more && <span className="more">{more}</span>}
     </>
   );
 }
 
-function Progress({ head }: { head: Pipeline }) {
-  if (kindOf(head.status) === 'pend') return <span>#{head.number} waits for an agent</span>;
+function Progress({ head, readAt, now }: { head: Pipeline; readAt: number; now: number }) {
   const share = head.steps_total ? head.steps_ok / head.steps_total : 0;
+  const eta = etaLeft(head.eta_s, readAt, now);
   return (
     <>
       <span>
@@ -226,7 +226,7 @@ function Progress({ head }: { head: Pipeline }) {
       <span className="pb" aria-hidden="true">
         <i style={{ width: `${Math.round(share * 100)}%` }} />
       </span>
-      {head.eta_s ? <span>ETA {human(head.eta_s).replace(/ \d+s$/, '')}</span> : null}
+      {eta > 0 && <span>ETA {human(eta).replace(/ \d+s$/, '')}</span>}
       {head.steps_failed > 0 && <span className="bad">{head.steps_failed} failed already</span>}
     </>
   );

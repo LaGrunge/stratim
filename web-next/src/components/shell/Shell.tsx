@@ -48,8 +48,8 @@ export const NAV: NavItem[] = [
 ];
 
 /** The screens built so far, by their own routes; the others through /$section. */
-export const BUILT: ReadonlySet<string> = new Set(['/', '/pulls', '/main', '/pipelines']);
-export type BuiltPath = '/' | '/pulls' | '/main' | '/pipelines';
+const BUILT = ['/', '/pulls', '/main', '/pipelines'] as const;
+export const isBuilt = (path: string): path is (typeof BUILT)[number] => (BUILT as readonly string[]).includes(path);
 
 /** A link to a screen. */
 export function NavLink({
@@ -69,9 +69,10 @@ export function NavLink({
 }) {
   const cls = [className, on ? 'on' : ''].filter(Boolean).join(' ') || undefined;
   const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick, title };
-  if (BUILT.has(item.to))
+  const { to } = item;
+  if (isBuilt(to))
     return (
-      <Link to={item.to as BuiltPath} {...common}>
+      <Link to={to} {...common}>
         {children}
       </Link>
     );

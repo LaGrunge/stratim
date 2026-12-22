@@ -12,22 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Where the list of pull requests leads, and its words for the statuses.
-import type { Kind } from '../../lib/model/pipeline';
-import { firstCause, repoParams } from '../../lib/model/pipelines';
-import type { PullItem } from '../../lib/model/pullList';
-
-/** Kinds as this list says them. */
-export const KIND_WORD: Record<Kind, string> = {
-  ok: 'passed',
-  fail: 'failed',
-  run: 'running',
-  pend: 'waiting',
-  killed: 'stopped',
-  skip: 'skipped',
-  flaky: 'passed on retry',
-  unknown: 'unknown',
-};
+// Where the rows of the pages lead, as the router's Link and navigate take it.
+import type { PullView } from './api/types';
+import { firstCause, repoParams } from './model/pipelines';
+import { stopError } from './model/pulls';
 
 export const pullLink = (repo: string, number: number) => ({
   to: '/r/$owner/$repo/pull/$number' as const,
@@ -40,11 +28,11 @@ export const runLink = (repo: string, number: number, step?: number) => ({
   search: { step },
 });
 
-/** Where the first cause is read: the log of its step, or the run whose config stopped it. */
-export function causeLink(it: PullItem) {
-  const head = it.p.head;
+/** Where the first cause is read: the log of its step, or the run that tells why it stopped. */
+export function causeLink(p: PullView) {
+  const head = p.head;
   if (!head) return undefined;
-  if (it.configError) return runLink(it.p.repo, head.number);
+  if (stopError(head)) return runLink(p.repo, head.number);
   const first = firstCause(head);
-  return first && runLink(it.p.repo, head.number, first.step.id);
+  return first && runLink(p.repo, head.number, first.step.id);
 }

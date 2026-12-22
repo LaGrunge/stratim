@@ -17,9 +17,11 @@
 // Everything is told from one answer of the server, in the browser. Pure, so
 // it is tested without one.
 import type { PullList, PullView } from '../api/types';
+import { forgeName } from '../forge';
 import { firstOf } from '../search';
 import { kindOf, type Kind } from './pipeline';
 import { REPO_RE, textParam } from './pipelines';
+import { headLine, type HeadLine } from './pulls';
 
 /** The states of the tabs, in their order: the server's buckets, rerun_ci cut in two by whether the head has a run. */
 export const PULL_STATES = ['failing', 'stopped', 'norun', 'approve', 'running', 'passed'] as const;
@@ -95,19 +97,6 @@ export function validatePullsSearch(raw: Record<string, unknown>): PullsSearch {
 /** Whether anything but the order is set. */
 export const isFiltered = (s: PullsSearch): boolean => !!(s.state || s.q || s.repo || s.author || s.into);
 
-type ErrorHolder = {
-  error?: string;
-  failed_steps?: readonly unknown[];
-  steps_ok: number;
-  steps_failed: number;
-};
-
-/** The pipeline's own error when no step of it ran: its config stopped it. */
-export function configError(p: ErrorHolder | null | undefined): string | undefined {
-  if (!p?.error || p.failed_steps?.length || p.steps_ok > 0 || p.steps_failed > 0) return undefined;
-  return p.error;
-}
-
 /** A pull request as the list shows and searches it. */
 export interface PullItem {
   p: PullView;
@@ -121,7 +110,8 @@ export interface PullItem {
   source: string;
   target: string;
   sha: string;
-  configError: string | undefined;
+  /** what CI says of its head */
+  line: HeadLine;
   /** what the search looks through, in lower case */
   text: string;
 }
@@ -133,7 +123,7 @@ function makeItem(p: PullView): PullItem {
   const source = p.source_branch || head?.source_branch || '';
   const target = p.target_branch || head?.target_branch || '';
   const sha = p.head_sha || head?.commit || '';
-  const config = state === 'failing' ? configError(head) : undefined;
+  const line = headLine(p);
   const text = [
     p.title,
     author,
@@ -142,7 +132,7 @@ function makeItem(p: PullView): PullItem {
     '#' + p.number,
     sha,
     head && '#' + head.number,
-    config && 'config error',
+    line.t === 'error' && line.word,
     head?.error,
     ...(head?.failed_steps ?? []).flatMap((s) => [s.workflow, s.name, s.cause?.kind, s.cause?.title]),
   ];
@@ -161,7 +151,7 @@ function makeItem(p: PullView): PullItem {
     source,
     target,
     sha,
-    configError: config,
+    line,
     text: text.filter(Boolean).join('\n').toLowerCase(),
   };
 }
@@ -224,8 +214,11 @@ export function optionsOf(
   return [...n].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value));
 }
 
-/** The repositories whose list is not whole, by why. */
-export function listTroubles(list: Pick<PullList, 'errors'> | undefined): {
+/** The repositories whose list is not whole, by why; with only, of that repository. */
+export function listTroubles(
+  list: Pick<PullList, 'errors'> | undefined,
+  only?: string,
+): {
   warming: string[];
   stale: string[];
   down: string[];
@@ -233,20 +226,44 @@ export function listTroubles(list: Pick<PullList, 'errors'> | undefined): {
   const out = { warming: [] as string[], stale: [] as string[], down: [] as string[] };
   // a code this client does not know: not listed, as the forge not answering
   for (const e of list?.errors ?? [])
-    (e.code === 'warming' || e.code === 'stale' ? out[e.code] : out.down).push(e.repo);
+    if (only === undefined || e.repo === only)
+      (e.code === 'warming' || e.code === 'stale' ? out[e.code] : out.down).push(e.repo);
   return out;
 }
 
-/** Whether every repository was read, if a while ago: an empty list then tells that none is open. */
-export function isWhole(list: Pick<PullList, 'errors'>): boolean {
-  const { warming, down } = listTroubles(list);
+/** Whether every repository (or only that one) was read, if a while ago: an empty list then tells that none is open. */
+export function isWhole(list: Pick<PullList, 'errors'>, only?: string): boolean {
+  const { warming, down } = listTroubles(list, only);
   return !warming.length && !down.length;
 }
 
-/** The name of the forge of a pull request's page, to say who does not answer. */
-export function forgeName(url: string | undefined): string | undefined {
-  const host = /^https?:\/\/([^/]+)/.exec(url ?? '')?.[1] ?? '';
-  return ['GitHub', 'GitLab', 'Gitea', 'Forgejo', 'Bitbucket'].find((n) => host.includes(n.toLowerCase()));
+/** The forge of repositories by the pages of their own pull requests; undefined unless it is one, and known for each. */
+export function forgeOf(items: readonly PullView[], repos: readonly string[]): string | undefined {
+  const names = new Set(repos.map((r) => forgeName(items.find((p) => p.repo === r && p.url)?.url)));
+  return names.size === 1 ? [...names][0] : undefined;
+}
+
+/** How many checks the server tells of a row at most: with that many there may be more (MaxChipWorkflows). */
+export const MAX_LISTED_CHECKS = 12;
+/** How many open pull requests of a repository the server keeps at most (MaxPullsPerRepo). */
+export const MAX_LISTED_PULLS = 300;
+
+/** The repositories with as many pull requests as the server keeps: they may have more. */
+export function fullRepos(items: readonly PullItem[]): string[] {
+  return optionsOf(items, (it) => it.p.repo, undefined)
+    .filter((o) => o.count >= MAX_LISTED_PULLS)
+    .map((o) => o.value);
+}
+
+/**
+ * Whether a repository is to be asked for by itself: it is not of the scope.
+ * No repositories chosen (an empty scope), the server takes the user's own:
+ * then its list tells which it has.
+ */
+export function isOutside(repo: string | undefined, scope: readonly string[], list: PullList | undefined): boolean {
+  if (repo === undefined) return false;
+  if (scope.length) return !scope.includes(repo);
+  return !!list && !list.items.some((p) => p.repo === repo) && !list.errors?.some((e) => e.repo === repo);
 }
 
 /** a, b and c */
@@ -255,3 +272,8 @@ export function listNames(names: readonly string[]): string {
 }
 
 export const repoName = (full: string) => full.slice(full.lastIndexOf('/') + 1);
+
+/** The seconds a run is expected to take still: as told at readAt, less what went by since. 0: none told, or over. */
+export function etaLeft(eta: number | undefined, readAt: number, now: number): number {
+  return Math.max(0, (eta ?? 0) - Math.max(0, Math.floor((now - readAt) / 1000)));
+}

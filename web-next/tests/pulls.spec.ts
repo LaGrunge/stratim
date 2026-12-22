@@ -59,9 +59,11 @@ test('lists everybody’s, in the server’s order, with the counts of the state
   const counts = await page.locator('.tabs [data-tab] .c').allTextContents();
   expect(Number(counts[0])).toBe(10);
   expect(counts.slice(1).reduce((n, c) => n + Number(c), 0)).toBe(10);
-  // the rail counts them from an answer it has: one list of everybody's, one of the user's moves
+  // the rail counts them, and the user's moves among them, from that one answer
   await expect(page.locator('.rail nav a.on')).toContainText('Pull requests10');
-  expect(lists.sort()).toEqual(['', '?author=LaGrunge']);
+  await expect(page.locator('.rail nav .n.mine')).toHaveText('3');
+  await page.waitForTimeout(300);
+  expect(lists).toEqual(['']);
 });
 
 test('the rail tells how many are open on another page without asking for the list', async ({ page }) => {
@@ -96,12 +98,12 @@ test('a tab, a menu and the search filter the list; the URL has them all, and ba
   for (const who of await rows(page).locator('.au .nm').allTextContents()) expect(who).toBe('denis');
 
   await tab(page, 'all').click();
-  await search(page).fill('config error');
-  await expect(page).toHaveURL(/q=config\+error/);
+  await search(page).fill('did not run');
+  await expect(page).toHaveURL(/q=did\+not\+run/);
   // his only one that did not run
   await expect(rows(page)).toHaveCount(1);
   await expect(count(page, 'all')).toHaveText('1');
-  await expect(rows(page).first()).toContainText('Config error');
+  await expect(rows(page).first()).toContainText('Did not run');
 
   // typing is one step of the history with what was before it
   await page.goBack();
@@ -170,7 +172,6 @@ test('f goes to the search; Esc there clears the filters; Enter on a button is t
   // Esc closes an open menu only
   await tab(page, 'failing').click();
   await page.locator('[data-filter="into"]').focus();
-  await page.keyboard.press('j');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Into' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -178,6 +179,108 @@ test('f goes to the search; Esc there clears the filters; Enter on a button is t
   await expect(page).toHaveURL(/state=failing/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/pulls$/);
+});
+
+test('after a click elsewhere j and Enter are the list’s: on the rail, on a tab, on a menu', async ({ page }) => {
+  const opened = async () => {
+    await page.keyboard.press('j');
+    const id = (await page.locator('.it.sel').getAttribute('data-testid'))!;
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/pull/${id.replace('pull-', '')}$`));
+  };
+  await page.goto('/main');
+  await page.locator('.rail nav a', { hasText: 'Pull requests' }).click();
+  await rows(page).first().waitFor();
+  await opened();
+  await open(page);
+  await tab(page, 'failing').click();
+  await expect(page).toHaveURL(/state=failing/);
+  await opened();
+  await open(page);
+  await page.locator('[data-filter="into"]').focus();
+  await opened();
+});
+
+test('j goes on from where its pull request was when that is gone; another tab starts over', async ({ page }) => {
+  await page.clock.install();
+  let gone = '';
+  await answer(page, (l) => (l.items = l.items.filter((p) => String((p as { number: number }).number) !== gone)));
+  await open(page);
+  const ids = await rows(page).evaluateAll((r) => r.map((x) => x.getAttribute('data-testid')!));
+  const sel = page.locator('.it.sel');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('j');
+  await expect(sel).toHaveAttribute('data-testid', ids[3]!);
+  gone = ids[3]!.replace('pull-', '');
+  await page.clock.runFor(61_000);
+  await expect(page.getByTestId(ids[3]!)).toHaveCount(0);
+  await page.keyboard.press('j');
+  await expect(sel).toHaveAttribute('data-testid', ids[4]!);
+  await tab(page, 'running').click();
+  await expect(sel).toHaveCount(0);
+  await page.keyboard.press('j');
+  await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
+});
+
+test('a merge, which makes no event, is seen within a minute; not asked for in a hidden tab', async ({ page }) => {
+  await page.clock.install();
+  // no events: only the clock has it read again
+  await page.route('**/api/v2/events?*', (r) => r.abort());
+  let merged = false;
+  let asked = 0;
+  await answer(page, (l) => {
+    asked++;
+    if (merged) l.items = l.items.filter((p) => (p as { number: number }).number !== 3312);
+  });
+  await open(page);
+  await expect(page.getByTestId('pull-3312')).toBeVisible();
+  merged = true;
+  const visibility = (state: string) =>
+    page.evaluate((s) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await visibility('hidden');
+  const before = asked;
+  await page.clock.runFor(180_000);
+  expect(asked).toBe(before);
+  await visibility('visible');
+  await page.clock.runFor(61_000);
+  await expect(page.getByTestId('pull-3312')).toHaveCount(0);
+});
+
+test('a repository out of the scope is asked for by itself', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('stratim.scope', 'LaGrunge/stratim'));
+  const lists: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname === '/api/v2/pulls') lists.push(u.searchParams.getAll('repo').join());
+  });
+  await open(page, `/pulls?repo=${COL}`);
+  await expect(page.getByTestId('pull-3312')).toBeVisible();
+  await expect(count(page, 'all')).toHaveText('8');
+  expect(lists.sort()).toEqual(['LaGrunge/stratim', COL]);
+  // the head tells of the scope
+  await expect(page.locator('.phd p')).toContainText('2 open');
+  await page.keyboard.press('Escape');
+  await expect(rows(page)).toHaveCount(2);
+});
+
+test('details that cannot be read again say so and stay', async ({ page }) => {
+  let down = false;
+  await page.route(/\/api\/v2\/pulls\/.+\/3315$/, (r) =>
+    down ? r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'it broke' } } }) : r.fallback(),
+  );
+  await open(page);
+  await page.getByTestId('pull-3315').locator('.xp').click();
+  const runs = page.getByTestId('pull-runs');
+  await expect(runs.locator('.ln').first()).toBeVisible();
+  down = true;
+  // a step of it fails: its details are read again
+  await expect(runs).toContainText('could not be read again', { timeout: 20_000 });
+  await expect(runs.locator('.ln').first()).toBeVisible();
+  down = false;
+  await runs.getByRole('button', { name: 'Try again' }).click();
+  await expect(runs).not.toContainText('could not be read');
 });
 
 test('a row opens into its causes, checks and runs, read once and only then', async ({ page }) => {
@@ -227,6 +330,14 @@ test('follows the events: a step fails, its row says so', async ({ page }) => {
   await open(page);
   await expect(page.getByTestId('pull-3315')).toContainText('steps passed');
   await expect(page.getByTestId('pull-3315')).toContainText('1 failed already', { timeout: 15_000 });
+});
+
+test('300 of a repository are all the server keeps: says that there may be more', async ({ page }) => {
+  await page.request.post('/__fixture/pulls?crowd=292');
+  await open(page);
+  await expect(page.getByTestId('pulls-full')).toContainText('mariadb-columnstore-engine has 300 or more open.');
+  await expect(page.locator('.phd p')).toContainText('302+ open');
+  await expect(count(page, 'all')).toHaveText('302+');
 });
 
 test.describe('200 pull requests', () => {
@@ -297,11 +408,37 @@ test.describe('nothing to list', () => {
     await open(page);
     await expect(page.getByTestId('pulls-stale')).toContainText('stratim is as last read. GitHub has not answered');
     const down = page.getByTestId('pulls-down');
-    await expect(down).toContainText('mariadb-columnstore-engine is not listed.');
+    await expect(down).toContainText('mariadb-columnstore-engine is not listed. The forge does not');
     await down.getByRole('link', { name: 'Its pull request runs' }).click();
     await expect(page).toHaveURL(
       new RegExp(`/pipelines\\?(repo=${COL}&event=pull_request|event=pull_request&repo=${COL})$`),
     );
+  });
+
+  test('a repository that is not read: no counts of it, and no claim that nothing matches', async ({ page }) => {
+    let code = 'forge_unavailable';
+    await answer(page, (l) => {
+      l.items = l.items.filter((p) => (p as { repo: string }).repo !== COL);
+      l.errors = [{ repo: COL, code }];
+    });
+    await page.goto(`/pulls?repo=${COL}`);
+    await expect(none(page)).toContainText('No list to show yet');
+    await expect(page.locator('.tabs .c')).toHaveCount(0);
+    code = 'warming';
+    await page.goto(`/pulls?repo=${COL}`);
+    await page.reload();
+    await expect(page.getByTestId('pulls-loading')).toBeVisible();
+    await expect(page.locator('.tabs .c')).toHaveCount(0);
+    // the other one is read
+    await page.goto('/pulls?repo=LaGrunge/stratim');
+    await expect(count(page, 'all')).toHaveText('2');
+  });
+
+  test('more repositories than the server takes: says that it is not all', async ({ page }) => {
+    await answer(page, (l) => (l.errors = Array.from({ length: 18 }, (_, i) => ({ repo: 'o/r' + i, code: 'stale' }))));
+    await open(page);
+    await expect(page.getByTestId('pulls-most-repos')).toContainText('No more than 20 of your repositories');
+    await expect(page.getByTestId('pulls-stale')).toContainText('The forge has not answered');
   });
 
   test('the forge never answered: does not say that none is open', async ({ page }) => {

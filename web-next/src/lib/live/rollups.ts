@@ -19,7 +19,7 @@
 // queries and marks the others stale).
 import type { QueryClient } from '@tanstack/react-query';
 import { keys } from '../api/client';
-import type { PipelineEvent } from '../api/types';
+import type { PipelineEvent, PullDetail } from '../api/types';
 
 /** Events that move a pull request between buckets or a head's strip. */
 const MOVING = new Set([
@@ -36,20 +36,37 @@ export interface RollupLive {
   apply(evs: readonly PipelineEvent[]): void;
 }
 
+/** Whether an event may change a pull request's details: it is of a run of theirs, or a new run of their repository. */
+function concerns(ev: PipelineEvent, repo: unknown, d: PullDetail | undefined): boolean {
+  if (ev.repo !== repo) return false;
+  // not read yet, or the read under way may miss it
+  if (!d || ev.type === 'pipeline.created' || ev.type === 'pipeline.blocked') return true;
+  return d.commits.some((c) => c.attempts.some((a) => a.pipeline.id === ev.pipeline_id));
+}
+
 export function createRollupLive(
   qc: QueryClient,
   waitMs = 1500,
   setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
 ): RollupLive {
   let due = false;
+  let moved: PipelineEvent[] = [];
   return {
     apply(evs) {
-      if (due || !evs.some((ev) => MOVING.has(ev.type))) return;
+      const moving = evs.filter((ev) => MOVING.has(ev.type));
+      moved.push(...moving);
+      if (due || !moving.length) return;
       due = true;
       setTimer(() => {
         due = false;
+        const told = moved;
+        moved = [];
         void qc.invalidateQueries({ queryKey: keys.allPulls });
-        void qc.invalidateQueries({ queryKey: keys.allPull });
+        void qc.invalidateQueries({
+          queryKey: keys.allPull,
+          predicate: ({ queryKey, state }) =>
+            told.some((ev) => concerns(ev, queryKey[1], state.data as PullDetail | undefined)),
+        });
         void qc.invalidateQueries({ queryKey: keys.allHeads });
       }, waitMs);
     },

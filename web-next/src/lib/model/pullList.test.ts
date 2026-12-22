@@ -16,9 +16,11 @@ import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullView, Step } from '../api/types';
 import { parseSearch, stringifySearch } from '../search';
 import {
-  configError,
-  forgeName,
+  etaLeft,
+  forgeOf,
+  fullRepos,
   isFiltered,
+  isOutside,
   isWhole,
   listNames,
   listTroubles,
@@ -126,21 +128,6 @@ describe('the states', () => {
   });
 });
 
-describe('a config error', () => {
-  it('is the error of a run none of whose steps ran', () => {
-    expect(configError(head('error', { error: 'bad', steps_ok: 0 }))).toBe('bad');
-    expect(items[1]!.configError).toBe('steps[3]: no such step');
-  });
-
-  it('is not one when steps ran, or there is no error', () => {
-    expect(configError(head('error', { error: 'bad', steps_ok: 3 }))).toBeUndefined();
-    expect(configError(head('error', { error: 'bad', steps_ok: 0, steps_failed: 1 }))).toBeUndefined();
-    expect(configError(head('error', { error: 'bad', steps_ok: 0, failed_steps: [failed('a', 'b')] }))).toBeUndefined();
-    expect(configError(head('error', { steps_ok: 0 }))).toBeUndefined();
-    expect(configError(null)).toBeUndefined();
-  });
-});
-
 describe('the search and the menus', () => {
   const find = (q: string) => numbers(matchPulls(items, { q }));
 
@@ -151,7 +138,7 @@ describe('the search and the menus', () => {
     expect(find('stable')).toEqual([4]);
     expect(find('#5')).toEqual([5]);
     expect(find('result mismatch')).toEqual([1]);
-    expect(find('config error')).toEqual([2]);
+    expect(find('did not run')).toEqual([2]);
     expect(find('aaaaaaa1')).toHaveLength(8);
     expect(find('#4518')).toEqual([1, 2, 3, 5, 6, 7, 8]);
   });
@@ -266,10 +253,48 @@ describe('a list that is not whole', () => {
   });
 });
 
-it('names the forge and lists names', () => {
-  expect(forgeName('https://github.com/o/r/pull/1')).toBe('GitHub');
-  expect(forgeName('https://gitlab.example.net/github/r')).toBe('GitLab');
-  expect(forgeName('https://git.example.net/o/r')).toBeUndefined();
-  expect(forgeName(undefined)).toBeUndefined();
+it('lists names', () => {
   expect(['', 'a', 'a and b', 'a, b and c']).toEqual([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(listNames));
+});
+
+it('is not whole for the repository looked at only when that one is not read', () => {
+  const errors = [{ repo: 'o/a', code: 'warming' }];
+  expect(isWhole({ errors }, 'o/a')).toBe(false);
+  expect(isWhole({ errors }, 'o/b')).toBe(true);
+  expect(listTroubles({ errors }, 'o/b').warming).toEqual([]);
+});
+
+it('names the forge of repositories by their own pull requests only', () => {
+  const at = (repo: string, url?: string) => pull(1, 'green', { repo, url });
+  const l = [at('o/a', 'https://github.com/o/a/pull/1'), at('o/b', 'https://gitlab.example.net/o/b/1'), at('o/c')];
+  expect(forgeOf(l, ['o/a'])).toBe('GitHub');
+  expect(forgeOf(l, ['o/b'])).toBe('GitLab');
+  expect(forgeOf(l, ['o/a', 'o/b'])).toBeUndefined();
+  expect(forgeOf(l, ['o/a', 'o/none'])).toBeUndefined();
+  expect(forgeOf(l, ['o/c'])).toBeUndefined();
+});
+
+it('knows a repository of which the server may keep no more', () => {
+  const many = (n: number) => pullItems(Array.from({ length: n }, (_, i) => pull(i, 'green')));
+  expect(fullRepos(many(299))).toEqual([]);
+  expect(fullRepos(many(300))).toEqual(['o/engine']);
+});
+
+it('asks for a repository by itself when it is not of the scope', () => {
+  const list = { items: PULLS, counts: {} as never, event_id: 1, errors: [{ repo: 'o/slow', code: 'warming' }] };
+  expect(isOutside(undefined, ['o/a'], undefined)).toBe(false);
+  expect(isOutside('o/a', ['o/a'], undefined)).toBe(false);
+  expect(isOutside('o/b', ['o/a'], undefined)).toBe(true);
+  // the user's own: known from the answer only
+  expect(isOutside('o/b', [], undefined)).toBe(false);
+  expect(isOutside('o/b', [], list)).toBe(true);
+  expect(isOutside('o/engine', [], list)).toBe(false);
+  expect(isOutside('o/slow', [], list)).toBe(false);
+});
+
+it('counts an ETA down from when it was told', () => {
+  expect(etaLeft(540, 1000, 61_000)).toBe(480);
+  expect(etaLeft(540, 61_000, 1000)).toBe(540);
+  expect(etaLeft(30, 0, 60_000)).toBe(0);
+  expect(etaLeft(undefined, 0, 0)).toBe(0);
 });

@@ -15,7 +15,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { askedRepos, loadKept } from '../lib/routeData';
-import { validatePullsSearch } from '../lib/model/pullList';
+import { isOutside, validatePullsSearch } from '../lib/model/pullList';
 import { PullsPage } from '../components/pulls/PullsPage';
 
 // The open pull requests of everybody (v0, CI only); every filter in the URL.
@@ -23,8 +23,13 @@ export const Route = createFileRoute('/pulls')({
   validateSearch: validatePullsSearch,
   // asked for beside the page's code, not waited for: the page draws its
   // frame at once, and tells a failed read itself
-  loader: ({ context }) => {
-    loadKept(context.queryClient, q.pulls({ repo: askedRepos() })).catch(() => undefined);
+  loaderDeps: ({ search }) => ({ repo: search.repo }),
+  loader: ({ context, deps }) => {
+    const repo = askedRepos();
+    loadKept(context.queryClient, q.pulls({ repo })).catch(() => undefined);
+    // a repository known not to be in scope is asked for beside it
+    if (deps.repo && isOutside(deps.repo, repo, undefined))
+      context.queryClient.prefetchQuery(q.pulls({ repo: [deps.repo] })).catch(() => undefined);
   },
   component: PullsPage,
 });

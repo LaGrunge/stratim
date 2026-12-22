@@ -16,7 +16,8 @@
 // and its quick scopes (All, Mine, Failed today, Default branches, Crons).
 // They change the URL only; the list follows the URL.
 import { useState, type ReactNode, type RefObject } from 'react';
-import { Glyph, Icon, type IconName } from '../glyphs';
+import { Trigger } from '../filters/Trigger';
+import { Icon, type IconName } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
 import { repoTag } from '../../lib/model/pipeline';
 import {
@@ -147,43 +148,6 @@ export function FilterBar({ search, scope, counts, href, firstRef, onChange }: F
         <span className="h">filters live in the URL</span>
       </span>
     </div>
-  );
-}
-
-/** The button of a filter: its name and what it is set to. */
-export function Trigger({
-  label,
-  icon,
-  glyph,
-  shown,
-  isSet,
-  open,
-  onClick,
-  btnRef,
-}: {
-  label: string;
-  icon?: IconName;
-  glyph?: boolean;
-  shown: string;
-  isSet: boolean;
-  open: boolean;
-  onClick: () => void;
-  btnRef?: RefObject<HTMLButtonElement | null>;
-}) {
-  return (
-    <button
-      ref={btnRef}
-      type="button"
-      className={'fl' + (isSet ? ' set' : '')}
-      aria-expanded={open}
-      aria-haspopup="dialog"
-      onClick={onClick}
-      data-filter={label.toLowerCase()}
-    >
-      {glyph ? <Glyph kind="ok" size={12} /> : icon ? <Icon name={icon} size={15} /> : null}
-      {label} <b>{shown}</b>
-      <Icon name="chev-d" size={12} />
-    </button>
   );
 }
 

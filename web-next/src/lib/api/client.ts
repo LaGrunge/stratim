@@ -150,6 +150,18 @@ export function warming(list: PullList | undefined): boolean {
   return list?.errors?.some((e) => e.code === 'warming') ?? false;
 }
 
+/** How often the list of open pull requests is read again: while its forge does not answer, and otherwise. */
+const FORGE_DOWN_MS = 10_000;
+const PULLS_MS = 60_000;
+
+/**
+ * How often the page of the open pull requests reads its list again: a merge,
+ * a new title or a forge that answers again makes no event.
+ */
+export function pullsEvery(list: PullList | undefined): number {
+  return warming(list) ? WARMING_MS : list?.errors?.length ? FORGE_DOWN_MS : PULLS_MS;
+}
+
 export const api = {
   pipelines: (query: PipelinesQuery, signal?: AbortSignal) =>
     get<PipelinePage>('api/v2/pipelines' + qs({ ...query }), signal),

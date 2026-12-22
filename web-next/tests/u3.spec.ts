@@ -134,6 +134,21 @@ test.describe('Actions', () => {
     await expect(page.getByTestId('matrix')).toBeVisible();
   });
 
+  test('j and Enter are the list’s after a click on the rail', async ({ page }) => {
+    await page.goto('/main');
+    await page.getByTestId('heads').waitFor();
+    await page.locator('.rail nav a', { hasText: 'Actions' }).click();
+    await page.getByTestId('pull-3312').waitFor();
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/pull\/\d+$/);
+    await page.locator('.rail nav a', { hasText: 'Main' }).click();
+    await page.getByTestId('heads').waitFor();
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/p\/\d+$/);
+  });
+
   test('r restarts the row under the cursor: a stopped run whole', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('pull-3301').waitFor();

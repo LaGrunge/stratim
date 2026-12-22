@@ -70,7 +70,8 @@ browser (`src/lib/model/pullList.ts`) and live in the URL:
 (no `sort`: the server's order). `e` or the arrow of a row opens its details, which read
 `GET /api/v2/pulls/{owner}/{name}/{number}` once. Other keys: `j`/`k`, `Enter` the pull request, `c`
 its first cause, `f` the search, `Esc` clears the filters. The event stream has the list read again,
-as on Actions and Main.
+as on Actions and Main; a merge or a new title makes no event, so it is also read each minute, every
+10 seconds while a forge does not answer. A `repo` that is not in scope is asked for by itself.
 
 ## The pipeline page
 

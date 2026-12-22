@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { q } from './api/client';
 import type { Whoami } from './api/types';
+import { moveCursor } from './model/cursor';
 
 /** True once the first content is painted: what is not needed for it waits until then. */
 export function useAfterPaint(): boolean {
@@ -122,4 +123,33 @@ export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [on]);
+}
+
+/**
+ * The cursor of a list over the keys of its rows: j, k and the arrows move
+ * it. It stays on its row as rows come and go, and starts over in another
+ * view (a tab, a filter, an order). A move takes the focus off any link or
+ * button, so that the next Enter is the row's.
+ */
+export function useListCursor(keys: readonly string[], view = '', onMove?: (i: number) => void) {
+  const [cursor, setCursor] = useState<{ view: string; key: string } | undefined>();
+  const key = cursor?.view === view ? cursor.key : undefined;
+  const at = key === undefined ? -1 : keys.indexOf(key);
+  const seen = useRef(0);
+  if (at >= 0) seen.current = at;
+  const select = useCallback((key: string) => setCursor({ view, key }), [view]);
+  const move = (delta: number) => {
+    const i = moveCursor(keys, key === undefined ? undefined : { key, at: seen.current }, delta);
+    if (i === undefined) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.matches('a, button')) focused.blur();
+    select(keys[i]!);
+    onMove?.(i);
+  };
+  return {
+    /** the index of its row, -1 when it is on none */
+    at,
+    select,
+    shortcuts: { j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1) },
+  };
 }

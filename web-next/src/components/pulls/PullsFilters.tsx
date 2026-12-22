@@ -28,8 +28,8 @@ import {
   type PullsSearch,
 } from '../../lib/model/pullList';
 import { Avatar } from '../avatar';
+import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
-import { Trigger } from '../pipelines/FilterBar';
 
 export function PullsFilters({
   items,

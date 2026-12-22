@@ -69,9 +69,21 @@ const pull = (bucket: string, head: Pipeline | null, extra: Partial<PullView> = 
   ...extra,
 });
 
-function html(p: PullView, { open = false, detail }: { open?: boolean; detail?: PullDetail } = {}): string {
+function html(
+  p: PullView,
+  {
+    open = false,
+    detail,
+    lost = false,
+    readAt = NOW,
+  }: { open?: boolean; detail?: PullDetail; lost?: boolean; readAt?: number } = {},
+): string {
   const qc = new QueryClient();
   if (detail) qc.setQueryData(keys.pull(p.repo, p.number), detail);
+  if (lost)
+    qc.getQueryCache()
+      .find({ queryKey: keys.pull(p.repo, p.number) })!
+      .setState({ status: 'error', error: new Error('it broke') });
   const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
@@ -80,6 +92,7 @@ function html(p: PullView, { open = false, detail }: { open?: boolean; detail?: 
           it={pullItems([p])[0]!}
           me="me"
           now={NOW}
+          readAt={readAt}
           sort="ci"
           selected={false}
           open={open}
@@ -106,12 +119,12 @@ describe('what a row says', () => {
     expect(text(h)).toContain('exit 137 arm › mtr cause not found yet');
   });
 
-  it('a config error when no step ran, not when some did', () => {
+  it('the error of a run, whether a step of it ran or not', () => {
     const error = 'steps[3]: no such step';
-    expect(text(html(pull('fix_ci', run(7, 'error', { error, steps_ok: 0 }))))).toContain('Config error ' + error);
+    expect(text(html(pull('fix_ci', run(7, 'error', { error, steps_ok: 0 }))))).toContain('Did not run ' + error);
     const ran = text(html(pull('fix_ci', run(7, 'error', { error }))));
     expect(ran).toContain('Failed ' + error);
-    expect(ran).not.toContain('Config error');
+    expect(ran).not.toContain('Did not run');
   });
 
   it.each([
@@ -131,6 +144,12 @@ describe('what a row says', () => {
     expect(h.match(/title="w\d: [a-z]+"/g)).toHaveLength(6);
     expect(h).toContain('title="w6: passed\nw7: passed\nw8: passed"');
   });
+});
+
+it('counts the ETA down from when the list was read', () => {
+  const p = pull('running', run(7, 'running', { eta_s: 545 }));
+  expect(text(html(p, { readAt: NOW - 240_000 }))).toContain('ETA 5m');
+  expect(text(html(p, { readAt: NOW - 600_000 }))).not.toContain('ETA');
 });
 
 describe('what a row opens into', () => {
@@ -201,11 +220,117 @@ describe('what a row opens into', () => {
     expect(text(html(newer, { open: true, detail }))).toContain('Checks 1 running arm running');
   });
 
-  it('why it did not run, for a config error', () => {
+  it('why it did not run, for one that stopped with an error', () => {
     const bad = pull('fix_ci', run(7, 'error', { error: 'no such step', steps_ok: 0 }));
     const t = text(html(bad, { open: true }));
     expect(t).toContain('Why it did not run no such step');
-    expect(t).toContain('None: the config stopped the run.');
-    expect(t).toContain('Open the error');
+    expect(t).toContain('None: it did not run.');
+    expect(t).toContain('Open error');
+    // the error may be of the forge: whether a restart helps is not told
+    expect(t).not.toContain('restart');
+  });
+
+  it('the error of a run some of whose steps ran', () => {
+    const t = text(html(pull('fix_ci', run(7, 'error', { error: 'the agent is gone' })), { open: true }));
+    expect(t).toContain('Why it failed the agent is gone');
+  });
+
+  it('what failed so far of one that runs: it is not red yet', () => {
+    const t = text(html(pull('running', { ...head, status: 'running' }), { open: true }));
+    expect(t).toContain('Failed so far 1 cause');
+    expect(t).not.toContain('Why it is red');
+  });
+
+  it('times of a moment ago as just now', () => {
+    const at = '2026-12-01T11:59:50Z';
+    expect(text(html({ ...p, created_at: at, updated_at: at }, { open: true }))).toContain(
+      'Opened just now · updated just now',
+    );
+  });
+
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ name: 'w' + i, status: i ? 'success' : 'failure' }));
+
+  it('no more of the checks than the list tells, until the details are read', () => {
+    const many = pull('fix_ci', head, { workflows: twelve });
+    const h = html(many, { open: true });
+    expect(text(h)).toContain('Checks first 12: 1 failed · 11 passed');
+    expect(h).toContain('These are the first 12, the worst.');
+    const eleven = html({ ...many, workflows: twelve.slice(1) }, { open: true });
+    expect(eleven).not.toContain('first 1');
+    // the details tell all: 14
+    const cells = Array.from({ length: 14 }, (_, i) => cell('w' + i, 'success', { pid: i + 1 }));
+    const all: PullDetail = {
+      ...detail,
+      commits: [
+        { sha: 'a', is_head: true, attempts: [{ attempt: 1, superseded: false, pipeline: head, workflows: cells }] },
+      ],
+    };
+    const read = text(html(many, { open: true, detail: all }));
+    expect(read).toContain('Checks 14 passed');
+    expect(read).toMatch(/2 more in # ?7/);
+  });
+
+  it('counts every check, also those skipped or of a status it does not know', () => {
+    const workflows = ['success', 'skipped', 'declined', 'frozen'].map((status, i) => ({ name: 'w' + i, status }));
+    expect(text(html(pull('green', run(7, 'success'), { workflows }), { open: true }))).toContain(
+      'Checks 1 passed · 2 skipped · 1 unknown',
+    );
+  });
+
+  const twice: PullDetail = {
+    ...detail,
+    rows: ['test'],
+    commits: [
+      {
+        sha: 'a',
+        is_head: true,
+        attempts: [
+          {
+            attempt: 1,
+            superseded: false,
+            pipeline: head,
+            workflows: [cell('test', 'failure', { pid: 1 }), cell('test', 'success', { pid: 2 })],
+          },
+        ],
+      },
+    ],
+  };
+
+  it('tells the checks of a matrix apart', () => {
+    const t = text(html(p, { open: true, detail: twice }));
+    expect(t).toContain('test (1)');
+    expect(t).toContain('test (2)');
+  });
+
+  it('the runs by their pipelines, the newest first, whatever the order of the commits', () => {
+    const at = (sha: string, ...ids: number[]) => ({
+      sha,
+      is_head: sha === 'bbb',
+      attempts: ids.map((id, i) => ({
+        attempt: i + 1,
+        superseded: false,
+        pipeline: run(id, 'success'),
+        workflows: [],
+      })),
+    });
+    const h = html(p, { open: true, detail: { ...detail, commits: [at('aaa', 1, 9), at('bbb', 2, 7)] } });
+    expect([...h.matchAll(/mono nm"[^>]*>#(?:<!-- -->)?(\d+)/g)].map((m) => m[1])).toEqual(['9', '7', '2', '1']);
+  });
+
+  it('says that the details could not be read again; the states are then the list’s', () => {
+    const now = pull(
+      'running',
+      { ...head, status: 'running' },
+      {
+        workflows: [
+          { name: 'arm', status: 'failure' },
+          { name: 'pkg', status: 'running' },
+        ],
+      },
+    );
+    const t = text(html(now, { open: true, detail, lost: true }));
+    expect(t).toContain('these are as last read. it broke Try again');
+    expect(t).toContain('Checks 1 failed · 1 running arm mtr 2:05 pkg running');
+    expect(t).toMatch(/# ?6/);
   });
 });

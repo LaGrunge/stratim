@@ -39,24 +39,10 @@ import { hhmm, repoParams } from '../../lib/model/pipelines';
 import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { APP_BASE } from '../../lib/base';
+import { forgeName } from '../../lib/forge';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
 import './Header.css';
-
-/** The forge's name from one of its URLs; "the forge" when it is not one this client knows. */
-export function forgeName(url: string | undefined): string {
-  let host = '';
-  try {
-    host = new URL(url ?? '').hostname;
-  } catch {
-    return 'the forge';
-  }
-  if (host === 'github.com' || host.endsWith('.github.com')) return 'GitHub';
-  if (host.includes('gitlab')) return 'GitLab';
-  if (host === 'codeberg.org') return 'Codeberg';
-  if (host.includes('bitbucket')) return 'Bitbucket';
-  return host || 'the forge';
-}
 
 /** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
 function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: string }[] {
@@ -239,7 +225,7 @@ export const Header = memo(function Header({
             </a>
           )
         )}
-        {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href)} />}
+        {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href) ?? 'the forge'} />}
         <MoreMenu p={p} />
       </div>
       {!compact && <HeaderMeta p={p} kind={kind} now={now} warningsOpen={warningsOpen} onWarnings={onWarnings} />}

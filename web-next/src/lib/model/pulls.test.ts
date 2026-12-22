@@ -14,8 +14,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullAttempt, PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { blockerLine, buildMatrix, groupByBucket, myMoves, nextMove } from './pulls';
-import { shortAge } from '../time';
+import { blockerLine, buildMatrix, causeGroups, groupByBucket, headLine, myMoves, nextMove, stopError } from './pulls';
+import { shortAge, shortAgo } from '../time';
 
 function pipe(id: number, status: string, extra: Partial<Pipeline> = {}): Pipeline {
   return {
@@ -114,7 +114,7 @@ describe('nextMove', () => {
     });
   });
 
-  it('opens the error of a head its config stopped: a restart would stop the same way', () => {
+  it('opens the error of a head that stopped before a step failed', () => {
     const error = 'secret "x" is not allowed to be used with pipeline event "pull_request"';
     expect(nextMove(pull(1, 'fix_ci', { head: pipe(1, 'error', { error }) }))).toEqual({
       t: 'error',
@@ -144,6 +144,69 @@ describe('nextMove', () => {
   });
 });
 
+describe('headLine', () => {
+  const failed = (id: number, title?: string) => ({
+    id,
+    name: 's' + id,
+    workflow: 'w',
+    workflow_id: 1,
+    status: 'failure',
+    ...(title ? { cause: { kind: 'mtr', title, confidence: 'high' } } : {}),
+  });
+  const line = (bucket: string, status: string, extra: Partial<Pipeline> = {}) =>
+    headLine(pull(1, bucket, { head: pipe(7, status, extra) }));
+
+  it('tells an error whether any step ran, and leaves it to a failed step when there is one', () => {
+    const error = 'could not load config from forge: 502';
+    const none = { steps_ok: 0, steps_failed: 0 };
+    expect(line('fix_ci', 'error', { error, ...none })).toEqual({ t: 'error', error, word: 'did not run' });
+    expect(line('fix_ci', 'error', { error })).toEqual({ t: 'error', error, word: 'failed' });
+    expect(line('fix_ci', 'error', { error, failed_steps: [failed(1)] })).toMatchObject({ t: 'failed' });
+    expect(line('fix_ci', 'failure')).toEqual({ t: 'red' });
+    expect(stopError(pipe(1, 'error', { error, failed_steps: [failed(1)] }))).toBeUndefined();
+    expect(stopError(null)).toBeUndefined();
+  });
+
+  it('counts the other causes exactly only when every failed step is named', () => {
+    const more = (steps_failed: number, ...titles: string[]) => {
+      const l = line('fix_ci', 'failure', { steps_failed, failed_steps: titles.map((t, i) => failed(i, t)) });
+      return l.t === 'failed' && l.more;
+    };
+    expect(more(1, 'a')).toBe('');
+    expect(more(3, 'a', 'b', 'a')).toBe('+1 more');
+    expect(more(5, 'a', 'b', 'c', 'd', 'e')).toBe('+4 more');
+    expect(more(9, 'a', 'b', 'c', 'd', 'e')).toBe('+4 or more');
+    expect(more(9, 'a', 'a', 'a', 'a', 'a')).toBe('9 steps failed');
+  });
+
+  it.each([
+    ['killed', '#7 was stopped before it finished'],
+    ['canceled', '#7 was canceled before it finished'],
+    ['declined', 'A maintainer declined to run #7'],
+    ['skipped', '#7 was skipped: nothing in it ran'],
+  ])('of a run that is %s', (status, text) => {
+    expect(line('rerun_ci', status)).toEqual({ t: 'stopped', text });
+  });
+
+  it('of the others', () => {
+    expect(headLine(pull(1, 'rerun_ci'))).toEqual({ t: 'norun' });
+    expect(line('approve', 'blocked').t).toBe('approve');
+    expect(line('running', 'pending').t).toBe('queued');
+    expect(line('running', 'running').t).toBe('running');
+    expect(line('green', 'success').t).toBe('passed');
+    expect(line('later', 'success').t).toBe('unknown');
+  });
+
+  it('groups the failed steps by cause, those found first', () => {
+    const g = causeGroups([failed(1), failed(2, 'x'), failed(3, 'x'), failed(4)]);
+    expect(g.map((x) => [x.cause?.title, x.steps.map((s) => s.id)])).toEqual([
+      ['x', [2, 3]],
+      [undefined, [1]],
+      [undefined, [4]],
+    ]);
+  });
+});
+
 describe('shortAge', () => {
   const now = Date.parse('2026-12-01T12:00:00Z');
   it('writes minutes, hours and days', () => {
@@ -151,6 +214,9 @@ describe('shortAge', () => {
     expect(shortAge('2026-12-01T10:00:00Z', now)).toBe('2h');
     expect(shortAge('2026-11-28T12:00:00Z', now)).toBe('3d');
     expect(shortAge(undefined, now)).toBe('');
+    expect(shortAgo('2026-12-01T11:52:00Z', now)).toBe('8m ago');
+    expect(shortAgo('2026-12-01T11:59:50Z', now)).toBe('just now');
+    expect(shortAgo(undefined, now)).toBe('');
   });
 });
 
