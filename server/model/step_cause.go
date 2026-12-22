@@ -15,6 +15,7 @@
 package model
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -40,6 +41,16 @@ type StepCause struct {
 	Confidence string `xorm:"VARCHAR(20) 'confidence'"`
 	// Created is when it was found, unix seconds.
 	Created int64 `xorm:"'created'"`
+	// Excerpt are the lines of the log that show it, as the explaining cut
+	// them; none of a cause found before they were kept. They are read only
+	// by who asks for them.
+	Excerpt []CauseLine `xorm:"json TEXT 'excerpt'"`
+}
+
+// CauseLine is a line of the log: its number, from 1, and its text.
+type CauseLine struct {
+	N    int    `json:"n"`
+	Text string `json:"text"`
 }
 
 // MaxStepCauseTitle is the most characters the title of a cause has.
@@ -75,4 +86,24 @@ func causeTitle(title string) string {
 		title = string([]rune(title)[:MaxStepCauseTitle])
 	}
 	return title
+}
+
+var (
+	signatureTemp   = regexp.MustCompile(`(?:/private)?(?:/var)?/tmp/[^\s:'")\]]+`)
+	signatureHex    = regexp.MustCompile(`\b(?:0x[0-9a-fA-F]+|[0-9a-f]{7,64})\b`)
+	signatureNumber = regexp.MustCompile(`\b\d+(?:[.,:]\d+)*(?:ns|us|µs|ms|s|m|h|%|B|kB|KB|MB|GB|KiB|MiB|GiB)?\b`)
+)
+
+// Signature is what causes that differ only in numbers, hashes, times and
+// temporary paths have in common. A number that is part of a name stays: it
+// may tell one test from another.
+func (c *StepCause) Signature() string {
+	title := signatureTemp.ReplaceAllString(c.Title, "/tmp/#")
+	title = signatureHex.ReplaceAllStringFunc(title, func(s string) string {
+		if strings.ContainsAny(s, "0123456789") {
+			return "#"
+		}
+		return s // a word
+	})
+	return c.Kind + ": " + signatureNumber.ReplaceAllString(title, "#")
 }

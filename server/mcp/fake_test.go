@@ -55,6 +55,9 @@ type fakeBackend struct {
 	report     *sli.Report
 	// tests are the tests of each pipeline
 	tests map[int64]*view.TestsPage
+	// flakes are the flaky steps told, and flakesQuery what was asked last
+	flakes      *view.FlakesReport
+	flakesQuery view.FlakesQuery
 	// workflows are the workflows of each pipeline
 	workflows map[int64][]view.WorkflowView
 	// pipelineErr, if set, fails the read of one pipeline
@@ -234,6 +237,15 @@ func (b *fakeBackend) WaitCommit(ctx context.Context, repo, commit string, until
 	}
 	r.Decide(until)
 	return r, nil
+}
+
+func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
+	b.flakesQuery = q
+	return b.flakes, nil
+}
+
+func (b *fakeBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
+	return &view.FlakyStepBrief{Text: fmt.Sprintf("# Flaky CI step %d, %d days, %v\n", id, days, manual), Untrusted: true}, nil
 }
 
 func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {

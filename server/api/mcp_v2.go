@@ -251,6 +251,14 @@ func (b *mcpBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
 	return page, err
 }
 
+func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
+	return b.deps.Views.Flakes(b.access, q)
+}
+
+func (b *mcpBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
+	return b.deps.Views.FlakyStepBrief(b.access, id, days, manual)
+}
+
 // mcpReadError is the error of a read of a log as a tool tells it.
 func mcpReadError(err error) error {
 	if errors.Is(err, errClientGone) {

@@ -770,6 +770,31 @@ func TestVerdictEndedIsDone(t *testing.T) {
 	}
 }
 
+// The flaky steps, with how much is known of them: none told is not none.
+func TestFlakes(t *testing.T) {
+	h := newHarness(t)
+	h.backend.flakes = &view.FlakesReport{
+		From: "2026-11-05", To: "2026-12-02", CountedSince: "2026-11-12", Counting: true,
+		Total: view.FlakesTotal{Flakes: 9, Real: 4, WorkflowRuns: 50, WorkflowRunsKnown: 40, Commits: 30, CommitsRerun: 6},
+		Steps: []view.FlakyStep{
+			{ID: 31, Repo: "lagrunge/stratim", Workflow: "test", Matrix: map[string]string{"db": "maria"}, Name: "go\ntest", Runs: 60, Flakes: 8, Real: 3, PullsHit: 2, LastFlakeAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		},
+		StepsTotal: 2,
+	}
+	text := h.ok("ci_flakes", nil)
+	golden(t, "flakes", text, 200)
+	assert.Equal(t, view.FlakesQuery{}, h.backend.flakesQuery)
+	assert.NotContains(t, text, "go\ntest")
+
+	h.ok("ci_flakes", map[string]any{"repo": "lagrunge/stratim", "days": 14, "manual": true})
+	assert.Equal(t, view.FlakesQuery{Repos: []string{"lagrunge/stratim"}, Days: 14, Manual: true}, h.backend.flakesQuery)
+	h.defaults = Defaults{Repo: "lagrunge/stratim"}
+	h.ok("ci_flakes", nil)
+	assert.Equal(t, []string{"lagrunge/stratim"}, h.backend.flakesQuery.Repos)
+
+	assert.Equal(t, "# Flaky CI step 31, 14 days, true", h.ok("ci_flakes", map[string]any{"flaky_step": 31, "days": 14, "manual": true}))
+}
+
 func TestTests(t *testing.T) {
 	h := newHarness(t)
 	h.backend.tests = map[int64]*view.TestsPage{

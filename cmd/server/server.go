@@ -40,6 +40,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	cron_scheduler "go.woodpecker-ci.org/woodpecker/v3/server/cron"
+	"go.woodpecker-ci.org/woodpecker/v3/server/flakes"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router"
@@ -170,6 +171,7 @@ func run(ctx context.Context, c *cli.Command) error {
 	jobsRunner := server.Config.Services.Jobs
 	bg.Go(func() { jobsRunner.Run(ctx) })
 	bg.Go(func() { stats.Run(ctx, jobsRunner, _store) })
+	bg.Go(func() { flakes.Run(ctx, jobsRunner, _store) })
 	// the background work waited for when the server stops
 	serviceWaitingGroup.Go(func() error {
 		<-ctx.Done()

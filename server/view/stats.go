@@ -273,23 +273,29 @@ type statsDays struct {
 
 // statsWindow is the window of the days before today, UTC.
 func statsWindow(a *Access, days int, now time.Time) (statsDays, error) {
+	today := model.StatsDayOf(now.Unix())
+	return daysWindow(a, days, today, today, model.StatsHistory, model.StatsHistoryDays)
+}
+
+// daysWindow is the window of the days before to, by what is kept since the
+// history named, of so many days before today, is done.
+func daysWindow(a *Access, days int, today, to int64, historyKey string, historyDays int64) (statsDays, error) {
 	switch {
 	case days == 0:
 		days = DefaultStatsDays
 	case days < minStatsDays || days > MaxStatsDays || days%weekDays != 0:
 		return statsDays{}, InvalidError("days: want %d to %d, whole weeks", minStatsDays, MaxStatsDays)
 	}
-	history, err := a.Store().BackfillGet(model.StatsHistory)
+	history, err := a.Store().BackfillGet(historyKey)
 	if err != nil {
 		return statsDays{}, err
 	}
-	today := model.StatsDayOf(now.Unix())
 	w := statsDays{
-		from: today - int64(days)*model.DaySeconds, to: today, n: days,
+		from: to - int64(days)*model.DaySeconds, to: to, n: days,
 		since: history.Whole, counting: !history.Done, historyFrom: history.Since,
 	}
 	if history.Since == 0 { // not begun: as it would today
-		w.historyFrom = today - model.StatsHistoryDays*model.DaySeconds
+		w.historyFrom = today - historyDays*model.DaySeconds
 	}
 	return w, nil
 }

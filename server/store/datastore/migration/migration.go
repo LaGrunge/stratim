@@ -91,6 +91,13 @@ var allBeans = []any{
 	new(model.TestResult),
 	new(model.StatsPipeline),
 	new(model.StatsDay),
+	new(model.FlakeWorkflow),
+	new(model.FlakeSeries),
+	new(model.FlakeStep),
+	new(model.FlakeFailure),
+	new(model.FlakeDay),
+	new(model.FlakeRepoDay),
+	new(model.FlakeCode),
 }
 
 // TODO: make xormigrate context aware

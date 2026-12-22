@@ -125,6 +125,10 @@ func TestBotRoutes(t *testing.T) {
 		"DELETE /api/v2/mcp",
 		"DELETE /api/v2/mcp/readonly",
 		"GET /api/v2/events",
+		"GET /api/v2/flakes",
+		"GET /api/v2/flakes/steps/:flaky_step_id",
+		"GET /api/v2/flakes/steps/:flaky_step_id/brief",
+		"GET /api/v2/flakes/steps/:flaky_step_id/failures",
 		"GET /api/v2/heads",
 		"GET /api/v2/health/slo",
 		"GET /api/v2/mcp",
@@ -189,26 +193,34 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 	secret := env.token(t, allScopes, env.mine.ID)
 	header := http.Header{bottoken.Header: {secret}}
 	pipeline, step := env.pipelines[env.other.ID], env.steps[env.other.ID]
+	flaky := &model.FlakeStep{StepID: step.ID, RepoID: env.other.ID, Series: &model.FlakeSeries{KeyHash: "k", Workflow: "build", Step: "test"}}
+	added, err := env.store.FlakesAdd(t.Context(), &model.FlakeRun{Workflow: &model.FlakeWorkflow{WorkflowID: 1, RepoID: env.other.ID, Verdicts: 1}, Steps: []*model.FlakeStep{flaky}})
+	require.NoError(t, err)
+	require.True(t, added)
 
 	foreign := map[string]string{
-		"GET /api/v2/events":                          fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
-		"GET /api/v2/heads":                           fmt.Sprintf("/api/v2/heads?repo=%d", env.other.ID),
-		"GET /api/v2/pulls":                           fmt.Sprintf("/api/v2/pulls?repo=%d", env.other.ID),
-		"GET /api/v2/pulls/*path":                     "/api/v2/pulls/owner/other/1",
-		"GET /api/v2/pipelines":                       fmt.Sprintf("/api/v2/pipelines?repo=%d", env.other.ID),
-		"GET /api/v2/pipelines/:pipeline_id":          fmt.Sprintf("/api/v2/pipelines/%d", pipeline.ID),
-		"GET /api/v2/pipelines/:pipeline_id/wait":     fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=1", pipeline.ID),
-		"GET /api/v2/pipelines/:pipeline_id/tests":    fmt.Sprintf("/api/v2/pipelines/%d/tests", pipeline.ID),
-		"GET /api/v2/stats":                           fmt.Sprintf("/api/v2/stats?repo=%d", env.other.ID),
-		"GET /api/v2/stats/steps":                     fmt.Sprintf("/api/v2/stats/steps?repo=%d&workflow=build", env.other.ID),
-		"GET /api/v2/steps/:step_id/tests":            fmt.Sprintf("/api/v2/steps/%d/tests", step.ID),
-		"GET /api/v2/steps/:step_id/tests/history":    fmt.Sprintf("/api/v2/steps/%d/tests/history?name=x", step.ID),
-		"GET /api/v2/steps/:step_id/explain":          fmt.Sprintf("/api/v2/steps/%d/explain", step.ID),
-		"GET /api/v2/steps/:step_id/log":              fmt.Sprintf("/api/v2/steps/%d/log", step.ID),
-		"GET /api/v2/steps/:step_id/log/meta":         fmt.Sprintf("/api/v2/steps/%d/log/meta", step.ID),
-		"GET /api/v2/wait":                            fmt.Sprintf("/api/v2/wait?repo=%d&commit=%s&timeout_s=1", env.other.ID, strings.Repeat("ab", 20)),
-		"POST /api/v2/pipelines/:pipeline_id/cancel":  fmt.Sprintf("/api/v2/pipelines/%d/cancel", pipeline.ID),
-		"POST /api/v2/pipelines/:pipeline_id/restart": fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
+		"GET /api/v2/events":                               fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
+		"GET /api/v2/flakes":                               fmt.Sprintf("/api/v2/flakes?repo=%d", env.other.ID),
+		"GET /api/v2/flakes/steps/:flaky_step_id":          fmt.Sprintf("/api/v2/flakes/steps/%d", flaky.SeriesID),
+		"GET /api/v2/flakes/steps/:flaky_step_id/brief":    fmt.Sprintf("/api/v2/flakes/steps/%d/brief", flaky.SeriesID),
+		"GET /api/v2/flakes/steps/:flaky_step_id/failures": fmt.Sprintf("/api/v2/flakes/steps/%d/failures", flaky.SeriesID),
+		"GET /api/v2/heads":                                fmt.Sprintf("/api/v2/heads?repo=%d", env.other.ID),
+		"GET /api/v2/pulls":                                fmt.Sprintf("/api/v2/pulls?repo=%d", env.other.ID),
+		"GET /api/v2/pulls/*path":                          "/api/v2/pulls/owner/other/1",
+		"GET /api/v2/pipelines":                            fmt.Sprintf("/api/v2/pipelines?repo=%d", env.other.ID),
+		"GET /api/v2/pipelines/:pipeline_id":               fmt.Sprintf("/api/v2/pipelines/%d", pipeline.ID),
+		"GET /api/v2/pipelines/:pipeline_id/wait":          fmt.Sprintf("/api/v2/pipelines/%d/wait?timeout_s=1", pipeline.ID),
+		"GET /api/v2/pipelines/:pipeline_id/tests":         fmt.Sprintf("/api/v2/pipelines/%d/tests", pipeline.ID),
+		"GET /api/v2/stats":                                fmt.Sprintf("/api/v2/stats?repo=%d", env.other.ID),
+		"GET /api/v2/stats/steps":                          fmt.Sprintf("/api/v2/stats/steps?repo=%d&workflow=build", env.other.ID),
+		"GET /api/v2/steps/:step_id/tests":                 fmt.Sprintf("/api/v2/steps/%d/tests", step.ID),
+		"GET /api/v2/steps/:step_id/tests/history":         fmt.Sprintf("/api/v2/steps/%d/tests/history?name=x", step.ID),
+		"GET /api/v2/steps/:step_id/explain":               fmt.Sprintf("/api/v2/steps/%d/explain", step.ID),
+		"GET /api/v2/steps/:step_id/log":                   fmt.Sprintf("/api/v2/steps/%d/log", step.ID),
+		"GET /api/v2/steps/:step_id/log/meta":              fmt.Sprintf("/api/v2/steps/%d/log/meta", step.ID),
+		"GET /api/v2/wait":                                 fmt.Sprintf("/api/v2/wait?repo=%d&commit=%s&timeout_s=1", env.other.ID, strings.Repeat("ab", 20)),
+		"POST /api/v2/pipelines/:pipeline_id/cancel":       fmt.Sprintf("/api/v2/pipelines/%d/cancel", pipeline.ID),
+		"POST /api/v2/pipelines/:pipeline_id/restart":      fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {
 		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" || key == "GET /api/v2/meta" {

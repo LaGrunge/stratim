@@ -388,10 +388,14 @@ type Store interface {
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)
+	// StepCausesOf gives the causes of the steps, by step id, with their
+	// excerpts or without.
+	StepCausesOf(stepIDs []int64, excerpts bool) (map[int64]*model.StepCause, error)
 
 	TestsStore
 
 	StatsStore
+	FlakesStore
 
 	// Org
 	OrgCreate(*model.Org) error
@@ -457,6 +461,49 @@ type TestsStore interface {
 	// as the step and its workflow, of the framework, up to the step, the
 	// newest first: at most limit.
 	TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error)
+}
+
+// FlakesStore keeps how the steps of the workflows that ended did, and which of
+// those that failed were flakes: failed on code they passed on too. Its days
+// are the UTC days the pipelines were created, from, up to but not to; manual
+// takes the pipelines started by hand too.
+type FlakesStore interface {
+	// FlakesAdd keeps a run of a workflow that ended, and judges anew the runs
+	// on its code. False, and nothing written, if it is kept already or its
+	// repo is gone.
+	FlakesAdd(ctx context.Context, run *model.FlakeRun) (bool, error)
+	// FlakesUnkept lists at most limit pipelines created since (unix seconds)
+	// with an id below beforeID, the newest first, that ended whole before
+	// endedBefore and of which a workflow is not kept.
+	FlakesUnkept(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// FlakesMissed lists as FlakesUnkept does those that ended whole from
+	// endedFrom, up to but not at endedBefore, the last to end first.
+	FlakesMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// Flakes are the flakes of the repos: only what sums them.
+	Flakes(repoIDs []int64, from, to int64, manual bool) ([]*model.FlakeFailure, error)
+	// FlakesOther count the other failures of the steps of the repos.
+	FlakesOther(repoIDs []int64, from, to int64, manual bool) ([]*model.FlakeOther, error)
+	// FlakeSeriesOf are the steps with the ids, by id.
+	FlakeSeriesOf(ids ...int64) (map[int64]*model.FlakeSeries, error)
+	// FlakeDays are the days of the steps.
+	FlakeDays(seriesIDs []int64, from, to int64, manual bool) ([]*model.FlakeDay, error)
+	// FlakeRepoDays are the days of the repos, of the workflow named or, "",
+	// of all.
+	FlakeRepoDays(repoIDs []int64, workflow string, from, to int64, manual bool) ([]*model.FlakeRepoDay, error)
+	// FlakeCodes counts the codes built in the repos since the day from, by
+	// the workflow named or any, and those of them a workflow ran more than
+	// once on.
+	FlakeCodes(repoIDs []int64, workflow string, from int64, manual bool) (built, rerun int64, err error)
+	// FlakeFailures are the failures the query asks for, the last first.
+	FlakeFailures(q model.FlakeFailuresQuery) ([]*model.FlakeFailure, error)
+	// FlakeFailuresOf are the failures of the steps with the ids, the last
+	// first.
+	FlakeFailuresOf(stepIDs ...int64) ([]*model.FlakeFailure, error)
+	// FlakeStepsLast are the last runs of the step, at most limit, the last
+	// first.
+	FlakeStepsLast(seriesID int64, manual bool, limit int) ([]*model.FlakeStepRun, error)
+	// PipelinesKept tells which of the pipelines with the ids are not deleted.
+	PipelinesKept(ids ...int64) (map[int64]bool, error)
 }
 
 // StatsStore keeps the statistics: what the pipelines that ended took, summed
