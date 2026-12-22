@@ -37,7 +37,7 @@ type Pipeline struct {
 	Created              int64                   `json:"created"                    xorm:"'created' NOT NULL DEFAULT 0 created INDEX"`
 	Updated              int64                   `json:"updated"                    xorm:"'updated' NOT NULL DEFAULT 0 updated"`
 	Started              int64                   `json:"started"                    xorm:"started"`
-	Finished             int64                   `json:"finished"                   xorm:"finished"`
+	Finished             int64                   `json:"finished"                   xorm:"INDEX 'finished'"`
 	DeployTo             string                  `json:"deploy_to"                  xorm:"deploy"`
 	DeployTask           string                  `json:"deploy_task"                xorm:"deploy_task"`
 	Commit               string                  `json:"commit"                     xorm:"INDEX(pipelines_repo_commit) 'commit'"`
@@ -187,6 +187,13 @@ func CanRestartFailed(status StatusValue, workflowStates []StatusValue) bool {
 		}
 	}
 	return anyNotPassed && (anyFailed || canceled)
+}
+
+// EndedWhole tells that the pipeline ended and none of its own workflows, all
+// loaded, runs any more: a cancel ends it before its agents stop. The
+// workflows it took over from another pipeline are that one's.
+func (p *Pipeline) EndedWhole() bool {
+	return p.Status.IsDone() && !IsThereRunningStage(p.Workflows)
 }
 
 // TableName return database table name for xorm.

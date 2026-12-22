@@ -45,6 +45,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stats"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/web"
 	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
@@ -168,6 +169,7 @@ func run(ctx context.Context, c *cli.Command) error {
 	// the background jobs run
 	jobsRunner := server.Config.Services.Jobs
 	bg.Go(func() { jobsRunner.Run(ctx) })
+	bg.Go(func() { stats.Run(ctx, jobsRunner, _store) })
 	// the background work waited for when the server stops
 	serviceWaitingGroup.Go(func() error {
 		<-ctx.Done()

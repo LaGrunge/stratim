@@ -16,6 +16,7 @@
 package pipeline
 
 import (
+	"context"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
@@ -66,7 +67,10 @@ func UpdateStatusToDone(store store.Store, pipeline model.Pipeline, status model
 	return &pipeline, store.UpdatePipeline(&pipeline)
 }
 
-func UpdateToStatusError(store store.Store, pipeline model.Pipeline, err error) (*model.Pipeline, error) {
+// UpdateToStatusError ends a pipeline with an error of its own, its jobs
+// queued before that is written.
+func UpdateToStatusError(ctx context.Context, store store.Store, pipeline model.Pipeline, err error) (*model.Pipeline, error) {
+	endsWithError(ctx, pipeline.ID)
 	pipeline.Errors = errors.GetPipelineErrors(err)
 	pipeline.Status = model.StatusError
 	pipeline.Started = time.Now().Unix()

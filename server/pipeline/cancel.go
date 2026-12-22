@@ -145,7 +145,12 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 		end.endTakers(ctx, log.Logger, repo, &killed)
 	}
 
-	return publishCanceled(ctx, store, repo, &killed)
+	err = publishCanceled(ctx, store, repo, &killed)
+	if err == nil && !model.IsThereRunningStage(killed.Workflows) {
+		// no workflow's end may follow: they were pending, or none was made
+		end.endedWhole(log.Logger, killed.ID)
+	}
+	return err
 }
 
 // byUser reports whether a cancel is a user's.

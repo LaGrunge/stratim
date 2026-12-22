@@ -14,7 +14,13 @@
 
 package datastore
 
-import "go.woodpecker-ci.org/woodpecker/v3/server/model"
+import (
+	"encoding/json"
+	"errors"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+)
 
 func (s storage) ServerConfigGet(key string) (string, error) {
 	config := new(model.ServerConfig)
@@ -54,6 +60,26 @@ func (s storage) ServerConfigSet(key, value string) error {
 
 		return sess.Commit()
 	})
+}
+
+func (s storage) BackfillGet(key string) (model.Backfill, error) {
+	var progress model.Backfill
+	value, err := s.ServerConfigGet(key)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return progress, nil
+	}
+	if err != nil {
+		return progress, err
+	}
+	return progress, json.Unmarshal([]byte(value), &progress)
+}
+
+func (s storage) BackfillSet(key string, progress model.Backfill) error {
+	value, err := json.Marshal(progress)
+	if err != nil {
+		return err
+	}
+	return s.ServerConfigSet(key, string(value))
 }
 
 func (s storage) ServerConfigDelete(key string) error {
