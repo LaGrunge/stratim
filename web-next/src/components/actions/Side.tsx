@@ -64,7 +64,7 @@ function HeadMini({ h, now }: { h: HeadView; now: number }) {
     <div className={'br' + (h.state === 'red' ? ' red' : '')}>
       <span className="nm">
         <RepoTag repo={h.repo} />
-        {h.name}
+        <span className="n">{h.name}</span>
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>
