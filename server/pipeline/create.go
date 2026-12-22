@@ -182,8 +182,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 }
 
 func updatePipelineWithErr(ctx context.Context, _store store.Store, pipeline *model.Pipeline, repo *model.Repo, err error) error {
-	endsWithError(ctx, pipeline.ID)
-	_pipeline, err := UpdateToStatusError(_store, *pipeline, err)
+	_pipeline, err := UpdateToStatusError(ctx, _store, *pipeline, err)
 	if err != nil {
 		return err
 	}

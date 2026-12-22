@@ -240,6 +240,18 @@ func TestStatsV2Counting(t *testing.T) {
 			fmt.Sprintf(`{"since":%d,"before":7,"whole":%d}`, day(3), day(20)),
 			view.StatsRange{CountedSince: "2026-11-20", Counting: true, HistoryFrom: "2026-11-03"},
 		},
+		"yesterday": {
+			fmt.Sprintf(`{"since":%d,"before":7,"whole":%d}`, day(3), day(31)),
+			view.StatsRange{CountedSince: "2026-12-01", Counting: true, HistoryFrom: "2026-11-03"},
+		},
+		"only today": {
+			fmt.Sprintf(`{"since":%d,"before":7,"whole":%d}`, day(3), day(32)),
+			view.StatsRange{Counting: true, HistoryFrom: "2026-11-03"},
+		},
+		"none, amid today": {
+			fmt.Sprintf(`{"since":%d,"before":7,"whole":%d}`, day(3), day(33)),
+			view.StatsRange{Counting: true, HistoryFrom: "2026-11-03"},
+		},
 		"done": {
 			fmt.Sprintf(`{"since":%d,"before":1,"whole":%d,"done":true}`, day(3), day(3)),
 			view.StatsRange{CountedSince: "2026-11-03", HistoryFrom: "2026-11-03"},

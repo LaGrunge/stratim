@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -511,6 +512,72 @@ func TestStatsHistoryAlone(t *testing.T) {
 			require.NoError(t, s.DeletePipeline(&model.Pipeline{ID: id}))
 		}
 	}
+}
+
+// A disk that is full answers what is read: the history waits for room, and
+// passes over no pipeline meanwhile.
+func TestStatsHistoryDiskFull(t *testing.T) {
+	s := statsServers(t)[0]
+	if s.engine.Dialect().URI().DBType != schemas.SQLITE {
+		t.Skip("the size of the database is bound on sqlite alone")
+	}
+	statsSeed(t, s, 6)
+	raw := statsRaw(t, s, "created", 0)
+	// written before: the progress alone would find no room otherwise
+	require.NoError(t, s.BackfillSet(model.StatsHistory, model.Backfill{}))
+	var pages, bound int64
+	_, err := s.engine.SQL("PRAGMA page_count").Get(&pages)
+	require.NoError(t, err)
+	runner := statsRunners(t, s)[0]
+	_, err = runner.Enqueue(stats.KindHistory, "history", struct{}{}, time.Second)
+	require.NoError(t, err)
+	_, err = s.engine.SQL(fmt.Sprintf("PRAGMA max_page_count = %d", pages+3)).Get(&bound)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		n, err := s.engine.Where("failures > 0").Count(new(model.Job))
+		return err == nil && n == 1
+	}, 20*time.Second, 20*time.Millisecond, "the run fails")
+	history, err := s.BackfillGet(model.StatsHistory)
+	require.NoError(t, err)
+	assert.Zero(t, history, "nothing is told done")
+
+	_, err = s.engine.SQL("PRAGMA max_page_count = 1000000").Get(&bound)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		history, err := s.BackfillGet(model.StatsHistory)
+		return err == nil && history.Done
+	}, 20*time.Second, 20*time.Millisecond)
+	assert.Equal(t, raw, statsCounted(t, s))
+}
+
+// A pipeline whose row the database refuses keeps none of the others.
+func TestStatsHistoryRowRefused(t *testing.T) {
+	s := statsServers(t)[0]
+	repo := newStatsRepo(t, s, "r")
+	for range 3 {
+		p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusSuccess, Event: model.EventPush, Finished: 1}
+		require.NoError(t, s.CreatePipeline(p))
+	}
+	trigger := "CREATE TRIGGER refuses BEFORE INSERT ON stats_pipelines "
+	switch s.engine.Dialect().URI().DBType {
+	case schemas.SQLITE:
+		trigger += "WHEN NEW.pipeline_id = 2 BEGIN SELECT RAISE(ABORT, 'refused'); END"
+	case schemas.MYSQL:
+		trigger += "FOR EACH ROW IF NEW.pipeline_id = 2 THEN SIGNAL SQLSTATE '22001'; END IF"
+	default:
+		t.Skip("no trigger for this database")
+	}
+	_, err := s.engine.Exec(trigger)
+	require.NoError(t, err)
+	_, err = statsRunners(t, s)[0].Enqueue(stats.KindHistory, "history", struct{}{}, 0)
+	require.NoError(t, err)
+	statsSettled(t, s)
+	history, err := s.BackfillGet(model.StatsHistory)
+	require.NoError(t, err)
+	assert.True(t, history.Done)
+	var ids []int64
+	require.NoError(t, s.engine.Table("stats_pipelines").Cols("pipeline_id").Asc("pipeline_id").Find(&ids))
+	assert.Equal(t, []int64{1, 3}, ids)
 }
 
 // The hourly job alone counts those that ended in the last days, whenever they

@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/backfill"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -172,7 +173,7 @@ func (c *counter) count(ctx context.Context, id int64) error {
 	}
 	row, days := count(repo, p, func(w *model.Workflow) string { return archs[w.ID] })
 	_, err = c.store.StatsAdd(ctx, row, days)
-	return err
+	return transient.WriteError(err)
 }
 
 // archs are the architectures the workflows ran on, by id: of the platform
