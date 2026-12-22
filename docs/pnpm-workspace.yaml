@@ -33,6 +33,13 @@ overrides:
   # CVE-2026-140009
   'ws@7': '^7.5.14'
   'ws@8': '^8.23.0'
+  # CVE-2026-133245
+  parse5: '^8.1.1'
+  # the first versions written for parse5 8: 9.1.0 loses text of raw HTML with it
+  hast-util-raw: '^9.2.2'
+  # CVE-2026-137201
+  'semver@6': '^6.3.2'
+  'semver@7': '^7.8.6'
   # CVE-2026-141399, CVE-2026-141400, CVE-2026-141401
   css-what: '^8.1.0'
 
