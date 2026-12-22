@@ -36,7 +36,7 @@ export const SCREENS: Record<string, string> = {
 /** What the rules of the shared parts begin with. */
 const PARTS: Record<string, RegExp> = {
   'Hint.css': /^how$/,
-  'Panel.css': /^(panel|ph|tabs)$/,
+  'Panel.css': /^panel$/,
   'Report.css': /^rp-/,
   'Segments.css': /^segs$/,
   'charts/charts.css': /^(dc|spk)(-|$)/,

@@ -25,38 +25,38 @@
     min-height: 0;
     overflow: hidden;
   }
-  .ph {
+  .panel .ph {
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 16px 16px 0 20px;
   }
-  .ph .ti {
+  .panel .ph .ti {
     flex: 1;
     min-width: 0;
   }
-  .ph .ti .a {
+  .panel .ph .ti .a {
     font: 650 17px/24px var(--sans);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ph .ti .a span {
+  .panel .ph .ti .a span {
     color: var(--ink3);
     font-weight: 500;
   }
-  .ph .ti .s {
+  .panel .ph .ti .s {
     color: var(--ink2);
     font-size: 13.5px;
     margin-top: 2px;
   }
-  .tabs {
+  .panel .tabs {
     display: flex;
     gap: 4px;
     padding: 10px 12px 0;
     border-bottom: 1px solid var(--line);
   }
-  .tabs button {
+  .panel .tabs button {
     height: 38px;
     padding: 0 10px;
     display: flex;
@@ -68,7 +68,7 @@
     margin-bottom: -1px;
     cursor: pointer;
   }
-  .tabs button.on {
+  .panel .tabs button.on {
     color: var(--ink);
     border-color: var(--accent);
     font-weight: 650;

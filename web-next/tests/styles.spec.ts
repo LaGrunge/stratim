@@ -102,6 +102,8 @@ const styles = (page: Page, full: boolean) =>
         let css = '';
         // the place of a breath in its beat is the moment's (glyphs.tsx)
         for (const name of names) css += name + ': ' + cs.getPropertyValue(name) + ';\n';
+        // an id of React is of how many it gave before
+        css = css.replace(/_r_\w+_/g, '_r_');
         out.push({ of: of + (part ?? ''), css: full ? css : hash(css) });
       }
     }
