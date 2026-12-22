@@ -999,6 +999,113 @@
         }
       }
     },
+    "/v2/stats": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "type": "integer",
+            "default": 28
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/StatsReport"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/stats/steps": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "workflow",
+            "in": "query",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "type": "integer",
+            "default": 28
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/StatsSteps"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/steps/{step_id}/explain": {
       "get": {
         "produces": [
@@ -3130,6 +3237,404 @@
         },
         "window_s": {
           "type": "number"
+        }
+      }
+    },
+    "StatsArch": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "arch": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "superseded_runs": {
+          "type": "integer"
+        },
+        "superseded_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "StatsEvent": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "event": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "superseded_runs": {
+          "type": "integer"
+        },
+        "superseded_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "StatsPull": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "integer"
+        },
+        "author": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "superseded_s": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "StatsRed": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "of": {
+          "type": "integer"
+        },
+        "prev_count": {
+          "type": "integer"
+        },
+        "prev_of": {
+          "type": "integer"
+        }
+      }
+    },
+    "StatsRepo": {
+      "type": "object",
+      "properties": {
+        "default_branch": {
+          "type": "string"
+        },
+        "default_branch_runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsTrunkRun"
+          }
+        },
+        "red": {
+          "$ref": "#/definitions/StatsRed"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "superseded_week": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsWeek"
+          }
+        },
+        "verdict": {
+          "$ref": "#/definitions/StatsVerdict"
+        }
+      }
+    },
+    "StatsReport": {
+      "type": "object",
+      "properties": {
+        "archs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsArch"
+          }
+        },
+        "counted_since": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsEvent"
+          }
+        },
+        "from": {
+          "type": "string"
+        },
+        "pulls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsPull"
+          }
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsRepo"
+          }
+        },
+        "slowed_most": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StatsSlowed"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "total": {
+          "$ref": "#/definitions/StatsTotal"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsWorkflow"
+          }
+        }
+      }
+    },
+    "StatsSlowed": {
+      "type": "object",
+      "properties": {
+        "p50_prev_s": {
+          "type": "integer"
+        },
+        "p50_s": {
+          "type": "integer"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "step": {
+          "type": "string"
+        },
+        "step_p50_prev_s": {
+          "type": "integer"
+        },
+        "step_p50_s": {
+          "type": "integer"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "StatsStep": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "p50_day_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "p50_prev_s": {
+          "type": "integer"
+        },
+        "p50_s": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "superseded_runs": {
+          "type": "integer"
+        },
+        "superseded_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "StatsSteps": {
+      "type": "object",
+      "properties": {
+        "counted_since": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatsStep"
+          }
+        },
+        "to": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "StatsTotal": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "pipelines": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "superseded_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "StatsTrunkRun": {
+      "type": "object",
+      "properties": {
+        "duration_s": {
+          "type": "integer"
+        },
+        "ended_at": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "red": {
+          "type": "boolean"
+        }
+      }
+    },
+    "StatsVerdict": {
+      "type": "object",
+      "properties": {
+        "max_pipeline": {
+          "type": "integer"
+        },
+        "max_s": {
+          "type": "integer"
+        },
+        "p50_day_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "p50_prev_s": {
+          "type": "integer"
+        },
+        "p50_s": {
+          "type": "integer"
+        },
+        "p90_s": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        }
+      }
+    },
+    "StatsWeek": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "integer"
+        },
+        "of_runs": {
+          "type": "integer"
+        },
+        "of_s": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        }
+      }
+    },
+    "StatsWorkflow": {
+      "type": "object",
+      "properties": {
+        "agent_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "p50_day_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "p50_prev_s": {
+          "type": "integer"
+        },
+        "p50_s": {
+          "type": "integer"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "superseded_runs": {
+          "type": "integer"
+        },
+        "superseded_s": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
         }
       }
     },

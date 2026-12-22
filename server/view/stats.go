@@ -1,0 +1,627 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+// What the pipelines of repos took, by days, as counted when each ended
+// (package stats): the pipelines themselves are not read.
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/stats"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+const (
+	// DefaultStatsDays are the days the statistics are of unless asked for
+	// another number, MaxStatsDays at most: whole weeks, two at least, as the
+	// last week is compared with the one before.
+	DefaultStatsDays = 28
+	MaxStatsDays     = 84
+	minStatsDays     = 2 * weekDays
+	weekDays         = 7
+
+	// MaxStatsPulls are the pull requests told, those that took most.
+	MaxStatsPulls = 20
+
+	// The workflow told slowed most took slowedMinS at least in all, had
+	// slowedMinRuns runs in either week, and its median grew by slowedPart
+	// and slowedMinGrowth seconds at least.
+	slowedMinS      = 10 * 60 * 60
+	slowedMinRuns   = 5
+	slowedPart      = 0.05
+	slowedMinGrowth = 10
+)
+
+const (
+	median       = 0.5
+	percentile90 = 0.9
+)
+
+// StatsSums are what runs took on agents by day, the oldest day first, in
+// seconds, and how many they were in all.
+type StatsSums struct {
+	AgentS []int64 `json:"agent_s"`
+	// SupersededS is the part of the pipelines a newer one canceled.
+	SupersededS    []int64 `json:"superseded_s"`
+	Runs           int64   `json:"runs"`
+	SupersededRuns int64   `json:"superseded_runs"`
+} //	@name	StatsSums
+
+// StatsMedians are how long a run takes, in seconds, by the median: of the
+// last 7 days, of the 7 before, and of each day; null without a run, and for
+// the week before if not all of it was counted.
+type StatsMedians struct {
+	P50S     *int64   `json:"p50_s"`
+	P50PrevS *int64   `json:"p50_prev_s"`
+	P50DayS  []*int64 `json:"p50_day_s"`
+} //	@name	StatsMedians
+
+// StatsWorkflow is a workflow of a repo: its runs are those of all its
+// variants. The medians are of the runs that passed or failed.
+type StatsWorkflow struct {
+	RepoID int64  `json:"repo_id"`
+	Name   string `json:"name"`
+	StatsSums
+	StatsMedians
+} //	@name	StatsWorkflow
+
+// StatsEvent is an event: its runs are pipelines.
+type StatsEvent struct {
+	Event string `json:"event"`
+	StatsSums
+} //	@name	StatsEvent
+
+// StatsArch is an architecture, unknown for the agents that told none: its
+// runs are workflows.
+type StatsArch struct {
+	Arch string `json:"arch"`
+	StatsSums
+} //	@name	StatsArch
+
+// StatsTotal are all pipelines, by day.
+type StatsTotal struct {
+	AgentS      []int64 `json:"agent_s"`
+	SupersededS []int64 `json:"superseded_s"`
+	Pipelines   []int64 `json:"pipelines"`
+} //	@name	StatsTotal
+
+// StatsSlowed is the workflow whose median grew by the largest part from the
+// week before to the last one, and the step of it whose median grew most.
+type StatsSlowed struct {
+	RepoID   int64  `json:"repo_id"`
+	Workflow string `json:"workflow"`
+	P50S     int64  `json:"p50_s"`
+	P50PrevS int64  `json:"p50_prev_s"`
+	// Step and its medians are left out when no one step slowed.
+	Step         string `json:"step,omitempty"`
+	StepP50S     int64  `json:"step_p50_s,omitempty"`
+	StepP50PrevS int64  `json:"step_p50_prev_s,omitempty"`
+} //	@name	StatsSlowed
+
+// StatsVerdict is how long the pushes and pull requests of a repo waited for
+// their outcome, from the pipeline created or approved to its end: not of
+// those canceled, nor of restarts.
+type StatsVerdict struct {
+	StatsMedians
+	// P90S and MaxS are of the last 7 days, MaxPipeline the number of the
+	// pipeline that took MaxS, Runs how many there were.
+	P90S        *int64 `json:"p90_s"`
+	MaxS        *int64 `json:"max_s"`
+	MaxPipeline int64  `json:"max_pipeline,omitempty"`
+	Runs        int64  `json:"runs"`
+} //	@name	StatsVerdict
+
+// StatsTrunkRun is a push to the default branch that had its outcome. It
+// stays red after a restart that passed.
+type StatsTrunkRun struct {
+	Number int64 `json:"number"`
+	Red    bool  `json:"red"`
+	// DurationS is how long it took to its outcome; left out when none of it
+	// ran, as with a config that does not parse.
+	DurationS *int64 `json:"duration_s,omitempty"`
+	EndedAt   string `json:"ended_at"`
+} //	@name	StatsTrunkRun
+
+// StatsRed counts the red pushes to the default branch, of all of them that
+// had an outcome, in the last 7 days and in the 7 before.
+type StatsRed struct {
+	Count     int64 `json:"count"`
+	Of        int64 `json:"of"`
+	PrevCount int64 `json:"prev_count"`
+	PrevOf    int64 `json:"prev_of"`
+} //	@name	StatsRed
+
+// StatsWeek is what the superseded pipelines of a week took, of all.
+type StatsWeek struct {
+	AgentS int64 `json:"agent_s"`
+	OfS    int64 `json:"of_s"`
+	Runs   int64 `json:"runs"`
+	OfRuns int64 `json:"of_runs"`
+} //	@name	StatsWeek
+
+// StatsRepo is a repo.
+type StatsRepo struct {
+	RepoID        int64        `json:"repo_id"`
+	Repo          string       `json:"repo"`
+	DefaultBranch string       `json:"default_branch"`
+	Verdict       StatsVerdict `json:"verdict"`
+	// DefaultBranchRuns are those of the last 14 days, the oldest first.
+	DefaultBranchRuns []StatsTrunkRun `json:"default_branch_runs"`
+	Red               StatsRed        `json:"red"`
+	// SupersededWeek are the weeks of 7 days, the oldest first.
+	SupersededWeek []StatsWeek `json:"superseded_week"`
+} //	@name	StatsRepo
+
+// StatsPull is a pull request: what its pipelines took, restarts too.
+type StatsPull struct {
+	RepoID int64 `json:"repo_id"`
+	Number int64 `json:"number"`
+	// Title and Author are those of its newest pipeline: text of others.
+	Title       string `json:"title"`
+	Author      string `json:"author"`
+	AgentS      int64  `json:"agent_s"`
+	SupersededS int64  `json:"superseded_s"`
+	Runs        int64  `json:"runs"`
+} //	@name	StatsPull
+
+// StatsRange are the days the statistics are of: whole UTC days, up to
+// yesterday. A pipeline is of the day it was created, once it ended.
+type StatsRange struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	// CountedSince is the first day since which all pipelines are counted;
+	// it moves back while those from before the server counted them are. Left
+	// out when no day is yet.
+	CountedSince string `json:"counted_since,omitempty"`
+} //	@name	StatsRange
+
+// StatsReport is what the pipelines of repos took.
+type StatsReport struct {
+	StatsRange
+	Total StatsTotal `json:"total"`
+	// SlowedMost is left out when no workflow slowed.
+	SlowedMost *StatsSlowed `json:"slowed_most,omitempty"`
+	// Workflows, Events and Archs are those that took most first.
+	Workflows []StatsWorkflow `json:"workflows"`
+	Events    []StatsEvent    `json:"events"`
+	Archs     []StatsArch     `json:"archs"`
+	// Repos are those that took most first, one without a pipeline too.
+	Repos []StatsRepo `json:"repos"`
+	// Pulls are the MaxStatsPulls that took most.
+	Pulls []StatsPull `json:"pulls"`
+} //	@name	StatsReport
+
+// ETag tells whether the report changed.
+func (r *StatsReport) ETag() string { return ETagOf(r) }
+
+// StatsStep is a step of a workflow: its runs are those that ran, and the
+// medians of those that passed or failed. A service is none.
+type StatsStep struct {
+	Name string `json:"name"`
+	StatsSums
+	StatsMedians
+} //	@name	StatsStep
+
+// StatsSteps are the steps of a workflow, those that took most first.
+type StatsSteps struct {
+	StatsRange
+	RepoID   int64       `json:"repo_id"`
+	Workflow string      `json:"workflow"`
+	Steps    []StatsStep `json:"steps"`
+} //	@name	StatsSteps
+
+// ETag tells whether the steps changed.
+func (s *StatsSteps) ETag() string { return ETagOf(s) }
+
+// statsDays is the window of days of a report.
+type statsDays struct {
+	from, to int64 // unix seconds, up to but not to
+	n        int
+	since    int64 // the first day counted, 0 if none
+}
+
+// statsWindow is the window of the days before today, UTC.
+func statsWindow(a *Access, days int, now time.Time) (statsDays, error) {
+	switch {
+	case days == 0:
+		days = DefaultStatsDays
+	case days < minStatsDays || days > MaxStatsDays || days%weekDays != 0:
+		return statsDays{}, InvalidError("days: want %d to %d, whole weeks", minStatsDays, MaxStatsDays)
+	}
+	since, err := stats.CountedSince(a.Store())
+	if err != nil {
+		return statsDays{}, err
+	}
+	today := model.StatsDayOf(now.Unix())
+	return statsDays{from: today - int64(days)*model.DaySeconds, to: today, n: days, since: since}, nil
+}
+
+func (w statsDays) index(day int64) int { return int((day - w.from) / model.DaySeconds) }
+
+// week is the week of a day by its index: 0 the last 7 days, 1 those before.
+func (w statsDays) week(i int) int { return (w.n - 1 - i) / weekDays }
+
+// prevCounted tells whether all of the week before the last is counted.
+func (w statsDays) prevCounted() bool {
+	return w.since != 0 && w.since <= w.to-minStatsDays*model.DaySeconds
+}
+
+func (w statsDays) told() StatsRange {
+	date := func(unix int64) string { return time.Unix(unix, 0).UTC().Format(time.DateOnly) }
+	r := StatsRange{From: date(w.from), To: date(w.to - model.DaySeconds)}
+	if w.since != 0 {
+		r.CountedSince = date(w.since)
+	}
+	return r
+}
+
+// Stats are what the pipelines of the repos the user may read took in the
+// days before today, 28 when 0. Of the repos named, one the user may not read
+// is not found; with none named they are the user's, MaxRepos at most. It
+// reads what was counted as the pipelines ended, and as often however much
+// that is: how far back, the days of the workflows and of the events, the
+// pushes to the default branches, the slowest pipelines, the pull requests,
+// their titles, and the steps of the workflow that slowed most.
+func (s *Service) Stats(a *Access, repoRefs []string, days int) (*StatsReport, error) {
+	window, err := statsWindow(a, days, s.clock())
+	if err != nil {
+		return nil, err
+	}
+	repos, err := scopeRepos(a, repoRefs)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(repos))
+	for _, repo := range repos {
+		ids = append(ids, repo.ID)
+	}
+	read, err := readStats(a.Store(), ids, window)
+	if err != nil {
+		return nil, err
+	}
+
+	r := &StatsReport{
+		StatsRange: window.told(),
+		Total: StatsTotal{
+			AgentS: make([]int64, window.n), SupersededS: make([]int64, window.n), Pipelines: make([]int64, window.n),
+		},
+	}
+	type workflowKey struct {
+		repoID int64
+		name   string
+	}
+	workflows, archs := make(map[workflowKey]*statsSeries), make(map[string]*statsSeries)
+	for _, d := range read.workflows {
+		i := window.index(d.Day)
+		r.Total.AgentS[i] += d.AgentS
+		r.Total.SupersededS[i] += d.SupersededS
+		seriesOf(workflows, workflowKey{d.RepoID, d.Workflow}, window).add(i, d)
+		seriesOf(archs, d.Arch, window).add(i, d)
+	}
+	events := make(map[string]*statsSeries)
+	for _, d := range read.events {
+		i := window.index(d.Day)
+		r.Total.Pipelines[i] += d.Runs
+		seriesOf(events, string(d.Event), window).add(i, d)
+	}
+
+	r.Workflows = make([]StatsWorkflow, 0, len(workflows))
+	for key, series := range workflows {
+		r.Workflows = append(r.Workflows, StatsWorkflow{
+			RepoID: key.repoID, Name: key.name, StatsSums: series.StatsSums, StatsMedians: series.medians(),
+		})
+	}
+	slices.SortFunc(r.Workflows, func(x, y StatsWorkflow) int {
+		return cmp.Or(byMost(x.StatsSums, y.StatsSums), cmp.Compare(x.RepoID, y.RepoID), cmp.Compare(x.Name, y.Name))
+	})
+	most := 0.0
+	for _, w := range r.Workflows {
+		if growth := workflows[workflowKey{w.RepoID, w.Name}].growth(); growth > most && sum(w.AgentS) >= slowedMinS {
+			most = growth
+			r.SlowedMost = &StatsSlowed{RepoID: w.RepoID, Workflow: w.Name, P50S: *w.P50S, P50PrevS: *w.P50PrevS}
+		}
+	}
+	r.Events = make([]StatsEvent, 0, len(events))
+	for event, series := range events {
+		r.Events = append(r.Events, StatsEvent{Event: event, StatsSums: series.StatsSums})
+	}
+	slices.SortFunc(r.Events, func(x, y StatsEvent) int {
+		return cmp.Or(byMost(x.StatsSums, y.StatsSums), cmp.Compare(x.Event, y.Event))
+	})
+	r.Archs = make([]StatsArch, 0, len(archs))
+	for arch, series := range archs {
+		r.Archs = append(r.Archs, StatsArch{Arch: arch, StatsSums: series.StatsSums})
+	}
+	slices.SortFunc(r.Archs, func(x, y StatsArch) int {
+		return cmp.Or(byMost(x.StatsSums, y.StatsSums), cmp.Compare(x.Arch, y.Arch))
+	})
+
+	r.Repos, r.Pulls = statsRepos(repos, read, window), statsPulls(read.pulls)
+	if r.SlowedMost != nil {
+		if err := slowedStep(a, r.SlowedMost, window); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
+}
+
+// statsRead is what a report is made of.
+type statsRead struct {
+	workflows, events []*model.StatsDay
+	trunk             []*model.StatsPipeline // of the last two weeks
+	slowest           []*model.StatsPipeline // of the last week
+	pulls             []*model.StatsPull
+}
+
+// readStats reads them at once: none waits for another.
+func readStats(s store.Store, ids []int64, window statsDays) (*statsRead, error) {
+	var (
+		r        statsRead
+		g        errgroup.Group
+		lastWeek = window.to - weekDays*model.DaySeconds
+	)
+	g.Go(func() (err error) {
+		r.workflows, err = s.StatsDays(ids, model.StatsWorkflows, window.from, window.to)
+		return err
+	})
+	g.Go(func() (err error) {
+		r.events, err = s.StatsDays(ids, model.StatsEvents, window.from, window.to)
+		return err
+	})
+	g.Go(func() (err error) {
+		r.trunk, err = s.StatsTrunk(ids, lastWeek-weekDays*model.DaySeconds, window.to)
+		return err
+	})
+	g.Go(func() (err error) {
+		r.slowest, err = s.StatsSlowest(ids, lastWeek, window.to)
+		return err
+	})
+	g.Go(func() (err error) {
+		r.pulls, err = s.StatsPulls(ids, window.from, window.to, MaxStatsPulls)
+		return err
+	})
+	return &r, g.Wait()
+}
+
+// clock is the time of the service: now, unless a test sets another.
+func (s *Service) clock() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// statsSeries sums the rows of one name.
+type statsSeries struct {
+	StatsSums
+	window statsDays
+	days   []model.Histogram // of each day; nil without a duration
+	weeks  [2]model.Histogram
+}
+
+func seriesOf[K comparable](all map[K]*statsSeries, key K, window statsDays) *statsSeries {
+	s := all[key]
+	if s == nil {
+		s = &statsSeries{window: window, days: make([]model.Histogram, window.n)}
+		s.AgentS, s.SupersededS = make([]int64, window.n), make([]int64, window.n)
+		all[key] = s
+	}
+	return s
+}
+
+func (s *statsSeries) add(i int, d *model.StatsDay) {
+	s.AgentS[i] += d.AgentS
+	s.SupersededS[i] += d.SupersededS
+	s.Runs += d.Runs
+	s.SupersededRuns += d.SupersededRuns
+	s.days[i].AddEncoded(d.Durations)
+	if week := s.window.week(i); week < len(s.weeks) {
+		s.weeks[week].AddEncoded(d.Durations)
+	}
+}
+
+func (s *statsSeries) medians() StatsMedians {
+	m := StatsMedians{P50S: quantile(s.weeks[0], median), P50DayS: make([]*int64, len(s.days))}
+	if s.window.prevCounted() {
+		m.P50PrevS = quantile(s.weeks[1], median)
+	}
+	for i, day := range s.days {
+		m.P50DayS[i] = quantile(day, median)
+	}
+	return m
+}
+
+// growth is by which part the median grew from the week before to the last
+// one; 0 when it did not, or too few runs tell.
+func (s *statsSeries) growth() float64 {
+	if !s.window.prevCounted() || s.weeks[0].Count() < slowedMinRuns || s.weeks[1].Count() < slowedMinRuns {
+		return 0
+	}
+	now, _ := s.weeks[0].Quantile(median)
+	before, _ := s.weeks[1].Quantile(median)
+	grown := now - before
+	if before == 0 || grown < slowedMinGrowth || float64(grown) < slowedPart*float64(before) {
+		return 0
+	}
+	return float64(grown) / float64(before)
+}
+
+func quantile(h model.Histogram, q float64) *int64 {
+	if v, ok := h.Quantile(q); ok {
+		return &v
+	}
+	return nil
+}
+
+func sum(values []int64) int64 {
+	var total int64
+	for _, v := range values {
+		total += v
+	}
+	return total
+}
+
+// byMost orders the sums that took most first.
+func byMost(x, y StatsSums) int { return cmp.Compare(sum(y.AgentS), sum(x.AgentS)) }
+
+// statsRepos are the repos of a report.
+func statsRepos(repos []*model.Repo, read *statsRead, window statsDays) []StatsRepo {
+	lastWeek := window.to - weekDays*model.DaySeconds
+	views := make(map[int64]*StatsRepo, len(repos))
+	for _, repo := range repos {
+		views[repo.ID] = &StatsRepo{
+			RepoID: repo.ID, Repo: repo.FullName, DefaultBranch: repo.Branch,
+			DefaultBranchRuns: []StatsTrunkRun{}, SupersededWeek: make([]StatsWeek, window.n/weekDays),
+		}
+	}
+	series := make(map[int64]*statsSeries, len(repos))
+	for _, d := range read.events {
+		i := window.index(d.Day)
+		seriesOf(series, d.RepoID, window).add(i, d)
+		weeks := views[d.RepoID].SupersededWeek
+		week := &weeks[len(weeks)-1-window.week(i)]
+		week.AgentS += d.SupersededS
+		week.OfS += d.AgentS
+		week.Runs += d.SupersededRuns
+		week.OfRuns += d.Runs
+	}
+	for _, p := range read.trunk {
+		v := views[p.RepoID]
+		run := StatsTrunkRun{Number: p.Number, Red: p.Red, EndedAt: TimeAt(p.Finished)}
+		if p.VerdictS != model.StatsNoVerdict {
+			run.DurationS = &p.VerdictS
+		}
+		v.DefaultBranchRuns = append(v.DefaultBranchRuns, run)
+		count, of := &v.Red.Count, &v.Red.Of
+		if p.Day < lastWeek {
+			count, of = &v.Red.PrevCount, &v.Red.PrevOf
+		}
+		*of++
+		if p.Red {
+			*count++
+		}
+	}
+	for _, p := range read.slowest {
+		if v := &views[p.RepoID].Verdict; v.MaxS == nil {
+			v.MaxS, v.MaxPipeline = &p.VerdictS, p.Number
+		}
+	}
+
+	list := make([]StatsRepo, 0, len(repos))
+	for id, v := range views {
+		of := seriesOf(series, id, window)
+		v.Verdict.StatsMedians = of.medians()
+		v.Verdict.P90S = quantile(of.weeks[0], percentile90)
+		v.Verdict.Runs = of.weeks[0].Count()
+		if longest := v.Verdict.MaxS; longest != nil && v.Verdict.Runs > 0 {
+			// that is exact, these are within 1 %; read apart, one may have
+			// a pipeline the other has not
+			*v.Verdict.P50S, *v.Verdict.P90S = min(*v.Verdict.P50S, *longest), min(*v.Verdict.P90S, *longest)
+		}
+		list = append(list, *v)
+	}
+	slices.SortFunc(list, func(x, y StatsRepo) int {
+		return cmp.Or(byMost(series[x.RepoID].StatsSums, series[y.RepoID].StatsSums), cmp.Compare(x.Repo, y.Repo))
+	})
+	return list
+}
+
+// statsPulls are the pull requests whose pipelines took most.
+func statsPulls(most []*model.StatsPull) []StatsPull {
+	pulls := make([]StatsPull, 0, len(most))
+	for _, p := range most {
+		number, err := strconv.ParseInt(p.PullRequest, 10, 64)
+		if err != nil {
+			continue // no number of a pull request
+		}
+		pulls = append(pulls, StatsPull{
+			RepoID: p.RepoID, Number: number, Title: cut(p.Title), Author: p.Author,
+			AgentS: p.AgentS, SupersededS: p.SupersededS, Runs: p.Runs,
+		})
+	}
+	return pulls
+}
+
+// stepSeries are the series of the steps of a workflow, by name.
+func stepSeries(a *Access, repoID int64, workflow string, window statsDays) (map[string]*statsSeries, error) {
+	rows, err := a.Store().StatsDays([]int64{repoID}, model.StatsSteps(workflow), window.from, window.to)
+	if err != nil {
+		return nil, err
+	}
+	steps := make(map[string]*statsSeries)
+	for _, d := range rows {
+		seriesOf(steps, d.Step, window).add(window.index(d.Day), d)
+	}
+	return steps, nil
+}
+
+// slowedStep finds the step of the workflow whose median grew by the most
+// seconds.
+func slowedStep(a *Access, slowed *StatsSlowed, window statsDays) error {
+	window.from, window.n = window.to-minStatsDays*model.DaySeconds, minStatsDays // only the weeks compared
+	steps, err := stepSeries(a, slowed.RepoID, slowed.Workflow, window)
+	if err != nil {
+		return err
+	}
+	for name, series := range steps {
+		if series.growth() == 0 {
+			continue
+		}
+		m := series.medians()
+		grown, most := *m.P50S-*m.P50PrevS, slowed.StepP50S-slowed.StepP50PrevS
+		if grown > most || grown == most && name < slowed.Step {
+			slowed.Step, slowed.StepP50S, slowed.StepP50PrevS = name, *m.P50S, *m.P50PrevS
+		}
+	}
+	return nil
+}
+
+// StatsSteps are the steps of a workflow of a repo the user may read, in the
+// days before today, 28 when 0; none for a workflow that did not run.
+func (s *Service) StatsSteps(a *Access, repoRef, workflow string, days int) (*StatsSteps, error) {
+	switch {
+	case repoRef == "":
+		return nil, InvalidError("repo: give the id or the full name of a repo")
+	case workflow == "":
+		return nil, InvalidError("workflow: give the name of a workflow")
+	}
+	window, err := statsWindow(a, days, s.clock())
+	if err != nil {
+		return nil, err
+	}
+	repo, err := a.FindRepo(repoRef)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := stepSeries(a, repo.ID, workflow, window)
+	if err != nil {
+		return nil, err
+	}
+	r := &StatsSteps{StatsRange: window.told(), RepoID: repo.ID, Workflow: workflow, Steps: make([]StatsStep, 0, len(steps))}
+	for name, series := range steps {
+		r.Steps = append(r.Steps, StatsStep{Name: name, StatsSums: series.StatsSums, StatsMedians: series.medians()})
+	}
+	slices.SortFunc(r.Steps, func(x, y StatsStep) int {
+		return cmp.Or(byMost(x.StatsSums, y.StatsSums), cmp.Compare(x.Name, y.Name))
+	})
+	return r, nil
+}
