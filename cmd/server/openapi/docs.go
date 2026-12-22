@@ -7747,7 +7747,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "attempt": {
-                    "description": "Attempt is which run of the step it is, on a step event, or of the\nworkflow, from 2 on: left out for the first.",
+                    "description": "Attempt is which run of the step it is, on a step event, or of the\nworkflow, from 2 on: left out for the first. The two are counted apart,\nand may differ: a step event is of its workflow by WorkflowID.",
                     "type": "integer"
                 },
                 "branch": {
@@ -11662,6 +11662,13 @@ const docTemplate = `{
                     "description": "FinalizeTimeout is how long, in seconds, the workflow's finalizers\nmay run in all: the queue holds it no longer for them once canceled.",
                     "type": "integer"
                 },
+                "holders": {
+                    "description": "Holders are the agents attempts before were given to that named none:\nthey do not get it again, see MayRun.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
                 "id": {
                     "type": "string"
                 },
@@ -12589,6 +12596,13 @@ const docTemplate = `{
                 "finalize_timeout": {
                     "description": "FinalizeTimeout is how long, in seconds, the workflow's finalizers\nmay run in all: the queue holds it no longer for them once canceled.",
                     "type": "integer"
+                },
+                "holders": {
+                    "description": "Holders are the agents attempts before were given to that named none:\nthey do not get it again, see MayRun.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 },
                 "id": {
                     "type": "string"

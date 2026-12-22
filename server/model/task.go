@@ -61,8 +61,14 @@ type Task struct {
 	// Attempt is the attempt of the workflow the task stands for, see
 	// Workflow.Attempt.
 	Attempt int `json:"attempt" xorm:"NOT NULL DEFAULT 1 'attempt'"`
-	// Holders are the agents the attempts before were given to.
-	Holders []int64 `json:"-" xorm:"json 'holders'"`
+	// NamesAttempt tells that the agent it is given to names the attempt in
+	// what it reports, see Workflow.NamesAttempt.
+	NamesAttempt bool `json:"-" xorm:"NOT NULL DEFAULT false 'names_attempt'"`
+	// Holders are the agents attempts before were given to that named none:
+	// they do not get it again, see MayRun.
+	Holders []int64 `json:"holders,omitempty" xorm:"json 'holders'"`
+	// Lost counts the attempts before that lost their agents.
+	Lost int `json:"-" xorm:"NOT NULL DEFAULT 0 'lost'"`
 } //	@name	Task
 
 // TableName return database table name for xorm.
