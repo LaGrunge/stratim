@@ -22,15 +22,18 @@
 //
 // Options in the environment: PORT, LIVE_TICK_MS (how often the live pipeline
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
-// POST /__fixture/reset starts again; POST /__fixture/create?repo= adds a
+// POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
 // access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
-// pull requests (200 in all) until a reset; POST /__fixture/stats?mode= sets
+// pull requests (200 in all) until a reset; POST /__fixture/merge?number=
+// merges one, with its event, and POST /__fixture/touch?number= sends the
+// event alone; POST /__fixture/stats?mode= sets
 // how far the statistics are counted, or makes them fail, and
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
 // (403).
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -55,7 +58,7 @@ import {
   SHAPES,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
-import { headList, pullDetail, pullList, setCrowd } from './pulls.ts';
+import { endPull, headList, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import { isDay } from '../src/lib/format.ts';
 import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
@@ -95,6 +98,7 @@ function init() {
   restarts.clear();
   deny = false;
   setCrowd(0);
+  reopenPulls();
   statsMode = 'whole';
   flakesMode = 'whole';
   flakesNow = Date.now();
@@ -175,11 +179,35 @@ function emit(p: PipelineSummary, type: string, severity: string, extra: Partial
     pipeline_id: p.id,
     pipeline_number: p.number,
     branch: p.branch,
+    pull: p.trigger === 'pull_request' ? Number(p.pull_request) : undefined,
     status: p.status,
     summary,
     ...extra,
   };
   p.event_id = ev.id;
+  send_(ev);
+}
+
+/** The event of a pull request of the engine's repository. */
+function pullEvent(number: number, state: string) {
+  const { repo, repo_id } = pipelines.get(LIVE_ID)!;
+  send_({
+    v: 1,
+    id: nextId++,
+    type: 'pr.updated',
+    severity: 'notice',
+    ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    repo_id,
+    repo,
+    pipeline_id: 0,
+    pipeline_number: 0,
+    pull: number,
+    status: state,
+    summary: `pull request #${number} changed: ${state}`,
+  });
+}
+
+function send_(ev: PipelineEvent) {
   const data = JSON.stringify(ev);
   events.push({ ev, data });
   if (events.length > 10_000) events.shift();
@@ -324,6 +352,17 @@ function send(
   body: unknown,
   headers: Record<string, string> = {},
 ) {
+  const asOf = (body as { event_id?: number } | null)?.event_id;
+  if (asOf !== undefined && status === 200 && req.method === 'GET') {
+    // as the server: the tag does not change with the event, which the header tells with a 304 too
+    const same = JSON.stringify(body, (k, v: unknown) => (k === 'event_id' || k === 'eta_s' ? undefined : v));
+    const tag = `W/"${createHash('sha1').update(same).digest('hex')}"`;
+    headers = { ETag: tag, 'X-Stratim-Event-ID': String(asOf), ...headers };
+    if (req.headers['if-none-match'] === tag) {
+      res.writeHead(304, { 'Cache-Control': 'private, no-cache', ...headers }).end();
+      return;
+    }
+  }
   let data: Buffer = Buffer.from(JSON.stringify(withAvatars(req, body)));
   const h: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
@@ -781,7 +820,15 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       req,
       res,
       200,
-      pullList([...pipelines.values()], scope, u.searchParams.get('author') ?? '', view, now, nextId - 1),
+      pullList(
+        [...pipelines.values()],
+        scope,
+        u.searchParams.get('author') ?? '',
+        view,
+        now,
+        nextId - 1,
+        u.searchParams.getAll('number').map(Number),
+      ),
     );
   }
   if ((m = /^\/api\/v2\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path))) {
@@ -952,6 +999,7 @@ createServer((req, res) => {
   const u = new URL(req.url ?? '/', 'http://fixture');
   if (u.pathname === '/__fixture/reset' && req.method === 'POST') {
     init();
+    if (u.searchParams.get('live') === '0') clearInterval(liveTimer);
     res.writeHead(204).end();
     return;
   }
@@ -966,6 +1014,18 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/pulls' && req.method === 'POST') {
     setCrowd(Number(u.searchParams.get('crowd') ?? 190));
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/merge' && req.method === 'POST') {
+    const number = Number(u.searchParams.get('number'));
+    endPull(number);
+    pullEvent(number, 'merged');
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/touch' && req.method === 'POST') {
+    pullEvent(Number(u.searchParams.get('number')), 'open');
     res.writeHead(204).end();
     return;
   }

@@ -215,6 +215,7 @@ export const EVENT_TYPES = [
   'step.explained',
   'step.stalled',
   'step.resumed',
+  'pr.updated',
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number] | (string & {});
@@ -223,7 +224,7 @@ export type EventType = (typeof EVENT_TYPES)[number] | (string & {});
 export const SEVERITIES = ['debug', 'info', 'notice', 'warning', 'error'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-/** G.Event: the data of a frame of /api/v2/events whose name has a dot. */
+/** G.Event: the data of a frame of /api/v2/events whose name has a dot; of pr.updated the status is the state of the pull request. */
 export type PipelineEvent = Req<
   Omit<G.Event, 'cause' | 'status' | 'type'>,
   'v' | 'id' | 'severity' | 'ts' | 'repo_id' | 'repo' | 'pipeline_id' | 'pipeline_number' | 'summary'
@@ -266,6 +267,11 @@ export type PullList = Req<Omit<G.PullList, 'items' | 'counts' | 'errors'>, 'eve
   items: PullView[];
   counts: Record<Bucket, number> & { total: number };
   errors?: Req<G.RepoError, 'repo' | 'code'>[];
+  /**
+   * Not of the server: when rows were last read alone since the whole list was,
+   * and the event the answer was as of, by number (live/pullsLive.ts).
+   */
+  live?: { at: number; upTo: Record<number, number> };
 };
 
 /** G.WorkflowCell: one run of a check in the matrix of a PR. */

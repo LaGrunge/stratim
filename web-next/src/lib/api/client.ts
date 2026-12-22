@@ -13,7 +13,13 @@
 // limitations under the License.
 
 // A typed client of API v2 and the TanStack Query keys and options built on it.
-import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+  type QueryClient,
+  type QueryState,
+} from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { clearSnapshots } from '../snapshot';
 import type {
@@ -93,7 +99,12 @@ async function answer<T>(res: Response): Promise<T> {
     }
     throw new HttpError(res.status, code, message);
   }
-  return (await res.json()) as T;
+  const body = (await res.json()) as T;
+  // of an answer that did not change (304) the browser gives the body it kept:
+  // only the header tells the event it is as of now
+  const asOf = Number(res.headers.get('X-Stratim-Event-ID'));
+  if (asOf && body && typeof body === 'object' && 'event_id' in body) body.event_id = asOf;
+  return body;
 }
 
 /**
@@ -124,13 +135,13 @@ export function idempotencyKey(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
-type Param = string | number | boolean | undefined | readonly string[];
+type Param = string | number | boolean | undefined | readonly (string | number)[];
 
 /** A query string; an array is a repeated parameter (repo=a&repo=b). */
 export function qs(params: Record<string, Param>): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (Array.isArray(v)) for (const x of v) p.append(k, x);
+    if (Array.isArray(v)) for (const x of v) p.append(k, String(x));
     else if (v !== undefined && v !== '') p.set(k, String(v));
   }
   const s = p.toString();
@@ -141,6 +152,8 @@ export function qs(params: Record<string, Param>): string {
 export interface PullsQuery {
   repo?: string[];
   author?: string;
+  /** only those with one of the numbers */
+  number?: number[];
 }
 
 /** The query of GET /api/v2/flakes. */
@@ -177,11 +190,29 @@ const FORGE_DOWN_MS = 10_000;
 const PULLS_MS = 60_000;
 
 /**
- * How often the page of the open pull requests reads its list again: a merge,
- * a new title or a forge that answers again makes no event.
+ * How often the page of the open pull requests reads its list again besides
+ * the rows its events name: a forge that answers again makes no event, and
+ * there is none while the stream is down.
  */
 export function pullsEvery(list: PullList | undefined): number {
   return warming(list) ? WARMING_MS : list?.errors?.length ? FORGE_DOWN_MS : PULLS_MS;
+}
+
+/** When a list was last read, the whole of it or a row alone, whose answer has the counts of all. */
+export const pullsAt = (q: { data?: PullList; dataUpdatedAt: number }) =>
+  Math.max(q.dataUpdatedAt, q.data?.live?.at ?? 0);
+
+/**
+ * How long until then: from the last read of the whole list, as each row put
+ * in it starts the wait anew.
+ */
+export function pullsLeft({
+  state,
+}: {
+  state: Pick<QueryState<PullList>, 'data' | 'dataUpdatedAt' | 'errorUpdatedAt'>;
+}) {
+  const last = Math.max(state.dataUpdatedAt, state.errorUpdatedAt);
+  return Math.max(250, last + pullsEvery(state.data) - Date.now());
 }
 
 export const api = {
@@ -406,8 +437,8 @@ export const q = {
       refetchInterval: running ? 3000 : false,
     }),
   /**
-   * Open pull requests: kept current by the event stream (read again a moment
-   * after a pipeline of a repository in scope changes), not on a revisit. A
+   * Open pull requests: kept current by the event stream (each is read again a
+   * moment after it or a pipeline of its head changes), not on a revisit. A
    * repository whose pull requests the server reads for the first time is
    * told as warming: asked again each second until it is not.
    */
@@ -416,7 +447,7 @@ export const q = {
       queryKey: keys.pulls(query),
       queryFn: ({ signal }) => api.pulls(query, signal),
       staleTime: 60_000,
-      refetchInterval: (q) => (warming(q.state.data) ? WARMING_MS : false),
+      refetchInterval: (q) => (warming(q.state.data) ? pullsLeft(q) : false),
     }),
   pull: (repo: string, number: number) =>
     queryOptions({

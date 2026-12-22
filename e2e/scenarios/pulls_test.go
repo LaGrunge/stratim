@@ -17,6 +17,7 @@
 package scenarios
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -26,7 +27,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -82,4 +87,77 @@ func TestPullsKept(t *testing.T) {
 		assert.Equal(c, "merged", d.Pull.State)
 	}, 10*time.Second, 50*time.Millisecond, "its page tells how it ended")
 	require.Eventually(t, func() bool { return len(numbers()) == 1 }, 10*time.Second, 50*time.Millisecond, "the list only those open")
+}
+
+// TestPullWebhook: a webhook of a pull request writes its row and tells it as
+// an event, with no call of the forge; the CI of its head is in the row before
+// the event of its pipeline.
+func TestPullWebhook(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, nil)
+	repo := env.Fixtures.Repo
+	env.OpenPulls.Set(repo.ID, []*model.PullRequest{{Index: "7", Title: "Fix the join", Author: "anna", HeadSHA: "a7", UpdatedAt: 100}})
+	env.Pulls.Changed(model.PullAsk{RepoID: repo.ID, Number: 0})
+	require.Eventually(t, func() bool {
+		// the server reads by itself as it starts, maybe before there was one
+		_, err := env.Store.PullFind(repo.ID, 7)
+		if err != nil {
+			return false
+		}
+		sync, err := env.Store.PullSyncGet(repo.ID)
+		return err == nil && sync.DueAt > time.Now().Unix()
+	}, 10*time.Second, 50*time.Millisecond, "read from the forge, and no other read due")
+
+	sub, _ := env.Events.Subscribe(events.Filter{RepoIDs: []int64{repo.ID}, MinSeverity: events.Debug}, events.Cursor{})
+	defer sub.Close()
+	calls := env.OpenPulls.Calls()
+	next := func() events.Event {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		r, err := sub.Next(ctx)
+		require.NoError(t, err)
+		return r.Event
+	}
+	row := func() *model.Pull {
+		t.Helper()
+		row, err := env.Store.PullFind(repo.ID, 7)
+		require.NoError(t, err)
+		return row
+	}
+	deliver := func(guid string, state model.PullState, at int64, title string) {
+		t.Helper()
+		status, _ := env.Deliver(t, guid, setup.HookPayload{Pull: &forge_types.PullRequest{
+			State: state, BaseRepoID: repo.ForgeRemoteID,
+			Index: "7", Title: title, Author: "anna", HeadSHA: "a7", UpdatedAt: at,
+		}})
+		require.Equal(t, 2, status/100)
+	}
+
+	deliver("renamed", model.PullOpen, 110, "Fix the outer join")
+	ev := next()
+	assert.Equal(t, events.PullUpdated, ev.Type)
+	assert.EqualValues(t, 7, ev.Pull)
+	assert.Equal(t, "open", ev.Status)
+	assert.Equal(t, "Fix the outer join", row().Title)
+
+	p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, PullRequest: "7", Ref: "refs/pull/7/head", Commit: "a7", Status: model.StatusPending}
+	require.NoError(t, env.Store.CreatePipeline(p))
+	require.NoError(t, server.Config.Services.Scheduler.PublishPipelineEvent(t.Context(), repo, p))
+	assert.Equal(t, events.PullUpdated, next().Type, "before the event of the pipeline")
+	assert.Equal(t, p.ID, row().HeadPipelineID)
+	assert.Equal(t, p.ID, next().PipelineID)
+
+	// one with no config is deleted: its head has none again
+	require.NoError(t, pipeline.Delete(env.Store, repo, p))
+	assert.Equal(t, events.PullUpdated, next().Type)
+	assert.Zero(t, row().HeadPipelineID)
+
+	// one that comes late changes nothing: the next event is of the one after
+	deliver("late", model.PullOpen, 105, "Fix the join")
+	deliver("merged", model.PullMerged, 120, "Fix the outer join")
+	for ev = next(); ev.Type != events.PullUpdated; ev = next() {
+	}
+	assert.Equal(t, "merged", ev.Status)
+	assert.Equal(t, "Fix the outer join", row().Title)
+	assert.Equal(t, calls, env.OpenPulls.Calls(), "no forge asked")
 }

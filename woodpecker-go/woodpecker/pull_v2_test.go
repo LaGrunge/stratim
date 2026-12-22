@@ -45,9 +45,9 @@ func TestPulls(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := NewClient(srv.URL, srv.Client())
 
-	list, err := c.Pulls(PullsOptions{Repos: []string{"o/r", "o/s"}, Author: "me"})
+	list, err := c.Pulls(PullsOptions{Repos: []string{"o/r", "o/s"}, Author: "me", Numbers: []int64{7, 8}})
 	require.NoError(t, err)
-	assert.Equal(t, "author=me&repo=o%2Fr&repo=o%2Fs", query)
+	assert.Equal(t, "author=me&number=7&number=8&repo=o%2Fr&repo=o%2Fs", query)
 	require.Len(t, list.Items, 1)
 	assert.Equal(t, "fix_ci", list.Items[0].Bucket)
 	assert.Equal(t, int64(9), list.Items[0].Head.ID)

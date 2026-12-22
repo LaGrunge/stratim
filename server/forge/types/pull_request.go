@@ -30,3 +30,11 @@ type PullRequest struct {
 	// Partial tells that what is empty may be not told rather than empty.
 	Partial bool
 }
+
+// PullRequestHook is what a webhook tells of a pull request.
+type PullRequestHook struct {
+	Number int64
+	// Pull is all of it as it was then, by its UpdatedAt; nil when the webhook
+	// tells only that something of it changed, which is to be read.
+	Pull *PullRequest
+}

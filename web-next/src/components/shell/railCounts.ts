@@ -14,7 +14,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
+import { pullsAt, q } from '../../lib/api/client';
 import { useAfterPaint, useMe } from '../../lib/hooks';
 import { myMoves } from '../../lib/model/moves';
 import { loadSnapshot } from '../../lib/snapshot';
@@ -41,7 +41,7 @@ export function useRailCounts(): { moves: number; open: number; red: number } {
   });
   const all = useQuery({ ...q.pulls({ repo }), enabled: false });
   const heads = useQuery({ ...q.heads(repo), enabled: ready, retry: false });
-  const newest = all.dataUpdatedAt > mine.dataUpdatedAt ? all.data : (mine.data ?? all.data);
+  const newest = pullsAt(all) > pullsAt(mine) ? all.data : (mine.data ?? all.data);
   return {
     moves: newest && me ? myMoves(newest.items.filter((p) => p.author === me)) : 0,
     open: newest?.counts.total ?? 0,

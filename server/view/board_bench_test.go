@@ -80,14 +80,17 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 			if n >= open {
 				pull.State = model.PullMerged
 			}
-			saved, err := st.PullSave(repo, pull, 0)
-			require.NoError(b, err)
-			require.True(b, saved)
 			p := &model.Pipeline{
 				RepoID: repo.ID, Event: model.EventPull, Branch: "main", Commit: head, PullRequest: fmt.Sprint(n + 1),
 				Status: model.StatusFailure, Created: now, Started: now, Finished: now, Message: "a change",
 			}
 			require.NoError(b, st.CreatePipeline(p))
+			_, is, err := st.PullApply(repo, pull.Number, 0, func(row *model.Pull) bool {
+				*row = *pull
+				return true
+			}, nil)
+			require.NoError(b, err)
+			require.NotNil(b, is)
 			if n >= open {
 				continue
 			}

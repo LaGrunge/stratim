@@ -80,11 +80,18 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	if err != nil {
 		return failed(fmt.Errorf("cannot read the webhook kept: %w", err))
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/hook", bytes.NewReader(body))
+	request := func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/hook", bytes.NewReader(body))
+		if err == nil {
+			req.Header = d.Header
+		}
+		return req, err
+	}
+	req, err := request()
 	if err != nil {
 		return failed(err)
 	}
-	req.Header = d.Header
+	hooked := in.pullHook(repo, _forge, request)
 	repoFromForge, pipelineFromForge, err := _forge.Hook(ctx, req)
 	if err != nil {
 		if errors.Is(err, &types.ErrIgnoreEvent{}) {
@@ -106,13 +113,17 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	if repo.ForgeRemoteID != repoFromForge.ForgeRemoteID {
 		return failed(fmt.Errorf("the webhook is of another repo than %s, its token's", repo.FullName))
 	}
-	if pipelineFromForge.IsPullRequest() && in.pullChanged != nil {
+	switch {
+	case in.pulls == nil:
+	case pipelineFromForge.IsPullRequest() && !hooked:
 		// opened, pushed to, closed: whatever comes of the webhook
 		number, _ := strconv.ParseInt(model.PullRequestOf(pipelineFromForge.Event, pipelineFromForge.Ref), 10, 64)
-		in.pullChanged(model.PullAsk{
+		in.pulls.Changed(model.PullAsk{
 			RepoID: repo.ID, Number: number,
 			Closed: pipelineFromForge.Event == model.EventPullClosed, UpdatedAt: pipelineFromForge.PullUpdatedAt,
 		})
+	case pipelineFromForge.Event == model.EventPush:
+		in.pulls.BasePushed(repo, pipelineFromForge.Branch)
 	}
 	if repo.UserID == 0 {
 		return ignored("the repo has no owner")
@@ -170,6 +181,30 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		// the pipeline was stored and ended in error: its config, say
 		return result{state: model.DeliveryDone, pipeline: d.PipelineID}
 	}
+}
+
+// pullHook tells what the webhook tells of a pull request, before anything
+// else comes of it: its pipeline is of the row then, and no failure to make one
+// holds it back. It tells whether the forge does tell that; what fails is read
+// of the forge later, and does not hold back the pipeline.
+func (in *Inbox) pullHook(repo *model.Repo, f forge.Forge, request func() (*http.Request, error)) bool {
+	hooker, ok := f.(forge.PullRequestHooker)
+	if !ok || in.pulls == nil {
+		return false
+	}
+	req, err := request()
+	if err != nil {
+		return false
+	}
+	hook, err := hooker.PullRequestHook(req)
+	if err != nil {
+		log.Warn().Err(err).Str("repo", repo.FullName).Msg("webhook inbox: the forge cannot tell what a webhook tells of a pull request")
+		return false
+	}
+	if hook != nil {
+		in.pulls.Hooked(repo, hook)
+	}
+	return hook != nil
 }
 
 // lateAfter is how much later than sent a delivery is received for it to

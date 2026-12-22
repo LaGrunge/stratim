@@ -244,7 +244,9 @@ func (b *Board) take(ctx context.Context, sub *events.Subscription) {
 		b.mu.Lock()
 		if e, ok := b.repos[rec.Event.RepoID]; ok {
 			e.pulls.want++
-			e.heads.want++
+			if rec.Event.Type != events.PullUpdated {
+				e.heads.want++
+			}
 			b.dirty[rec.Event.RepoID] = true
 		}
 		if e, ok := b.trees[rec.Event.PipelineID]; ok {
