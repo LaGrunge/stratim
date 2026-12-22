@@ -48,47 +48,47 @@ func TestJudgeFlakes(t *testing.T) {
 	}{
 		"alone": {
 			[]string{"1<0 10+5: a- b+"},
-			[]string{"101 real 1 0 0"},
+			[]string{"101 real 0 0"},
 		},
 		"passed after": {
 			[]string{"1<0 10+5: a-", "2<0 20+5: a+"},
-			[]string{"101 flake 1 201 0"},
+			[]string{"101 flake 201 0"},
 		},
 		"passed before": {
 			[]string{"1<0 10+5: a+", "2<0 20+5: a-"},
-			[]string{"201 flake 2 101 0"},
+			[]string{"201 flake 101 0"},
 		},
 		"the first pass after is told, not one before nor a later one": {
 			[]string{"1<0 10+5: a+", "2<0 20+5: a-", "3<0 30+5: a-", "4<0 40+5: a+", "5<0 50+5: a+"},
-			[]string{"201 flake 2 401 0", "301 flake 3 401 0"},
+			[]string{"201 flake 401 0", "301 flake 401 0"},
 		},
 		"the last pass before": {
 			[]string{"1<0 10+5: a+", "2<0 20+5: a+", "3<0 30+5: a-"},
-			[]string{"301 flake 3 201 0"},
+			[]string{"301 flake 201 0"},
 		},
 		"by the time they started, not as they are given": {
 			[]string{"3<0 30+5: a+", "2<0 20+5: a+", "1<0 10+5: a-"},
-			[]string{"301 flake 1 201 0"},
+			[]string{"301 flake 201 0"},
 		},
 		"another step passed": {
 			[]string{"1<0 10+5: a- b+", "2<0 20+5: a- b+"},
-			[]string{"101 real 1 0 0", "201 real 2 0 0"},
+			[]string{"101 real 0 0", "201 real 0 0"},
 		},
 		"a restart that chased a flake": {
 			[]string{"1<0 10+5: a-", "2<1 20+7: a+"},
-			[]string{"101 flake 1 201 7"},
+			[]string{"101 flake 201 7"},
 		},
 		"the time of a restart is told by every step that failed": {
 			[]string{"1<0 10+5: a- b-", "2<1 20+7: a+ b+"},
-			[]string{"101 flake 1 201 7", "102 flake 1 202 7"},
+			[]string{"101 flake 201 7", "102 flake 202 7"},
 		},
 		"another push of the same code is no restart": {
 			[]string{"1<0 10+5: a-", "2<0 20+7: a+"},
-			[]string{"101 flake 1 201 0"},
+			[]string{"101 flake 201 0"},
 		},
 		"a restart that fixed a flake and hit a real failure": {
 			[]string{"1<0 10+5: a- b-", "2<1 20+7: a+ b-"},
-			[]string{"101 flake 1 201 0", "102 real 1 0 0", "202 real 2 0 0"},
+			[]string{"101 flake 201 0", "102 real 0 0", "202 real 0 0"},
 		},
 		"of a run that did not fail": {
 			[]string{"1<0 10+5: a+", "2<1 20+7: a+"},
@@ -96,25 +96,25 @@ func TestJudgeFlakes(t *testing.T) {
 		},
 		"a restart of a restart, each for the one before": {
 			[]string{"1<0 10+5: a-", "2<1 20+7: a-", "3<2 30+9: a+"},
-			[]string{"101 flake 1 301 7", "201 flake 2 301 9"},
+			[]string{"101 flake 301 7", "201 flake 301 9"},
 		},
 		"two restarts of one pipeline": {
 			[]string{"1<0 10+5: a-", "2<1 20+7: a+", "3<1 30+9: a+"},
-			[]string{"101 flake 1 201 16"},
+			[]string{"101 flake 201 16"},
 		},
 		"a restart of a run that is not one of these": {
 			[]string{"1<0 10+5: a-", "3<2 30+9: a+"},
-			[]string{"101 flake 1 201 0"},
+			[]string{"101 flake 201 0"},
 		},
 		"a restart of one chain chased nothing of another": {
 			[]string{"1<0 10+5: a-", "2<0 20+5: a-", "3<1 30+9: a+"},
-			[]string{"101 flake 1 301 9", "201 flake 2 301 0"},
+			[]string{"101 flake 301 9", "201 flake 301 0"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
 			for id, v := range JudgeFlakes(flakeRuns(t, tt.runs...)) {
-				got = append(got, fmt.Sprintf("%d %s %d %d %d", id, v.Outcome, v.Run, v.Passed, v.LostS))
+				got = append(got, fmt.Sprintf("%d %s %d %d", id, v.Outcome, v.Passed, v.LostS))
 				assert.Equal(t, v.Passed/100, v.PassedRun)
 			}
 			assert.ElementsMatch(t, tt.want, got)

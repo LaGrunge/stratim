@@ -124,20 +124,21 @@ func TestRepoDeleteCounted(t *testing.T) {
 	assert.GreaterOrEqual(t, deleted, 3, "in batches")
 }
 
-// beforeRepoGoes calls do once, as the row of a repo is about to be deleted.
-type beforeRepoGoes struct {
+// atSQL calls do once, before a statement that matches.
+type atSQL struct {
+	sql  *regexp.Regexp
 	once sync.Once
 	do   func()
 }
 
-func (b *beforeRepoGoes) BeforeProcess(h *contexts.ContextHook) (context.Context, error) {
-	if regexp.MustCompile("(?i)^DELETE FROM .?repos").MatchString(h.SQL) {
-		b.once.Do(b.do)
+func (a *atSQL) BeforeProcess(h *contexts.ContextHook) (context.Context, error) {
+	if a.sql.MatchString(h.SQL) {
+		a.once.Do(a.do)
 	}
 	return h.Ctx, nil
 }
 
-func (b *beforeRepoGoes) AfterProcess(*contexts.ContextHook) error { return nil }
+func (a *atSQL) AfterProcess(*contexts.ContextHook) error { return nil }
 
 // What another server counts of a repo while the first rows of it are deleted
 // goes with the repo.
@@ -145,7 +146,7 @@ func TestRepoDeleteCountedMeanwhile(t *testing.T) {
 	servers := statsServers(t)
 	gone := countedRepo(t, servers[0], "gone", false)
 	counted := false
-	servers[0].engine.AddHook(&beforeRepoGoes{do: func() {
+	servers[0].engine.AddHook(&atSQL{sql: regexp.MustCompile("(?i)^DELETE FROM .?repos"), do: func() {
 		added, err := servers[1].FlakesAdd(t.Context(), flakeRunOf(gone.ID, gone.ID*1_000_000+500_000, "build", "c", "test- lint+"))
 		assert.NoError(t, err)
 		_, err = servers[1].StatsAdd(t.Context(), &model.StatsPipeline{RepoID: gone.ID, Day: model.DaySeconds, PipelineID: 1}, nil)
@@ -154,6 +155,32 @@ func TestRepoDeleteCountedMeanwhile(t *testing.T) {
 	}})
 	require.NoError(t, servers[0].DeleteRepo(gone))
 	require.True(t, counted)
+	assert.Empty(t, countedRows(t, servers[0], gone.ID))
+}
+
+// A run being kept, its steps found, while the first rows of the repo are
+// deleted: what it writes after that goes too.
+func TestRepoDeleteWhileKeeping(t *testing.T) {
+	servers := statsServers(t)
+	if driver, _ := testDriverConfig(); driver == "sqlite3" {
+		t.Skip("sqlite has one writer")
+	}
+	gone := countedRepo(t, servers[0], "gone", false)
+	found, deleting := make(chan struct{}), make(chan struct{})
+	servers[1].engine.AddHook(&atSQL{sql: regexp.MustCompile("(?i)^INSERT INTO .?flake_workflows"), do: func() {
+		close(found)
+		<-deleting
+	}})
+	servers[0].engine.AddHook(&atSQL{sql: regexp.MustCompile("(?i)^DELETE FROM .?repos"), do: func() { close(deleting) }})
+	kept := make(chan error, 1)
+	go func() {
+		added, err := servers[1].FlakesAdd(t.Context(), flakeRunOf(gone.ID, gone.ID*1_000_000+500_000, "build", "c", "test- lint+"))
+		assert.True(t, added)
+		kept <- err
+	}()
+	<-found
+	require.NoError(t, servers[0].DeleteRepo(gone))
+	require.NoError(t, <-kept)
 	assert.Empty(t, countedRows(t, servers[0], gone.ID))
 }
 

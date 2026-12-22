@@ -2705,23 +2705,23 @@ func (_c *MockStore_FlakeRepoDays_Call) RunAndReturn(run func(repoIDs []int64, w
 }
 
 // FlakeRunsOf provides a mock function for the type MockStore
-func (_mock *MockStore) FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]int, error) {
+func (_mock *MockStore) FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]model.FlakeRunAt, error) {
 	ret := _mock.Called(failures)
 
 	if len(ret) == 0 {
 		panic("no return value specified for FlakeRunsOf")
 	}
 
-	var r0 map[int64]int
+	var r0 map[int64]model.FlakeRunAt
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) (map[int64]int, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) (map[int64]model.FlakeRunAt, error)); ok {
 		return returnFunc(failures)
 	}
-	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) map[int64]int); ok {
+	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) map[int64]model.FlakeRunAt); ok {
 		r0 = returnFunc(failures)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(map[int64]int)
+			r0 = ret.Get(0).(map[int64]model.FlakeRunAt)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func([]*model.FlakeFailure) error); ok {
@@ -2756,12 +2756,12 @@ func (_c *MockStore_FlakeRunsOf_Call) Run(run func(failures []*model.FlakeFailur
 	return _c
 }
 
-func (_c *MockStore_FlakeRunsOf_Call) Return(int64ToInt map[int64]int, err error) *MockStore_FlakeRunsOf_Call {
-	_c.Call.Return(int64ToInt, err)
+func (_c *MockStore_FlakeRunsOf_Call) Return(int64ToFlakeRunAt map[int64]model.FlakeRunAt, err error) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Return(int64ToFlakeRunAt, err)
 	return _c
 }
 
-func (_c *MockStore_FlakeRunsOf_Call) RunAndReturn(run func(failures []*model.FlakeFailure) (map[int64]int, error)) *MockStore_FlakeRunsOf_Call {
+func (_c *MockStore_FlakeRunsOf_Call) RunAndReturn(run func(failures []*model.FlakeFailure) (map[int64]model.FlakeRunAt, error)) *MockStore_FlakeRunsOf_Call {
 	_c.Call.Return(run)
 	return _c
 }

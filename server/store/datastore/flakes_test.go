@@ -229,13 +229,53 @@ func flakesJudged(group []*model.FlakeRun) map[int64]*model.FlakeVerdict {
 	}
 	verdicts := make(map[int64]*model.FlakeVerdict)
 	for id, j := range model.JudgeFlakes(runs) {
-		v := &model.FlakeVerdict{Outcome: j.Outcome, Run: j.Run, LostS: j.LostS}
+		v := &model.FlakeVerdict{Outcome: j.Outcome, LostS: j.LostS}
 		if in := byID[j.PassedRun]; in != nil {
 			v.PassedStepID, v.PassedFinished, v.PassedPipelineID, v.PassedNumber = j.Passed, finished[j.Passed], in.PipelineID, in.Number
 		}
 		verdicts[id] = v
 	}
 	return verdicts
+}
+
+// A run older than those kept, as the history has them, moves their place among
+// the runs on the code: that is told as it is read, and no failure is written
+// again for it.
+func TestFlakesAddOlder(t *testing.T) {
+	s := statsServers(t, flakesOnly...)[0]
+	repo := newStatsRepo(t, s, "r")
+	queries := CountQueries(t, s)
+	for _, run := range []*model.FlakeRun{
+		flakeRunOf(repo.ID, 9, "build", "c", "test+ lint- docs+"), flakeRunOf(repo.ID, 8, "build", "c", "test- lint- docs+"),
+		flakeRunOf(repo.ID, 7, "build", "c", "test- lint-"), flakeRunOf(repo.ID, 6, "build", "c", "test- lint- docs+"),
+		flakeRunOf(repo.ID, 5, "Build", "c", "test-"), flakeRunOf(repo.ID, 4, "build", "d", "test-"), flakeRunOf(repo.ID, 3, "build", "", "test-"),
+	} {
+		queries.Take()
+		_, err := s.FlakesAdd(t.Context(), run)
+		require.NoError(t, err)
+		var updated []int64
+		for _, sql := range queries.Take() {
+			if strings.HasPrefix(sql, "UPDATE") && strings.Contains(sql, "flake_failures") {
+				updated = append(updated, run.Workflow.WorkflowID)
+			}
+		}
+		of := 0
+		for _, step := range run.Steps {
+			if step.Failed && run.Workflow.Known {
+				of++
+			}
+		}
+		assert.Len(t, updated, of, "its own failures alone: run %d", run.Workflow.WorkflowID)
+	}
+	failures, err := s.FlakeFailuresOf(900, 901, 801, 800, 701, 700, 600, 500, 400, 300)
+	require.NoError(t, err)
+	at, err := s.FlakeRunsOf(failures)
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]model.FlakeRunAt{
+		901: {Run: 4, Runs: 4}, 801: {Run: 3, Runs: 4}, 701: {Run: 2, Runs: 4},
+		800: {Run: 3, Runs: 4}, 700: {Run: 2, Runs: 4}, 600: {Run: 1, Runs: 4},
+		500: {Run: 1, Runs: 1}, 400: {Run: 1, Runs: 1},
+	}, at)
 }
 
 // A pass after days makes the failure before a flake, on its own day.
@@ -270,7 +310,7 @@ func TestFlakesAddLatePass(t *testing.T) {
 	found, err := s.FlakeFailuresOf(100)
 	require.NoError(t, err)
 	require.Len(t, found, 1)
-	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
+	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
 
 	// its repo gone, nothing is left, nor kept
 	require.NoError(t, s.DeleteRepo(repo))

@@ -191,6 +191,9 @@ func (s storage) deleteRepo(sess *xorm.Session, repo *model.Repo) error {
 // statement deletes: the writes of the other repos go between.
 const countedBatch = 1000
 
+// seriesBatch are the steps whose runs are looked for at once.
+const seriesBatch = 100
+
 // deleteRepoRow deletes a repo and what is counted of it. Most of that goes
 // before, a batch at a time, each on its own unless sess is in a transaction.
 // Then the repo goes with the rest, both or none: its row is what a count of
@@ -214,31 +217,34 @@ func (s storage) deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
 		return err
 	}
-	return deleteCounted(sess, repoID)
+	if err := deleteCounted(sess, repoID); err != nil {
+		return err
+	}
+	// by them the runs of the steps are found: they go last, once no more can
+	// be kept
+	return deleteBatches[int64](sess, "flake_series", "id", builder.Eq{"repo_id": repoID})
 }
 
-// deleteCounted deletes the statistics and the flakes of a repo, countedBatch
-// rows at a time, each found by an index: a scan would lock the rows of the
-// other repos.
+// deleteCounted deletes the statistics and the flakes of a repo but its steps,
+// flake_series, countedBatch rows at a time, each found by an index: a scan
+// would lock the rows of the other repos.
 func deleteCounted(sess *xorm.Session, repoID int64) error {
-	// the runs of a step are found by it, and it goes last
-	for {
+	// the runs of a step are found by it
+	for after := int64(0); ; {
 		var series []int64
-		if err := sess.Table("flake_series").Where("repo_id = ?", repoID).Cols("id").Limit(1).Find(&series); err != nil {
+		if err := sess.Table("flake_series").Where("repo_id = ? AND id > ?", repoID, after).Asc("id").Cols("id").Limit(seriesBatch).Find(&series); err != nil {
 			return err
 		}
 		if len(series) == 0 {
 			break
 		}
-		if err := deleteBatches[int64](sess, "flake_steps", "step_id", builder.Eq{"series_id": series[0]}); err != nil {
+		if err := deleteBatches[int64](sess, "flake_steps", "step_id", builder.Eq{"series_id": series}); err != nil {
 			return err
 		}
 		if _, err := sess.In("series_id", series).Delete(new(model.FlakeDay)); err != nil {
 			return err
 		}
-		if _, err := sess.In("id", series).Delete(new(model.FlakeSeries)); err != nil {
-			return err
-		}
+		after = series[len(series)-1]
 	}
 	repo := builder.Eq{"repo_id": repoID}
 	for _, table := range []struct{ name, key string }{{"flake_failures", "step_id"}, {"flake_workflows", "workflow_id"}, {"flake_left", "day"}} {

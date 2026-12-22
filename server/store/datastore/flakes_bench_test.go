@@ -104,7 +104,7 @@ func flakesBenchStore(b *testing.B) (*storage, *model.User, []int64) {
 								StepID: step, RepoID: repo.ID, Day: day, SeriesID: kept.SeriesID, WorkflowID: run.WorkflowID, PipelineID: id, Number: id, Event: run.Event,
 								PullRequest: run.PullRequest, Branch: "main", Commit: code[:40], Finished: kept.Finished,
 							}
-							f.Outcome, f.Run = model.FlakeOutcomeReal, 1
+							f.Outcome = model.FlakeOutcomeReal
 							sums[of].Real++
 							if random.IntN(3) == 0 {
 								f.Outcome, f.PassedStepID, f.PassedPipelineID, f.PassedNumber = model.FlakeOutcomeFlake, step+1, id, id
@@ -224,8 +224,13 @@ func BenchmarkFlakes(b *testing.B) {
 // which flake, on one code, as a branch nobody pushes to makes them each night: last-ms is how long
 // the last hundred took, each.
 func BenchmarkFlakesOneCode(b *testing.B) {
-	for _, runs := range []int64{1000, 5000} {
-		b.Run(fmt.Sprint(runs), func(b *testing.B) {
+	for _, bench := range []struct {
+		name string
+		runs int64
+		old  bool // the last to run is kept first, as the history has them
+	}{{"1000", 1000, false}, {"5000", 5000, false}, {"history-1000", 1000, true}, {"history-5000", 5000, true}} {
+		runs := bench.runs
+		b.Run(bench.name, func(b *testing.B) {
 			s, closer := newTestStore(b, statsTables...)
 			defer closer()
 			repo := &model.Repo{UserID: 1, ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r", IsActive: true}
@@ -233,7 +238,11 @@ func BenchmarkFlakesOneCode(b *testing.B) {
 			random := rand.New(rand.NewPCG(3, 3))
 			var last time.Duration
 			b.ResetTimer()
-			for id := int64(1); id <= runs; id++ {
+			for n := int64(1); n <= runs; n++ {
+				id := n
+				if bench.old {
+					id = runs + 1 - n
+				}
 				var steps strings.Builder
 				for i := range 35 {
 					end := "+"
@@ -247,7 +256,7 @@ func BenchmarkFlakesOneCode(b *testing.B) {
 				start := time.Now()
 				_, err := s.FlakesAdd(b.Context(), run)
 				require.NoError(b, err)
-				if id > runs-100 {
+				if n > runs-100 {
 					last += time.Since(start)
 				}
 			}
