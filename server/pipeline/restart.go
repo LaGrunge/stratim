@@ -315,7 +315,7 @@ func rerunRows(old []ranWorkflow, later map[string][]*model.Workflow, items []*b
 		if _, ok := keys[wf.key()]; !ok {
 			continue
 		}
-		if wf.ID != 0 {
+		if wf.ID != 0 && !wf.Gone {
 			rows[wf.ID] = wf.SupersededBy
 		}
 		for _, run := range later[wf.key()] {

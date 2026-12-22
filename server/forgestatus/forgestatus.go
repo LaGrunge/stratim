@@ -467,11 +467,11 @@ func refusedForAuth(err error) bool {
 	return ok && statusErr.Auth
 }
 
-// supersededNow tells whether a workflow that did not pass was restarted in
+// supersededNow tells whether a workflow that ended was restarted in
 // another pipeline since it was read: the requests before it may have taken
 // long. One that cannot be read is sent.
 func (s *Sender) supersededNow(w *model.Workflow) bool {
-	if !w.State.IsDone() || w.State == model.StatusSuccess {
+	if !w.State.IsDone() {
 		return false
 	}
 	rows, err := s.store.WorkflowsByID(w.ID)

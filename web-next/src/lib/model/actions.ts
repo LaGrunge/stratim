@@ -56,7 +56,8 @@ export function restartOffer(
  */
 export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workflows' | 'reused'>): number {
   if (p.trigger === 'deployment' || p.workflows.some((w) => w.superseded_by)) return 0;
-  const failed = (w: { status: string }) => w.status === 'failure' || w.status === 'error' || w.status === 'timeout';
+  // as the server counts them: model.StatusValue.IsFailure
+  const failed = (w: { status: string }) => ['failure', 'error', 'timeout', 'killed'].includes(w.status);
   return p.workflows.filter(failed).length + (p.reused ?? []).filter((r) => !r.awaits_rerun && failed(r)).length;
 }
 

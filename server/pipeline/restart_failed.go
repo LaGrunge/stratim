@@ -50,6 +50,8 @@ type ranWorkflow struct {
 	// workflow.
 	AwaitsRerun  bool
 	SupersededBy int64
+	// Gone: it was deleted with its pipeline.
+	Gone bool
 }
 
 func (w ranWorkflow) key() string {
@@ -65,8 +67,8 @@ func (w ranWorkflow) reused() *model.ReusedWorkflow {
 
 // effectiveWorkflows returns the workflows that make up the outcome of a
 // pipeline: its own workflows and, for a partial restart, the ones it took
-// over, which were recorded when it was created. Of those only the ones that
-// did not pass are read again, so deleting an earlier pipeline of a restart
+// over, which were recorded when it was created. Their states are read again
+// only of those not ended then, so deleting an earlier pipeline of a restart
 // chain changes nothing once it ended.
 func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWorkflow, error) {
 	workflows, err := _store.WorkflowList(pipeline)
@@ -90,15 +92,15 @@ func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWork
 	if err != nil {
 		return nil, err
 	}
-	// a workflow that did not pass may have been restarted since
-	var notPassed []int64
+	// each may have been restarted since, one that passed too, as a dependent
+	var ended []int64
 	for _, r := range taken.workflows {
-		if _, ok := taken.supersededBy[r.WorkflowID]; !ok && r.State != model.StatusSuccess && r.WorkflowID != 0 {
-			notPassed = append(notPassed, r.WorkflowID)
+		if _, ok := taken.supersededBy[r.WorkflowID]; !ok && r.WorkflowID != 0 {
+			ended = append(ended, r.WorkflowID)
 		}
 	}
-	if len(notPassed) > 0 {
-		rows, err := _store.WorkflowsByID(notPassed...)
+	if len(ended) > 0 {
+		rows, err := _store.WorkflowsByID(ended...)
 		if err != nil {
 			return nil, err
 		}
@@ -107,11 +109,12 @@ func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWork
 		}
 	}
 	for _, r := range taken.workflows {
+		supersededBy, exists := taken.supersededBy[r.WorkflowID]
 		w := ranWorkflow{
 			ID: r.WorkflowID, Name: r.Name, Environ: r.Environ, AxisID: r.AxisID,
 			State: r.State, PipelineNumber: r.PipelineNumber,
 			Live: taken.live[r.WorkflowID], AwaitsRerun: r.AwaitsRerun,
-			SupersededBy: taken.supersededBy[r.WorkflowID],
+			SupersededBy: supersededBy, Gone: !exists,
 		}
 		if _, ok := covered[w.key()]; ok {
 			continue
@@ -401,7 +404,8 @@ func skipDoomed(old []ranWorkflow, byKey map[string]ranWorkflow, items []*builde
 					}
 					o = byKey[o.key()]
 					found = true
-					known = known && !o.Live && o.State.IsDone()
+					// one of another pipeline is not what its queue waits for
+					known = known && !o.Live && o.State.IsDone() && o.PipelineNumber == wf.PipelineNumber
 					task.DepStatus[o.key()] = o.State
 				}
 				known = known && found

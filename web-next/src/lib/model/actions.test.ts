@@ -62,6 +62,7 @@ describe('header actions', () => {
     const taken = (...r: ReturnType<typeof reused>[]) =>
       restartableWorkflows({ trigger: 'push', workflows: [wf('running')], reused: r });
     expect(taken(reused('failure'))).toBe(1);
+    expect(taken(reused('killed'))).toBe(1);
     expect(taken(reused('running'), reused('failure', true))).toBe(0);
     expect(restartOffer('running', 1, 2, 1)).toBe('failed');
     expect(restartOffer('running', 1, 2, 0)).toBeUndefined();

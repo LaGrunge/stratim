@@ -433,6 +433,19 @@ func TestPipelineReused(t *testing.T) {
 	}
 	assert.True(t, write(model.StatusRunning, store.PipelineReusedUpdate))
 	assert.Equal(t, model.StatusRunning, state())
+	// of two ends at once, the one that read less does not take the other back
+	both := func(x, y model.StatusValue) *model.Pipeline {
+		return &model.Pipeline{ID: p.ID, ReusedWorkflows: []*model.ReusedWorkflow{{WorkflowID: 1, State: x}, {WorkflowID: 2, State: y}}}
+	}
+	for _, c := range []*model.Pipeline{both(model.StatusSuccess, model.StatusFailure), both(model.StatusSuccess, model.StatusRunning)} {
+		won, err := store.PipelineReusedUpdate(c)
+		require.NoError(t, err)
+		assert.True(t, won)
+	}
+	got, err := store.GetPipeline(p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.StatusFailure, got.ReusedWorkflows[1].State)
+
 	assert.True(t, write(model.StatusSuccess, store.PipelineFinish))
 	assert.Equal(t, model.StatusSuccess, state())
 	assert.False(t, write(model.StatusFailure, store.PipelineReusedUpdate))

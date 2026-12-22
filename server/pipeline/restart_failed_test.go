@@ -149,6 +149,21 @@ func TestPlanRestart(t *testing.T) {
 			reused: []string{"b"},
 		},
 		{
+			name: "a pending one whose dependency passed since in another pipeline still runs where it is",
+			old: []ranWorkflow{
+				{ID: 1, Name: "a", State: model.StatusSuccess, PipelineNumber: 2},
+				{ID: 2, Name: "x", State: model.StatusFailure, PipelineNumber: 2},
+				{ID: 3, Name: "notify", State: model.StatusPending, PipelineNumber: 1, Live: true},
+			},
+			items: func() []*builder.Item {
+				notify := item("notify", nil, "a")
+				notify.RunsOn = []string{"failure"}
+				return []*builder.Item{item("a", nil), item("x", nil), notify}
+			}(),
+			rerun:  []string{"x"},
+			reused: []string{"a", "notify"},
+		},
+		{
 			name: "a dependent of a failed and a live workflow awaits its rerun, and so do its own",
 			old: []ranWorkflow{
 				old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning),
@@ -382,8 +397,16 @@ func TestEffectiveWorkflows(t *testing.T) {
 		{ID: 20, Name: "test", State: model.StatusFailure},
 	}, nil)
 
+	s.On("WorkflowsByID", []int64{1, 11, 2}).Return(map[int64]*model.Workflow{11: {ID: 11, SupersededBy: 9}, 2: {ID: 2}}, nil)
+
 	effective, err := effectiveWorkflows(s, partial)
 	require.NoError(t, err)
+	for _, wf := range effective {
+		assert.Equal(t, wf.ID == 1, wf.Gone, "%d: build was deleted with its pipeline", wf.ID)
+		assert.Equal(t, wf.ID == 11, wf.SupersededBy == 9, "%d: one that passed may be restarted too", wf.ID)
+	}
+	assert.Equal(t, map[int64]int64{20: 0, 11: 9},
+		rerunRows(effective, nil, []*builder.Item{item("build", nil), item("lint", nil), item("test", nil)}))
 
 	got := make(map[int64]int64)
 	for _, wf := range effective {

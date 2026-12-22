@@ -290,7 +290,8 @@ type Store interface {
 	// ended: only their ids, numbers, statuses and reused workflows.
 	RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, error)
 	// PipelineReusedUpdate writes the workflows a pipeline took over if it
-	// still is pending or running, or was canceled.
+	// still is pending or running, or was canceled; one stored as ended stays
+	// so.
 	PipelineReusedUpdate(*model.Pipeline) (bool, error)
 	// PipelineCancel writes a pipeline's cancel (status, finished,
 	// cancel_info) if it still is pending, running or blocked: of two

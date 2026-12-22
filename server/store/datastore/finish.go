@@ -15,6 +15,8 @@
 package datastore
 
 import (
+	"slices"
+
 	"xorm.io/builder"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -73,7 +75,49 @@ func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
 }
 
 func (s storage) PipelineReusedUpdate(pipeline *model.Pipeline) (bool, error) {
-	return s.conditionalUpdate(pipeline.ID, "status", takingOver, pipeline, "reused_workflows")
+	written := false
+	err := retryWrite(func() error {
+		written = false
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		// locks the row before it is read, on every database: of two writers at
+		// once, the second reads what the first wrote
+		if _, err := sess.Exec("UPDATE pipelines SET status = status WHERE id = ?", pipeline.ID); err != nil {
+			return lockErr(err)
+		}
+		stored := new(model.Pipeline)
+		found, err := sess.ID(pipeline.ID).In("status", takingOver).Cols("id", "reused_workflows").Get(stored)
+		if err != nil {
+			return lockErr(err)
+		}
+		if !found {
+			return nil
+		}
+		ended := make(map[int64]*model.ReusedWorkflow)
+		for _, r := range stored.ReusedWorkflows {
+			if r.State.IsDone() && r.WorkflowID != 0 {
+				ended[r.WorkflowID] = r
+			}
+		}
+		merged := slices.Clone(pipeline.ReusedWorkflows)
+		for i, r := range merged {
+			if e := ended[r.WorkflowID]; e != nil && !r.State.IsDone() {
+				merged[i] = e
+			}
+		}
+		if _, err := sess.ID(pipeline.ID).Cols("reused_workflows").Update(&model.Pipeline{ReusedWorkflows: merged}); err != nil {
+			return lockErr(err)
+		}
+		if err := sess.Commit(); err != nil {
+			return lockErr(err)
+		}
+		written = true
+		return nil
+	})
+	return written, err
 }
 
 // takingOver are the statuses of a pipeline that may have taken over a
