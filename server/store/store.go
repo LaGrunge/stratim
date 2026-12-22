@@ -513,6 +513,9 @@ type FlakesStore interface {
 	// FlakeFailuresOf are the failures of the steps with the ids, the last
 	// first.
 	FlakeFailuresOf(stepIDs ...int64) ([]*model.FlakeFailure, error)
+	// FlakeRunsOf counts the runs of the step of each failure on its code, by
+	// step id: none if that is not known.
+	FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]int, error)
 	// FlakeStepsLast are the last runs of the step, at most limit, the last
 	// first.
 	FlakeStepsLast(seriesID int64, manual bool, limit int) ([]*model.FlakeStepRun, error)

@@ -103,7 +103,7 @@ func flakesBenchStore(b *testing.B) (*storage, *model.User, []int64) {
 								StepID: step, RepoID: repo.ID, Day: day, SeriesID: kept.SeriesID, WorkflowID: run.WorkflowID, PipelineID: id, Number: id, Event: run.Event,
 								PullRequest: run.PullRequest, Branch: "main", Commit: code[:40], Finished: kept.Finished,
 							}
-							f.Outcome, f.Run, f.Runs = model.FlakeOutcomeReal, 1, 2
+							f.Outcome, f.Run = model.FlakeOutcomeReal, 1
 							sums[of].Real++
 							if random.IntN(3) == 0 {
 								f.Outcome, f.PassedStepID, f.PassedPipelineID, f.PassedNumber = model.FlakeOutcomeFlake, step+1, id, id
@@ -137,7 +137,11 @@ func flakesBenchStore(b *testing.B) (*storage, *model.User, []int64) {
 	insertAll(b, s, pipelines, batch)
 	insertAll(b, s, causes, batch)
 	if driver, _ := testDriverConfig(); driver != "sqlite3" {
-		_, err := s.engine.Exec("ANALYZE TABLE flake_steps, flake_failures, flake_workflows, flake_days")
+		analyze := "ANALYZE TABLE "
+		if driver == "postgres" {
+			analyze = "ANALYZE "
+		}
+		_, err := s.engine.Exec(analyze + "flake_steps, flake_failures, flake_workflows, flake_days")
 		require.NoError(b, err)
 		s.engine.SetMaxOpenConns(8) // the one in memory has one connection
 		s.engine.SetMaxIdleConns(8)

@@ -164,7 +164,7 @@ func flakesTold(runs []*model.FlakeRun) flakesRows {
 	for _, group := range groups {
 		verdicts := make(map[int64]*model.FlakeVerdict)
 		if group[0].Workflow.Known {
-			verdicts = model.JudgeFlakes(slices.Clone(group))
+			verdicts = flakesJudged(group)
 		}
 		for _, run := range group {
 			for _, s := range run.Steps {
@@ -211,6 +211,31 @@ func flakesTold(runs []*model.FlakeRun) flakesRows {
 	return r
 }
 
+// flakesJudged are the verdicts of the runs of one code, which TestJudgeFlakes
+// tells to be right.
+func flakesJudged(group []*model.FlakeRun) map[int64]*model.FlakeVerdict {
+	var runs []model.JudgedRun[string]
+	byID, finished := make(map[int64]*model.FlakeWorkflow), make(map[int64]int64)
+	for _, r := range group {
+		w := r.Workflow
+		run := model.JudgedRun[string]{ID: w.WorkflowID, Number: w.Number, Parent: w.Parent, Started: w.Started, TookS: w.Finished - w.Started}
+		for _, s := range r.Steps {
+			run.Results = append(run.Results, model.JudgedResult[string]{Of: s.Series.Step, ID: s.StepID, Failed: s.Failed})
+			finished[s.StepID] = s.Finished
+		}
+		runs, byID[w.WorkflowID] = append(runs, run), w
+	}
+	verdicts := make(map[int64]*model.FlakeVerdict)
+	for id, j := range model.JudgeFlakes(runs) {
+		v := &model.FlakeVerdict{Outcome: j.Outcome, Run: j.Run, LostS: j.LostS}
+		if in := byID[j.PassedRun]; in != nil {
+			v.PassedStepID, v.PassedFinished, v.PassedPipelineID, v.PassedNumber = j.Passed, finished[j.Passed], in.PipelineID, in.Number
+		}
+		verdicts[id] = v
+	}
+	return verdicts
+}
+
 // A pass after days makes the failure before a flake, on its own day.
 func TestFlakesAddLatePass(t *testing.T) {
 	s := statsServers(t)[0]
@@ -243,7 +268,7 @@ func TestFlakesAddLatePass(t *testing.T) {
 	found, err := s.FlakeFailuresOf(100)
 	require.NoError(t, err)
 	require.Len(t, found, 1)
-	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, Runs: 2, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
+	assert.Equal(t, model.FlakeVerdict{Outcome: model.FlakeOutcomeFlake, Run: 1, PassedStepID: 400, PassedPipelineID: 4, PassedNumber: 4, PassedFinished: found[0].PassedFinished, LostS: 5}, found[0].FlakeVerdict)
 
 	// its repo gone, nothing is left, nor kept
 	require.NoError(t, s.DeleteRepo(repo))
@@ -332,6 +357,9 @@ func flakesSeeded(t *testing.T, s *storage, column string, since int64) []*model
 				if st.PPID != w.PID || st.Type == model.StepTypeService || st.State != model.StatusSuccess && !summary.Failed(st.State) {
 					continue
 				}
+				if st.State == model.StatusSuccess && w.State == model.StatusKilled && st.Finished == w.Finished {
+					continue // it may have been killed
+				}
 				run.Steps = append(run.Steps, &model.FlakeStep{
 					StepID: st.ID, Day: run.Workflow.Day, Known: known, Failed: st.State != model.StatusSuccess, WorkflowID: w.ID, RepoID: p.RepoID,
 					Finished: cmp.Or(st.Finished, w.Finished),
@@ -344,13 +372,29 @@ func flakesSeeded(t *testing.T, s *storage, column string, since int64) []*model
 	return runs
 }
 
-// flakesSeed is statsSeed with the commit each workflow built, but for some.
+// flakesSeed is statsSeed with the commit each workflow built, but for some, and
+// the config of each pipeline, which no restart changed.
 func flakesSeed(t *testing.T, s *storage, days int64) {
 	t.Helper()
 	statsSeed(t, s, days)
 	var workflows []*model.Workflow
 	require.NoError(t, s.engine.Where("started > 0").Find(&workflows))
 	random := rand.New(rand.NewPCG(9, 9))
+	var pipelines []*model.Pipeline
+	require.NoError(t, s.engine.Cols("id", "repo_id").Find(&pipelines))
+	links, configs := make([]*model.PipelineConfig, 0, len(pipelines)), make(map[int64]*model.Config)
+	for _, p := range pipelines {
+		if configs[p.RepoID] == nil {
+			config, err := s.ConfigPersist(&model.Config{RepoID: p.RepoID, Name: "build", Data: []byte("steps: []")})
+			require.NoError(t, err)
+			configs[p.RepoID] = config
+		}
+		links = append(links, &model.PipelineConfig{PipelineID: p.ID, ConfigID: configs[p.RepoID].ID})
+	}
+	for batch := range slices.Chunk(links, 200) {
+		_, err := s.engine.Insert(batch)
+		require.NoError(t, err)
+	}
 	for _, w := range workflows {
 		w.BuiltCommit = []string{strings.Repeat("a", 40), strings.Repeat("b", 40), model.BuiltCommitUnknown}[random.IntN(3)]
 		_, err := s.engine.ID(w.ID).Cols("built_commit").Update(w)
@@ -411,6 +455,13 @@ func TestFlakesHistoryAlone(t *testing.T) {
 	since := model.StatsDayOf(time.Now().Unix()) - model.FlakesHistoryDays*model.DaySeconds
 	want := flakesTold(endedWholeOf(t, s, flakesSeeded(t, s, "created", since)))
 	require.Greater(t, want.Workflows, int64(300))
+	flaked := 0
+	for _, f := range want.Failures {
+		if strings.Contains(f, "Outcome:flake") {
+			flaked++
+		}
+	}
+	require.Greater(t, flaked, 25, "the restarts nobody changed are compared")
 	runner := flakesRunners(t, s)[0]
 	for range 2 {
 		_, err := runner.Enqueue(flakes.KindHistory, "history", struct{}{}, 0)

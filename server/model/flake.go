@@ -15,7 +15,6 @@
 package model
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -23,8 +22,9 @@ import (
 )
 
 // A flake is a step that failed on code it also passed on, before or after:
-// another run of its workflow of the same BuiltCode. What did not end by
-// itself, killed or canceled, neither failed nor passed.
+// another run of its workflow of the same BuiltCode, under the same conditions
+// (FlakeRunKey). What did not end by itself, killed or canceled, neither failed
+// nor passed.
 
 const (
 	// FlakesHistory names the Backfill that keeps the outcomes of the steps
@@ -63,14 +63,17 @@ type FlakeWorkflow struct {
 	NameHash string `xorm:"INDEX(flake_workflows_day) VARCHAR(32) 'name_hash'"`
 	// Verdicts are how many of its steps failed or passed.
 	Verdicts int `xorm:"INDEX(flake_workflows_day) 'verdicts'"`
-	// Known: Code, the BuiltCode, is known.
+	// Known: Code, the BuiltCode, is known, and so are the conditions it ran
+	// under.
 	Known      bool   `xorm:"INDEX(flake_workflows_day) 'known'"`
 	PipelineID int64  `xorm:"INDEX(flake_workflows_day) 'pipeline_id'"`
 	Code       string `xorm:"INDEX(flake_workflows_code) VARCHAR(64) 'code'"`
-	// KeyHash is the hash of the name and the matrix values.
+	// KeyHash is the FlakeRunKey: the runs with the same one, on the same Code,
+	// are compared.
 	KeyHash string `xorm:"INDEX(flake_workflows_code) VARCHAR(32) 'key_hash'"`
 	Number  int64  `xorm:"'number'"`
-	// Parent is the number of the pipeline its pipeline restarts, 0 if none.
+	// Parent is the number of the pipeline with the run of the workflow that
+	// this one is a restart of, 0 if none.
 	Parent      int64        `xorm:"'parent'"`
 	Event       WebhookEvent `xorm:"VARCHAR(50) 'event'"`
 	PullRequest string       `xorm:"VARCHAR(50) 'pull_request'"`
@@ -122,10 +125,9 @@ func (FlakeStep) TableName() string { return "flake_steps" }
 // failed.
 type FlakeVerdict struct {
 	Outcome FlakeOutcome `xorm:"INDEX(flake_failures_repo) VARCHAR(16) 'outcome'"`
-	// Run is which of the Runs of the step on the code it was, from 1; both 0
-	// when the code is not known.
-	Run  int `xorm:"'run'"`
-	Runs int `xorm:"'runs'"`
+	// Run is which of the runs of the step on the code it was, from 1; 0 when
+	// the code is not known.
+	Run int `xorm:"'run'"`
 	// PassedStepID is the step that passed on the code, in the pipeline
 	// PassedPipelineID: the first one after it, else the last before.
 	PassedStepID     int64 `xorm:"'passed_step_id'"`
@@ -276,90 +278,16 @@ func FlakeKeyHash(workflow string, matrix map[string]string, step ...string) str
 	return statsHash(strings.Join(names, " "))
 }
 
+// FlakeRunKey is the KeyHash of a run of a workflow with the values of its
+// matrix, under the conditions told: any text that two runs share only if
+// nobody changed what they were asked to do.
+func FlakeRunKey(workflow string, matrix map[string]string, conditions string) string {
+	return statsHash(FlakeKeyHash(workflow, matrix) + " " + strconv.Quote(conditions))
+}
+
 // FlakeRun is a run of a workflow with those of its steps that failed or
 // passed.
 type FlakeRun struct {
 	Workflow *FlakeWorkflow
 	Steps    []*FlakeStep
-}
-
-// failed are the steps of the run that failed.
-func (r *FlakeRun) failed() []*FlakeStep {
-	var failed []*FlakeStep
-	for _, s := range r.Steps {
-		if s.Failed {
-			failed = append(failed, s)
-		}
-	}
-	return failed
-}
-
-// JudgeFlakes tells of each step that failed in the runs, which are all those
-// of a workflow, with the same matrix values, on the same code, what it was:
-// by step id. The runs are sorted by when they started.
-func JudgeFlakes(runs []*FlakeRun) map[int64]*FlakeVerdict {
-	slices.SortFunc(runs, func(a, b *FlakeRun) int {
-		return cmp.Or(cmp.Compare(a.Workflow.Started, b.Workflow.Started), cmp.Compare(a.Workflow.WorkflowID, b.Workflow.WorkflowID))
-	})
-	type stepRun struct {
-		*FlakeStep
-		in *FlakeWorkflow
-	}
-	bySeries := make(map[int64][]stepRun)
-	for _, r := range runs {
-		for _, s := range r.Steps {
-			bySeries[s.SeriesID] = append(bySeries[s.SeriesID], stepRun{s, r.Workflow})
-		}
-	}
-	verdicts := make(map[int64]*FlakeVerdict)
-	for _, steps := range bySeries {
-		passed := -1 // the last pass so far
-		var waiting []*FlakeVerdict
-		for i, s := range steps {
-			if s.Failed {
-				v := &FlakeVerdict{Outcome: FlakeOutcomeReal, Run: i + 1, Runs: len(steps)}
-				if passed >= 0 {
-					v.passedBy(steps[passed].FlakeStep, steps[passed].in)
-				}
-				verdicts[s.StepID] = v
-				waiting = append(waiting, v)
-				continue
-			}
-			passed = i
-			for _, v := range waiting {
-				v.passedBy(s.FlakeStep, s.in)
-			}
-			waiting = nil
-		}
-	}
-
-	onlyFlakes := func(failed []*FlakeStep) bool {
-		return !slices.ContainsFunc(failed, func(s *FlakeStep) bool { return verdicts[s.StepID].Outcome != FlakeOutcomeFlake })
-	}
-	for i, r := range runs {
-		if i == 0 || r.Workflow.Parent == 0 || !onlyFlakes(r.failed()) {
-			continue
-		}
-		// the run it was made for is that of the pipeline restarted; a restart
-		// of the failed workflows may be of one that took this one over
-		of := runs[i-1]
-		for _, before := range runs[:i] {
-			if before.Workflow.Number == r.Workflow.Parent {
-				of = before
-			}
-		}
-		failed := of.failed()
-		if !onlyFlakes(failed) {
-			continue
-		}
-		for _, s := range failed {
-			verdicts[s.StepID].LostS += max(r.Workflow.Finished-r.Workflow.Started, 0)
-		}
-	}
-	return verdicts
-}
-
-func (v *FlakeVerdict) passedBy(s *FlakeStep, in *FlakeWorkflow) {
-	v.Outcome, v.PassedStepID, v.PassedPipelineID = FlakeOutcomeFlake, s.StepID, in.PipelineID
-	v.PassedNumber, v.PassedFinished = in.Number, s.Finished
 }

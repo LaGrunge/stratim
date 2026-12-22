@@ -33,8 +33,9 @@ import (
 // user's repos runs, however many there are: the user; how far back was
 // counted; the user's repos, their newest pipelines and the permissions; the
 // flakes, the other failures, the workflows by day, the commits and the
-// pipelines not counted; the names of the steps and their days; the last flakes and their pipelines.
-const maxFlakesQueries = 15
+// pipelines not counted; the names of the steps and their days; the last flakes, their pipelines,
+// and how often each ran on its code: the codes, and their runs.
+const maxFlakesQueries = 17
 
 // flakeRun is a run of a workflow, by default of a push of the code c to main
 // of the user's repo, days before today: its steps are told as "name+ name-".
@@ -176,8 +177,8 @@ func TestFlakesV2(t *testing.T) {
 	assert.Equal(t, view.FlakeFailureView{
 		FlakyStepID: test.ID, RepoID: env.mine.ID, Repo: "me/mine", Workflow: "build", Name: "test", Outcome: "flake", FailedAt: "2026-12-01T00:01:42Z",
 		Trigger: "pull_request", PullRequest: "8", Branch: "main", Commit: strings.Repeat("ab", 20), Run: 1, Runs: 2,
-		Failed: view.FlakeRunRef{StepID: 301, PipelineID: 3, PipelineNumber: 3, URL: "https://ci.example.test/r/me/mine/p/3?step=301"},
-		Passed: &view.FlakeRunRef{StepID: 401, PipelineID: 4, PipelineNumber: 4, URL: "https://ci.example.test/r/me/mine/p/4?step=401"},
+		Failed:   view.FlakeRunRef{StepID: 301, PipelineID: 3, PipelineNumber: 3, URL: "https://ci.example.test/r/me/mine/p/3?step=301"},
+		Passed:   &view.FlakeRunRef{StepID: 401, PipelineID: 4, PipelineNumber: 4, URL: "https://ci.example.test/r/me/mine/p/4?step=401"},
 		PassedAt: "2026-12-02T00:01:43Z",
 	}, r.Latest[0])
 	assert.Equal(t, []int64{102, 101, 701}, []int64{r.Latest[1].Failed.StepID, r.Latest[2].Failed.StepID, r.Latest[3].Failed.StepID})
@@ -368,11 +369,11 @@ func TestFlakesV2Refused(t *testing.T) {
 		fmt.Sprintf("/flakes/steps/%d/failures", theirs):               http.StatusNotFound,
 		"/flakes/steps/99999":                                          http.StatusNotFound,
 		"/flakes/steps/x":                                              http.StatusBadRequest,
-		"/flakes?step=1001":                                           http.StatusNotFound,
-		"/flakes?step=99999":                                          http.StatusNotFound,
-		"/flakes?step=0":                                              http.StatusBadRequest,
-		"/flakes?step=101&repo=me/mine":                               http.StatusBadRequest,
-		"/flakes?step=101&workflow=build":                             http.StatusBadRequest,
+		"/flakes?step=1001":                                            http.StatusNotFound,
+		"/flakes?step=99999":                                           http.StatusNotFound,
+		"/flakes?step=0":                                               http.StatusBadRequest,
+		"/flakes?step=101&repo=me/mine":                                http.StatusBadRequest,
+		"/flakes?step=101&workflow=build":                              http.StatusBadRequest,
 		"/flakes?days=15":                                              http.StatusBadRequest,
 		"/flakes?manual=maybe":                                         http.StatusBadRequest,
 		fmt.Sprintf("/flakes/steps/%d?days=0", step):                   http.StatusBadRequest,
@@ -427,7 +428,7 @@ func TestFlakesV2Reads(t *testing.T) {
 	env.flaked(t, runs...)
 	all := ask("/api/v2/flakes")
 	assert.LessOrEqual(t, len(all), maxFlakesQueries, strings.Join(all, "\n"))
-	for path, most := range map[string]int{"": 13, "/brief": 19, "/failures": 9} {
+	for path, most := range map[string]int{"": 15, "/brief": 23, "/failures": 11} {
 		one := ask("/api/v2/flakes/steps/1" + path)
 		assert.LessOrEqual(t, len(one), most, strings.Join(one, "\n"))
 	}

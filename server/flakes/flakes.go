@@ -60,6 +60,7 @@ const (
 // Store is what the keeping needs of the store.
 type Store interface {
 	GetPipeline(id int64) (*model.Pipeline, error)
+	GetPipelineNumber(repo *model.Repo, number int64) (*model.Pipeline, error)
 	WorkflowGetTree(*model.Pipeline) ([]*model.Workflow, error)
 	ConfigsForPipeline(pipelineID int64) ([]*model.Config, error)
 	FlakesAdd(ctx context.Context, run *model.FlakeRun) (bool, error)
@@ -146,7 +147,7 @@ func (k *keeper) keep(ctx context.Context, pipelineID, workflowID int64) error {
 	if err != nil {
 		return err
 	}
-	configs := configs{store: k.store, pipelineID: p.ID}
+	of := &told{store: k.store, pipeline: p}
 	var errs []error
 	for _, w := range workflows {
 		if workflowID != 0 && w.ID != workflowID || w.Started == 0 && !w.Running() {
@@ -160,11 +161,11 @@ func (k *keeper) keep(ctx context.Context, pipelineID, workflowID int64) error {
 			errs = append(errs, jobs.NotYet(fmt.Errorf("a step of workflow %d of pipeline %d has not ended", w.ID, p.ID)))
 			continue
 		}
-		code, known, err := k.codeOf(p, w, &configs)
+		run, err := k.runOf(of, w)
 		if err != nil {
 			return err
 		}
-		if _, err := k.store.FlakesAdd(ctx, runOf(p, w, code, known)); err != nil {
+		if _, err := k.store.FlakesAdd(ctx, run); err != nil {
 			if err = transient.WriteError(err); transient.IsStoreFailure(err) {
 				return err
 			}

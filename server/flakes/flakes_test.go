@@ -61,40 +61,68 @@ func pushed() *model.Pipeline {
 	return &model.Pipeline{ID: 5, RepoID: 3, Number: 7, Event: model.EventPush, Branch: "main", Commit: head, Created: created, Status: model.StatusSuccess}
 }
 
+// of is what is read of a pipeline whose configs are these, by name.
+func of(p *model.Pipeline, files map[string]string) *told {
+	read := new(configs)
+	for name, data := range files {
+		read.stored = append(read.stored, &model.Config{Name: name, Data: []byte(data)})
+	}
+	return &told{pipeline: p, read: read}
+}
+
 // Which steps say something of the code, and what.
 func TestVerdicts(t *testing.T) {
+	const own = "uuid=x: step timed out after 1m0s"
+	ended := func(state model.StatusValue, s model.Step) model.Step {
+		s.State = state
+		return s
+	}
 	for name, tt := range map[string]struct {
+		workflow   model.Workflow
 		step       model.Step
 		failed, ok bool
 	}{
-		"passed":          {model.Step{State: model.StatusSuccess}, false, true},
-		"failed":          {model.Step{State: model.StatusFailure}, true, true},
-		"timed out":       {model.Step{State: model.StatusTimeout}, true, true},
-		"could not run":   {model.Step{State: model.StatusError}, true, true},
-		"killed":          {model.Step{State: model.StatusKilled}, false, false},
-		"canceled":        {model.Step{State: model.StatusCanceled}, false, false},
-		"skipped":         {model.Step{State: model.StatusSkipped}, false, false},
-		"never ended":     {model.Step{State: model.StatusRunning}, false, false},
-		"failure ignored": {model.Step{State: model.StatusFailure, Failure: model.FailureIgnore}, false, false},
-		"pass, ignored":   {model.Step{State: model.StatusSuccess, Failure: model.FailureIgnore}, false, false},
-		"a service":       {model.Step{State: model.StatusFailure, Type: model.StepTypeService}, false, false},
-		"detached":        {model.Step{State: model.StatusFailure, StallAfter: model.StallNever}, false, false},
+		"passed":             {step: model.Step{State: model.StatusSuccess}, ok: true},
+		"failed":             {step: model.Step{State: model.StatusFailure}, failed: true, ok: true},
+		"could not run":      {step: model.Step{State: model.StatusError}, failed: true, ok: true},
+		"killed":             {step: model.Step{State: model.StatusKilled}},
+		"canceled":           {step: model.Step{State: model.StatusCanceled}},
+		"skipped":            {step: model.Step{State: model.StatusSkipped}},
+		"never ended":        {step: model.Step{State: model.StatusRunning}},
+		"failure ignored":    {step: model.Step{State: model.StatusFailure, Failure: model.FailureIgnore}},
+		"pass, ignored":      {step: model.Step{State: model.StatusSuccess, Failure: model.FailureIgnore}},
+		"a service":          {step: model.Step{State: model.StatusFailure, Type: model.StepTypeService}},
+		"detached":           {step: model.Step{State: model.StatusFailure, StallAfter: model.StallNever}},
+		"its own timeout":    {step: ended(model.StatusTimeout, model.Step{ExitCode: 124, Error: own}), failed: true, ok: true},
+		"that of all":        {step: ended(model.StatusTimeout, model.Step{ExitCode: 137, Error: "Canceled"})},
+		"a timeout, unsaid":  {step: ended(model.StatusTimeout, model.Step{})},
+		"that of the finish": {step: ended(model.StatusTimeout, model.Step{ExitCode: 124, Error: own, Finalizer: true})},
+
+		"passed as all were killed":     {model.Workflow{State: model.StatusKilled, Finished: 9}, ended(model.StatusSuccess, model.Step{Finished: 9}), false, false},
+		"passed as all timed out":       {model.Workflow{State: model.StatusTimeout, Finished: 9}, ended(model.StatusSuccess, model.Step{Finished: 9}), false, false},
+		"passed as all broke":           {model.Workflow{State: model.StatusFailure, Error: "x", Finished: 9}, ended(model.StatusSuccess, model.Step{Finished: 9}), false, false},
+		"passed as all erred":           {model.Workflow{State: model.StatusError, Finished: 9}, ended(model.StatusSuccess, model.Step{Finished: 9}), false, false},
+		"passed before all were killed": {model.Workflow{State: model.StatusKilled, Finished: 9}, ended(model.StatusSuccess, model.Step{Finished: 8}), false, true},
+		"passed last":                   {model.Workflow{State: model.StatusFailure, Finished: 9}, ended(model.StatusSuccess, model.Step{Finished: 9}), false, true},
 	} {
-		failed, ok := verdictOf(&tt.step)
+		failed, ok := verdictOf(&tt.workflow, &tt.step)
 		assert.Equal(t, [2]bool{tt.failed, tt.ok}, [2]bool{failed, ok}, name)
 	}
 }
 
 func TestRunOf(t *testing.T) {
+	k := &keeper{clonePlugin: func() string { return plugin }}
 	p, w := pushed(), ran(4, model.StatusFailure)
-	p.Event, p.Ref, p.Parent, p.Branch = model.EventPull, "refs/pull/12/head", 6, strings.Repeat("é", 300)
+	p.Event, p.Ref, p.Branch = model.EventPull, "refs/pull/12/head", strings.Repeat("é", 300)
 	w.Environ = map[string]string{"os": "x"}
 	w.Children[1].Started, w.Children[1].Finished = 0, 0
 	w.Children = append(w.Children, &model.Step{ID: 43, Name: "twice", State: model.StatusFailure}, &model.Step{ID: 44, Name: "twice", State: model.StatusSuccess})
-	run := runOf(p, w, "code", true)
+	run, err := k.runOf(of(p, map[string]string{"build": plain}), w)
+	require.NoError(t, err)
+	code, _ := model.BuiltCode(p, w)
 	assert.Equal(t, &model.FlakeWorkflow{
-		WorkflowID: 4, RepoID: 3, Day: created - 100, NameHash: model.FlakeNameHash("build"), KeyHash: model.FlakeKeyHash("build", w.Environ),
-		Verdicts: 2, Known: true, Code: "code", PipelineID: 5, Number: 7, Parent: 6, Event: model.EventPull, PullRequest: "12",
+		WorkflowID: 4, RepoID: 3, Day: created - 100, NameHash: model.FlakeNameHash("build"), KeyHash: run.Workflow.KeyHash,
+		Verdicts: 2, Known: true, Code: code, PipelineID: 5, Number: 7, Event: model.EventPull, PullRequest: "12",
 		Branch: strings.Repeat("é", 255), Commit: head, Started: created + 10, Finished: created + 100,
 	}, run.Workflow)
 	require.Len(t, run.Steps, 2, "two of one name are not told apart")
@@ -107,9 +135,125 @@ func TestRunOf(t *testing.T) {
 	assert.NotEqual(t, run.Steps[0].Series.KeyHash, step.Series.KeyHash)
 
 	p.Event = model.EventManual
-	run = runOf(p, w, "", false)
+	w.BuiltCommit = model.BuiltCommitUnknown
+	run, err = k.runOf(of(p, map[string]string{"build": plain}), w)
+	require.NoError(t, err)
 	assert.True(t, run.Workflow.Manual && run.Steps[0].Manual)
 	assert.False(t, run.Steps[0].Known)
+}
+
+// Runs are compared only if nobody changed what they were asked to do: a
+// restart changes nothing of it by itself, neither its number nor its time.
+func TestConditions(t *testing.T) {
+	key := func(change func(p *model.Pipeline, w *model.Workflow, files map[string]string)) (key string, known bool) {
+		p, w := pushed(), ran(4, model.StatusSuccess)
+		p.AdditionalVariables, p.DeployTo, p.DeployTask = map[string]string{"SUITE": "all", "SEED": "1"}, "production", "deploy"
+		files := map[string]string{"build": plain, "docs": "steps: []\n", "lib.libsonnet": "{}"}
+		if change != nil {
+			change(p, w, files)
+		}
+		run, err := (&keeper{store: noPipelines(t), clonePlugin: func() string { return plugin }}).runOf(&told{store: noPipelines(t), pipeline: p, read: of(p, files).read}, w)
+		require.NoError(t, err)
+		return run.Workflow.KeyHash, run.Workflow.Known
+	}
+	first, known := key(nil)
+	require.True(t, known)
+	for range 5 {
+		again, known := key(func(p *model.Pipeline, w *model.Workflow, _ map[string]string) {
+			p.ID, p.Number, p.Parent, p.RerunCount, p.Version = 6, 8, 7, 1, "later"
+			p.Created, p.Started, p.Updated = p.Created+3*model.DaySeconds, p.Created+9, p.Created+10
+			p.Event, p.Branch, p.Title = model.EventPull, "other", "another"
+			w.ID, w.Started, w.Finished, w.AgentID, w.Platform = 9, w.Started+1000, w.Finished+2000, 3, "linux/arm64"
+		})
+		assert.True(t, known)
+		assert.Equal(t, first, again, "a restart nobody changed")
+	}
+	seen := []string{first}
+	for name, change := range map[string]func(p *model.Pipeline, w *model.Workflow, files map[string]string){
+		"another config":     func(_ *model.Pipeline, _ *model.Workflow, files map[string]string) { files["build"] += "      - x\n" },
+		"another library":    func(_ *model.Pipeline, _ *model.Workflow, files map[string]string) { files["lib.libsonnet"] = "{a:1}" },
+		"another variable":   func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.AdditionalVariables["SEED"] = "2" },
+		"one variable more":  func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.AdditionalVariables["X"] = "" },
+		"no variables":       func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.AdditionalVariables = nil },
+		"deployed elsewhere": func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.DeployTo = "staging" },
+		"another task":       func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.DeployTask = "check" },
+		"another matrix": func(_ *model.Pipeline, w *model.Workflow, _ map[string]string) {
+			w.Environ = map[string]string{"a": "1"}
+		},
+	} {
+		got, known := key(change)
+		assert.True(t, known, name)
+		assert.NotContains(t, seen, got, name)
+		seen = append(seen, got)
+	}
+	none, _ := key(func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) { p.AdditionalVariables = nil })
+	empty, _ := key(func(p *model.Pipeline, _ *model.Workflow, _ map[string]string) {
+		p.AdditionalVariables = map[string]string{}
+	})
+	assert.Equal(t, none, empty)
+	_, known = key(func(_ *model.Pipeline, _ *model.Workflow, files map[string]string) { clear(files) })
+	assert.False(t, known, "no config is stored")
+}
+
+// noPipelines is a store without any.
+func noPipelines(t *testing.T) *store_mocks.MockStore {
+	s := store_mocks.NewMockStore(t)
+	s.EXPECT().GetPipelineNumber(mock.Anything, mock.Anything).Return(nil, types.ErrRecordNotExist).Maybe()
+	return s
+}
+
+// The run a restart is of is that of the pipeline restarted, or of the one that
+// took it over from.
+func TestRestarted(t *testing.T) {
+	s := store_mocks.NewMockStore(t)
+	p := pushed()
+	p.Parent = 6
+	s.EXPECT().GetPipelineNumber(&model.Repo{ID: 3}, int64(6)).Return(&model.Pipeline{Number: 6, ReusedWorkflows: []*model.ReusedWorkflow{
+		{Name: "lint", PipelineNumber: 4}, {Name: "build", Environ: map[string]string{"os": "x"}, PipelineNumber: 5}, {Name: "new"},
+	}}, nil).Once()
+	pipeline := &told{store: s, pipeline: p}
+	for _, tt := range []struct {
+		w    model.Workflow
+		want int64
+	}{
+		{model.Workflow{Name: "lint"}, 4}, {model.Workflow{Name: "build", Environ: map[string]string{"os": "x"}}, 5},
+		{model.Workflow{Name: "build"}, 6}, {model.Workflow{Name: "new"}, 6},
+	} {
+		got, err := pipeline.restarted(&tt.w)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got, tt.w.Name)
+	}
+	got, err := (&told{store: s, pipeline: pushed()}).restarted(&model.Workflow{Name: "lint"})
+	require.NoError(t, err)
+	assert.Zero(t, got)
+	away := store_mocks.NewMockStore(t)
+	away.EXPECT().GetPipelineNumber(mock.Anything, mock.Anything).Return(nil, errors.New("away"))
+	_, err = (&told{store: away, pipeline: p}).restarted(&model.Workflow{})
+	assert.Error(t, err)
+}
+
+// A step of before the server stored which are detached is one if its config
+// says so, and is not counted if that is not known.
+func TestDetachedOfOld(t *testing.T) {
+	const detached = "steps:\n  - name: test\n    image: x\n    detach: true\n"
+	k := &keeper{clonePlugin: func() string { return plugin }}
+	for name, tt := range map[string]struct {
+		built, config string
+		steps         int
+	}{
+		"not detached":           {"", plain, 2},
+		"detached":               {"", detached, 1},
+		"not of the config":      {"", "steps:\n  - name: other\n    image: x\n", 1},
+		"does not parse":         {"", "local x = 1; {}", 1},
+		"stored whether it is":   {built, detached, 2},
+		"stored, does not parse": {built, "local x = 1; {}", 2},
+	} {
+		w := ran(4, model.StatusFailure)
+		w.BuiltCommit = tt.built
+		run, err := k.runOf(of(pushed(), map[string]string{"build": tt.config}), w)
+		require.NoError(t, err)
+		assert.Len(t, run.Steps, tt.steps, name)
+	}
 }
 
 // Whose code is known: the commit told, or without one that of the pipeline,
@@ -151,11 +295,8 @@ func TestCodeOf(t *testing.T) {
 			if tt.is != nil {
 				tt.is(p, w)
 			}
-			s := store_mocks.NewMockStore(t)
-			s.EXPECT().ConfigsForPipeline(p.ID).Return([]*model.Config{{Name: "build", Data: []byte(tt.config)}}, nil).Maybe()
-			k := &keeper{store: s, clonePlugin: func() string { return tt.plugin }}
-			got, known, err := k.codeOf(p, w, &configs{store: s, pipelineID: p.ID})
-			require.NoError(t, err)
+			k := &keeper{clonePlugin: func() string { return tt.plugin }}
+			got, known := k.codeOf(p, w, of(p, map[string]string{"build": tt.config}).read)
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.want != "", known)
 		})
@@ -164,9 +305,7 @@ func TestCodeOf(t *testing.T) {
 	// what cannot be read is no unknown code
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().ConfigsForPipeline(int64(5)).Return(nil, errors.New("away"))
-	w := ran(4, model.StatusSuccess)
-	w.BuiltCommit = ""
-	_, _, err := (&keeper{clonePlugin: func() string { return plugin }}).codeOf(pushed(), w, &configs{store: s, pipelineID: 5})
+	_, err := new(keeper).runOf(&told{store: s, pipeline: pushed()}, ran(4, model.StatusSuccess))
 	assert.Error(t, err)
 }
 
@@ -175,6 +314,7 @@ func newKeeper(t *testing.T, workflows ...*model.Workflow) (*keeper, *store_mock
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().GetPipeline(int64(5)).Return(pushed(), nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return(workflows, nil).Maybe()
+	s.EXPECT().ConfigsForPipeline(int64(5)).Return([]*model.Config{{Name: "build", Data: []byte(plain)}}, nil).Maybe()
 	now := time.Unix(created+101, 0)
 	return &keeper{store: s, now: func() time.Time { return now }, clonePlugin: func() string { return plugin }}, s, &now
 }

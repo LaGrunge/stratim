@@ -774,6 +774,10 @@ func (s *Service) flakeFailures(from store.Store, failures []*model.FlakeFailure
 	if err != nil {
 		return nil, err
 	}
+	runs, err := from.FlakeRunsOf(failures)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]FlakeFailureView, 0, len(failures))
 	for _, f := range failures {
 		of, repo := series[f.SeriesID], repos[f.RepoID]
@@ -783,7 +787,7 @@ func (s *Service) flakeFailures(from store.Store, failures []*model.FlakeFailure
 		v := FlakeFailureView{
 			FlakyStepID: f.SeriesID, RepoID: repo.ID, Repo: repo.FullName, Workflow: of.Workflow, Matrix: of.Matrix, Name: of.Step, Outcome: string(f.Outcome),
 			FailedAt: TimeAt(f.Finished), Trigger: string(f.Event), PullRequest: f.PullRequest, Branch: f.Branch, Commit: f.Commit,
-			Run: f.Run, Runs: f.Runs,
+			Run: f.Run, Runs: runs[f.StepID],
 		}
 		line := 0
 		if cause := causes[f.StepID]; cause != nil {

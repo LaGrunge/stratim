@@ -2704,6 +2704,68 @@ func (_c *MockStore_FlakeRepoDays_Call) RunAndReturn(run func(repoIDs []int64, w
 	return _c
 }
 
+// FlakeRunsOf provides a mock function for the type MockStore
+func (_mock *MockStore) FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]int, error) {
+	ret := _mock.Called(failures)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FlakeRunsOf")
+	}
+
+	var r0 map[int64]int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) (map[int64]int, error)); ok {
+		return returnFunc(failures)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]*model.FlakeFailure) map[int64]int); ok {
+		r0 = returnFunc(failures)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]int)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]*model.FlakeFailure) error); ok {
+		r1 = returnFunc(failures)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_FlakeRunsOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlakeRunsOf'
+type MockStore_FlakeRunsOf_Call struct {
+	*mock.Call
+}
+
+// FlakeRunsOf is a helper method to define mock.On call
+//   - failures []*model.FlakeFailure
+func (_e *MockStore_Expecter) FlakeRunsOf(failures any) *MockStore_FlakeRunsOf_Call {
+	return &MockStore_FlakeRunsOf_Call{Call: _e.mock.On("FlakeRunsOf", failures)}
+}
+
+func (_c *MockStore_FlakeRunsOf_Call) Run(run func(failures []*model.FlakeFailure)) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []*model.FlakeFailure
+		if args[0] != nil {
+			arg0 = args[0].([]*model.FlakeFailure)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_FlakeRunsOf_Call) Return(int64ToInt map[int64]int, err error) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Return(int64ToInt, err)
+	return _c
+}
+
+func (_c *MockStore_FlakeRunsOf_Call) RunAndReturn(run func(failures []*model.FlakeFailure) (map[int64]int, error)) *MockStore_FlakeRunsOf_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // FlakeSeriesFind provides a mock function for the type MockStore
 func (_mock *MockStore) FlakeSeriesFind(repoID int64, keyHash string) (*model.FlakeSeries, error) {
 	ret := _mock.Called(repoID, keyHash)

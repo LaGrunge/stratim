@@ -173,46 +173,64 @@ func addFlakeSeries(sess *xorm.Session, repoID int64, steps []*model.FlakeStep) 
 }
 
 // judgeFlakes judges the runs of the workflow on the code of w, and gives the
-// failures of which it changed what they were.
+// failures whose outcome it changed.
 func judgeFlakes(sess *xorm.Session, w *model.FlakeWorkflow) ([]*model.FlakeFailure, error) {
 	var workflows []*model.FlakeWorkflow
-	if err := sess.Where("repo_id = ? AND code = ? AND key_hash = ?", w.RepoID, w.Code, w.KeyHash).Find(&workflows); err != nil {
+	if err := sess.Where("repo_id = ? AND code = ? AND key_hash = ?", w.RepoID, w.Code, w.KeyHash).
+		Cols("workflow_id", "pipeline_id", "number", "parent", "started", "finished").Find(&workflows); err != nil {
 		return nil, err
 	}
-	runs := make([]*model.FlakeRun, 0, len(workflows))
-	byID := make(map[int64]*model.FlakeRun, len(workflows))
+	byID := make(map[int64]*model.FlakeWorkflow, len(workflows))
 	ids := make([]int64, 0, len(workflows))
 	for _, workflow := range workflows {
-		run := &model.FlakeRun{Workflow: workflow}
-		runs, byID[workflow.WorkflowID], ids = append(runs, run), run, append(ids, workflow.WorkflowID)
+		byID[workflow.WorkflowID], ids = workflow, append(ids, workflow.WorkflowID)
 	}
+	results := make(map[int64][]model.JudgedResult[int64], len(workflows))
+	finished := make(map[int64]int64)
 	var failures []*model.FlakeFailure
 	for batch := range slices.Chunk(ids, flakesBatch) {
 		var steps []*model.FlakeStep
-		if err := sess.In("workflow_id", batch).Find(&steps); err != nil {
+		if err := sess.In("workflow_id", batch).Cols("step_id", "series_id", "workflow_id", "failed", "finished").Find(&steps); err != nil {
 			return nil, err
 		}
 		for _, step := range steps {
-			run := byID[step.WorkflowID]
-			run.Steps = append(run.Steps, step)
+			results[step.WorkflowID] = append(results[step.WorkflowID], model.JudgedResult[int64]{Of: step.SeriesID, ID: step.StepID, Failed: step.Failed})
+			finished[step.StepID] = step.Finished
 		}
 		if err := sess.In("workflow_id", batch).Find(&failures); err != nil {
 			return nil, err
 		}
 	}
-	verdicts := model.JudgeFlakes(runs)
+	runs := make([]model.JudgedRun[int64], 0, len(workflows))
+	for _, workflow := range workflows {
+		runs = append(runs, model.JudgedRun[int64]{
+			ID: workflow.WorkflowID, Number: workflow.Number, Parent: workflow.Parent, Started: workflow.Started,
+			TookS: workflow.Finished - workflow.Started, Results: results[workflow.WorkflowID],
+		})
+	}
+	judged := model.JudgeFlakes(runs)
 	var changed []*model.FlakeFailure
 	for _, f := range failures {
-		verdict := verdicts[f.StepID]
-		if verdict == nil || *verdict == f.FlakeVerdict {
+		j := judged[f.StepID]
+		if j == nil {
 			continue
 		}
-		f.FlakeVerdict = *verdict
+		verdict := model.FlakeVerdict{Outcome: j.Outcome, Run: j.Run, LostS: j.LostS}
+		if in := byID[j.PassedRun]; in != nil {
+			verdict.PassedStepID, verdict.PassedFinished = j.Passed, finished[j.Passed]
+			verdict.PassedPipelineID, verdict.PassedNumber = in.PipelineID, in.Number
+		}
+		if verdict == f.FlakeVerdict {
+			continue
+		}
+		if verdict.Outcome != f.Outcome {
+			changed = append(changed, f)
+		}
+		f.FlakeVerdict = verdict
 		if _, err := sess.ID(f.StepID).
-			Cols("outcome", "run", "runs", "passed_step_id", "passed_pipeline_id", "passed_number", "passed_finished", "lost_s").Update(f); err != nil {
+			Cols("outcome", "run", "passed_step_id", "passed_pipeline_id", "passed_number", "passed_finished", "lost_s").Update(f); err != nil {
 			return nil, err
 		}
-		changed = append(changed, f)
 	}
 	return changed, nil
 }
@@ -508,6 +526,72 @@ func (s storage) FlakeFailuresOf(stepIDs ...int64) ([]*model.FlakeFailure, error
 		return rows, nil
 	}
 	return rows, s.engine.In("step_id", stepIDs).Desc("finished", "step_id").Find(&rows)
+}
+
+// FlakeRunsOf counts the runs, of the step of each failure given, on its code
+// and under its conditions, by step id: none of one whose code is not known.
+func (s storage) FlakeRunsOf(failures []*model.FlakeFailure) (map[int64]int, error) {
+	workflowIDs, seriesIDs := make(map[int64]bool), make(map[int64]bool)
+	for _, f := range failures {
+		if f.Outcome != model.FlakeOutcomeUnknown {
+			workflowIDs[f.WorkflowID], seriesIDs[f.SeriesID] = true, true
+		}
+	}
+	counts := make(map[int64]int, len(failures))
+	if len(workflowIDs) == 0 {
+		return counts, nil
+	}
+	type code struct {
+		repoID    int64
+		code, key string
+	}
+	codes := make(map[int64]code, len(workflowIDs))
+	conds := make(map[code]bool, len(workflowIDs))
+	of := builder.NewCond()
+	for batch := range slices.Chunk(slices.Sorted(maps.Keys(workflowIDs)), flakesBatch) {
+		var workflows []*model.FlakeWorkflow
+		if err := s.engine.In("workflow_id", batch).Cols("workflow_id", "repo_id", "code", "key_hash").Find(&workflows); err != nil {
+			return nil, err
+		}
+		for _, w := range workflows {
+			c := code{w.RepoID, w.Code, w.KeyHash}
+			codes[w.WorkflowID] = c
+			if !conds[c] {
+				conds[c] = true
+				of = of.Or(builder.Eq{"w.repo_id": c.repoID, "w.code": c.code, "w.key_hash": c.key})
+			}
+		}
+	}
+	if len(conds) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		RepoID   int64  `xorm:"'repo_id'"`
+		Code     string `xorm:"'code'"`
+		KeyHash  string `xorm:"'key_hash'"`
+		SeriesID int64  `xorm:"'series_id'"`
+		Runs     int    `xorm:"'runs'"`
+	}
+	if err := s.engine.Table("flake_workflows").Alias("w").Join("INNER", []string{"flake_steps", "s"}, "s.workflow_id = w.workflow_id").
+		Select("w.repo_id, w.code, w.key_hash, s.series_id, COUNT(*) AS runs").
+		Where(of.And(builder.In("s.series_id", slices.Sorted(maps.Keys(seriesIDs))))).
+		GroupBy("w.repo_id, w.code, w.key_hash, s.series_id").Find(&rows); err != nil {
+		return nil, err
+	}
+	type run struct {
+		code
+		series int64
+	}
+	runs := make(map[run]int, len(rows))
+	for _, r := range rows {
+		runs[run{code{r.RepoID, r.Code, r.KeyHash}, r.SeriesID}] = r.Runs
+	}
+	for _, f := range failures {
+		if n := runs[run{codes[f.WorkflowID], f.SeriesID}]; n > 0 && f.Outcome != model.FlakeOutcomeUnknown {
+			counts[f.StepID] = n
+		}
+	}
+	return counts, nil
 }
 
 // FlakeStepsLast are the last runs of the step, at most limit, the last first.

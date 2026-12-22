@@ -444,7 +444,7 @@ func TestUpdateStepToStatusSkipped(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.False(t, won, "its agent ended it meanwhile")
-		assert.Equal(t, model.StatusSuccess, step.State)
+		assert.Equal(t, model.StatusKilled, step.State)
 		assert.Equal(t, int64(100), step.Finished)
 	})
 }
