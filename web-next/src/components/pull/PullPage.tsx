@@ -27,7 +27,7 @@ import { useLive } from '../../lib/live/useLive';
 import { actionError } from '../../lib/model/actions';
 import { kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
 import { agoLong, repoParams } from '../../lib/model/pipelines';
-import { blockerLine, buildMatrix, type Matrix } from '../../lib/model/pulls';
+import { blockerLine, buildMatrix, causeGroups, type Matrix } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Glyph, Icon } from '../glyphs';
 import { Matrix as MatrixTable } from './Matrix';
@@ -316,12 +316,7 @@ function Blocker({ d, matrix, onCause }: { d: PullDetail; matrix: Matrix; onCaus
 
 function Causes({ causes, latest, owner, repo }: { causes: Step[]; latest: Pipeline; owner: string; repo: string }) {
   // steps with the same cause are one line: the cause, then where it failed
-  const groups = new Map<string, Step[]>();
-  for (const s of causes) {
-    const k = s.cause?.title ?? `${s.workflow} › ${s.name}`;
-    groups.set(k, [...(groups.get(k) ?? []), s]);
-  }
-  const list = [...groups.values()].sort((a, b) => (b[0]!.cause ? 1 : 0) - (a[0]!.cause ? 1 : 0));
+  const list = causeGroups(causes);
   return (
     <section>
       <div className="sec-h">
@@ -333,7 +328,7 @@ function Causes({ causes, latest, owner, repo }: { causes: Step[]; latest: Pipel
         </h2>
       </div>
       <div className="why" data-testid="why">
-        {list.map((steps, i) => {
+        {list.map(({ steps }, i) => {
           const s = steps[0]!;
           return (
             <div key={s.id} className={'cause' + (i === 0 ? ' first' : '')}>

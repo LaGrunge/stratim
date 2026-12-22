@@ -17,9 +17,9 @@
 // events that changes a pipeline's state reads them again, at most once per
 // window, and only those somebody looks at (TanStack Query refetches active
 // queries and marks the others stale).
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { keys } from '../api/client';
-import type { PipelineEvent } from '../api/types';
+import type { PipelineEvent, PullDetail } from '../api/types';
 
 /** Events that move a pull request between buckets or a head's strip. */
 const MOVING = new Set([
@@ -36,20 +36,39 @@ export interface RollupLive {
   apply(evs: readonly PipelineEvent[]): void;
 }
 
+/** Whether an event may change a pull request's details: it is of a run of theirs, or a new run of their repository. */
+function concerns(ev: PipelineEvent, { queryKey, state }: Query): boolean {
+  const d = state.data as PullDetail | undefined;
+  // the key has the name the URL gave: of any case, or one it had before
+  if (ev.repo !== (d?.pull.repo ?? queryKey[1])) return false;
+  if (!d || ev.type === 'pipeline.created' || ev.type === 'pipeline.blocked') return true;
+  // behind the server: a run they do not know may be theirs
+  if (state.isInvalidated || state.status === 'error' || state.fetchStatus === 'fetching') return true;
+  return d.commits.some((c) => c.attempts.some((a) => a.pipeline.id === ev.pipeline_id));
+}
+
 export function createRollupLive(
   qc: QueryClient,
   waitMs = 1500,
   setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
 ): RollupLive {
   let due = false;
+  let moved: PipelineEvent[] = [];
   return {
     apply(evs) {
-      if (due || !evs.some((ev) => MOVING.has(ev.type))) return;
+      const moving = evs.filter((ev) => MOVING.has(ev.type));
+      moved.push(...moving);
+      if (due || !moving.length) return;
       due = true;
       setTimer(() => {
         due = false;
+        const told = moved;
+        moved = [];
         void qc.invalidateQueries({ queryKey: keys.allPulls });
-        void qc.invalidateQueries({ queryKey: keys.allPull });
+        void qc.invalidateQueries({
+          queryKey: keys.allPull,
+          predicate: (query) => told.some((ev) => concerns(ev, query)),
+        });
         void qc.invalidateQueries({ queryKey: keys.allHeads });
       }, waitMs);
     },

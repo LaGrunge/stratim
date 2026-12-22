@@ -158,18 +158,20 @@ describe('createLiveStream', () => {
     expect((state.data as PipelineSummary).event_id).toBe(100);
   });
 
-  it('a reset, a frame it cannot read, or too many events read the summaries again', () => {
+  it('a reset, a frame it cannot read, or too many events read everything again', () => {
     for (const trigger of ['reset', 'garbage', 'flood'] as const) {
       const { qc, live, sources } = setup();
       qc.setQueryData(keys.pipeline(7), p0());
       qc.setQueryData(keys.pipelines(LQ), { pages: [{ items: [], event_id: 100 }], pageParams: [''] });
+      const views = [keys.pipelines(LQ), keys.pulls({ repo: [] }), keys.pull('o/r', 1), keys.heads([])];
+      for (const k of views.slice(1)) qc.setQueryData(k, {});
       live.start(100);
       const s = sources[0]!;
       if (trigger === 'reset') s.emit('reset', '{}');
       if (trigger === 'garbage') s.emit('step.finished', '{not json');
       if (trigger === 'flood') for (let i = 0; i < 11; i++) s.send(finished(101 + i));
       expect(qc.getQueryState(keys.pipeline(7))!.isInvalidated).toBe(true);
-      if (trigger === 'reset') expect(qc.getQueryState(keys.pipelines(LQ))!.isInvalidated).toBe(true);
+      for (const k of views) expect(qc.getQueryState(k)!.isInvalidated, `${trigger} ${k[0]}`).toBe(true);
     }
   });
 

@@ -88,7 +88,7 @@ export interface ListSearch {
 export const REPO_RE = /^[^\s\p{Cc},/]+(?:\/[^\s\p{Cc},/]+)+$/u;
 /** How many repositories one list asks the API for at most (the server's MaxRepos). */
 export const MAX_REPOS = 20;
-const MAX_TEXT = 200;
+export const MAX_TEXT = 200;
 
 /**
  * A list param: an array (a repeated key) of strings of comma-separated
@@ -104,7 +104,7 @@ function listParam(v: unknown, ok: (s: string) => boolean, max = Infinity): stri
 }
 
 /** A scalar param: of a repeated key, the first (lib/search.ts). */
-function textParam(v: unknown): string | undefined {
+export function textParam(v: unknown): string | undefined {
   const first = firstOf(v);
   const s = typeof first === 'string' || typeof first === 'number' ? String(first).trim() : '';
   return s && s.length <= MAX_TEXT ? s : undefined;

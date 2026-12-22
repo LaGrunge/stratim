@@ -36,6 +36,7 @@ export function ThemeMenu() {
         className="btn sm icon quiet"
         title="Theme"
         aria-label="Theme"
+        aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >

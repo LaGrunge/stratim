@@ -102,10 +102,12 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
   /** Events of a pipeline whose summary is being read: applied once it is in. */
   const held = new Map<number, PipelineEvent[]>();
 
+  // the events are lost: whatever they keep current is read again
   const rereadAll = () => {
     pending = [];
     held.clear();
-    void qc.invalidateQueries({ queryKey: keys.allPipelines });
+    for (const queryKey of [keys.allPipelines, keys.allLists, keys.allPulls, keys.allPull, keys.allHeads])
+      void qc.invalidateQueries({ queryKey });
   };
 
   // a summary that arrives applies the events held for it
@@ -191,7 +193,6 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
     es.addEventListener('reset', () => {
       // the events after our cursor are lost: read the current state again
       rereadAll();
-      void qc.invalidateQueries({ queryKey: keys.allLists });
     });
     es.addEventListener('end', (e) => {
       let end: StreamEnd | undefined;
