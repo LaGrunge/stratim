@@ -245,6 +245,13 @@ func (s storage) JobsPurge(before int64, limit int) (int64, error) {
 	return n, err
 }
 
+// JobsOfKind gives the jobs of the kind not given up, without their payloads.
+func (s storage) JobsOfKind(kind string) ([]*model.Job, error) {
+	jobs := []*model.Job{}
+	err := s.engine.Omit("payload", "error").Where("kind = ? AND state <> ?", kind, model.JobFailed).Asc("id").Find(&jobs)
+	return jobs, err
+}
+
 // JobsCount tells how many jobs of each state are stored, for the metrics.
 func (s storage) JobsCount() (map[model.JobState]int64, error) {
 	var rows []struct {

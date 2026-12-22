@@ -110,6 +110,23 @@ func TestGithub(t *testing.T) {
 		}, prs[0])
 		assert.Equal(t, &model.PullRequest{Index: "7", Title: "Bare"}, prs[1], "no times told: 0, not the zero time")
 	})
+	t.Run("a page tells of the next and of the repo", func(t *testing.T) {
+		lister, ok := c.(forge.PullRequestLister)
+		require.True(t, ok)
+		paged := &model.Repo{Owner: "octocat", Name: "paged"}
+		for page, want := range map[int]bool{1: true, 2: false} {
+			prs, more, err := lister.PullRequestPage(ctx, fakeUser, paged, &model.ListOptions{Page: page, PerPage: 100})
+			require.NoError(t, err)
+			require.Len(t, prs, 2)
+			assert.Equal(t, want, more, page)
+			assert.Equal(t, model.ForgeRemoteID("5"), prs[0].BaseRepoID)
+			assert.Empty(t, prs[1].BaseRepoID)
+		}
+	})
+	t.Run("a limited token, asked for a repo by id", func(t *testing.T) {
+		_, err := c.Repo(ctx, fakeUser, "429", "", "")
+		assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+	})
 	t.Run("a pull request, however it ended", func(t *testing.T) {
 		reader, ok := c.(forge.PullRequestReader)
 		require.True(t, ok)

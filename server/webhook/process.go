@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -107,7 +108,8 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	}
 	if pipelineFromForge.IsPullRequest() && in.pullChanged != nil {
 		// opened, pushed to, closed: whatever comes of the webhook
-		in.pullChanged(repo.ID)
+		number, _ := strconv.ParseInt(model.PullRequestOf(pipelineFromForge.Event, pipelineFromForge.Ref), 10, 64)
+		in.pullChanged(repo.ID, number)
 	}
 	if repo.UserID == 0 {
 		return ignored("the repo has no owner")

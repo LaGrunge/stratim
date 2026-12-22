@@ -9190,7 +9190,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "state": {
-                    "description": "State is open, closed or merged, as its forge tells; unknown when only\nits pipelines tell of it. Those of a list are open.",
+                    "description": "State is open, closed or merged, as its forge tells; unknown when only\nits pipelines tell of it, or it was open when its repo was last active.\nThose of a list are open.",
                     "type": "string"
                 },
                 "synced_at": {
@@ -9423,7 +9423,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they were not read for a while: they are listed\nstill, as last read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; inactive when the repo is not\nactive: its pull requests are not read.",
                     "type": "string"
                 },
                 "repo": {

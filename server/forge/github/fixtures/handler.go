@@ -38,6 +38,9 @@ func Handler() http.Handler {
 }
 
 func getPulls(c *gin.Context) {
+	if c.Param("name") == "paged" && c.Query("page") == "1" {
+		c.Header("Link", `<https://api.github.com/repos/octocat/paged/pulls?page=2>; rel="next"`)
+	}
 	c.String(http.StatusOK, pullsPayload)
 }
 
@@ -71,7 +74,7 @@ var pullsPayload = `
 		"updated_at": "2026-12-01T09:30:00Z",
 		"user": {"login": "leonid", "avatar_url": "https://avatars.example.test/u/1"},
 		"head": {"ref": "feat/join", "sha": "3f2a1c9aaaabbbbccccddddeeeeffff000011112"},
-		"base": {"ref": "main", "sha": "0000"}
+		"base": {"ref": "main", "sha": "0000", "repo": {"id": 5}}
 	},
 	{
 		"number": 7,
@@ -91,6 +94,8 @@ func getRepo(c *gin.Context) {
 
 func getRepoByID(c *gin.Context) {
 	switch c.Param("id") {
+	case "429":
+		c.String(http.StatusTooManyRequests, `{"message": "no"}`)
 	case "repo_not_found":
 		c.String(http.StatusNotFound, "")
 	default:

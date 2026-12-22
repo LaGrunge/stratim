@@ -117,9 +117,9 @@ type Options struct {
 	Now func() time.Time
 	// ForgeOf gives the forge of a repo; the server's forges if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)
-	// PullChanged is told the repos a webhook of a pull request came for:
-	// its open pull requests may have changed.
-	PullChanged func(repoID int64)
+	// PullChanged is told the repo and the number of the pull request a
+	// webhook came of, 0 if it is not known: it may have changed.
+	PullChanged func(repoID, number int64)
 }
 
 // Inbox keeps the webhooks taken and makes pipelines of them.
@@ -131,7 +131,7 @@ type Inbox struct {
 	drain       time.Duration
 	now         func() time.Time
 	forgeOf     func(*model.Repo) (forge.Forge, error)
-	pullChanged func(repoID int64)
+	pullChanged func(repoID, number int64)
 	kick        chan struct{}
 
 	mu   sync.Mutex

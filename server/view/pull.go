@@ -122,25 +122,22 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	if err != nil {
 		return nil, err
 	}
+	var v PullView
 	pr, err := a.Store().PullFind(repo.ID, n)
 	switch {
-	case errors.Is(err, types.ErrRecordNotExist):
-		if len(pipelines) == 0 {
-			return nil, ErrNotFound
-		}
-		newest := pipelines[0]
-		source, target := model.PullRequestBranches(newest.Event, newest.Refspec)
-		pr = &model.Pull{
-			Number: n, State: PullStateUnknown, Title: titleOf(newest), Author: newest.Author, AuthorAvatar: newest.Avatar,
-			HeadSHA: newest.Commit, HeadRef: source, BaseRef: target, URL: newest.ForgeURL,
-		}
-	case err != nil:
+	case err == nil:
+		v = newPullView(repo, pr, sync)
+	case !errors.Is(err, types.ErrRecordNotExist):
 		return nil, err
+	case len(pipelines) == 0:
+		return nil, ErrNotFound
+	default:
+		v = pullViewOfPipeline(repo, n, pipelines[0])
 	}
-	headSHA := pr.HeadSHA
-	if headSHA == "" && len(pipelines) > 0 {
-		headSHA = pipelines[0].Commit
+	if v.HeadSHA == "" && len(pipelines) > 0 {
+		v.HeadSHA = pipelines[0].Commit
 	}
+	headSHA := v.HeadSHA
 
 	ids := make([]int64, len(pipelines))
 	for i, p := range pipelines {
@@ -165,12 +162,10 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	}, causes)
 	detail.Rows = rowsOf(detail.Commits)
 
-	v := newPullView(repo, pr, sync)
-	v.HeadSHA = headSHA
 	v.Workflows = []WorkflowChip{}
 	head := headAttempt(pipelines, headSHA)
 	v.Bucket = bucketOf(head)
-	v.Since = TimeAt(pr.ForgeUpdatedAt)
+	v.Since = v.UpdatedAt
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv
@@ -185,6 +180,17 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	}
 	detail.Pull = v
 	return detail, nil
+}
+
+// pullViewOfPipeline is the view of a pull request without its CI that only
+// its pipelines tell of, the newest of them.
+func pullViewOfPipeline(repo *model.Repo, number int64, newest *model.Pipeline) PullView {
+	source, target := model.PullRequestBranches(newest.Event, newest.Refspec)
+	return PullView{
+		Repo: repo.FullName, RepoID: repo.ID, Number: number, State: PullStateUnknown,
+		Title: cut(firstLine(titleOf(newest))), Author: newest.Author, AuthorAvatar: newest.Avatar,
+		SourceBranch: source, TargetBranch: target, HeadSHA: newest.Commit, URL: newest.ForgeURL,
+	}
 }
 
 // headAttempt is the newest of the pipelines, newest first, on the head

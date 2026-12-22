@@ -230,7 +230,7 @@ func (c *client) Repo(ctx context.Context, u *model.User, id model.ForgeRemoteID
 			if resp != nil && resp.StatusCode == http.StatusNotFound {
 				return nil, errors.Join(err, forge_types.ErrRepoNotFound)
 			}
-			return nil, err
+			return nil, rateLimited(resp, err)
 		}
 		return convertRepo(repo), nil
 	}
@@ -357,27 +357,39 @@ func (c *client) Dir(ctx context.Context, u *model.User, r *model.Repo, b *model
 	return files, nil
 }
 
+// PullRequests returns a page of the open pull requests of the repo.
 func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
-	token := common.UserToken(ctx, r, u)
-	client, err := c.newClientToken(ctx, token)
+	page, _, err := c.PullRequestPage(ctx, u, r, p)
 	if err != nil {
 		return nil, err
 	}
+	result := make([]*model.PullRequest, len(page))
+	for i, pr := range page {
+		result[i] = &pr.PullRequest
+	}
+	return result, nil
+}
 
+// PullRequestPage is a page of the open pull requests of the repo, and
+// whether another follows (forge.PullRequestLister).
+func (c *client) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	client, err := c.newClientToken(ctx, common.UserToken(ctx, r, u))
+	if err != nil {
+		return nil, false, err
+	}
 	pullRequests, resp, err := client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{
 		Page:    p.Page,
 		PerPage: perPage(p.PerPage),
 		State:   "open",
 	})
 	if err != nil {
-		return nil, rateLimited(resp, err)
+		return nil, false, rateLimited(resp, err)
 	}
-
-	result := make([]*model.PullRequest, len(pullRequests))
+	result := make([]*forge_types.PullRequest, len(pullRequests))
 	for i, pr := range pullRequests {
 		result[i] = toPullRequest(pr)
 	}
-	return result, nil
+	return result, resp.NextPage > 0, nil
 }
 
 // PullRequest is a pull request of the repo, open or not
@@ -394,24 +406,12 @@ func (c *client) PullRequest(ctx context.Context, u *model.User, r *model.Repo, 
 	if err != nil {
 		return nil, rateLimited(resp, err)
 	}
-	told := &forge_types.PullRequest{
-		PullRequest: *toPullRequest(pr),
-		ClosedAt:    unixOf(pr.GetClosedAt()), MergedAt: unixOf(pr.GetMergedAt()),
-	}
-	switch {
-	case pr.GetMerged() || told.MergedAt != 0:
-		told.State = model.PullMerged
-	case pr.GetState() == "closed":
-		told.State = model.PullClosed
-	case pr.GetState() == "open":
-		told.State = model.PullOpen
-	}
-	return told, nil
+	return toPullRequest(pr), nil
 }
 
 // toPullRequest is a pull request as GitHub tells it.
-func toPullRequest(pr *github.PullRequest) *model.PullRequest {
-	return &model.PullRequest{
+func toPullRequest(pr *github.PullRequest) *forge_types.PullRequest {
+	told := &forge_types.PullRequest{
 		Index:        model.ForgeRemoteID(strconv.Itoa(pr.GetNumber())),
 		Title:        pr.GetTitle(),
 		Author:       pr.GetUser().GetLogin(),
@@ -423,7 +423,21 @@ func toPullRequest(pr *github.PullRequest) *model.PullRequest {
 		URL:          pr.GetHTMLURL(),
 		CreatedAt:    unixOf(pr.GetCreatedAt()),
 		UpdatedAt:    unixOf(pr.GetUpdatedAt()),
+		ClosedAt:     unixOf(pr.GetClosedAt()),
+		MergedAt:     unixOf(pr.GetMergedAt()),
 	}
+	if id := pr.GetBase().GetRepo().GetID(); id != 0 {
+		told.BaseRepoID = model.ForgeRemoteID(strconv.FormatInt(id, 10))
+	}
+	switch {
+	case pr.GetMerged() || told.MergedAt != 0:
+		told.State = model.PullMerged
+	case pr.GetState() == "closed":
+		told.State = model.PullClosed
+	case pr.GetState() == "open":
+		told.State = model.PullOpen
+	}
+	return told
 }
 
 // unixOf is a time GitHub tells in unix seconds, 0 when it told none.

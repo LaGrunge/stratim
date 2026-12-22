@@ -144,6 +144,17 @@ func (o *OpenPulls) Calls() int {
 	return o.calls
 }
 
+// PullRequestPage is a page of the open pull requests of the repo, each told
+// to be of it, and whether another follows (forge.PullRequestLister).
+func (o *OpenPulls) PullRequestPage(_ context.Context, _ *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	page := o.page(r.ID, p.Page, p.PerPage)
+	told := make([]*forge_types.PullRequest, len(page))
+	for i, pr := range page {
+		told[i] = &forge_types.PullRequest{PullRequest: *pr, State: model.PullOpen, BaseRepoID: r.ForgeRemoteID}
+	}
+	return told, p.PerPage > 0 && len(page) == p.PerPage, nil
+}
+
 // PullRequest tells how a pull request ended (forge.PullRequestReader).
 func (o *OpenPulls) PullRequest(_ context.Context, _ *model.User, r *model.Repo, number int64) (*forge_types.PullRequest, error) {
 	o.mu.Lock()

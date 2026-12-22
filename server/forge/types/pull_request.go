@@ -24,4 +24,9 @@ type PullRequest struct {
 	// ClosedAt and MergedAt are when it ended, unix seconds, 0 when not told.
 	ClosedAt int64
 	MergedAt int64
+	// BaseRepoID is the forge's id of the repo it is to be merged into, empty
+	// when not told: a name may lead to another repo than it did.
+	BaseRepoID model.ForgeRemoteID
+	// Partial tells that what is empty may be not told rather than empty.
+	Partial bool
 }

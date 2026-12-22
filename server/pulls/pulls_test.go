@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -49,8 +50,12 @@ type fakeForge struct {
 	listErr     error
 	listErrPage int
 	repoErr     error
-	lists       int
-	asked       []int64
+	// nameID is the id of the repo the name leads to, not told if empty
+	nameID model.ForgeRemoteID
+	lists  int
+	// calls are all made
+	calls int
+	asked []int64
 	// onList is called before each page is told
 	onList func(page int)
 }
@@ -61,6 +66,7 @@ func (f *fakeForge) PullRequests(_ context.Context, _ *model.User, _ *model.Repo
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls++
 	if p.Page == 1 {
 		f.lists++
 	}
@@ -72,7 +78,10 @@ func (f *fakeForge) PullRequests(_ context.Context, _ *model.User, _ *model.Repo
 }
 
 func (f *fakeForge) Repo(context.Context, *model.User, model.ForgeRemoteID, string, string) (*model.Repo, error) {
-	return new(model.Repo), f.repoErr
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return &model.Repo{ForgeRemoteID: f.nameID}, f.repoErr
 }
 
 func (f *fakeForge) set(prs ...*model.PullRequest) {
@@ -91,6 +100,7 @@ type readerForge struct {
 func (f *readerForge) PullRequest(_ context.Context, _ *model.User, _ *model.Repo, number int64) (*forge_types.PullRequest, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls++
 	f.asked = append(f.asked, number)
 	if err := f.errs[number]; err != nil {
 		return nil, err
@@ -99,6 +109,37 @@ func (f *readerForge) PullRequest(_ context.Context, _ *model.User, _ *model.Rep
 		return pr, nil
 	}
 	return nil, forge_types.ErrPullRequestNotFound
+}
+
+// pagedForge is a readerForge that tells whether another page follows, and of
+// which repo each pull request is.
+type pagedForge struct {
+	*readerForge
+	repoID model.ForgeRemoteID
+}
+
+func (f *pagedForge) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	page, err := f.PullRequests(ctx, u, r, p)
+	if err != nil {
+		return nil, false, err
+	}
+	told := make([]*forge_types.PullRequest, len(page))
+	for i, pr := range page {
+		told[i] = &forge_types.PullRequest{PullRequest: *pr, State: model.PullOpen, BaseRepoID: f.repoID}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return told, p.Page*f.pageSize < len(f.open), nil
+}
+
+func (f *pagedForge) PullRequest(ctx context.Context, u *model.User, r *model.Repo, number int64) (*forge_types.PullRequest, error) {
+	told, err := f.readerForge.PullRequest(ctx, u, r, number)
+	if err != nil {
+		return nil, err
+	}
+	of := *told
+	of.BaseRepoID = f.repoID
+	return &of, nil
 }
 
 func pr(number, updated int64, title string) *model.PullRequest {
@@ -120,6 +161,18 @@ type fixture struct {
 	forge   *fakeForge
 	at      time.Time
 	changed int
+}
+
+// newPagedFixture makes a fixture whose forge is a pagedForge of its repo.
+func newPagedFixture(t *testing.T) (*fixture, *pagedForge) {
+	t.Helper()
+	f := &pagedForge{
+		readerForge: &readerForge{fakeForge: &fakeForge{pageSize: 100}, ended: make(map[int64]*forge_types.PullRequest), errs: make(map[int64]error)},
+		repoID:      "r1",
+	}
+	fx := newFixture(t, f.readerForge)
+	fx.forgeOf = func(*model.Repo) (forge.Forge, error) { return f, nil }
+	return fx, f
 }
 
 // newFixture makes a fixture whose forge is f, or a fakeForge that tells of
@@ -304,17 +357,40 @@ func TestSyncManyEnded(t *testing.T) {
 	f := &readerForge{ended: make(map[int64]*forge_types.PullRequest)}
 	fx := newFixture(t, f)
 	var all []*model.PullRequest
-	for n := range int64(endsAtOnce + 5) {
+	for n := range int64(lookupsAtOnce + 5) {
 		all = append(all, pr(n+1, 10, "x"))
 		f.ended[n+1] = endedPR(n+1, 90, model.PullClosed)
 	}
 	fx.forge.set(all...)
 	fx.read(t)
 	fx.forge.set()
-	fx.read(t)
+	fx.at = fx.at.Add(syncEveryMax)
+	again, err := fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
 	assert.Len(t, fx.openNumbers(t), 5, "a bounded number of calls")
-	fx.read(t)
+	assert.True(t, again, "the others at once")
+	assert.LessOrEqual(t, fx.status(t).DueAt, fx.at.Unix())
+	again, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.False(t, again)
 	assert.Empty(t, fx.openNumbers(t))
+	assert.Len(t, f.asked, lookupsAtOnce+5)
+
+	// all open still, though not listed: no end of reads
+	for n := range f.ended {
+		f.ended[n] = &forge_types.PullRequest{PullRequest: *pr(n, 95, "x"), State: model.PullOpen}
+	}
+	for _, p := range all {
+		p.UpdatedAt = 94
+	}
+	fx.forge.set(all...)
+	fx.read(t)
+	require.Len(t, fx.openNumbers(t), lookupsAtOnce+5)
+	fx.forge.set()
+	fx.at = fx.at.Add(syncEveryMax)
+	again, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.False(t, again)
 }
 
 // TestSyncFailures: a forge that fails changes no pull request; it is asked
@@ -342,10 +418,10 @@ func TestSyncFailures(t *testing.T) {
 	// the second page fails
 	fx.forge.set(pr(2, 20, "TWO"))
 	fx.forge.listErr, fx.forge.listErrPage = errDown, 2
-	assert.False(t, fx.read(t))
+	assert.True(t, fx.read(t), "the first page")
 	assert.Empty(t, TroubleOf(fx.status(t), fx.at), "not for long yet")
 	fx.read(t)
-	assert.Equal(t, "two", fx.pull(t, 2).Title)
+	assert.Equal(t, "TWO", fx.pull(t, 2).Title, "the part read is kept")
 	assert.Equal(t, []int64{1, 2}, fx.openNumbers(t), "part of a list ends none")
 	assert.Empty(t, f.asked)
 	assert.Equal(t, good.ListSyncedAt, fx.status(t).ListSyncedAt)
@@ -363,32 +439,12 @@ func TestSyncFailures(t *testing.T) {
 	assert.Equal(t, []int64{1, 2}, fx.openNumbers(t))
 
 	fx.forge.onList = nil
-	fx.forge.set(pr(2, 10, "two"), pr(1, 10, "one"))
+	fx.forge.set(pr(2, 20, "TWO"), pr(1, 10, "one"))
 	assert.True(t, fx.read(t), "stale no more")
 	fx.forge.set(pr(1, 10, "one"), &model.PullRequest{Index: "x"})
 	fx.read(t)
 	assert.Contains(t, fx.status(t).Error, "no number")
 	assert.Equal(t, []int64{1, 2}, fx.openNumbers(t))
-}
-
-func TestRetryAfter(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
-	limited := func(d time.Duration) error { return &forge_types.RateLimitError{Reset: now.Add(d)} }
-	for _, tt := range []struct {
-		err  error
-		ago  time.Duration
-		want time.Duration
-	}{
-		{errDown, 0, syncEvery},
-		{errDown, 2 * time.Minute, 2 * time.Minute},
-		{errDown, time.Hour, failEveryMax},
-		{limited(20 * time.Minute), 0, 20 * time.Minute},
-		{limited(24 * time.Hour), 0, limitedMax},
-		{limited(-time.Minute), 0, syncEvery},
-		{&forge_types.RateLimitError{}, 0, syncEvery},
-	} {
-		assert.Equal(t, tt.want, retryAfter(tt.err, now, now.Add(-tt.ago)), "%v %s", tt.err, tt.ago)
-	}
 }
 
 // TestSyncStopped: a server that stops does not tell the forge failed.
@@ -407,10 +463,10 @@ func TestSyncAsked(t *testing.T) {
 	fx := newFixture(t, nil)
 	runner, err := jobs.New(fx.store, jobs.Options{})
 	require.NoError(t, err)
-	require.NoError(t, fx.Register(runner))
+	require.NoError(t, fx.Register(runner, nil))
 	fx.forge.onList = func(page int) {
 		if page == 1 && fx.forge.lists == 0 {
-			fx.Changed(fx.repo.ID)
+			fx.Changed(fx.repo.ID, 0)
 		}
 	}
 	require.NoError(t, fx.run(t.Context(), jobs.Job{Payload: []byte(`{"repo_id":` + strconv.FormatInt(fx.repo.ID, 10) + `}`)}))
@@ -434,17 +490,6 @@ func TestSyncRepoDeleted(t *testing.T) {
 	assert.NoError(t, err, "of no repo")
 }
 
-// TestSyncBusy: the reads of slow forges leave workers to the other jobs.
-func TestSyncBusy(t *testing.T) {
-	fx := newFixture(t, nil)
-	for range syncsAtOnce {
-		fx.slots <- struct{}{}
-	}
-	err := fx.run(t.Context(), jobs.Job{Payload: []byte(`{"repo_id":1}`)})
-	assert.True(t, jobs.IsNotYet(err))
-	assert.Zero(t, fx.forge.lists)
-}
-
 // TestTwoServers: servers on one store read a repo due once between them.
 func TestTwoServers(t *testing.T) {
 	fx := newFixture(t, nil)
@@ -455,11 +500,11 @@ func TestTwoServers(t *testing.T) {
 		s := New(fx.store, fx.forgeOf, nil)
 		runner, err := jobs.New(fx.store, jobs.Options{Poll: 5 * time.Millisecond})
 		require.NoError(t, err)
-		require.NoError(t, s.Register(runner))
+		require.NoError(t, s.Register(runner, nil))
 		wg.Go(func() { runner.Run(ctx) })
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				s.sweep()
+				s.sweep(queued)
 				time.Sleep(time.Millisecond)
 			}
 		})
@@ -481,7 +526,7 @@ type contended struct {
 	left int
 }
 
-func (c *contended) PullSave(p *model.Pull) (bool, error) {
+func (c *contended) PullSave(repo *model.Repo, p *model.Pull) (bool, error) {
 	if c.left > 0 {
 		c.left--
 		row, err := c.PullFind(p.RepoID, p.Number)
@@ -489,11 +534,11 @@ func (c *contended) PullSave(p *model.Pull) (bool, error) {
 			return false, err
 		}
 		row.SyncedAt++
-		if _, err := c.Store.PullSave(row); err != nil {
+		if _, err := c.Store.PullSave(repo, row); err != nil {
 			return false, err
 		}
 	}
-	return c.Store.PullSave(p)
+	return c.Store.PullSave(repo, p)
 }
 
 func TestApplyContended(t *testing.T) {
@@ -501,22 +546,26 @@ func TestApplyContended(t *testing.T) {
 	fx.forge.set(pr(1, 10, "one"))
 	fx.read(t)
 	row := fx.pull(t, 1)
-	told := endedPR(1, 20, model.PullMerged)
-	changed, err := Apply(&contended{Store: fx.store, left: 2}, fx.repo.ID, row, told, fx.at)
+	apply := func(st store.Store, row *model.Pull, told *forge_types.PullRequest) (bool, int, error) {
+		n := 0
+		changed, err := NewWriter(st, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
+		return changed, n, err
+	}
+	changed, told, err := apply(&contended{Store: fx.store, left: 2}, row, endedPR(1, 20, model.PullMerged))
 	require.NoError(t, err)
 	assert.True(t, changed)
+	assert.Equal(t, 1, told, "a row written is told, once")
 	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
 
 	// of an older list, by a server that was away meanwhile
-	changed, err = Apply(fx.store, fx.repo.ID, row, &forge_types.PullRequest{PullRequest: *pr(1, 11, "old"), State: model.PullOpen}, fx.at)
+	changed, told, err = apply(fx.store, row, &forge_types.PullRequest{PullRequest: *pr(1, 11, "old"), State: model.PullOpen})
 	require.NoError(t, err)
 	assert.False(t, changed)
+	assert.Zero(t, told)
 	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
 
-	_, err = Apply(&contended{Store: fx.store, left: 100}, fx.repo.ID, nil, endedPR(1, 30, model.PullClosed), fx.at)
+	_, _, err = apply(&contended{Store: fx.store, left: 100}, nil, endedPR(1, 30, model.PullClosed))
 	assert.ErrorIs(t, err, errContended)
-	_, err = Apply(fx.store, fx.repo.ID, nil, &forge_types.PullRequest{PullRequest: *pr(1, 40, "x"), State: "locked"}, fx.at)
-	assert.Error(t, err)
 }
 
 // TestSyncNotActive: a repo no longer active is not read, though queued.
@@ -528,4 +577,454 @@ func TestSyncNotActive(t *testing.T) {
 	assert.False(t, fx.read(t))
 	assert.Zero(t, fx.forge.lists)
 	assert.Empty(t, fx.openNumbers(t))
+}
+
+// queue has the fixture queue its reads, run by nobody.
+func (fx *fixture) queue(t *testing.T) *jobs.Runner {
+	t.Helper()
+	runner, err := jobs.New(fx.store, jobs.Options{Now: fx.now})
+	require.NoError(t, err)
+	require.NoError(t, fx.Register(runner, nil))
+	return runner
+}
+
+func (fx *fixture) queued(t *testing.T) []string {
+	t.Helper()
+	stored, err := fx.store.JobsOfKind(JobKind)
+	require.NoError(t, err)
+	keys := []string{}
+	for _, job := range stored {
+		keys = append(keys, job.Key)
+	}
+	return keys
+}
+
+func (fx *fixture) addRepo(t *testing.T, name string, userID int64) *model.Repo {
+	t.Helper()
+	repo := &model.Repo{UserID: userID, Owner: "o", Name: name, FullName: "o/" + name, ForgeRemoteID: model.ForgeRemoteID(name), IsActive: true}
+	require.NoError(t, fx.store.CreateRepo(repo))
+	return repo
+}
+
+// TestQueueBounded (1): few reads are queued however many repos are due, none
+// of a repo twice, and the next is as one ends; one a webhook asks for goes
+// before them.
+func TestQueueBounded(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.writer.changed = nil
+	fx.queue(t)
+	var last *model.Repo
+	for i := range 20 {
+		last = fx.addRepo(t, "n"+strconv.Itoa(i), fx.repo.UserID)
+	}
+	for range 3 {
+		fx.sweep(queued)
+	}
+	assert.Equal(t, []string{"1", "2", "3", "4"}, fx.queued(t))
+
+	fx.Changed(last.ID, 0)
+	first, err := fx.store.JobsClaim([]string{JobKind}, fx.at.UnixMilli(), fx.at.Add(time.Minute).UnixMilli(), 1)
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+	assert.Equal(t, strconv.FormatInt(last.ID, 10), first[0].Key, "the webhook's before the planned")
+
+	// as one read ends the next is queued, its own job stored still
+	done, err := fx.store.JobDone(first[0])
+	require.NoError(t, err)
+	require.True(t, done)
+	require.Len(t, fx.queued(t), queued)
+	require.NoError(t, fx.run(t.Context(), jobs.Job{Payload: []byte(`{"repo_id":1}`)}))
+	assert.Len(t, fx.queued(t), queued+1)
+}
+
+// TestLimitKept (2): the limit of a token holds for every repo of its owner,
+// whatever webhooks come, on another server and after a restart; not for the
+// repos of another. What the webhooks asked for is read once it ends.
+func TestLimitKept(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.writer.changed = nil
+	fx.queue(t)
+	second := fx.addRepo(t, "second", fx.repo.UserID)
+	other := &model.User{Login: "other", ForgeRemoteID: "u2", Hash: "h2"}
+	require.NoError(t, fx.store.CreateUser(other))
+	others := fx.addRepo(t, "others", other.ID)
+	fx.read(t)
+	_, err := fx.Sync(t.Context(), second.ID)
+	require.NoError(t, err)
+
+	fx.at = fx.at.Add(syncEveryMax)
+	reset := fx.at.Add(50 * time.Minute)
+	fx.forge.listErr, fx.forge.listErrPage = &forge_types.RateLimitError{Reset: reset}, 1
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, reset.Unix(), fx.status(t).DueAt)
+	calls := fx.forge.calls
+	restarted := New(fx.store, fx.forgeOf, nil)
+	restarted.now = fx.now
+	for range 5 {
+		fx.at = fx.at.Add(5 * time.Minute)
+		for _, repo := range []*model.Repo{fx.repo, second} {
+			fx.Changed(repo.ID, 9)
+			for _, s := range []*Reader{fx.Reader, restarted} {
+				_, err := s.Sync(t.Context(), repo.ID)
+				require.NoError(t, err)
+			}
+		}
+	}
+	assert.Equal(t, calls, fx.forge.calls, "not asked before it said")
+
+	// one never read is told as not answered, without a call
+	fresh := fx.addRepo(t, "fresh", fx.repo.UserID)
+	_, err = fx.Sync(t.Context(), fresh.ID)
+	require.NoError(t, err)
+	assert.Equal(t, calls, fx.forge.calls)
+	sync, err := fx.store.PullSyncGet(fresh.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ForgeUnavailable, TroubleOf(sync, fx.at))
+
+	fx.forge.listErr = nil
+	_, err = fx.Sync(t.Context(), others.ID)
+	require.NoError(t, err)
+	assert.Equal(t, calls+1, fx.forge.calls, "another's token is not limited")
+
+	fx.at = reset
+	due, err := fx.store.PullSyncsDue(fx.at.Unix(), nil, 10)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int64{fx.repo.ID, second.ID, fresh.ID, others.ID}, due)
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, fx.status(t).Error)
+}
+
+func TestLimitedFor(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, tt := range []struct{ reset, want time.Duration }{
+		{20 * time.Minute, 20 * time.Minute},
+		{24 * time.Hour, limitedMax},
+		{-time.Minute, syncEvery},
+	} {
+		assert.Equal(t, tt.want, limitedFor(&forge_types.RateLimitError{Reset: now.Add(tt.reset)}, now), "%s", tt.reset)
+	}
+	assert.Equal(t, syncEvery, limitedFor(&forge_types.RateLimitError{}, now))
+	assert.Equal(t, syncEvery, limitedFor(forge_types.ErrRateLimited, now))
+}
+
+// TestFailedWait (2): a repo whose forge fails is asked for less and less
+// often; a webhook brings the next read forward, no more often than askRetry.
+func TestFailedWait(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.queue(t)
+	fx.forge.listErr, fx.forge.listErrPage = errDown, 1
+	fx.read(t)
+	assert.Equal(t, fx.at.Add(syncEvery).Unix(), fx.status(t).DueAt)
+	fx.at = fx.at.Add(syncEvery)
+	since := fx.status(t).ErrorAt
+	_, err := fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	fx.read(t)
+	assert.Equal(t, since, fx.status(t).ErrorAt)
+	assert.Equal(t, fx.at.Add(failEveryMax).Unix(), fx.status(t).DueAt)
+
+	lists := fx.forge.lists
+	tried := fx.at
+	for range 10 {
+		fx.at = fx.at.Add(time.Second)
+		fx.Changed(fx.repo.ID, 0)
+		_, err := fx.Sync(t.Context(), fx.repo.ID)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, lists, fx.forge.lists)
+	assert.Equal(t, tried.Add(askRetry).Unix(), fx.status(t).DueAt)
+	fx.at = tried.Add(askRetry)
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, lists+1, fx.forge.lists)
+}
+
+// TestPace (4, 5): a repo is read again the later the more calls the reads of
+// its owner's repos take, those of others not counted.
+func TestPace(t *testing.T) {
+	fx, f := newPagedFixture(t)
+	wait := func() time.Duration {
+		fx.read(t)
+		return time.Duration(fx.status(t).DueAt-fx.at.Unix()) * time.Second
+	}
+	fx.forge.set(pr(1, 10, "one"))
+	for i := range 40 {
+		fx.addRepo(t, "x"+strconv.Itoa(i), 77)
+	}
+	assert.Equal(t, syncEvery, wait(), "the repos of others")
+	calls := f.calls
+	fx.read(t)
+	assert.Equal(t, calls+1, f.calls, "one call, the forge tells there is no other page")
+	for i := range 39 {
+		fx.addRepo(t, "y"+strconv.Itoa(i), fx.repo.UserID)
+	}
+	assert.Equal(t, 40*callShare, wait())
+	f.pageSize = 1
+	fx.forge.set(pr(1, 10, "one"), pr(2, 10, "two"), pr(3, 10, "three"))
+	assert.Equal(t, 42*callShare, wait(), "three pages")
+	assert.EqualValues(t, 3, fx.status(t).Calls)
+	for i := range 300 {
+		fx.addRepo(t, "z"+strconv.Itoa(i), fx.repo.UserID)
+	}
+	assert.Equal(t, syncEveryMax, wait())
+}
+
+// TestManyPages (6): each page has its own time, and thousands of open pull
+// requests are read; of a list that fails late the part read is kept.
+func TestManyPages(t *testing.T) {
+	fx, f := newPagedFixture(t)
+	fx.writer.changed = nil
+	var all []*model.PullRequest
+	for n := range int64(3000) {
+		all = append(all, pr(n+1, 10, "x"))
+	}
+	fx.forge.set(all[:2500]...)
+	var deadlines []time.Time
+	fx.forgeOf = func(*model.Repo) (forge.Forge, error) { return &deadlineForge{pagedForge: f, seen: &deadlines}, nil }
+	fx.read(t)
+	assert.Len(t, fx.openNumbers(t), 2500)
+	require.Len(t, deadlines, 25)
+	assert.True(t, deadlines[24].After(deadlines[0]), "a page's own")
+
+	fx.forge.set(all[100:]...)
+	f.listErr, f.listErrPage = errDown, 29
+	fx.read(t)
+	assert.Len(t, fx.openNumbers(t), 2900, "2,800 listed, and none of the others ended")
+	assert.Empty(t, f.asked)
+	assert.NotEmpty(t, fx.status(t).Error)
+	f.listErr = nil
+}
+
+// deadlineForge notes until when each page may take.
+type deadlineForge struct {
+	*pagedForge
+	seen *[]time.Time
+}
+
+func (f *deadlineForge) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	until, _ := ctx.Deadline()
+	*f.seen = append(*f.seen, until)
+	return f.pagedForge.PullRequestPage(ctx, u, r, p)
+}
+
+// TestUnlisted (8): one the list leaves out while the forge does not tell of
+// it is as of the last list that had it, not of the lists since.
+func TestUnlisted(t *testing.T) {
+	fx, f := newPagedFixture(t)
+	one, two := pr(1, 10, "one"), pr(2, 10, "two")
+	fx.forge.set(one, two)
+	fx.read(t)
+	synced := func(number int64) int64 { return SyncedOf(fx.pull(t, number), fx.status(t)) }
+	last := fx.at.Unix()
+	fx.forge.set(one)
+	f.errs[2] = errDown
+	for range 3 {
+		fx.read(t)
+		assert.Equal(t, fx.at.Unix(), synced(1))
+		assert.Equal(t, last, synced(2))
+	}
+	assert.True(t, IsStale(synced(2), fx.at))
+
+	delete(f.errs, 2)
+	f.ended[2] = &forge_types.PullRequest{PullRequest: *two, State: model.PullOpen}
+	fx.read(t)
+	assert.Equal(t, fx.at.Unix(), synced(2), "told open by itself")
+	fx.forge.set(one, two)
+	fx.read(t)
+	assert.Zero(t, fx.pull(t, 2).UnlistedAt)
+	fx.read(t)
+	assert.Equal(t, fx.at.Unix(), synced(2))
+}
+
+// TestAskedByNumber (9, 10): one a webhook told of that is not listed is asked
+// for by its number: opened again and merged, or opened and merged, between
+// two lists. What was asked for outlives a restart and a forge that fails.
+func TestAskedByNumber(t *testing.T) {
+	fx, f := newPagedFixture(t)
+	fx.queue(t)
+	fx.forge.set(pr(1, 10, "one"))
+	fx.read(t)
+	fx.forge.set()
+	f.ended[1] = endedPR(1, 20, model.PullClosed)
+	fx.read(t)
+	require.Equal(t, model.PullClosed, fx.pull(t, 1).State)
+
+	f.ended[1] = endedPR(1, 40, model.PullMerged)
+	f.ended[7] = endedPR(7, 40, model.PullMerged)
+	f.asked = nil
+	fx.read(t)
+	assert.Empty(t, f.asked, "nobody told of them")
+
+	fx.Changed(fx.repo.ID, 1)
+	fx.Changed(fx.repo.ID, 7)
+	fx.Changed(fx.repo.ID, 404)
+	f.listErr, f.listErrPage = errDown, 1
+	fx.read(t)
+	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
+	f.listErr = nil
+	restarted := New(fx.store, fx.forgeOf, nil)
+	restarted.now = fx.now
+	fx.at = fx.at.Add(syncEveryMax)
+	_, err := restarted.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
+	assert.Equal(t, model.PullMerged, fx.pull(t, 7).State)
+	assert.ElementsMatch(t, []int64{1, 7, 404}, f.asked)
+	fx.read(t)
+	assert.Len(t, f.asked, 3, "once")
+
+	// listed open: not asked for besides
+	fx.forge.set(pr(8, 50, "eight"))
+	fx.Changed(fx.repo.ID, 8)
+	calls := f.calls
+	fx.read(t)
+	assert.Equal(t, calls+1, f.calls)
+	asks, err := fx.store.PullAsks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, asks)
+
+	// one the forge never tells of is given up
+	f.errs[9] = errDown
+	fx.Changed(fx.repo.ID, 9)
+	fx.read(t)
+	asks, err = fx.store.PullAsks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Len(t, asks, 1)
+	fx.at = fx.at.Add(askKeep)
+	fx.read(t)
+	asks, err = fx.store.PullAsks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, asks)
+}
+
+// TestOtherRepo (12): a forge that tells of another repo by the name of the
+// repo changes nothing.
+func TestOtherRepo(t *testing.T) {
+	t.Run("told by each pull request", func(t *testing.T) {
+		fx, f := newPagedFixture(t)
+		fx.forge.set(pr(1, 10, "one"), pr(2, 10, "two"))
+		fx.read(t)
+		f.repoID = "another"
+		fx.forge.set(pr(1, 90, "of another"), pr(3, 90, "of another"))
+		calls := f.calls
+		fx.read(t)
+		assert.Equal(t, calls+1, f.calls)
+		assert.Contains(t, fx.status(t).Error, errOtherRepo.Error())
+		assert.Equal(t, []int64{1, 2}, fx.openNumbers(t))
+		assert.Equal(t, "one", fx.pull(t, 1).Title)
+	})
+	t.Run("an empty list", func(t *testing.T) {
+		fx, f := newPagedFixture(t)
+		fx.forge.set(pr(1, 10, "one"))
+		fx.read(t)
+		fx.forge.set()
+		f.nameID = "another"
+		f.ended[1] = endedPR(1, 90, model.PullClosed)
+		fx.read(t)
+		assert.Equal(t, []int64{1}, fx.openNumbers(t))
+		assert.Empty(t, f.asked)
+		f.nameID = "r1"
+		fx.read(t)
+		assert.Empty(t, fx.openNumbers(t))
+	})
+	t.Run("a forge that tells of none which repo it is of", func(t *testing.T) {
+		fx := newFixture(t, nil)
+		fx.forge.set(pr(1, 10, "one"), pr(2, 10, "two"))
+		fx.read(t)
+		fx.forge.set(pr(1, 90, "of another"))
+		fx.forge.nameID = "another"
+		fx.read(t)
+		assert.Equal(t, []int64{1, 2}, fx.openNumbers(t))
+		assert.Equal(t, "one", fx.pull(t, 1).Title)
+		assert.Contains(t, fx.status(t).Error, errOtherRepo.Error())
+	})
+}
+
+// TestPartialList (14): what a forge's list does not tell stays as it was, and
+// one without dates does not open an ended pull request again by itself.
+func TestPartialList(t *testing.T) {
+	f := &readerForge{ended: make(map[int64]*forge_types.PullRequest)}
+	fx := newFixture(t, f)
+	whole := &model.Pull{
+		Number: 1, State: model.PullOpen, Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u",
+		HeadSHA: "h", HeadRef: "fix", BaseRef: "main", CreatedAt: 5, ForgeUpdatedAt: 9, SyncedAt: 10,
+	}
+	_, err := fx.store.PullSave(fx.repo, whole)
+	require.NoError(t, err)
+	fx.forge.set(&model.PullRequest{Index: "1", Title: "renamed"})
+	fx.read(t)
+	want := *whole
+	want.Title, want.Rev, want.SyncedAt = "renamed", 2, fx.at.Unix()
+	assert.Equal(t, &want, fx.pull(t, 1))
+
+	fx.forge.set()
+	f.ended[1] = endedPR(1, 20, model.PullClosed)
+	fx.read(t)
+	require.Equal(t, model.PullClosed, fx.pull(t, 1).State)
+	// listed still, or again: the forge tells which by its number
+	fx.forge.set(&model.PullRequest{Index: "1", Title: "renamed"})
+	f.asked = nil
+	fx.read(t)
+	assert.Equal(t, []int64{1}, f.asked)
+	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
+	f.ended[1] = &forge_types.PullRequest{PullRequest: *pr(1, 30, "again"), State: model.PullOpen}
+	fx.read(t)
+	assert.Equal(t, model.PullOpen, fx.pull(t, 1).State)
+}
+
+// TestEveryField (21): each thing the forge tells of a pull request is taken
+// anew, also as it becomes empty or false.
+func TestEveryField(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	told := []model.PullRequest{
+		{Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u", HeadSHA: "h", SourceBranch: "fix", TargetBranch: "main", CreatedAt: 5, UpdatedAt: 10},
+		{Title: "ONE", Author: "bert", AuthorAvatar: "b", URL: "v", HeadSHA: "i", SourceBranch: "fix2", TargetBranch: "dev", CreatedAt: 6, UpdatedAt: 11},
+		{Title: "ONE", Draft: true, URL: "v", HeadSHA: "j", SourceBranch: "fix2", TargetBranch: "dev", CreatedAt: 6, UpdatedAt: 11},
+	}
+	for i, pr := range told {
+		pr.Index = "1"
+		fx.forge.set(&pr)
+		assert.True(t, fx.read(t))
+		got := fx.pull(t, 1)
+		assert.Equal(t, &model.Pull{
+			ID: got.ID, RepoID: fx.repo.ID, Number: 1, State: model.PullOpen, Title: pr.Title, Author: pr.Author, AuthorAvatar: pr.AuthorAvatar,
+			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, BaseRef: pr.TargetBranch,
+			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
+		}, got)
+	}
+}
+
+// TestReadsCounted (18): the reads are counted by how they went.
+func TestReadsCounted(t *testing.T) {
+	fx := newFixture(t, nil)
+	count := func(outcome string) float64 { return testutil.ToFloat64(fx.reads.WithLabelValues(outcome)) }
+	fx.read(t)
+	fx.forge.listErr, fx.forge.listErrPage = errDown, 1
+	fx.read(t)
+	fx.read(t)
+	fx.forge.listErr = forge_types.ErrRateLimited
+	fx.read(t)
+	assert.Equal(t, []float64{1, 2, 1}, []float64{count("ok"), count("failed"), count("limited")})
+}
+
+// TestMoved (11): the pull requests of a repo that is of another repo of the
+// forge now are read at once.
+func TestMoved(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.queue(t)
+	fx.forge.set(pr(1, 10, "one"))
+	fx.read(t)
+	fx.repo.ForgeRemoteID = "r2"
+	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	told := fx.changed
+	fx.Moved(fx.repo.ID)
+	assert.Equal(t, told+1, fx.changed)
+	assert.Len(t, fx.queued(t), 1)
+	assert.Equal(t, Warming, TroubleOf(nil, fx.at))
+	fx.forge.set(pr(2, 5, "of that one"))
+	_, err := fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{2}, fx.openNumbers(t))
 }

@@ -428,6 +428,9 @@ type JobStore interface {
 	JobFail(job *model.Job, now int64, failures int, reason string) (bool, error)
 	// JobsPurge deletes at most limit jobs failed before, telling how many.
 	JobsPurge(before int64, limit int) (int64, error)
+	// JobsOfKind gives the jobs of the kind not given up, without their
+	// payloads.
+	JobsOfKind(kind string) ([]*model.Job, error)
 	// JobsCount tells how many jobs of each state are stored.
 	JobsCount() (map[model.JobState]int64, error)
 }
@@ -439,24 +442,48 @@ type PullStore interface {
 	PullFind(repoID, number int64) (*model.Pull, error)
 	// PullsOpen gives the open pull requests of the repo, by number.
 	PullsOpen(repoID int64) ([]*model.Pull, error)
-	// PullSave stores a pull request not stored yet (Rev 0), or writes over
-	// the row as it was read: false, with nothing written, when the row was
-	// written or stored meanwhile, or the repo is gone.
-	PullSave(*model.Pull) (bool, error)
+	// PullSave stores a pull request of the repo not stored yet (Rev 0), or
+	// writes over the row as it was read: false, with nothing written, when
+	// the row was written or stored meanwhile, or the repo is gone or of
+	// another repo of the forge now.
+	PullSave(*model.Repo, *model.Pull) (bool, error)
 	// PullDelete deletes the row as it was read: false when it was written
 	// meanwhile.
 	PullDelete(*model.Pull) (bool, error)
 	// PullSyncGet tells how far the pull requests of the repo follow.
 	PullSyncGet(repoID int64) (*model.PullSync, error)
-	// PullSyncSave stores how a read of the pull requests of a repo went, and
-	// tells whether they were asked to be read again meanwhile. Nothing is
-	// stored of a repo that is gone, nor over a later read.
-	PullSyncSave(*model.PullSync) (again bool, err error)
-	// PullSyncAsk makes the pull requests of the repo due to be read now.
-	PullSyncAsk(repoID int64) error
+	// PullSyncSave stores how a read of the pull requests of the repo went,
+	// and tells whether they were asked to be read again meanwhile. Nothing is
+	// stored of a repo that is gone or of another repo of the forge now, nor
+	// over a later read.
+	PullSyncSave(*model.Repo, *model.PullSync) (again bool, err error)
+	// PullSyncAsk makes the pull requests of the repo due to be read at now,
+	// or, after a read that failed, once retry seconds passed since; it tells
+	// whether they are due. The one with the number, unless 0, is to be asked
+	// for by itself: kept in PullAsks until PullAsksDone.
+	PullSyncAsk(repoID, number, now, retry int64) (due bool, err error)
+	// PullAsks gives the pull requests of the repo to be asked for by
+	// themselves, the longest waiting first.
+	PullAsks(repoID int64) ([]*model.PullAsk, error)
+	// PullAsksDone forgets those as they were read, not one asked for again
+	// since.
+	PullAsksDone([]*model.PullAsk) error
 	// PullSyncsDue lists at most limit active repos whose pull requests are
-	// due to be read at now, the longest due first.
-	PullSyncsDue(now int64, limit int) ([]int64, error)
+	// due to be read at now, the longest due first: none of except, nor of an
+	// owner whose token the forge limits then, unless it was never tried.
+	PullSyncsDue(now int64, except []int64, limit int) ([]int64, error)
+	// PullSyncCalls sums the calls the last read took of each active repo of
+	// the user but one, one for a repo never read.
+	PullSyncCalls(userID, exceptRepoID int64) (int64, error)
+	// PullSyncsBehind counts the active repos whose open pull requests were
+	// not read whole since.
+	PullSyncsBehind(since int64) (int64, error)
+	// PullLimit tells until when the forge takes no calls with the token of
+	// the user, 0 when it does.
+	PullLimit(userID int64) (until int64, err error)
+	// PullLimitSave keeps that it does not until then, unless it is known not
+	// to for longer.
+	PullLimitSave(userID, until int64) error
 }
 
 // TestsStore keeps the tests read of the steps' logs.

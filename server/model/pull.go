@@ -52,6 +52,9 @@ type Pull struct {
 	MergedAt       int64 `xorm:"'merged_at'"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
+	// UnlistedAt is, of one open that the last list of the open ones left
+	// out, when the forge last told of it; 0 for the others.
+	UnlistedAt int64 `xorm:"NOT NULL DEFAULT 0 'unlisted_at'"`
 	// Rev counts the writes of the row: one holds only on the row as read. 0
 	// for a row not stored yet.
 	Rev int64 `xorm:"NOT NULL DEFAULT 0 'rev'"`
@@ -78,9 +81,41 @@ type PullSync struct {
 	// to be read at once: a read that finds it grown is of before the last.
 	DueAt int64 `xorm:"NOT NULL DEFAULT 0 'due_at'"`
 	Asks  int64 `xorm:"NOT NULL DEFAULT 0 'asks'"`
+	// TriedAt is when they were last read or tried to, 0 for never; Calls the
+	// calls of the forge that took.
+	TriedAt int64 `xorm:"NOT NULL DEFAULT 0 'tried_at'"`
+	Calls   int64 `xorm:"NOT NULL DEFAULT 0 'calls'"`
 }
 
 // TableName returns the database table name for xorm.
 func (PullSync) TableName() string {
 	return "pull_syncs"
+}
+
+// PullAsk is a pull request a webhook told of, to be asked for by its number
+// unless the next list of the open ones has it.
+type PullAsk struct {
+	ID     int64 `xorm:"pk autoincr 'id'"`
+	RepoID int64 `xorm:"NOT NULL UNIQUE(pull_ask) 'repo_id'"`
+	Number int64 `xorm:"NOT NULL UNIQUE(pull_ask) 'number'"`
+	// Asks counts the webhooks; AskedAt is when the last came, unix seconds.
+	Asks    int64 `xorm:"NOT NULL DEFAULT 0 'asks'"`
+	AskedAt int64 `xorm:"NOT NULL DEFAULT 0 'asked_at'"`
+}
+
+// TableName returns the database table name for xorm.
+func (PullAsk) TableName() string {
+	return "pull_asks"
+}
+
+// PullLimit is a user whose token the forge takes no calls with for the pull
+// requests until then, unix seconds: a user is of one forge.
+type PullLimit struct {
+	UserID int64 `xorm:"pk 'user_id'"`
+	Until  int64 `xorm:"NOT NULL DEFAULT 0 'until'"`
+}
+
+// TableName returns the database table name for xorm.
+func (PullLimit) TableName() string {
+	return "pull_limits"
 }

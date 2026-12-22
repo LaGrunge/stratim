@@ -69,7 +69,7 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 		}
 		require.NoError(b, st.CreateRepo(repo))
 		require.NoError(b, st.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: now}))
-		_, err := st.PullSyncSave(&model.PullSync{RepoID: repo.ID, SeededAt: now, ListSyncedAt: now})
+		_, err := st.PullSyncSave(repo, &model.PullSync{SeededAt: now, ListSyncedAt: now})
 		require.NoError(b, err)
 		for n := range int64(open + ended) {
 			head := fmt.Sprintf("%040x", n)
@@ -80,7 +80,7 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 			if n >= open {
 				pull.State = model.PullMerged
 			}
-			saved, err := st.PullSave(pull)
+			saved, err := st.PullSave(repo, pull)
 			require.NoError(b, err)
 			require.True(b, saved)
 			p := &model.Pipeline{

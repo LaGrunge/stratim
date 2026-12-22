@@ -41,7 +41,7 @@ func TestPullsKept(t *testing.T) {
 		{Index: "7", Title: "Fix the join", Author: "anna", HeadSHA: "a7", UpdatedAt: 100},
 		{Index: "8", Title: "Bump a pin", Author: "anna", HeadSHA: "a8", UpdatedAt: 100},
 	})
-	env.Pulls.Changed(repo.ID)
+	env.Pulls.Changed(repo.ID, 0)
 	get := func(path string, out any) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.APIURL(t)+"/api/v2/pulls"+path, nil)
@@ -75,7 +75,7 @@ func TestPullsKept(t *testing.T) {
 	assert.Equal(t, calls, env.OpenPulls.Calls(), "no forge asked")
 
 	env.OpenPulls.End(repo.ID, 7, model.PullMerged)
-	env.Pulls.Changed(repo.ID)
+	env.Pulls.Changed(repo.ID, 7)
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		var d view.PullDetail
 		get("/"+repo.FullName+"/7", &d)

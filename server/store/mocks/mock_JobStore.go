@@ -462,6 +462,68 @@ func (_c *MockJobStore_JobsCount_Call) RunAndReturn(run func() (map[model.JobSta
 	return _c
 }
 
+// JobsOfKind provides a mock function for the type MockJobStore
+func (_mock *MockJobStore) JobsOfKind(kind string) ([]*model.Job, error) {
+	ret := _mock.Called(kind)
+
+	if len(ret) == 0 {
+		panic("no return value specified for JobsOfKind")
+	}
+
+	var r0 []*model.Job
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) ([]*model.Job, error)); ok {
+		return returnFunc(kind)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) []*model.Job); ok {
+		r0 = returnFunc(kind)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Job)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(kind)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockJobStore_JobsOfKind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'JobsOfKind'
+type MockJobStore_JobsOfKind_Call struct {
+	*mock.Call
+}
+
+// JobsOfKind is a helper method to define mock.On call
+//   - kind string
+func (_e *MockJobStore_Expecter) JobsOfKind(kind any) *MockJobStore_JobsOfKind_Call {
+	return &MockJobStore_JobsOfKind_Call{Call: _e.mock.On("JobsOfKind", kind)}
+}
+
+func (_c *MockJobStore_JobsOfKind_Call) Run(run func(kind string)) *MockJobStore_JobsOfKind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockJobStore_JobsOfKind_Call) Return(jobs []*model.Job, err error) *MockJobStore_JobsOfKind_Call {
+	_c.Call.Return(jobs, err)
+	return _c
+}
+
+func (_c *MockJobStore_JobsOfKind_Call) RunAndReturn(run func(kind string) ([]*model.Job, error)) *MockJobStore_JobsOfKind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // JobsPurge provides a mock function for the type MockJobStore
 func (_mock *MockJobStore) JobsPurge(before int64, limit int) (int64, error) {
 	ret := _mock.Called(before, limit)

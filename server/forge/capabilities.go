@@ -55,6 +55,16 @@ type Linker interface {
 	CommitURL(repo *model.Repo, sha string) string
 }
 
+// PullRequestLister is a forge that tells with a page of the open pull
+// requests whether there are more, and all there is of each. Of a forge
+// without it Forge.PullRequests is asked until a page tells none new, and
+// what is empty may be not told.
+type PullRequestLister interface {
+	// PullRequestPage is the page of the open pull requests of the repo, and
+	// whether another follows.
+	PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) (pulls []*types.PullRequest, more bool, err error)
+}
+
 // PullRequestReader is a forge that tells of one pull request, open or not:
 // how one it no longer lists open ended. The pull requests of a forge without
 // it are forgotten once they are no longer open.

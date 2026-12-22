@@ -87,7 +87,8 @@ type PullView struct {
 	CreatedAt string `json:"created_at,omitempty"`
 	UpdatedAt string `json:"updated_at,omitempty"`
 	// State is open, closed or merged, as its forge tells; unknown when only
-	// its pipelines tell of it. Those of a list are open.
+	// its pipelines tell of it, or it was open when its repo was last active.
+	// Those of a list are open.
 	State string `json:"state,omitempty"`
 	// SyncedAt is when its forge last told of it as it is here. A new one
 	// alone does not change an ETag.
@@ -142,8 +143,9 @@ type RepoError struct {
 	Repo string `json:"repo"`
 	// Code is warming while they are read for the first time: ask again in
 	// a moment; forge_unavailable when they were never read, its forge not
-	// answering; stale when they were not read for a while: they are listed
-	// still, as last read.
+	// answering; stale when they, or some of them, were not read for a while:
+	// they are listed still, as last read; inactive when the repo is not
+	// active: its pull requests are not read.
 	Code string `json:"code"`
 } //	@name	RepoError
 
@@ -186,13 +188,22 @@ type repoPulls struct {
 	causes Causes
 }
 
+// troubleInactive tells of a repo that is not active: its pull requests are
+// not read, and those kept are of before, so none is told open.
+const troubleInactive pulls.Trouble = "inactive"
+
 // trouble is what a list tells of the pull requests of the repo at now, none
-// when they are as its forge tells them. Those of a repo not active are not
-// read: one never read has none.
+// when they are as its forge tells them. One that the lists leave out while
+// the forge does not tell of it is stale by itself.
 func (rp *repoPulls) trouble(repo *model.Repo, now time.Time) pulls.Trouble {
+	if !repo.IsActive {
+		return troubleInactive
+	}
 	t := pulls.TroubleOf(rp.sync, now)
-	if !repo.IsActive && (t == pulls.Warming || t == pulls.ForgeUnavailable) {
-		return ""
+	if t == "" && slices.ContainsFunc(rp.rows, func(r pullRow) bool {
+		return r.pull.UnlistedAt != 0 && pulls.IsStale(pulls.SyncedOf(r.pull, rp.sync), now)
+	}) {
+		return pulls.Stale
 	}
 	return t
 }
@@ -306,6 +317,9 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		}
 		if trouble := rp.trouble(repo, now); trouble != "" {
 			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: string(trouble)})
+			if trouble == troubleInactive {
+				continue
+			}
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.head))
@@ -525,18 +539,18 @@ func (v *PullView) adoptHeadAvatar(head *PipelineView) {
 }
 
 // newPullView is the view of a pull request without its CI, those of its repo
-// followed as far as sync tells, nil when only its pipelines tell of it.
+// read as sync tells. Whether one is open still is unknown once its repo is
+// not active.
 func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullView {
-	synced := pr.SyncedAt
-	if pr.State == model.PullOpen && sync != nil {
-		// each read of the open ones tells of it
-		synced = max(synced, sync.ListSyncedAt)
+	state := string(pr.State)
+	if !repo.IsActive && pr.State == model.PullOpen {
+		state = PullStateUnknown
 	}
 	return PullView{
 		Repo: repo.FullName, RepoID: repo.ID, Number: pr.Number,
 		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, Draft: pr.Draft,
 		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
-		State: string(pr.State), SyncedAt: TimeAt(synced),
+		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)),
 	}
 }

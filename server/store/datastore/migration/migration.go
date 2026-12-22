@@ -89,6 +89,8 @@ var allBeans = []any{
 	new(model.Job),
 	new(model.Pull),
 	new(model.PullSync),
+	new(model.PullAsk),
+	new(model.PullLimit),
 	new(model.StepTests),
 	new(model.TestResult),
 	new(model.StatsPipeline),

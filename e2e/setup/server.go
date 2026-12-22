@@ -278,7 +278,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, "127.0.0.1:0")
 
 	var env *ServerEnv
-	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, PullChanged: func(repoID int64) { env.Pulls.Changed(repoID) }})
+	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, PullChanged: func(repoID, number int64) { env.Pulls.Changed(repoID, number) }})
 	env = &ServerEnv{
 		GRPCAddr:   grpcAddr,
 		Store:      memStore,
@@ -327,7 +327,7 @@ func (env *ServerEnv) startPulls(ctx context.Context, t *testing.T) {
 	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, env.Board.Changed)
 	runner, err := jobs.New(env.Store, jobs.Options{Poll: inboxPoll})
 	require.NoError(t, err)
-	require.NoError(t, env.Pulls.Register(runner))
+	require.NoError(t, env.Pulls.Register(runner, nil))
 	server.Config.Services.Pulls, server.Config.Services.Board = env.Pulls, env.Board
 	env.Board.Start(ctx)
 	var wg sync.WaitGroup

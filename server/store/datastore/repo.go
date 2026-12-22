@@ -133,11 +133,35 @@ func (s storage) CreateRepo(repo *model.Repo) error {
 	return wrapInsert(s.engine.Insert(repo))
 }
 
+// UpdateRepo writes the repo. One that is of another repo of its forge than
+// before loses its pull requests: they are of that one.
 func (s storage) UpdateRepo(repo *model.Repo) error {
+	// crons_from is CronApplyConfig's alone: a repo loaded before an apply
+	// must not write back an older one
+	update := func(sess *xorm.Session) error {
+		return wrapUpdate(sess.ID(repo.ID).AllCols().Omit("crons_from").Update(repo))
+	}
 	return retryWrite(func() error {
-		// crons_from is CronApplyConfig's alone: a repo loaded before an
-		// apply must not write back an older one
-		return wrapUpdate(s.engine.ID(repo.ID).AllCols().Omit("crons_from").Update(repo))
+		moved, err := s.engine.Table("repos").Where("id = ? AND forge_remote_id <> ?", repo.ID, repo.ForgeRemoteID).Exist()
+		if err != nil {
+			return lockErr(err)
+		}
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if !moved {
+			return update(sess)
+		}
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		// the repo first: its row is what a write of its pull requests locks
+		if err := update(sess); err != nil {
+			return err
+		}
+		if err := deletePulls(sess, repo.ID); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
 	})
 }
 
@@ -203,7 +227,10 @@ func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
 		return err
 	}
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.StatsPipeline), new(model.StatsDay)} {
+	if err := deletePulls(sess, repoID); err != nil {
+		return err
+	}
+	for _, bean := range []any{new(model.StatsPipeline), new(model.StatsDay)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}

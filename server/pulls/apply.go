@@ -33,62 +33,158 @@ const applyTries = 5
 // errContended is a row written by others each time.
 var errContended = errors.New("the pull request is written by others at once")
 
-// Apply writes what a forge told of a pull request of the repo, at now, over
-// row, as it was read, nil for one not known: read then. It is the one way
-// the rows are written. What is older than the row, by the forge's clock, or
-// tells nothing new writes nothing: false then, as for a repo that is gone.
-func Apply(st store.PullStore, repoID int64, row *model.Pull, told *forge_types.PullRequest, now time.Time) (bool, error) {
-	number, err := numberOf(&told.PullRequest)
-	if err != nil {
-		return false, err
-	}
-	switch told.State {
-	case model.PullOpen, model.PullClosed, model.PullMerged:
-	default:
-		return false, fmt.Errorf("the forge tells no state of pull request %d: %q", number, told.State)
-	}
+// Writer writes the pull requests kept: the one way their rows are, so that
+// every write is told.
+type Writer struct {
+	store store.PullStore
+	// changed is told the repo of each row written
+	changed func(repoID int64)
+}
+
+// NewWriter makes a Writer that tells changed the repo of each row written;
+// nobody if nil.
+func NewWriter(st store.PullStore, changed func(repoID int64)) *Writer {
+	return &Writer{store: st, changed: changed}
+}
+
+// Apply has change change the pull request of the repo with the number and
+// writes the row if change tells it did. The row is as it was read, nil for one
+// not read: change is given a new one (Rev 0) if none is stored. It is called
+// again, on the row as it is then, when another wrote it meanwhile. False
+// when nothing was written, as for a repo that is gone.
+func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change func(*model.Pull) bool) (bool, error) {
 	for range applyTries {
 		if row == nil {
-			row, err = st.PullFind(repoID, number)
-			switch {
-			case errors.Is(err, types.ErrRecordNotExist):
-				row = &model.Pull{RepoID: repoID, Number: number}
-			case err != nil:
+			var err error
+			if row, err = w.find(repo.ID, number); err != nil {
 				return false, err
 			}
+			if row == nil {
+				row = &model.Pull{RepoID: repo.ID, Number: number}
+			}
 		}
-		next, changed := merge(*row, told)
-		if !changed {
+		next := *row
+		if !change(&next) {
 			return false, nil
 		}
-		next.SyncedAt = now.Unix()
-		saved, err := st.PullSave(&next)
-		if err != nil || saved {
-			return saved, err
+		saved, err := w.store.PullSave(repo, &next)
+		if err != nil {
+			return false, err
+		}
+		if saved {
+			w.tell(repo.ID)
+			return true, nil
 		}
 		if row.Rev == 0 {
 			// stored by another meanwhile, or of a repo that is gone
-			if _, err := st.PullFind(repoID, number); errors.Is(err, types.ErrRecordNotExist) {
-				return false, nil
+			if found, err := w.find(repo.ID, number); err != nil || found == nil {
+				return false, err
 			}
 		}
 		row = nil
 	}
-	return false, fmt.Errorf("pull request %d of repo %d: %w", number, repoID, errContended)
+	return false, fmt.Errorf("pull request %d of repo %d: %w", number, repo.ID, errContended)
 }
 
-// merge is row with what the forge told, and whether that changes it.
-func merge(row model.Pull, told *forge_types.PullRequest) (model.Pull, bool) {
-	if row.Rev != 0 && told.UpdatedAt != 0 && told.UpdatedAt < row.ForgeUpdatedAt {
-		return row, false
+// Delete forgets the row as it was read, unless it was written meanwhile.
+func (w *Writer) Delete(row *model.Pull) error {
+	deleted, err := w.store.PullDelete(row)
+	if deleted {
+		w.tell(row.RepoID)
 	}
-	next := row
-	next.State = told.State
-	next.Title, next.Author, next.AuthorAvatar, next.Draft, next.URL = told.Title, told.Author, told.AuthorAvatar, told.Draft, told.URL
-	next.HeadSHA, next.HeadRef, next.BaseRef = told.HeadSHA, told.SourceBranch, told.TargetBranch
-	next.CreatedAt, next.ForgeUpdatedAt = told.CreatedAt, told.UpdatedAt
-	next.ClosedAt, next.MergedAt = told.ClosedAt, told.MergedAt
-	return next, next != row
+	return err
+}
+
+// find is the pull request of the repo with the number, nil if none is kept.
+func (w *Writer) find(repoID, number int64) (*model.Pull, error) {
+	row, err := w.store.PullFind(repoID, number)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil, nil
+	}
+	return row, err
+}
+
+func (w *Writer) tell(repoID int64) {
+	if w.changed != nil {
+		w.changed(repoID)
+	}
+}
+
+// unproven tells whether what a list of the open ones told is no proof that a
+// row that ended is open again: not newer than how it ended.
+func unproven(row *model.Pull, told *forge_types.PullRequest) bool {
+	return row.Rev != 0 && row.State != model.PullOpen && told.State == model.PullOpen && told.UpdatedAt <= row.ForgeUpdatedAt
+}
+
+// merge is the change of a row to what a forge told of it at now. What is
+// older than the row, by the forge's clock, changes nothing.
+func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool {
+	return func(row *model.Pull) bool {
+		if row.Rev != 0 && told.UpdatedAt != 0 && told.UpdatedAt < row.ForgeUpdatedAt {
+			return false
+		}
+		changed := row.Rev == 0
+		text := func(at *string, told string, partial bool) {
+			if partial && told == "" || *at == told {
+				return
+			}
+			*at, changed = told, true
+		}
+		number := func(at *int64, told int64, partial bool) {
+			if partial && told == 0 || *at == told {
+				return
+			}
+			*at, changed = told, true
+		}
+		if row.State != told.State {
+			row.State, changed = told.State, true
+		}
+		text(&row.Title, told.Title, told.Partial)
+		text(&row.Author, told.Author, told.Partial)
+		text(&row.AuthorAvatar, told.AuthorAvatar, told.Partial)
+		text(&row.URL, told.URL, told.Partial)
+		text(&row.HeadSHA, told.HeadSHA, told.Partial)
+		text(&row.HeadRef, told.SourceBranch, told.Partial)
+		text(&row.BaseRef, told.TargetBranch, told.Partial)
+		number(&row.CreatedAt, told.CreatedAt, told.Partial)
+		number(&row.ForgeUpdatedAt, told.UpdatedAt, told.Partial)
+		number(&row.ClosedAt, told.ClosedAt, false)
+		number(&row.MergedAt, told.MergedAt, false)
+		number(&row.UnlistedAt, 0, false)
+		// a list with neither head nor author tells no draft either
+		if row.Draft != told.Draft && (!told.Partial || told.HeadSHA != "" || told.Author != "") {
+			row.Draft, changed = told.Draft, true
+		}
+		if changed {
+			row.SyncedAt = now.Unix()
+		}
+		return changed
+	}
+}
+
+// unlisted is the change of an open row the last list left out: listed or
+// told of at then at last, by itself just now if told.
+func unlisted(then int64, told bool) func(*model.Pull) bool {
+	return func(row *model.Pull) bool {
+		if row.State != model.PullOpen || row.UnlistedAt == then || row.UnlistedAt != 0 && !told {
+			return false
+		}
+		row.UnlistedAt = then
+		return true
+	}
+}
+
+// SyncedOf is when the forge last told of a pull request as it is kept, those
+// of its repo read as sync tells: nil when they were not.
+func SyncedOf(row *model.Pull, sync *model.PullSync) int64 {
+	switch {
+	case row.UnlistedAt != 0:
+		return max(row.SyncedAt, row.UnlistedAt)
+	case row.State == model.PullOpen && sync != nil:
+		// each list of the open ones tells of it
+		return max(row.SyncedAt, sync.ListSyncedAt)
+	}
+	return row.SyncedAt
 }
 
 // numberOf is the number of a pull request the forge told of.

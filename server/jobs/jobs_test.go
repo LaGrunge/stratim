@@ -17,6 +17,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -555,4 +556,56 @@ func TestHandleAfterRunRefused(t *testing.T) {
 		return r.running
 	}, time.Second, time.Millisecond)
 	assert.ErrorIs(t, r.Handle("b", nil, KindOptions{}), ErrRunning)
+}
+
+// TestAtOnce: no more jobs of a kind with a limit run at once than it lets,
+// the others are run meanwhile, and the next is taken as one ends; one queued
+// with a negative delay goes first.
+func TestAtOnce(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	r := newRunner(t, s, Options{Workers: 3, Poll: time.Hour})
+	var order []string
+	var mu sync.Mutex
+	started, end := make(chan string, 10), make(chan struct{})
+	require.NoError(t, r.Handle("slow", func(_ context.Context, job Job) error {
+		mu.Lock()
+		order = append(order, job.Key)
+		mu.Unlock()
+		started <- job.Key
+		<-end
+		return nil
+	}, KindOptions{AtOnce: 1}))
+	other := make(chan struct{}, 10)
+	require.NoError(t, r.Handle("quick", func(context.Context, Job) error {
+		other <- struct{}{}
+		return nil
+	}, KindOptions{}))
+	queue := func(kind, key string, delay time.Duration) {
+		created, err := r.Enqueue(kind, key, nil, delay)
+		require.NoError(t, err)
+		require.True(t, created)
+	}
+	queue("slow", "a", 0)
+	start(t, r)
+	assert.Equal(t, "a", <-started)
+	queue("slow", "b", 0)
+	queue("slow", "c", -time.Hour)
+	for i := range 5 {
+		queue("quick", strconv.Itoa(i), 0)
+		select {
+		case <-other:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the other kind waits")
+		}
+	}
+	assert.Empty(t, started, "one at once")
+	jobs, err := s.JobsOfKind("slow")
+	require.NoError(t, err)
+	require.Len(t, jobs, 3)
+	assert.Equal(t, model.JobRunning, jobs[0].State)
+	assert.Equal(t, 0, jobs[1].Attempts, "one that waits counts no run")
+	close(end)
+	assert.Equal(t, "c", <-started, "at once, no poll waited for")
+	assert.Equal(t, "b", <-started)
+	assert.Equal(t, []string{"a", "c", "b"}, order)
 }

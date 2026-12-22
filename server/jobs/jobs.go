@@ -141,6 +141,10 @@ type KindOptions struct {
 	// MaxRetry.
 	FirstRetry time.Duration
 	MaxRetry   time.Duration
+	// AtOnce is how many jobs of the kind a server runs at once, as many as
+	// it has workers if 0: the others stay queued, no run of theirs counted.
+	// The lease of a job of a kind with a limit is of its own Timeout.
+	AtOnce int
 }
 
 // Options tune a Runner; zero values take the defaults.
@@ -162,7 +166,8 @@ type Options struct {
 type Enqueuer interface {
 	// Enqueue stores a job of the kind with the key and payload, run
 	// after the delay; false if a job of the kind and key is stored
-	// already.
+	// already. With a negative delay it goes before those queued less than
+	// that ago.
 	Enqueue(kind, key string, payload any, delay time.Duration) (bool, error)
 }
 
@@ -224,12 +229,16 @@ type Runner struct {
 	drain   time.Duration
 	now     func() time.Time
 
-	mu      sync.Mutex
-	kinds   map[string]kind
+	mu    sync.Mutex
+	kinds map[string]kind
+	// names are the kinds without a limit of their own, limited the others
 	names   []string
+	limited []string
+	// taken counts the jobs of the limited kinds that are run now
+	taken   map[string]int
 	running bool
 	// lease is how long a claim holds: the longest timeout of the kinds
-	// handled, and a margin
+	// without a limit, and a margin
 	lease time.Duration
 
 	kick    chan struct{}
@@ -254,6 +263,7 @@ func New(s store.JobStore, opts Options) (*Runner, error) {
 		drain:   opts.Drain,
 		now:     opts.Now,
 		kinds:   make(map[string]kind),
+		taken:   make(map[string]int),
 		kick:    make(chan struct{}, 1),
 		metrics: m,
 	}
@@ -306,10 +316,16 @@ func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
 		return ErrRunning
 	}
 	if _, ok := r.kinds[name]; !ok {
-		r.names = append(r.names, name)
+		if opts.AtOnce > 0 {
+			r.limited = append(r.limited, name)
+		} else {
+			r.names = append(r.names, name)
+		}
 	}
 	r.kinds[name] = kind{handler: h, opts: opts}
-	r.lease = max(r.lease, opts.Timeout+leaseMargin)
+	if opts.AtOnce <= 0 {
+		r.lease = max(r.lease, opts.Timeout+leaseMargin)
+	}
 	return nil
 }
 
@@ -355,7 +371,6 @@ func (r *Runner) Kick() {
 func (r *Runner) Run(ctx context.Context) {
 	r.mu.Lock()
 	r.running = true
-	names := append([]string(nil), r.names...)
 	r.mu.Unlock()
 
 	poll := time.NewTicker(r.poll)
@@ -369,9 +384,7 @@ func (r *Runner) Run(ctx context.Context) {
 
 	r.purge()
 	for {
-		if len(names) > 0 {
-			r.dispatch(ctx, work, names)
-		}
+		r.dispatch(ctx, work)
 		select {
 		case <-ctx.Done():
 			drained := make(chan struct{})
@@ -401,47 +414,70 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
-// dispatch takes as many jobs due as there are free workers and runs them.
-func (r *Runner) dispatch(ctx, work context.Context, names []string) {
-	for ctx.Err() == nil {
-		n := 0
-	take:
-		for n < r.workers {
-			select {
-			case <-r.free:
-				n++
-			default:
-				break take
-			}
+// dispatch takes as many jobs due as there are free workers and runs them:
+// first those of the kinds with a limit, which leave workers to the others.
+func (r *Runner) dispatch(ctx, work context.Context) {
+	for _, name := range r.limited {
+		r.mu.Lock()
+		opts, left := r.kinds[name].opts, r.kinds[name].opts.AtOnce-r.taken[name]
+		r.mu.Unlock()
+		if ctx.Err() == nil {
+			r.claim(work, []string{name}, opts.Timeout+leaseMargin, left)
 		}
-		if n == 0 {
-			return
-		}
-		now := r.now()
-		jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(r.lease).UnixMilli(), n)
-		if err != nil {
-			r.metrics.claimErrors.Inc()
-			log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
-		}
-		for i := len(jobs); i < n; i++ {
-			r.free <- struct{}{}
-		}
-		for _, job := range jobs {
-			r.wg.Add(1)
-			go func() {
-				defer func() {
-					r.free <- struct{}{}
-					// a worker free: more may be due
-					r.Kick()
-					r.wg.Done()
-				}()
-				r.run(work, job)
-			}()
-		}
-		if err != nil || len(jobs) < n {
+	}
+	for ctx.Err() == nil && len(r.names) > 0 {
+		if !r.claim(work, r.names, r.lease, r.workers) {
 			return
 		}
 	}
+}
+
+// claim takes at most limit jobs due of the kinds, as far as workers are
+// free, and runs them: false when no more are to be taken.
+func (r *Runner) claim(work context.Context, names []string, lease time.Duration, limit int) bool {
+	n := 0
+take:
+	for n < limit {
+		select {
+		case <-r.free:
+			n++
+		default:
+			break take
+		}
+	}
+	if n == 0 {
+		return false
+	}
+	now := r.now()
+	jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(lease).UnixMilli(), n)
+	if err != nil {
+		r.metrics.claimErrors.Inc()
+		log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
+	}
+	for i := len(jobs); i < n; i++ {
+		r.free <- struct{}{}
+	}
+	r.mu.Lock()
+	for _, job := range jobs {
+		r.taken[job.Kind]++
+	}
+	r.mu.Unlock()
+	for _, job := range jobs {
+		r.wg.Add(1)
+		go func() {
+			defer func() {
+				r.mu.Lock()
+				r.taken[job.Kind]--
+				r.mu.Unlock()
+				r.free <- struct{}{}
+				// a worker free: more may be due
+				r.Kick()
+				r.wg.Done()
+			}()
+			r.run(work, job)
+		}()
+	}
+	return err == nil && len(jobs) == n
 }
 
 // run runs a job and settles it: deleted when done, given up, or put back

@@ -37,7 +37,7 @@ func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, 
 	if err != nil {
 		return nil, err
 	}
-	if err := pullSync.Register(runner); err != nil {
+	if err := pullSync.Register(runner, registerer); err != nil {
 		return nil, err
 	}
 	if err := testresults.Register(runner, s, logs); err != nil {
