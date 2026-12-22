@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/agent"
 	agent_rpc "go.woodpecker-ci.org/woodpecker/v3/agent/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/dummy"
+	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -79,6 +80,9 @@ type agentConfig struct {
 	// capacity is the number of workflows the agent runs in parallel
 	// (advertised to the server and number of runner goroutines).
 	capacity int
+
+	// hold keeps the steps from ending until it is closed. See WithHold.
+	hold <-chan struct{}
 }
 
 // WithHostname sets the agent's hostname label (default: "test-agent").
@@ -131,6 +135,26 @@ func WithRetryTimeout(timeout time.Duration) AgentOption {
 // runner goroutines started. Defaults to AgentMaxWorkflows when unset or <= 0.
 func WithCapacity(n int) AgentOption {
 	return func(c *agentConfig) { c.capacity = n }
+}
+
+// WithHold keeps every step the agent runs from ending until hold is closed,
+// or the step is stopped: a pipeline stays running for as long as a test needs.
+func WithHold(hold <-chan struct{}) AgentOption {
+	return func(c *agentConfig) { c.hold = hold }
+}
+
+// heldBackend is a backend whose steps do not end until hold is closed.
+type heldBackend struct {
+	backend_types.Backend
+	hold <-chan struct{}
+}
+
+func (b *heldBackend) WaitStep(ctx context.Context, step *backend_types.Step, taskUUID string) (*backend_types.State, error) {
+	select {
+	case <-b.hold:
+	case <-ctx.Done():
+	}
+	return b.Backend.WaitStep(ctx, step, taskUUID)
 }
 
 // StartAgent connects an in-process agent using the dummy backend to the gRPC
@@ -200,6 +224,9 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	grpcCtx := metadata.NewOutgoingContext(agentCtx, metadata.Pairs("hostname", cfg.hostname))
 
 	backend := dummy.New()
+	if cfg.hold != nil {
+		backend = &heldBackend{Backend: backend, hold: cfg.hold}
+	}
 	if !backend.IsAvailable(agentCtx) {
 		t.Fatalf("StartAgent(%s): dummy backend is not available", cfg.hostname)
 	}
