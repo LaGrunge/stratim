@@ -200,6 +200,12 @@ linters:
         - pkg: google.golang.org/protobuf/proto
           alias: grpc_proto
 
+        # aws
+        - pkg: github.com/aws/aws-sdk-go-v2/aws/signer/v4
+          alias: aws_signer
+        - pkg: github.com/aws/aws-sdk-go-v2/aws/transport/http
+          alias: aws_http
+
         # prometheus
         - pkg: github.com/prometheus/client_model/go
           alias: dto
@@ -351,7 +357,7 @@ linters:
         text: not its (name|type)
       - linters:
           - mnd
-        path: fixtures|^e2e/synth/|cmd/agent/flags.go|cmd/server/flags.go|pipeline/backend/kubernetes/flags.go|_test.go
+        path: fixtures|^e2e/synth/|^server/blob/blobtest/|cmd/agent/flags.go|cmd/server/flags.go|pipeline/backend/kubernetes/flags.go|_test.go
     paths:
       - third_party$
       - builtin$
