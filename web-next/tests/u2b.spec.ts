@@ -155,9 +155,10 @@ test.describe('the pipeline page', () => {
 });
 
 test.describe('the running glyph', () => {
+  /** Found and read at once: a step that ends in between takes its glyph away, and one taken away has no style. */
   const beats = (page: Page) =>
-    page.locator('.g-run .beat').evaluateAll((els) =>
-      els.map((e) => {
+    page.evaluate(() =>
+      [...document.querySelectorAll('.g-run .beat')].map((e) => {
         const cs = getComputedStyle(e);
         const a = e.getAnimations()[0];
         const t = a?.effect?.getComputedTiming();

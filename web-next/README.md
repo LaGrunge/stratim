@@ -7,8 +7,8 @@ a log of millions of lines: [SPIKE.md](SPIKE.md) (a historical record).
 Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, TanStack Virtual,
 Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
 `web/` or its build. CI (`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck,
-format check, unit tests, build and size budgets, and the Playwright tests of the pipeline page
-(`next-e2e`); the Playwright speed budgets join CI in U4.
+format check, unit tests, build and size budgets, and every Playwright test
+of `tests/` (`next-e2e-…`, in parts) but the speed budgets, which `perf-ui` times (`perf.jsonnet`).
 Dependencies are installed under the same policy as `web/` (`pnpm-workspace.yaml`: no build
 scripts, releases at least a day old).
 
@@ -226,5 +226,7 @@ node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porc
 | `public/`                | the logo; Golos Text and Inconsolata (width 110), latin subsets, OFL                |
 | `fixtures/`              | the fixture server and its synthetic data (two repositories, a week)                |
 | `scripts/gen-types.ts`   | the generator of the API types                                                      |
+| `scripts/page-css.ts`    | the check of the build: the CSS of a screen begins with the screen's root class     |
 | `src/**/*.test.ts`       | the unit tests (Vitest)                                                             |
 | `tests/budgets.spec.ts`  | the budget tests (Playwright)                                                       |
+| `tests/styles.spec.ts`   | every screen looks the same whatever was open before it                             |

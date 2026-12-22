@@ -10,6 +10,11 @@ local afterInstall = { depends_on: ['install-dependencies'] };
 
 local onChangeNext = { path: ci.config(std.thisFile) + ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'] };
 local next(name, commands, extra={}) = ci.pnpmStep(name, 'web-next/', commands, { when: onChangeNext } + extra);
+// Every file of tests/ but these, so that a new one runs without a word here:
+// budgets are timed, by perf-ui (perf.jsonnet).
+local notInE2e = ['budgets'];
+local e2eFiles = 'tests/(?!(%s)\\.)[^/]+\\.spec\\.ts$' % std.join('|', notInE2e);
+local e2eParts = 2;
 local afterNextInstall = { depends_on: ['next-install-dependencies'] };
 
 {
@@ -32,17 +37,19 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
     next('next-gen-types-check', ['pnpm gen:types --check'], afterNextInstall),
     // builds, then checks JS ≤ 200 KB and CSS ≤ 15 KB gzip
     next('next-size', ['pnpm size'], { depends_on: ['next-install-dependencies', 'next-format-check'] }),
-    // the tests of the pipeline page, Actions, the pull requests, Main and Stats
-    // in Chromium, against a fixture build. Its own install in a copy of
-    // web-next: the node_modules of the steps above are for musl (alpine),
-    // this image is glibc, and they run meanwhile
-    s.step('next-e2e', ci.images.playwright, ci.pnpm([
+  ] + [
+    // the tests of the pages in Chromium, against a fixture build, in parts
+    // side by side. Each part has its own install in a copy of web-next: the
+    // node_modules of the steps above are for musl (alpine), this image is
+    // glibc, and they run meanwhile
+    s.step('next-e2e-%d' % part, ci.images.playwright, ci.pnpm([
       'mkdir -p /tmp/e2e',
       'tar -c --exclude=./node_modules --exclude=./dist --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e',
       'cd /tmp/e2e',
       'pnpm install --frozen-lockfile',
       'pnpm build:fixtures',
-      'pnpm exec playwright test tests/pipeline.spec.ts tests/u3.spec.ts tests/pulls.spec.ts tests/u2b.spec.ts tests/errors.spec.ts tests/stats.spec.ts',
-    ]), { directory: 'web-next/', when: onChangeNext, depends_on: [] }),
+      "pnpm exec playwright test --shard=%d/%d '%s'" % [part, e2eParts, e2eFiles],
+    ]), { directory: 'web-next/', when: onChangeNext, depends_on: [] })
+    for part in std.range(1, e2eParts)
   ],
 }
