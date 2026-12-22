@@ -136,8 +136,14 @@ func TestFlakesV2(t *testing.T) {
 		byDay[i] = new(int64)
 	}
 	*byDay[25], *byDay[26], *byDay[19] = 2, 1, 1
+	pipelines, known := make([]*int64, 28), make([]*int64, 28)
+	for i := 7; i < 28; i++ {
+		pipelines[i], known[i] = new(int64), new(int64)
+	}
+	*pipelines[19], *pipelines[24], *pipelines[25], *pipelines[26], *pipelines[27] = 2, 1, 1, 2, 2
+	*known[19], *known[24], *known[25], *known[26], *known[27] = 2, 1, 1, 2, 1 // one of today is not known
 	assert.Equal(t, view.FlakesTotal{
-		Flakes: 4, FlakesDay: byDay, Real: 2, UnknownFailures: 1, WorkflowRuns: 8, WorkflowRunsKnown: 7, Commits: 4, CommitsRerun: 3,
+		Flakes: 4, FlakesDay: byDay, PipelinesDay: pipelines, PipelinesKnownDay: known, Real: 2, UnknownFailures: 1, WorkflowRuns: 8, WorkflowRunsKnown: 7, Commits: 4, CommitsRerun: 3,
 	}, r.Total)
 	assert.Equal(t, []view.FlakesWeek{
 		flakesWeekOf("2026-11-05"),

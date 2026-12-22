@@ -8398,6 +8398,21 @@ const docTemplate = `{
                     },
                     "x-nullable-items": true
                 },
+                "pipelines_day": {
+                    "description": "PipelinesDay are the pipelines of each day with a step that failed or\npassed, PipelinesKnownDay those of them with a workflow whose code is\nknown, the oldest day first: null of the days before counted_since. On a\nday without one known, no flake can be told.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
+                "pipelines_known_day": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
                 "real": {
                     "description": "Real are the failures on code the step never passed on.",
                     "type": "integer"

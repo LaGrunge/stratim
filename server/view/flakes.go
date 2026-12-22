@@ -129,7 +129,7 @@ func (s *Service) Flakes(a *Access, q FlakesQuery) (*FlakesReport, error) {
 
 	r := &FlakesReport{FlakesRange: window.toldFlakes(read.uncounted), Workflows: read.workflows}
 	r.Total = FlakesTotal{
-		Flakes: int64(len(read.flakes)), FlakesDay: window.byDay(), Commits: read.commits, CommitsRerun: read.rerun,
+		Flakes: int64(len(read.flakes)), FlakesDay: window.byDay(), PipelinesDay: window.byDay(), PipelinesKnownDay: window.byDay(), Commits: read.commits, CommitsRerun: read.rerun,
 	}
 	r.Weeks = flakesWeeks(read, window, &r.Total)
 
@@ -431,8 +431,8 @@ func (h *hits) add(f *model.FlakeFailure) {
 	}
 }
 
-// flakesWeeks are the weeks of the range; it adds the workflows that ran to
-// the total.
+// flakesWeeks are the weeks of the range; it adds the workflows and the
+// pipelines that ran to the total.
 func flakesWeeks(read *flakesRead, window flakesDays, total *FlakesTotal) []FlakesWeek {
 	n := window.n / weekDays
 	flakes, pipelines, known := make([]int64, n), make([]int64, n), make([]int64, n)
@@ -446,7 +446,10 @@ func flakesWeeks(read *flakesRead, window flakesDays, total *FlakesTotal) []Flak
 		hit[week].add(f)
 	}
 	for _, d := range read.days {
-		week := window.week(window.index(d.Day))
+		day := window.index(d.Day)
+		week := window.week(day)
+		addDay(total.PipelinesDay, day, d.Pipelines)
+		addDay(total.PipelinesKnownDay, day, d.PipelinesKnown)
 		pipelines[week] += d.Pipelines
 		known[week] += d.PipelinesKnown
 		total.WorkflowRuns += d.Workflows

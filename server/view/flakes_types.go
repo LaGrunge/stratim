@@ -45,6 +45,12 @@ type FlakesTotal struct {
 	// flake can be told.
 	WorkflowRuns      int64 `json:"workflow_runs"`
 	WorkflowRunsKnown int64 `json:"workflow_runs_known"`
+	// PipelinesDay are the pipelines of each day with a step that failed or
+	// passed, PipelinesKnownDay those of them with a workflow whose code is
+	// known, the oldest day first: null of the days before counted_since. On a
+	// day without one known, no flake can be told.
+	PipelinesDay      []*int64 `extensions:"x-nullable-items" json:"pipelines_day"`
+	PipelinesKnownDay []*int64 `extensions:"x-nullable-items" json:"pipelines_known_day"`
 	// Commits are the different commits built, with what they check out, as
 	// far as known; CommitsRerun those of them a workflow ran more than once
 	// on: only on those a flake shows.
