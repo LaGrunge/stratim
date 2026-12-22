@@ -363,7 +363,7 @@ func flakesSeeded(t *testing.T, s *storage, column string, since int64) []*model
 				run.Steps = append(run.Steps, &model.FlakeStep{
 					StepID: st.ID, Day: run.Workflow.Day, Known: known, Failed: st.State != model.StatusSuccess, WorkflowID: w.ID, RepoID: p.RepoID,
 					Finished: cmp.Or(st.Finished, w.Finished),
-					Series: &model.FlakeSeries{RepoID: p.RepoID, Workflow: w.Name, Step: st.Name},
+					Series:   &model.FlakeSeries{RepoID: p.RepoID, Workflow: w.Name, Step: st.Name},
 				})
 			}
 			runs = append(runs, run)
@@ -626,4 +626,31 @@ func TestStepCausesOf(t *testing.T) {
 	causes, err := s.StepCausesFind(1)
 	require.NoError(t, err)
 	assert.Nil(t, causes[1].Excerpt)
+}
+
+// A page of failures goes on amid those that ended at once.
+func TestFlakeFailuresPage(t *testing.T) {
+	s := statsServers(t)[0]
+	repo := newStatsRepo(t, s, "a")
+	var series int64
+	want := make([]int64, 0, 5)
+	for id := int64(1); id <= 5; id++ {
+		run := flakeRunOf(repo.ID, id, "build", "c", "test-")
+		run.Steps[0].Finished = 100
+		_, err := s.FlakesAdd(t.Context(), run)
+		require.NoError(t, err)
+		series, want = run.Steps[0].SeriesID, append(want, run.Steps[0].StepID)
+	}
+	slices.Reverse(want)
+	q := model.FlakeFailuresQuery{SeriesID: series, To: 1 << 40, Limit: 2}
+	got := make([]int64, 0, 5)
+	for range 4 {
+		page, err := s.FlakeFailures(q)
+		require.NoError(t, err)
+		for _, f := range page {
+			got = append(got, f.StepID)
+			q.BeforeFinished, q.BeforeStepID = f.Finished, f.StepID
+		}
+	}
+	assert.Equal(t, want, got)
 }

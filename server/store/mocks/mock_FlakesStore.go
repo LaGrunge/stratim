@@ -992,8 +992,8 @@ func (_c *MockFlakesStore_FlakesLeft_Call) RunAndReturn(run func(ctx context.Con
 }
 
 // FlakesMissed provides a mock function for the type MockFlakesStore
-func (_mock *MockFlakesStore) FlakesMissed(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	ret := _mock.Called(ctx, endedFrom, endedBefore, limit)
+func (_mock *MockFlakesStore) FlakesMissed(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, endedFrom, endedBefore, beforeID, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for FlakesMissed")
@@ -1001,18 +1001,18 @@ func (_mock *MockFlakesStore) FlakesMissed(ctx context.Context, endedFrom int64,
 
 	var r0 []*model.Pipeline
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.Pipeline, error)); ok {
-		return returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.Pipeline); ok {
-		r0 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Pipeline)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
-		r1 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -1028,12 +1028,13 @@ type MockFlakesStore_FlakesMissed_Call struct {
 //   - ctx context.Context
 //   - endedFrom int64
 //   - endedBefore int64
+//   - beforeID int64
 //   - limit int
-func (_e *MockFlakesStore_Expecter) FlakesMissed(ctx any, endedFrom any, endedBefore any, limit any) *MockFlakesStore_FlakesMissed_Call {
-	return &MockFlakesStore_FlakesMissed_Call{Call: _e.mock.On("FlakesMissed", ctx, endedFrom, endedBefore, limit)}
+func (_e *MockFlakesStore_Expecter) FlakesMissed(ctx any, endedFrom any, endedBefore any, beforeID any, limit any) *MockFlakesStore_FlakesMissed_Call {
+	return &MockFlakesStore_FlakesMissed_Call{Call: _e.mock.On("FlakesMissed", ctx, endedFrom, endedBefore, beforeID, limit)}
 }
 
-func (_c *MockFlakesStore_FlakesMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int)) *MockFlakesStore_FlakesMissed_Call {
+func (_c *MockFlakesStore_FlakesMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int)) *MockFlakesStore_FlakesMissed_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -1047,15 +1048,20 @@ func (_c *MockFlakesStore_FlakesMissed_Call) Run(run func(ctx context.Context, e
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 int
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].(int)
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -1066,7 +1072,7 @@ func (_c *MockFlakesStore_FlakesMissed_Call) Return(pipelines []*model.Pipeline,
 	return _c
 }
 
-func (_c *MockFlakesStore_FlakesMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockFlakesStore_FlakesMissed_Call {
+func (_c *MockFlakesStore_FlakesMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error)) *MockFlakesStore_FlakesMissed_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1305,77 +1311,6 @@ func (_c *MockFlakesStore_FlakesUnkept_Call) Return(pipelines []*model.Pipeline,
 }
 
 func (_c *MockFlakesStore_FlakesUnkept_Call) RunAndReturn(run func(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockFlakesStore_FlakesUnkept_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// PipelinesKept provides a mock function for the type MockFlakesStore
-func (_mock *MockFlakesStore) PipelinesKept(ids ...int64) (map[int64]bool, error) {
-	var tmpRet mock.Arguments
-	if len(ids) > 0 {
-		tmpRet = _mock.Called(ids)
-	} else {
-		tmpRet = _mock.Called()
-	}
-	ret := tmpRet
-
-	if len(ret) == 0 {
-		panic("no return value specified for PipelinesKept")
-	}
-
-	var r0 map[int64]bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]bool, error)); ok {
-		return returnFunc(ids...)
-	}
-	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]bool); ok {
-		r0 = returnFunc(ids...)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(map[int64]bool)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
-		r1 = returnFunc(ids...)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockFlakesStore_PipelinesKept_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesKept'
-type MockFlakesStore_PipelinesKept_Call struct {
-	*mock.Call
-}
-
-// PipelinesKept is a helper method to define mock.On call
-//   - ids ...int64
-func (_e *MockFlakesStore_Expecter) PipelinesKept(ids ...any) *MockFlakesStore_PipelinesKept_Call {
-	return &MockFlakesStore_PipelinesKept_Call{Call: _e.mock.On("PipelinesKept",
-		append([]any{}, ids...)...)}
-}
-
-func (_c *MockFlakesStore_PipelinesKept_Call) Run(run func(ids ...int64)) *MockFlakesStore_PipelinesKept_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 []int64
-		var variadicArgs []int64
-		if len(args) > 0 {
-			variadicArgs = args[0].([]int64)
-		}
-		arg0 = variadicArgs
-		run(
-			arg0...,
-		)
-	})
-	return _c
-}
-
-func (_c *MockFlakesStore_PipelinesKept_Call) Return(int64ToBool map[int64]bool, err error) *MockFlakesStore_PipelinesKept_Call {
-	_c.Call.Return(int64ToBool, err)
-	return _c
-}
-
-func (_c *MockFlakesStore_PipelinesKept_Call) RunAndReturn(run func(ids ...int64) (map[int64]bool, error)) *MockFlakesStore_PipelinesKept_Call {
 	_c.Call.Return(run)
 	return _c
 }

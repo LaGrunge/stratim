@@ -157,6 +157,10 @@ func TestCauseSignature(t *testing.T) {
 		"numbers":   {"wait_test.go:88: want 3, got 4", "wait_test.go:91: want 3, got 17"},
 		"times":     {"timed out after 1.5s at 12:03:44", "timed out after 300ms at 09:15:00"},
 		"hashes":    {"lost 1f9c49b85a at 0x7ffd1", "lost 0a3214d9d1 at 0x00"},
+		"uuids":     {"no job 0b0c3f0e-5a1d-4c1e-9f3a-1d2c3b4a5f60", "no job FFFFFFFF-5a1d-4c1e-9f3a-abcdefabcdef"},
+		"dates":     {"at 2026-12-22T10:00:01.5Z: gone", "at 2025-01-02T23:59:59+02:00: gone"},
+		"days":      {"[2026-12-22 10:00:01] gone", "[2025-01-02 03:04:05,123] gone"},
+		"capitals":  {"lost 1F9C49B85A", "lost 0A3214D9D1"},
 		"temporary": {"no file /tmp/a.b1/x", "no file /tmp/zz/y/z"},
 	} {
 		assert.Equal(t, sign(same[0]), sign(same[1]), name)

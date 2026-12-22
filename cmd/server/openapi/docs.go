@@ -8305,7 +8305,7 @@ const docTemplate = `{
                     ]
                 },
                 "counted_since": {
-                    "description": "CountedSince is the first day since which the workflows of all pipelines\nare counted; it moves back while those from before the server counted\nthem are. Left out when no day of the range is yet.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {
@@ -8561,7 +8561,7 @@ const docTemplate = `{
                     }
                 },
                 "counted_since": {
-                    "description": "CountedSince is the first day since which the workflows of all pipelines\nare counted; it moves back while those from before the server counted\nthem are. Left out when no day of the range is yet.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {
@@ -10956,7 +10956,7 @@ const docTemplate = `{
                     }
                 },
                 "counted_since": {
-                    "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day of the range is yet: the last one is yesterday.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {
@@ -11090,7 +11090,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "counted_since": {
-                    "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day of the range is yet: the last one is yesterday.",
+                    "description": "CountedSince is the first day since which all pipelines are counted; it\nmoves back while those from before the server counted them are. Left out\nwhen no day of the range is yet.",
                     "type": "string"
                 },
                 "counting": {

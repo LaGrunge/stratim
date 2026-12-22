@@ -3266,8 +3266,8 @@ func (_c *MockStore_FlakesLeft_Call) RunAndReturn(run func(ctx context.Context, 
 }
 
 // FlakesMissed provides a mock function for the type MockStore
-func (_mock *MockStore) FlakesMissed(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	ret := _mock.Called(ctx, endedFrom, endedBefore, limit)
+func (_mock *MockStore) FlakesMissed(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, endedFrom, endedBefore, beforeID, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for FlakesMissed")
@@ -3275,18 +3275,18 @@ func (_mock *MockStore) FlakesMissed(ctx context.Context, endedFrom int64, ended
 
 	var r0 []*model.Pipeline
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.Pipeline, error)); ok {
-		return returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.Pipeline); ok {
-		r0 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Pipeline)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
-		r1 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -3302,12 +3302,13 @@ type MockStore_FlakesMissed_Call struct {
 //   - ctx context.Context
 //   - endedFrom int64
 //   - endedBefore int64
+//   - beforeID int64
 //   - limit int
-func (_e *MockStore_Expecter) FlakesMissed(ctx any, endedFrom any, endedBefore any, limit any) *MockStore_FlakesMissed_Call {
-	return &MockStore_FlakesMissed_Call{Call: _e.mock.On("FlakesMissed", ctx, endedFrom, endedBefore, limit)}
+func (_e *MockStore_Expecter) FlakesMissed(ctx any, endedFrom any, endedBefore any, beforeID any, limit any) *MockStore_FlakesMissed_Call {
+	return &MockStore_FlakesMissed_Call{Call: _e.mock.On("FlakesMissed", ctx, endedFrom, endedBefore, beforeID, limit)}
 }
 
-func (_c *MockStore_FlakesMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int)) *MockStore_FlakesMissed_Call {
+func (_c *MockStore_FlakesMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int)) *MockStore_FlakesMissed_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -3321,15 +3322,20 @@ func (_c *MockStore_FlakesMissed_Call) Run(run func(ctx context.Context, endedFr
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 int
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].(int)
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -3340,7 +3346,7 @@ func (_c *MockStore_FlakesMissed_Call) Return(pipelines []*model.Pipeline, err e
 	return _c
 }
 
-func (_c *MockStore_FlakesMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_FlakesMissed_Call {
+func (_c *MockStore_FlakesMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error)) *MockStore_FlakesMissed_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9581,9 +9587,81 @@ func (_c *MockStore_StatsDays_Call) RunAndReturn(run func(repoIDs []int64, scope
 	return _c
 }
 
+// StatsLeft provides a mock function for the type MockStore
+func (_mock *MockStore) StatsLeft(ctx context.Context, since int64, endedBefore int64) (int64, error) {
+	ret := _mock.Called(ctx, since, endedBefore)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsLeft")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) (int64, error)); ok {
+		return returnFunc(ctx, since, endedBefore)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64) int64); ok {
+		r0 = returnFunc(ctx, since, endedBefore)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64) error); ok {
+		r1 = returnFunc(ctx, since, endedBefore)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsLeft_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsLeft'
+type MockStore_StatsLeft_Call struct {
+	*mock.Call
+}
+
+// StatsLeft is a helper method to define mock.On call
+//   - ctx context.Context
+//   - since int64
+//   - endedBefore int64
+func (_e *MockStore_Expecter) StatsLeft(ctx any, since any, endedBefore any) *MockStore_StatsLeft_Call {
+	return &MockStore_StatsLeft_Call{Call: _e.mock.On("StatsLeft", ctx, since, endedBefore)}
+}
+
+func (_c *MockStore_StatsLeft_Call) Run(run func(ctx context.Context, since int64, endedBefore int64)) *MockStore_StatsLeft_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsLeft_Call) Return(n int64, err error) *MockStore_StatsLeft_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockStore_StatsLeft_Call) RunAndReturn(run func(ctx context.Context, since int64, endedBefore int64) (int64, error)) *MockStore_StatsLeft_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StatsMissed provides a mock function for the type MockStore
-func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	ret := _mock.Called(ctx, endedFrom, endedBefore, limit)
+func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, endedFrom, endedBefore, beforeID, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StatsMissed")
@@ -9591,18 +9669,18 @@ func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedB
 
 	var r0 []*model.Pipeline
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.Pipeline, error)); ok {
-		return returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.Pipeline); ok {
-		r0 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Pipeline)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
-		r1 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, endedFrom, endedBefore, beforeID, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -9618,12 +9696,13 @@ type MockStore_StatsMissed_Call struct {
 //   - ctx context.Context
 //   - endedFrom int64
 //   - endedBefore int64
+//   - beforeID int64
 //   - limit int
-func (_e *MockStore_Expecter) StatsMissed(ctx any, endedFrom any, endedBefore any, limit any) *MockStore_StatsMissed_Call {
-	return &MockStore_StatsMissed_Call{Call: _e.mock.On("StatsMissed", ctx, endedFrom, endedBefore, limit)}
+func (_e *MockStore_Expecter) StatsMissed(ctx any, endedFrom any, endedBefore any, beforeID any, limit any) *MockStore_StatsMissed_Call {
+	return &MockStore_StatsMissed_Call{Call: _e.mock.On("StatsMissed", ctx, endedFrom, endedBefore, beforeID, limit)}
 }
 
-func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int)) *MockStore_StatsMissed_Call {
+func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int)) *MockStore_StatsMissed_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -9637,15 +9716,20 @@ func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFro
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 int
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].(int)
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -9656,7 +9740,7 @@ func (_c *MockStore_StatsMissed_Call) Return(pipelines []*model.Pipeline, err er
 	return _c
 }
 
-func (_c *MockStore_StatsMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_StatsMissed_Call {
+func (_c *MockStore_StatsMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, beforeID int64, limit int) ([]*model.Pipeline, error)) *MockStore_StatsMissed_Call {
 	_c.Call.Return(run)
 	return _c
 }

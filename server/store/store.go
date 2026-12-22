@@ -77,6 +77,8 @@ type Store interface {
 	GetPipeline(int64) (*model.Pipeline, error)
 	// GetPipelineNumber gets a pipeline by number.
 	GetPipelineNumber(*model.Repo, int64) (*model.Pipeline, error)
+	// PipelinesKept tells which of the pipelines with the ids are not deleted.
+	PipelinesKept(ids ...int64) (map[int64]bool, error)
 	// GetPipelineBadge gets the last relevant pipeline for the badge.
 	GetPipelineBadge(*model.Repo, string, []model.WebhookEvent) (*model.Pipeline, error)
 	// GetPipelineLastByBranch gets the last pipeline for the branch.
@@ -481,8 +483,9 @@ type FlakesStore interface {
 	// endedBefore and of which a workflow is not kept.
 	FlakesUnkept(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
 	// FlakesMissed lists as FlakesUnkept does those that ended whole from
-	// endedFrom, up to but not at endedBefore, the last to end first.
-	FlakesMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// endedFrom, up to but not at endedBefore, the last to end first; of those
+	// that ended at endedBefore, the ones with an id below beforeID too.
+	FlakesMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
 	// FlakesLeft counts anew, for FlakesUncounted, the pipelines created since
 	// that FlakesUnkept would list; it gives how many of them ended before
 	// givenUp.
@@ -519,8 +522,6 @@ type FlakesStore interface {
 	// FlakeStepsLast are the last runs of the step, at most limit, the last
 	// first.
 	FlakeStepsLast(seriesID int64, manual bool, limit int) ([]*model.FlakeStepRun, error)
-	// PipelinesKept tells which of the pipelines with the ids are not deleted.
-	PipelinesKept(ids ...int64) (map[int64]bool, error)
 }
 
 // StatsStore keeps the statistics: what the pipelines that ended took, summed
@@ -535,8 +536,12 @@ type StatsStore interface {
 	// before endedBefore and are not counted: their ids and times created.
 	StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
 	// StatsMissed lists as StatsUncounted does those that ended whole from
-	// endedFrom, up to but not at endedBefore, the last to end first.
-	StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// endedFrom, up to but not at endedBefore, the last to end first; of those
+	// that ended at endedBefore, the ones with an id below beforeID too.
+	StatsMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
+	// StatsLeft counts the pipelines created since that StatsUncounted would
+	// list.
+	StatsLeft(ctx context.Context, since, endedBefore int64) (int64, error)
 	// StatsPulls are the pull requests of the repos whose pipelines of the
 	// days from, up to but not to, took most, that first: at most limit.
 	StatsPulls(repoIDs []int64, from, to int64, limit int) ([]*model.StatsPull, error)

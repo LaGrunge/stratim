@@ -30,14 +30,6 @@ import (
 )
 
 const (
-	// DefaultStatsDays are the days the statistics are of unless asked for
-	// another number, MaxStatsDays at most: whole weeks, two at least, as the
-	// last week is compared with the one before.
-	DefaultStatsDays = 28
-	MaxStatsDays     = 84
-	minStatsDays     = 2 * weekDays
-	weekDays         = 7
-
 	// MaxStatsPulls are the pull requests told, those that took most.
 	MaxStatsPulls = 20
 
@@ -207,25 +199,9 @@ type StatsPull struct {
 	Runs        int64  `json:"runs"`
 } //	@name	StatsPull
 
-// StatsRange are the days the statistics are of: whole UTC days, up to
-// yesterday. A pipeline is of the day it was created, once it ended.
-type StatsRange struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-	// CountedSince is the first day since which all pipelines are counted;
-	// it moves back while those from before the server counted them are. Left
-	// out when no day of the range is yet: the last one is yesterday.
-	CountedSince string `json:"counted_since,omitempty"`
-	// Counting tells that those from before the server counted them still are
-	// counted, or are to be: down to HistoryFrom.
-	Counting bool `json:"counting"`
-	// HistoryFrom is the first day that is counted at all.
-	HistoryFrom string `json:"history_from"`
-} //	@name	StatsRange
-
 // StatsReport is what the pipelines of repos took.
 type StatsReport struct {
-	StatsRange
+	DaysRange
 	Total StatsTotal `json:"total"`
 	// SlowedMost is left out when no workflow slowed.
 	SlowedMost *StatsSlowed `json:"slowed_most,omitempty"`
@@ -252,7 +228,7 @@ type StatsStep struct {
 
 // StatsSteps are the steps of a workflow, those that took most first.
 type StatsSteps struct {
-	StatsRange
+	DaysRange
 	RepoID   int64       `json:"repo_id"`
 	Workflow string      `json:"workflow"`
 	Steps    []StatsStep `json:"steps"`
@@ -261,66 +237,10 @@ type StatsSteps struct {
 // ETag tells whether the steps changed.
 func (s *StatsSteps) ETag() string { return ETagOf(s) }
 
-// statsDays is the window of days of a report.
-type statsDays struct {
-	from, to int64 // unix seconds, up to but not to
-	n        int
-	since    int64 // the first day counted, 0 if none
-
-	counting    bool
-	historyFrom int64
-}
-
 // statsWindow is the window of the days before today, UTC.
-func statsWindow(a *Access, days int, now time.Time) (statsDays, error) {
+func statsWindow(a *Access, days int, now time.Time) (dayWindow, error) {
 	today := model.StatsDayOf(now.Unix())
-	return daysWindow(a, days, today, today, model.StatsHistory, model.StatsHistoryDays)
-}
-
-// daysWindow is the window of the days before to, by what is kept since the
-// history named, of so many days before today, is done.
-func daysWindow(a *Access, days int, today, to int64, historyKey string, historyDays int64) (statsDays, error) {
-	switch {
-	case days == 0:
-		days = DefaultStatsDays
-	case days < minStatsDays || days > MaxStatsDays || days%weekDays != 0:
-		return statsDays{}, InvalidError("days: want %d to %d, whole weeks", minStatsDays, MaxStatsDays)
-	}
-	history, err := a.Store().BackfillGet(historyKey)
-	if err != nil {
-		return statsDays{}, err
-	}
-	w := statsDays{
-		from: to - int64(days)*model.DaySeconds, to: to, n: days,
-		since: history.Whole, counting: !history.Done, historyFrom: history.Since,
-	}
-	if history.Since == 0 { // not begun: as it would today
-		w.historyFrom = today - historyDays*model.DaySeconds
-	}
-	return w, nil
-}
-
-func (w statsDays) index(day int64) int { return int((day - w.from) / model.DaySeconds) }
-
-// week is the week of a day by its index: 0 the last 7 days, 1 those before.
-func (w statsDays) week(i int) int { return (w.n - 1 - i) / weekDays }
-
-// weekFrom is the first day of a week.
-func (w statsDays) weekFrom(week int) int64 {
-	return w.to - int64(week+1)*weekDays*model.DaySeconds
-}
-
-// counted tells whether all of a week is counted.
-func (w statsDays) counted(week int) bool { return w.since != 0 && w.since <= w.weekFrom(week) }
-
-func dateOf(unix int64) string { return time.Unix(unix, 0).UTC().Format(time.DateOnly) }
-
-func (w statsDays) told() StatsRange {
-	r := StatsRange{From: dateOf(w.from), To: dateOf(w.to - model.DaySeconds), Counting: w.counting, HistoryFrom: dateOf(w.historyFrom)}
-	if w.since != 0 && w.since < w.to {
-		r.CountedSince = dateOf(w.since)
-	}
-	return r
+	return newDayWindow(a, days, today, today, model.StatsHistory, model.StatsHistoryDays)
 }
 
 // Stats are what the pipelines of the repos the user may read took in the
@@ -349,7 +269,7 @@ func (s *Service) Stats(a *Access, repoRefs []string, days int) (*StatsReport, e
 	}
 
 	r := &StatsReport{
-		StatsRange: window.told(),
+		DaysRange: window.told(),
 		Total: StatsTotal{
 			AgentS: make([]int64, window.n), SupersededS: make([]int64, window.n), Pipelines: make([]int64, window.n),
 		},
@@ -426,7 +346,7 @@ type statsRead struct {
 }
 
 // readStats reads them at once: none waits for another.
-func readStats(s store.Store, ids []int64, window statsDays) (*statsRead, error) {
+func readStats(s store.Store, ids []int64, window dayWindow) (*statsRead, error) {
 	var (
 		r statsRead
 		g errgroup.Group
@@ -465,12 +385,12 @@ func (s *Service) clock() time.Time {
 // statsSeries sums the rows of one name.
 type statsSeries struct {
 	StatsSums
-	window statsDays
+	window dayWindow
 	days   []model.Histogram // of each day; nil without a duration
 	weeks  [2]model.Histogram
 }
 
-func seriesOf[K comparable](all map[K]*statsSeries, key K, window statsDays) *statsSeries {
+func seriesOf[K comparable](all map[K]*statsSeries, key K, window dayWindow) *statsSeries {
 	s := all[key]
 	if s == nil {
 		s = &statsSeries{window: window, days: make([]model.Histogram, window.n)}
@@ -536,7 +456,7 @@ func sum(values []int64) int64 {
 func byMost(x, y StatsSums) int { return cmp.Compare(sum(y.AgentS), sum(x.AgentS)) }
 
 // statsRepos are the repos of a report.
-func statsRepos(repos []*model.Repo, read *statsRead, window statsDays) []StatsRepo {
+func statsRepos(repos []*model.Repo, read *statsRead, window dayWindow) []StatsRepo {
 	views := make(map[int64]*StatsRepo, len(repos))
 	for _, repo := range repos {
 		v := &StatsRepo{
@@ -629,7 +549,7 @@ func statsPulls(most []*model.StatsPull) []StatsPull {
 }
 
 // stepSeries are the series of the steps of a workflow, by name.
-func stepSeries(a *Access, repoID int64, workflow string, window statsDays) (map[string]*statsSeries, error) {
+func stepSeries(a *Access, repoID int64, workflow string, window dayWindow) (map[string]*statsSeries, error) {
 	rows, err := a.Store().StatsDays([]int64{repoID}, model.StatsSteps(workflow), window.from, window.to)
 	if err != nil {
 		return nil, err
@@ -643,8 +563,8 @@ func stepSeries(a *Access, repoID int64, workflow string, window statsDays) (map
 
 // slowedStep finds the step of the workflow whose median grew by the most
 // seconds.
-func slowedStep(a *Access, slowed *StatsSlowed, window statsDays) error {
-	window.from, window.n = window.to-minStatsDays*model.DaySeconds, minStatsDays // only the weeks compared
+func slowedStep(a *Access, slowed *StatsSlowed, window dayWindow) error {
+	window.from, window.n = window.to-minDays*model.DaySeconds, minDays // only the weeks compared
 	steps, err := stepSeries(a, slowed.RepoID, slowed.Workflow, window)
 	if err != nil {
 		return err
@@ -682,7 +602,7 @@ func (s *Service) StatsSteps(a *Access, repoRef, workflow string, days int) (*St
 	if err != nil {
 		return nil, err
 	}
-	r := &StatsSteps{StatsRange: window.told(), RepoID: repo.ID, Workflow: workflow, Steps: make([]StatsStep, 0, len(steps))}
+	r := &StatsSteps{DaysRange: window.told(), RepoID: repo.ID, Workflow: workflow, Steps: make([]StatsStep, 0, len(steps))}
 	for name, series := range steps {
 		r.Steps = append(r.Steps, StatsStep{Name: name, StatsSums: series.StatsSums, StatsMedians: series.medians()})
 	}

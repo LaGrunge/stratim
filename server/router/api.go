@@ -334,13 +334,13 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.StatsV2(views))
 			bots.Handle(v2, http.MethodGet, "/stats/steps", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.StatsStepsV2(views))
-			bots.Handle(v2, http.MethodGet, "/flakes", read(session.BotAuditNone),
+			bots.Handle(v2, http.MethodGet, "/flakes", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.FlakesV2(views))
-			bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id", read(session.BotAuditNone),
+			bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.FlakyStepV2(views))
-			bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id/brief", read(session.BotAuditNone),
+			bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id/brief", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.FlakyStepBriefV2(views))
-			bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id/failures", read(session.BotAuditNone),
+			bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id/failures", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.FlakeFailuresV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),
 				middleware.Gzip, session.MustUser(), api.PipelineV2(views))

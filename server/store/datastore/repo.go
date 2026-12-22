@@ -257,7 +257,9 @@ func deleteCounted(sess *xorm.Session, repoID int64) error {
 
 // deleteOf is deleteBatches by the column key.
 func deleteOf[K cmp.Ordered](key string) func(*xorm.Session, string, builder.Eq) error {
-	return func(sess *xorm.Session, table string, of builder.Eq) error { return deleteBatches[K](sess, table, key, of) }
+	return func(sess *xorm.Session, table string, of builder.Eq) error {
+		return deleteBatches[K](sess, table, key, of)
+	}
 }
 
 // deleteEach has the rows of each value of a column deleted apart.

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,16 +37,31 @@ const noon = 10*model.DaySeconds + model.DaySeconds/2
 
 // fakeStore has pipelines, by id one after another, and the progress.
 type fakeStore struct {
-	created  []int64 // of the pipelines 1, 2, …
-	progress model.Backfill
-	away     error
+	created []int64 // of the pipelines 1, 2, …
+	away    error
+
+	mu       sync.Mutex
+	progress map[string]model.Backfill
 }
 
-func (s *fakeStore) BackfillGet(string) (model.Backfill, error) { return s.progress, s.away }
+func (s *fakeStore) BackfillGet(key string) (model.Backfill, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.progress[key], s.away
+}
 
-func (s *fakeStore) BackfillSet(_ string, progress model.Backfill) error {
-	s.progress = progress
+func (s *fakeStore) BackfillSet(key string, progress model.Backfill) error {
+	s.set(key, progress)
 	return s.away
+}
+
+func (s *fakeStore) set(key string, progress model.Backfill) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.progress == nil {
+		s.progress = make(map[string]model.Backfill)
+	}
+	s.progress[key] = progress
 }
 
 func (s *fakeStore) left(_ context.Context, since, beforeID, _ int64, limit int) ([]*model.Pipeline, error) {
@@ -61,7 +77,7 @@ func (s *fakeStore) left(_ context.Context, since, beforeID, _ int64, limit int)
 func newBackfill(s *fakeStore, do func(id int64) error) (*Backfill, *[]int64) {
 	var done []int64
 	return &Backfill{
-		Key: "k", Kind: "kind", Days: 5, Store: s, Left: s.left,
+		Key: "k", Kind: "kind", KindMissed: "missed", Days: 5, Store: s, Left: s.left,
 		Do: func(_ context.Context, id int64) error {
 			if err := do(id); err != nil {
 				return err
@@ -89,15 +105,15 @@ func TestBackfillDays(t *testing.T) {
 	var told []int64
 	for len(told) < 10 {
 		err := b.run(t.Context(), jobs.Job{})
-		told = append(told, s.progress.Whole/model.DaySeconds)
-		assert.Equal(t, int64(5), s.progress.Since/model.DaySeconds)
+		told = append(told, s.progress["k"].Whole/model.DaySeconds)
+		assert.Equal(t, int64(5), s.progress["k"].Since/model.DaySeconds)
 		if err == nil {
 			break
 		}
 		require.True(t, jobs.IsNotYet(err), err)
 	}
 	assert.Equal(t, []int64{10, 8, 7, 5}, told)
-	assert.True(t, s.progress.Done)
+	assert.True(t, s.progress["k"].Done)
 	assert.Len(t, *done, 6*daily, "those of the days since, each once")
 	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(*done))), 6*daily)
 
@@ -120,7 +136,7 @@ func TestBackfillPassesOver(t *testing.T) {
 	})
 	require.NoError(t, b.run(t.Context(), jobs.Job{}))
 	assert.Equal(t, []int64{5, 3, 1}, *done)
-	assert.True(t, s.progress.Done)
+	assert.True(t, s.progress["k"].Done)
 }
 
 // A store that fails, by its error or by what it answers next, and a server
@@ -150,7 +166,7 @@ func TestBackfillStopsWithTheStore(t *testing.T) {
 			})
 			require.Error(t, b.run(ctx, jobs.Job{}))
 			assert.False(t, jobs.IsNotYet(b.run(ctx, jobs.Job{})))
-			assert.Zero(t, s.progress, "nothing is told done")
+			assert.Zero(t, s.progress["k"], "nothing is told done")
 
 			broken, s.away = false, nil
 			require.NoError(t, b.run(context.WithoutCancel(ctx), jobs.Job{}))
@@ -159,11 +175,34 @@ func TestBackfillStopsWithTheStore(t *testing.T) {
 	}
 }
 
-type queue struct{ kinds []string }
+// queue records the kinds of the jobs queued; it is away at first.
+type queue struct {
+	sync.Mutex
+	kinds []string
+	away  int
+}
 
 func (q *queue) Enqueue(kind, _ string, _ any, _ time.Duration) (bool, error) {
+	q.Lock()
+	defer q.Unlock()
+	if q.away > 0 {
+		q.away--
+		return false, errors.New("away")
+	}
 	q.kinds = append(q.kinds, kind)
 	return true, nil
+}
+
+func (q *queue) queued(kind string) int {
+	q.Lock()
+	defer q.Unlock()
+	n := 0
+	for _, k := range q.kinds {
+		if k == kind {
+			n++
+		}
+	}
+	return n
 }
 
 func TestBackfillQueue(t *testing.T) {
@@ -171,7 +210,24 @@ func TestBackfillQueue(t *testing.T) {
 	b, _ := newBackfill(s, all)
 	require.NoError(t, b.Queue(q))
 	assert.Equal(t, []string{"kind"}, q.kinds)
-	s.progress.Done = true
+	s.set("k", model.Backfill{Done: true})
 	require.NoError(t, b.Queue(q))
 	assert.Len(t, q.kinds, 1, "none once it is done")
+}
+
+// The history is queued until it is done, not at the start alone, and those
+// missed always.
+func TestRunQueuesHistoryUntilDone(t *testing.T) {
+	s, q := &fakeStore{}, &queue{away: 2}
+	b, _ := newBackfill(s, all)
+	ctx, stop := context.WithCancelCause(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { b.runEvery(ctx, q, time.Millisecond) })
+	require.Eventually(t, func() bool { return q.queued("kind") > 1 }, 5*time.Second, time.Millisecond)
+	s.set("k", model.Backfill{Done: true})
+	missed := q.queued("missed")
+	require.Eventually(t, func() bool { return q.queued("missed") > missed+2 }, 5*time.Second, time.Millisecond)
+	stop(nil)
+	wg.Wait()
+	assert.NotContains(t, q.kinds[len(q.kinds)-2:], "kind")
 }

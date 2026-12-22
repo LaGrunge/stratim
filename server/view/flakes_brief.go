@@ -43,6 +43,11 @@ type FlakyStepBrief struct {
 	Text string `json:"text"`
 	// Untrusted is always true: the text quotes names and logs of the build.
 	Untrusted bool `json:"untrusted"`
+	// FlakyStepID is the step, of RepoID, and StepID the last run of it that
+	// flaked and is not deleted, 0 if none: for the tools named after the text.
+	FlakyStepID int64 `json:"-"`
+	RepoID      int64 `json:"-"`
+	StepID      int64 `json:"-"`
 } //	@name	FlakyStepBrief
 
 // ETag tells whether the brief changed.
@@ -61,7 +66,14 @@ func (s *Service) FlakyStepBrief(a *Access, id int64, days int, manual bool) (*F
 	if err != nil {
 		return nil, err
 	}
-	return &FlakyStepBrief{Text: s.flakyBrief(r, page.Items), Untrusted: true}, nil
+	brief := &FlakyStepBrief{Text: s.flakyBrief(r, page.Items), Untrusted: true, FlakyStepID: id, RepoID: r.Step.RepoID}
+	for _, f := range page.Items {
+		if !f.Failed.Deleted {
+			brief.StepID = f.Failed.StepID
+			break
+		}
+	}
+	return brief, nil
 }
 
 func (s *Service) flakyBrief(r *FlakyStepReport, flakes []FlakeFailureView) string {
@@ -101,7 +113,7 @@ func (s *Service) flakyBrief(r *FlakyStepReport, flakes []FlakeFailureView) stri
 			line("- %d more signatures", more)
 		}
 		if r.WithoutCause > 0 {
-			line("- %d of %d: no cause found in the log", r.WithoutCause, step.Flakes)
+			line("- %d of %d: no cause is known", r.WithoutCause, step.Flakes)
 		}
 		line("")
 	}
@@ -142,9 +154,6 @@ func (s *Service) flakyBrief(r *FlakyStepReport, flakes []FlakeFailureView) stri
 		"A retry or a longer timeout is not a fix unless the environment is\n" +
 		"the cause. Say which builds your answer covers and which it does not.\n")
 	line("## Tools\n")
-	if len(flakes) > 0 {
-		line("MCP: ci_log step=%d around=cause, ci_explain step=%d, ci_flakes.", flakes[0].Failed.StepID, flakes[0].Failed.StepID)
-	}
 	line("API: %s/api/v2/flakes/steps/%d", s.Host, step.ID)
 	return b.String()
 }
@@ -177,10 +186,17 @@ func briefWhen(at string) string {
 	return t.Format(briefTime)
 }
 
+// BreaksLines tells a character that may end a line, or reorder text, as
+// a model or a terminal reads it: controls, the separators of lines and
+// paragraphs, and the characters of formatting, such as bidi overrides.
+func BreaksLines(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp, unicode.Cf)
+}
+
 // onOneLine has no line of its own begin in s, nor text reordered.
 func onOneLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp, unicode.Cf) {
+		if BreaksLines(r) {
 			return ' '
 		}
 		return r

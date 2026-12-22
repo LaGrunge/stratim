@@ -58,6 +58,8 @@ type fakeBackend struct {
 	// flakes are the flaky steps told, and flakesQuery what was asked last
 	flakes      *view.FlakesReport
 	flakesQuery view.FlakesQuery
+	// flakedStep is the run of a step a brief tells of
+	flakedStep int64
 	// workflows are the workflows of each pipeline
 	workflows map[int64][]view.WorkflowView
 	// pipelineErr, if set, fails the read of one pipeline
@@ -245,7 +247,7 @@ func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 }
 
 func (b *fakeBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
-	return &view.FlakyStepBrief{Text: fmt.Sprintf("# Flaky CI step %d, %d days, %v\n", id, days, manual), Untrusted: true}, nil
+	return &view.FlakyStepBrief{Text: fmt.Sprintf("# Flaky CI step %d, %d days, %v\n", id, days, manual), Untrusted: true, FlakyStepID: id, StepID: b.flakedStep}, nil
 }
 
 func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {

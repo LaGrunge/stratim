@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -792,7 +793,28 @@ func TestFlakes(t *testing.T) {
 	h.ok("ci_flakes", nil)
 	assert.Equal(t, []string{"lagrunge/stratim"}, h.backend.flakesQuery.Repos)
 
-	assert.Equal(t, "# Flaky CI step 31, 14 days, true", h.ok("ci_flakes", map[string]any{"flaky_step": 31, "days": 14, "manual": true}))
+	assert.Equal(t, "# Flaky CI step 31, 14 days, true\nMCP: ci_flakes flaky_step=31", h.ok("ci_flakes", map[string]any{"flaky_step": 31, "days": 14, "manual": true}))
+}
+
+// The calls a brief names are of tools there are, with arguments they take.
+func TestFlakyBriefTools(t *testing.T) {
+	h := newHarness(t)
+	h.backend.flakedStep = 9912
+	text := h.ok("ci_flakes", map[string]any{"flaky_step": 31})
+	_, calls, ok := strings.Cut(text, "\nMCP: ")
+	require.True(t, ok)
+	named := make([]string, 0, 3)
+	for call := range strings.SplitSeq(calls, ", ") {
+		words := strings.Fields(call)
+		i := slices.IndexFunc(Tools(), func(tool *Tool) bool { return tool.Name == words[0] })
+		require.GreaterOrEqual(t, i, 0, call)
+		for _, arg := range words[1:] {
+			name, _, _ := strings.Cut(arg, "=")
+			assert.True(t, slices.ContainsFunc(Tools()[i].Props, func(p Prop) bool { return p.Name == name }), arg)
+		}
+		named = append(named, call)
+	}
+	assert.Equal(t, []string{"ci_log step=9912 around=cause", "ci_explain step=9912", "ci_flakes flaky_step=31"}, named)
 }
 
 // Whether the failure of a step of a pipeline is a known flake, of whatever

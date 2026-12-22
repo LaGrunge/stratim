@@ -15,10 +15,8 @@
 package flakes
 
 import (
-	"context"
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -374,46 +372,4 @@ func TestKeepRefused(t *testing.T) {
 	err = k.keep(t.Context(), 5, 0)
 	require.ErrorIs(t, err, full)
 	assert.True(t, transient.IsStoreFailure(err), "the history waits for it")
-}
-
-// The missed are those that ended within days, but not just now.
-func TestMissed(t *testing.T) {
-	k, s, now := newKeeper(t, ran(1, model.StatusSuccess))
-	s.EXPECT().BackfillGet(model.FlakesHistory).Return(model.Backfill{}, nil).Maybe()
-	s.EXPECT().FlakesMissed(mock.Anything, now.Unix()-3*model.DaySeconds, now.Unix()-600, missedBatch).Return([]*model.Pipeline{{ID: 5}}, nil)
-	keeps(s, 1, nil)
-	require.NoError(t, k.missed(t.Context(), jobs.Job{}))
-}
-
-// queue records the kinds of the jobs queued.
-type queue struct {
-	sync.Mutex
-	kinds map[string]int
-}
-
-func (q *queue) Enqueue(kind, _ string, _ any, _ time.Duration) (bool, error) {
-	q.Lock()
-	defer q.Unlock()
-	q.kinds[kind]++
-	return true, nil
-}
-
-func (q *queue) queued(kind string) int {
-	q.Lock()
-	defer q.Unlock()
-	return q.kinds[kind]
-}
-
-func TestRunQueues(t *testing.T) {
-	s := store_mocks.NewMockStore(t)
-	s.EXPECT().BackfillGet(model.FlakesHistory).Return(model.Backfill{}, nil).Times(2)
-	s.EXPECT().BackfillGet(model.FlakesHistory).Return(model.Backfill{Done: true}, nil)
-	q := &queue{kinds: make(map[string]int)}
-	ctx, stop := context.WithCancelCause(t.Context())
-	var wg sync.WaitGroup
-	wg.Go(func() { runEvery(ctx, q, s, time.Millisecond) })
-	require.Eventually(t, func() bool { return q.queued(KindMissed) > 5 }, 5*time.Second, time.Millisecond)
-	stop(nil)
-	wg.Wait()
-	assert.Equal(t, 2, q.queued(KindHistory), "until it is done")
 }

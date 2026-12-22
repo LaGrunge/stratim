@@ -371,9 +371,10 @@ func (s storage) FlakesUnkept(ctx context.Context, since, beforeID, endedBefore 
 }
 
 // FlakesMissed lists as FlakesUnkept does those that ended whole from
-// endedFrom, up to but not at endedBefore, the last to end first.
-func (s storage) FlakesMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error) {
-	return s.missed(ctx, endedFrom, endedBefore, limit, flakesLeft)
+// endedFrom, up to but not at endedBefore, the last to end first; of those that
+// ended at endedBefore, the ones with an id below beforeID too.
+func (s storage) FlakesMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error) {
+	return s.missed(ctx, endedFrom, endedBefore, beforeID, limit, flakesLeft)
 }
 
 // FlakesLeft counts the pipelines created since (unix seconds) that ended
@@ -617,19 +618,4 @@ func (s storage) FlakeStepsLast(seriesID int64, manual bool, limit int) ([]*mode
 		Join("LEFT", []string{"flake_failures", "f"}, "f.step_id = s.step_id").
 		Select("s.step_id, s.finished, s.duration_s, s.known, w.pipeline_id, w.number, COALESCE(f.outcome, '') AS outcome").
 		Where(cond).Desc("s.finished", "s.step_id").Limit(limit).Find(&rows)
-}
-
-// PipelinesKept tells which of the pipelines with the ids are not deleted.
-func (s storage) PipelinesKept(ids ...int64) (map[int64]bool, error) {
-	kept := make(map[int64]bool, len(ids))
-	for batch := range slices.Chunk(ids, flakesBatch) {
-		var found []int64
-		if err := s.engine.Table("pipelines").In("id", batch).Cols("id").Find(&found); err != nil {
-			return nil, err
-		}
-		for _, id := range found {
-			kept[id] = true
-		}
-	}
-	return kept, nil
 }

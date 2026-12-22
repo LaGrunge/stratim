@@ -15,10 +15,13 @@
 package api
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -66,13 +69,15 @@ func FlakesV2(views *view.Service) gin.HandlerFunc {
 				return
 			}
 		}
-		report, err := views.Flakes(v2Access(c), view.FlakesQuery{
+		access, q := v2Access(c), view.FlakesQuery{
 			Repos: queryList(c, "repo"), Workflow: c.Query("workflow"), StepID: stepID, Days: days, Manual: manual,
-		})
+		}
+		report, err := views.Flakes(access, q)
 		if err != nil {
 			writeV2Error(c, err)
 			return
 		}
+		auditFlakes(c, access, q, report)
 		writeTagged(c, report, report.ETag())
 	}
 }
@@ -107,6 +112,7 @@ func FlakyStepV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, err)
 			return
 		}
+		auditFlakyStep(c, "", id, report.Step.RepoID)
 		writeTagged(c, report, report.ETag())
 	}
 }
@@ -140,6 +146,8 @@ func FlakyStepBriefV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, err)
 			return
 		}
+		auditFlakyStep(c, "", id, brief.RepoID)
+		brief.Text = mcp.FlakyBriefText(brief)
 		writeTagged(c, brief, brief.ETag())
 	}
 }
@@ -188,6 +196,7 @@ func FlakeFailuresV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, err)
 			return
 		}
+		auditFlakyStep(c, "", id, page.RepoID)
 		writeTagged(c, page, page.ETag())
 	}
 }
@@ -217,4 +226,32 @@ func flakyStepOf(c *gin.Context) (id int64, days int, manual, ok bool) {
 	}
 	days, manual, ok = flakesRange(c)
 	return id, days, manual, ok
+}
+
+// auditFlakes records what a report of flakes was about for the audit of a
+// bot: the step asked for, or the only repo asked for.
+func auditFlakes(c *gin.Context, access *view.Access, q view.FlakesQuery, r *view.FlakesReport) {
+	if session.Bot(c) == nil {
+		return
+	}
+	switch {
+	case r.Asked != nil:
+		session.SetBotAuditTarget(c, 0, r.Asked.StepID)
+		session.SetBotAuditRepo(c, r.Asked.RepoID)
+	case len(q.Repos) == 1:
+		if repo, err := access.FindRepo(q.Repos[0]); err == nil {
+			session.SetBotAuditRepo(c, repo.ID)
+		}
+	}
+}
+
+// auditFlakyStep records a step of the flakes, and its repo, for the audit of a
+// bot; tool is the tool that asked for it, "" for the API.
+func auditFlakyStep(c *gin.Context, tool string, id, repoID int64) {
+	reason := fmt.Sprintf("flaky step %d", id)
+	if tool != "" {
+		reason = tool + ": " + reason
+	}
+	session.SetBotAuditReason(c, reason)
+	session.SetBotAuditRepo(c, repoID)
 }

@@ -63,11 +63,16 @@ func (StepCause) TableName() string {
 
 // NewStepCause is the cause of the step found at (unix seconds), as it is
 // kept: its title one line of valid UTF-8 without control characters, which
-// not every database takes, cut to MaxStepCauseTitle characters.
-func NewStepCause(step *Step, kind, title string, line int, confidence string, at int64) *StepCause {
+// not every database takes, cut to MaxStepCauseTitle characters, and its
+// excerpt valid UTF-8 too.
+func NewStepCause(step *Step, kind, title string, line int, confidence string, excerpt []CauseLine, at int64) *StepCause {
+	var lines []CauseLine
+	for _, l := range excerpt {
+		lines = append(lines, CauseLine{N: l.N, Text: strings.ToValidUTF8(l.Text, string(utf8.RuneError))})
+	}
 	return &StepCause{
 		StepID: step.ID, PipelineID: step.PipelineID, Kind: kind, Title: causeTitle(title), Line: line,
-		Confidence: confidence, Created: at,
+		Confidence: confidence, Created: at, Excerpt: lines,
 	}
 }
 
@@ -90,7 +95,9 @@ func causeTitle(title string) string {
 
 var (
 	signatureTemp   = regexp.MustCompile(`(?:/private)?(?:/var)?/tmp/[^\s:'")\]]+`)
-	signatureHex    = regexp.MustCompile(`\b(?:0x[0-9a-fA-F]+|[0-9a-f]{7,64})\b`)
+	signatureUUID   = regexp.MustCompile(`\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b`)
+	signatureTime   = regexp.MustCompile(`\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?\b`)
+	signatureHex    = regexp.MustCompile(`\b(?:0x[0-9a-fA-F]+|[0-9a-f]{7,64}|[0-9A-F]{7,64})\b`)
 	signatureNumber = regexp.MustCompile(`\b\d+(?:[.,:]\d+)*(?:ns|us|µs|ms|s|m|h|%|B|kB|KB|MB|GB|KiB|MiB|GiB)?\b`)
 )
 
@@ -99,6 +106,8 @@ var (
 // may tell one test from another.
 func (c *StepCause) Signature() string {
 	title := signatureTemp.ReplaceAllString(c.Title, "/tmp/#")
+	title = signatureUUID.ReplaceAllString(title, "#")
+	title = signatureTime.ReplaceAllString(title, "#")
 	title = signatureHex.ReplaceAllStringFunc(title, func(s string) string {
 		if strings.ContainsAny(s, "0123456789") {
 			return "#"

@@ -25,8 +25,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	"go.woodpecker-ci.org/woodpecker/v3/server/backfill"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -49,12 +47,6 @@ const (
 	// The wait after a workflow's end before its steps are kept: the ends of
 	// some may be written after it.
 	keepDelay = 2 * time.Second
-
-	// The pipelines that ended within missedWindow, but for the last
-	// backfill.Grace, are looked for every missedEvery.
-	missedEvery  = time.Hour
-	missedWindow = 3 * 24 * time.Hour
-	missedBatch  = 100
 )
 
 // Store is what the keeping needs of the store.
@@ -65,7 +57,8 @@ type Store interface {
 	ConfigsForPipeline(pipelineID int64) ([]*model.Config, error)
 	FlakesAdd(ctx context.Context, run *model.FlakeRun) (bool, error)
 	FlakesUnkept(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
-	FlakesMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	FlakesMissed(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
+	FlakesLeft(ctx context.Context, since, endedBefore, givenUp int64) (int64, error)
 	backfill.Store
 }
 
@@ -87,7 +80,6 @@ func Register(r *jobs.Runner, s Store, clonePlugin func() string) error {
 	k := &keeper{store: s, clonePlugin: clonePlugin, now: time.Now}
 	return errors.Join(
 		r.Handle(KindWorkflow, k.workflow, jobs.KindOptions{}),
-		r.Handle(KindMissed, k.missed, jobs.KindOptions{}),
 		k.history().Register(r),
 	)
 }
@@ -96,26 +88,7 @@ func Register(r *jobs.Runner, s Store, clonePlugin func() string) error {
 // that of the history until it is done, until ctx ends. Two servers queue one
 // job.
 func Run(ctx context.Context, q jobs.Enqueuer, s Store) {
-	runEvery(ctx, q, s, missedEvery)
-}
-
-func runEvery(ctx context.Context, q jobs.Enqueuer, s Store, every time.Duration) {
-	history := (&keeper{store: s, now: time.Now}).history()
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		if err := history.Queue(q); err != nil {
-			log.Error().Err(err).Msg("flakes: cannot queue the keeping of the history")
-		}
-		if _, err := q.Enqueue(KindMissed, "missed", struct{}{}, backfill.Pause); err != nil {
-			log.Error().Err(err).Msg("flakes: cannot queue the keeping of the workflows missed")
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
+	(&keeper{store: s, now: time.Now}).history().Run(ctx, q)
 }
 
 type keeper struct {
@@ -190,23 +163,11 @@ func joined(errs []error) error {
 	return errs[0]
 }
 
-// missed keeps the steps of the workflows of pipelines that ended a while ago
-// and are not kept.
-func (k *keeper) missed(ctx context.Context, _ jobs.Job) error {
-	now := k.now()
-	pipelines, err := k.store.FlakesMissed(ctx, now.Add(-missedWindow).Unix(), now.Add(-backfill.Grace).Unix(), missedBatch)
-	if err != nil {
-		return err
-	}
-	return backfill.Each(ctx, k.store, model.FlakesHistory, pipelines, func(ctx context.Context, p *model.Pipeline) error {
-		return k.keep(ctx, p.ID, 0)
-	})
-}
-
 // history keeps the steps of the pipelines from before the first start.
 func (k *keeper) history() *backfill.Backfill {
 	return &backfill.Backfill{
-		Key: model.FlakesHistory, Kind: KindHistory, Days: model.FlakesHistoryDays, Store: k.store, Left: k.store.FlakesUnkept,
+		Key: model.FlakesHistory, Kind: KindHistory, KindMissed: KindMissed, Days: model.FlakesHistoryDays,
+		Store: k.store, Left: k.store.FlakesUnkept, Missed: k.store.FlakesMissed, Count: k.store.FlakesLeft,
 		Do: func(ctx context.Context, pipelineID int64) error { return k.keep(ctx, pipelineID, 0) }, Now: k.now,
 	}
 }

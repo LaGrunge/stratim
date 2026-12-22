@@ -625,7 +625,7 @@ func TestStatsHistoryAmongLive(t *testing.T) {
 	assert.Equal(t, statsRaw(t, s, "created", 0), statsCounted(t, s))
 }
 
-// A repo is deleted with its statistics, or not at all.
+// A repo is there until its statistics are deleted, to be deleted again.
 func TestStatsDeletedWithRepo(t *testing.T) {
 	s := statsServers(t)[0]
 	repo := newStatsRepo(t, s, "r")
@@ -640,9 +640,6 @@ func TestStatsDeletedWithRepo(t *testing.T) {
 	rename("stats_days_away", "stats_days")
 	_, err = s.GetRepo(repo.ID)
 	require.NoError(t, err)
-	n, err := s.engine.Count(new(model.StatsPipeline))
-	require.NoError(t, err)
-	assert.Equal(t, int64(1), n)
 
 	require.NoError(t, s.DeleteRepo(repo))
 	for _, table := range []any{new(model.Repo), new(model.StatsPipeline), new(model.StatsDay)} {
@@ -764,13 +761,22 @@ func TestStatsUncounted(t *testing.T) {
 
 	missed := func(from, before int64) []int64 {
 		t.Helper()
-		pipelines, err := s.StatsMissed(t.Context(), from, before, 10)
+		pipelines, err := s.StatsMissed(t.Context(), from, before, 0, 10)
 		require.NoError(t, err)
 		return idsOf(pipelines)
 	}
 	assert.Equal(t, []int64{second, last, first}, missed(100, 201), "the last to end first")
 	assert.Equal(t, []int64{second}, missed(101, 201))
 	assert.Equal(t, []int64{last, first}, missed(0, 200))
+	at, err := s.StatsMissed(t.Context(), 0, 200, second, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{last, first}, idsOf(at), "the one below which it goes on is not told again")
+	at, err = s.StatsMissed(t.Context(), 0, 200, second+1, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{second, last, first}, idsOf(at), "ended at the same time")
+	left, err := s.StatsLeft(t.Context(), 1, 200)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), left)
 
 	p, err := s.GetPipeline(first)
 	require.NoError(t, err)
@@ -783,7 +789,7 @@ func TestStatsUncounted(t *testing.T) {
 	stop(nil)
 	_, err = s.StatsUncounted(ctx, 1, math.MaxInt64, 200, 10)
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = s.StatsMissed(ctx, 1, 200, 10)
+	_, err = s.StatsMissed(ctx, 1, 200, 0, 10)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
