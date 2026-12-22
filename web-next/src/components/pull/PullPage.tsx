@@ -50,6 +50,9 @@ export function PullPage() {
 }
 
 /** The newest attempt of the head commit: what CI says now. */
+/** What the state of a pull request no longer open says. */
+const ENDED: Record<string, string> = { closed: 'Closed', merged: 'Merged', unknown: 'Not open' };
+
 function latestOf(d: PullDetail): Pipeline | undefined {
   const head = d.commits.find((c) => c.is_head);
   return head?.attempts.filter((a) => !a.superseded).at(-1)?.pipeline;
@@ -98,6 +101,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
     });
   useShortcuts({ r: () => void restart(), p: openPipeline, c: openCause });
 
+  const ended = p.state ? ENDED[p.state] : undefined;
   const kind = latest ? kindOf(latest.status) : 'pend';
   const commits = d.commits.filter((c) => c.attempts.length || c.is_head);
   const pipelines = d.commits.flatMap((c) => c.attempts.map((a) => ({ a, c }))).reverse();
@@ -147,8 +151,8 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
         )}
       </div>
       <div className="meta">
-        <span className={'state ' + (p.state === 'unknown' ? 'gone' : p.draft ? 'draft' : 'open')}>
-          {p.state === 'unknown' ? 'Not open' : p.draft ? 'Draft' : 'Open'}
+        <span className={'state ' + (ended ? 'gone' : p.draft ? 'draft' : 'open')} data-testid="pull-state">
+          {ended ?? (p.draft ? 'Draft' : 'Open')}
         </span>
         {p.author && (
           <b className="by">

@@ -181,7 +181,33 @@ func (s storage) deleteRepo(sess *xorm.Session, repo *model.Repo) error {
 		}
 	}
 
-	return wrapDelete(sess.ID(repo.ID).Delete(new(model.Repo)))
+	return deleteRepoRow(sess, repo.ID)
+}
+
+// deleteRepoRow deletes a repo and its pull requests, both or none. The repo
+// goes first: its row is what a write of its pull requests locks, and none is
+// written once it is gone.
+func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
+	if !sess.IsInTx() {
+		if err := sess.Begin(); err != nil {
+			return err
+		}
+		defer func() {
+			if err == nil {
+				err = sess.Commit()
+			} else {
+				_ = sess.Rollback()
+			}
+		}()
+	}
+	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
+		return err
+	}
+	if _, err := sess.Where("repo_id = ?", repoID).Delete(new(model.Pull)); err != nil {
+		return err
+	}
+	_, err = sess.Where("repo_id = ?", repoID).Delete(new(model.PullSync))
+	return err
 }
 
 // RepoList list all repos where permissions for specific user are stored

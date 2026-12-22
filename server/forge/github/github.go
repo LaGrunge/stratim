@@ -364,33 +364,66 @@ func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo,
 		return nil, err
 	}
 
-	pullRequests, _, err := client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{
+	pullRequests, resp, err := client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{
 		Page:    p.Page,
 		PerPage: perPage(p.PerPage),
 		State:   "open",
 	})
 	if err != nil {
-		return nil, err
+		return nil, rateLimited(resp, err)
 	}
 
 	result := make([]*model.PullRequest, len(pullRequests))
-	for i := range pullRequests {
-		pr := pullRequests[i]
-		result[i] = &model.PullRequest{
-			Index:        model.ForgeRemoteID(strconv.Itoa(pr.GetNumber())),
-			Title:        pr.GetTitle(),
-			Author:       pr.GetUser().GetLogin(),
-			AuthorAvatar: pr.GetUser().GetAvatarURL(),
-			Draft:        pr.GetDraft(),
-			HeadSHA:      pr.GetHead().GetSHA(),
-			SourceBranch: pr.GetHead().GetRef(),
-			TargetBranch: pr.GetBase().GetRef(),
-			URL:          pr.GetHTMLURL(),
-			CreatedAt:    unixOf(pr.GetCreatedAt()),
-			UpdatedAt:    unixOf(pr.GetUpdatedAt()),
-		}
+	for i, pr := range pullRequests {
+		result[i] = toPullRequest(pr)
 	}
-	return result, err
+	return result, nil
+}
+
+// PullRequest is a pull request of the repo, open or not
+// (forge.PullRequestReader).
+func (c *client) PullRequest(ctx context.Context, u *model.User, r *model.Repo, number int64) (*forge_types.PullRequest, error) {
+	client, err := c.newClientToken(ctx, common.UserToken(ctx, r, u))
+	if err != nil {
+		return nil, err
+	}
+	pr, resp, err := client.PullRequests.Get(ctx, r.Owner, r.Name, int(number))
+	if isNotFound(err) {
+		return nil, fmt.Errorf("%w: %w", forge_types.ErrPullRequestNotFound, err)
+	}
+	if err != nil {
+		return nil, rateLimited(resp, err)
+	}
+	told := &forge_types.PullRequest{
+		PullRequest: *toPullRequest(pr),
+		ClosedAt:    unixOf(pr.GetClosedAt()), MergedAt: unixOf(pr.GetMergedAt()),
+	}
+	switch {
+	case pr.GetMerged() || told.MergedAt != 0:
+		told.State = model.PullMerged
+	case pr.GetState() == "closed":
+		told.State = model.PullClosed
+	case pr.GetState() == "open":
+		told.State = model.PullOpen
+	}
+	return told, nil
+}
+
+// toPullRequest is a pull request as GitHub tells it.
+func toPullRequest(pr *github.PullRequest) *model.PullRequest {
+	return &model.PullRequest{
+		Index:        model.ForgeRemoteID(strconv.Itoa(pr.GetNumber())),
+		Title:        pr.GetTitle(),
+		Author:       pr.GetUser().GetLogin(),
+		AuthorAvatar: pr.GetUser().GetAvatarURL(),
+		Draft:        pr.GetDraft(),
+		HeadSHA:      pr.GetHead().GetSHA(),
+		SourceBranch: pr.GetHead().GetRef(),
+		TargetBranch: pr.GetBase().GetRef(),
+		URL:          pr.GetHTMLURL(),
+		CreatedAt:    unixOf(pr.GetCreatedAt()),
+		UpdatedAt:    unixOf(pr.GetUpdatedAt()),
+	}
 }
 
 // unixOf is a time GitHub tells in unix seconds, 0 when it told none.

@@ -329,6 +329,8 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
       "target_branch": "main",
       "head_sha": "3f2a1c9…",
       "url": "https://github.com/owner/name/pull/412",
+      "state": "open",
+      "synced_at": "2026-12-01T10:05:40Z",
       "bucket": "fix_ci",
       "since": "2026-12-01T10:02:11Z",
       "attempt": 2,
@@ -354,7 +356,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
 | `green`    | succeeded                                                |
 
-The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. The server never waits for a forge to answer: it reads the open pull requests of each repository in the background (when one is first asked for, again every minute while it is asked for, and at once when a webhook of a pull request comes) and answers from what it read; the rows of the list are kept and read again after the events of their repository. A repository whose pull requests are read for the first time is named in `errors` with the code `warming` (ask again in a moment); one whose forge did not answer, and was never read, with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one whose forge has not answered for ten minutes with `stale`, its pull requests still listed as last read; the others are still listed.
+The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads the open ones in the background, every minute (less often with more than 10 active repositories, every 10 minutes at the least) and at once when a webhook of a pull request comes; `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes with `stale`, its pull requests still listed as last read; the others are still listed.
 
 `GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
 
@@ -389,7 +391,7 @@ The list is in the order of the buckets, then the longest waiting first: `since`
 }
 ```
 
-The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open` when the forge lists the pull request open, `unknown` when only its pipelines tell of it (it was merged or closed); 404 when neither does.
+The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open`, `closed` or `merged`, as the forge last told; `unknown` when only its pipelines tell of it (it ended before the server kept the pull requests of the repository, or its forge does not tell how: GitHub does); 404 when neither does.
 
 ## Default branches and crons
 
@@ -426,7 +428,7 @@ The commits are those with pipelines, the oldest first, and the head commit last
 
 The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
 
-The three answers have an `ETag` and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
+The three answers have an `ETag`, which `synced_at` alone does not change, and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
 
 ## Why a step failed
 

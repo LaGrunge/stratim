@@ -168,6 +168,8 @@ func run(ctx context.Context, c *cli.Command) error {
 	// the background jobs run
 	jobsRunner := server.Config.Services.Jobs
 	bg.Go(func() { jobsRunner.Run(ctx) })
+	pullSync := server.Config.Services.Pulls
+	bg.Go(func() { pullSync.Run(ctx) })
 	// the background work waited for when the server stops
 	serviceWaitingGroup.Go(func() error {
 		<-ctx.Done()
@@ -176,7 +178,7 @@ func run(ctx context.Context, c *cli.Command) error {
 	})
 	// the webhooks kept made into pipelines; waited for when the server
 	// stops, before the store is closed
-	inbox := webhook.New(_store, end, webhook.Options{PullChanged: server.Config.Services.Pulls.Changed})
+	inbox := webhook.New(_store, end, webhook.Options{PullChanged: pullSync.Changed})
 	serviceWaitingGroup.Go(func() error {
 		inbox.Run(ctx)
 		return nil
@@ -185,7 +187,6 @@ func run(ctx context.Context, c *cli.Command) error {
 	// it is closed
 	serviceWaitingGroup.Go(func() error {
 		<-ctx.Done()
-		server.Config.Services.Pulls.Wait()
 		server.Config.Services.Board.Wait()
 		return nil
 	})

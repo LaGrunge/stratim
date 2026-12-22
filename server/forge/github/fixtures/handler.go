@@ -16,6 +16,7 @@ package fixtures
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,6 +29,7 @@ func Handler() http.Handler {
 	e := gin.New()
 	e.GET("/api/v3/repos/:owner/:name", getRepo)
 	e.GET("/api/v3/repos/:owner/:name/pulls", getPulls)
+	e.GET("/api/v3/repos/:owner/:name/pulls/:number", getPull)
 	e.GET("/api/v3/repositories/:id", getRepoByID)
 	e.GET("/api/v3/orgs/:org/memberships/:user", getMembership)
 	e.GET("/api/v3/user/memberships/orgs/:org", getMembership)
@@ -37,6 +39,25 @@ func Handler() http.Handler {
 
 func getPulls(c *gin.Context) {
 	c.String(http.StatusOK, pullsPayload)
+}
+
+// pullPayloads are the pull requests told by number.
+var pullPayloads = map[string]string{
+	"1": `{"number": 1, "title": "Open", "state": "open", "head": {"sha": "a1"}, "updated_at": "2026-12-01T09:30:00Z"}`,
+	"2": `{"number": 2, "title": "Closed", "state": "closed", "merged": false, "closed_at": "2026-12-01T09:30:00Z"}`,
+	"3": `{"number": 3, "title": "Merged", "state": "closed", "merged": true, "closed_at": "2026-12-01T09:30:00Z", "merged_at": "2026-12-01T09:30:00Z"}`,
+}
+
+func getPull(c *gin.Context) {
+	if payload, ok := pullPayloads[c.Param("number")]; ok {
+		c.String(http.StatusOK, payload)
+		return
+	}
+	if code, err := strconv.Atoi(c.Param("number")); err == nil && http.StatusText(code) != "" {
+		c.String(code, `{"message": "no"}`)
+		return
+	}
+	c.String(http.StatusNotFound, "")
 }
 
 var pullsPayload = `

@@ -18,12 +18,13 @@ package view
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strconv"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -44,6 +45,7 @@ type PullDetail struct {
 func (d *PullDetail) ETag() string {
 	c := *d
 	c.EventID = 0
+	c.Pull.SyncedAt = ""
 	return ETagOf(c)
 }
 
@@ -90,17 +92,14 @@ type FailedStepRef struct {
 	CauseTitle string `json:"cause_title,omitempty"`
 } //	@name	FailedStepRef
 
-// PullStateOpen and PullStateUnknown are the states a page of a pull
-// request tells.
-const (
-	PullStateOpen    = "open"
-	PullStateUnknown = "unknown"
-)
+// PullStateUnknown is the state of a pull request only its pipelines tell of;
+// the others are those of model.PullState.
+const PullStateUnknown = "unknown"
 
 // Pull is a pull request of a repo the user may read, with its newest
-// MaxPullPipelines pipelines: one the forge lists open, or that only its
-// pipelines tell of.
-func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (*PullDetail, error) {
+// MaxPullPipelines pipelines: one the store keeps, open or not, or that only
+// its pipelines tell of.
+func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*PullDetail, error) {
 	if !numberPattern.MatchString(number) {
 		return nil, InvalidError("number: want the number of a pull request")
 	}
@@ -115,30 +114,28 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 	if err != nil {
 		return nil, err
 	}
-	var pr *model.PullRequest
-	if open, err := s.openPulls(a, repo); err != nil {
-		// told from its pipelines then
-		log.Debug().Err(err).Int64("repo", repo.ID).Msg("view: the forge did not list the pull requests of a repo")
-	} else {
-		for _, p := range open {
-			if string(p.Index) == number {
-				pr = p
-				break
-			}
-		}
+	n, err := strconv.ParseInt(number, 10, 64)
+	if err != nil {
+		return nil, ErrNotFound // no number a forge gives
 	}
-	state := PullStateOpen
-	if pr == nil {
+	sync, err := pullSyncOf(a.Store(), repo.ID)
+	if err != nil {
+		return nil, err
+	}
+	pr, err := a.Store().PullFind(repo.ID, n)
+	switch {
+	case errors.Is(err, types.ErrRecordNotExist):
 		if len(pipelines) == 0 {
 			return nil, ErrNotFound
 		}
 		newest := pipelines[0]
 		source, target := model.PullRequestBranches(newest.Event, newest.Refspec)
-		pr = &model.PullRequest{
-			Index: model.ForgeRemoteID(number), Title: titleOf(newest), Author: newest.Author, AuthorAvatar: newest.Avatar,
-			HeadSHA: newest.Commit, SourceBranch: source, TargetBranch: target, URL: newest.ForgeURL,
+		pr = &model.Pull{
+			Number: n, State: PullStateUnknown, Title: titleOf(newest), Author: newest.Author, AuthorAvatar: newest.Avatar,
+			HeadSHA: newest.Commit, HeadRef: source, BaseRef: target, URL: newest.ForgeURL,
 		}
-		state = PullStateUnknown
+	case err != nil:
+		return nil, err
 	}
 	headSHA := pr.HeadSHA
 	if headSHA == "" && len(pipelines) > 0 {
@@ -168,13 +165,12 @@ func (s *Service) Pull(ctx context.Context, a *Access, repoRef, number string) (
 	}, causes)
 	detail.Rows = rowsOf(detail.Commits)
 
-	v := newPullView(repo, pr)
+	v := newPullView(repo, pr, sync)
 	v.HeadSHA = headSHA
-	v.State = state
 	v.Workflows = []WorkflowChip{}
 	head := headAttempt(pipelines, headSHA)
 	v.Bucket = bucketOf(head)
-	v.Since = TimeAt(pr.UpdatedAt)
+	v.Since = TimeAt(pr.ForgeUpdatedAt)
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv

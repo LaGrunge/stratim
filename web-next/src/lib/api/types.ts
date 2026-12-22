@@ -255,8 +255,8 @@ export type PullView = Req<
   head?: Pipeline | null;
   /** of head, worst first, max 12 */
   workflows: PullCheck[];
-  /** PullDetail only: open, or unknown when the forge no longer lists it */
-  state?: 'open' | 'unknown' | (string & {});
+  /** unknown when only its pipelines tell of it; those of a list are open */
+  state?: 'open' | 'closed' | 'merged' | 'unknown' | (string & {});
 };
 
 /** G.PullList: GET /api/v2/pulls */

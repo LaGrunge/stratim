@@ -35,6 +35,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/github/fixtures"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -108,6 +109,26 @@ func TestGithub(t *testing.T) {
 			CreatedAt: 1795946400, UpdatedAt: 1796117400,
 		}, prs[0])
 		assert.Equal(t, &model.PullRequest{Index: "7", Title: "Bare"}, prs[1], "no times told: 0, not the zero time")
+	})
+	t.Run("a pull request, however it ended", func(t *testing.T) {
+		reader, ok := c.(forge.PullRequestReader)
+		require.True(t, ok)
+		for number, want := range map[int64]forge_types.PullRequest{
+			1: {State: model.PullOpen, PullRequest: model.PullRequest{Index: "1", Title: "Open", HeadSHA: "a1", UpdatedAt: 1796117400}},
+			2: {State: model.PullClosed, ClosedAt: 1796117400, PullRequest: model.PullRequest{Index: "2", Title: "Closed"}},
+			3: {State: model.PullMerged, ClosedAt: 1796117400, MergedAt: 1796117400, PullRequest: model.PullRequest{Index: "3", Title: "Merged"}},
+		} {
+			got, err := reader.PullRequest(ctx, fakeUser, fakeRepo, number)
+			require.NoError(t, err)
+			assert.Equal(t, want, *got)
+		}
+		_, err := reader.PullRequest(ctx, fakeUser, fakeRepo, 404)
+		assert.ErrorIs(t, err, forge_types.ErrPullRequestNotFound)
+		_, err = reader.PullRequest(ctx, fakeUser, fakeRepo, 429)
+		assert.ErrorIs(t, err, forge_types.ErrRateLimited)
+		_, err = reader.PullRequest(ctx, fakeUser, fakeRepo, 500)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, forge_types.ErrPullRequestNotFound, "a forge that fails is not one without it")
 	})
 	t.Run("repo not found error", func(t *testing.T) {
 		_, err := c.Repo(ctx, fakeUser, "0", fakeRepoNotFound.Owner, fakeRepoNotFound.Name)

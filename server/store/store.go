@@ -366,6 +366,8 @@ type Store interface {
 
 	JobStore
 
+	PullStore
+
 	// ForgeStatus
 	ForgeStatusSet(*model.ForgeStatus) error
 	ForgeStatusCandidates(since, before int64, limit int) ([]*model.ForgeStatusCandidate, error)
@@ -423,6 +425,33 @@ type JobStore interface {
 	JobsPurge(before int64, limit int) (int64, error)
 	// JobsCount tells how many jobs of each state are stored.
 	JobsCount() (map[model.JobState]int64, error)
+}
+
+// PullStore keeps the pull requests of the repos as their forges told them,
+// and how far they follow. Times are unix seconds.
+type PullStore interface {
+	// PullFind finds the pull request of the repo with the number.
+	PullFind(repoID, number int64) (*model.Pull, error)
+	// PullsOpen gives the open pull requests of the repo, by number.
+	PullsOpen(repoID int64) ([]*model.Pull, error)
+	// PullSave stores a pull request not stored yet (Rev 0), or writes over
+	// the row as it was read: false, with nothing written, when the row was
+	// written or stored meanwhile, or the repo is gone.
+	PullSave(*model.Pull) (bool, error)
+	// PullDelete deletes the row as it was read: false when it was written
+	// meanwhile.
+	PullDelete(*model.Pull) (bool, error)
+	// PullSyncGet tells how far the pull requests of the repo follow.
+	PullSyncGet(repoID int64) (*model.PullSync, error)
+	// PullSyncSave stores how a read of the pull requests of a repo went, and
+	// tells whether they were asked to be read again meanwhile. Nothing is
+	// stored of a repo that is gone, nor over a later read.
+	PullSyncSave(*model.PullSync) (again bool, err error)
+	// PullSyncAsk makes the pull requests of the repo due to be read now.
+	PullSyncAsk(repoID int64) error
+	// PullSyncsDue lists at most limit active repos whose pull requests are
+	// due to be read at now, the longest due first.
+	PullSyncsDue(now int64, limit int) ([]int64, error)
 }
 
 // TestsStore keeps the tests read of the steps' logs.

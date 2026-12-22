@@ -48,6 +48,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
@@ -269,13 +270,11 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	if err != nil {
 		return fmt.Errorf("could not setup service manager: %w", err)
 	}
-	// the open pull requests read in the background, and the rows of the
-	// Actions page read again after events: no request waits for a forge
-	server.Config.Services.Pulls = view.NewPullSource(view.ForgePages(server.Config.Services.Manager.ForgeFromRepo), view.PullsTTL)
-	server.Config.Services.Board = view.NewBoard(server.Config.Services.Events, s, server.Config.Services.Pulls)
-	server.Config.Services.Pulls.OnChange(server.Config.Services.Board.Changed)
+	// the pull requests kept in the store by jobs, and the rows of the
+	// Actions page read again after events: no request asks a forge
+	server.Config.Services.Board = view.NewBoard(server.Config.Services.Events, s)
 	server.Config.Services.Board.Start(ctx)
-	server.Config.Services.Pulls.Start(ctx, s)
+	server.Config.Services.Pulls = pulls.New(s, server.Config.Services.Manager.ForgeFromRepo, server.Config.Services.Board.Changed)
 	statusPolicy := forgestatus.DefaultPolicy
 	statusPolicy.ResendSince = c.Duration("forge-status-resend-since")
 	statusPolicy.ResendMax = c.Int("forge-status-resend-max")
@@ -283,7 +282,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
 	bg.Add(server.Config.Services.Statuses.Wait)
 	// the background jobs: their kinds are handled before the server runs it
-	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, prometheus.DefaultRegisterer); err != nil {
+	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, server.Config.Services.Pulls, prometheus.DefaultRegisterer); err != nil {
 		return fmt.Errorf("could not setup the background jobs: %w", err)
 	}
 

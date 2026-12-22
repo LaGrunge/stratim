@@ -18,6 +18,7 @@ package setup
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -106,10 +107,52 @@ func newMockForge(t *testing.T, files *Files, statuses *Statuses, pulls *OpenPul
 	return m
 }
 
-// OpenPulls are the open pull requests the mock forge lists, by repo.
+// OpenPulls are the open pull requests the mock forge lists, by repo, and
+// how those no longer open ended.
 type OpenPulls struct {
 	mu    sync.Mutex
 	pulls map[int64][]*model.PullRequest
+	ended map[int64]map[int64]*forge_types.PullRequest
+	calls int
+}
+
+// End takes the pull request of the repo from the open ones, ended as state.
+func (o *OpenPulls) End(repoID, number int64, state model.PullState) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var open []*model.PullRequest
+	for _, pr := range o.pulls[repoID] {
+		if string(pr.Index) != strconv.FormatInt(number, 10) {
+			open = append(open, pr)
+			continue
+		}
+		if o.ended == nil {
+			o.ended = make(map[int64]map[int64]*forge_types.PullRequest)
+		}
+		if o.ended[repoID] == nil {
+			o.ended[repoID] = make(map[int64]*forge_types.PullRequest)
+		}
+		o.ended[repoID][number] = &forge_types.PullRequest{PullRequest: *pr, State: state}
+	}
+	o.pulls[repoID] = open
+}
+
+// Calls are the calls the server made of the forge for pull requests.
+func (o *OpenPulls) Calls() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.calls
+}
+
+// PullRequest tells how a pull request ended (forge.PullRequestReader).
+func (o *OpenPulls) PullRequest(_ context.Context, _ *model.User, r *model.Repo, number int64) (*forge_types.PullRequest, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.calls++
+	if pr, ok := o.ended[r.ID][number]; ok {
+		return pr, nil
+	}
+	return nil, forge_types.ErrPullRequestNotFound
 }
 
 // Set makes pulls the open pull requests of the repo.
@@ -126,6 +169,7 @@ func (o *OpenPulls) Set(repoID int64, pulls []*model.PullRequest) {
 func (o *OpenPulls) page(repoID int64, page, perPage int) []*model.PullRequest {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.calls++
 	all := o.pulls[repoID]
 	if perPage <= 0 {
 		perPage = len(all)

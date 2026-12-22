@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,14 +28,32 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
+
+type clock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+}
 
 func newTestBoard(t *testing.T, hub *events.Hub) (*Board, *clock) {
 	t.Helper()
 	st := mocks.NewMockStore(t)
 	st.On("GetRepo", mock.Anything).Return(nil, errors.New("not in this test")).Maybe()
-	b := NewBoard(hub, st, nil)
+	b := NewBoard(hub, st)
 	c := &clock{at: time.Unix(1_800_000_000, 0)}
 	b.now, b.backoff = c.now, time.Millisecond
 	return b, c
@@ -201,4 +220,27 @@ func TestBoardKeepBound(t *testing.T) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	assert.Equal(t, int64(3), b.repos[1].heads.seen, "kept as of the trees' event")
+}
+
+// TestBoardWarm: a board that starts reads the pull requests of the active
+// repos before anybody asks for them.
+func TestBoardWarm(t *testing.T) {
+	st := datastore.NewTestStore(t)
+	active := &model.Repo{UserID: 1, Owner: "o", Name: "a", FullName: "o/a", ForgeRemoteID: "1", IsActive: true}
+	require.NoError(t, st.CreateRepo(active))
+	require.NoError(t, st.CreateRepo(&model.Repo{UserID: 1, Owner: "o", Name: "b", FullName: "o/b", ForgeRemoteID: "2"}))
+	b := NewBoard(events.NewHub(events.Options{}), st)
+	ctx, stop := context.WithCancelCause(t.Context())
+	defer func() { stop(nil); b.Wait() }()
+	b.Start(ctx)
+
+	require.Eventually(t, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		e, ok := b.repos[active.ID]
+		return ok && e.pulls.has
+	}, 5*time.Second, time.Millisecond)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	assert.Len(t, b.repos, 1, "the active repo only")
 }

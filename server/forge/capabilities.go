@@ -14,7 +14,12 @@
 
 package forge
 
-import "go.woodpecker-ci.org/woodpecker/v3/server/model"
+import (
+	"context"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
 
 // Capabilities are what a forge can do beyond what every Forge does. The
 // server asks a forge what it can do, never which forge it is: a feature a
@@ -48,4 +53,14 @@ func CapabilitiesOf(f Forge) Capabilities {
 type Linker interface {
 	// CommitURL is the page of a commit of the repo.
 	CommitURL(repo *model.Repo, sha string) string
+}
+
+// PullRequestReader is a forge that tells of one pull request, open or not:
+// how one it no longer lists open ended. The pull requests of a forge without
+// it are forgotten once they are no longer open.
+type PullRequestReader interface {
+	// PullRequest is the pull request of the repo with the number:
+	// types.ErrPullRequestNotFound (in the chain) when the forge answers
+	// there is none. A token the forge limits is types.ErrRateLimited.
+	PullRequest(ctx context.Context, u *model.User, r *model.Repo, number int64) (*types.PullRequest, error)
 }

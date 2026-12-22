@@ -93,6 +93,7 @@ func newWorld(t *testing.T, files []*forge_types.FileMeta) *world {
 	t.Logf("synthetic store made in %s", w.Took.Round(time.Millisecond))
 	for repoID, pulls := range w.Pulls {
 		env.OpenPulls.Set(repoID, pulls)
+		env.Pulls.Changed(repoID)
 	}
 	tok, err := env.OwnerBrowserClient(t).BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: "perf", Scopes: []string{woodpecker.BotScopeRead}})
 	require.NoError(t, err)

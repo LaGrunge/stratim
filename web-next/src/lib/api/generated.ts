@@ -519,6 +519,7 @@ export interface PullView {
   since?: string;
   source_branch?: string;
   state?: string;
+  synced_at?: string;
   target_branch?: string;
   title?: string;
   updated_at?: string;

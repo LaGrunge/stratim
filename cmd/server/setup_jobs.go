@@ -19,6 +19,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/rpc"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -29,9 +30,12 @@ import (
 // kind's package registers it here, given what it needs, and its producers
 // are given the runner as a jobs.Enqueuer, never the runner itself, which
 // only the server starts and stops.
-func setupJobs(s store.Store, logs service_log.Service, registerer prometheus.Registerer) (*jobs.Runner, error) {
+func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, registerer prometheus.Registerer) (*jobs.Runner, error) {
 	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
 	if err != nil {
+		return nil, err
+	}
+	if err := pullSync.Register(runner); err != nil {
 		return nil, err
 	}
 	if err := testresults.Register(runner, s, logs); err != nil {

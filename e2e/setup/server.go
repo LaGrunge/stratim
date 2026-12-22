@@ -39,12 +39,14 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	server_rpc "go.woodpecker-ci.org/woodpecker/v3/server/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -101,14 +103,14 @@ type ServerEnv struct {
 	Stalls *stall.Watchdog
 	// WorkflowEnd is the server's end of workflows, what a cancel takes.
 	WorkflowEnd pipeline.WorkflowEnd
-	// OpenPulls are the open pull requests the forge lists; Pulls reads
-	// them in the background and Board keeps the rows of /pulls and /heads,
-	// as the server does.
+	// OpenPulls are the pull requests of the forge; Pulls reads them into
+	// the store in the background and Board keeps the rows of /pulls and
+	// /heads, as the server does.
 	OpenPulls *OpenPulls
 	// Remotes are the other repositories of the forge, which workflows
 	// check out.
 	Remotes *Remotes
-	Pulls   *view.PullSource
+	Pulls   *pulls.Reader
 	Board   *view.Board
 
 	stopStatuses context.CancelCauseFunc
@@ -133,6 +135,8 @@ type ServerEnv struct {
 	Hooks *Deliveries
 	// stopInbox stops the inbox and the reconciler and waits for them.
 	stopInbox func()
+	// stopPulls stops Pulls and Board and waits for them.
+	stopPulls func()
 
 	apiOnce    sync.Once
 	apiHandler http.Handler
@@ -190,7 +194,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	stubHook(mockForge, fixtures.Repo)
 	hooks := &Deliveries{requests: make(map[string]*hookRequest)}
 
-	hooked := &hookForge{MockForge: mockForge, Deliveries: hooks}
+	hooked := &hookForge{MockForge: mockForge, Deliveries: hooks, OpenPulls: openPulls}
 	var theForge forge.Forge = hooked
 	if caps != nil {
 		theForge = &describedForge{hookForge: hooked, caps: *caps}
@@ -241,16 +245,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	require.NoError(t, err)
 	server.Config.Services.MCP = friction
 	server.Config.Services.SLO = sli.NewTracker(slices.Concat(sli.DefaultObjectives(), objectives), counters, nil)
-	// as the server does (cmd/server): open pull requests read in the
-	// background, the rows of /pulls and /heads kept by events
-	pulls := view.NewPullSource(view.ForgePages(mgr.ForgeFromRepo), view.PullsTTL)
-	board := view.NewBoard(hub, memStore, pulls)
-	pulls.OnChange(board.Changed)
-	board.Start(t.Context())           //nolint:contextcheck
-	pulls.Start(t.Context(), memStore) //nolint:contextcheck
-	t.Cleanup(func() { pulls.Wait(); board.Wait() })
-	server.Config.Services.Pulls = pulls
-	server.Config.Services.Board = board
 	statusCtx, stopStatuses := context.WithCancelCause(ctx)
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)
 	server.Config.Services.Statuses.Resend(statusCtx)
@@ -283,8 +277,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	rpcStore := &FaultyStore{Store: memStore}
 	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, "127.0.0.1:0")
 
-	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll})
-	env := &ServerEnv{
+	var env *ServerEnv
+	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, PullChanged: func(repoID int64) { env.Pulls.Changed(repoID) }})
+	env = &ServerEnv{
 		GRPCAddr:   grpcAddr,
 		Store:      memStore,
 		Queue:      memQueue,
@@ -303,8 +298,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		WorkflowEnd: end,
 		OpenPulls:   openPulls,
 		Remotes:     remotes,
-		Pulls:       pulls,
-		Board:       board,
 
 		stopStatuses: stopStatuses,
 		stopQueue:    stopQueue,
@@ -319,8 +312,34 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		Hooks: hooks,
 	}
 	hooks.url = env.apiURL
+	env.startPulls(ctx, t)
 	env.startInbox(ctx, t)
 	return env
+}
+
+// startPulls has the pull requests of the forge kept and the rows of /pulls
+// and /heads kept by events, as the server does (cmd/server), until
+// StopServer.
+func (env *ServerEnv) startPulls(ctx context.Context, t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancelCause(ctx)
+	env.Board = view.NewBoard(env.Events, env.Store)
+	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, env.Board.Changed)
+	runner, err := jobs.New(env.Store, jobs.Options{Poll: inboxPoll})
+	require.NoError(t, err)
+	require.NoError(t, env.Pulls.Register(runner))
+	server.Config.Services.Pulls, server.Config.Services.Board = env.Pulls, env.Board
+	env.Board.Start(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { runner.Run(ctx) })
+	wg.Go(func() { env.Pulls.Run(ctx) })
+	board := env.Board
+	env.stopPulls = sync.OnceFunc(func() {
+		cancel(nil)
+		wg.Wait()
+		board.Wait()
+	})
+	t.Cleanup(env.stopPulls)
 }
 
 const (
@@ -356,9 +375,9 @@ func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.P
 		scheduler.WithPipelineObserver(stalls))
 }
 
-// RestartServer restarts the server's queue and its gRPC service on the
-// same store and address, as a deploy does: what the queue holds in memory
-// is lost, it starts from the store; the agents connected reconnect.
+// RestartServer restarts the server's queue, its gRPC service and its views
+// on the same store and address, as a deploy does: what they hold in memory
+// is lost, they start from the store; the agents connected reconnect.
 func (env *ServerEnv) RestartServer(t *testing.T) {
 	t.Helper()
 	env.StopServer()
@@ -375,6 +394,7 @@ func (env *ServerEnv) StopServer() {
 		stopAPI()
 	}
 	env.stopInbox()
+	env.stopPulls()
 	env.stopGRPC()
 	env.stopQueue(nil)
 }
@@ -393,11 +413,13 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	env.WorkflowEnd.Publisher = sched
 	env.Queue = restarted
 	env.stopQueue = stopQueue
+	env.startPulls(env.ctx, t)
 	configLock.Unlock()
 
 	_, env.stopGRPC = startGRPCServer(env.ctx, t, env.rpcStore, env.WorkflowEnd, env.GRPCAddr)
 	env.startInbox(env.ctx, t)
 	if addr := strings.TrimPrefix(env.apiURL(), "http://"); addr != "" {
+		env.loadAPI(t)
 		env.serveAPI(t, addr)
 	}
 }
