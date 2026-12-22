@@ -28,7 +28,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
 )
 
 const (
@@ -62,7 +62,7 @@ type Backfill struct {
 	// beforeID, ended whole before endedBefore.
 	Left func(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
 	// Do does one, once; NotYet for one that did not end whole, which is left
-	// to its own job.
+	// to its own job. An error of what it writes is a transient.WriteError.
 	Do  func(ctx context.Context, pipelineID int64) error
 	Now func() time.Time
 }
@@ -125,10 +125,10 @@ func (b *Backfill) run(ctx context.Context, _ jobs.Job) error {
 	return nil
 }
 
-// Each has do done of each pipeline. One that cannot be read or counted keeps
-// none of the others: it is logged, and passed over, as is one that did not
-// end whole. An error is that of ctx, or of a store that fails: no pipeline
-// is passed over for it.
+// Each has do done of each pipeline. One that cannot be read, or whose values
+// the database refuses, keeps none of the others: it is logged, and passed
+// over, as is one that did not end whole. An error is that of ctx, or of a
+// store that fails: no pipeline is passed over for it.
 func Each(ctx context.Context, s Store, key string, pipelines []*model.Pipeline, do func(context.Context, *model.Pipeline) error) error {
 	for _, p := range pipelines {
 		if ctx.Err() != nil {
@@ -139,7 +139,7 @@ func Each(ctx context.Context, s Store, key string, pipelines []*model.Pipeline,
 			continue
 		}
 		err = fmt.Errorf("pipeline %d: %w", p.ID, err)
-		if ctx.Err() != nil || types.IsStoreFailure(err) {
+		if ctx.Err() != nil || transient.IsStoreFailure(err) {
 			return err
 		}
 		if _, asked := s.BackfillGet(key); asked != nil {

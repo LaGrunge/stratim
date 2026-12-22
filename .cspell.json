@@ -9,6 +9,7 @@
     "node"
   ],
   "words": [
+    "uvarints",
     "norun",
     "perfreport",
     "baselist",

@@ -67,14 +67,16 @@ type StatsSums struct {
 
 // StatsMedians are how long a run takes, in seconds, by the median: of the
 // last 7 days, of the 7 before, and of each day; null without a run, and for
-// the week before if not all of it was counted.
+// the week before if not all of it was counted. Those of the last 7 days and
+// of each day are of what is counted so far: all of it from counted_since on.
 type StatsMedians struct {
-	// P50S is of the last 7 days, null without a run.
+	// P50S is of what is counted of the last 7 days, null without a run.
 	P50S *int64 `extensions:"x-nullable" json:"p50_s"`
 	// P50PrevS is of the 7 days before, null without a run, and until all of
 	// them are counted.
 	P50PrevS *int64 `extensions:"x-nullable" json:"p50_prev_s"`
-	// P50DayS is of each day, the oldest first, null without a run.
+	// P50DayS is of what is counted of each day, the oldest first, null
+	// without a run.
 	P50DayS []*int64 `extensions:"x-nullable-items" json:"p50_day_s"`
 } //	@name	StatsMedians
 
@@ -125,14 +127,15 @@ type StatsSlowed struct {
 // those canceled, nor of restarts.
 type StatsVerdict struct {
 	StatsMedians
-	// P90S is what nine in ten of the last 7 days did not exceed, null
-	// without one.
+	// P90S is what nine in ten of those counted of the last 7 days did not
+	// exceed, null without one.
 	P90S *int64 `extensions:"x-nullable" json:"p90_s"`
-	// MaxS is the longest of the last 7 days, null without one.
+	// MaxS is the longest of those counted of the last 7 days, null without
+	// one.
 	MaxS *int64 `extensions:"x-nullable" json:"max_s"`
 	// MaxPipeline is the number of the pipeline that took MaxS.
 	MaxPipeline int64 `json:"max_pipeline,omitempty"`
-	// WeekRuns is how many there were in the last 7 days.
+	// WeekRuns is how many are counted of the last 7 days.
 	WeekRuns int64 `json:"week_runs"`
 } //	@name	StatsVerdict
 
@@ -150,9 +153,9 @@ type StatsTrunkRun struct {
 // StatsRed counts the red pushes to the default branch, of all of them that
 // had an outcome, in the last 7 days and in the 7 before.
 type StatsRed struct {
-	// Count is how many were red in the last 7 days.
+	// Count is how many of those counted of the last 7 days were red.
 	Count int64 `json:"count"`
-	// Of is how many had an outcome in the last 7 days.
+	// Of is how many of those counted of the last 7 days had an outcome.
 	Of int64 `json:"of"`
 	// PrevCount is how many were red in the 7 days before, null until all of
 	// them are counted.
@@ -211,7 +214,7 @@ type StatsRange struct {
 	To   string `json:"to"`
 	// CountedSince is the first day since which all pipelines are counted;
 	// it moves back while those from before the server counted them are. Left
-	// out when no day is yet.
+	// out when no day of the range is yet: the last one is yesterday.
 	CountedSince string `json:"counted_since,omitempty"`
 	// Counting tells that those from before the server counted them still are
 	// counted, or are to be: down to HistoryFrom.
@@ -308,7 +311,7 @@ func dateOf(unix int64) string { return time.Unix(unix, 0).UTC().Format(time.Dat
 
 func (w statsDays) told() StatsRange {
 	r := StatsRange{From: dateOf(w.from), To: dateOf(w.to - model.DaySeconds), Counting: w.counting, HistoryFrom: dateOf(w.historyFrom)}
-	if w.since != 0 {
+	if w.since != 0 && w.since < w.to {
 		r.CountedSince = dateOf(w.since)
 	}
 	return r

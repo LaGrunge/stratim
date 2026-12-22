@@ -57,7 +57,7 @@ func failed(err error) result { return result{state: model.DeliveryFailed, err: 
 func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	if d.PipelineID != 0 {
 		// an attempt stored it and stopped
-		return in.settleStored(d)
+		return in.settleStored(ctx, d)
 	}
 
 	repo, err := in.store.GetRepo(d.RepoID)
@@ -154,7 +154,7 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		return retry(err)
 	case err != nil:
 		// stored, not started: it ends in error, to be restarted
-		res := in.settleStored(d)
+		res := in.settleStored(ctx, d)
 		if res.retry {
 			return res
 		}
@@ -195,7 +195,7 @@ func (in *Inbox) superseded(d *model.WebhookDelivery, repo *model.Repo, p *model
 // settleStored settles a delivery whose pipeline an attempt stored before
 // the server stopped: a pipeline its creation left unfinished ends in error,
 // to be restarted, rather than another being made.
-func (in *Inbox) settleStored(d *model.WebhookDelivery) result {
+func (in *Inbox) settleStored(ctx context.Context, d *model.WebhookDelivery) result {
 	p, err := in.store.GetPipeline(d.PipelineID)
 	if errors.Is(err, store_types.ErrRecordNotExist) {
 		// deleted, filtered
@@ -205,7 +205,7 @@ func (in *Inbox) settleStored(d *model.WebhookDelivery) result {
 		return retry(err)
 	}
 	if p.Status == model.StatusCreated {
-		if _, err := pipeline.UpdateToStatusError(in.store, *p, errStopped); err != nil {
+		if _, err := pipeline.UpdateToStatusError(ctx, in.store, *p, errStopped); err != nil {
 			return retry(err)
 		}
 		return result{state: model.DeliveryDone, pipeline: p.ID, err: errStopped}

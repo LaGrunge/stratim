@@ -307,6 +307,8 @@ func TestProcessInactiveRepo(t *testing.T) {
 // next does not make another, the one left half made ends in error.
 func TestProcessAfterAStop(t *testing.T) {
 	fx := newFixture(t)
+	told := &endedJobs{}
+	fx.inbox.end.Jobs = told
 	half := &model.Pipeline{RepoID: fx.repo.ID, Status: model.StatusCreated, Event: model.EventPush}
 	require.NoError(t, fx.store.CreatePipeline(half))
 	d := fx.receive(t, "g-1")
@@ -331,6 +333,15 @@ func TestProcessAfterAStop(t *testing.T) {
 	p, err := fx.store.GetPipeline(half.ID)
 	require.NoError(t, err)
 	assert.Equal(t, model.StatusError, p.Status)
+	assert.Equal(t, []int64{half.ID}, told.pipelines, "its jobs are queued")
+}
+
+// endedJobs are the pipelines told to have ended.
+type endedJobs struct{ pipelines []int64 }
+
+func (j *endedJobs) Ended(pipelineID int64) error {
+	j.pipelines = append(j.pipelines, pipelineID)
+	return nil
 }
 
 // One delivery of a repo at a time, in order; other repos meanwhile.

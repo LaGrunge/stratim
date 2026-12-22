@@ -31,9 +31,12 @@ import (
 //	@Description	pipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A
 //	@Description	pipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,
 //	@Description	are of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days
-//	@Description	alone, and those named prev of the 7 days before. The numbers of a week not all of which is counted
-//	@Description	yet are null. Medians and percentiles are within 1 %, or a second. With If-None-Match and the ETag
-//	@Description	of a report that did not change, 304.
+//	@Description	alone, and those named prev of the 7 days before. While the pipelines from before the server counted
+//	@Description	them still are counted (counting), the numbers of weeks and those named prev are null for a week not
+//	@Description	all of which is counted; the others are not null for that, but of what is counted so far: those of
+//	@Description	the last 7 days are of all of them once counted_since is no later than the first. Medians and
+//	@Description	percentiles are within 1 %, or a second. With If-None-Match and the ETag of a report that did not
+//	@Description	change, 304.
 //	@Router			/v2/stats [get]
 //	@Produce		json
 //	@Success		200	{object}	view.StatsReport
