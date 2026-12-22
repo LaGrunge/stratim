@@ -123,3 +123,13 @@ func TestBuiltCodeCheckouts(t *testing.T) {
 		})
 	}
 }
+
+// Keys are stored: one that changes here needs another builtCodeVersion.
+func TestBuiltCodeStays(t *testing.T) {
+	key, known := BuiltCode(
+		&Pipeline{Checkout: []*CheckoutRepo{{Repo: "o/x", Ref: "main", Fallback: "dev", SHA: strings.Repeat("1", 40)}}},
+		&Workflow{BuiltCommit: strings.Repeat("a", 40)},
+	)
+	assert.True(t, known)
+	assert.Equal(t, "6d0211859e336623e26e904845ea2b672f792f507915b08174a397d27190cc16", key)
+}
