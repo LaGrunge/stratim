@@ -48,10 +48,10 @@ func TestJobEnqueueOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, created, "the same key is queued once")
 	// the first stays as it was queued
-	jobs, err := store.JobsClaim([]string{"parse"}, 99, 1000, 10)
+	jobs, err := store.JobsClaim([]string{"parse"}, 99, 1000, 10, false)
 	require.NoError(t, err)
 	assert.Empty(t, jobs, "not at the turn of the duplicate")
-	jobs, err = store.JobsClaim([]string{"parse"}, 100, 1000, 10)
+	jobs, err = store.JobsClaim([]string{"parse"}, 100, 1000, 10, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.JSONEq(t, `{"n":1}`, string(jobs[0].Payload))
@@ -83,7 +83,7 @@ func TestJobKeysExact(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, created, "%q is a key of its own", key)
 	}
-	jobs, err := store.JobsClaim([]string{"parse"}, 100, 1000, 100)
+	jobs, err := store.JobsClaim([]string{"parse"}, 100, 1000, 100, false)
 	require.NoError(t, err)
 	keys := make([]string, 0, len(jobs))
 	for _, job := range jobs {
@@ -103,7 +103,7 @@ func TestJobsClaimDueInOrder(t *testing.T) {
 	_, err := store.JobEnqueue(newJob("other", "k", 50))
 	require.NoError(t, err)
 
-	jobs, err := store.JobsClaim([]string{"parse"}, 500, 2000, 10)
+	jobs, err := store.JobsClaim([]string{"parse"}, 500, 2000, 10, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 3, "the due ones of the kind, not the later one nor another kind")
 	assert.Equal(t, []string{"k1", "k2", "k0"}, []string{jobs[0].Key, jobs[1].Key, jobs[2].Key})
@@ -114,11 +114,11 @@ func TestJobsClaimDueInOrder(t *testing.T) {
 		assert.JSONEq(t, `{"n":1}`, string(job.Payload))
 	}
 
-	again, err := store.JobsClaim([]string{"parse"}, 600, 2000, 10)
+	again, err := store.JobsClaim([]string{"parse"}, 600, 2000, 10, false)
 	require.NoError(t, err)
 	assert.Empty(t, again, "leased jobs are not taken again")
 
-	limited, err := store.JobsClaim([]string{"parse", "other"}, 1000, 3000, 1)
+	limited, err := store.JobsClaim([]string{"parse", "other"}, 1000, 3000, 1, false)
 	require.NoError(t, err)
 	require.Len(t, limited, 1)
 	assert.Equal(t, "other", limited[0].Kind)
@@ -130,12 +130,12 @@ func TestJobLeaseExpiredTakenAgain(t *testing.T) {
 
 	_, err := store.JobEnqueue(newJob("parse", "k", 100))
 	require.NoError(t, err)
-	first, err := store.JobsClaim([]string{"parse"}, 100, 1000, 1)
+	first, err := store.JobsClaim([]string{"parse"}, 100, 1000, 1, false)
 	require.NoError(t, err)
 	require.Len(t, first, 1)
 
 	// the server that took it stopped: its lease expires
-	second, err := store.JobsClaim([]string{"parse"}, 1001, 2000, 1)
+	second, err := store.JobsClaim([]string{"parse"}, 1001, 2000, 1, false)
 	require.NoError(t, err)
 	require.Len(t, second, 1)
 	assert.Equal(t, 2, second[0].Attempts)
@@ -152,7 +152,7 @@ func TestJobLeaseExpiredTakenAgain(t *testing.T) {
 	held, err = store.JobFail(first[0], 1500, 1, "late")
 	require.NoError(t, err)
 	assert.False(t, held)
-	none, err := store.JobsClaim([]string{"parse"}, 1500, 5000, 1)
+	none, err := store.JobsClaim([]string{"parse"}, 1500, 5000, 1, false)
 	require.NoError(t, err)
 	assert.Empty(t, none, "the second lease holds")
 
@@ -170,17 +170,17 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 
 	_, err := store.JobEnqueue(newJob("parse", "k", 100))
 	require.NoError(t, err)
-	jobs, err := store.JobsClaim([]string{"parse"}, 100, 1000, 1)
+	jobs, err := store.JobsClaim([]string{"parse"}, 100, 1000, 1, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 
 	held, err := store.JobRetry(jobs[0], 500, 200, 1, "boom")
 	require.NoError(t, err)
 	require.True(t, held)
-	none, err := store.JobsClaim([]string{"parse"}, 400, 1000, 1)
+	none, err := store.JobsClaim([]string{"parse"}, 400, 1000, 1, false)
 	require.NoError(t, err)
 	assert.Empty(t, none, "not before its retry")
-	jobs, err = store.JobsClaim([]string{"parse"}, 500, 1000, 1)
+	jobs, err = store.JobsClaim([]string{"parse"}, 500, 1000, 1, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, 2, jobs[0].Attempts)
@@ -190,7 +190,7 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	held, err = store.JobFail(jobs[0], 600, 2, "given up")
 	require.NoError(t, err)
 	require.True(t, held)
-	none, err = store.JobsClaim([]string{"parse"}, 10000, 20000, 1)
+	none, err = store.JobsClaim([]string{"parse"}, 10000, 20000, 1, false)
 	require.NoError(t, err)
 	assert.Empty(t, none, "a failed job is not run")
 
@@ -201,7 +201,7 @@ func TestJobRetryFailRequeuePurge(t *testing.T) {
 	created, err := store.JobEnqueue(requeued)
 	require.NoError(t, err)
 	assert.True(t, created)
-	jobs, err = store.JobsClaim([]string{"parse"}, 700, 1000, 1)
+	jobs, err = store.JobsClaim([]string{"parse"}, 700, 1000, 1, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, 3, jobs[0].Attempts)
@@ -242,7 +242,7 @@ func TestJobsClaimConcurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for {
-				jobs, err := store.JobsClaim([]string{"parse"}, 1000, 5000, 7)
+				jobs, err := store.JobsClaim([]string{"parse"}, 1000, 5000, 7, false)
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -272,7 +272,7 @@ func TestJobsClaimPendingFirst(t *testing.T) {
 
 	_, err := store.JobEnqueue(newJob("parse", "old", 10))
 	require.NoError(t, err)
-	leased, err := store.JobsClaim([]string{"parse"}, 10, 20, 1)
+	leased, err := store.JobsClaim([]string{"parse"}, 10, 20, 1, false)
 	require.NoError(t, err)
 	require.Len(t, leased, 1)
 	for _, key := range []string{"p2", "p1"} {
@@ -284,11 +284,11 @@ func TestJobsClaimPendingFirst(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	jobs, err := store.JobsClaim([]string{"parse"}, 500, 1000, 2)
+	jobs, err := store.JobsClaim([]string{"parse"}, 500, 1000, 2, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 2)
 	assert.Equal(t, []string{"p1", "p2"}, []string{jobs[0].Key, jobs[1].Key})
-	jobs, err = store.JobsClaim([]string{"parse"}, 500, 1000, 2)
+	jobs, err = store.JobsClaim([]string{"parse"}, 500, 1000, 2, false)
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, "old", jobs[0].Key)

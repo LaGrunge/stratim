@@ -65,7 +65,8 @@ type eventsV2Env struct {
 	srv                *httptest.Server
 	// wrap, if set, is the store the requests read in place of store
 	wrap func(store.Store) store.Store
-	// forgePulls, if set, are the open pull requests the forge lists
+	// forgePulls, if set, are the open pull requests the forge lists, taken
+	// into the store by syncPulls
 	forgePulls func(repo *model.Repo) ([]*model.PullRequest, error)
 	// views are the operations the routes answer with
 	views *view.Service
@@ -140,13 +141,6 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
 	env.views = views
-	// the forge is asked each time
-	views.PullSource = view.NewPullSource(func(_ context.Context, _ store.Store, repo *model.Repo, page, _ int) ([]*model.PullRequest, error) {
-		if env.forgePulls == nil || page > 1 {
-			return nil, nil
-		}
-		return env.forgePulls(repo)
-	}, 0)
 	bots.Handle(v2, http.MethodGet, "/pulls", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pulls/*path", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
 	bots.Handle(v2, http.MethodGet, "/heads", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), HeadsV2(views))

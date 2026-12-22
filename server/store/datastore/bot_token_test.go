@@ -61,7 +61,7 @@ func newBotToken(t *testing.T, s *storage, owner int64, name string) (*model.Bot
 }
 
 func TestBotTokenCreateFind(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 	owner := botOwner(t, s, "one")
 
@@ -93,7 +93,7 @@ func TestBotTokenCreateFind(t *testing.T) {
 }
 
 func TestBotTokenCreateCapped(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 	owner := botOwner(t, s, "capped")
 
@@ -132,7 +132,7 @@ func TestBotTokenCreateCapped(t *testing.T) {
 }
 
 func TestBotTokenListRevokeTouch(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 	one, two := botOwner(t, s, "one"), botOwner(t, s, "two")
 
@@ -269,7 +269,7 @@ func TestBotTokenCallPurgeBatches(t *testing.T) {
 }
 
 func TestDeleteUserDeletesBotTokens(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Repo), new(model.Perm), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 
 	user := botOwner(t, s, "bot-owner")
@@ -288,7 +288,7 @@ func TestDeleteUserDeletesBotTokens(t *testing.T) {
 // tokens of the user, in one go: not the expired or revoked ones, nor those
 // of others.
 func TestUserResetSecret(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 	owner := botOwner(t, s, "resetting")
 	other := botOwner(t, s, "bystander")
@@ -333,7 +333,7 @@ func TestUserResetSecret(t *testing.T) {
 // A bot token asked with a secret that is not the owner's anymore is not
 // created: a creation that raced a reset fails.
 func TestBotTokenCreateRefusesAnOldSecret(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 	owner := botOwner(t, s, "stale")
 	old := owner.Hash
@@ -353,7 +353,7 @@ func TestBotTokenCreateRefusesAnOldSecret(t *testing.T) {
 // A copy of a user read before a reset of the secret never writes the old
 // secret back, whole or by columns.
 func TestUpdateUserKeepsTheSecret(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 	owner := botOwner(t, s, "copied")
 	stale, err := s.GetUser(owner.ID)

@@ -423,21 +423,38 @@ func (c *config) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 
 // PullRequests returns the pull requests of the named repository.
 func (c *config) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
-	setListOptions(p)
-
-	opts := internal.ListOpts{Page: p.Page, PageLen: p.PerPage}
-	pullRequests, err := c.newClient(ctx, u).ListPullRequests(r.Owner, r.Name, &opts)
+	pulls, _, err := c.PullRequestPage(ctx, u, r, p)
 	if err != nil {
 		return nil, err
 	}
 	var result []*model.PullRequest
-	for _, pullRequest := range pullRequests {
-		result = append(result, &model.PullRequest{
-			Index: model.ForgeRemoteID(strconv.Itoa(int(pullRequest.ID))),
-			Title: pullRequest.Title,
-		})
+	for _, pr := range pulls {
+		result = append(result, &pr.PullRequest)
 	}
 	return result, nil
+}
+
+// PullRequestPage is PullRequests with the repo each is of, and whether another
+// page follows (forge.PullRequestLister).
+func (c *config) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	setListOptions(p)
+
+	opts := internal.ListOpts{Page: p.Page, PageLen: p.PerPage}
+	page, err := c.newClient(ctx, u).ListPullRequests(r.Owner, r.Name, &opts)
+	if err != nil {
+		return nil, false, err
+	}
+	var result []*forge_types.PullRequest
+	for _, pullRequest := range page.Values {
+		result = append(result, &forge_types.PullRequest{
+			Index:      model.ForgeRemoteID(strconv.Itoa(int(pullRequest.ID))),
+			Title:      pullRequest.Title,
+			State:      model.PullOpen,
+			BaseRepoID: model.ForgeRemoteID(pullRequest.Destination.Repository.UUID),
+			Partial:    true,
+		})
+	}
+	return result, page.Next != nil && *page.Next != "", nil
 }
 
 // Hook parses the incoming Bitbucket hook and returns the Repository and

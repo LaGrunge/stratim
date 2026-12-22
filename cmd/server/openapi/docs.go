@@ -5982,7 +5982,7 @@ const docTemplate = `{
         },
         "/v2/pulls": {
             "get": {
-                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as their forges\nlist them (kept for a minute), each with the newest pipeline on its head commit and the bucket its CI\nputs it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the longest waiting\nfirst. author keeps those of one forge login; the counts are of all. A repo whose forge did not\nanswer is told in errors. With If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. author keeps those of one forge login; the counts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
                 "produces": [
                     "application/json"
                 ],
@@ -6045,7 +6045,7 @@ const docTemplate = `{
         },
         "/v2/pulls/{owner}/{name}/{number}": {
             "get": {
-                "description": "A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head\nlast, each pipeline with its workflows. state is open when the forge lists it open, unknown when only\nits pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of an answer that\ndid not change, 304. The owner may hold slashes, as GitLab's groups do.",
+                "description": "A pull request with its newest 60 pipelines grouped by commit, the oldest commit first and the head\nlast, each pipeline with its workflows. state is open, closed or merged as the forge last told,\nunknown when only its pipelines tell of it; 404 when neither does. With If-None-Match and the ETag of\nan answer that did not change, 304: synced_at alone does not change it. The owner may hold slashes,\nas GitLab's groups do.",
                 "produces": [
                     "application/json"
                 ],
@@ -9190,7 +9190,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "state": {
-                    "description": "State is told by the page of one pull request only: open when the\nforge lists it open, unknown when only its pipelines tell of it.",
+                    "description": "State is open, closed or merged, as its forge tells; unknown when only\nits pipelines tell of it, or it was open when its repo was last active.\nThose of a list are open.",
+                    "type": "string"
+                },
+                "synced_at": {
+                    "description": "SyncedAt is when its forge last told of it as it is here. A new one\nalone does not change an ETag.",
                     "type": "string"
                 },
                 "target_branch": {
@@ -9419,7 +9423,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is forge_unavailable when its forge did not answer, warming\nwhile they are read for the first time: ask again in a moment; stale\nwhen its forge has not answered for a while: they are listed still,\nas last read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; inactive when the repo is not\nactive: its pull requests are not read.",
                     "type": "string"
                 },
                 "repo": {

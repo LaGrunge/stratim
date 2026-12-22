@@ -40,7 +40,7 @@ var statsTables = []any{
 	new(model.Repo), new(model.Agent), new(model.Pipeline), new(model.PipelineConfig), new(model.Config), new(model.Workflow),
 	new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.LogEntry), new(model.ForgeStatus),
 	new(model.Perm), new(model.Registry), new(model.Secret), new(model.Redirection),
-	new(model.Job), new(model.ServerConfig), new(model.StatsPipeline), new(model.StatsDay),
+	new(model.Job), new(model.ServerConfig), new(model.StatsPipeline), new(model.StatsDay), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
 }
 
 // statsServers are two servers on one database: that of the environment, or a

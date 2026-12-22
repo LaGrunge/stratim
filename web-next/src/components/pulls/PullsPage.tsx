@@ -29,13 +29,11 @@ import { useLive } from '../../lib/live/useLive';
 import { MAX_REPOS } from '../../lib/model/pipelines';
 import {
   forgeOf,
-  fullRepos,
   isFiltered,
   isWhole,
   listNames,
   listTroubles,
   matchPulls,
-  MAX_LISTED_PULLS,
   orderPulls,
   pullItems,
   repoName,
@@ -141,7 +139,6 @@ export function PullsPage() {
   const matched = useMemo(() => matchPulls(items, { ...search, repo: only, q: typed }), [items, search, only, typed]);
   const counts = useMemo(() => stateCounts(matched), [matched]);
   const shown = useMemo(() => orderPulls(matched, search.state, sort), [matched, search.state, sort]);
-  const full = useMemo(() => fullRepos(items).filter((r) => !only || r === only), [items, only]);
   const named = (outside && (list?.items[0] ?? list?.errors?.[0])?.repo) || search.repo;
 
   return (
@@ -184,13 +181,13 @@ export function PullsPage() {
         me={me}
         now={now}
         sort={sort}
-        notes={list && <Notes list={list} full={full} auto={!repo.length && !outside} />}
+        notes={list && <Notes list={list} auto={!repo.length && !outside} />}
         head={
           <div className="tabs">
             <div className="tabs-l" role="radiogroup" aria-label="State of CI">
               <Tab
                 label="All"
-                n={told ? counts.all + (full.length ? '+' : '') : undefined}
+                n={told ? counts.all : undefined}
                 on={!search.state}
                 onPick={() => set({ state: undefined })}
               />
@@ -252,10 +249,7 @@ function Total({ items, list }: { items: readonly PullItem[]; list: PullList }) 
   const repos = new Set(items.map((it) => it.p.repo));
   return (
     <>
-      <b>
-        {items.length}
-        {fullRepos(items).length > 0 && '+'} open
-      </b>
+      <b>{items.length} open</b>
       {people > 0 && ` from ${people} ${people === 1 ? 'person' : 'people'}`} in{' '}
       {repos.size === 1 ? repoName(items[0]!.p.repo) : `${repos.size} repositories`}
     </>
@@ -292,8 +286,8 @@ function Tab({
 }
 
 /** What the list does not hold, and why; auto: no repositories are chosen, the server took the user's. */
-function Notes({ list, full, auto }: { list: PullList; full: string[]; auto: boolean }) {
-  const { warming, stale, down } = listTroubles(list);
+function Notes({ list, auto }: { list: PullList; auto: boolean }) {
+  const { warming, stale, inactive, down } = listTroubles(list);
   const names = (repos: string[]) => listNames(repos.map(repoName));
   // the answer does not tell which it read: only those with pull requests, or in trouble
   const read = new Set([...list.items, ...(list.errors ?? [])].map((x) => x.repo)).size;
@@ -308,14 +302,14 @@ function Notes({ list, full, auto }: { list: PullList; full: string[]; auto: boo
           </span>
         </div>
       )}
-      {full.length > 0 && (
-        <div className="note" role="status" data-testid="pulls-full">
+      {inactive.length > 0 && (
+        <div className="note" role="status" data-testid="pulls-inactive">
           <Glyph kind="unknown" size={14} />
           <span>
             <b>
-              {names(full)} {full.length > 1 ? 'have' : 'has'} {MAX_LISTED_PULLS} or more open.
+              {names(inactive)} {inactive.length > 1 ? 'are' : 'is'} not active,
             </b>{' '}
-            Those past the first {MAX_LISTED_PULLS} are not listed.
+            so {inactive.length > 1 ? 'their' : 'its'} pull requests are not read.
           </span>
         </div>
       )}
@@ -340,7 +334,7 @@ function Notes({ list, full, auto }: { list: PullList; full: string[]; auto: boo
             <b>
               {names(stale)} {stale.length > 1 ? 'are' : 'is'} as last read.
             </b>{' '}
-            {forgeOf(list.items, stale) ?? 'The forge'} has not answered for over 10 minutes: pull requests opened,
+            {forgeOf(list.items, stale) ?? 'The forge'} has not answered for over 15 minutes: pull requests opened,
             closed or pushed to since then are not seen.
           </span>
         </div>

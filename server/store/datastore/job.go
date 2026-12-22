@@ -15,8 +15,10 @@
 package datastore
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"xorm.io/xorm"
@@ -86,12 +88,16 @@ func (s storage) claimTxOptions() *sql.TxOptions {
 
 // JobsClaim takes at most limit jobs of kinds due at now (unix
 // milliseconds), pending ones whose turn came first, then running ones
-// whose lease expired, the earliest first, leasing them until; each counts
-// an attempt, and a lease expired a failure. Rows another server is taking meanwhile are skipped, not
-// waited for.
-func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error) {
+// whose lease expired, or those first with expiredFirst, the earliest first,
+// leasing them until; each counts an attempt, and a lease expired a failure.
+// Rows another server is taking meanwhile are skipped, not waited for.
+func (s storage) JobsClaim(kinds []string, now, until int64, limit int, expiredFirst bool) ([]*model.Job, error) {
 	if len(kinds) == 0 || limit <= 0 {
 		return nil, nil
+	}
+	states := []model.JobState{model.JobPending, model.JobRunning}
+	if expiredFirst {
+		slices.Reverse(states)
 	}
 	var claimed []*model.Job
 	err := retryWrite(func() error {
@@ -104,7 +110,7 @@ func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*mode
 		// a state at a time: the rows come in the order of the index on
 		// (state, run_at), no sort before the limit, and only those taken
 		// are locked
-		for _, state := range []model.JobState{model.JobPending, model.JobRunning} {
+		for _, state := range states {
 			if len(claimed) == limit {
 				break
 			}
@@ -181,9 +187,9 @@ WHERE id = ? AND state = ? AND run_at = ? AND attempts = ?`,
 
 // jobHeld runs an update of a running job as its attempt holds it: false
 // if the lease was lost, another attempt taking the job.
-func (s storage) jobHeld(update func() (int64, error)) (bool, error) {
+func (s storage) jobHeld(ctx context.Context, update func() (int64, error)) (bool, error) {
 	held := false
-	err := retryWrite(func() error {
+	err := retryWriteCtx(ctx, func() error {
 		n, err := update()
 		held = n == 1
 		return lockErr(err)
@@ -191,9 +197,22 @@ func (s storage) jobHeld(update func() (int64, error)) (bool, error) {
 	return held, err
 }
 
+// JobRenew leases the job its attempt runs until then (unix milliseconds):
+// false if the lease was lost. It is given up once ctx is done.
+func (s storage) JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error) {
+	held, err := s.jobHeld(ctx, func() (int64, error) {
+		return s.engine.Context(ctx).Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
+			Cols("run_at").Update(&model.Job{RunAt: until})
+	})
+	if held {
+		job.RunAt = until
+	}
+	return held, err
+}
+
 // JobDone deletes the job its attempt ran: false if the lease was lost.
 func (s storage) JobDone(job *model.Job) (bool, error) {
-	return s.jobHeld(func() (int64, error) {
+	return s.jobHeld(context.Background(), func() (int64, error) {
 		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
 			Delete(new(model.Job))
 	})
@@ -213,7 +232,7 @@ func (s storage) JobFail(job *model.Job, now int64, failures int, reason string)
 }
 
 func (s storage) jobSettle(job *model.Job, state model.JobState, runAt, now int64, failures int, reason string) (bool, error) {
-	held, err := s.jobHeld(func() (int64, error) {
+	held, err := s.jobHeld(context.Background(), func() (int64, error) {
 		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
 			Cols("state", "run_at", "failures", "error", "updated").
 			Update(&model.Job{State: state, RunAt: runAt, Failures: failures, Error: reason, Updated: now})
@@ -243,6 +262,13 @@ func (s storage) JobsPurge(before int64, limit int) (int64, error) {
 		return lockErr(err)
 	})
 	return n, err
+}
+
+// JobsOfKind gives the jobs of the kind not given up, without their payloads.
+func (s storage) JobsOfKind(kind string) ([]*model.Job, error) {
+	jobs := []*model.Job{}
+	err := s.engine.Omit("payload", "error").Where("kind = ? AND state <> ?", kind, model.JobFailed).Asc("id").Find(&jobs)
+	return jobs, err
 }
 
 // JobsCount tells how many jobs of each state are stored, for the metrics.

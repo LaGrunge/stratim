@@ -228,8 +228,9 @@ function Errors({ list }: { list: PullList | undefined }) {
   const of = (code: string) => errors.filter((e) => e.code === code).map((e) => e.repo);
   const reading = of('warming');
   const stale = of('stale');
-  const down = errors.filter((e) => e.code !== 'warming' && e.code !== 'stale').map((e) => e.repo);
-  if (down.length === 0 && reading.length === 0 && stale.length === 0) return null;
+  const inactive = of('inactive');
+  const down = errors.filter((e) => !['warming', 'stale', 'inactive'].includes(e.code)).map((e) => e.repo);
+  if (errors.length === 0) return null;
   return (
     <>
       {reading.length > 0 && (
@@ -240,6 +241,11 @@ function Errors({ list }: { list: PullList | undefined }) {
       {stale.length > 0 && (
         <p className="act-err" role="status" data-testid="pulls-stale">
           As last read: the forge has not answered for a while for {stale.join(', ')}.
+        </p>
+      )}
+      {inactive.length > 0 && (
+        <p className="act-err" role="status">
+          Not active, so not read: {inactive.join(', ')}.
         </p>
       )}
       {down.length > 0 && (

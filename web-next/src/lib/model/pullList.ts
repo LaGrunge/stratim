@@ -185,20 +185,26 @@ export function listTroubles(
 ): {
   warming: string[];
   stale: string[];
+  inactive: string[];
   down: string[];
 } {
-  const out = { warming: [] as string[], stale: [] as string[], down: [] as string[] };
+  const out = {
+    warming: [] as string[],
+    stale: [] as string[],
+    inactive: [] as string[],
+    down: [] as string[],
+  };
   // a code this client does not know: not listed, as the forge not answering
   for (const e of list?.errors ?? [])
     if (only === undefined || e.repo === only)
-      (e.code === 'warming' || e.code === 'stale' ? out[e.code] : out.down).push(e.repo);
+      (e.code === 'warming' || e.code === 'stale' || e.code === 'inactive' ? out[e.code] : out.down).push(e.repo);
   return out;
 }
 
 /** Whether every repository (or only that one) was read, if a while ago: an empty list then tells that none is open. */
 export function isWhole(list: Pick<PullList, 'errors'>, only?: string): boolean {
-  const { warming, down } = listTroubles(list, only);
-  return !warming.length && !down.length;
+  const { warming, inactive, down } = listTroubles(list, only);
+  return !warming.length && !inactive.length && !down.length;
 }
 
 /** The forge of repositories by the pages of their own pull requests; undefined unless it is one, and known for each. */
@@ -209,15 +215,6 @@ export function forgeOf(items: readonly PullView[], repos: readonly string[]): s
 
 /** How many checks the server tells of a row at most: with that many there may be more (MaxChipWorkflows). */
 export const MAX_LISTED_CHECKS = 12;
-/** How many open pull requests of a repository the server keeps at most (MaxPullsPerRepo). */
-export const MAX_LISTED_PULLS = 300;
-
-/** The repositories with as many pull requests as the server keeps: they may have more. */
-export function fullRepos(items: readonly PullItem[]): string[] {
-  return optionsOf(items, (it) => it.p.repo, undefined)
-    .filter((o) => o.count >= MAX_LISTED_PULLS)
-    .map((o) => o.value);
-}
 
 /** a, b and c */
 export function listNames(names: readonly string[]): string {
