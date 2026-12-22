@@ -99,7 +99,7 @@
   .ppl .tt-name {
     font-family: var(--mono);
     font-weight: 550;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .ppl .tt-msg {
     font-family: var(--mono);
@@ -186,7 +186,7 @@
   .ppl .tt-line.at {
     background: color-mix(in srgb, var(--fail) 14%, transparent);
   }
-  .ppl .tt-line .ln {
+  .ppl .tt-ln {
     color: var(--ink3);
     min-width: 5ch;
     text-align: right;
@@ -246,5 +246,8 @@
     padding: 14px 20px;
     color: var(--ink2);
     font-size: 13.5px;
+  }
+  .ppl .tt-foot::first-letter {
+    text-transform: uppercase;
   }
 }

@@ -917,6 +917,7 @@ export interface StepTestsSummary {
   flaky?: number;
   framework?: string;
   passed?: number;
+  passed_unlisted?: boolean;
   skipped?: number;
   step_id?: number;
   total?: number;
@@ -945,6 +946,7 @@ export interface TestCounts {
   failed?: number;
   flaky?: number;
   passed?: number;
+  passed_unlisted?: boolean;
   skipped?: number;
   total?: number;
 }

@@ -470,6 +470,7 @@ When a step fails, its `step.failed` goes out at once. In the background the ser
 | `timeout`    | the step ran into its timeout                                                                                                                         |
 | `error`      | the step could not run, e.g. its image could not be pulled                                                                                            |
 | `mtr`        | a test of mysql-test-run that failed (`[ fail ]`, the `Failing test(s):` line) and did not pass on a retry, or an error of mysql-test-run itself      |
+| `gotest`     | a test of `go test` that failed, at its first assertion that failed, a panic, a timeout or a data race, or a package that did not build               |
 | `panic`      | a Go panic or fatal error with its goroutine trace                                                                                                    |
 | `gtest`      | a GoogleTest test that failed, at the assertion that failed                                                                                           |
 | `crash`      | a sanitizer report, a segmentation fault, an uncaught C++ exception, a failed assertion, a server that got a signal                                   |

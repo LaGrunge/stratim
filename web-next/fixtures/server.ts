@@ -46,6 +46,8 @@ import {
   STEPS_AND_ERROR_MESSAGE,
   WARNED_MESSAGE,
   explainOf,
+  GO_FAILED,
+  GO_PACKAGE,
   lineOf,
   logs,
   logSpec,
@@ -884,6 +886,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const pages = p.workflows.flatMap((w) => w.steps).map((s) => testsOf(s, logs.get(s.id)));
     const keys = ['total', 'passed', 'failed', 'flaky', 'skipped', 'disabled', 'duration_ms'];
     const total = Object.fromEntries(keys.map((k) => [k, pages.reduce((a, x) => a + (x.total[k] ?? 0), 0)]));
+    const unlisted = pages.some((x) => 'passed_unlisted' in x.total) || undefined;
     const status = u.searchParams.get('status') || 'failed,flaky';
     const want = status === 'all' ? ['failed', 'flaky', 'skipped', 'disabled'] : status.split(',');
     const limit = Number(u.searchParams.get('limit') || 200);
@@ -893,7 +896,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       repo_id: 1,
       steps: pages.flatMap((x) => x.steps),
       results: results.slice(0, limit),
-      total,
+      total: { ...total, passed_unlisted: unlisted },
       more: results.length > limit,
     });
   }
@@ -1067,6 +1070,7 @@ function testsOf(step: Step, spec: LogSpec | undefined): FixtureTests {
     results: [],
     total: { total: 0, passed: 0, failed: 0, flaky: 0, skipped: 0, disabled: 0, duration_ms: 0 },
   };
+  if (spec?.kind === 'gotest') return goTestsOf(step, spec, none);
   if (!spec || spec.kind !== 'mtr' || step.status === 'running' || step.status === 'pending') return none;
   const results: FixtureTests['results'] = [];
   if (spec.causeLine) {
@@ -1125,15 +1129,38 @@ function testsOf(step: Step, spec: LogSpec | undefined): FixtureTests {
   };
 }
 
+/** The tests of a step of go test without -v: only those that failed are told. */
+function goTestsOf(step: Step, spec: LogSpec, none: FixtureTests): FixtureTests {
+  const results = (spec.causeLine ? GO_FAILED : []).map(([name, line]) => ({
+    step_id: step.id,
+    name: `${GO_PACKAGE}.${name}`,
+    status: 'failed',
+    runs: 1,
+    line,
+    message: 'pipeline_test.go:438: Received unexpected error: PipelineCheckoutBaseline: no such column',
+    framework: 'gotest',
+  }));
+  const counts = { ...none.total, total: results.length, failed: results.length };
+  const told = { ...counts, passed_unlisted: true };
+  return {
+    ...none,
+    steps: [{ step_id: step.id, framework: 'gotest', ...told } as FixtureTests['steps'][number]],
+    results,
+    total: told as unknown as FixtureTests['total'],
+  };
+}
+
 /** The history of a test: twenty runs, the step's own the first, failing now and then before. */
 function testHistoryOf(step: Step, page: FixtureTests, name: string) {
   const own = page.results.find((r) => r.name === name);
+  // a log that lists only what failed does not tell a run that passed
+  const passed = page.steps.some((s) => s.passed_unlisted) ? 'unknown' : 'passed';
   const runs = Array.from({ length: 20 }, (_, i) => ({
     step_id: step.id - i * 1000,
     pipeline_id: 0 - i,
     number: 30 - i,
-    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : 'passed',
+    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : passed,
     created_at: new Date(Date.now() - i * 86_400_000).toISOString(),
   }));
-  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: 'mtr', runs };
+  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: own?.framework ?? 'mtr', runs };
 }

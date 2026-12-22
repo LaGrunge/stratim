@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
 )
 
 // Limits of the results of a TestsQuery.
@@ -76,6 +77,10 @@ type StepTestsSummary struct {
 	DurationMS int64  `json:"duration_ms"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `json:"truncated,omitempty"`
+	// PassedUnlisted tells that the log does not list all the tests that
+	// passed or were skipped, as go test without -v: the counts, the total
+	// too, are of those it lists.
+	PassedUnlisted bool `json:"passed_unlisted,omitempty"`
 } //	@name	StepTestsSummary
 
 // TestCounts are tests counted.
@@ -87,6 +92,9 @@ type TestCounts struct {
 	Skipped    int   `json:"skipped"`
 	Disabled   int   `json:"disabled"`
 	DurationMS int64 `json:"duration_ms"`
+	// PassedUnlisted tells that a step's log does not list all the tests
+	// that passed or were skipped: more ran than are counted.
+	PassedUnlisted bool `json:"passed_unlisted,omitempty"`
 } //	@name	TestCounts
 
 func (c *TestCounts) add(s StepTestsSummary) {
@@ -97,6 +105,7 @@ func (c *TestCounts) add(s StepTestsSummary) {
 	c.Skipped += s.Skipped
 	c.Disabled += s.Disabled
 	c.DurationMS += s.DurationMS
+	c.PassedUnlisted = c.PassedUnlisted || s.PassedUnlisted
 }
 
 // TestResultSummary is a test that did not pass.
@@ -176,6 +185,7 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 		s := StepTestsSummary{
 			StepID: t.StepID, Framework: t.Framework, Total: t.Total, Passed: t.Passed, Failed: t.Failed, Flaky: t.Flaky,
 			Skipped: t.Skipped, Disabled: t.Disabled, DurationMS: t.DurationMS, Truncated: t.Truncated,
+			PassedUnlisted: t.PassedUnlisted,
 		}
 		page.Steps = append(page.Steps, s)
 		page.Total.add(s)
@@ -209,8 +219,8 @@ type TestRunSummary struct {
 	PipelineID int64 `json:"pipeline_id"`
 	// Number is the pipeline's.
 	Number int64 `json:"number"`
-	// Status is passed when the step's tests were read and the test was
-	// not among those that did not pass: it passed, or did not run.
+	// Status is that of the test, failed if a subtest of it did; unknown
+	// when the step's log does not tell whether it ran.
 	Status string `json:"status"`
 	Runs   int    `json:"runs,omitempty"`
 	// Line is the line of the step's log of its failure or result, 0 for
@@ -282,6 +292,12 @@ func (s *Service) TestHistory(a *Access, stepID int64, name, framework string, l
 	key := model.TestHistoryKey{
 		RepoID: p.RepoID, StepID: step.ID, StepName: own.StepName, Workflow: own.Workflow,
 		Framework: own.Framework, Name: name,
+	}
+	if own.Framework == testparse.GoTest {
+		key.Subtests = name + "/"
+		if pkg, test, _ := testparse.CutGoTest(name); test != "" {
+			key.Package = pkg
+		}
 	}
 	runs, err := st.TestHistory(key, limit)
 	if err != nil {

@@ -1,0 +1,35 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gotest",
+      "title": "go test: plain.TestFail failed (+6 more): a_test.go:5: want 3, got 4",
+      "line": 9,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 9,
+          "text": "    a_test.go:5: want 3, got 4"
+        },
+        {
+          "n": 10,
+          "text": "    a_test.go:5: second"
+        },
+        {
+          "n": 11,
+          "text": "        line two"
+        },
+        {
+          "n": 12,
+          "text": "--- FAIL: TestFail (0.00s)"
+        }
+      ]
+    }
+  ],
+  "line_count": 64,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

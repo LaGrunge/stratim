@@ -14,7 +14,11 @@
 
 package model
 
-import "xorm.io/xorm/schemas"
+import (
+	"hash/fnv"
+
+	"xorm.io/xorm/schemas"
+)
 
 // StepTests are the tests a framework ran in a step, as its log tells
 // them: counted, the durations of those that passed kept together, and a
@@ -25,7 +29,7 @@ type StepTests struct {
 	StepID     int64 `xorm:"pk 'step_id'"`
 	PipelineID int64 `xorm:"INDEX 'pipeline_id'"`
 	RepoID     int64 `xorm:"'repo_id'"`
-	// Framework names what ran them: mtr, ...
+	// Framework names what ran them: mtr, gotest, ...
 	Framework string `xorm:"pk VARCHAR(20) 'framework'"`
 	// StepName and Workflow are those of the step when it was read: the
 	// history of a test is that of the steps of the same names.
@@ -41,8 +45,19 @@ type StepTests struct {
 	DurationMS int64 `xorm:"'duration_ms'"`
 	// Durations are those of the tests that passed, JSON: {"name": ms}.
 	Durations []byte `xorm:"LONGBLOB 'durations'"`
+	// PassedNames has a TestNameHash of each test that passed, and of the
+	// groups it is in: the history of a test is found by it, without the
+	// names. Null of a step read before it was kept.
+	PassedNames []byte `xorm:"LONGBLOB 'passed_names'"`
+	// PassedNamesCut tells that more tests, or groups, passed than
+	// PassedNames has: one it does not have may have passed.
+	PassedNamesCut bool `xorm:"'passed_names_cut'"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `xorm:"'truncated'"`
+	// PassedUnlisted tells that the log does not list all the tests that
+	// passed or were skipped, as go test without -v: the counts are of
+	// those it lists.
+	PassedUnlisted bool `xorm:"'passed_unlisted'"`
 	// Created is when they were read, unix seconds.
 	Created int64 `xorm:"'created'"`
 }
@@ -60,6 +75,13 @@ func (StepTests) TableIndices() []*schemas.Index {
 	return []*schemas.Index{idx}
 }
 
+// TestNameHash is what PassedNames has of a test: 8 bytes.
+func TestNameHash(name string) []byte {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(name))
+	return h.Sum(nil)
+}
+
 // TestStatus is how a test ended.
 type TestStatus string
 
@@ -69,6 +91,9 @@ const (
 	TestFlaky    TestStatus = "flaky"
 	TestSkipped  TestStatus = "skipped"
 	TestDisabled TestStatus = "disabled"
+	// TestUnknown is of a TestRun alone: the step's log does not tell
+	// whether the test ran.
+	TestUnknown TestStatus = "unknown"
 )
 
 // TestStatusesKept are the statuses of the tests a TestResult is kept of:
@@ -112,16 +137,22 @@ type TestHistoryKey struct {
 	Workflow  string
 	Framework string
 	Name      string
+	// Subtests is what the names of its subtests start with, if the
+	// framework has them: one of them failed, it failed.
+	Subtests string
+	// Package is the result its package has if it failed whole, if the
+	// framework has them: the test did not run then.
+	Package string
 }
 
-// TestRun is a run of a test in a step of the same name: its history. A
-// step whose tests were read but that has no row of the test ran it and it
-// passed, or did not run it.
+// TestRun is a run of a test in a step of the same name: its history.
 type TestRun struct {
 	StepID     int64
 	PipelineID int64
 	Number     int64
-	// Status is TestPassed when the step has no row of the test.
+	// Status is TestPassed when the step has no result of the test and
+	// tells that it passed, TestUnknown when it does not tell: its package
+	// failed whole, or the log lists only the tests that failed.
 	Status TestStatus
 	Runs   int
 	Line   int

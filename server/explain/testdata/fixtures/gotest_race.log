@@ -1,0 +1,46 @@
+# want: gotest
+# exit: 1
+# state: failure
+---
++ go test -race ./race
+==================
+WARNING: DATA RACE
+Read at 0x00c0000182b8 by goroutine 9:
+  example.com/ci/race.TestRace.func1()
+      /src/race/r_test.go:3 +0x33
+
+Previous write at 0x00c0000182b8 by goroutine 8:
+  example.com/ci/race.TestRace()
+      /src/race/r_test.go:3 +0x116
+  testing.tRunner()
+      /usr/local/go/src/testing/testing.go:2036 +0x21c
+  testing.(*T).Run.gowrap1()
+      /usr/local/go/src/testing/testing.go:2101 +0x38
+
+Goroutine 9 (running) created at:
+  example.com/ci/race.TestRace()
+      /src/race/r_test.go:3 +0xf9
+  testing.tRunner()
+      /usr/local/go/src/testing/testing.go:2036 +0x21c
+  testing.(*T).Run.gowrap1()
+      /usr/local/go/src/testing/testing.go:2101 +0x38
+
+Goroutine 8 (running) created at:
+  testing.(*T).Run()
+      /usr/local/go/src/testing/testing.go:2101 +0xb12
+  testing.runTests.func1()
+      /usr/local/go/src/testing/testing.go:2585 +0x84
+  testing.tRunner()
+      /usr/local/go/src/testing/testing.go:2036 +0x21c
+  testing.runTests()
+      /usr/local/go/src/testing/testing.go:2583 +0x9e9
+  testing.(*M).Run()
+      /usr/local/go/src/testing/testing.go:2443 +0xf4b
+  main.main()
+      _testmain.go:48 +0x164
+==================
+--- FAIL: TestRace (0.00s)
+    testing.go:1712: race detected during execution of test
+FAIL
+FAIL	example.com/ci/race	0.008s
+FAIL
