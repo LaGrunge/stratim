@@ -73,6 +73,20 @@ its first cause, `f` the search, `Esc` clears the filters. The event stream has 
 as on Actions and Main; a merge or a new title makes no event, so it is also read each minute, every
 10 seconds while a forge does not answer. A `repo` that is not in scope is asked for by itself.
 
+## Stats
+
+`/stats?days=14|28|56|84&repo=a/b,c/d&by=event|arch&mode=superseded&open=KEY` (none: 28 days, the
+repositories in scope, by workflow, all agent time, no row open): what the pipelines took, from one
+answer of `GET /api/v2/stats`; a workflow opened reads `GET /api/v2/stats/steps`. The numbers are of
+whole UTC days up to yesterday, so no event has them read again: once an hour, after
+midnight, and on coming back to the tab if it is time; every 15 seconds while the server counts its
+history (`counting`), ever less often if that stands still (`src/lib/api/statsHold.ts`). A kept
+report is read again on opening. A day or a week
+that is not counted in full is said so, and never compared. All that knows the shape of the answers
+is `readStats` and `readSteps` (`src/lib/model/stats.ts`); what each measure counts is told by the
+hints of `src/components/stats/How.tsx`, which must say what `server/stats` does. Keys: `j`/`k`,
+`Enter`. The fixtures' counts: `POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error` until a reset.
+
 ## The pipeline page
 
 `/r/{owner}/{repo}/p/{number}`, three levels of disclosure: the overview (header, step bar, the

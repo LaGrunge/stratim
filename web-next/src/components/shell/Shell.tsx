@@ -48,7 +48,7 @@ export const NAV: NavItem[] = [
 ];
 
 /** The screens built so far, by their own routes; the others through /$section. */
-const BUILT = ['/', '/pulls', '/main', '/pipelines'] as const;
+const BUILT = ['/', '/pulls', '/main', '/pipelines', '/stats'] as const;
 export const isBuilt = (path: string): path is (typeof BUILT)[number] => (BUILT as readonly string[]).includes(path);
 
 /** A link to a screen. */
