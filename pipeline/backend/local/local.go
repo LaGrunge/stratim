@@ -237,6 +237,10 @@ func (e *local) WaitStep(ctx context.Context, step *types.Step, taskUUID string)
 		stepState.ExitCode = state.cmd.ProcessState.ExitCode()
 	}
 
+	if step.Type == types.StepTypeClone && stepState.ExitCode == 0 {
+		stepState.BuiltCommit = e.builtCommit(taskUUID)
+	}
+
 	return stepState, err
 }
 

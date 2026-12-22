@@ -128,6 +128,10 @@ type Backend interface {
 	// - State.ExitCode: The step's exit code (0 for success, non-zero for failure)
 	// - State.Error: Any error that occurred during step execution
 	// - State.Exited: Timestamp when the step completed
+	// - State.BuiltCommit: For a clone step that exited with 0, the commit it
+	//   left checked out in the workspace, BuiltCommitUnknown if it can not be
+	//   read. Reading it must neither fail the step nor hold it up for long. A
+	//   backend that never tells it leaves it empty.
 	//
 	// The TailStep reader may be closed either when WaitStep completes or
 	// during DestroyStep - implementations should handle both cases.
