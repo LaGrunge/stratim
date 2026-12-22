@@ -66,6 +66,10 @@ type Event struct {
 	Actor   User
 	Subject User
 	State   model.PullReviewState
+	// Dismissed is what a review was that is PullReviewDismissed now. Who
+	// reads a forge must tell it: an approval meant that what the reviewer
+	// asked before is settled, also once it is dismissed.
+	Dismissed model.PullReviewState
 	// Body is the text of a comment or a review. A review without one has
 	// only comments on lines, and its threads speak for it: who reads a
 	// forge must not leave the text out.
@@ -75,7 +79,11 @@ type Event struct {
 // Comment is a comment on a line of the code.
 type Comment struct {
 	Author User
-	At     int64
+	// At is when it was published: for one sent with a review the time of
+	// that, not when it was written, which may be long before. What a
+	// reviewer sends with an approval waits for the author, what they
+	// published before it does not.
+	At int64
 }
 
 // Thread is a thread of such comments.
@@ -169,6 +177,9 @@ func Fold(r Review, now time.Time) (Activity, []string) {
 			}
 		case EventDraft:
 			a.ReadySince = 0
+			if byAuthor {
+				authorMoved(at, false)
+			}
 		case EventRequested:
 			people.of(e.Subject.Login).RequestedAt = at
 			if byAuthor {
@@ -176,6 +187,12 @@ func Fold(r Review, now time.Time) (Activity, []string) {
 			}
 		case EventUnrequested:
 			people.of(e.Subject.Login).RequestedAt = 0
+			if e.Subject.person() {
+				a.WithdrawnAt = max(a.WithdrawnAt, at)
+			}
+			if byAuthor {
+				authorMoved(at, false)
+			}
 		case EventReview:
 			switch {
 			case !e.Actor.person() || !submitted(e.State):
@@ -229,6 +246,9 @@ type participant struct {
 	// words are when they said something that is for the author to answer,
 	// inThreads what is so in the threads that are open.
 	words, inThreads []int64
+	// contentAt is when they last approved, also if that was dismissed: what
+	// they asked before is settled.
+	contentAt int64
 }
 
 // participants are people by loginKey.
@@ -274,12 +294,13 @@ func (ps participants) thread(t Thread, author string, now int64) (answered int6
 }
 
 // review takes a later review: one that only comments leaves the verdict
-// before it, and an approval takes back what they asked before.
+// before it.
 func (p *participant) review(e Event, at int64) {
 	p.ReviewedAt = at
 	switch {
-	case e.State == model.PullReviewApproved:
-		p.words = nil
+	case e.State == model.PullReviewApproved,
+		e.State == model.PullReviewDismissed && e.Dismissed == model.PullReviewApproved:
+		p.words, p.contentAt = nil, at
 	case e.State == model.PullReviewChangesRequested, e.State == model.PullReviewCommented && hasText(e):
 		p.words = append(p.words, at)
 	}
@@ -302,7 +323,7 @@ func (p *participant) settle(lastPush, answeredAll int64, maintainer bool) {
 		}
 	}
 	for _, at := range p.inThreads {
-		if at >= p.RequestedAt {
+		if at >= p.RequestedAt && at >= p.contentAt { // or sent with the approval
 			p.UnansweredSince = earlier(p.UnansweredSince, at)
 		}
 	}

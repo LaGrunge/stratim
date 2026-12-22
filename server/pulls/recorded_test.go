@@ -401,18 +401,32 @@ func (row *activityRow) check(t *testing.T, line string, departed map[string]int
 	if len(want.Reviewers) == 0 {
 		want.Reviewers = nil // not empty
 	}
-	if answersInThread(&row.Review) {
-		if want.LastAuthor != got.LastAuthor {
-			departed["an answer in a thread is a move of the author"]++
+	differs := want.LastAuthor != got.LastAuthor
+	for why, is := range map[string]bool{
+		"an answer in a thread is a move of the author":                    answersInThread(&row.Review),
+		"so is to make it a draft, and to withdraw a request for a review": withdraws(&row.Review),
+	} {
+		if is {
+			if differs {
+				departed[why]++
+			}
+			assert.GreaterOrEqual(t, got.LastAuthor, want.LastAuthor, line)
+			want.LastAuthor, got.LastAuthor = 0, 0
 		}
-		want.LastAuthor, got.LastAuthor = 0, 0
 	}
+	got.WithdrawnAt = 0 // it does not tell
 	assert.Equal(t, want, got, line)
 }
 
 func answersInThread(r *Review) bool {
 	return slices.ContainsFunc(r.Threads, func(t Thread) bool {
 		return slices.ContainsFunc(t.Comments, func(c Comment) bool { return c.Author.Login == r.Author })
+	})
+}
+
+func withdraws(r *Review) bool {
+	return slices.ContainsFunc(r.Events, func(e Event) bool {
+		return e.Actor.Login == r.Author && (e.Kind == EventDraft || e.Kind == EventUnrequested)
 	})
 }
 
@@ -434,5 +448,5 @@ func TestActivitiesAsRecorded(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(line), &row))
 		row.check(t, line, departed)
 	})
-	assert.Len(t, departed, 1)
+	assert.Len(t, departed, 2)
 }

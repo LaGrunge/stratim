@@ -50,8 +50,12 @@ func anyReview(r *rand.Rand) Review {
 			add(Event{Kind: EventUnrequested, At: at, Actor: ann, Subject: p})
 			rev.Requested = slices.DeleteFunc(rev.Requested, func(u User) bool { return u == p })
 		case 5, 6, 7:
-			add(reviewed(at, p, pick(r, model.PullReviewApproved, model.PullReviewApproved, model.PullReviewChangesRequested,
-				model.PullReviewCommented, model.PullReviewDismissed), pick(r, "", "why?")))
+			review := reviewed(at, p, pick(r, model.PullReviewApproved, model.PullReviewApproved, model.PullReviewChangesRequested,
+				model.PullReviewCommented, model.PullReviewDismissed), pick(r, "", "why?"))
+			if review.State == model.PullReviewDismissed {
+				review.Dismissed = pick(r, model.PullReviewApproved, model.PullReviewChangesRequested)
+			}
+			add(review)
 			rev.Requested = slices.DeleteFunc(rev.Requested, func(u User) bool { return u == p })
 			if r.IntN(3) == 0 {
 				rev.Threads = append(rev.Threads, thread(Comment{p, at}))
@@ -88,10 +92,12 @@ func without(r Review, who User) Review {
 type between struct {
 	word, asked int64
 	waits       bool
+	// toApprove: they approved, and were asked to again since.
+	toApprove bool
 }
 
 func betweenAnnAnd(r *Review, who User) (b between) {
-	var answered, question, approved, push int64
+	var answered, question, approved, content, push int64
 	reviews, takesPart := false, who == maxim // who passes by may comment
 	for _, e := range r.Events {
 		switch {
@@ -107,11 +113,14 @@ func betweenAnnAnd(r *Review, who User) (b between) {
 			takesPart = takesPart || reviews
 			switch {
 			case e.State == model.PullReviewApproved:
-				approved, question = e.At, 0
+				approved, content, question = e.At, e.At, 0
 			case e.State == model.PullReviewChangesRequested:
 				approved, question = 0, e.At
 			case e.State == model.PullReviewDismissed:
 				approved = 0
+				if e.Dismissed == model.PullReviewApproved {
+					content, question = e.At, 0
+				}
 			case e.Body != "":
 				question = e.At
 			}
@@ -120,7 +129,8 @@ func betweenAnnAnd(r *Review, who User) (b between) {
 			push = e.At
 		}
 	}
-	if approved > 0 && (!slices.Contains(r.Requested, who) || approved > max(push, b.asked)) {
+	b.toApprove = approved > 0 && (approved < b.asked || slices.Contains(r.Requested, who) && approved < push)
+	if approved > 0 && !b.toApprove {
 		question = 0 // the approval stands, and what they said since was thanks
 	}
 	for _, t := range r.Threads {
@@ -136,7 +146,7 @@ func betweenAnnAnd(r *Review, who User) (b between) {
 				mine = 0
 			}
 		}
-		b.waits = b.waits || !t.Resolved && mine > b.asked
+		b.waits = b.waits || !t.Resolved && mine > b.asked && mine >= content
 	}
 	b.waits = b.waits || takesPart && question > answered && question > b.asked
 	return b
@@ -176,7 +186,7 @@ func TestTimelines(t *testing.T) {
 			b := betweenAnnAnd(&rev, who)
 			waits = waits || b.waits
 			owes := slices.ContainsFunc(v.Tasks, func(task Task) bool { return task.Login == who.Login })
-			if slices.Contains(rev.Requested, who) && b.asked > b.word && !owes {
+			if (b.toApprove || slices.Contains(rev.Requested, who) && b.asked > b.word) && !owes {
 				require.Failf(t, "was asked and owes nothing", "%s\n%+v\n%+v", who.Login, rev, v)
 			}
 

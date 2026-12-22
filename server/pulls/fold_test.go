@@ -115,6 +115,7 @@ func TestBotsAndDeletedUsersDoNotCount(t *testing.T) {
 			Author: "author", Requested: []User{u},
 			Events: []Event{
 				{Kind: EventRequested, At: 50, Actor: author, Subject: u},
+				{Kind: EventUnrequested, At: 60, Subject: u},
 				{Kind: EventReview, At: 100, Actor: u, State: model.PullReviewApproved},
 				{Kind: EventComment, At: 200, Actor: u, Body: "hello"},
 				{Kind: EventComment, At: 300, Actor: u, Body: report},
@@ -289,6 +290,13 @@ func TestNoise(t *testing.T) {
 	}
 }
 
+// It keeps the pull request awake, as any move of the author.
+func TestAnswerInThreadIsAMove(t *testing.T) {
+	t.Parallel()
+	a, _ := fold(Review{Author: "author", Opened: 1, Threads: []Thread{{Comments: []Comment{{reviewer, 2}, {author, 3}}}}})
+	assert.EqualValues(t, 3, a.LastAuthor)
+}
+
 func TestSlashCommandIsNoAnswer(t *testing.T) {
 	t.Parallel()
 	a, _ := fold(Review{Author: "author", Events: []Event{{Kind: EventComment, At: 1, Actor: author, Body: " /retest"}}})
@@ -301,7 +309,7 @@ func TestDraftForgetsWhenItWasReady(t *testing.T) {
 	a, _ := fold(Review{Author: "author", Events: events})
 	assert.Zero(t, a.ReadySince)
 	a, _ = fold(Review{Author: "author", Events: append(events, Event{Kind: EventReady, At: 3, Actor: reviewer})})
-	assert.Equal(t, Activity{ReadySince: 3, LastAuthor: 1}, a)
+	assert.Equal(t, Activity{ReadySince: 3, LastAuthor: 2}, a, "to make it a draft is a move of the author")
 }
 
 func TestRequestWithdrawnAndMadeAnew(t *testing.T) {
@@ -311,7 +319,7 @@ func TestRequestWithdrawnAndMadeAnew(t *testing.T) {
 		{Kind: EventUnrequested, At: 2, Subject: reviewer},
 	}
 	a, _ := fold(Review{Author: "author", Events: events})
-	assert.Empty(t, a.Reviewers)
+	assert.Equal(t, Activity{WithdrawnAt: 2}, a)
 	events = append(events, Event{Kind: EventRequested, At: 3, Subject: reviewer})
 	a, _ = fold(Review{Author: "author", Events: events, Requested: []User{reviewer}})
 	assert.Equal(t, []Reviewer{{Login: "r1", Requested: true, RequestedAt: 3}}, a.Reviewers)

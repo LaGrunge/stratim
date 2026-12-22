@@ -356,7 +356,7 @@ var storiesOfReviewers = map[string]story{
 		happened: []Event{
 			pushed(days(5), ann), reviewed(days(4), bo, model.PullReviewApproved, ""), pushed(days(3), ann),
 			asked(days(2), ann, bo), reviewed(days(1), bo, model.PullReviewCommented, ""),
-		}, asks: []User{bo},
+		},
 		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(2),
 	},
 	"bo wants changes, ann asks cy": {
@@ -539,7 +539,7 @@ var storiesOfReviewers = map[string]story{
 		happened: []Event{
 			pushed(days(5), ann), reviewed(days(4), bo, model.PullReviewApproved, ""), asked(days(2), ann, bo),
 			reviewed(days(1), bo, model.PullReviewCommented, ""),
-		}, asks: []User{bo},
+		},
 		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(2),
 	},
 	"bo approved but for a detail in the code": {
@@ -602,6 +602,116 @@ var storiesOfReviewers = map[string]story{
 		but:   func(f *Facts, _ *Review) { f.MergeState = model.PullMergeStateBehind },
 		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(1),
 		also: []model.PullTag{model.PullTagBehind},
+	},
+
+	// a review meets the request on the forge, but only an approval meets it
+	"bo approved, was asked again after a push and found that it loses data": {
+		happened: []Event{
+			pushed(days(7), ann), reviewed(days(6), bo, model.PullReviewApproved, ""), pushed(days(5), ann),
+			asked(days(4), ann, bo), reviewed(days(2), bo, model.PullReviewCommented, "this loses data"),
+		},
+		group: model.PullGroupAwaitingAuthor, movers: []string{"ann"}, owes: []string{"bo"}, since: days(2),
+	},
+	"bo approved, was asked again after a push and said nothing of it": {
+		happened: []Event{
+			pushed(days(7), ann), reviewed(days(6), bo, model.PullReviewApproved, ""), pushed(days(5), ann),
+			asked(days(4), ann, bo), reviewed(days(2), bo, model.PullReviewCommented, ""),
+		},
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(4),
+	},
+	"cy only said thanks yesterday, bo was asked long ago": {
+		happened: []Event{
+			pushed(days(7), ann), reviewed(days(6), cy, model.PullReviewApproved, ""), asked(days(5), ann, bo), asked(days(5), ann, cy),
+			reviewed(days(1), cy, model.PullReviewCommented, ""),
+		}, asks: []User{bo},
+		group: model.PullGroupReviewersSilent, movers: []string{"ann"}, owes: []string{"bo", "cy"}, since: days(5),
+	},
+
+	// who approves is content with what they asked before
+	"bo commented on a line, ann fixed it, and bo approved": {
+		happened: []Event{
+			pushed(days(5), ann), reviewed(days(4), bo, model.PullReviewCommented, ""), pushed(days(3), ann),
+			reviewed(days(2), bo, model.PullReviewApproved, ""),
+		}, threads: []Thread{thread(Comment{bo, days(4)})},
+		group: model.PullGroupApprovedMerge, movers: []string{"ann"}, since: days(2),
+		also: []model.PullTag{model.PullTagOpenThreads},
+	},
+	"bo and cy commented on a line, and only bo approved": {
+		happened: []Event{
+			pushed(days(5), ann), reviewed(days(4), bo, model.PullReviewCommented, ""), reviewed(days(3), cy, model.PullReviewCommented, ""),
+			reviewed(days(2), bo, model.PullReviewApproved, ""),
+		}, threads: []Thread{thread(Comment{bo, days(4)}, Comment{cy, days(3)})},
+		group: model.PullGroupAwaitingAuthor, movers: []string{"ann"}, since: days(3),
+	},
+	"bo had a question and approved, and the approval was dismissed": {
+		happened: []Event{
+			pushed(days(5), ann), reviewed(days(4), bo, model.PullReviewCommented, "why?"),
+			{Kind: EventReview, At: days(3), Actor: bo, State: model.PullReviewDismissed, Dismissed: model.PullReviewApproved},
+		}, threads: []Thread{thread(Comment{bo, days(4)})},
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(3),
+		also: []model.PullTag{model.PullTagOpenThreads},
+	},
+	"bo had a question and wanted changes, which was dismissed": {
+		happened: []Event{
+			pushed(days(5), ann), reviewed(days(4), bo, model.PullReviewCommented, "why?"),
+			{Kind: EventReview, At: days(3), Actor: bo, State: model.PullReviewDismissed, Dismissed: model.PullReviewChangesRequested},
+		},
+		group: model.PullGroupAwaitingAuthor, movers: []string{"ann"}, since: days(4),
+	},
+
+	// how long who waits
+	"bo was asked long ago and is silent, cy reviewed yesterday": {
+		happened: []Event{
+			pushed(days(5), ann), asked(days(5), ann, bo), reviewed(days(1), cy, model.PullReviewCommented, ""),
+		}, asks: []User{bo},
+		group: model.PullGroupReviewersSilent, movers: []string{"ann"}, owes: []string{"bo", "cy"}, since: days(5),
+	},
+	"ann answered bo in the draft and made it ready yesterday": {
+		happened: []Event{
+			pushed(days(7), ann), reviewed(days(6), bo, model.PullReviewCommented, "why?"), said(days(5), ann, "so"),
+			{Kind: EventReady, At: days(1), Actor: ann},
+		},
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(1),
+	},
+	"ann made it a draft again yesterday": {
+		happened: []Event{pushed(days(20), ann), {Kind: EventDraft, At: days(1), Actor: ann}},
+		but:      func(f *Facts, _ *Review) { f.Draft, f.HeadFinished = true, days(19) },
+		group:    model.PullGroupDraftGreen, movers: []string{"ann"}, since: days(19),
+	},
+	"max made it a draft again yesterday": {
+		happened: []Event{pushed(days(20), ann), {Kind: EventDraft, At: days(1), Actor: maxim}},
+		but:      func(f *Facts, _ *Review) { f.Draft, f.HeadFinished = true, days(19) },
+		group:    model.PullGroupDormant, movers: []string{"ann"}, since: days(19),
+	},
+	"max asked bo and took it back two days ago": {
+		happened: []Event{
+			pushed(days(20), ann), asked(days(20), maxim, bo), {Kind: EventUnrequested, At: days(2), Actor: maxim, Subject: bo},
+		},
+		group: model.PullGroupNoReviewer, movers: []string{"ann"}, since: days(2),
+	},
+	"bo approved long ago, cy is not asked any more since two days ago": {
+		happened: []Event{
+			pushed(days(20), ann), asked(days(20), maxim, cy), reviewed(days(19), bo, model.PullReviewApproved, ""),
+			{Kind: EventUnrequested, At: days(2), Actor: maxim, Subject: cy},
+		},
+		group: model.PullGroupApprovedMerge, movers: []string{"ann"}, since: days(2),
+	},
+	"bo wants changes for three weeks, ann took back what she asked of cy": {
+		happened: []Event{
+			pushed(days(22), ann), reviewed(days(21), bo, model.PullReviewChangesRequested, "no"), asked(days(20), ann, cy),
+			{Kind: EventUnrequested, At: days(1), Actor: ann, Subject: cy},
+		},
+		group: model.PullGroupAwaitingAuthor, movers: []string{"ann"}, since: days(21),
+	},
+	"in conflict for sixteen days, bo approved three days ago": {
+		happened: []Event{pushed(days(20), ann), reviewed(days(3), bo, model.PullReviewApproved, "")},
+		but:      func(f *Facts, _ *Review) { f.Mergeable, f.ConflictSince = model.PullMergeableNo, days(16) },
+		group:    model.PullGroupConflicts, movers: []string{"ann"}, since: days(16),
+	},
+	"the branch below was merged sixteen days ago, bo asked three days ago": {
+		happened: []Event{pushed(days(20), ann), reviewed(days(3), bo, model.PullReviewCommented, "why?")},
+		but:      func(f *Facts, _ *Review) { f.BaseGone, f.BaseGoneSince = true, days(16) },
+		group:    model.PullGroupRetarget, movers: []string{"ann"}, since: days(16),
 	},
 }
 

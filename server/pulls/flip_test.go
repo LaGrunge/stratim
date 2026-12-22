@@ -65,7 +65,7 @@ func anyFacts(r *rand.Rand) Facts {
 		MergeState: pick(r, "", model.PullMergeStateReady, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateConflicts), Reviews: pick(r, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsUnread, ReviewsUnsupported), Updated: at(),
 	}
 	f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince = at(), at(), at(), at(), at()
-	f.OpenThreads = r.IntN(2)
+	f.OpenThreads, f.WithdrawnAt = r.IntN(2), at()
 	for _, login := range []string{"r1", "R2", "Author", ""} {
 		if flip() {
 			continue
@@ -83,7 +83,7 @@ func anyFacts(r *rand.Rand) Facts {
 // looked at any fact, and some between.
 func timesAround(r *rand.Rand, f *Facts) []int64 {
 	facts := []int64{
-		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.Updated,
+		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.WithdrawnAt, f.Updated,
 	}
 	for _, reviewer := range f.Reviewers {
 		facts = append(facts, reviewer.RequestedAt, reviewer.ReviewedAt, reviewer.StateAt, reviewer.AnsweredAt, reviewer.UnansweredSince)

@@ -80,7 +80,7 @@ func CIOf(status model.StatusValue) CI {
 type Reviewer struct {
 	Login string
 	// Requested: a review of theirs is requested now. RequestedAt is when one
-	// last was.
+	// last was, also when they gave one since; 0 when it was withdrawn.
 	Requested   bool
 	RequestedAt int64
 	// State is their verdict, "" without a review. ReviewedAt is their last
@@ -102,11 +102,14 @@ type Reviewer struct {
 func (r *Reviewer) reviews() bool { return r.Requested || r.State != "" }
 
 // asked tells whether a review is requested of them that they have yet to
-// give. An approval from before the request or the last push is not the one
-// asked for, whatever they said since.
+// give. Who approved before the request, or before the last push while one
+// is still requested, is to approve again: what else they said since is not
+// that, though a forge takes any review for the one it asked for.
 func (r *Reviewer) asked(lastPush int64) bool {
-	return r.Requested && (r.State == "" || r.RequestedAt > r.ReviewedAt ||
-		r.State == model.PullReviewApproved && r.StateAt < max(lastPush, r.RequestedAt))
+	if r.State == model.PullReviewApproved {
+		return r.StateAt < r.RequestedAt || r.Requested && r.StateAt < lastPush
+	}
+	return r.Requested && (r.State == "" || r.RequestedAt > r.ReviewedAt)
 }
 
 // Activity is what happened in the review of a pull request.
@@ -120,7 +123,9 @@ type Activity struct {
 	LastAuthor int64
 	// ReadySince is when it stopped being a draft, 0 when it never was one.
 	ReadySince int64
-	Threads    int
+	// WithdrawnAt is when a request for a review was last withdrawn.
+	WithdrawnAt int64
+	Threads     int
 	// OpenThreads are not resolved, and the last word is not the author's.
 	OpenThreads int
 }
@@ -471,7 +476,7 @@ func approvedGroupOf(f *Facts) model.PullGroup {
 }
 
 // approves tells whether the approval of a reviewer stands: it outlives a
-// push, unless another is asked for.
+// push, unless another was asked for.
 func (f *Facts) approves(r *Reviewer) bool {
 	return r.State == model.PullReviewApproved && !r.asked(f.LastPush)
 }
@@ -529,19 +534,27 @@ func (f *Facts) asleepAt(group model.PullGroup) int64 {
 	return after(f.authorSince(group), DormantAfter)
 }
 
-// silentAt is the first second the reviewers it waits for are silent, 0 when
-// none was asked: the author can remind who was. They have the time from the
-// last request or the last move of the author.
+// silentAt is the first second one of who was asked for a review is silent, 0
+// when none was: the author can remind them. They have the time from the last
+// request, the last move of the author and their own last review; that of
+// another does not speak for them.
 func (f *Facts) silentAt() int64 {
 	since, asked := f.LastAuthor, false
-	for _, r := range f.awaited() {
-		asked = asked || r.asked(f.LastPush)
+	var reviewed int64
+	for _, r := range f.Reviewers {
+		if !r.asked(f.LastPush) {
+			continue
+		}
 		since = max(since, f.owesSince(&r))
+		if !asked || r.ReviewedAt < reviewed {
+			reviewed = r.ReviewedAt
+		}
+		asked = true
 	}
 	if !asked {
 		return 0
 	}
-	return after(since, SilentAfter)
+	return after(max(since, reviewed), SilentAfter)
 }
 
 // owesSince is since when a reviewer owes a review. Nobody has to review a
@@ -553,7 +566,7 @@ func (f *Facts) owesSince(r *Reviewer) int64 {
 		}
 		return cmp.Or(max(r.RequestedAt, f.ReadySince), f.LastPush, f.LastAuthor, f.Updated)
 	}
-	return cmp.Or(max(r.AnsweredAt, r.ReviewedAt), f.Updated)
+	return cmp.Or(max(r.AnsweredAt, r.ReviewedAt, f.ReadySince), f.Updated)
 }
 
 // after is the first second more than d after t, 0 when t is not known.
@@ -593,7 +606,8 @@ func conflict(f *Facts) int64 { return cmp.Or(f.ConflictSince, changed(f)) }
 
 func conflictOrAnswer(f *Facts) int64 { return max(f.ConflictSince, lastAnswer(f)) }
 
-func reviewable(f *Facts) int64 { return cmp.Or(f.ReadySince, f.LastPush) }
+// reviewable is since when somebody is to be asked for a review.
+func reviewable(f *Facts) int64 { return max(cmp.Or(f.ReadySince, f.LastPush), f.WithdrawnAt) }
 
 // firstWord is since when the first word waits for an answer.
 func firstWord(f *Facts) int64 {
@@ -623,13 +637,14 @@ func lastApproval(f *Facts) int64 {
 	return last
 }
 
-// approvedAt is when it was both approved and green.
+// approvedAt is when it was approved and green, and no other review was
+// asked for any more.
 func approvedAt(f *Facts) int64 {
 	approved := lastApproval(f)
 	if approved == 0 {
 		return 0
 	}
-	return max(approved, f.HeadFinished)
+	return max(approved, f.HeadFinished, f.WithdrawnAt)
 }
 
 // firstTask is since when the first of who it waits for owes a review.

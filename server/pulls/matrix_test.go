@@ -59,11 +59,12 @@ func situationOf(f *Facts, at int64) situation {
 	var approval, authorOwes, asked, anyReviewer bool
 	var approvedAt, wordAt int64
 	awaitedAt := f.LastAuthor
+	var wroteAt []int64   // when who was asked last wrote
 	for pass := range 2 { // whom it waits for depends on whether another approves
 		for _, r := range f.Reviewers {
 			// they were asked, and what they said is not what they were asked for
 			toReview := r.Requested && (r.State == "" || r.RequestedAt > r.ReviewedAt)
-			if r.Requested && r.State == model.PullReviewApproved && (r.StateAt < f.LastPush || r.StateAt < r.RequestedAt) {
+			if r.State == model.PullReviewApproved && (r.StateAt < r.RequestedAt || r.Requested && r.StateAt < f.LastPush) {
 				toReview = true
 			}
 			approves := r.State == model.PullReviewApproved && !toReview
@@ -80,10 +81,12 @@ func situationOf(f *Facts, at int64) situation {
 			objects := slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.State == model.PullReviewChangesRequested })
 			if toReview || answered && (!approval || objects || stuck) {
 				s.awaits = append(s.awaits, r.Login)
-				asked = asked || toReview
+				if toReview {
+					asked = true
+					wroteAt = append(wroteAt, r.ReviewedAt)
+				}
 				switch {
-				case !toReview:
-					awaitedAt = max(awaitedAt, r.AnsweredAt, r.ReviewedAt)
+				case !toReview: // the others may be silent all the same
 				case r.State != "" && r.RequestedAt <= r.StateAt:
 					awaitedAt = max(awaitedAt, f.LastPush, f.ReadySince)
 				default:
@@ -91,6 +94,9 @@ func situationOf(f *Facts, at int64) situation {
 				}
 			}
 		}
+	}
+	if asked {
+		awaitedAt = max(awaitedAt, slices.Min(wroteAt))
 	}
 	long := func(since ...int64) bool { return read && at-max(f.LastAuthor, slices.Max(since)) > 14*day }
 
@@ -126,11 +132,12 @@ func situationOf(f *Facts, at int64) situation {
 	add(model.PullGroupConflicts, open && !f.BaseGone && f.Mergeable == model.PullMergeableNo,
 		long(approvedAt, wordAt, f.ConflictSince))
 	add(model.PullGroupCIOnly, sound && green && !read, false)
-	add(model.PullGroupApprovedBehind, approved && behind, long(approvedAt, f.HeadFinished))
-	add(model.PullGroupApprovedMerge, approved && !behind && green && !unknown && !stuck, long(approvedAt, f.HeadFinished))
-	add(model.PullGroupApprovedBlocked, approved && green && stuck, long(approvedAt, f.HeadFinished))
+	add(model.PullGroupApprovedBehind, approved && behind, long(approvedAt, f.HeadFinished, f.WithdrawnAt))
+	add(model.PullGroupApprovedMerge, approved && !behind && green && !unknown && !stuck,
+		long(approvedAt, f.HeadFinished, f.WithdrawnAt))
+	add(model.PullGroupApprovedBlocked, approved && green && stuck, long(approvedAt, f.HeadFinished, f.WithdrawnAt))
 	add(model.PullGroupAwaitingAuthor, sound && read && authorOwes, long(approvedAt, wordAt))
-	add(model.PullGroupNoReviewer, reviewed && !anyReviewer, long(f.LastPush, f.ReadySince))
+	add(model.PullGroupNoReviewer, reviewed && !anyReviewer, long(f.LastPush, f.ReadySince, f.WithdrawnAt))
 	add(model.PullGroupReviewersSilent, silent, long(awaitedAt+2*day+1))
 	add(model.PullGroupAwaitingReview, reviewed && len(s.awaits) > 0 && !silent, false)
 	add(model.PullGroupWaiting, approved && !behind && (running || unknown) || sound && !read && running, false)
@@ -210,7 +217,8 @@ func matrixReviews() []Activity {
 			for _, asked := range []int64{now - day, now - 5*day, now - 19*day} {
 				of := func(login string, s said) Reviewer {
 					r := Reviewer{Login: login, Requested: s.asked, State: s.state, AnsweredAt: author}
-					if s.asked {
+					// a forge forgets the request once there is a review
+					if s.asked || s.state == model.PullReviewApproved {
 						r.RequestedAt = asked
 					}
 					if s.state != "" {
@@ -231,6 +239,9 @@ func matrixReviews() []Activity {
 						a := Activity{
 							LastPush: push, LastAuthor: author, OpenThreads: n % 2,
 							Reviewers: []Reviewer{of("r1", one), of("r2", two)},
+						}
+						if n%3 == 0 {
+							a.WithdrawnAt = now - 3*day
 						}
 						// ready from the first, or only since yesterday
 						for _, a.ReadySince = range []int64{0, now - day - hour} {
