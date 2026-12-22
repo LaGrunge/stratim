@@ -29,7 +29,7 @@ import type { HeadLine } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
 import { PullDetails } from './PullDetails';
 
 /** Checks that fit in their column; the worst are first, the title tells the others. */
@@ -38,6 +38,7 @@ const CHECKS_SHOWN = 7;
 export const PullsRow = memo(function PullsRow({
   it,
   me,
+  names,
   now,
   readAt,
   sort,
@@ -47,6 +48,8 @@ export const PullsRow = memo(function PullsRow({
 }: {
   it: PullItem;
   me: string | undefined;
+  /** of the repositories with one tag between them (sameTagged) */
+  names: ReadonlyMap<string, string>;
   now: number;
   /** when the list was read, for what counts down from then: a running one's only */
   readAt: number;
@@ -99,6 +102,7 @@ export const PullsRow = memo(function PullsRow({
             {p.draft && <span className="df">draft</span>}
           </div>
           <div className="s">
+            <RepoName repo={p.repo} names={names} />
             <Says it={it} readAt={readAt} now={now} />
           </div>
         </div>

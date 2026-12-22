@@ -305,6 +305,14 @@
     white-space: nowrap;
     overflow: hidden;
   }
+  .pulls .it .s .repo-n {
+    flex: none;
+    max-width: 30%;
+  }
+  .pulls .it .s .repo-n ~ span:not([class]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pulls .it .s .cl {
     color: var(--gold-ink);
     font-weight: 600;
@@ -594,6 +602,10 @@
       column-gap: 12px;
     }
     .pulls .it .wo {
+      display: none;
+    }
+    /* the count and the ETA say it */
+    .pulls .it .s .repo-n ~ .pb {
       display: none;
     }
     .pulls .rw .r {

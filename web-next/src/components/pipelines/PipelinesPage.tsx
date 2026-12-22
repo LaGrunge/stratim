@@ -35,6 +35,7 @@ import {
 import { listQuery, repoParams, type ListSearch } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
+import { useSameTagged } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { ShowScope } from '../filters/OnlyRepos';
 import { FilterBar } from './FilterBar';
@@ -75,6 +76,7 @@ export function PipelinesPage() {
     () => listRows(items, now, { hasMore: !!list.hasNextPage, loading: list.isFetchingNextPage || list.isLoading }),
     [items, now, list.hasNextPage, list.isFetchingNextPage, list.isLoading],
   );
+  const names = useSameTagged(all);
   const counts = useMemo(() => listCounts(all, now, me), [all, now, me]);
 
   const hasData = list.data !== undefined;
@@ -121,7 +123,9 @@ export function PipelinesPage() {
         <ListBody
           rows={rows}
           loading={list.isLoading}
+          view={JSON.stringify([search, query])}
           accentRepo={(search.repo ?? scope)[0]}
+          names={names}
           more={() => {
             if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
           }}
@@ -172,14 +176,19 @@ const estimate = (r: ListRow | undefined) =>
 function ListBody({
   rows,
   loading,
+  view,
   accentRepo,
+  names,
   more,
   onFilter,
   none,
 }: {
   rows: ListRow[];
   loading: boolean;
+  /** which list it is: another one begins at its top, more of the same or live rows leave it where it is */
+  view: string;
   accentRepo: string | undefined;
+  names: ReadonlyMap<string, string>;
   more: () => void;
   onFilter: () => void;
   /** in place of the rows when there are none */
@@ -195,6 +204,10 @@ function ListBody({
     getItemKey: (i) => rows[i]!.key,
     overscan: 8,
   });
+  // one read before is there at once, with no skeleton between
+  useLayoutEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [view]);
   const vitems = v.getVirtualItems();
   const lastIndex = vitems.length ? vitems[vitems.length - 1]!.index : 0;
 
@@ -273,6 +286,7 @@ function ListBody({
                       selected={r.p.id === sel}
                       afterSelected={prev?.t === 'pipe' && prev.p.id === sel}
                       accentRepo={accentRepo}
+                      names={names}
                       inLine={r.inLine}
                     />
                   ) : (
