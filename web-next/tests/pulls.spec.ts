@@ -626,3 +626,28 @@ test('a pull request that is merged leaves the list by its event, the list not r
   expect(asked.length).toBeGreaterThan(0);
   for (const search of asked) expect(search).toContain('number=');
 });
+
+test('an event that changed nothing is asked about once, though the browser keeps the body', async ({ page }) => {
+  // no other event, so that the answers are the same
+  await page.request.post('/__fixture/reset?live=0');
+  await open(page);
+  // as they go over the network: the page itself sees a 304 as the 200 it kept
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  const asked: string[] = [];
+  const answered: number[] = [];
+  cdp.on('Network.requestWillBeSent', (e) => {
+    if (new URL(e.request.url).pathname === '/api/v2/pulls') asked.push(e.requestId);
+  });
+  cdp.on('Network.responseReceivedExtraInfo', (e) => {
+    if (asked.includes(e.requestId)) answered.push(e.statusCode);
+  });
+  const number = (await rows(page).first().getAttribute('data-testid'))!.replace('pull-', '');
+  for (const times of [1, 2, 3]) {
+    await page.request.post('/__fixture/touch?number=' + number);
+    await expect.poll(() => asked.length).toBe(times);
+    await page.waitForTimeout(2500);
+    expect(asked.length).toBe(times);
+  }
+  expect(answered).toEqual([200, 304, 304]);
+});

@@ -14,7 +14,7 @@
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { keys, type PullsQuery } from '../api/client';
+import { api, keys, type PullsQuery } from '../api/client';
 import type { PipelineEvent, PullList, PullView } from '../api/types';
 import { event } from '../testing';
 import { createPullsLive, merged } from './pullsLive';
@@ -217,4 +217,112 @@ it('so is one read for the first time', async () => {
   new QueryObserver(qc, { queryKey, queryFn: () => Promise.resolve(list(9, pull(1))) }).subscribe(() => {});
   await vi.advanceTimersByTimeAsync(400);
   expect(numbers(qc.getQueryData<PullList>(queryKey)!)).toEqual([]);
+});
+
+it('is done with an answer that did not change since: 304, the old body with the new event', async () => {
+  const qc = new QueryClient();
+  const queryKey = keys.pulls({ repo: ['o/r'] });
+  qc.setQueryData(queryKey, list(1, pull(1)));
+  new QueryObserver(qc, { queryKey, queryFn: () => Promise.resolve(list(1)), staleTime: Infinity }).subscribe(() => {});
+  let head = 10;
+  const fetched = vi.fn(() =>
+    Promise.resolve(
+      new Response(JSON.stringify(list(10, pull(1))), { headers: { 'X-Stratim-Event-ID': String(head) } }),
+    ),
+  );
+  vi.stubGlobal('fetch', fetched);
+  try {
+    const live = createPullsLive({ qc, fetchSome: api.pulls });
+    live.apply([ran(10, 33)]);
+    await vi.advanceTimersByTimeAsync(5000);
+    head = 12;
+    live.apply([ran(12, 33)]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(fetched).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('minds the first of a thousand events told at once, of pull requests and of none', async () => {
+  const s = screen(list(1, pull(1)), list(2000));
+  s.apply(
+    updated(10, 1),
+    ...Array.from({ length: 600 }, (_, i) => event(11 + i, 'pipeline.finished', { repo_id: 1 })),
+    ...Array.from({ length: 600 }, (_, i) => updated(700 + i, i, 'o/other', 2)),
+  );
+  await vi.advanceTimersByTimeAsync(300);
+  expect(s.fetchSome.mock.calls.map(([q]) => q.number)).toEqual([[1]]);
+  expect(numbers(s.now())).toEqual([]);
+});
+
+it('reads a list whose whole read failed as a whole, not a row alone', async () => {
+  const s = screen(list(1, pull(1), pull(2)), list(20, pull(2, 'running')));
+  // reset: what the events lost told is in no event to come
+  s.whole.mockRejectedValueOnce(new Error('502')).mockResolvedValue(list(20, pull(2, 'running')));
+  await s.qc.invalidateQueries({ queryKey: s.queryKey });
+  s.apply(updated(20, 2));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(s.whole).toHaveBeenCalledTimes(2);
+  expect(s.fetchSome).not.toHaveBeenCalled();
+  expect(numbers(s.now())).toEqual([2]);
+});
+
+it('one that fails while rows are read is not made up for by them', async () => {
+  const s = screen(list(1, pull(1), pull(2)));
+  let done = (_: PullList) => {};
+  s.fetchSome.mockReturnValueOnce(new Promise((r) => (done = r)));
+  s.apply(updated(20, 2));
+  await vi.advanceTimersByTimeAsync(300);
+  s.whole.mockRejectedValueOnce(new Error('502')).mockResolvedValue(list(20, pull(2)));
+  await s.qc.invalidateQueries({ queryKey: s.queryKey });
+  done(list(20, pull(2)));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(s.whole).toHaveBeenCalledTimes(2);
+  expect(numbers(s.now())).toEqual([2]);
+});
+
+it('reads it again until it is in, with no event at all', async () => {
+  const s = screen(list(1, pull(1)));
+  s.whole.mockRejectedValue(new Error('502'));
+  await s.qc.invalidateQueries({ queryKey: s.queryKey });
+  await vi.advanceTimersByTimeAsync(60_000);
+  const n = s.whole.mock.calls.length;
+  expect(n).toBeGreaterThan(5);
+  expect(n).toBeLessThan(12);
+  s.whole.mockResolvedValue(list(5));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(numbers(s.now())).toEqual([]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.whole).toHaveBeenCalledTimes(n + 1);
+});
+
+it('does not slow down while the answers get further, though never up to the last event', async () => {
+  const s = screen(list(1, pull(2)));
+  let id = 10;
+  const at: number[] = [];
+  // each answer is as of a moment before
+  s.fetchSome.mockImplementation(() => {
+    at.push(Date.now());
+    return Promise.resolve(list(id - 2, pull(2)));
+  });
+  for (let i = 0; i < 150; i++) {
+    s.apply(updated(++id, 2));
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  expect(Math.max(...at.slice(1).map((t, i) => t - at[i]!))).toBeLessThanOrEqual(1000);
+});
+
+it('what is new does not wait for what the answers stay behind of', async () => {
+  const s = screen(list(1, pull(1), pull(2)), list(9, pull(1), pull(2)));
+  s.apply(updated(10, 1));
+  await vi.advanceTimersByTimeAsync(20_000);
+  const n = s.fetchSome.mock.calls.length;
+  s.fetchSome.mockResolvedValue(list(11, pull(1)));
+  // the last read was more than the spacing ago, the next is seconds away
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(s.fetchSome).toHaveBeenCalledTimes(n);
+  s.apply(updated(11, 2));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(numbers(s.now())).toEqual([1]);
 });

@@ -174,3 +174,15 @@ it('reads the details of a pull request that changed, and no heads', () => {
   );
   expect(stale).toEqual([false, true, false]);
 });
+
+it('has a list that failed to be read read again, though no event came', async () => {
+  const qc = new QueryClient();
+  const queryKey = keys.pulls({ repo: ['o/r'] });
+  const apply = vi.fn();
+  const load = vi.fn(() => Promise.resolve({ apply }));
+  createRollupLive(qc, 0, (fn) => fn(), load);
+  const queryFn = () => Promise.reject(new Error('502'));
+  const off = new QueryObserver(qc, { queryKey, queryFn, retry: false }).subscribe(() => {});
+  await vi.waitFor(() => expect(apply).toHaveBeenCalledWith([]));
+  off();
+});

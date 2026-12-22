@@ -58,16 +58,27 @@ export function createRollupLive(
     import('./pullsLive').then((m) => m.createPullsLive({ qc, fetchSome: api.pulls })),
 ): RollupLive {
   let pulls: ReturnType<typeof loadPulls> | undefined;
+  let again = false;
   /** Also with no list on the screen: one opened next may be of before. Whole lists when the code does not load. */
   const applyPulls = (evs: PipelineEvent[]) => {
     (pulls ??= loadPulls()).then(
       (p) => p.apply(evs),
       () => {
         pulls = undefined;
-        void qc.invalidateQueries({ queryKey: keys.allPulls });
+        if (evs.length) return void qc.invalidateQueries({ queryKey: keys.allPulls });
+        if (again) return;
+        again = true;
+        setTimeout(() => {
+          again = false;
+          applyPulls([]);
+        }, 10_000);
       },
     );
   };
+  // a list that failed to be read is read again by that code too, with no event
+  qc.getQueryCache().subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'error' && e.query.queryKey[0] === keys.allPulls[0]) applyPulls([]);
+  });
   let due = false;
   let moved: PipelineEvent[] = [];
   return {
