@@ -16,16 +16,26 @@
 // user's own (GET /api/v2/repos, read when the switcher opens) until the
 // viewer picks some; any other repository can be added by name.
 import { useState } from 'react';
+import { useNavigate, useRouter } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
-import { setScope } from '../../lib/prefs';
+import { setScope as chooseScope } from '../../lib/prefs';
 import { useScope } from '../../lib/scope';
 import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
 import { repoTag } from '../../lib/model/pipeline';
 
 export function ScopeSwitch() {
+  const router = useRouter();
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const { repos: scope, auto, mine } = useScope({ auto: open, list: open });
+  const navigate = useNavigate();
+  // a choice here is of what every screen shows: a repository the address
+  // names would hide it
+  const setScope = (repos: readonly string[] | null) => {
+    chooseScope(repos);
+    if ('repo' in router.state.location.search)
+      void navigate({ to: '.', search: ({ repo: _, ...rest }: { repo?: unknown }) => rest, replace: true });
+  };
   const [text, setText] = useState('');
   const inScope = new Set(scope);
   // a list asks for MAX_REPOS at most: one more is refused, and the switcher says why
@@ -51,6 +61,7 @@ export function ScopeSwitch() {
   // the user's repositories in the API's order, after the chosen ones it does not list
   const known = new Set(mine?.map((r) => r.full_name));
   const options = [...scope.filter((r) => !known.has(r)), ...(mine ?? []).map((r) => r.full_name)];
+  const cut = (mine?.length ?? 0) > MAX_REPOS;
   const label = auto ? 'My repositories' : scope.map(repoTag).join(' + ');
   return (
     <div className="pop-anchor" ref={ref}>
@@ -81,7 +92,7 @@ export function ScopeSwitch() {
               setScope(null);
             }}
           >
-            <span className="pop-t">My repositories, the newest first</span>
+            <span className="pop-t">My repositories, {cut ? `the ${MAX_REPOS} newest` : 'the newest first'}</span>
             {auto && <Icon name="check" size={14} />}
           </button>
           {options.map((r) => {

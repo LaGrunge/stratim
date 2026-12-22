@@ -15,7 +15,7 @@
 // The pipelines list (mockup H): live counts, the filters (all in the URL),
 // then Running and Queued and a card a day, newest first, loading older
 // pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -28,6 +28,7 @@ import {
   listQuery,
   listRows,
   moveSelection,
+  noneText,
   repoParams,
   scopeFilter,
   uniqueItems,
@@ -36,6 +37,7 @@ import {
 } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
+import { ShowScope } from '../filters/OnlyRepos';
 import { FilterBar } from './FilterBar';
 import { PipelineRow } from './PipelineRow';
 import './PipelinesPage.css';
@@ -103,15 +105,16 @@ export function PipelinesPage() {
           <span>filter</span>
         </div>
       </div>
-      <FilterBar search={search} scope={scope} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
+      <FilterBar search={search} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
       {query === undefined && search.scope !== 'mine' ? (
         <div className="pls-empty">
           <b>No repositories in scope.</b> {scopeState.auto ? 'You have no active repositories yet. ' : ''}Add one with
-          the repository switcher at the bottom of the rail, or with the Repo filter.
+          the repository switcher at the bottom of the rail.
         </div>
       ) : list.isError ? (
         <div className="pls-empty">
-          <b>The pipelines could not be read.</b> {list.error.message}
+          <b>The pipelines could not be read.</b> {list.error.message}{' '}
+          <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
         </div>
       ) : (
         <ListBody
@@ -122,6 +125,12 @@ export function PipelinesPage() {
           }}
           onFilter={() => filterRef.current?.focus()}
           me={me}
+          none={
+            <>
+              {noneText(search)}
+              <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
+            </>
+          }
         />
       )}
     </div>
@@ -147,12 +156,15 @@ function ListBody({
   more,
   onFilter,
   me,
+  none,
 }: {
   rows: ListRow[];
   accentRepo: string | undefined;
   more: () => void;
   onFilter: () => void;
   me?: string;
+  /** in place of the rows when there are none */
+  none: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -247,7 +259,7 @@ function ListBody({
                         ? 'Older pipelines load as you scroll'
                         : r.state === 'end'
                           ? 'That is all of them'
-                          : 'No pipelines match these filters'}
+                          : none}
                   </div>
                 )}
               </div>

@@ -131,6 +131,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 14px;
     height: 64px;
     color: var(--ink3);
     font-size: 13.5px;

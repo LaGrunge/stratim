@@ -16,7 +16,6 @@
 // and the order of the list. They change the URL only; the list follows it.
 import type { ReactNode, RefObject } from 'react';
 import { usePopover } from '../../lib/hooks';
-import { repoTag } from '../../lib/model/pipeline';
 import { MAX_TEXT } from '../../lib/model/pipelines';
 import {
   optionsOf,
@@ -28,6 +27,7 @@ import {
   type PullsSearch,
 } from '../../lib/model/pullList';
 import { Avatar } from '../avatar';
+import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
 
@@ -75,16 +75,7 @@ export function PullsFilters({
           }}
         />
       </label>
-      <Pick
-        label="Repo"
-        icon="repo"
-        value={search.repo}
-        any="all"
-        total={items.length}
-        options={optionsOf(items, (it) => it.p.repo, search.repo)}
-        show={repoTag}
-        onPick={(repo) => onChange({ repo })}
-      />
+      <OnlyRepos repos={search.repo ? [search.repo] : undefined} onChange={() => onChange({ repo: undefined })} />
       <Pick
         label="Author"
         icon="team"

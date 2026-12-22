@@ -64,6 +64,12 @@
   .fl.set b {
     color: var(--run-ink);
   }
+  .fb-only {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
   .fb-url {
     /* what room is left, never a line of its own */
     flex: 1 1 0;
@@ -95,6 +101,13 @@
     .fb-url {
       display: none;
     }
+  }
+  .fb-hint {
+    max-width: 260px;
+    margin: 0;
+    padding: 6px 10px 8px;
+    color: var(--ink3);
+    font: 400 12.5px/17px var(--sans);
   }
   .fb-pop .pop-add:first-child {
     border-top: 0;

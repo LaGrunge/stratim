@@ -5861,8 +5861,14 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "the branch",
+                        "description": "the branch, by its whole name, as the forge tells it: of a pull request, the one it goes into on GitHub, Gitea and Forgejo",
                         "name": "branch",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "a part of the name of a branch, whatever its case: the pull requests from the branches with it, and the pipelines of them that are not of a pull request",
+                        "name": "branch_contains",
                         "in": "query"
                     },
                     {
