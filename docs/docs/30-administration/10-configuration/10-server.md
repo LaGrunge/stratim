@@ -1376,6 +1376,98 @@ If [`WOODPECKER_LOG_STORE`](#log_store) is:
 
 ---
 
+### BLOB_STORE
+
+- Name: `WOODPECKER_BLOB_STORE`
+- Default: `file`
+
+Where to keep the files of the server. Possible values:
+
+- `file`: in a directory, see [`WOODPECKER_BLOB_STORE_FILE_PATH`](#blob_store_file_path)
+- `s3`: in a bucket of AWS S3 or a service compatible with it, see [`WOODPECKER_BLOB_STORE_S3_BUCKET`](#blob_store_s3_bucket)
+
+The server tries the store out when it starts: it writes, reads, lists and deletes a small object. That takes 10 seconds at most. If a store you configured is wrong, the server does not start. If it is only away or full, or if you configured none and the default directory cannot be used, the server logs an error and starts. The logs of steps are not kept here, see [`WOODPECKER_LOG_STORE`](#log_store).
+
+Prometheus gets the metrics `woodpecker_blob_operations_total`, `woodpecker_blob_operation_duration_seconds` and `woodpecker_blob_bytes_total`.
+
+---
+
+### BLOB_STORE_FILE_PATH
+
+- Name: `WOODPECKER_BLOB_STORE_FILE_PATH`
+- Default: `/var/lib/woodpecker/blobs` in a container, `woodpecker-blobs` in the working directory outside of one
+
+The directory of the `file` store, made if there is none. In a container it must be on a volume, or the files are gone with the container. Its file system must have hard links.
+
+---
+
+### BLOB_STORE_S3_BUCKET
+
+- Name: `WOODPECKER_BLOB_STORE_S3_BUCKET`
+- Default: none
+
+The bucket of the `s3` store. It must exist.
+
+There is no setting for the credentials: they are found as every AWS tool finds them, in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, in the file `AWS_SHARED_CREDENTIALS_FILE` names, or in the role of the machine or container. They need `s3:ListBucket` and `s3:ListBucketMultipartUploads` on the bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
+
+The service must support conditional writes (`If-None-Match`), as AWS S3 does; the server checks that when it starts.
+
+---
+
+### BLOB_STORE_S3_PREFIX
+
+- Name: `WOODPECKER_BLOB_STORE_S3_PREFIX`
+- Default: none
+
+What the names of all objects start with, with a slash after it, for a bucket that has more than the files of the server. After it comes `objects/`; the server touches nothing else in the bucket.
+
+---
+
+### BLOB_STORE_S3_REGION
+
+- Name: `WOODPECKER_BLOB_STORE_S3_REGION`
+- Default: that of the AWS configuration, as `AWS_REGION`; `us-east-1` if only [`WOODPECKER_BLOB_STORE_S3_ENDPOINT`](#blob_store_s3_endpoint) is set
+
+The region of the bucket.
+
+---
+
+### BLOB_STORE_S3_ENDPOINT
+
+- Name: `WOODPECKER_BLOB_STORE_S3_ENDPOINT`
+- Default: none
+
+The URL of a service compatible with S3, for one other than AWS. Format: `<scheme>://<host>[:<port>]`.
+
+---
+
+### BLOB_STORE_S3_LINKS_ENDPOINT
+
+- Name: `WOODPECKER_BLOB_STORE_S3_LINKS_ENDPOINT`
+- Default: that of the server
+
+The URL browsers and agents reach the service at, if it is not the one the server uses, as when that is the name of a container.
+
+---
+
+### BLOB_STORE_S3_LINKS
+
+- Name: `WOODPECKER_BLOB_STORE_S3_LINKS`
+- Default: `true`
+
+Have browsers and agents read and write objects by links that work for a while. With `false` the server moves the bytes itself, for a service nobody else reaches.
+
+---
+
+### BLOB_STORE_S3_PATH_STYLE
+
+- Name: `WOODPECKER_BLOB_STORE_S3_PATH_STYLE`
+- Default: `false`
+
+Have the bucket in the path of the URLs, `<endpoint>/<bucket>`, not in the host name. Most services other than AWS need it.
+
+---
+
 ### EXPERT_WEBHOOK_HOST
 
 - Name: `WOODPECKER_EXPERT_WEBHOOK_HOST`

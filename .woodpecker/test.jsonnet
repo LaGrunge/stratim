@@ -4,8 +4,12 @@ local s = import 'stratim.libsonnet';
 
 local paths = ci.config(std.thisFile) + ci.paths.go;
 local onChange = [{ path: paths }];  // any event the workflow runs on
+// what the blob store is made of
+local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'go.*'] }];
 local onPullRequest = [s.when.pull_request() + { path: paths }];
 local waitForMariadb = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep 1; done'";
+
+local waitForS3 = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/s3/7070) 2>/dev/null; do sleep 1; done'";
 
 // The scenarios that wait for minutes, in a job of their own: the one runs
 // them, the other all but them.
@@ -130,6 +134,21 @@ local afterVendor = { depends_on: ['vendor'] };
       when: onChange,
     }),
 
+    // the blob store on a service that speaks S3, and on a disk that is full:
+    // the 64 MiB a container has as /dev/shm
+    'test-blob-s3': goStep([
+      waitForS3,
+      'go test -race -timeout 120s -tags test ./server/blob/...',
+    ], afterVendor {
+      environment: {
+        STRATIM_TEST_S3_ENDPOINT: 'http://s3:7070',
+        STRATIM_TEST_SMALL_DIR: '/dev/shm',
+        AWS_ACCESS_KEY_ID: 'test',
+        AWS_SECRET_ACCESS_KEY: 'test-secret',
+      },
+      when: onBlobs,
+    }),
+
     codecov: {
       depends_on: ['test', 'mariadb', 'test-e2e', 'test-e2e-mariadb', 'test-e2e-mariadb-away'],
       pull: true,
@@ -152,7 +171,8 @@ local afterVendor = { depends_on: ['vendor'] };
     },
   }, [
     'vendor', 'lint-pipeline', 'dummy-web', 'lint', 'check-openapi', 'lint-license-header', 'test', 'test-pull-rules',
-    'test-e2e', 'test-e2e-mariadb', 'test-e2e-mariadb-away', 'test-fuzz', 'sqlite', 'postgres', 'mariadb', 'codecov',
+    'test-e2e', 'test-e2e-mariadb', 'test-e2e-mariadb-away', 'test-fuzz', 'sqlite', 'postgres', 'mariadb',
+    'test-blob-s3', 'codecov',
   ]),
 
   services: ci.ordered({
@@ -170,5 +190,11 @@ local afterVendor = { depends_on: ['vendor'] };
       environment: { MARIADB_DATABASE: 'test', MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes' },
       when: onChange,
     },
-  }, ['postgres', 'mariadb']),
+    s3: {
+      image: 'docker.io/versity/versitygw:v1.12.0',
+      ports: ['7070'],
+      environment: { ROOT_ACCESS_KEY: 'test', ROOT_SECRET_KEY: 'test-secret', VGW_BACKEND: 'posix', VGW_BACKEND_ARG: '/srv' },
+      when: onBlobs,
+    },
+  }, ['postgres', 'mariadb', 's3']),
 }
