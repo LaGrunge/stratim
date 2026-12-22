@@ -26,11 +26,11 @@ import (
 
 type Pipeline struct {
 	ID                   int64                   `json:"id"                         xorm:"pk autoincr 'id'"`
-	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) INDEX(pipelines_repo_author) INDEX(pipelines_repo_event) INDEX(pipelines_repo_cron) 'repo_id'"`
+	RepoID               int64                   `json:"-"                          xorm:"UNIQUE(s) INDEX(pipelines_repo_branch) INDEX(pipelines_repo_commit) INDEX(pipelines_repo_pull_request) INDEX(pipelines_repo_status) INDEX(pipelines_repo_source_branch) INDEX(pipelines_repo_author) INDEX(pipelines_repo_event) INDEX(pipelines_repo_event_branch) INDEX(pipelines_repo_cron) 'repo_id'"`
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
 	Author               string                  `json:"author"                     xorm:"INDEX INDEX(pipelines_repo_author) 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
-	Event                WebhookEvent            `json:"event"                      xorm:"INDEX(pipelines_repo_event) 'event'"`
+	Event                WebhookEvent            `json:"event"                      xorm:"INDEX(pipelines_repo_event) INDEX(pipelines_repo_event_branch) 'event'"`
 	EventReason          []string                `json:"event_reason"               xorm:"json 'event_reason'"`
 	Status               StatusValue             `json:"status"                     xorm:"INDEX INDEX(pipelines_repo_status) 'status'"`
 	Errors               []*errors.PipelineError `json:"errors"                     xorm:"json 'errors'"`
@@ -41,7 +41,7 @@ type Pipeline struct {
 	DeployTo             string                  `json:"deploy_to"                  xorm:"deploy"`
 	DeployTask           string                  `json:"deploy_task"                xorm:"deploy_task"`
 	Commit               string                  `json:"commit"                     xorm:"INDEX(pipelines_repo_commit) 'commit'"`
-	Branch               string                  `json:"branch"                     xorm:"INDEX(pipelines_repo_branch) 'branch'"`
+	Branch               string                  `json:"branch"                     xorm:"INDEX(pipelines_repo_branch) INDEX(pipelines_repo_event_branch) 'branch'"`
 	RerunCount           int64                   `json:"rerun_count"                xorm:"rerun_count"`
 	PartialRestart       bool                    `json:"partial_restart"            xorm:"partial_restart"`                  // set if the pipeline only reruns the failed workflows of its parent
 	ReusedWorkflows      []*ReusedWorkflow       `json:"reused_workflows,omitempty" xorm:"json LONGTEXT 'reused_workflows'"` // the workflows a partial restart took over from earlier pipelines
@@ -269,12 +269,17 @@ type PipelineQuery struct {
 	Branch string
 	// HeadBranch selects the pipelines of the work on a branch: the pushes
 	// to it and the pull requests from it, not those into it.
-	HeadBranch  string
-	Commit      string
-	PullRequest string
-	Statuses    []StatusValue
-	Events      []WebhookEvent
-	Author      string
+	HeadBranch string
+	// BranchContains selects the pipelines of the work on the branches with
+	// this in their name, whatever its case: the pull requests from them,
+	// those of forks too, and the other pipelines of them. It is not used
+	// with HeadBranch.
+	BranchContains string
+	Commit         string
+	PullRequest    string
+	Statuses       []StatusValue
+	Events         []WebhookEvent
+	Author         string
 	// PullRequests selects the pipelines of one of the pull requests, by
 	// number; Commits those of one of the whole shas; Cron those the cron
 	// with the name made.

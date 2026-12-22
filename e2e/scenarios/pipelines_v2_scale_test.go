@@ -64,6 +64,10 @@ func TestPipelinesV2At10kPipelines(t *testing.T) {
 		if i%10 == 0 {
 			p.Event, p.Ref = model.EventPull, fmt.Sprintf("refs/pull/%d/head", i%500)
 		}
+		if i%10 == 1 {
+			// of the default branch, which a part of the others' names is not in
+			p.Event, p.Branch, p.Cron = model.EventCron, "main", "nightly"
+		}
 		if i%7 == 0 {
 			p.Status = model.StatusFailure
 		}
@@ -91,7 +95,10 @@ func TestPipelinesV2At10kPipelines(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, query := range []string{
-		"", "&branch=branch-7", "&pull_request=70", "&commit=" + fmt.Sprintf("%040x", 4321),
+		"", "&branch=branch-7", "&branch_contains=ANCH-7", "&branch_contains=nosuch",
+		"&branch_contains=branch&event=cron", "&branch_contains=branch&event=push,cron", "&branch_contains=branch&author=nobody",
+		"&branch_contains=branch&status=failure,error", "&branch_contains=branch&status=success&event=cron",
+		"&pull_request=70", "&commit=" + fmt.Sprintf("%040x", 4321),
 		"&status=failure", "&branch=branch-0&status=failure", "&cursor=" + strconv.FormatInt(big.ID, 10),
 	} {
 		took := medianTiming(t, env, token.Token, fmt.Sprintf("/api/v2/pipelines?repo=%d%s", repo.ID, query))

@@ -20,6 +20,7 @@ package testresults
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +48,15 @@ const (
 	// The wait after lines a step logged once it ended before its log is
 	// read again: lines late together are read once.
 	lateDelay = 30 * time.Second
+	// The most bytes the durations of a step's tests are kept in: those of
+	// more are not, in one row a database takes. Of each, durationBytes are
+	// about what is not its name.
+	maxDurationsBytes = 4 << 20
+	durationBytes     = 10
+	// The most bytes kept of the names that passed, 8 a name: more than
+	// the tests of a report; and the most groups kept of one subtest.
+	maxPassedNamesBytes = 1 << 20
+	maxGroups           = 16
 )
 
 // Store is what the reading needs of the store.
@@ -148,10 +158,15 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 	for _, rep := range reports {
 		c := rep.Count()
 		durations := make(map[string]int64, c.Passed)
+		size := 0
+		names := newPassedNames(rep.Framework)
 		for i := range rep.Results {
 			res := &rep.Results[i]
 			if res.Status == testparse.Passed {
-				durations[res.Name] = res.DurationMS
+				names.add(res.Name)
+				if size += len(res.Name) + durationBytes; size <= maxDurationsBytes {
+					durations[res.Name] = res.DurationMS
+				}
 				continue
 			}
 			status, err := statusOf(res.Status)
@@ -171,10 +186,63 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 		tests = append(tests, &model.StepTests{
 			StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Framework: rep.Framework,
 			Total: c.Total, Passed: c.Passed, Failed: c.Failed, Flaky: c.Flaky, Skipped: c.Skipped, Disabled: c.Disabled,
-			DurationMS: c.DurationMS, Durations: data, Truncated: rep.Truncated, Created: now,
+			DurationMS: c.DurationMS, Durations: data, PassedNames: names.hashes, PassedNamesCut: names.cut, Truncated: rep.Truncated,
+			PassedUnlisted: rep.PassedUnlisted, Created: now,
 		})
 	}
 	return tests, results, nil
+}
+
+// passedNames gathers the PassedNames of a step, each once and at most
+// maxPassedNamesBytes of them: cut tells that one was left out.
+type passedNames struct {
+	hashes []byte
+	seen   map[uint64]struct{}
+	gotest bool
+	cut    bool
+}
+
+func newPassedNames(framework string) *passedNames {
+	return &passedNames{hashes: []byte{}, seen: make(map[uint64]struct{}), gotest: framework == testparse.GoTest}
+}
+
+// add adds a test, and the tests of go test it is a subtest of, the
+// outermost maxGroups: a test with subtests is no result itself.
+func (p *passedNames) add(name string) {
+	p.hash(name)
+	if !p.gotest {
+		return
+	}
+	_, test, _ := testparse.CutGoTest(name)
+	groups := 0
+	for i := len(name) - len(test); i < len(name) && !p.full(); i++ {
+		if name[i] != '/' || name[i-1] == '/' {
+			continue
+		}
+		if groups++; groups > maxGroups {
+			p.cut = true
+			return
+		}
+		p.hash(name[:i])
+	}
+}
+
+func (p *passedNames) full() bool {
+	return len(p.hashes) >= maxPassedNamesBytes
+}
+
+func (p *passedNames) hash(name string) {
+	h := model.TestNameHash(name)
+	key := binary.BigEndian.Uint64(h)
+	if _, ok := p.seen[key]; ok {
+		return
+	}
+	if p.full() {
+		p.cut = true
+		return
+	}
+	p.seen[key] = struct{}{}
+	p.hashes = append(p.hashes, h...)
 }
 
 // statusOf is the status a result of a test that did not pass is kept with.

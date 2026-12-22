@@ -14,7 +14,6 @@
 
 // The small parts the cards of the statistics share.
 import type { Said } from '../../lib/model/stats';
-import { dayLabel, dayStart, hhmm } from '../../lib/model/pipelines';
 
 /** A change in words; an empty cell when the week before is not known. */
 export function Change({ said, className }: { said: Said | undefined; className: string }) {
@@ -25,19 +24,5 @@ export function Change({ said, className }: { said: Said | undefined; className:
     >
       {said?.text ?? '–'}
     </span>
-  );
-}
-
-/** The numbers shown are of an earlier read: the last one failed. */
-export function Stale({ at, error, busy, onRetry }: { at: number; error: Error; busy: boolean; onRetry: () => void }) {
-  const [day, today] = [dayStart(at), dayStart(Date.now())];
-  const when = (day === today ? '' : dayLabel(day, today) + ', ') + hhmm(new Date(at).toISOString());
-  return (
-    <p className="st-old" role="alert" data-testid="stats-stale">
-      These numbers were read at {when}; the last read failed: {error.message}.{' '}
-      <button type="button" aria-disabled={busy} onClick={() => !busy && onRetry()}>
-        Try again
-      </button>
-    </p>
   );
 }

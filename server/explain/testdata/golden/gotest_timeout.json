@@ -1,0 +1,107 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gotest",
+      "title": "go test: slow.TestSlow/inner failed: test timed out after 1s",
+      "line": 2,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 2,
+          "text": "panic: test timed out after 1s"
+        },
+        {
+          "n": 3,
+          "text": "\trunning tests:"
+        },
+        {
+          "n": 4,
+          "text": "\t\tTestSlow (1s)"
+        },
+        {
+          "n": 5,
+          "text": "\t\tTestSlow/inner (1s)"
+        },
+        {
+          "n": 7,
+          "text": "goroutine 17 [running]:"
+        },
+        {
+          "n": 8,
+          "text": "testing.(*M).startAlarm.func1()"
+        },
+        {
+          "n": 9,
+          "text": "\t/usr/local/go/src/testing/testing.go:2959 +0x34a"
+        },
+        {
+          "n": 10,
+          "text": "created by time.goFunc"
+        },
+        {
+          "n": 11,
+          "text": "\t/usr/local/go/src/time/sleep.go:182 +0x2d"
+        },
+        {
+          "n": 13,
+          "text": "goroutine 1 [chan receive]:"
+        },
+        {
+          "n": 14,
+          "text": "testing.(*T).Run(0x1726eba38008, {0x554bc7?, 0x1726eb97aaa0?}, 0x6db370)"
+        },
+        {
+          "n": 15,
+          "text": "\t/usr/local/go/src/testing/testing.go:2266 +0x4f2"
+        }
+      ]
+    },
+    {
+      "kind": "panic",
+      "title": "Go panic: test timed out after 1s",
+      "line": 2,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 2,
+          "text": "panic: test timed out after 1s"
+        },
+        {
+          "n": 3,
+          "text": "\trunning tests:"
+        },
+        {
+          "n": 4,
+          "text": "\t\tTestSlow (1s)"
+        },
+        {
+          "n": 5,
+          "text": "\t\tTestSlow/inner (1s)"
+        },
+        {
+          "n": 7,
+          "text": "goroutine 17 [running]:"
+        },
+        {
+          "n": 8,
+          "text": "testing.(*M).startAlarm.func1()"
+        },
+        {
+          "n": 9,
+          "text": "\t/usr/local/go/src/testing/testing.go:2959 +0x34a"
+        },
+        {
+          "n": 10,
+          "text": "created by time.goFunc"
+        }
+      ]
+    }
+  ],
+  "line_count": 47,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

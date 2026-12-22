@@ -1,0 +1,23 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gotest",
+      "title": "go test: plain.TestFail failed (+5 more): a_test.go:5: want 3, got 4",
+      "line": 15,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 15,
+          "text": "{\"Time\":\"2026-12-22T17:24:44Z\",\"Action\":\"output\",\"Package\":\"example.com/ci/plain\",\"Test\":\"TestFail\",\"Output\":\"    a_test.go:5: want 3, got 4\\n\",\"OutputType\":\"error\"}"
+        }
+      ]
+    }
+  ],
+  "line_count": 76,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

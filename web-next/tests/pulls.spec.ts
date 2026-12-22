@@ -121,7 +121,7 @@ test('a link with filters opens as it was', async ({ page }) => {
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByTestId('pull-3312')).toBeVisible();
   await expect(tab(page, 'failing')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('[data-filter="repo"]')).toContainText('col');
+  await expect(page.locator('.fb-only')).toHaveText('Only mariadb-columnstore-engine');
   await expect(page.locator('.cols .r')).toHaveText('Updated');
 });
 
@@ -299,12 +299,8 @@ test('a repository by its name in another case is listed, whatever is chosen', a
     await open(page, `/pulls?repo=${COL.toUpperCase()}`);
     await expect(count(page, 'all')).toHaveText('8');
     await expect(page.getByTestId('pull-3312')).toBeVisible();
-    // the menu has it once, by its own name
-    await page.locator('[data-filter="repo"]').click();
-    const chosen = page.getByRole('menuitemradio', { name: /columnstore/i });
-    await expect(chosen).toHaveCount(1);
-    await expect(chosen).toHaveText(COL + '8');
-    await expect(chosen).toHaveAttribute('aria-checked', 'true');
+    // the tag has its own name
+    await expect(page.getByRole('button', { name: `Take out ${COL}`, exact: true })).toBeVisible();
   }
 });
 
@@ -315,10 +311,9 @@ test('the keys are not the list’s while a menu is open', async ({ page }) => {
   await page.locator('[data-filter="author"]').click();
   const menu = page.getByRole('dialog', { name: 'Author' });
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Tab');
   await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
+  await expect(menu.getByRole('menuitemradio').nth(1)).toBeFocused();
   await expect(page.locator('.it.sel')).toHaveAttribute('data-testid', at);
   await page.keyboard.press('Escape');
   await page.keyboard.press('j');

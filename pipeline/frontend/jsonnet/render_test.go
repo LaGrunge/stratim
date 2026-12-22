@@ -62,7 +62,11 @@ func TestSubprocessReportsTheConfigError(t *testing.T) {
 }
 
 func TestSubprocessStopsALoop(t *testing.T) {
-	loop := files(map[string]string{"a.jsonnet": "local f(n) = if n == 0 then 0 else f(n - 1) tailstrict; f(1e15)"})
+	// 1e12 turns in the same 30 MiB: a recursion of as many keeps them all,
+	// and could run out of memory before it runs out of time
+	loop := files(map[string]string{"a.jsonnet": `
+		local r = std.range(1, 1000), loop(f) = std.foldl(function(_, i) f(), r, 0);
+		loop(function() loop(function() loop(function() loop(function() 0))))`})
 	start := time.Now()
 	_, err := subprocess(time.Second, 1<<30).Expand(loop)
 	require.ErrorContains(t, err, "took longer than 1s")

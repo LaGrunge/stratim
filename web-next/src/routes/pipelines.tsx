@@ -33,7 +33,9 @@ export const Route = createFileRoute('/pipelines')({
       deps.repo ? [] : loadScope(qc),
     ]);
     const query = listQuery(deps, scope, me);
-    if (query) await qc.ensureInfiniteQueryData(q.pipelines(query));
+    // a failed read, as of a repository the user may not read, is told by the
+    // page, with the filters to change
+    if (query) await qc.ensureInfiniteQueryData(q.pipelines(query)).catch(() => undefined);
   },
   component: PipelinesPage,
 });

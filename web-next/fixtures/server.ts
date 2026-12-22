@@ -27,9 +27,10 @@
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
 // access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
 // pull requests (200 in all) until a reset; POST /__fixture/stats?mode= sets
-// how far the statistics are counted, or makes them fail. whoami tells a CSRF
-// token, as for a session cookie:
-// a POST without it is refused (403).
+// how far the statistics are counted, or makes them fail, and
+// POST /__fixture/flakes?mode= what the flakes tell (FlakesMode). whoami
+// tells a CSRF token, as for a session cookie: a POST without it is refused
+// (403).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -44,6 +45,8 @@ import {
   STEPS_AND_ERROR_MESSAGE,
   WARNED_MESSAGE,
   explainOf,
+  GO_FAILED,
+  GO_PACKAGE,
   lineOf,
   logs,
   logSpec,
@@ -54,6 +57,8 @@ import {
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { headList, pullDetail, pullList, setCrowd } from './pulls.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
+import { isDay } from '../src/lib/format.ts';
+import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TICK = Number(process.env.LIVE_TICK_MS ?? 400);
@@ -76,6 +81,10 @@ const CSRF = 'fixture-csrf-token';
 let deny = false;
 /** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
 let statsMode: StatsMode = 'whole';
+/** What the flakes tell (FlakesMode): POST /__fixture/flakes?mode=, whole until then. */
+let flakesMode: FlakesMode = 'whole';
+/** The time they are told at: that of the reset, so that the runs of today stay where they are. */
+let flakesNow = Date.now();
 /** Idempotency-Key → the pipeline its restart made. */
 const restarts = new Map<string, number>();
 
@@ -87,6 +96,8 @@ function init() {
   deny = false;
   setCrowd(0);
   statsMode = 'whole';
+  flakesMode = 'whole';
+  flakesNow = Date.now();
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
   pipelines.set(ERRORED_ID, buildErrored(now));
@@ -520,6 +531,7 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
   const triggers = new Set(all_('event'));
   for (const t of triggers) if (!TRIGGERS.includes(t)) return bad('event');
   const branch = q.get('branch') ?? '';
+  const contains = (q.get('branch_contains') ?? '').trim().toLowerCase();
   const author = q.get('author') ?? '';
   const pr = q.get('pull_request') ?? '';
   const number = q.get('number');
@@ -533,7 +545,11 @@ function list(req: IncomingMessage, res: ServerResponse, u: URL) {
         (number === null || p.number === Number(number)) &&
         (!statuses.size || statuses.has(p.status)) &&
         (!triggers.size || triggers.has(p.trigger)) &&
-        (!branch || p.branch === branch || p.source_branch === branch) &&
+        (!branch || p.branch === branch) &&
+        (!contains ||
+          ((p.trigger.startsWith('pull_request') ? p.source_branch : p.branch) ?? '')
+            .toLowerCase()
+            .includes(contains)) &&
         (!author || p.author === author) &&
         (!pr || p.pull_request === pr),
     )
@@ -792,6 +808,37 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       statsSteps(REPOS[repo!]!, u.searchParams.get('workflow') ?? '', days, statsMode, Date.now()),
     );
   }
+  if ((m = /^\/api\/v2\/flakes(?:\/steps\/(\d+)(?:\/(failures|brief))?)?$/.exec(path))) {
+    if (flakesMode === 'error')
+      return send(req, res, 500, { error: { code: 'internal', message: 'the store does not answer' } });
+    const days = Number(u.searchParams.get('days') ?? 28);
+    if (days < 14 || days > 84 || days % 7)
+      return send(req, res, 400, { error: { code: 'invalid_request', message: 'days: want 14 to 84, whole weeks' } });
+    const manual = u.searchParams.get('manual') === 'true';
+    const now = flakesNow;
+    if (m[1]) {
+      const id = Number(m[1]);
+      const day = u.searchParams.get('day');
+      if (day !== null && !isDay(day))
+        return send(req, res, 400, { error: { code: 'invalid_request', message: 'day: want a day as 2006-01-02' } });
+      const found =
+        m[2] === 'failures'
+          ? flakeFailures(id, u, flakesMode, now)
+          : m[2] === 'brief'
+            ? flakyBrief(id, days, manual, flakesMode, now, `http://${req.headers.host ?? '127.0.0.1'}`)
+            : flakyStep(id, days, manual, flakesMode, now);
+      return found ? send(req, res, 200, found) : notFound(req, res);
+    }
+    const names = u.searchParams.getAll('repo').map(repoOf);
+    if (names.includes(undefined)) return notFound(req, res);
+    const scope = new Set(names.length ? (names as string[]) : Object.keys(REPOS));
+    return send(
+      req,
+      res,
+      200,
+      flakesReport(scope, u.searchParams.get('workflow') ?? '', days, manual, flakesMode, now),
+    );
+  }
   if (path === '/api/v2/whoami')
     return send(req, res, 200, { user: { id: 1, login: ME, avatar_url: avatarURL(req, ME) }, csrf: CSRF });
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
@@ -805,6 +852,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const pages = p.workflows.flatMap((w) => w.steps).map((s) => testsOf(s, logs.get(s.id)));
     const keys = ['total', 'passed', 'failed', 'flaky', 'skipped', 'disabled', 'duration_ms'];
     const total = Object.fromEntries(keys.map((k) => [k, pages.reduce((a, x) => a + (x.total[k] ?? 0), 0)]));
+    const unlisted = pages.some((x) => 'passed_unlisted' in x.total) || undefined;
     const status = u.searchParams.get('status') || 'failed,flaky';
     const want = status === 'all' ? ['failed', 'flaky', 'skipped', 'disabled'] : status.split(',');
     const limit = Number(u.searchParams.get('limit') || 200);
@@ -814,7 +862,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       repo_id: 1,
       steps: pages.flatMap((x) => x.steps),
       results: results.slice(0, limit),
-      total,
+      total: { ...total, passed_unlisted: unlisted },
       more: results.length > limit,
     });
   }
@@ -833,6 +881,8 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return send(req, res, 200, { ...page, results: page.results.filter((r) => want.includes(r.status)) });
   }
   if ((m = /^\/api\/v2\/steps\/(\d+)\/(explain|log|log\/meta)$/.exec(path))) {
+    const flaked = m[2] === 'log' && flakeLog(Number(m[1]), flakesNow);
+    if (flaked) return send(req, res, 200, flaked);
     const step = stepById(Number(m[1]));
     if (!step || !logs.has(step.id)) return notFound(req, res);
     const spec = logs.get(step.id)!;
@@ -924,6 +974,11 @@ createServer((req, res) => {
     res.writeHead(204).end();
     return;
   }
+  if (u.pathname === '/__fixture/flakes' && req.method === 'POST') {
+    flakesMode = (u.searchParams.get('mode') ?? 'whole') as FlakesMode;
+    res.writeHead(204).end();
+    return;
+  }
   if (u.pathname === '/__fixture/create' && req.method === 'POST') {
     const p = create(u);
     send(req, res, 201, { id: p.id, number: p.number });
@@ -974,6 +1029,7 @@ function testsOf(step: Step, spec: LogSpec | undefined): FixtureTests {
     results: [],
     total: { total: 0, passed: 0, failed: 0, flaky: 0, skipped: 0, disabled: 0, duration_ms: 0 },
   };
+  if (spec?.kind === 'gotest') return goTestsOf(step, spec, none);
   if (!spec || spec.kind !== 'mtr' || step.status === 'running' || step.status === 'pending') return none;
   const results: FixtureTests['results'] = [];
   if (spec.causeLine) {
@@ -1032,15 +1088,38 @@ function testsOf(step: Step, spec: LogSpec | undefined): FixtureTests {
   };
 }
 
+/** The tests of a step of go test without -v: only those that failed are told. */
+function goTestsOf(step: Step, spec: LogSpec, none: FixtureTests): FixtureTests {
+  const results = (spec.causeLine ? GO_FAILED : []).map(([name, line]) => ({
+    step_id: step.id,
+    name: `${GO_PACKAGE}.${name}`,
+    status: 'failed',
+    runs: 1,
+    line,
+    message: 'pipeline_test.go:438: Received unexpected error: PipelineCheckoutBaseline: no such column',
+    framework: 'gotest',
+  }));
+  const counts = { ...none.total, total: results.length, failed: results.length };
+  const told = { ...counts, passed_unlisted: true };
+  return {
+    ...none,
+    steps: [{ step_id: step.id, framework: 'gotest', ...told } as FixtureTests['steps'][number]],
+    results,
+    total: told as unknown as FixtureTests['total'],
+  };
+}
+
 /** The history of a test: twenty runs, the step's own the first, failing now and then before. */
 function testHistoryOf(step: Step, page: FixtureTests, name: string) {
   const own = page.results.find((r) => r.name === name);
+  // a log that lists only what failed does not tell a run that passed
+  const passed = page.steps.some((s) => s.passed_unlisted) ? 'unknown' : 'passed';
   const runs = Array.from({ length: 20 }, (_, i) => ({
     step_id: step.id - i * 1000,
     pipeline_id: 0 - i,
     number: 30 - i,
-    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : 'passed',
+    status: i === 0 ? (own?.status ?? 'passed') : i % 7 === 3 ? 'failed' : i % 5 === 2 ? 'flaky' : passed,
     created_at: new Date(Date.now() - i * 86_400_000).toISOString(),
   }));
-  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: 'mtr', runs };
+  return { step_id: step.id, pipeline_id: 0, repo_id: 1, name, framework: own?.framework ?? 'mtr', runs };
 }

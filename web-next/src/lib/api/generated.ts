@@ -916,6 +916,7 @@ export interface StepTestsSummary {
   flaky?: number;
   framework?: string;
   passed?: number;
+  passed_unlisted?: boolean;
   skipped?: number;
   step_id?: number;
   total?: number;
@@ -944,6 +945,7 @@ export interface TestCounts {
   failed?: number;
   flaky?: number;
   passed?: number;
+  passed_unlisted?: boolean;
   skipped?: number;
   total?: number;
 }
@@ -1187,6 +1189,7 @@ export interface Paths {
         repo: string;
         number?: number;
         branch?: string;
+        branch_contains?: string;
         commit?: string;
         pull_request?: string;
         status?: string;

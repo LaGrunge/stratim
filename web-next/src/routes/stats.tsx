@@ -14,7 +14,8 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
-import { DEFAULT_DAYS, validateStatsSearch } from '../lib/model/statsQuery';
+import { DEFAULT_DAYS } from '../lib/model/reportQuery';
+import { validateStatsSearch } from '../lib/model/statsQuery';
 import { askedRepos, openReport } from '../lib/routeData';
 import { StatsPage } from '../components/stats/StatsPage';
 

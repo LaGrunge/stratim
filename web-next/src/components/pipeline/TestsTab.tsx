@@ -22,12 +22,14 @@ import { useQuery } from '@tanstack/react-query';
 import { api, keys } from '../../lib/api/client';
 import type { Step, TestResult, TestRun, TestsPage } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
-import { num, TERMINAL, type Kind } from '../../lib/model/pipeline';
+import { num } from '../../lib/model/pipeline';
+import { TERMINAL, type Kind } from '../../lib/model/kind';
 import {
   countsText,
   historyDots,
   historyText,
   listed,
+  splitName,
   statusQuery,
   testsState,
   type TestFilter,
@@ -85,7 +87,7 @@ export function TestsLabel({ page, reading }: { page?: TestsPage; reading: boole
   if (reading) return <Glyph kind="run" size={12} label="reading" />;
   if (!page) return null;
   const t = page.total;
-  if (t.failed + t.flaky === 0) return <span className="tt-tabn">{num(t.total)}</span>;
+  if (t.failed + t.flaky === 0) return t.passed_unlisted ? null : <span className="tt-tabn">{num(t.total)}</span>;
   return (
     <>
       {t.failed > 0 && (
@@ -146,7 +148,8 @@ export function TestsTab({
   const t = page.total;
   const notListed = [
     filter !== 'all' && filter !== 'problems' && t.failed + t.flaky > 0 && `${num(t.failed + t.flaky)} failed or flaky`,
-    t.passed > 0 && `${num(t.passed)} passed`,
+    t.passed > 0 && !t.passed_unlisted && `${num(t.passed)} passed`,
+    t.passed_unlisted && 'tests that passed',
     filter !== 'skipped' && filter !== 'all' && t.skipped > 0 && `${num(t.skipped)} skipped`,
     filter !== 'disabled' && filter !== 'all' && t.disabled > 0 && `${num(t.disabled)} disabled`,
   ].filter((x): x is string => !!x);
@@ -165,7 +168,9 @@ export function TestsTab({
         <div className="tt-calm">
           <Glyph kind="ok" size={18} />
           <span>
-            All {num(t.passed)} tests that ran passed
+            {t.passed_unlisted
+              ? 'No test failed. The log does not list the tests that passed.'
+              : `All ${num(t.passed)} tests that ran passed`}
             {t.skipped + t.disabled > 0 && ` · ${num(t.skipped + t.disabled)} skipped or disabled`}
           </span>
           {t.skipped + t.disabled > 0 && (
@@ -254,17 +259,17 @@ function TestRow({
   onToggle: () => void;
   onLine: (n: number) => void;
 }) {
-  const dot = r.name.lastIndexOf('.');
+  const [suite, test] = splitName(r);
   return (
     <>
       {group && <li className="tt-group">{group}</li>}
-      <li className={'tt-row' + (open ? ' open' : '')}>
+      <li className="tt-row">
         <button className="tt-head" aria-expanded={open} onClick={onToggle}>
           <Glyph kind={testKind(r.status)} size={14} label={r.status} />
           <span className="tt-text">
             <span className="tt-name">
-              {dot > 0 && <span className="tt-suite">{r.name.slice(0, dot + 1)}</span>}
-              {r.name.slice(dot + 1)}
+              {suite && <span className="tt-suite">{suite}</span>}
+              {test}
             </span>
             {r.message && <span className="tt-msg">{r.message}</span>}
           </span>
@@ -323,7 +328,7 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
           {output.data
             ? output.data.lines.map((l) => (
                 <div key={l.n} className={'tt-line' + (l.n === r.line ? ' at' : '')}>
-                  <span className="ln">{num(l.n)}</span>
+                  <span className="tt-ln">{num(l.n)}</span>
                   <span className="tx">{paint(l.text)}</span>
                 </div>
               ))

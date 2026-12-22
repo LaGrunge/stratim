@@ -18,7 +18,7 @@
 @layer components {
   /* the log window: rows positioned in line space, so a log of millions of */
   /* lines needs no DOM height (browsers cap an element near 33M px) */
-  .logw {
+  .ppl .logw {
     flex: 1;
     min-height: 0;
     display: grid;
@@ -26,13 +26,13 @@
     background: var(--inset);
     border-top: 1px solid var(--line);
   }
-  .log {
+  .ppl .log {
     position: relative;
     overflow: hidden;
     outline: none;
     contain: strict;
   }
-  .ln {
+  .ppl .ln {
     position: absolute;
     left: 0;
     right: 0;
@@ -43,57 +43,57 @@
     white-space: pre;
     will-change: transform;
   }
-  .ln .n {
+  .ppl .ln .n {
     color: var(--ink3);
     text-align: right;
     padding-right: 1.5ch;
     cursor: pointer;
   }
-  .ln .tm {
+  .ppl .ln .tm {
     color: var(--ink3);
     opacity: 0.75;
   }
-  .ln .x {
+  .ppl .ln .x {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ln .p {
+  .ppl .ln .p {
     color: var(--ok);
   }
-  .ln .f {
+  .ppl .ln .f {
     color: var(--fail);
     font-weight: 700;
   }
-  .ln .rm,
-  .ln.err .x {
+  .ppl .ln .rm,
+  .ppl .ln.err .x {
     color: var(--fail);
   }
-  .ln .ad {
+  .ppl .ln .ad {
     color: var(--ok);
   }
-  .ln .hk {
+  .ppl .ln .hk {
     color: var(--accent);
   }
-  .ln mark {
+  .ppl .ln mark {
     background: var(--gold-t);
     color: var(--gold-ink);
     outline: 1px solid var(--gold-l);
     border-radius: 2px;
   }
-  .ln.sel {
+  .ppl .ln.sel {
     background: var(--s2);
   }
-  .ln.hit {
+  .ppl .ln.hit {
     background: var(--gold-t);
     box-shadow:
       inset 0 1px var(--gold-l),
       inset 0 -1px var(--gold-l);
   }
-  .ln.hit .n {
+  .ppl .ln.hit .n {
     color: var(--gold-ink);
     font-weight: 700;
   }
-  .ln .badge {
+  .ppl .ln .badge {
     position: absolute;
     right: 12px;
     top: 0;
@@ -103,17 +103,17 @@
     align-items: center;
     gap: 6px;
   }
-  .ln.wait .x {
+  .ppl .ln.wait .x {
     color: var(--ink3);
     opacity: 0.5;
   }
-  .mm {
+  .ppl .mm {
     border-left: 1px solid var(--line);
     position: relative;
     cursor: pointer;
     touch-action: none;
   }
-  .mm i {
+  .ppl .mm i {
     position: absolute;
     left: 4px;
     right: 4px;
@@ -123,14 +123,14 @@
     border-radius: 1px;
     pointer-events: none;
   }
-  .mm i.c {
+  .ppl .mm i.c {
     background: var(--gold);
     height: 4px;
     opacity: 1;
     left: 2px;
     right: 2px;
   }
-  .mm i.w {
+  .ppl .mm i.w {
     background: color-mix(in srgb, var(--ink3) 18%, transparent);
     border: 1px solid var(--ink3);
     left: 1px;
@@ -141,34 +141,34 @@
   }
 
   /* selected lines: one outline around the range, a faint accent tint inside */
-  .ln.sel {
+  .ppl .ln.sel {
     background: var(--sel-bg);
     box-shadow:
       inset 1px 0 var(--sel-line),
       inset -1px 0 var(--sel-line);
   }
-  .ln.sel.sel-a {
+  .ppl .ln.sel.sel-a {
     box-shadow:
       inset 1px 0 var(--sel-line),
       inset -1px 0 var(--sel-line),
       inset 0 1px var(--sel-line);
   }
-  .ln.sel.sel-z {
+  .ppl .ln.sel.sel-z {
     box-shadow:
       inset 1px 0 var(--sel-line),
       inset -1px 0 var(--sel-line),
       inset 0 -1px var(--sel-line);
   }
-  .ln.sel.sel-a.sel-z {
+  .ppl .ln.sel.sel-a.sel-z {
     box-shadow: inset 0 0 0 1px var(--sel-line);
   }
-  .ln.sel .n {
+  .ppl .ln.sel .n {
     color: var(--run-ink);
   }
-  .ln.hit.sel {
+  .ppl .ln.hit.sel {
     background: var(--gold-t);
   }
-  .mm i.s {
+  .ppl .mm i.s {
     background: var(--accent);
     opacity: 0.55;
     min-height: 2px;

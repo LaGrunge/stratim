@@ -22,12 +22,14 @@ import { useKeep } from '../../lib/routeData';
 import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
 import { headWord } from '../../lib/model/heads';
-import { kindOf, splitTicket } from '../../lib/model/pipeline';
-import { hhmm, repoParams } from '../../lib/model/pipelines';
+import { kindOf, sameTagged } from '../../lib/model/kind';
+import { splitTicket } from '../../lib/model/pipeline';
+import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useScope } from '../../lib/scope';
+import { Began } from '../Began';
 import { Glyph } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
 
 const LATEST = 12;
@@ -35,6 +37,7 @@ const LATEST = 12;
 export function Side({ repo, now }: { repo: string[]; now: number }) {
   const headsQ = useQuery(q.heads(repo));
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+  const names = sameTagged(headsQ.data?.items.map((h) => h.repo) ?? []);
   return (
     <aside className="act-r">
       <section className="side">
@@ -46,7 +49,9 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
         </h2>
         <div className="card" data-testid="side-heads">
           {headsQ.data?.items.length ? (
-            headsQ.data.items.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} now={now} />)
+            headsQ.data.items.map((h) => (
+              <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />
+            ))
           ) : (
             <div className="side-empty">{headsQ.data ? 'No default branch has run yet.' : ' '}</div>
           )}
@@ -57,19 +62,22 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
   );
 }
 
-function HeadMini({ h, now }: { h: HeadView; now: number }) {
+function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, string>; now: number }) {
   const w = headWord(h);
   const newest = h.runs.at(-1);
   return (
     <div className={'br' + (h.state === 'red' ? ' red' : '')}>
       <span className="nm">
         <RepoTag repo={h.repo} />
-        <span className="n">{h.name}</span>
+        <span className="n" title={h.name}>
+          {h.name}
+        </span>
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>
         {h.state === 'red' ? w.text.toLowerCase() : w.tone === 'ok' ? `green · ${w.sub}` : w.text}
       </span>
+      <RepoName repo={h.repo} names={names} />
       <Strip runs={h.runs} repo={h.repo} last={12} height={22} bar={8} />
       <span className="last">
         {newest && (
@@ -108,14 +116,12 @@ function Latest({ now }: { now: number }) {
               to="/r/$owner/$repo/p/$number"
               params={{ ...repoParams(p.repo), number: String(p.number) }}
             >
+              <Began run={p} now={now} />
               <Glyph kind={kindOf(p.status)} size={14} label={p.status} />
               <span className="n">#{p.number}</span>
               <span className="x">
                 {key && <span className="i3">{key} </span>}
                 {title || p.commit.slice(0, 7)}
-              </span>
-              <span className="w">
-                {hhmm(p.started_at ?? p.created_at)} · {shortAge(p.finished_at ?? p.started_at ?? p.created_at, now)}
               </span>
               <Avatar login={p.author} src={p.author_avatar} size={20} />
             </Link>

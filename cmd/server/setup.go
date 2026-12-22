@@ -244,7 +244,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		return err
 	}
 	server.Config.Server.PublicOutputs = c.Bool("outputs-public")
-	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{})
+	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore, server.Config.Services.Explain)
 	// the ends of pipelines, kept as the events tell them, for the metrics

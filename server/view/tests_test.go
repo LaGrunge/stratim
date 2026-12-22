@@ -62,7 +62,7 @@ func TestTests(t *testing.T) {
 	require.NoError(t, s.StepTestsSave(t.Context(), mtr.ID,
 		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 1500, Passed: 398, Failed: 1100, Flaky: 1, Skipped: 1}}, results))
 	require.NoError(t, s.StepTestsSave(t.Context(), unit.ID,
-		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 3, Passed: 3}}, nil))
+		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "gotest", Total: 3, Passed: 3, PassedUnlisted: true}}, nil))
 	require.NoError(t, s.StepTestsSave(t.Context(), otherStep.ID,
 		[]*model.StepTests{{PipelineID: other.ID, RepoID: denied.ID, Framework: "mtr", Total: 1, Failed: 1}},
 		[]*model.TestResult{{PipelineID: other.ID, RepoID: denied.ID, Name: "secret", Status: model.TestFailed}}))
@@ -76,7 +76,8 @@ func TestTests(t *testing.T) {
 	assert.Len(t, page.Results, DefaultTests)
 	assert.True(t, page.More)
 	assert.Equal(t, "main.t000", page.Results[0].Name, "in the order of the log")
-	assert.Equal(t, TestCounts{Total: 1503, Passed: 401, Failed: 1100, Flaky: 1, Skipped: 1}, page.Total, "of the steps summed")
+	assert.Equal(t, TestCounts{Total: 1503, Passed: 401, Failed: 1100, Flaky: 1, Skipped: 1, PassedUnlisted: true}, page.Total, "of the steps summed")
+	assert.Equal(t, []bool{false, true}, []bool{page.Steps[0].PassedUnlisted, page.Steps[1].PassedUnlisted})
 
 	page, err = svc.Tests(a, TestsQuery{PipelineID: p.ID, Statuses: []model.TestStatus{model.TestFlaky, model.TestSkipped}})
 	require.NoError(t, err)
@@ -164,6 +165,23 @@ func TestTestHistory(t *testing.T) {
 	assert.Len(t, page.Runs, MaxTestRuns, "the limit at most MaxTestRuns")
 	assert.Equal(t, "failed", page.Runs[0].Status)
 	assert.Equal(t, last.ID, page.Runs[0].StepID, "the step's own the first")
+
+	// of go test: a failed subtest, and a package that failed whole
+	for i, name := range []string{"ci/a.TestA/x", "ci/a"} {
+		p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
+		last = &model.Step{UUID: fmt.Sprint("go", i), PID: 1, Name: "unit", State: model.StatusFailure}
+		require.NoError(t, s.CreatePipeline(p, last))
+		require.NoError(t, s.StepTestsSave(t.Context(), last.ID,
+			[]*model.StepTests{{PipelineID: p.ID, RepoID: r.ID, Framework: "gotest", Total: 1, Failed: 1}},
+			[]*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: name, Status: model.TestFailed, Framework: "gotest"}}))
+	}
+	page, err = svc.TestHistory(a, last.ID, "ci/a.TestA", "", 0)
+	require.NoError(t, err)
+	require.Len(t, page.Runs, 2)
+	assert.Equal(t, []string{"unknown", "failed"}, []string{page.Runs[0].Status, page.Runs[1].Status})
+	page, err = svc.TestHistory(a, last.ID, "ci/a", "", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", page.Runs[0].Status)
 
 	page, err = svc.TestHistory(a, unread.ID, "main.a", "", 0)
 	require.NoError(t, err)

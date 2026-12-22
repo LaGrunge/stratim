@@ -14,6 +14,7 @@
 
 import type { KeyboardEvent } from 'react';
 import { withModifier } from '../lib/focus';
+import { Icon, type IconName } from './glyphs';
 import './Segments.css';
 
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -27,7 +28,7 @@ export function Segments<T extends string>({
 }: {
   label: string;
   value: T;
-  options: readonly (readonly [T, string])[];
+  options: readonly (readonly [T, string, IconName?])[];
   onChange: (v: T) => void;
 }) {
   const key = (e: KeyboardEvent<HTMLElement>) => {
@@ -40,7 +41,7 @@ export function Segments<T extends string>({
   };
   return (
     <div className="segs" role="radiogroup" aria-label={label} onKeyDown={key}>
-      {options.map(([v, text]) => (
+      {options.map(([v, text, icon]) => (
         <button
           key={v}
           type="button"
@@ -50,6 +51,7 @@ export function Segments<T extends string>({
           className={v === value ? 'on' : undefined}
           onClick={() => onChange(v)}
         >
+          {icon && <Icon name={icon} size={14} />}
           {text}
         </button>
       ))}

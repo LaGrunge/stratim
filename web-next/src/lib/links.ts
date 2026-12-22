@@ -14,7 +14,8 @@
 
 // Where the rows of the pages lead, as the router's Link and navigate take it.
 import type { PullView } from './api/types';
-import { firstCause, repoParams } from './model/pipelines';
+import { firstCause } from './model/pipelineList';
+import { repoParams } from './model/pipelines';
 import { stopError } from './model/pulls';
 
 export const pullLink = (repo: string, number: number) => ({
@@ -22,10 +23,10 @@ export const pullLink = (repo: string, number: number) => ({
   params: { ...repoParams(repo), number: String(number) },
 });
 
-export const runLink = (repo: string, number: number, step?: number) => ({
+export const runLink = (repo: string, number: number, step?: number, line?: number) => ({
   to: '/r/$owner/$repo/p/$number' as const,
   params: { ...repoParams(repo), number: String(number) },
-  search: { step },
+  search: { step, L: line ? String(line) : undefined },
 });
 
 /** Where the first cause is read: the log of its step, or the run that tells why it stopped. */

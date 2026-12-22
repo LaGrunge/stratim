@@ -1,0 +1,49 @@
+go test -race -cover -coverpkg=./... -coverprofile coverage.out -timeout 900s ./e2e/...
+	example.com/ci/e2e/agents		coverage: 0.0% of statements
+6:08PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:08PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:08PM ERR rpc.update: cannot update step error="step has state canceled and does not expect rpc state updates"
+6:08PM ERR rpc.update: cannot update step error="step has state canceled and does not expect rpc state updates"
+6:08PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:08PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:08PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:08PM WRN statuses of pipeline 1: trying again error="sql: database is closed"
+6:09PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+--- FAIL: TestPipelinesV2At10kPipelines (42.42s)
+    pipelines_v2_scale_test.go:90: 10000 pipelines stored in 38.478s
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1: median 5.7ms, 5.5ms to 7.1ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch=branch-7: median 5.9ms, 5.6ms to 7.1ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=ANCH-7: median 12.9ms, 11.9ms to 13.5ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=nosuch: median 6.9ms, 6.7ms to 7.2ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=branch&event=cron: median 2.2ms, 2ms to 2.5ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=branch&event=push,cron: median 17.4ms, 16.7ms to 18.8ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=branch&author=nobody: median 38.8ms, 37.1ms to 39.8ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=branch&status=failure,error: median 50.1ms, 49.5ms to 52ms
+    pipelines_v2_scale_test.go:105:
+            	Error Trace:	/src/e2e/scenarios/pipelines_v2_scale_test.go:105
+            	Error:      	"50.1ms" is not less than or equal to "50ms"
+            	Test:       	TestPipelinesV2At10kPipelines
+            	Messages:   	a page&branch_contains=branch&status=failure,error
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&branch_contains=branch&status=success&event=cron: median 1.8ms, 1.7ms to 2.2ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&pull_request=70: median 5.8ms, 5.6ms to 9.1ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&commit=00000000000000000000000000000000000010e1: median 2.2ms, 2ms to 3ms
+    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1&status=failure: median 5.9ms, 5.5ms to 9.8ms
+6:11PM ERR failed to update workflow status error="backoff: permanent error (last error: rpc error: code = Canceled desc = grpc: the client connection is closing)" pipeline=1 repo=test-owner/test-repo workflow_id=2
+6:11PM WRN statuses of pipeline 3: trying again error="GetUser: sql: database is closed"
+6:11PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:11PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:11PM WRN grpc error: next(): code: Unavailable error="rpc error: code = Unavailable desc = server is shutting down" retry_in=0
+6:11PM WRN grpc error: next(): code: Unavailable error="rpc error: code = Unavailable desc = server is shutting down" retry_in=0
+6:11PM WRN grpc error: next(): code: Unavailable error="rpc error: code = Unavailable desc = server is shutting down" retry_in=0
+6:16PM ERR failed to update workflow status error="connection to server lost" pipeline=2 repo=test-owner/test-repo workflow_id=2
+6:16PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+6:16PM WRN grpc: done() waiting for server connection... retry_in=1575.014743
+6:16PM ERR grpc: connection lost, giving up
+6:16PM ERR failed to update workflow status error="connection to server lost" pipeline=2 repo=test-owner/test-repo workflow_id=2
+6:16PM WRN test agent: unregister failed (expected during teardown) error="rpc error: code = Canceled desc = context canceled" hostname=agent
+FAIL
+coverage: 48.2% of statements in ./...
+FAIL	example.com/ci/e2e/scenarios	783.166s
+	example.com/ci/e2e/setup		coverage: 0.0% of statements
+FAIL
+make: *** [Makefile:230: test-e2e] Error 1
