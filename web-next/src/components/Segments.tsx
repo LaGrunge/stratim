@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import type { KeyboardEvent } from 'react';
+import { withModifier } from '../lib/focus';
 import './Segments.css';
 
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -31,7 +32,7 @@ export function Segments<T extends string>({
 }) {
   const key = (e: KeyboardEvent<HTMLElement>) => {
     const step = STEP[e.key];
-    if (!step) return;
+    if (!step || withModifier(e)) return;
     e.preventDefault();
     const to = (options.findIndex(([v]) => v === value) + step + options.length) % options.length;
     e.currentTarget.querySelectorAll('button')[to]?.focus();

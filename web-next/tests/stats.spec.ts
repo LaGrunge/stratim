@@ -15,7 +15,7 @@
 // Stats against the fixture server: the answer and its days, a workflow
 // opened, the cuts and the menus in the URL, the keyboard, a history that is
 // still counted, and that no event of a pipeline has the numbers read again.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
 const ROW = '2/rocky9-arm64';
@@ -158,6 +158,23 @@ test('a tab left open overnight has the new day when it is looked at', async ({ 
   await expect.poll(reads).toBe(2);
 });
 
+test('left and opened again before midnight, it has the new day right after it', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-21T23:10:00Z') });
+  const reads = counted(page);
+  await page.goto('/stats');
+  await expect(page.getByTestId('answer')).toBeVisible();
+  await page.clock.runFor('42:00');
+  const rail = page.locator('.rail nav');
+  await rail.getByRole('link', { name: 'Pipelines' }).click();
+  await expect(page.getByTestId('answer')).toHaveCount(0);
+  await page.clock.runFor('03:00');
+  await rail.getByRole('link', { name: 'Stats' }).click();
+  await expect(page.getByTestId('answer')).toBeVisible();
+  expect(reads()).toBe(1);
+  await page.clock.runFor('07:30');
+  await expect.poll(reads).toBe(2);
+});
+
 test('a kept report is read again on opening; a read that failed is told beside the numbers', async ({ page }) => {
   const reads = counted(page);
   await page.goto('/stats');
@@ -262,6 +279,44 @@ test('the focus is never lost, and the arrows are of what has it', async ({ page
   await expect(row(page, rows[rows.indexOf(ROW) + 1]!)).toBeFocused();
   await page.getByRole('button', { name: 'Show everything' }).click();
   await expect(row(page, ROW)).toBeFocused();
+});
+
+test('Show everything from Superseded: the focus goes to the row, or to the first if it is not listed', async ({
+  page,
+}) => {
+  for (const key of [ROW, '5/web']) {
+    await page.goto('/stats?mode=superseded');
+    await row(page, key).click();
+    await expect(page.getByTestId('steps')).toBeVisible();
+    await page.getByRole('button', { name: 'Show everything' }).click();
+    await expect(page.getByRole('radio', { name: 'Agent time' })).toBeChecked();
+    await expect(row(page, '5/web')).toHaveCount(0);
+    await expect(row(page, ROW)).toBeFocused();
+  }
+});
+
+test('an arrow with Alt, Ctrl or Meta is the browser’s', async ({ page }) => {
+  await page.goto('/stats');
+  await page.getByTestId('where').waitFor();
+  /** whether the page lets the key be */
+  const left = (at: Locator, key: string, mod: string) =>
+    at.evaluate(
+      (el, [key, mod]) =>
+        el.dispatchEvent(new KeyboardEvent('keydown', { key, [mod!]: true, bubbles: true, cancelable: true })),
+      [key, mod],
+    );
+  const chart = page.getByTestId('day-chart');
+  const workflow = page.getByRole('radio', { name: 'Workflow' });
+  await page.locator('[data-filter=last]').click();
+  const item = page.getByRole('menuitemradio', { name: /14 days/ });
+  for (const mod of ['altKey', 'ctrlKey', 'metaKey']) {
+    expect(await left(chart, 'ArrowLeft', mod)).toBe(true);
+    expect(await left(workflow, 'ArrowRight', mod)).toBe(true);
+    expect(await left(item, 'ArrowDown', mod)).toBe(true);
+  }
+  await expect(page.locator('.dc-tip')).toHaveCount(0);
+  await expect(workflow).toBeChecked();
+  expect(await left(chart, 'ArrowLeft', 'shiftKey')).toBe(false);
 });
 
 test('Left and Right go over the days', async ({ page }) => {

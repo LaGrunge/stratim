@@ -15,6 +15,7 @@
 // The statistics as drawn: the answer with its days and where the time goes
 // on the left, whether the waits get better and the dearest pull requests on
 // the right. What is chosen comes from the URL (StatsPage).
+import { useLayoutEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { focusRow } from '../../lib/focus';
@@ -39,6 +40,13 @@ export interface StatsViewProps {
 export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps) {
   const { by = 'workflow', open } = search;
   const superseded = search.mode === 'superseded';
+  // everything is shown again: the focus goes to the row that was open, once it is drawn
+  const back = useRef<{ key?: string }>(undefined);
+  useLayoutEffect(() => {
+    if (!back.current || open !== undefined || superseded) return;
+    focusRow(back.current.key);
+    back.current = undefined;
+  }, [open, superseded]);
   const ran = s.total.pipelines.some((n) => n > 0);
   if (s.counting && s.counted >= s.dates.length) return <Counting from={s.historyFrom} />;
   const words = gapWords(s);
@@ -66,7 +74,7 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
             row={row}
             superseded={superseded}
             onClear={() => {
-              focusRow(row?.key);
+              back.current = { key: row?.key };
               onSearch({ open: undefined, mode: undefined });
             }}
           />

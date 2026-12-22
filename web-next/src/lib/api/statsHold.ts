@@ -53,3 +53,15 @@ export function statsHold({ state }: { state: Held }, spread = SPREAD_MS): numbe
   // as long again as it has stood
   return state.data?.counting ? Math.min(whole, Math.max(COUNTING_MS, read - movedAt)) : whole;
 }
+
+/**
+ * What is left of it now, for a timer: one set anew by a mount or a render
+ * ends when the one before would have. Once it is over (a read under way, a tab
+ * nobody sees), each second.
+ */
+export function statsLeft(query: { state: Held }): number {
+  const now = Date.now();
+  const read = Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt) || now;
+  const left = read + statsHold(query) - now;
+  return Math.max(1000, left);
+}

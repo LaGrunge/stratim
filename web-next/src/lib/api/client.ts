@@ -35,7 +35,7 @@ import type {
   Whoami,
 } from './types';
 import type { StatsReport, StatsSteps } from './generated';
-import { sawCount, statsHold } from './statsHold';
+import { sawCount, statsHold, statsLeft } from './statsHold';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -407,7 +407,7 @@ export const q = {
       queryKey: keys.stats(query),
       queryFn: async ({ signal }): Promise<StatsReport> => sawCount(await api.stats(query, signal)),
       staleTime: statsHold,
-      refetchInterval: statsHold,
+      refetchInterval: statsLeft,
       // a tab in the background does not read: once it is back, if it is time
       refetchOnWindowFocus: true,
       // another period or other repositories: the page stands as it was until they are in
@@ -418,7 +418,7 @@ export const q = {
       queryKey: keys.statsSteps(repo, workflow, days),
       queryFn: async ({ signal }): Promise<StatsSteps> => sawCount(await api.statsSteps(repo, workflow, days, signal)),
       staleTime: statsHold,
-      refetchInterval: statsHold,
+      refetchInterval: statsLeft,
       // a tab in the background does not read: once it is back, if it is time
       refetchOnWindowFocus: true,
     }),

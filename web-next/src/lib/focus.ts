@@ -41,11 +41,15 @@ export function focusRow(key: string | undefined): void {
   (rows.find((r) => r.dataset.row === key) ?? rows[0])?.focus();
 }
 
+/** A key of the browser or the system, not of the page: Alt+Left is Back. */
+export const withModifier = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }) =>
+  e.altKey || e.ctrlKey || e.metaKey;
+
 /** The arrow keys of an anchor with an open menu: from its button into the menu, and over its items. */
 export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="dialog"] button:not(:disabled)')];
-  if (!delta || !items.length) return;
+  if (!delta || withModifier(e) || !items.length) return;
   e.preventDefault();
   const at = items.indexOf(document.activeElement as HTMLElement);
   items[at < 0 && delta < 0 ? items.length - 1 : (at + delta + items.length) % items.length]!.focus();

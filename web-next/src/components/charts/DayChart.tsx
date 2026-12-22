@@ -16,6 +16,7 @@
 // part of every bar can be hatched at its top; with a part told apart that
 // one stands on the axis and the rest above it.
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { withModifier } from '../../lib/focus';
 import { dayName, weekday } from '../../lib/format';
 import { WEEK, weeksOf } from '../../lib/model/weeks';
 import './charts.css';
@@ -89,7 +90,7 @@ export function DayChart(p: DayChartProps) {
   const n = p.dates.length;
   const key = (e: KeyboardEvent) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
+    if (!step || withModifier(e)) return;
     e.preventDefault();
     const d = tip ? Math.min(n - 1, Math.max(0, tip.d + step)) : n - 1;
     const at = box.current!.querySelector(`[data-d="${d}"]`)!.getBoundingClientRect();

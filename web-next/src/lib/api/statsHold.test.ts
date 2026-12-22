@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { environmentManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const at = (iso: string) => Date.parse(`2026-12-22T${iso}Z`);
 const S = 1000;
@@ -49,5 +50,53 @@ describe('statsHold', () => {
     const t0 = at('09:00:00');
     const data = m.sawCount({ counting: true, counted_since: '2026-12-20' }, t0);
     expect(hold(data, t0, t0 + 600 * S)).toBe(600 * S);
+  });
+});
+
+describe('statsLeft', () => {
+  const MIN = 60 * S;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: at('23:10:00') });
+    environmentManager.setIsServer(() => false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    environmentManager.setIsServer(() => typeof window === 'undefined');
+  });
+
+  async function setup() {
+    const { q, api } = await import('./client');
+    const read = vi.spyOn(api, 'stats').mockImplementation(async () => ({ counting: false }) as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const mount = () => {
+      const o = new QueryObserver(qc, q.stats({ days: 28 } as never));
+      return { o, leave: o.subscribe(() => {}) };
+    };
+    return { q, read, mount };
+  }
+
+  it('a page left and opened again before midnight still reads right after it', async () => {
+    const { read, mount } = await setup();
+    const first = mount();
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    first.leave();
+    await vi.advanceTimersByTimeAsync(25 * MIN);
+    const { leave } = mount();
+    await vi.advanceTimersByTimeAsync(5 * MIN - S);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2 * MIN + 2 * S);
+    expect(read).toHaveBeenCalledTimes(2);
+    leave();
+  });
+
+  it('renders do not put the read off', async () => {
+    const { q, read, mount } = await setup();
+    const { o, leave } = mount();
+    for (let i = 0; i < (53 * MIN) / 300; i++) {
+      await vi.advanceTimersByTimeAsync(300);
+      o.setOptions(q.stats({ days: 28 } as never));
+    }
+    expect(read).toHaveBeenCalledTimes(2);
+    leave();
   });
 });
