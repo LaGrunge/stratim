@@ -11,7 +11,8 @@ local afterInstall = { depends_on: ['install-dependencies'] };
 local onChangeNext = { path: ci.config(std.thisFile) + ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'] };
 local next(name, commands, extra={}) = ci.pnpmStep(name, 'web-next/', commands, { when: onChangeNext } + extra);
 // Every file of tests/ but these, so that a new one runs without a word here:
-// budgets are timed, by perf-ui (perf.jsonnet).
+// budgets are timed, by perf-ui (perf.jsonnet), which fails by their measures
+// only: a test without one belongs in another file.
 local notInE2e = ['budgets'];
 local e2eFiles = 'tests/(?!(%s)\\.)[^/]+\\.spec\\.ts$' % std.join('|', notInE2e);
 local e2eParts = 2;

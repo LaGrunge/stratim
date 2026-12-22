@@ -15,9 +15,11 @@
 // The speed budgets of the new UI (PRODUCT.md, UI-DECISIONS §7), measured on
 // the production build (pnpm build:fixtures: with the user-timing marks) and
 // the fixture server, the CPU slowed down 4×. Each test prints
-// "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them.
+// "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them. CI runs them
+// in the perf workflow only, which looks at the measures and not at what a test
+// expects: what is not timed has its place in another file.
 import { test, expect, type Page } from '@playwright/test';
-import { GATE_AT_4X, report } from './budget';
+import { GATE_AT_4X, markAt, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 const P4518 = REPO + '/p/4518';
@@ -32,19 +34,6 @@ async function slow(page: Page) {
 
 async function reset(page: Page) {
   await page.request.post('/__fixture/reset');
-}
-
-/** The startTime of the last mark of the name, waiting for it. */
-async function markAt(page: Page, name: string): Promise<number> {
-  const h = await page.waitForFunction(
-    (n) => {
-      const all = performance.getEntriesByName(n, 'mark');
-      return all.length ? all[all.length - 1]!.startTime : null;
-    },
-    name,
-    { timeout: 20_000 },
-  );
-  return (await h.jsonValue()) as number;
 }
 
 /** Records frames and long tasks while fn runs. */
@@ -109,12 +98,6 @@ test('pipeline page: first contentful render, ≤ 2 requests before content', as
   expect(r.api.length).toBeLessThanOrEqual(2);
   expect(r.fcp).toBeLessThan(1500);
   expect(content).toBeLessThan(1500);
-});
-
-test('the code of the pipeline page asks to be compiled as it loads', async ({ page }) => {
-  const code = page.waitForResponse((r) => /\/r\._owner\._repo\.p\.[^/]*\.js$/.test(r.url()));
-  await page.goto(P4518);
-  expect(await (await code).text()).toMatch(/^\/\/# allFunctionsCalledOnLoad\n/);
 });
 
 test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
@@ -310,107 +293,6 @@ test.describe('pipelines list', () => {
       `/api/v2/pipelines?limit=40&repo=${encodeURIComponent('mariadb-corporation/mariadb-columnstore-engine')}`,
     ]);
     await expect(page.getByTestId('pipeline-4518')).toBeVisible();
-  });
-
-  test('the switcher lists the user’s repositories; picking one scopes the list', async ({ page }) => {
-    await page.goto(LIST);
-    await markAt(page, 'list:content');
-    await page.locator('button.scope').click();
-    const pop = page.getByRole('dialog', { name: 'Repositories in scope' });
-    await expect(pop.getByRole('menuitemradio', { name: /My repositories/ })).toHaveAttribute('aria-checked', 'true');
-    await expect(pop.getByRole('menuitemcheckbox')).toHaveCount(2);
-    await pop.getByRole('menuitemcheckbox', { name: /LaGrunge\/stratim/ }).click();
-    await expect(pop.getByRole('menuitemcheckbox', { name: /LaGrunge\/stratim/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(page.getByTestId('pipeline-4518')).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('stratim.scope'))).toBe('LaGrunge/stratim');
-    await pop.getByRole('menuitemradio', { name: /My repositories/ }).click();
-    await expect(page.getByTestId('pipeline-4518')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('stratim.scope'))).toBeNull();
-  });
-
-  test('the list updates from events without a reload', async ({ page }) => {
-    await page.goto(LIST);
-    await markAt(page, 'list:content');
-    await page.evaluate(() => ((window as unknown as { __same: boolean }).__same = true));
-    // a new pipeline: pipeline.created, then pipeline.started a second later
-    const res = await page.request.post('/__fixture/create?repo=LaGrunge/stratim');
-    const { number } = (await res.json()) as { number: number };
-    const row = page.getByTestId('pipeline-' + number);
-    await expect(row).toBeVisible({ timeout: 5000 });
-    await expect(row.locator('.g')).toHaveAttribute('aria-label', 'running', { timeout: 5000 });
-    // the live pipeline fails a step on rocky9-arm64: its row says so
-    await expect(page.getByTestId('pipeline-4519')).toContainText('Already failing', { timeout: 15_000 });
-    await expect(page.getByTestId('pipeline-4519')).toContainText('1 failed');
-    expect(await page.evaluate(() => (window as unknown as { __same?: boolean }).__same)).toBe(true);
-  });
-
-  test('exactly one EventSource per tab across list → pipeline → list', async ({ page }) => {
-    await page.addInitScript(() => {
-      const w = window as unknown as { __es: { made: number; open: number; max: number; urls: string[] } };
-      w.__es = { made: 0, open: 0, max: 0, urls: [] };
-      const Real = window.EventSource;
-      class Counted extends Real {
-        private done = false;
-        constructor(url: string | URL, init?: EventSourceInit) {
-          super(url, init);
-          w.__es.made++;
-          w.__es.open++;
-          w.__es.max = Math.max(w.__es.max, w.__es.open);
-          w.__es.urls.push(String(url));
-        }
-        override close() {
-          if (!this.done) w.__es.open--;
-          this.done = true;
-          super.close();
-        }
-      }
-      window.EventSource = Counted;
-    });
-    await page.goto(LIST);
-    await markAt(page, 'list:content');
-    await page.getByTestId('pipeline-4518').click();
-    await markAt(page, 'pipeline:content');
-    await page.goBack();
-    await page.getByTestId('pipeline-4518').waitFor();
-    await page.waitForTimeout(300);
-    const es = await page.evaluate(
-      () => (window as unknown as { __es: { made: number; open: number; max: number; urls: string[] } }).__es,
-    );
-    console.log('  streams:', es.urls.map((u) => new URL(u, page.url()).search).join(' → '));
-    expect(es.max).toBe(1);
-    expect(es.open).toBe(1);
-    // the list at notice, then the pipeline focused: one reopen, none going back
-    expect(es.made).toBe(2);
-    expect(es.urls[1]).toContain('focus_pipeline=9118');
-  });
-
-  test('j/k move the selection, Enter opens the pipeline', async ({ page }) => {
-    await page.goto(LIST);
-    await markAt(page, 'list:content');
-    const rows = page.locator('a.prow');
-    const first = await rows.nth(0).getAttribute('data-testid');
-    const second = await rows.nth(1).getAttribute('data-testid');
-    await page.keyboard.press('j');
-    await expect(page.locator('a.prow.sel')).toHaveAttribute('data-testid', first!);
-    await page.keyboard.press('j');
-    await page.keyboard.press('j');
-    await page.keyboard.press('k');
-    await expect(page.locator('a.prow.sel')).toHaveAttribute('data-testid', second!);
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp(`/p/${second!.replace('pipeline-', '')}$`));
-  });
-
-  test('filters live in the URL', async ({ page }) => {
-    await page.goto(LIST + '?status=failure&repo=mariadb-corporation/mariadb-columnstore-engine');
-    await markAt(page, 'list:content');
-    await expect(page.getByTestId('pipeline-4518')).toBeVisible();
-    await expect(page.locator('a.prow .g-ok')).toHaveCount(0);
-    await page.getByRole('radio', { name: /Crons/ }).click();
-    await expect(page).toHaveURL(/scope=crons/);
-    await expect(page).toHaveURL(/status=failure/);
   });
 });
 
@@ -623,55 +505,4 @@ test('flakes: the pointer over a map of 100 steps and 84 days draws the hint onl
   report('flakes-map-50-hovers', ms, 100);
   expect(ms).toBeLessThan(100);
   await page.request.post('/__fixture/reset');
-});
-
-test.describe('keyboard', () => {
-  const open = async (page: Page) => {
-    await page.goto(`${P4518}?step=${BIG_STEP}`);
-    await page.locator('.ln.hit').waitFor();
-  };
-
-  test('j/k move in the tree, Enter opens a step, Esc closes the panel', async ({ page }) => {
-    await open(page);
-    await page.keyboard.press('j');
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP + 1}`));
-    await page.keyboard.press('k');
-    await page.keyboard.press('k');
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP - 1}`));
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('first-cause')).toBeVisible();
-    await expect(page).not.toHaveURL(/step=/);
-  });
-
-  test('Enter on a workflow folds it; k stops at the top', async ({ page }) => {
-    await open(page);
-    // from bugfixes, the 13th step of rocky9-arm64, up to its workflow
-    for (let i = 0; i < 13; i++) await page.keyboard.press('k');
-    const wf = page.locator('.tn.wfn.cur');
-    await expect(wf).toContainText('rocky9-arm64');
-    await expect(wf).toHaveAttribute('aria-expanded', 'true');
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.tn.wfn.cur')).toHaveAttribute('aria-expanded', 'false');
-    for (let i = 0; i < 60; i++) await page.keyboard.press('k');
-    // the tree has no root node: the first workflow is the top
-    await expect(page.locator('.tsc .tn.wfn').first()).toHaveClass(/\bcur\b/);
-    await expect(page.locator('.tn.root')).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
-  });
-
-  test('f focuses the filter; keys typed there do not move the tree; Esc there only leaves it', async ({ page }) => {
-    await open(page);
-    await page.keyboard.press('f');
-    const filter = page.getByLabel('Filter steps by name');
-    await expect(filter).toBeFocused();
-    await page.keyboard.type('jk');
-    await expect(filter).toHaveValue('jk');
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}(&|$)`));
-    await page.keyboard.press('Escape');
-    await expect(filter).not.toBeFocused();
-    await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
-  });
 });

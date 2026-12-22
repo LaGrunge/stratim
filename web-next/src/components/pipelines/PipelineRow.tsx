@@ -26,6 +26,7 @@ import { repoParams } from '../../lib/model/pipelines';
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
 import { shortAge, shortAgo } from '../../lib/time';
+import { RepoName } from '../RepoTag';
 import { StoppedCause } from '../StoppedCause';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './PipelineRow.css';
@@ -50,6 +51,8 @@ export interface RowProps {
   afterSelected: boolean;
   /** the first repository of the scope gets the accent tag, the others a calm one */
   accentRepo: string | undefined;
+  /** of the repositories with one tag between them (sameTagged) */
+  names: ReadonlyMap<string, string>;
   inLine?: number;
 }
 
@@ -59,6 +62,7 @@ export const PipelineRow = memo(function PipelineRow({
   selected,
   afterSelected,
   accentRepo,
+  names,
   inLine,
 }: RowProps) {
   const kind = kindOf(p.status);
@@ -102,6 +106,7 @@ export const PipelineRow = memo(function PipelineRow({
           </span>
         </div>
         <div className="s">
+          <RepoName repo={p.repo} names={names} />
           <Icon name={icon} size={14} />
           <span>
             <span className={p.trigger === 'pull_request' ? 'pw' : undefined}>{word}</span>

@@ -602,3 +602,41 @@ test('at 1180: how many more causes there are is not cut, and the switches of St
   expect((await head.locator('h2').boundingBox())!.height).toBeLessThan(30);
   expect(await head.locator('.end').evaluate(right)).toBeLessThanOrEqual((await head.evaluate(right)) + 0.5);
 });
+
+test('two repositories with one tag have their names in the rows of Pipelines and Pull requests', async ({ page }) => {
+  const OTHER = 'mariadb-corporation/columnstore-regression-tests-of-the-enterprise-server';
+  await change(page, /\/api\/v2\/(pipelines|pulls)(\?|$)/, (x, i) => (x.repo = i % 2 ? OTHER : COL));
+  for (const width of [1180, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [at, rows] of [
+      ['/pipelines', '.prow'],
+      ['/pulls', '.pulls .it'],
+    ] as const) {
+      await page.goto(at);
+      for (const repo of [OTHER, COL])
+        await expect(page.locator(rows).locator(`.repo-n[title="${repo}"]`).first()).toHaveText(repo.split('/')[1]!);
+      for (const row of await page.locator(rows).all()) {
+        await expect(row.locator('.repo-n')).toHaveCount(1);
+        const line = row.locator('.m .s');
+        expect((await line.boundingBox())!.height).toBeLessThan(24);
+        // what does not fit ends in dots, not in half a letter
+        for (const part of await line.locator('> span:not(.pb, .d)').all()) {
+          const [a, b] = [await part.boundingBox(), await line.boundingBox()];
+          if (a) expect(a.x + a.width).toBeLessThanOrEqual(b!.x + b!.width + 0.5);
+        }
+        // the author of a pipeline stays in the line
+        const who = line.locator('.who');
+        if (await who.count()) {
+          const [a, b] = [await who.boundingBox(), await line.boundingBox()];
+          expect(a!.width).toBeGreaterThan(20);
+          expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + b!.width + 0.5);
+        }
+      }
+    }
+  }
+  // told apart by the tag alone: no names
+  await page.unrouteAll();
+  await page.goto('/pipelines');
+  await page.locator('.prow').first().waitFor();
+  await expect(page.locator('.repo-n')).toHaveCount(0);
+});

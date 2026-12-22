@@ -91,6 +91,7 @@ function html(
         <PullsRow
           it={pullItems([p])[0]!}
           me="me"
+          names={new Map()}
           now={NOW}
           readAt={readAt}
           sort="ci"

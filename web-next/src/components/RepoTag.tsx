@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { repoTag } from '../lib/model/kind';
+import { useMemo } from 'react';
+import { repoTag, sameTagged } from '../lib/model/kind';
 
 /** The short tag of a repository, its full name in the hint. */
 export function RepoTag({ repo }: { repo: string }) {
@@ -22,6 +23,12 @@ export function RepoTag({ repo }: { repo: string }) {
       {tag}
     </span>
   );
+}
+
+/** sameTagged of a live list: the same map while the repositories are the same, so that no row is drawn again for it. */
+export function useSameTagged(items: readonly { repo: string }[]): ReadonlyMap<string, string> {
+  const key = [...new Set(items.map((x) => x.repo))].sort().join();
+  return useMemo(() => sameTagged(key.split(',')), [key]);
 }
 
 /** The name of a repository whose tag another one of the list has too (sameTagged); nothing for the others. */

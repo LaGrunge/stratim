@@ -49,6 +49,7 @@ import { repoName } from '../../lib/model/kind';
 import { useScope } from '../../lib/scope';
 import { useUrlText } from '../filters/Find';
 import { Glyph, Icon } from '../glyphs';
+import { useSameTagged } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { ShowScope } from '../filters/OnlyRepos';
 import { PullsFilters, SortMenu } from './PullsFilters';
@@ -129,6 +130,7 @@ export function PullsPage() {
   const typed = useDeferredValue(text);
   const sort: PullSort = search.sort ?? 'ci';
   const items = useMemo(() => pullItems(list?.items ?? []), [list]);
+  const names = useSameTagged(list?.items ?? []);
   const scopeItems = useMemo(() => pullItems(inScope?.items ?? []), [inScope]);
   const matched = useMemo(() => matchPulls(items, { ...search, repo: only, q: typed }), [items, search, only, typed]);
   const counts = useMemo(() => stateCounts(matched), [matched]);
@@ -168,11 +170,12 @@ export function PullsPage() {
         onEscape={clear}
       />
       <Table
-        // another tab, filter or order starts at its top
-        view={[search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
+        // other repositories, another tab, filter or order start at the top
+        view={[repo, search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
         rows={shown}
         readAt={pullsQ.dataUpdatedAt}
         me={me}
+        names={names}
         now={now}
         sort={sort}
         notes={list && <Notes list={list} auto={!repo.length && !outside} />}
@@ -419,6 +422,7 @@ function Table({
   view,
   rows,
   me,
+  names,
   now,
   readAt,
   sort,
@@ -431,6 +435,7 @@ function Table({
   view: string;
   rows: readonly PullItem[];
   me: string | undefined;
+  names: ReadonlyMap<string, string>;
   now: number;
   readAt: number;
   sort: PullSort;
@@ -553,6 +558,7 @@ function Table({
                   <PullsRow
                     it={it}
                     me={me}
+                    names={names}
                     now={now}
                     // only a running one counts down: the others are not drawn again for it
                     readAt={it.line.t === 'running' ? readAt : 0}

@@ -71,6 +71,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .pls .prow .s > .repo-n {
+    max-width: 30%;
+  }
   .pls .prow .s > .br {
     flex-shrink: 99999;
     min-width: 3ch;
