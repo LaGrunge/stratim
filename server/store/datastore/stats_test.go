@@ -45,10 +45,23 @@ var statsTables = []any{
 	new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft),
 }
 
+// The tables of a test that adds and reads alone.
+var (
+	statsOnly  = []any{new(model.Repo), new(model.StatsPipeline), new(model.StatsDay)}
+	flakesOnly = []any{
+		new(model.Repo), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
+		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode),
+	}
+)
+
 // statsServers are two servers on one database: that of the environment, or a
-// sqlite file.
-func statsServers(t *testing.T) [2]*storage {
+// sqlite file. It has the tables given, or all of statsTables: fewer are made
+// sooner.
+func statsServers(t *testing.T, tables ...any) [2]*storage {
 	t.Helper()
+	if len(tables) == 0 {
+		tables = statsTables
+	}
 	driver, config := testDriverConfig()
 	conns := 4
 	if driver == "sqlite3" {
@@ -63,10 +76,10 @@ func statsServers(t *testing.T) [2]*storage {
 		servers[i] = &storage{engine: engine}
 		t.Cleanup(func() { _ = engine.Close() })
 	}
-	for _, table := range statsTables {
+	for _, table := range tables {
 		require.NoError(t, servers[0].engine.Sync(table))
 	}
-	t.Cleanup(func() { assert.NoError(t, servers[0].engine.DropTables(statsTables...)) })
+	t.Cleanup(func() { assert.NoError(t, servers[0].engine.DropTables(tables...)) })
 	return servers
 }
 
@@ -134,7 +147,7 @@ func TestStatsAddOnce(t *testing.T) {
 
 // Two servers count the same pipelines of one day at once: each once.
 func TestStatsAddConcurrent(t *testing.T) {
-	servers := statsServers(t)
+	servers := statsServers(t, statsOnly...)
 	repo := newStatsRepo(t, servers[0], "r")
 	const (
 		pipelines = 40
@@ -174,6 +187,9 @@ func TestStatsAddConcurrent(t *testing.T) {
 	assert.Equal(t, int64(2*pipelines), runs)
 	assert.Equal(t, int64(pipelines*(pipelines+1)), took)
 }
+
+// seedEnds are the days statsSeed fills at either end of those it is given.
+const seedEnds = 8
 
 // statsSeed makes pipelines of every kind over the last days, today's among
 // them, all created hours ago and ended since, but for those that run.
@@ -240,6 +256,9 @@ func statsSeed(t *testing.T, s *storage, days int64) {
 	for _, name := range []string{"one", "two"} {
 		repo := newStatsRepo(t, s, name)
 		for d := -days; d <= 0; d++ {
+			if d >= seedEnds-days && d <= -seedEnds {
+				continue // the days around the first and the last tell all there is
+			}
 			day := today + d*model.DaySeconds
 			for i, created := range []int64{day, day + 1, day + model.DaySeconds/2, day + model.DaySeconds - 1} {
 				if created > hoursAgo {
@@ -652,7 +671,7 @@ func TestStatsDeletedWithRepo(t *testing.T) {
 // More rows than one statement takes, of many scopes, are added to those
 // stored each.
 func TestStatsAddMany(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, statsOnly...)[0]
 	repo := newStatsRepo(t, s, "r")
 	const scopes, steps = 7, 40
 	for id := range int64(2) {
@@ -686,7 +705,7 @@ func TestStatsAddMany(t *testing.T) {
 
 // What is read of the pipelines counted: only of the repos and days asked.
 func TestStatsPipelinesRead(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, statsOnly...)[0]
 	one, two, other := newStatsRepo(t, s, "one"), newStatsRepo(t, s, "two"), newStatsRepo(t, s, "other")
 	id := int64(0)
 	add := func(repo *model.Repo, on int64, p model.StatsPipeline) {

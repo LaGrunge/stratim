@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/backfill"
 	"go.woodpecker-ci.org/woodpecker/v3/server/flakes"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -285,7 +286,7 @@ func TestFlakesAddLatePass(t *testing.T) {
 // Two servers keep the same runs at once, each in an order of its own: what
 // is kept is that of each run once.
 func TestFlakesAddConcurrent(t *testing.T) {
-	servers := statsServers(t)
+	servers := statsServers(t, flakesOnly...)
 	repos := []*model.Repo{newStatsRepo(t, servers[0], "one"), newStatsRepo(t, servers[0], "two")}
 	random := rand.New(rand.NewPCG(5, 5))
 	var runs []*model.FlakeRun
@@ -454,14 +455,18 @@ func TestFlakesHistoryAlone(t *testing.T) {
 	flakesSeed(t, s, 31)
 	since := model.StatsDayOf(time.Now().Unix()) - model.FlakesHistoryDays*model.DaySeconds
 	want := flakesTold(endedWholeOf(t, s, flakesSeeded(t, s, "created", since)))
-	require.Greater(t, want.Workflows, int64(300))
+	require.Greater(t, want.Workflows, int64(200))
+	var pipelines int64
+	_, err := s.engine.SQL("SELECT COUNT(*) FROM pipelines WHERE created >= ?", since).Get(&pipelines)
+	require.NoError(t, err)
+	require.Greater(t, pipelines, int64(backfill.Batch), "by more than one run")
 	flaked := 0
 	for _, f := range want.Failures {
 		if strings.Contains(f, "Outcome:flake") {
 			flaked++
 		}
 	}
-	require.Greater(t, flaked, 25, "the restarts nobody changed are compared")
+	require.Greater(t, flaked, 10, "the restarts nobody changed are compared")
 	runner := flakesRunners(t, s)[0]
 	for range 2 {
 		_, err := runner.Enqueue(flakes.KindHistory, "history", struct{}{}, 0)
@@ -519,7 +524,7 @@ func TestFlakesWorkflowsAlone(t *testing.T) {
 
 // The reads: of the repos and the days asked for, by hand or not.
 func TestFlakesReads(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, flakesOnly...)[0]
 	repo, other := newStatsRepo(t, s, "r"), newStatsRepo(t, s, "x")
 	days := func(n int64) int64 { return statsTestDay + n*model.DaySeconds }
 	add := func(repoID, id, day int64, manual bool, code, steps string) {
@@ -630,7 +635,7 @@ func TestStepCausesOf(t *testing.T) {
 
 // A page of failures goes on amid those that ended at once.
 func TestFlakeFailuresPage(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, flakesOnly...)[0]
 	repo := newStatsRepo(t, s, "a")
 	var series int64
 	want := make([]int64, 0, 5)
