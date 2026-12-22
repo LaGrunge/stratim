@@ -122,7 +122,7 @@ func TestPullWebhook(t *testing.T) {
 		t.Helper()
 		status, _ := env.Deliver(t, guid, setup.HookPayload{Pull: &forge_types.PullRequest{
 			State: state, BaseRepoID: repo.ForgeRemoteID,
-			PullRequest: model.PullRequest{Index: "7", Title: title, Author: "anna", HeadSHA: "a7", UpdatedAt: at},
+			Index: "7", Title: title, Author: "anna", HeadSHA: "a7", UpdatedAt: at,
 		}})
 		require.Equal(t, 2, status/100)
 	}

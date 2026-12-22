@@ -82,7 +82,7 @@ func countedRepo(t *testing.T, s *storage, name string, big bool) *model.Repo {
 // as asked for by itself.
 func writePull(t *testing.T, s *storage, repo *model.Repo, number int64) {
 	t.Helper()
-	saved, err := s.PullSave(repo, &model.Pull{Number: number, State: model.PullOpen}, 0)
+	saved, err := savePull(s, repo, &model.Pull{Number: number, State: model.PullOpen}, 0)
 	assert.NoError(t, err)
 	assert.True(t, saved)
 	_, err = s.PullSyncSave(repo, &model.PullSync{SeededAt: 1})
@@ -221,7 +221,7 @@ func TestRepoDeleteLocksItsOwn(t *testing.T) {
 			_, err = servers[1].StatsAdd(t.Context(), &model.StatsPipeline{RepoID: kept.ID, Day: model.DaySeconds, PipelineID: 1}, nil)
 		}
 		if err == nil {
-			_, err = servers[1].PullSave(kept, &model.Pull{Number: 2, State: model.PullOpen}, 0)
+			_, err = savePull(servers[1], kept, &model.Pull{Number: 2, State: model.PullOpen}, 0)
 		}
 		done <- err
 	}()
