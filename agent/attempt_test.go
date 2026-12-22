@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -95,6 +96,11 @@ func (d *destroyed) SetupWorkflow(ctx context.Context, conf *backend_types.Confi
 	return d.Backend.SetupWorkflow(ctx, conf, id)
 }
 
+func (d *destroyed) DestroyStep(ctx context.Context, step *backend_types.Step, id string) error {
+	d.add("step " + id + " " + step.UUID)
+	return d.Backend.DestroyStep(ctx, step, id)
+}
+
 func (d *destroyed) DestroyWorkflow(ctx context.Context, conf *backend_types.Config, id string) error {
 	d.add(fmt.Sprint("destroy ", id, " ", conf.Volume, " ", conf.Network, " ", conf.Stages[0].Steps[0].UUID))
 	return d.Backend.DestroyWorkflow(ctx, conf, id)
@@ -117,12 +123,51 @@ func TestRunRemovesEarlierAttempts(t *testing.T) {
 	backend := &destroyed{Backend: dummy.New()}
 	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, &State{Metadata: make(map[string]Info)}, backend)
 	require.NoError(t, runner.Run(t.Context()))
-	require.Len(t, backend.calls, 4)
-	slices.Sort(backend.calls[:2]) // at the same time
-	assert.Equal(t, []string{
-		"destroy 1 vol net step-uuid", "destroy 1-2 vol-2 net-2 step-uuid-2",
-		"setup 1-3", "destroy 1-3 vol-3 net-3 step-uuid-3",
-	}, backend.calls)
+	first := []string{"step 1 step-uuid", "destroy 1 vol net step-uuid"}
+	second := []string{"step 1-2 step-uuid-2", "destroy 1-2 vol-2 net-2 step-uuid-2"}
+	require.Len(t, backend.calls, 7)
+	before := backend.calls[:4] // the two at the same time
+	assert.Subset(t, before, first)
+	assert.Subset(t, before, second)
+	for _, calls := range [][]string{first, second} {
+		assert.Less(t, slices.Index(before, calls[0]), slices.Index(before, calls[1]), "its steps first")
+	}
+	assert.Equal(t, []string{"setup 1-3", "step 1-3 step-uuid-3", "destroy 1-3 vol-3 net-3 step-uuid-3"}, backend.calls[4:])
+}
+
+// ctxBackend tells the contexts it destroys with.
+type ctxBackend struct {
+	backend_types.Backend
+	onDestroy func(ctx context.Context)
+}
+
+func (c ctxBackend) DestroyStep(ctx context.Context, _ *backend_types.Step, _ string) error {
+	c.onDestroy(ctx)
+	return nil
+}
+
+func (c ctxBackend) DestroyWorkflow(ctx context.Context, _ *backend_types.Config, _ string) error {
+	c.onDestroy(ctx)
+	return nil
+}
+
+// A cancel while the leftovers are removed does not stop that, only its time
+// does.
+func TestCleanUpGoesOnAfterCancel(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	calls := 0
+	workflow := attemptWorkflow(2)
+	workflow.Config.Stages[0].Steps = workflow.Config.Stages[0].Steps[:1]
+	newAttemptRun(workflow).cleanUp(ctx, zerolog.Nop(), ctxBackend{onDestroy: func(ctx context.Context) {
+		calls++
+		cancel(nil)
+		assert.NoError(t, ctx.Err())
+		end, ok := ctx.Deadline()
+		assert.True(t, ok)
+		assert.LessOrEqual(t, time.Until(end), cleanUpTimeout)
+	}})
+	assert.Equal(t, 2, calls)
 }
 
 // attemptPeer is a server that answers each call well, as long as over is not

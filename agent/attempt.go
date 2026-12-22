@@ -16,6 +16,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"golang.org/x/sync/errgroup"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
@@ -134,18 +136,31 @@ func (r attemptRun) cleanUp(ctx context.Context, logger zerolog.Logger, backend 
 	if len(r.before) == 0 || len(r.before[0].config.Stages) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, cleanUpTimeout)
+	// a workflow canceled meanwhile leaves nothing half removed
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanUpTimeout)
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, before := range r.before {
 		wg.Go(func() {
-			if err := backend.DestroyWorkflow(ctx, before.config, before.id); err != nil {
+			if err := before.destroy(ctx, backend); err != nil {
 				// most have nothing here, which some backends tell as an error
 				logger.Info().Err(err).Str("run", before.id).Msg("nothing removed of an earlier attempt")
 			}
 		})
 	}
 	wg.Wait()
+}
+
+// destroy removes the attempt, its steps first: what a step has of its own goes
+// with it, not with the workflow.
+func (e earlierAttempt) destroy(ctx context.Context, backend types.Backend) error {
+	var steps errgroup.Group
+	for _, stage := range e.config.Stages {
+		for _, step := range stage.Steps {
+			steps.Go(func() error { return backend.DestroyStep(ctx, step, e.id) })
+		}
+	}
+	return errors.Join(steps.Wait(), backend.DestroyWorkflow(ctx, e.config, e.id))
 }
 
 // withSuffix is the name with the suffix, none for none.
