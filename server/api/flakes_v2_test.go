@@ -46,6 +46,9 @@ type flakeRun struct {
 	w     model.FlakeWorkflow
 }
 
+// matrixOfFlakes are the values of the workflows of the runs.
+var matrixOfFlakes = map[string]string{"os": "x"}
+
 // flaked keeps the runs, each of a pipeline of its own, with the ids from 1;
 // the id of a step is 100 times that and its place, from 0.
 func (env *eventsV2Env) flaked(t *testing.T, runs ...flakeRun) {
@@ -74,7 +77,7 @@ func (env *eventsV2Env) flaked(t *testing.T, runs ...flakeRun) {
 			run.Steps = append(run.Steps, &model.FlakeStep{
 				StepID: w.WorkflowID*100 + int64(j), Day: w.Day, Manual: w.Manual, Known: w.Known, Failed: strings.HasSuffix(s, "-"),
 				WorkflowID: w.WorkflowID, RepoID: w.RepoID, Finished: w.Finished, DurationS: 40,
-				Series: &model.FlakeSeries{KeyHash: model.FlakeKeyHash(name, nil, s[:len(s)-1]), Workflow: name, Step: s[:len(s)-1]},
+				Series: &model.FlakeSeries{KeyHash: model.FlakeKeyHash(name, nil, s[:len(s)-1]), Workflow: name, Matrix: matrixOfFlakes, Step: s[:len(s)-1]},
 			})
 		}
 		w.Verdicts = len(run.Steps)
@@ -182,7 +185,7 @@ func TestFlakesV2(t *testing.T) {
 
 	require.Len(t, r.Latest, 4)
 	assert.Equal(t, view.FlakeFailureView{
-		FlakyStepID: test.ID, RepoID: env.mine.ID, Repo: "me/mine", Workflow: "build", Name: "test", Outcome: "flake", FailedAt: "2026-12-01T00:01:42Z",
+		FlakyStepID: test.ID, RepoID: env.mine.ID, Repo: "me/mine", Workflow: "build", Matrix: matrixOfFlakes, Name: "test", Outcome: "flake", FailedAt: "2026-12-01T00:01:42Z",
 		Trigger: "pull_request", PullRequest: "8", Branch: "main", Commit: strings.Repeat("ab", 20), Run: 1, Runs: 2,
 		Failed:   view.FlakeRunRef{StepID: 301, PipelineID: 3, PipelineNumber: 3, URL: "https://ci.example.test/r/me/mine/p/3?step=301"},
 		Passed:   &view.FlakeRunRef{StepID: 401, PipelineID: 4, PipelineNumber: 4, URL: "https://ci.example.test/r/me/mine/p/4?step=401"},

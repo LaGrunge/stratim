@@ -661,6 +661,16 @@ func TestFlakeFailuresPage(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
+// The steps are deleted by their series: an index of the repo alone would only
+// take room.
+func TestFlakeStepsIndexes(t *testing.T) {
+	info, err := statsServers(t)[0].engine.TableInfo(new(model.FlakeStep))
+	require.NoError(t, err)
+	for name, index := range info.Indexes {
+		assert.NotEqual(t, []string{"repo_id"}, index.Cols, name)
+	}
+}
+
 // While a run is judged, however long, the pipelines of its repo start and end.
 func TestFlakesAddLocksNoPipelines(t *testing.T) {
 	servers := statsServers(t)
