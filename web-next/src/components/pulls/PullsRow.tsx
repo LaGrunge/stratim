@@ -20,7 +20,7 @@ import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
 import { pullLink } from '../../lib/links';
-import { human, KIND_WORD, kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
+import { human, KIND_WORD, kindOf, splitTicket } from '../../lib/model/pipeline';
 import {
   etaLeft,
   MAX_LISTED_CHECKS,
@@ -33,6 +33,7 @@ import type { HeadLine } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { PullDetails } from './PullDetails';
 
 /** Checks that fit in their column; the worst are first, the title tells the others. */
@@ -79,10 +80,7 @@ export const PullsRow = memo(function PullsRow({
       >
         <Glyph kind={it.kind} size={16} label={it.state ? STATE_META[it.state].label : p.bucket} />
         <span className="id">
-          <span className={'tag' + (repoTag(p.repo) === 'col' ? '' : ' n')} title={p.repo}>
-            {repoTag(p.repo)}
-          </span>
-          #{p.number}
+          <RepoTag repo={p.repo} />#{p.number}
         </span>
         <div className="m">
           <div className="a">

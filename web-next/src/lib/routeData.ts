@@ -17,8 +17,9 @@
 // paints at once; the server is asked behind it. No repositories chosen: no
 // repo parameter, the server takes the user's own.
 import { useEffect } from 'react';
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { q } from './api/client';
+import { useMe } from './hooks';
 import { getChosenScope } from './prefs';
 import { clearSnapshots, loadSnapshot, saveSnapshot, seed, snapName } from './snapshot';
 
@@ -64,5 +65,45 @@ export function useKeep(key: readonly unknown[], data: unknown, at: number): voi
   const name = snapName(key);
   useEffect(() => {
     if (data !== undefined && at > 0) saveSnapshot(name, data, at);
+  }, [name, data, at]);
+}
+
+/** The snapshot of a report is of a user: their login is in its name. */
+const reportName = (key: QueryKey, me: string) => snapName([...key, me]);
+const stay = () => undefined;
+
+/**
+ * Loads a report for a route: a kept report is read again on opening, and
+ * stands in until the answer is here, once whoami has told the login.
+ */
+export async function openReport(qc: QueryClient, options: { queryKey: QueryKey; queryFn?: unknown }): Promise<void> {
+  const key = options.queryKey;
+  const read = qc.prefetchQuery(options as Parameters<QueryClient['prefetchQuery']>[0]);
+  const kept = loadSnapshot<string>('me')?.data;
+  if (kept && qc.getQueryData(key) === undefined && loadSnapshot(reportName(key, kept))) {
+    const me = await qc.ensureQueryData(q.whoami()).then(
+      (w) => w.user?.login ?? '',
+      () => undefined,
+    );
+    if (me !== undefined && !checkKeptLogin(kept, me, stay) && qc.getQueryData(key) === undefined) {
+      seed(qc, key, reportName(key, kept));
+      // the read has failed already: once more, so that the page tells it beside the numbers
+      if (qc.getQueryState(key)?.fetchStatus === 'idle') void qc.invalidateQueries({ queryKey: key, exact: true });
+    }
+  }
+  await read;
+}
+
+/** Keeps a report for the next opening, once the login is known. */
+export function useKeepReport(key: QueryKey, data: unknown, at: number): void {
+  const me = useMe();
+  const name = me && reportName(key, me);
+  useEffect(() => {
+    if (!me) return;
+    checkKeptLogin(loadSnapshot<string>('me')?.data ?? '', me, stay);
+    saveSnapshot('me', me);
+  }, [me]);
+  useEffect(() => {
+    if (name && data !== undefined && at > 0) saveSnapshot(name, data, at);
   }, [name, data, at]);
 }
