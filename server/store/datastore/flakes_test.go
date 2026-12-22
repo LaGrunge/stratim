@@ -614,7 +614,7 @@ func TestFlakesReads(t *testing.T) {
 
 // The excerpts are read only where asked for.
 func TestStepCausesOf(t *testing.T) {
-	s := statsServers(t)[0]
+	s := statsServers(t, new(model.Step), new(model.StepCause))[0]
 	for id := int64(1); id <= 2; id++ {
 		_, err := s.engine.Insert(&model.Step{ID: id, PipelineID: 1, PPID: 1, PID: int(id), UUID: fmt.Sprint(id)})
 		require.NoError(t, err)
@@ -664,7 +664,7 @@ func TestFlakeFailuresPage(t *testing.T) {
 // The steps are deleted by their series: an index of the repo alone would only
 // take room.
 func TestFlakeStepsIndexes(t *testing.T) {
-	info, err := statsServers(t)[0].engine.TableInfo(new(model.FlakeStep))
+	info, err := statsServers(t, new(model.FlakeStep))[0].engine.TableInfo(new(model.FlakeStep))
 	require.NoError(t, err)
 	for name, index := range info.Indexes {
 		assert.NotEqual(t, []string{"repo_id"}, index.Cols, name)
@@ -673,7 +673,7 @@ func TestFlakeStepsIndexes(t *testing.T) {
 
 // While a run is judged, however long, the pipelines of its repo start and end.
 func TestFlakesAddLocksNoPipelines(t *testing.T) {
-	servers := statsServers(t)
+	servers := statsServers(t, append(slices.Clone(flakesOnly), new(model.Pipeline), new(model.Workflow), new(model.Step))...)
 	if driver, _ := testDriverConfig(); driver == "sqlite3" {
 		t.Skip("sqlite has one writer")
 	}
