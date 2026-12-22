@@ -81,6 +81,8 @@ let deny = false;
 let statsMode: StatsMode = 'whole';
 /** What the flakes tell (FlakesMode): POST /__fixture/flakes?mode=, whole until then. */
 let flakesMode: FlakesMode = 'whole';
+/** The time they are told at: that of the reset, so that the runs of today stay where they are. */
+let flakesNow = Date.now();
 /** Idempotency-Key → the pipeline its restart made. */
 const restarts = new Map<string, number>();
 
@@ -93,6 +95,7 @@ function init() {
   setCrowd(0);
   statsMode = 'whole';
   flakesMode = 'whole';
+  flakesNow = Date.now();
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
   pipelines.set(ERRORED_ID, buildErrored(now));
@@ -805,7 +808,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (days < 14 || days > 84 || days % 7)
       return send(req, res, 400, { error: { code: 'invalid_request', message: 'days: want 14 to 84, whole weeks' } });
     const manual = u.searchParams.get('manual') === 'true';
-    const now = Date.now();
+    const now = flakesNow;
     if (m[1]) {
       const id = Number(m[1]);
       const day = u.searchParams.get('day');
@@ -870,7 +873,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return send(req, res, 200, { ...page, results: page.results.filter((r) => want.includes(r.status)) });
   }
   if ((m = /^\/api\/v2\/steps\/(\d+)\/(explain|log|log\/meta)$/.exec(path))) {
-    const flaked = m[2] === 'log' && flakeLog(Number(m[1]), Date.now());
+    const flaked = m[2] === 'log' && flakeLog(Number(m[1]), flakesNow);
     if (flaked) return send(req, res, 200, flaked);
     const step = stepById(Number(m[1]));
     if (!step || !logs.has(step.id)) return notFound(req, res);
