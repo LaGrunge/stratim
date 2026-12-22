@@ -29,12 +29,25 @@ import (
 // row for a step deleted already. On Postgres a deletion of the step at the
 // same time may leave its row behind, which is harmless: a view shows the
 // causes of the steps it reads, by their ids, and the step is gone.
+//
+// The excerpt is not kept of a step whose log was deleted, even while its
+// cause was looked for: the row of the step is locked by both.
 func (s storage) StepCauseSave(ctx context.Context, cause *model.StepCause) error {
 	return retryWriteCtx(ctx, func() error {
 		sess := s.engine.NewSession().Context(ctx)
 		defer sess.Close()
-		if err := sess.Begin(); err != nil {
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
+		}
+		if _, err := sess.Exec("UPDATE steps SET log_deleted = log_deleted WHERE id = ?", cause.StepID); err != nil {
+			return lockErr(err)
+		}
+		if deleted, err := sess.Table("steps").Where("id = ? AND log_deleted = ?", cause.StepID, true).Exist(); err != nil {
+			return lockErr(err)
+		} else if deleted {
+			without := *cause
+			without.Excerpt = nil
+			cause = &without
 		}
 
 		exist, err := sess.ID(cause.StepID).Exist(new(model.StepCause))
@@ -58,6 +71,25 @@ SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM steps WHERE id = ?`,
 			return err
 		}
 
+		return lockErr(sess.Commit())
+	})
+}
+
+// StepLogForget clears the lines kept from the log of a step that is deleted,
+// and has none kept later.
+func (s storage) StepLogForget(ctx context.Context, stepID int64) error {
+	return retryWriteCtx(ctx, func() error {
+		sess := s.engine.NewSession().Context(ctx)
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		if _, err := sess.Exec("UPDATE steps SET log_deleted = ? WHERE id = ?", true, stepID); err != nil {
+			return lockErr(err)
+		}
+		if _, err := sess.Exec("UPDATE step_causes SET excerpt = NULL WHERE step_id = ?", stepID); err != nil {
+			return lockErr(err)
+		}
 		return lockErr(sess.Commit())
 	})
 }

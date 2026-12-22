@@ -383,8 +383,12 @@ type Store interface {
 
 	// StepCause
 	// StepCauseSave keeps the cause of a failed step, replacing the one it
-	// had; nothing for a step that is gone.
+	// had; nothing for a step that is gone, and no excerpt for one whose log
+	// was deleted.
 	StepCauseSave(context.Context, *model.StepCause) error
+	// StepLogForget clears the lines kept from the log of a step that is
+	// deleted, and has none kept later; the rest of its cause stays.
+	StepLogForget(ctx context.Context, stepID int64) error
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)

@@ -45,6 +45,9 @@ type Step struct {
 	// before the server tells it stalled: 0 is the server's default, and
 	// StallNever is a detached step or service, never told stalled.
 	StallAfter int64 `json:"stall_after,omitempty" xorm:"NOT NULL DEFAULT 0 'stall_after'"`
+	// LogDeleted tells that its log was deleted, so that no line of it is
+	// kept any more. Only StepLogForget sets it: a write of a Step does not.
+	LogDeleted bool `json:"-" xorm:"NOT NULL DEFAULT false 'log_deleted'"`
 } //	@name	Step
 
 // StallNever is the StallAfter of a step never told stalled.
