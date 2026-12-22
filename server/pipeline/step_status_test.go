@@ -346,8 +346,21 @@ func TestUpdateStepStatus(t *testing.T) {
 		state := rpc.StepState{Exited: true, Finished: 100, ExitCode: 1}
 		assert.ErrorIs(t, UpdateStepStatus(t.Context(), s, WorkflowEnd{}, step, state), away)
 
-		step.State, step.ExitCode = model.StatusKilled, 0
-		assert.Error(t, UpdateStepStatus(t.Context(), s, WorkflowEnd{}, step, state))
+		// no call of the store is expected any more
+		for name, change := range map[string]func(*model.Step, *rpc.StepState){
+			"killed meanwhile":  func(step *model.Step, _ *rpc.StepState) { step.State = model.StatusKilled },
+			"ended before":      func(step *model.Step, _ *rpc.StepState) { step.Finished = 99 },
+			"another exit code": func(step *model.Step, _ *rpc.StepState) { step.ExitCode = 2 },
+			"canceled":          func(step *model.Step, state *rpc.StepState) { state.Canceled = true },
+			"not an end":        func(_ *model.Step, state *rpc.StepState) { state.Exited = false },
+			"failure: fail":     func(step *model.Step, _ *rpc.StepState) { step.Failure = model.FailureFail },
+			"failure: ignore":   func(step *model.Step, _ *rpc.StepState) { step.Failure = model.FailureIgnore },
+		} {
+			step, state := *step, state
+			change(&step, &state)
+			err := UpdateStepStatus(t.Context(), s, WorkflowEnd{}, &step, state)
+			assert.ErrorContains(t, err, "does not expect rpc state updates", name)
+		}
 	})
 
 	// The cancel this step made was written, what follows it not: it is done

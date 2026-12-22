@@ -15,13 +15,16 @@
 package datastore
 
 import (
+	"context"
 	"fmt"
 	"regexp"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/contexts"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -119,6 +122,39 @@ func TestRepoDeleteCounted(t *testing.T) {
 		}
 	}
 	assert.GreaterOrEqual(t, deleted, 3, "in batches")
+}
+
+// beforeRepoGoes calls do once, as the row of a repo is about to be deleted.
+type beforeRepoGoes struct {
+	once sync.Once
+	do   func()
+}
+
+func (b *beforeRepoGoes) BeforeProcess(h *contexts.ContextHook) (context.Context, error) {
+	if regexp.MustCompile("(?i)^DELETE FROM .?repos").MatchString(h.SQL) {
+		b.once.Do(b.do)
+	}
+	return h.Ctx, nil
+}
+
+func (b *beforeRepoGoes) AfterProcess(*contexts.ContextHook) error { return nil }
+
+// What another server counts of a repo while the first rows of it are deleted
+// goes with the repo.
+func TestRepoDeleteCountedMeanwhile(t *testing.T) {
+	servers := statsServers(t)
+	gone := countedRepo(t, servers[0], "gone", false)
+	counted := false
+	servers[0].engine.AddHook(&beforeRepoGoes{do: func() {
+		added, err := servers[1].FlakesAdd(t.Context(), flakeRunOf(gone.ID, gone.ID*1_000_000+500_000, "build", "c", "test- lint+"))
+		assert.NoError(t, err)
+		_, err = servers[1].StatsAdd(t.Context(), &model.StatsPipeline{RepoID: gone.ID, Day: model.DaySeconds, PipelineID: 1}, nil)
+		assert.NoError(t, err)
+		counted = added
+	}})
+	require.NoError(t, servers[0].DeleteRepo(gone))
+	require.True(t, counted)
+	assert.Empty(t, countedRows(t, servers[0], gone.ID))
 }
 
 // The runs of another repo are kept while the rows of one are deleted: none of

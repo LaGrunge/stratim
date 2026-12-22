@@ -22,6 +22,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -59,15 +60,16 @@ func TestUpdateStepEndAgain(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			logs := log_mocks.NewMockService(t)
-			origLogs, origFailures := server.Config.Services.LogStore, metric.FailurePipelineStepInfoCount
+			origLogs, origFailures, origDurations := server.Config.Services.LogStore, metric.FailurePipelineStepInfoCount, metric.StepDurationRecord
 			failures := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "failures"}, []string{"workflow", "repo", "step", "type"})
-			server.Config.Services.LogStore, metric.FailurePipelineStepInfoCount = logs, failures
+			durations := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "durations"}, []string{"workflow", "repo", "step", "type"})
+			server.Config.Services.LogStore, metric.FailurePipelineStepInfoCount, metric.StepDurationRecord = logs, failures, durations
 			t.Cleanup(func() {
-				server.Config.Services.LogStore, metric.FailurePipelineStepInfoCount = origLogs, origFailures
+				server.Config.Services.LogStore, metric.FailurePipelineStepInfoCount, metric.StepDurationRecord = origLogs, origFailures, origDurations
 			})
 
 			first, stored, canceling := true, *defaultStep(model.StatusRunning), false
-			stored.Failure = model.FailureCancel
+			stored.Started, stored.Failure = 100, model.FailureCancel
 			workflow := defaultWorkflow(model.StatusRunning)
 			s := store_mocks.NewMockStore(t)
 			s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
@@ -120,6 +122,11 @@ func TestUpdateStepEndAgain(t *testing.T) {
 				assert.Equal(t, model.StatusFailure, stored.State)
 			}
 			assert.InDelta(t, c.failures, testutil.ToFloat64(failures.WithLabelValues("test-workflow", defaultRepo().FullName, stored.Name, string(stored.Type))), 0)
+			var timed dto.Metric
+			duration, ok := durations.WithLabelValues("test-workflow", defaultRepo().FullName, stored.Name, string(stored.Type)).(prometheus.Metric)
+			require.True(t, ok)
+			require.NoError(t, duration.Write(&timed))
+			assert.InDelta(t, c.failures, timed.GetHistogram().GetSampleCount(), 0, "timed as often")
 		})
 	}
 }

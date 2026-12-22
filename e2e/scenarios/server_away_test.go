@@ -191,17 +191,19 @@ func TestDoneSurvivesStoreError(t *testing.T) {
 // told to have been a success.
 func TestStepEndSurvivesStoreError(t *testing.T) {
 	for name, tt := range map[string]struct {
+		failure  string
 		err      error
 		fails    int
 		pipeline model.StatusValue
 		step     model.StatusValue
 	}{
-		"for a while": {mysql.ErrInvalidConn, 3, model.StatusSuccess, model.StatusSuccess},
-		"for good":    {errors.New("no such column"), 1, model.StatusKilled, model.StatusKilled},
+		"for a while":                      {"fail", mysql.ErrInvalidConn, 3, model.StatusSuccess, model.StatusSuccess},
+		"for good":                         {"fail", errors.New("no such column"), 1, model.StatusKilled, model.StatusKilled},
+		"for good, of a step that cancels": {"cancel", errors.New("no such column"), 1, model.StatusKilled, model.StatusKilled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
-				{Name: ".woodpecker.yaml", Data: []byte(doneYAML)},
+				{Name: ".woodpecker.yaml", Data: []byte(doneYAML + "    failure: " + tt.failure + "\n")},
 			})
 			agent := setup.StartAgent(t, env.GRPCAddr)
 			setup.WaitForAgentRegistered(t, env.Store, agent)
@@ -262,4 +264,28 @@ steps:
 	require.Len(t, workflows, 2)
 	assert.Equal(t, model.StatusFailure, setup.WaitForStep(t, env.Store, finished, "fails").State)
 	assert.Equal(t, model.StatusKilled, setup.WaitForStep(t, env.Store, finished, "long").State)
+}
+
+// The database fails as the agent reports a step skipped: told again, the skip
+// leaves the pipeline a success.
+func TestStepSkipSurvivesStoreError(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker.yaml", Data: []byte(doneYAML + `
+  - name: on-failure
+    image: dummy
+    commands:
+      - echo on failure
+    when:
+      status: failure
+`)},
+	})
+	env.FailStepSkip(mysql.ErrInvalidConn)
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err, "create pipeline")
+
+	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusSuccess, 30*time.Second)
+	assert.Equal(t, model.StatusSkipped,
+		setup.WaitForStepStatus(t, env.Store, finished, "on-failure", model.StatusSkipped, 30*time.Second).State)
 }

@@ -414,6 +414,11 @@ func (env *ServerEnv) LoseCancel(err error) {
 	env.rpcStore.loseCancel(err)
 }
 
+// FailStepSkip has the next write of a step skipped fail with err.
+func (env *ServerEnv) FailStepSkip(err error) {
+	env.rpcStore.failStepSkip(err)
+}
+
 // FailStepEnd has the next n writes of a step's end its agent reports fail
 // with err.
 func (env *ServerEnv) FailStepEnd(n int, err error) {

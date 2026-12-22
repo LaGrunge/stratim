@@ -51,7 +51,7 @@ func newMissed(s *fakeStore, n int64, do func(id int64) error) (*Backfill, *[]in
 // is tried once a pass, those that ended in one second too.
 func TestMissedGoesOn(t *testing.T) {
 	s := &fakeStore{}
-	const n = 2*Batch + 31 // a batch ends amid a second
+	const n = 2*Batch + 30 // a batch ends amid a second
 	tried := make(map[int64]int)
 	b, _ := newMissed(s, n, func(id int64) error {
 		tried[id]++

@@ -37,6 +37,13 @@ type FaultyStore struct {
 	cancelLost  error
 	stepEndErr  error
 	stepEndFail int
+	skipErr     error
+}
+
+func (f *FaultyStore) failStepSkip(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.skipErr = err
 }
 
 func (f *FaultyStore) failStepEnd(n int, err error) {
@@ -65,6 +72,11 @@ func (f *FaultyStore) PipelineCancel(pipeline *model.Pipeline) (bool, error) {
 
 func (f *FaultyStore) StepReport(step *model.Step, from model.StatusValue) (bool, error) {
 	f.mu.Lock()
+	if err := f.skipErr; err != nil && step.State == model.StatusSkipped {
+		f.skipErr = nil
+		f.mu.Unlock()
+		return false, err
+	}
 	if f.stepEndFail > 0 && step.State.IsDone() {
 		f.stepEndFail--
 		err := f.stepEndErr
