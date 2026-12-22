@@ -427,8 +427,9 @@ type JobStore interface {
 	// run that ends its server each time is still counted; rows
 	// another server is taking are skipped, not waited for.
 	JobsClaim(kinds []string, now, until int64, limit int, expiredFirst bool) ([]*model.Job, error)
-	// JobRenew leases the job its attempt runs until then.
-	JobRenew(job *model.Job, until int64) (bool, error)
+	// JobRenew leases the job its attempt runs until then, unless ctx is done
+	// before the store took it.
+	JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error)
 	// JobDone deletes the job its attempt ran.
 	JobDone(*model.Job) (bool, error)
 	// JobRetry puts the job back to wait until runAt, with its failures

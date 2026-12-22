@@ -4520,8 +4520,8 @@ func (_c *MockStore_JobFail_Call) RunAndReturn(run func(job *model.Job, now int6
 }
 
 // JobRenew provides a mock function for the type MockStore
-func (_mock *MockStore) JobRenew(job *model.Job, until int64) (bool, error) {
-	ret := _mock.Called(job, until)
+func (_mock *MockStore) JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error) {
+	ret := _mock.Called(ctx, job, until)
 
 	if len(ret) == 0 {
 		panic("no return value specified for JobRenew")
@@ -4529,16 +4529,16 @@ func (_mock *MockStore) JobRenew(job *model.Job, until int64) (bool, error) {
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64) (bool, error)); ok {
-		return returnFunc(job, until)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.Job, int64) (bool, error)); ok {
+		return returnFunc(ctx, job, until)
 	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64) bool); ok {
-		r0 = returnFunc(job, until)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.Job, int64) bool); ok {
+		r0 = returnFunc(ctx, job, until)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Job, int64) error); ok {
-		r1 = returnFunc(job, until)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *model.Job, int64) error); ok {
+		r1 = returnFunc(ctx, job, until)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -4551,25 +4551,31 @@ type MockStore_JobRenew_Call struct {
 }
 
 // JobRenew is a helper method to define mock.On call
+//   - ctx context.Context
 //   - job *model.Job
 //   - until int64
-func (_e *MockStore_Expecter) JobRenew(job any, until any) *MockStore_JobRenew_Call {
-	return &MockStore_JobRenew_Call{Call: _e.mock.On("JobRenew", job, until)}
+func (_e *MockStore_Expecter) JobRenew(ctx any, job any, until any) *MockStore_JobRenew_Call {
+	return &MockStore_JobRenew_Call{Call: _e.mock.On("JobRenew", ctx, job, until)}
 }
 
-func (_c *MockStore_JobRenew_Call) Run(run func(job *model.Job, until int64)) *MockStore_JobRenew_Call {
+func (_c *MockStore_JobRenew_Call) Run(run func(ctx context.Context, job *model.Job, until int64)) *MockStore_JobRenew_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Job
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(*model.Job)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 int64
+		var arg1 *model.Job
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(*model.Job)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -4580,7 +4586,7 @@ func (_c *MockStore_JobRenew_Call) Return(b bool, err error) *MockStore_JobRenew
 	return _c
 }
 
-func (_c *MockStore_JobRenew_Call) RunAndReturn(run func(job *model.Job, until int64) (bool, error)) *MockStore_JobRenew_Call {
+func (_c *MockStore_JobRenew_Call) RunAndReturn(run func(ctx context.Context, job *model.Job, until int64) (bool, error)) *MockStore_JobRenew_Call {
 	_c.Call.Return(run)
 	return _c
 }

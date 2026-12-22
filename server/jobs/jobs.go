@@ -39,6 +39,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -158,7 +159,8 @@ type KindOptions struct {
 	// Lease, for a kind with a limit, is how long a job outlives the server
 	// that ran it before another runs it again: renewed while it runs, and
 	// how it ended is told again when the store does not take it. A run that
-	// loses its lease is stopped. 0 for one lease of the whole Timeout.
+	// loses its lease is stopped; one that goes on past its Timeout and a Lease
+	// loses it. 0 for one lease of the whole Timeout.
 	Lease time.Duration
 }
 
@@ -520,6 +522,7 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	start := r.now()
 	var err error
 	ran := false
+	settling := func() {}
 	switch {
 	case !ok:
 		// claimed by kind, so a store comparing kinds otherwise: looked at
@@ -535,11 +538,14 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 		if k.opts.Lease > 0 {
 			var lost context.CancelCauseFunc
 			ctx, lost = context.WithCancelCause(ctx)
-			defer r.hold(job, k.opts.Lease, lost)()
+			var release func()
+			settling, release = r.hold(ctx, job, k.opts, lost)
+			defer release()
 		}
 		err = call(ctx, k.handler, Job{
 			Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts, Failures: job.Failures,
 		})
+		settling()
 		cancel()
 	}
 	now := r.now()
@@ -606,44 +612,61 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	}
 }
 
-// hold renews the lease of the job until the func it gives is called, and
-// calls lost once another took the job, or may have: the lease ran out while
-// the store took no renewal.
-func (r *Runner) hold(job *model.Job, lease time.Duration, lost context.CancelCauseFunc) (release func()) {
-	done, stopped := make(chan struct{}), make(chan struct{})
+// hold renews the lease of the job until release is called, and calls lost once
+// another took the job, or may have: the lease ran out, whether or not the
+// store answers. It renews it for the timeout of the kind and a lease more, so
+// that a handler deaf to its context does not hold the job for ever, and, once
+// settling is called, as long as how the job ended is not told the store.
+func (r *Runner) hold(ctx context.Context, job *model.Job, opts KindOptions, lost context.CancelCauseFunc) (settling, release func()) {
+	lease := opts.Lease
 	attempt := *job
+	end := r.now().Add(opts.Timeout + lease)
+	var ended atomic.Bool
+	expiry := time.AfterFunc(time.UnixMilli(attempt.RunAt).Sub(r.now()), func() { lost(errLeaseLost) })
+	// a run told to stop holds its job until it did
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		tick := time.NewTicker(lease / renewals)
 		defer tick.Stop()
-		until := time.UnixMilli(attempt.RunAt)
 		for {
 			select {
-			case <-done:
+			case <-ctx.Done():
 				return
 			case <-tick.C:
 			}
 			next := r.now().Add(lease)
-			held, err := r.store.JobRenew(&attempt, next.UnixMilli())
+			if !ended.Load() && r.now().After(end) {
+				continue
+			}
+			held, err := r.renew(ctx, &attempt, next, lease/renewals)
 			switch {
+			case ctx.Err() != nil:
+				return
 			case err != nil:
 				log.Warn().Err(err).Str("kind", attempt.Kind).Str("key", attempt.Key).Msg("jobs: cannot renew the lease of a job")
-				if !r.now().Before(until) {
-					lost(errLeaseLost)
-				}
 			case !held:
 				lost(errLeaseLost)
 				return
 			default:
-				until = next
+				expiry.Reset(next.Sub(r.now()))
 			}
 		}
 	}()
-	return func() {
-		close(done)
+	return func() { ended.Store(true) }, func() {
+		cancel(nil)
 		<-stopped
+		expiry.Stop()
 		lost(nil)
 	}
+}
+
+// renew leases the job until then, given up after wait: the next is due.
+func (r *Runner) renew(ctx context.Context, job *model.Job, until time.Time, wait time.Duration) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	return r.store.JobRenew(ctx, job, until.UnixMilli())
 }
 
 // settleAgain settles a job again as long as the store fails to, until work

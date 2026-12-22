@@ -639,6 +639,8 @@ type flakyJobs struct {
 	store.Store
 	failDone  atomic.Int32
 	failRenew atomic.Bool
+	// hung is told of each renewal, which the store never answers, if any
+	hung chan struct{}
 }
 
 var errGone = errors.New("connection refused")
@@ -651,11 +653,16 @@ func (f *flakyJobs) JobDone(job *model.Job) (bool, error) {
 	return f.Store.JobDone(job)
 }
 
-func (f *flakyJobs) JobRenew(job *model.Job, until int64) (bool, error) {
+func (f *flakyJobs) JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error) {
 	if f.failRenew.Load() {
 		return false, errGone
 	}
-	return f.Store.JobRenew(job, until)
+	if f.hung != nil {
+		f.hung <- struct{}{}
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
+	return f.Store.JobRenew(ctx, job, until)
 }
 
 // A run whose lease another took, or ran out as the store took no renewal, is
@@ -729,4 +736,83 @@ func TestOrphanBeforeTheQueue(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the orphan waits for the queue to empty")
 	}
+}
+
+// A renewal the store never answers does not keep a run going past its lease,
+// nor its place once it ended.
+func TestRenewalHangs(t *testing.T) {
+	t.Run("the run is stopped", func(t *testing.T) {
+		r := newRunner(t, deafStore{datastore.NewTestStore(t)}, Options{Poll: time.Hour})
+		stopped := make(chan error, 1)
+		require.NoError(t, r.Handle("w", func(ctx context.Context, _ Job) error {
+			<-ctx.Done()
+			stopped <- context.Cause(ctx)
+			return ctx.Err()
+		}, KindOptions{AtOnce: 1, Lease: 300 * time.Millisecond, Timeout: 20 * time.Second}))
+		_, err := r.Enqueue("w", "k", nil, 0)
+		require.NoError(t, err)
+		start(t, r)
+		select {
+		case err := <-stopped:
+			assert.ErrorIs(t, err, errLeaseLost)
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatal("goes on past its lease")
+		}
+	})
+	t.Run("its place is free", func(t *testing.T) {
+		s := &flakyJobs{Store: datastore.NewTestStore(t), hung: make(chan struct{}, 100)}
+		r := newRunner(t, s, Options{Poll: time.Hour})
+		ended, second := make(chan time.Time, 1), make(chan time.Time, 1)
+		require.NoError(t, r.Handle("w", func(_ context.Context, job Job) error {
+			if job.Key == "second" {
+				second <- time.Now()
+				return nil
+			}
+			<-s.hung
+			ended <- time.Now()
+			return nil
+		}, KindOptions{AtOnce: 1, Lease: 6 * time.Second}))
+		for _, key := range []string{"first", "second"} {
+			_, err := r.Enqueue("w", key, nil, 0)
+			require.NoError(t, err)
+		}
+		start(t, r)
+		assert.Less(t, (<-second).Sub(<-ended), time.Second)
+	})
+}
+
+// deafStore answers a renewal two seconds late, whatever its context.
+type deafStore struct{ store.JobStore }
+
+func (deafStore) JobRenew(context.Context, *model.Job, int64) (bool, error) {
+	time.Sleep(2 * time.Second)
+	return false, errGone
+}
+
+// A handler deaf to its context holds its job for the timeout and a lease, not
+// for ever; how a job ended is told however long that takes.
+func TestLeaseEndsWithTheTimeout(t *testing.T) {
+	s := &flakyJobs{Store: datastore.NewTestStore(t)}
+	r := newRunner(t, s, Options{Poll: time.Hour})
+	end := make(chan struct{})
+	require.NoError(t, r.Handle("w", func(context.Context, Job) error {
+		<-end
+		return nil
+	}, KindOptions{AtOnce: 1, Lease: 300 * time.Millisecond, Timeout: 500 * time.Millisecond}))
+	_, err := r.Enqueue("w", "k", nil, 0)
+	require.NoError(t, err)
+	start(t, r)
+	expired := func() bool {
+		jobs, err := s.JobsOfKind("w")
+		require.NoError(t, err)
+		return len(jobs) == 1 && jobs[0].State == model.JobRunning && jobs[0].RunAt < time.Now().UnixMilli()
+	}
+	assert.Never(t, expired, 600*time.Millisecond, 10*time.Millisecond, "held while it may run")
+	assert.Eventually(t, expired, 5*time.Second, 10*time.Millisecond)
+
+	s.failDone.Store(3) // told after 0.5, 1 and 2 s more
+	close(end)
+	assert.Eventually(t, func() bool { return !expired() }, time.Second, 5*time.Millisecond, "held again to be told")
+	assert.Never(t, expired, time.Second, 10*time.Millisecond)
+	assert.Eventually(t, func() bool { return len(counts(t, s.Store)) == 0 }, 10*time.Second, 10*time.Millisecond)
 }

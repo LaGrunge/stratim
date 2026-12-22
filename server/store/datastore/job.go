@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -186,9 +187,9 @@ WHERE id = ? AND state = ? AND run_at = ? AND attempts = ?`,
 
 // jobHeld runs an update of a running job as its attempt holds it: false
 // if the lease was lost, another attempt taking the job.
-func (s storage) jobHeld(update func() (int64, error)) (bool, error) {
+func (s storage) jobHeld(ctx context.Context, update func() (int64, error)) (bool, error) {
 	held := false
-	err := retryWrite(func() error {
+	err := retryWriteCtx(ctx, func() error {
 		n, err := update()
 		held = n == 1
 		return lockErr(err)
@@ -197,10 +198,10 @@ func (s storage) jobHeld(update func() (int64, error)) (bool, error) {
 }
 
 // JobRenew leases the job its attempt runs until then (unix milliseconds):
-// false if the lease was lost.
-func (s storage) JobRenew(job *model.Job, until int64) (bool, error) {
-	held, err := s.jobHeld(func() (int64, error) {
-		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
+// false if the lease was lost. It is given up once ctx is done.
+func (s storage) JobRenew(ctx context.Context, job *model.Job, until int64) (bool, error) {
+	held, err := s.jobHeld(ctx, func() (int64, error) {
+		return s.engine.Context(ctx).Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
 			Cols("run_at").Update(&model.Job{RunAt: until})
 	})
 	if held {
@@ -211,7 +212,7 @@ func (s storage) JobRenew(job *model.Job, until int64) (bool, error) {
 
 // JobDone deletes the job its attempt ran: false if the lease was lost.
 func (s storage) JobDone(job *model.Job) (bool, error) {
-	return s.jobHeld(func() (int64, error) {
+	return s.jobHeld(context.Background(), func() (int64, error) {
 		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
 			Delete(new(model.Job))
 	})
@@ -231,7 +232,7 @@ func (s storage) JobFail(job *model.Job, now int64, failures int, reason string)
 }
 
 func (s storage) jobSettle(job *model.Job, state model.JobState, runAt, now int64, failures int, reason string) (bool, error) {
-	held, err := s.jobHeld(func() (int64, error) {
+	held, err := s.jobHeld(context.Background(), func() (int64, error) {
 		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
 			Cols("state", "run_at", "failures", "error", "updated").
 			Update(&model.Job{State: state, RunAt: runAt, Failures: failures, Error: reason, Updated: now})
