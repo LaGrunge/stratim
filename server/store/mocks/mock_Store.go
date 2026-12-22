@@ -525,6 +525,123 @@ func (_c *MockStore_AgentUpdate_Call) RunAndReturn(run func(agent *model.Agent) 
 	return _c
 }
 
+// BackfillGet provides a mock function for the type MockStore
+func (_mock *MockStore) BackfillGet(key string) (model.Backfill, error) {
+	ret := _mock.Called(key)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BackfillGet")
+	}
+
+	var r0 model.Backfill
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (model.Backfill, error)); ok {
+		return returnFunc(key)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) model.Backfill); ok {
+		r0 = returnFunc(key)
+	} else {
+		r0 = ret.Get(0).(model.Backfill)
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(key)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_BackfillGet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BackfillGet'
+type MockStore_BackfillGet_Call struct {
+	*mock.Call
+}
+
+// BackfillGet is a helper method to define mock.On call
+//   - key string
+func (_e *MockStore_Expecter) BackfillGet(key any) *MockStore_BackfillGet_Call {
+	return &MockStore_BackfillGet_Call{Call: _e.mock.On("BackfillGet", key)}
+}
+
+func (_c *MockStore_BackfillGet_Call) Run(run func(key string)) *MockStore_BackfillGet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_BackfillGet_Call) Return(backfill model.Backfill, err error) *MockStore_BackfillGet_Call {
+	_c.Call.Return(backfill, err)
+	return _c
+}
+
+func (_c *MockStore_BackfillGet_Call) RunAndReturn(run func(key string) (model.Backfill, error)) *MockStore_BackfillGet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// BackfillSet provides a mock function for the type MockStore
+func (_mock *MockStore) BackfillSet(key string, progress model.Backfill) error {
+	ret := _mock.Called(key, progress)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BackfillSet")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, model.Backfill) error); ok {
+		r0 = returnFunc(key, progress)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_BackfillSet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BackfillSet'
+type MockStore_BackfillSet_Call struct {
+	*mock.Call
+}
+
+// BackfillSet is a helper method to define mock.On call
+//   - key string
+//   - progress model.Backfill
+func (_e *MockStore_Expecter) BackfillSet(key any, progress any) *MockStore_BackfillSet_Call {
+	return &MockStore_BackfillSet_Call{Call: _e.mock.On("BackfillSet", key, progress)}
+}
+
+func (_c *MockStore_BackfillSet_Call) Run(run func(key string, progress model.Backfill)) *MockStore_BackfillSet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 model.Backfill
+		if args[1] != nil {
+			arg1 = args[1].(model.Backfill)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_BackfillSet_Call) Return(err error) *MockStore_BackfillSet_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_BackfillSet_Call) RunAndReturn(run func(key string, progress model.Backfill) error) *MockStore_BackfillSet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // BotTokenCallAppend provides a mock function for the type MockStore
 func (_mock *MockStore) BotTokenCallAppend(botTokenCall *model.BotTokenCall) error {
 	ret := _mock.Called(botTokenCall)
@@ -8131,6 +8248,86 @@ func (_c *MockStore_StatsDays_Call) RunAndReturn(run func(repoIDs []int64, scope
 	return _c
 }
 
+// StatsMissed provides a mock function for the type MockStore
+func (_mock *MockStore) StatsMissed(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, endedFrom, endedBefore, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsMissed")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, endedFrom, endedBefore, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, endedFrom, endedBefore, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsMissed_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsMissed'
+type MockStore_StatsMissed_Call struct {
+	*mock.Call
+}
+
+// StatsMissed is a helper method to define mock.On call
+//   - ctx context.Context
+//   - endedFrom int64
+//   - endedBefore int64
+//   - limit int
+func (_e *MockStore_Expecter) StatsMissed(ctx any, endedFrom any, endedBefore any, limit any) *MockStore_StatsMissed_Call {
+	return &MockStore_StatsMissed_Call{Call: _e.mock.On("StatsMissed", ctx, endedFrom, endedBefore, limit)}
+}
+
+func (_c *MockStore_StatsMissed_Call) Run(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int)) *MockStore_StatsMissed_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsMissed_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_StatsMissed_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_StatsMissed_Call) RunAndReturn(run func(ctx context.Context, endedFrom int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_StatsMissed_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StatsPulls provides a mock function for the type MockStore
 func (_mock *MockStore) StatsPulls(repoIDs []int64, from int64, to int64, limit int) ([]*model.StatsPull, error) {
 	ret := _mock.Called(repoIDs, from, to, limit)
@@ -8360,27 +8557,27 @@ func (_c *MockStore_StatsTrunk_Call) RunAndReturn(run func(repoIDs []int64, from
 }
 
 // StatsUncounted provides a mock function for the type MockStore
-func (_mock *MockStore) StatsUncounted(since int64, beforeID int64, endedBefore int64, limit int) ([]int64, error) {
-	ret := _mock.Called(since, beforeID, endedBefore, limit)
+func (_mock *MockStore) StatsUncounted(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(ctx, since, beforeID, endedBefore, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StatsUncounted")
 	}
 
-	var r0 []int64
+	var r0 []*model.Pipeline
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64, int) ([]int64, error)); ok {
-		return returnFunc(since, beforeID, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(ctx, since, beforeID, endedBefore, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64, int) []int64); ok {
-		r0 = returnFunc(since, beforeID, endedBefore, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(ctx, since, beforeID, endedBefore, limit)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]int64)
+			r0 = ret.Get(0).([]*model.Pipeline)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int64, int64, int) error); ok {
-		r1 = returnFunc(since, beforeID, endedBefore, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, since, beforeID, endedBefore, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -8393,19 +8590,20 @@ type MockStore_StatsUncounted_Call struct {
 }
 
 // StatsUncounted is a helper method to define mock.On call
+//   - ctx context.Context
 //   - since int64
 //   - beforeID int64
 //   - endedBefore int64
 //   - limit int
-func (_e *MockStore_Expecter) StatsUncounted(since any, beforeID any, endedBefore any, limit any) *MockStore_StatsUncounted_Call {
-	return &MockStore_StatsUncounted_Call{Call: _e.mock.On("StatsUncounted", since, beforeID, endedBefore, limit)}
+func (_e *MockStore_Expecter) StatsUncounted(ctx any, since any, beforeID any, endedBefore any, limit any) *MockStore_StatsUncounted_Call {
+	return &MockStore_StatsUncounted_Call{Call: _e.mock.On("StatsUncounted", ctx, since, beforeID, endedBefore, limit)}
 }
 
-func (_c *MockStore_StatsUncounted_Call) Run(run func(since int64, beforeID int64, endedBefore int64, limit int)) *MockStore_StatsUncounted_Call {
+func (_c *MockStore_StatsUncounted_Call) Run(run func(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int)) *MockStore_StatsUncounted_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int64
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(int64)
+			arg0 = args[0].(context.Context)
 		}
 		var arg1 int64
 		if args[1] != nil {
@@ -8415,26 +8613,31 @@ func (_c *MockStore_StatsUncounted_Call) Run(run func(since int64, beforeID int6
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 int
+		var arg3 int64
 		if args[3] != nil {
-			arg3 = args[3].(int)
+			arg3 = args[3].(int64)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *MockStore_StatsUncounted_Call) Return(int64s []int64, err error) *MockStore_StatsUncounted_Call {
-	_c.Call.Return(int64s, err)
+func (_c *MockStore_StatsUncounted_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_StatsUncounted_Call {
+	_c.Call.Return(pipelines, err)
 	return _c
 }
 
-func (_c *MockStore_StatsUncounted_Call) RunAndReturn(run func(since int64, beforeID int64, endedBefore int64, limit int) ([]int64, error)) *MockStore_StatsUncounted_Call {
+func (_c *MockStore_StatsUncounted_Call) RunAndReturn(run func(ctx context.Context, since int64, beforeID int64, endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_StatsUncounted_Call {
 	_c.Call.Return(run)
 	return _c
 }

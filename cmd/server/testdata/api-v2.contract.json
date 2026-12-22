@@ -3381,6 +3381,9 @@
         "counted_since": {
           "type": "string"
         },
+        "counting": {
+          "type": "boolean"
+        },
         "events": {
           "type": "array",
           "items": {
@@ -3388,6 +3391,9 @@
           }
         },
         "from": {
+          "type": "string"
+        },
+        "history_from": {
           "type": "string"
         },
         "pulls": {
@@ -3496,7 +3502,13 @@
         "counted_since": {
           "type": "string"
         },
+        "counting": {
+          "type": "boolean"
+        },
         "from": {
+          "type": "string"
+        },
+        "history_from": {
           "type": "string"
         },
         "repo_id": {

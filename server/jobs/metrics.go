@@ -20,7 +20,7 @@ import (
 
 // metrics are those of a Runner.
 type metrics struct {
-	// The runs of jobs, by kind and outcome: done, retry, failed,
+	// The runs of jobs, by kind and outcome: done, waiting, retry, failed,
 	// stopped or unhandled.
 	runsTotal *prometheus.CounterVec
 	// How long the runs of jobs took, by kind.
@@ -36,7 +36,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		runsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "woodpecker",
 			Name:      "job_runs_total",
-			Help:      "Runs of background jobs, by kind and outcome: done, retry, failed, stopped or unhandled.",
+			Help:      "Runs of background jobs, by kind and outcome: done, waiting, retry, failed, stopped or unhandled.",
 		}, []string{"kind", "outcome"}),
 		runSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Namespace: "woodpecker",

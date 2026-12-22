@@ -26,7 +26,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/stats"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -214,6 +213,11 @@ type StatsRange struct {
 	// it moves back while those from before the server counted them are. Left
 	// out when no day is yet.
 	CountedSince string `json:"counted_since,omitempty"`
+	// Counting tells that those from before the server counted them still are
+	// counted, or are to be: down to HistoryFrom.
+	Counting bool `json:"counting"`
+	// HistoryFrom is the first day that is counted at all.
+	HistoryFrom string `json:"history_from"`
 } //	@name	StatsRange
 
 // StatsReport is what the pipelines of repos took.
@@ -259,6 +263,9 @@ type statsDays struct {
 	from, to int64 // unix seconds, up to but not to
 	n        int
 	since    int64 // the first day counted, 0 if none
+
+	counting    bool
+	historyFrom int64
 }
 
 // statsWindow is the window of the days before today, UTC.
@@ -269,12 +276,19 @@ func statsWindow(a *Access, days int, now time.Time) (statsDays, error) {
 	case days < minStatsDays || days > MaxStatsDays || days%weekDays != 0:
 		return statsDays{}, InvalidError("days: want %d to %d, whole weeks", minStatsDays, MaxStatsDays)
 	}
-	since, err := stats.CountedSince(a.Store())
+	history, err := a.Store().BackfillGet(model.StatsHistory)
 	if err != nil {
 		return statsDays{}, err
 	}
 	today := model.StatsDayOf(now.Unix())
-	return statsDays{from: today - int64(days)*model.DaySeconds, to: today, n: days, since: since}, nil
+	w := statsDays{
+		from: today - int64(days)*model.DaySeconds, to: today, n: days,
+		since: history.Whole, counting: !history.Done, historyFrom: history.Since,
+	}
+	if history.Since == 0 { // not begun: as it would today
+		w.historyFrom = today - model.StatsHistoryDays*model.DaySeconds
+	}
+	return w, nil
 }
 
 func (w statsDays) index(day int64) int { return int((day - w.from) / model.DaySeconds) }
@@ -293,7 +307,7 @@ func (w statsDays) counted(week int) bool { return w.since != 0 && w.since <= w.
 func dateOf(unix int64) string { return time.Unix(unix, 0).UTC().Format(time.DateOnly) }
 
 func (w statsDays) told() StatsRange {
-	r := StatsRange{From: dateOf(w.from), To: dateOf(w.to - model.DaySeconds)}
+	r := StatsRange{From: dateOf(w.from), To: dateOf(w.to - model.DaySeconds), Counting: w.counting, HistoryFrom: dateOf(w.historyFrom)}
 	if w.since != 0 {
 		r.CountedSince = dateOf(w.since)
 	}
@@ -577,7 +591,7 @@ func statsRepos(repos []*model.Repo, read *statsRead, window statsDays) []StatsR
 		v.Verdict.P90S = quantile(of.weeks[0], percentile90)
 		v.Verdict.WeekRuns = of.weeks[0].Count()
 		if longest := v.Verdict.MaxS; longest != nil && v.Verdict.WeekRuns > 0 {
-			// that is exact, these are within 1 %; read apart, one may have
+			// that is exact, these are of buckets; read apart, one may have
 			// a pipeline the other has not
 			*v.Verdict.P50S, *v.Verdict.P90S = min(*v.Verdict.P50S, *longest), min(*v.Verdict.P90S, *longest)
 		}

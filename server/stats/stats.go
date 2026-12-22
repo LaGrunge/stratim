@@ -20,14 +20,13 @@ package stats
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/backfill"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -48,23 +47,10 @@ const (
 	// written right after the job is queued.
 	countDelay = 2 * time.Second
 
-	// HistoryDays are the days before the first start that are counted.
-	HistoryDays = 28
-	// The progress of the history is kept in the server's config.
-	historyKey = "stats-history"
-	// The history is counted historyBatch pipelines at a time, historyPause
-	// apart, by one worker: the jobs of the pipelines that end go between.
-	historyBatch = 100
-	historyPause = time.Second
-	// How long the history may take, and how many of its runs may fail.
-	historyWaitFor  = 30 * 24 * time.Hour
-	historyAttempts = 50
-
-	// The pipelines created within missedWindow that ended missedGrace ago
-	// are looked for every missedEvery.
+	// The pipelines that ended within missedWindow, but for the last
+	// backfill.Grace, are looked for every missedEvery.
 	missedEvery  = time.Hour
 	missedWindow = 3 * 24 * time.Hour
-	missedGrace  = 10 * time.Minute
 	missedBatch  = 100
 )
 
@@ -75,9 +61,9 @@ type Store interface {
 	WorkflowGetTree(*model.Pipeline) ([]*model.Workflow, error)
 	AgentFind(id int64) (*model.Agent, error)
 	StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay) (bool, error)
-	StatsUncounted(since, beforeID, endedBefore int64, limit int) ([]int64, error)
-	ServerConfigGet(key string) (string, error)
-	ServerConfigSet(key, value string) error
+	StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	backfill.Store
 }
 
 type payload struct {
@@ -97,28 +83,25 @@ func Register(r *jobs.Runner, s Store) error {
 	return errors.Join(
 		r.Handle(KindPipeline, c.pipeline, jobs.KindOptions{}),
 		r.Handle(KindMissed, c.missed, jobs.KindOptions{}),
-		r.Handle(KindHistory, c.history, jobs.KindOptions{
-			FirstRetry: historyPause, WaitFor: historyWaitFor, MaxAttempts: historyAttempts,
-		}),
+		c.history().Register(r),
 	)
 }
 
-// Run queues the count of the history, unless it was counted, and then, now
-// and every hour, of the pipelines missed, until ctx ends. Two servers queue
-// one job.
+// Run queues, now and every hour, the count of the pipelines missed, and that
+// of the history until it is done, until ctx ends. Two servers queue one job.
 func Run(ctx context.Context, q jobs.Enqueuer, s Store) {
-	h, err := readHistory(s)
-	if err == nil && !h.Done {
-		_, err = q.Enqueue(KindHistory, "history", struct{}{}, historyPause)
-	}
-	if err != nil {
-		// queued at the next start
-		log.Error().Err(err).Msg("stats: cannot queue the count of the history")
-	}
-	tick := time.NewTicker(missedEvery)
+	runEvery(ctx, q, s, missedEvery)
+}
+
+func runEvery(ctx context.Context, q jobs.Enqueuer, s Store, every time.Duration) {
+	history := (&counter{store: s, now: time.Now}).history()
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		if _, err := q.Enqueue(KindMissed, "missed", struct{}{}, historyPause); err != nil {
+		if err := history.Queue(q); err != nil {
+			log.Error().Err(err).Msg("stats: cannot queue the count of the history")
+		}
+		if _, err := q.Enqueue(KindMissed, "missed", struct{}{}, backfill.Pause); err != nil {
 			log.Error().Err(err).Msg("stats: cannot queue the count of the pipelines missed")
 		}
 		select {
@@ -158,8 +141,23 @@ func (c *counter) count(ctx context.Context, id int64) error {
 	if p.Workflows, err = c.store.WorkflowGetTree(p); err != nil {
 		return err
 	}
-	if !endedWhole(p) {
+	if len(p.Workflows) == 0 && p.Status != model.StatusError {
+		// deleted with its workflows meanwhile, those first?
+		if again, err := c.store.GetPipeline(id); errors.Is(err, types.ErrRecordNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		} else if again.Started > 0 {
+			return jobs.NotYet(fmt.Errorf("pipeline %d started, and has no workflow", id))
+		}
+	}
+	if !p.EndedWhole() {
 		return jobs.NotYet(fmt.Errorf("pipeline %d is %s, or a workflow of it runs", p.ID, p.Status))
+	}
+	for _, w := range p.Workflows {
+		if w.StepsLeft() && c.now().Before(time.Unix(max(w.Finished, p.Finished), 0).Add(backfill.Grace)) {
+			return jobs.NotYet(fmt.Errorf("a step of workflow %d of pipeline %d has not ended", w.ID, p.ID))
+		}
 	}
 	repo, err := c.store.GetRepo(p.RepoID)
 	if errors.Is(err, types.ErrRecordNotExist) {
@@ -205,108 +203,19 @@ func (c *counter) archs(workflows []*model.Workflow) (map[int64]string, error) {
 // missed counts the pipelines that ended a while ago and were not counted.
 func (c *counter) missed(ctx context.Context, _ jobs.Job) error {
 	now := c.now()
-	ids, err := c.store.StatsUncounted(now.Add(-missedWindow).Unix(), math.MaxInt64, now.Add(-missedGrace).Unix(), missedBatch)
+	pipelines, err := c.store.StatsMissed(ctx, now.Add(-missedWindow).Unix(), now.Add(-backfill.Grace).Unix(), missedBatch)
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		// one that fails keeps none of the others
-		if err := c.count(ctx, id); err != nil && !jobs.IsNotYet(err) {
-			errs = append(errs, fmt.Errorf("count pipeline %d: %w", id, err))
-		}
-	}
-	return errors.Join(errs...)
+	return backfill.Each(ctx, c.store, model.StatsHistory, pipelines, func(ctx context.Context, p *model.Pipeline) error {
+		return c.count(ctx, p.ID)
+	})
 }
 
-// history is how far the count of the pipelines from before the first start
-// is: from the newest to the oldest.
-type history struct {
-	// Since is the first day counted, unix seconds.
-	Since int64 `json:"since"`
-	// Before is the id of the last pipeline counted: those below are not yet.
-	Before int64 `json:"before"`
-	// Whole is the first day of which every pipeline is counted.
-	Whole int64 `json:"whole"`
-	Done  bool  `json:"done"`
-}
-
-type configReader interface {
-	ServerConfigGet(key string) (string, error)
-}
-
-// readHistory reads the progress stored; none yet, its zero.
-func readHistory(s configReader) (history, error) {
-	var h history
-	value, err := s.ServerConfigGet(historyKey)
-	if errors.Is(err, types.ErrRecordNotExist) {
-		return h, nil
+// history counts the pipelines from before the first start.
+func (c *counter) history() *backfill.Backfill {
+	return &backfill.Backfill{
+		Key: model.StatsHistory, Kind: KindHistory, Days: model.StatsHistoryDays,
+		Store: c.store, Left: c.store.StatsUncounted, Do: c.count, Now: c.now,
 	}
-	if err != nil {
-		return h, err
-	}
-	return h, json.Unmarshal([]byte(value), &h)
-}
-
-// CountedSince is the first day, unix seconds, since which every day is
-// counted; 0 when none is yet. It moves back while the history is counted.
-func CountedSince(s configReader) (int64, error) {
-	h, err := readHistory(s)
-	return h.Whole, err
-}
-
-// history counts the next pipelines of the history, and answers NotYet, to be
-// run again, until all are. A pipeline it finds running is counted when it
-// ends, as any.
-func (c *counter) history(ctx context.Context, _ jobs.Job) error {
-	h, err := readHistory(c.store)
-	if err != nil {
-		return err
-	}
-	if h.Done {
-		return nil
-	}
-	now := c.now().Unix()
-	if h.Since == 0 {
-		today := model.StatsDayOf(now)
-		h = history{Since: today - HistoryDays*model.DaySeconds, Before: math.MaxInt64, Whole: today + model.DaySeconds}
-	}
-	ids, err := c.store.StatsUncounted(h.Since, h.Before, now+1, historyBatch)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		p, err := c.store.GetPipeline(id)
-		if err == nil {
-			// the older ones of its day are not counted yet
-			h.Whole = min(h.Whole, model.StatsDayOf(p.Created)+model.DaySeconds)
-		} else if !errors.Is(err, types.ErrRecordNotExist) {
-			return err
-		}
-		if err := c.count(ctx, id); err != nil && !jobs.IsNotYet(err) {
-			return fmt.Errorf("count pipeline %d: %w", id, err)
-		}
-		h.Before = id
-	}
-	if h.Done = len(ids) < historyBatch; h.Done {
-		h.Whole = h.Since
-	}
-	value, err := json.Marshal(h)
-	if err != nil {
-		return err
-	}
-	if err := c.store.ServerConfigSet(historyKey, string(value)); err != nil {
-		return err
-	}
-	if !h.Done {
-		return jobs.NotYet(fmt.Errorf("counted down to pipeline %d", h.Before))
-	}
-	log.Info().Time("since", time.Unix(h.Since, 0)).Msg("stats: the history is counted")
-	return nil
 }

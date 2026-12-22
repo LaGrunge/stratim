@@ -32,7 +32,8 @@ import (
 //	@Description	pipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,
 //	@Description	are of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days
 //	@Description	alone, and those named prev of the 7 days before. The numbers of a week not all of which is counted
-//	@Description	yet are null. With If-None-Match and the ETag of a report that did not change, 304.
+//	@Description	yet are null. Medians and percentiles are within 1 %, or a second. With If-None-Match and the ETag
+//	@Description	of a report that did not change, 304.
 //	@Router			/v2/stats [get]
 //	@Produce		json
 //	@Success		200	{object}	view.StatsReport

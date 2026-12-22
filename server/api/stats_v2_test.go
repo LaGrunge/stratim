@@ -112,14 +112,17 @@ func newStatsEnv(t *testing.T) *eventsV2Env {
 
 func (env *eventsV2Env) countedSince(t *testing.T, day time.Time) {
 	t.Helper()
-	require.NoError(t, env.store.ServerConfigSet("stats-history", fmt.Sprintf(`{"whole":%d,"done":true}`, day.Unix())))
+	require.NoError(t, env.store.ServerConfigSet(model.StatsHistory, fmt.Sprintf(`{"since":%d,"whole":%d,"done":true}`, day.Unix(), day.Unix())))
 }
 
 func weekOf(from string, agentS, supersededS, runs, supersededRuns int64) view.StatsWeek {
 	return view.StatsWeek{From: from, AgentS: &agentS, SupersededS: &supersededS, Runs: &runs, SupersededRuns: &supersededRuns}
 }
 
-func TestStatsV2(t *testing.T) {
+// newCountedEnv has runs of today, of each of the last weeks, and of just before
+// the four of them, all counted since 2 November.
+func newCountedEnv(t *testing.T) *eventsV2Env {
+	t.Helper()
 	env := newStatsEnv(t)
 	env.countedSince(t, statsNow.AddDate(0, 0, -30).Truncate(24*time.Hour))
 	pull := func(number, title string, verdict int64) model.StatsPipeline {
@@ -144,9 +147,13 @@ func TestStatsV2(t *testing.T) {
 	}
 	slices.Reverse(runs) // the oldest is counted first
 	env.counted(t, runs...)
+	return env
+}
 
+func TestStatsV2(t *testing.T) {
+	env := newCountedEnv(t)
 	r := fetchJSON[view.StatsReport](t, env, "/api/v2/stats")
-	assert.Equal(t, view.StatsRange{From: "2026-11-04", To: "2026-12-01", CountedSince: "2026-11-02"}, r.StatsRange)
+	assert.Equal(t, view.StatsRange{From: "2026-11-04", To: "2026-12-01", CountedSince: "2026-11-02", HistoryFrom: "2026-11-02"}, r.StatsRange)
 	require.Len(t, r.Total.AgentS, 28)
 	assert.Equal(t, int64(10), r.Total.AgentS[0], "the first day")
 	assert.Equal(t, []int64{40, 50, 0, 0, 0, 40, 70, 50}, r.Total.AgentS[20:], "the last eight, up to yesterday")
@@ -220,6 +227,79 @@ func TestStatsV2(t *testing.T) {
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 }
 
+// How far the count of the pipelines from before the server counted them is.
+func TestStatsV2Counting(t *testing.T) {
+	env := newStatsEnv(t)
+	day := func(d int) int64 { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC).Unix() }
+	for name, tt := range map[string]struct {
+		progress string
+		want     view.StatsRange
+	}{
+		"not begun": {"", view.StatsRange{Counting: true, HistoryFrom: "2026-11-04"}},
+		"going": {
+			fmt.Sprintf(`{"since":%d,"before":7,"whole":%d}`, day(3), day(20)),
+			view.StatsRange{CountedSince: "2026-11-20", Counting: true, HistoryFrom: "2026-11-03"},
+		},
+		"done": {
+			fmt.Sprintf(`{"since":%d,"before":1,"whole":%d,"done":true}`, day(3), day(3)),
+			view.StatsRange{CountedSince: "2026-11-03", HistoryFrom: "2026-11-03"},
+		},
+	} {
+		if tt.progress == "" {
+			_ = env.store.ServerConfigDelete(model.StatsHistory)
+		} else {
+			require.NoError(t, env.store.ServerConfigSet(model.StatsHistory, tt.progress))
+		}
+		tt.want.From, tt.want.To = "2026-11-04", "2026-12-01"
+		assert.Equal(t, tt.want, fetchJSON[view.StatsReport](t, env, "/api/v2/stats").StatsRange, name)
+		assert.Equal(t, tt.want, fetchJSON[view.StatsSteps](t, env, "/api/v2/stats/steps?repo=me/mine&workflow=w").StatsRange, name)
+	}
+	resp := env.fetch(t, "/api/v2/stats")
+	defer resp.Body.Close()
+	var told map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&told))
+	assert.Contains(t, told, "counting", "told when false too")
+}
+
+// Other numbers of weeks: each ends yesterday, and tells the same of the days
+// they share.
+func TestStatsV2Days(t *testing.T) {
+	env := newCountedEnv(t)
+	r := fetchJSON[view.StatsReport](t, env, "/api/v2/stats?days=14")
+	assert.Equal(t, view.StatsRange{From: "2026-11-18", To: "2026-12-01", CountedSince: "2026-11-02", HistoryFrom: "2026-11-02"}, r.StatsRange)
+	assert.Equal(t, []int64{0, 0, 0, 0, 0, 0, 40, 50, 0, 0, 0, 40, 70, 50}, r.Total.AgentS)
+	require.Len(t, r.Workflows, 1, "docs ran before")
+	require.Len(t, r.Workflows[0].P50DayS, 14)
+	assert.Equal(t, int64(40), *r.Workflows[0].P50DayS[6])
+	assert.Equal(t, int64(40), *r.Workflows[0].P50PrevS)
+	assert.Equal(t, []view.StatsWeek{weekOf("2026-11-18", 40, 0, 1, 0), weekOf("2026-11-25", 210, 30, 5, 1)}, r.Repos[0].Weeks)
+	assert.Equal(t, view.StatsRed{Count: 1, Of: 2, PrevCount: new(int64(1)), PrevOf: new(int64(1))}, r.Repos[0].Red)
+
+	r = fetchJSON[view.StatsReport](t, env, "/api/v2/stats?days=84")
+	assert.Equal(t, "2026-09-09", r.From)
+	require.Len(t, r.Total.AgentS, 84)
+	assert.Equal(t, int64(50), r.Total.AgentS[83], "yesterday")
+	assert.Equal(t, int64(1000000), r.Total.AgentS[84-29])
+	require.Len(t, r.Repos[0].Weeks, 12)
+	for i, w := range r.Repos[0].Weeks {
+		assert.Equal(t, time.Date(2026, 9, 9+7*i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly), w.From)
+		assert.Equal(t, i >= 8, w.Runs != nil, "counted since the 2nd of November: %s", w.From)
+	}
+	assert.Equal(t, weekOf("2026-11-25", 210, 30, 5, 1), r.Repos[0].Weeks[11])
+	for _, w := range r.Workflows {
+		if w.Name == "build" {
+			assert.Equal(t, int64(40), *w.P50PrevS)
+		}
+	}
+
+	// the first day of the range is of it, the one before is not
+	env = newStatsEnv(t)
+	env.counted(t, statsRun{env.mine, 15, "w", 7, model.StatsPipeline{Event: model.EventCron}, nil}, statsRun{env.mine, 14, "w", 5, model.StatsPipeline{Event: model.EventCron}, nil},
+		statsRun{env.mine, 85, "w", 11, model.StatsPipeline{Event: model.EventCron}, nil}, statsRun{env.mine, 84, "w", 3, model.StatsPipeline{Event: model.EventCron}, nil})
+	assert.Equal(t, int64(5), fetchJSON[view.StatsReport](t, env, "/api/v2/stats?days=14").Total.AgentS[0])
+	assert.Equal(t, int64(3), fetchJSON[view.StatsReport](t, env, "/api/v2/stats?days=84").Total.AgentS[0])
+}
+
 // The time of a repo the user may not read is told neither by its name nor in
 // a sum, whoever asks.
 func TestStatsV2Access(t *testing.T) {
@@ -267,7 +347,6 @@ func TestStatsV2Invalid(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, path)
 		assert.Equal(t, param, e.Param, path)
 	}
-	assert.Len(t, fetchJSON[view.StatsReport](t, env, "/api/v2/stats?days=84").Total.AgentS, 84)
 }
 
 // The weeks are compared only once both were counted whole.
@@ -300,6 +379,61 @@ func TestStatsV2Slowed(t *testing.T) {
 	assert.Equal(t, "test", r.SlowedMost.Step)
 	assert.Equal(t, r.SlowedMost.P50S, r.SlowedMost.StepP50S)
 	assert.Equal(t, r.SlowedMost.P50PrevS, *r.SlowedMost.StepP50PrevS)
+}
+
+// A workflow is told to have slowed by enough only: at each bound it is, just
+// below it another is, that grew by less.
+func TestStatsV2SlowedBounds(t *testing.T) {
+	type workflow struct {
+		before, now         int64 // seconds of each run
+		runsBefore, runsNow int64
+		earlier             int64 // seconds, two weeks before
+	}
+	enough := workflow{before: 3000, now: 3300, runsBefore: 5, runsNow: 5, earlier: 5000} // in all 36500 seconds
+	for name, tt := range map[string]struct {
+		at, below workflow
+	}{
+		"the runs of the last week":   {workflow{1000, 9000, 5, 5, 0}, workflow{1000, 9000, 5, 4, 40000}},
+		"the runs of the week before": {workflow{1000, 9000, 5, 5, 0}, workflow{1000, 9000, 4, 5, 40000}},
+		"the time in all":             {workflow{100, 200, 5, 5, 34500}, workflow{100, 200, 5, 5, 34499}},
+		"the seconds it grew by":      {workflow{10, 20, 5, 5, 40000}, workflow{10, 19, 5, 5, 40000}},
+		"a workflow that took none":   {workflow{1, 12, 5, 5, 40000}, workflow{0, 12, 5, 5, 40000}},
+	} {
+		slowed := func(w workflow) string {
+			env := newStatsEnv(t)
+			env.countedSince(t, statsNow.AddDate(0, 0, -30).Truncate(24*time.Hour))
+			cron := model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}
+			var runs []statsRun
+			for name, w := range map[string]workflow{"other": enough, "it": w} {
+				for range w.runsBefore {
+					runs = append(runs, statsRun{env.mine, 14, name, w.before, cron, nil})
+				}
+				for range w.runsNow {
+					runs = append(runs, statsRun{env.mine, 7, name, w.now, cron, nil})
+				}
+				runs = append(runs, statsRun{env.mine, 15, name, w.earlier, cron, nil})
+			}
+			env.counted(t, runs...)
+			r := fetchJSON[view.StatsReport](t, env, "/api/v2/stats")
+			require.NotNil(t, r.SlowedMost, name)
+			return r.SlowedMost.Workflow
+		}
+		assert.Equal(t, "it", slowed(tt.at), name)
+		assert.Equal(t, "other", slowed(tt.below), name)
+	}
+
+	// the part it grew by: buckets of 2 %, two of them below the bound
+	for now, told := range map[int64]bool{10400: false, 10630: true} {
+		env := newStatsEnv(t)
+		env.countedSince(t, statsNow.AddDate(0, 0, -30).Truncate(24*time.Hour))
+		var runs []statsRun
+		for range 5 {
+			cron := model.StatsPipeline{Event: model.EventCron, VerdictS: model.StatsNoVerdict}
+			runs = append(runs, statsRun{env.mine, 14, "it", 10000, cron, nil}, statsRun{env.mine, 7, "it", now, cron, nil})
+		}
+		env.counted(t, runs...)
+		assert.Equal(t, told, fetchJSON[view.StatsReport](t, env, "/api/v2/stats").SlowedMost != nil, "%d", now)
+	}
 }
 
 // The step told is the one whose median grew by the most seconds, one that

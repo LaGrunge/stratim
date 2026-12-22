@@ -6169,7 +6169,7 @@ const docTemplate = `{
         },
         "/v2/stats": {
             "get": {
-                "description": "The time on agents of the repos given, or of the user's repos (20 at most), by whole UTC days up to\nyesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long\npushes and pull requests waited for their outcome; the red pushes to the default branch; and what the\npipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A\npipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,\nare of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days\nalone, and those named prev of the 7 days before. The numbers of a week not all of which is counted\nyet are null. With If-None-Match and the ETag of a report that did not change, 304.",
+                "description": "The time on agents of the repos given, or of the user's repos (20 at most), by whole UTC days up to\nyesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long\npushes and pull requests waited for their outcome; the red pushes to the default branch; and what the\npipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A\npipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,\nare of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days\nalone, and those named prev of the 7 days before. The numbers of a week not all of which is counted\nyet are null. Medians and percentiles are within 1 %, or a second. With If-None-Match and the ETag\nof a report that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -10059,6 +10059,10 @@ const docTemplate = `{
                     "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day is yet.",
                     "type": "string"
                 },
+                "counting": {
+                    "description": "Counting tells that those from before the server counted them still are\ncounted, or are to be: down to HistoryFrom.",
+                    "type": "boolean"
+                },
                 "events": {
                     "type": "array",
                     "items": {
@@ -10066,6 +10070,10 @@ const docTemplate = `{
                     }
                 },
                 "from": {
+                    "type": "string"
+                },
+                "history_from": {
+                    "description": "HistoryFrom is the first day that is counted at all.",
                     "type": "string"
                 },
                 "pulls": {
@@ -10185,7 +10193,15 @@ const docTemplate = `{
                     "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day is yet.",
                     "type": "string"
                 },
+                "counting": {
+                    "description": "Counting tells that those from before the server counted them still are\ncounted, or are to be: down to HistoryFrom.",
+                    "type": "boolean"
+                },
                 "from": {
+                    "type": "string"
+                },
+                "history_from": {
+                    "description": "HistoryFrom is the first day that is counted at all.",
                     "type": "string"
                 },
                 "repo_id": {
