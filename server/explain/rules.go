@@ -437,10 +437,17 @@ func goTest(in *Input) *Cause {
 		title += ": " + strings.Replace(first.Message, "Received unexpected error: ", "", 1)
 	}
 	at, _ := slices.BinarySearchFunc(in.Lines, first.Line, func(l Line, n int) int { return l.N - n })
+	said := goSaidAt(in, at, first.Message)
 	var excerpt []Line
 	for i := at; i < len(in.Lines) && len(excerpt) < maxExcerptLines; i++ {
 		t := in.Lines[i].Text
 		if i > at {
+			if i < said {
+				continue // what the test logged before it failed
+			}
+			if said > at && t != "" && t[0] != ' ' && t[0] != '\t' && !goResult(t) {
+				continue // not of the test, whose output is indented
+			}
 			if strings.HasPrefix(t, "{") || strings.TrimSpace(t) == "" {
 				continue // of the log of a server the tests run
 			}
@@ -454,6 +461,21 @@ func goTest(in *Input) *Cause {
 		excerpt = append(excerpt, in.Lines[i])
 	}
 	return &Cause{Title: title, Line: first.Line, Confidence: High, Excerpt: excerpt}
+}
+
+// goSaidAt is the index of the line after at the message of a test starts at,
+// "a_test.go:12: …", or at if none does before the next result.
+func goSaidAt(in *Input, at int, message string) int {
+	place, _, _ := strings.Cut(message, ": ")
+	if !strings.Contains(place, ".go:") {
+		return at
+	}
+	for i := at + 1; i < len(in.Lines) && !goResult(in.Lines[i].Text); i++ {
+		if strings.HasPrefix(strings.TrimSpace(in.Lines[i].Text), place+":") {
+			return i
+		}
+	}
+	return at
 }
 
 // goResult tells a line of go test about another test, or a package.

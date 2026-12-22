@@ -159,6 +159,8 @@ type goBlock struct {
 	until int
 	// example is the output of an example: not indented
 	example bool
+	// testify is a block of testify, of parts with a label
+	testify bool
 	// taking tells that the lines now are of the message
 	taking bool
 	lines  int
@@ -655,7 +657,7 @@ func looksLikeAssertion(s []byte) bool {
 }
 
 // blockLine reads a line of a message of more than one: of testify, the
-// part Error; else the first lines.
+// parts Error and Messages; else the first lines.
 func (r *goRun) blockLine(text []byte) bool {
 	b := &r.block
 	if !b.example && text[0] != ' ' && text[0] != '\t' {
@@ -666,15 +668,20 @@ func (r *goRun) blockLine(text []byte) bool {
 	if labeled && !b.example {
 		switch string(label) {
 		case "Error Trace":
-			b.taking, b.lines = false, 1
+			b.testify, b.taking, b.lines = true, false, 1
 			return true
 		case "Error":
 			b.taking, b.lines = true, 1
-			b.rank = max(b.rank, rankLikely)
+			b.rank = rankError // surer than a line logged that has a word of an assertion
 			b.add(bytes.TrimSpace(rest))
 			return true
-		case "Test", "Messages", "Diff":
-			r.endBlock()
+		case "Messages":
+			b.taking, b.lines = true, 1
+			b.text = append(b.text, ':')
+			b.add(bytes.TrimSpace(rest))
+			return true
+		case "Test", "Diff":
+			b.taking, b.lines = false, 1
 			return true
 		}
 	}
@@ -684,7 +691,11 @@ func (r *goRun) blockLine(text []byte) bool {
 	b.taking = true
 	b.lines++
 	b.add(s)
-	if b.lines >= goMessageLines {
+	switch {
+	case b.lines < goMessageLines:
+	case b.testify:
+		b.taking = false // the part Messages may follow
+	default:
 		r.endBlock()
 	}
 	return true
