@@ -29,7 +29,8 @@ import (
 //	@Description	The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps
 //	@Description	them, read from their forges in the background, each with the newest pipeline on its head commit and
 //	@Description	the bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the
-//	@Description	longest waiting first. author keeps those of one forge login; the counts are of all. A repo whose pull
+//	@Description	longest waiting first. author keeps those of one forge login, number those with one of the numbers; the
+//	@Description	counts are of all. A repo whose pull
 //	@Description	requests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of
 //	@Description	a list that did not change, 304: synced_at alone does not change it.
 //	@Router			/v2/pulls [get]
@@ -43,9 +44,19 @@ import (
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
 //	@Param			author			query	string	false	"the forge login of an author"
+//	@Param			number			query	string	false	"the numbers of the pull requests to list, 100 at most; may repeat or be separated by commas"
 func PullsV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		list, err := views.Pulls(c, v2Access(c), view.PullQuery{Repos: queryList(c, "repo"), Author: c.Query("author")})
+		query := view.PullQuery{Repos: queryList(c, "repo"), Author: c.Query("author")}
+		for _, s := range queryList(c, "number") {
+			number, err := strconv.ParseInt(s, 10, 64)
+			if err != nil || number <= 0 {
+				abortV2f(c, view.Invalid, "number: want the numbers of pull requests")
+				return
+			}
+			query.Numbers = append(query.Numbers, number)
+		}
+		list, err := views.Pulls(c, v2Access(c), query)
 		if err != nil {
 			writeV2Error(c, err)
 			return

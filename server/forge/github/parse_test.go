@@ -19,10 +19,12 @@ import (
 	"bytes"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/github/fixtures"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -33,7 +35,6 @@ const (
 	hookEvent   = "X-GitHub-Event"
 	hookDeploy  = "deployment"
 	hookPush    = "push"
-	hookPull    = "pull_request"
 	hookRelease = "release"
 )
 
@@ -507,4 +508,44 @@ func TestParseHook(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestPullRequestHook: every webhook of a pull request tells all of it,
+// whatever happened to it; a webhook of anything else tells none.
+func TestPullRequestHook(t *testing.T) {
+	c := new(client)
+	for name, tt := range map[string]struct {
+		payload string
+		state   model.PullState
+	}{
+		"opened":           {fixtures.HookPullRequest, model.PullOpen},
+		"edited":           {fixtures.HookPullRequestEdited, model.PullOpen},
+		"labeled":          {fixtures.HookPullRequestLabelAdded, model.PullOpen},
+		"review requested": {fixtures.HookPullRequestReviewRequested, model.PullOpen},
+		"reopened":         {fixtures.HookPullRequestReopened, model.PullOpen},
+		"closed":           {fixtures.HookPullRequestClosed, model.PullClosed},
+		"merged":           {fixtures.HookPullRequestMerged, model.PullMerged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hook, err := c.PullRequestHook(testHookRequest([]byte(tt.payload), hookPull))
+			require.NoError(t, err)
+			require.NotNil(t, hook)
+			require.NotNil(t, hook.Pull)
+			assert.Equal(t, string(hook.Pull.Index), strconv.FormatInt(hook.Number, 10))
+			assert.Equal(t, tt.state, hook.Pull.State)
+			assert.NotEmpty(t, hook.Pull.HeadSHA)
+			if name != "opened" { // its fixture has neither
+				assert.NotEmpty(t, hook.Pull.BaseRepoID)
+				assert.NotZero(t, hook.Pull.UpdatedAt)
+			}
+			assert.Equal(t, tt.state == model.PullMerged, hook.Pull.MergedAt != 0)
+			assert.False(t, hook.Pull.Partial)
+		})
+	}
+	hook, err := c.PullRequestHook(testHookRequest([]byte(fixtures.HookPush), hookPush))
+	assert.NoError(t, err)
+	assert.Nil(t, hook)
+	hook, err = c.PullRequestHook(testHookRequest([]byte("{}"), hookPull))
+	assert.Error(t, err)
+	assert.Nil(t, hook)
 }

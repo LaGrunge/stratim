@@ -111,7 +111,7 @@ describe('snapshots', () => {
 describe('rollups', () => {
   const ev = (type: string) => ({ type }) as PipelineEvent;
 
-  it('reads the pull requests and heads again once per window, on events that move them', () => {
+  it('reads the details of pull requests and the heads again once per window, on events that move them', () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
     const timers: (() => void)[] = [];
@@ -122,7 +122,7 @@ describe('rollups', () => {
     r.apply([ev('pipeline.finished')]);
     expect(timers).toHaveLength(1);
     timers[0]!();
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey?.[0])).toEqual(['pulls', 'pull', 'heads']);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey?.[0])).toEqual(['pull', 'heads']);
     r.apply([ev('pipeline.created')]);
     expect(timers).toHaveLength(2);
   });

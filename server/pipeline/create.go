@@ -103,7 +103,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		log.Debug().Str("repo", repo.FullName).Err(configFetchErr).Msgf("cannot find config '%s' in '%s' with user: '%s'", repo.Config, pipeline.Ref, repoUser.Login)
 		// no config changes no crons: a forge answers so for a token that
 		// lost access too
-		if err := _store.DeletePipeline(pipeline); err != nil {
+		if err := Delete(_store, repo, pipeline); err != nil {
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete pipeline without config")
 		}
 
@@ -154,7 +154,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 
 	if len(pipelineItems) == 0 {
 		log.Debug().Str("repo", repo.FullName).Msg(ErrFiltered.Error())
-		if err := _store.DeletePipeline(pipeline); err != nil {
+		if err := Delete(_store, repo, pipeline); err != nil {
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete empty pipeline")
 		}
 

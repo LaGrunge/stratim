@@ -18,6 +18,8 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -80,6 +83,13 @@ func readsKept(statements []string) []string {
 	return found
 }
 
+// observeHead tells the change of a pipeline as the scheduler does (cmd/server):
+// the CI of its pull request is written before its event.
+func (env *eventsV2Env) observeHead(repo *model.Repo, p *model.Pipeline) {
+	pulls.NewHeadObserver(pulls.NewWriter(env.store, env.hub, nil)).Observe(repo, p)
+	env.hub.Observe(repo, p)
+}
+
 func TestBoardV2PullsGate(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
@@ -110,7 +120,7 @@ func TestBoardV2PullsGate(t *testing.T) {
 	pending := pullPipeline("11", "c9", model.StatusPending)
 	pending.Created, pending.Started, pending.Finished = time.Now().Unix(), 0, 0
 	p := env.makePipeline(t, env.mine, pending, wf{"build", model.StatusPending})
-	env.hub.Observe(env.mine, p)
+	env.observeHead(env.mine, p)
 	head := env.hub.Head()
 	require.Eventually(t, func() bool {
 		list := fetchJSON[view.PullList](t, env, path)
@@ -156,10 +166,10 @@ func TestBoardV2HeadsGate(t *testing.T) {
 
 	// a new push comes and is green: pipeline.created and pipeline.finished
 	green := push(model.StatusPending, time.Now().Unix())
-	env.hub.Observe(env.mine, green)
+	env.observeHead(env.mine, green)
 	green.Status = model.StatusSuccess
 	require.NoError(t, env.store.UpdatePipeline(green))
-	env.hub.Observe(env.mine, green)
+	env.observeHead(env.mine, green)
 	head := env.hub.Head()
 	require.Eventually(t, func() bool {
 		list := fetchJSON[view.HeadList](t, env, path)
@@ -203,4 +213,23 @@ func TestReposV2PermissionsAtOnce(t *testing.T) {
 		}
 	}
 	assert.Len(t, perms, 1, "one read of the permissions: %v", perms)
+}
+
+// TestPullsV2Numbers: a list asked for by number tells of those only, with the
+// counts of all; one of them that is not open is left out.
+func TestPullsV2Numbers(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.seedPulls(t)
+	env.withBoard(t)
+	path := "/api/v2/pulls?repo=me/mine"
+	all := env.pulls(t, path)
+	require.Len(t, all.Items, 3)
+	some := fetchJSON[view.PullList](t, env, fmt.Sprintf("%s&number=%d,404&number=%d", path, all.Items[2].Number, all.Items[0].Number))
+	assert.Equal(t, []view.PullView{all.Items[0], all.Items[2]}, some.Items)
+	assert.Equal(t, all.Counts, some.Counts)
+	for _, bad := range []string{"x", "0", "-1", strings.Repeat("7,", view.MaxPullNumbers+1)} {
+		resp := env.fetch(t, path+"&number="+bad)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, bad)
+	}
 }

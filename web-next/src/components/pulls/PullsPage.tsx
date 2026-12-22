@@ -21,7 +21,7 @@ import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, use
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { pullsEvery, q } from '../../lib/api/client';
+import { pullsLeft, q } from '../../lib/api/client';
 import type { PullList } from '../../lib/api/types';
 import { useClock, useListCursor, useMe, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
 import { causeLink, pullLink } from '../../lib/links';
@@ -70,8 +70,7 @@ export function PullsPage() {
   const search = route.useSearch();
   const navigate = useNavigate();
   const repo = useChosenScope() ?? askedRepos();
-  const refetchInterval = ({ state }: { state: { data?: PullList } }) => pullsEvery(state.data);
-  const scopeQ = useQuery({ ...q.pulls({ repo }), refetchInterval });
+  const scopeQ = useQuery({ ...q.pulls({ repo }), refetchInterval: pullsLeft });
   const inScope = scopeQ.data;
   useKeep(
     q.pulls({ repo }).queryKey,
@@ -80,8 +79,12 @@ export function PullsPage() {
   );
   // a link may name a repository that is not in scope: asked for by itself
   const outside = isOutside(search.repo, repo, inScope);
-  const outsideQ = useQuery({ ...q.pulls({ repo: [search.repo ?? ''] }), refetchInterval, enabled: outside });
-  // a merge or a new title makes no event, and is often why the user was away
+  const outsideQ = useQuery({
+    ...q.pulls({ repo: [search.repo ?? ''] }),
+    refetchInterval: pullsLeft,
+    enabled: outside,
+  });
+  // what the events of a stream that slept did not tell is often why the user was away
   useRereadOnReturn(scopeQ);
   useRereadOnReturn(outsideQ, outside);
   const pullsQ = outside ? outsideQ : scopeQ;

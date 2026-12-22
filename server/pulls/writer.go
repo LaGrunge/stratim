@@ -15,33 +15,35 @@
 package pulls
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"time"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// applyTries is how often a write that lost to another is made again on the
-// row the other left.
-const applyTries = 5
-
-// errContended is a row written by others each time.
-var errContended = errors.New("the pull request is written by others at once")
-
 // Writer writes the pull requests kept: the one way their rows are, so that
 // every write is told.
 type Writer struct {
 	store store.PullStore
-	// changed is told the repo of each row written
+	// hub is given an event of each pull request that changed, nil for none
+	hub *events.Hub
+	// changed is told the repo of what changed with no event
 	changed func(repoID int64)
+	now     func() time.Time
 	// read is the read whose writes they are, as store.PullSyncBegin numbered
 	// it, 0 for none
 	read int64
+	// settle is the last step of every write, what follows from the whole row,
+	// its CI too; nil for none. As the change of Apply it may be called again.
+	settle func(*model.Pull) bool
 }
 
 // during is the Writer of a read: types.ErrPullReadOver once a later one of
@@ -52,56 +54,73 @@ func (w *Writer) during(read int64) *Writer {
 	return &of
 }
 
-// NewWriter makes a Writer that tells changed the repo of each row written;
-// nobody if nil.
-func NewWriter(st store.PullStore, changed func(repoID int64)) *Writer {
-	return &Writer{store: st, changed: changed}
+// NewWriter makes a Writer. It gives hub an event of each pull request that
+// changed, and tells changed the repo of what changed with no event: how far
+// its rows follow the forge. Either may be nil.
+func NewWriter(st store.PullStore, hub *events.Hub, changed func(repoID int64)) *Writer {
+	return &Writer{store: st, hub: hub, changed: changed, now: time.Now}
 }
 
 // Apply has change change the pull request of the repo with the number and
-// writes the row if change tells it did. The row is as it was read, nil for one
-// not read: change is given a new one (Rev 0) if none is stored. It is called
-// again, on the row as it is then, when another wrote it meanwhile. False
-// when nothing was written, as for a repo that is gone.
+// writes the row if change tells it did, or if the CI of its head is another
+// than the row has: false when nothing was written, as for a repo that is gone.
+//
+// A new row (Rev 0) is stored only if change tells it did. The row given
+// is the one read, nil for one not read: when change tells it would change nothing
+// of it, the store is not asked. Else change is called in the transaction of
+// the write, on the row as the write before left it; it may be called again,
+// and must not use the store. What it knows is to be of the row's time: a
+// change made of what the forge told refuses what is older than the row, as
+// merge does.
 func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change func(*model.Pull) bool) (bool, error) {
-	for range applyTries {
-		if row == nil {
-			var err error
-			if row, err = w.find(repo.ID, number); err != nil {
-				return false, err
-			}
-			if row == nil {
-				row = &model.Pull{RepoID: repo.ID, Number: number}
-			}
-		}
-		next := *row
-		if !change(&next) {
+	if row != nil {
+		if next := *row; !change(&next) {
 			return false, nil
 		}
-		saved, err := w.store.PullSave(repo, &next, w.read)
-		if err != nil {
-			return false, err
-		}
-		if saved {
-			w.tell(repo.ID)
-			return true, nil
-		}
-		if row.Rev == 0 {
-			// stored by another meanwhile, or of a repo that is gone
-			if found, err := w.find(repo.ID, number); err != nil || found == nil {
-				return false, err
-			}
-		}
-		row = nil
 	}
-	return false, fmt.Errorf("pull request %d of repo %d: %w", number, repo.ID, errContended)
+	was, is, err := w.store.PullApply(repo, number, w.read, change, w.settle)
+	if err != nil {
+		return false, fmt.Errorf("pull request %d of repo %d: %w", number, repo.ID, err)
+	}
+	if is == nil {
+		return false, nil
+	}
+	if shown(was, is) {
+		w.updated(repo, is.Number, string(is.State))
+	} else {
+		w.tell(repo.ID)
+	}
+	return true, nil
 }
 
-// Delete forgets the row of the repo as it was read, unless it was written meanwhile.
+// shown tells whether anything one looking at the pull request sees changed
+// that no other event tells: not when it was read, nor what is only counted
+// with, nor how far its head pipeline is, whose own events tell that, but for
+// its approval, which has none.
+func shown(was, is *model.Pull) bool {
+	seen := func(p *model.Pull) model.Pull {
+		s := *p
+		s.ID, s.Rev, s.SyncedAt, s.UnlistedAt = 0, 0, 0, 0
+		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt = 0, 0, 0
+		s.Mergeable, s.MergeState = "", ""
+		if s.HeadStatus != model.StatusBlocked {
+			s.HeadStatus = ""
+		}
+		return s
+	}
+	return was.Rev == 0 || !reflect.DeepEqual(seen(was), seen(is))
+}
+
+// StateGone is the state an event tells of a pull request that is forgotten:
+// it is not open, and its forge does not tell how it ended.
+const StateGone = "unknown"
+
+// Delete forgets the row of the repo, unless its forge told of it since it was
+// read.
 func (w *Writer) Delete(repo *model.Repo, row *model.Pull) error {
 	deleted, err := w.store.PullDelete(repo, row, w.read)
 	if deleted {
-		w.tell(row.RepoID)
+		w.updated(repo, row.Number, StateGone)
 	}
 	return err
 }
@@ -113,6 +132,15 @@ func (w *Writer) find(repoID, number int64) (*model.Pull, error) {
 		return nil, nil
 	}
 	return row, err
+}
+
+// updated tells that a pull request changed, after its row did.
+func (w *Writer) updated(repo *model.Repo, number int64, state string) {
+	if w.hub == nil {
+		w.tell(repo.ID)
+		return
+	}
+	w.hub.Append(events.PullChanged(repo, number, state, w.now()))
 }
 
 func (w *Writer) tell(repoID int64) {
@@ -143,13 +171,16 @@ func proves(ask *model.PullAsk, told *forge_types.PullRequest) bool {
 }
 
 // merge is the change of a row to what a forge told of it at now. What is
-// older than the row, by the forge's clock, changes nothing.
+// older than the row, by the forge's clock, changes nothing. A new head is a
+// push of the author, no earlier than it was; whether it merges is not known
+// then, nor with another base.
 func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool {
 	return func(row *model.Pull) bool {
 		if row.Rev != 0 && told.UpdatedAt != 0 && told.UpdatedAt < row.ForgeUpdatedAt {
 			return false
 		}
 		changed := row.Rev == 0
+		head, base := row.HeadSHA, row.BaseRef
 		text := func(at *string, told string, partial bool) {
 			if partial && told == "" || *at == told {
 				return
@@ -181,11 +212,29 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 		if row.Draft != told.Draft && (!told.Partial || told.HeadSHA != "" || told.Author != "") {
 			row.Draft, changed = told.Draft, true
 		}
+		switch {
+		case row.Rev == 0:
+			row.LastPushAt, row.LastAuthorAt = row.CreatedAt, row.CreatedAt
+		case head != "" && head != row.HeadSHA:
+			at := cmp.Or(told.UpdatedAt, now.Unix())
+			row.LastPushAt, row.LastAuthorAt = max(row.LastPushAt, at), max(row.LastAuthorAt, at)
+		}
+		if head != row.HeadSHA || base != row.BaseRef {
+			unmergeable(row)
+		}
 		if changed {
 			row.SyncedAt = now.Unix()
 		}
 		return changed
 	}
+}
+
+// unmergeable makes it unknown whether the row merges, as after a push to its
+// head or its base. It tells whether it was known.
+func unmergeable(row *model.Pull) bool {
+	known := row.Mergeable != model.PullMergeableUnknown || row.MergeState != model.PullMergeStateUnknown
+	row.Mergeable, row.MergeState = model.PullMergeableUnknown, model.PullMergeStateUnknown
+	return known
 }
 
 // unlisted is the change of an open row the last list left out: listed or

@@ -467,15 +467,27 @@ type PullStore interface {
 	PullFind(repoID, number int64) (*model.Pull, error)
 	// PullsOpen gives the open pull requests of the repo, by number.
 	PullsOpen(repoID int64) ([]*model.Pull, error)
-	// PullSave stores a pull request of the repo not stored yet (Rev 0), or
-	// writes over the row as it was read: false, with nothing written, when
-	// the row was written or stored meanwhile, or the repo is gone or of
-	// another repo of the forge now. A write of a read of the repo, read as
-	// PullSyncBegin numbered it, is types.ErrPullReadOver once a later one
-	// began; read is 0 for a write of none.
-	PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
-	// PullDelete deletes the row as it was read: false when it was written
-	// meanwhile. The read is as of PullSave.
+	// PullApply has change change the pull request of the repo with the
+	// number and writes it, with the CI of its head as the pipelines are then:
+	// when change tells it did, or, of one stored, its CI is another than it
+	// has. One not stored yet has Rev 0, and is stored only if change tells it
+	// did. It is all one transaction, the writes of a repo one after another:
+	// change is given the row as the write before left it, may be called again,
+	// and must not use the store. Of a read, unless 0, as PullSyncBegin numbered
+	// it, it is types.ErrPullReadOver once a later one of the repo began. It
+	// gives the row as it was and as it is; nil when nothing was written, as
+	// for a repo that is gone or is of another repo of the forge now.
+	//
+	// Then settle, unless nil, is called on the whole row, its CI too,
+	// for what follows from it, also when nothing else changed: it tells whether
+	// it changed the row, and is held to the same.
+	PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error)
+	// PullsBasePushed takes a push to the branch: of the open pull requests of
+	// the repo into it, whether they merge is unknown then. It counts those of
+	// which it was known.
+	PullsBasePushed(repo *model.Repo, branch string) (int64, error)
+	// PullDelete deletes the row, unless its forge told of it anew since it was
+	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
 	// PullSyncBegin counts a read of the pull requests of the repo that
 	// begins, and tells how they stand: no earlier one writes anything

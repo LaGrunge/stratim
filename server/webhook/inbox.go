@@ -37,6 +37,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
@@ -117,22 +118,33 @@ type Options struct {
 	Now func() time.Time
 	// ForgeOf gives the forge of a repo; the server's forges if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)
-	// PullChanged is told the pull request a webhook came of, as it told of
-	// it, the number 0 if it is not known: it may have changed.
-	PullChanged func(model.PullAsk)
+	// Pulls is told what webhooks tell of the pull requests; nobody if nil.
+	Pulls Pulls
+}
+
+// Pulls takes what webhooks tell of the pull requests of a repo.
+type Pulls interface {
+	// Hooked is told what a webhook tells of one.
+	Hooked(*model.Repo, *types.PullRequestHook)
+	// Changed is told the one a webhook came of, as it told of it, the number
+	// 0 if it is not known, of a forge that does not tell more: it may have
+	// changed.
+	Changed(model.PullAsk)
+	// BasePushed is told a branch that was pushed to.
+	BasePushed(repo *model.Repo, branch string)
 }
 
 // Inbox keeps the webhooks taken and makes pipelines of them.
 type Inbox struct {
-	store       store.Store
-	end         pipeline.WorkflowEnd
-	workers     int
-	poll        time.Duration
-	drain       time.Duration
-	now         func() time.Time
-	forgeOf     func(*model.Repo) (forge.Forge, error)
-	pullChanged func(model.PullAsk)
-	kick        chan struct{}
+	store   store.Store
+	end     pipeline.WorkflowEnd
+	workers int
+	poll    time.Duration
+	drain   time.Duration
+	now     func() time.Time
+	forgeOf func(*model.Repo) (forge.Forge, error)
+	pulls   Pulls
+	kick    chan struct{}
 
 	mu   sync.Mutex
 	busy map[int64]bool // the repos a delivery of is processed
@@ -153,18 +165,18 @@ type lateKey struct {
 // New makes an Inbox on s; the pipelines it creates end through end.
 func New(s store.Store, end pipeline.WorkflowEnd, opts Options) *Inbox {
 	in := &Inbox{
-		store:       s,
-		end:         end,
-		workers:     opts.Workers,
-		poll:        opts.Poll,
-		drain:       drainTimeout,
-		now:         opts.Now,
-		forgeOf:     opts.ForgeOf,
-		pullChanged: opts.PullChanged,
-		kick:        make(chan struct{}, 1),
-		busy:        make(map[int64]bool),
-		late:        make(map[lateKey]time.Time),
-		arrived:     make(map[int64]time.Time),
+		store:   s,
+		end:     end,
+		workers: opts.Workers,
+		poll:    opts.Poll,
+		drain:   drainTimeout,
+		now:     opts.Now,
+		forgeOf: opts.ForgeOf,
+		pulls:   opts.Pulls,
+		kick:    make(chan struct{}, 1),
+		busy:    make(map[int64]bool),
+		late:    make(map[lateKey]time.Time),
+		arrived: make(map[int64]time.Time),
 	}
 	if in.forgeOf == nil {
 		in.forgeOf = func(repo *model.Repo) (forge.Forge, error) {
