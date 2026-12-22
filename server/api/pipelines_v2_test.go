@@ -726,3 +726,43 @@ func TestPipelinesV2NumberEventAuthor(t *testing.T) {
 		assert.Equal(t, param, e.Param, query)
 	}
 }
+
+// TestPipelinesV2Branch: branch is the whole name the forge tells, and
+// branch_contains a part of the one worked on, over the pages too.
+func TestPipelinesV2Branch(t *testing.T) {
+	env := newEventsV2Env(t)
+	create := func(event model.WebhookEvent, branch, refspec string) int64 {
+		p := &model.Pipeline{RepoID: env.mine.ID, Event: event, Branch: branch, Refspec: refspec, Status: model.StatusSuccess}
+		if refspec != "" {
+			p.Ref = "refs/pull/7/head"
+		}
+		require.NoError(t, env.store.CreatePipeline(p))
+		return p.ID
+	}
+	push := create(model.EventPush, "Fix-join", "")
+	main := create(model.EventPush, "main", "")
+	pr := create(model.EventPull, "main", "Fix-join:main")
+
+	ids := func(query string) []int64 {
+		out := []int64{}
+		for cursor := ""; ; {
+			page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&limit=1&cursor="+cursor+"&"+query)
+			for _, item := range page.Items {
+				out = append(out, item.ID)
+			}
+			if cursor = page.NextCursor; cursor == "" {
+				return out
+			}
+		}
+	}
+	assert.Equal(t, []int64{pr, main}, ids("branch=main"), "the pull requests into it too, as the forge tells")
+	assert.Equal(t, []int64{push}, ids("branch=Fix-join"))
+	assert.Empty(t, ids("branch=join"), "the whole name")
+	assert.Equal(t, []int64{pr, push}, ids("branch_contains=+JOIN+"))
+	assert.Equal(t, []int64{main}, ids("branch_contains=main"))
+	assert.Empty(t, ids("branch_contains=nosuch"))
+
+	resp := env.fetch(t, "/api/v2/pipelines?repo=me/mine&branch_contains="+strings.Repeat("a", 256))
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}

@@ -25,6 +25,9 @@
     flex: none;
   }
   .segs button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     padding: 0 10px;
     border-radius: 6px;
     color: var(--ink2);

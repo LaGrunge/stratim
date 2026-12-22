@@ -15,20 +15,20 @@
 // Stats: how much agent time the pipelines took, where it went, and whether
 // the waits get better. By whole days up to yesterday, so no event of the
 // stream has it read again.
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { moveRow } from '../../lib/focus';
 import { useShortcuts } from '../../lib/hooks';
-import { useLive } from '../../lib/live/useLive';
 import { readStats } from '../../lib/model/stats';
-import { DEFAULT_DAYS, type StatsSearch } from '../../lib/model/statsQuery';
-import { mark, markPainted } from '../../lib/perf';
+import { DEFAULT_DAYS } from '../../lib/model/reportQuery';
+import type { StatsSearch } from '../../lib/model/statsQuery';
 import { useChosenScope } from '../../lib/prefs';
-import { useKeepReport } from '../../lib/routeData';
-import { Period, Repos } from './Menus';
-import { Stale } from './parts';
+import { useReport } from '../../lib/useReport';
+import { OnlyRepos } from '../filters/OnlyRepos';
+import { Period } from '../filters/Period';
+import { ReportBody } from '../Report';
+import { ScreenTitle } from '../Sign';
 import { StatsView } from './StatsView';
 import './StatsPage.css';
 
@@ -46,31 +46,18 @@ export function StatsPage() {
   const navigate = route.useNavigate();
   const scope = useChosenScope();
   const days = search.days ?? DEFAULT_DAYS;
-  const options = q.stats({ repo: search.repo ?? scope ?? [], days });
-  const { data, dataUpdatedAt, error, isPlaceholderData, isFetching, refetch } = useQuery(options);
-  // what stands in for another query's answer is not kept as its own
-  useKeepReport(options.queryKey, isPlaceholderData ? undefined : data, dataUpdatedAt);
-  const s = useMemo(() => data && readStats(data), [data]);
+  const report = useReport('stats', q.stats({ repo: search.repo ?? scope ?? [], days }), readStats);
   const tall = useSyncExternalStore(subscribeTall, () => window.matchMedia(TALL).matches);
-  const live = useLive();
-  // for the counts of the rail; nothing here follows it
-  useEffect(() => live.start(), [live]);
-
-  const hasData = s !== undefined;
-  useLayoutEffect(() => {
-    if (!hasData) return;
-    mark('stats:commit');
-    markPainted('stats:content');
-  }, [hasData]);
-
-  // the button goes once the answer is in: the focus is on the page meanwhile
-  const body = useRef<HTMLDivElement>(null);
-  const again = () => {
-    body.current?.focus();
-    void refetch();
-  };
   const onSearch = (patch: Partial<StatsSearch>) =>
     void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
+  // the row opened is of the repositories before
+  const scopeKey = scope?.join();
+  const wasScope = useRef(scopeKey);
+  useEffect(() => {
+    if (wasScope.current === scopeKey) return;
+    wasScope.current = scopeKey;
+    if (search.open !== undefined) onSearch({ open: undefined });
+  });
   useShortcuts({
     j: () => moveRow(1),
     k: () => moveRow(-1),
@@ -79,15 +66,11 @@ export function StatsPage() {
   });
 
   return (
-    <div className="st">
+    <div className="stats">
       <header className="phd st-hd">
-        <h1>Stats</h1>
+        <ScreenTitle icon="stats">Stats</ScreenTitle>
         <Period days={days} onChange={(d) => onSearch({ days: d })} />
-        <Repos
-          value={search.repo}
-          shown={s?.repos.map((r) => r.repo) ?? scope ?? []}
-          onChange={(repo) => onSearch({ repo, open: undefined })}
-        />
+        <OnlyRepos repos={search.repo} onChange={(repo) => onSearch({ repo, open: undefined })} />
         <div className="keys" aria-hidden="true">
           <kbd>j</kbd>
           <kbd>k</kbd>
@@ -96,29 +79,9 @@ export function StatsPage() {
           <span>open</span>
         </div>
       </header>
-      <div
-        className={'st-body' + (isPlaceholderData ? ' was' : '')}
-        aria-busy={isPlaceholderData || (!s && !error)}
-        ref={body}
-        tabIndex={-1}
-      >
-        {s ? (
-          <>
-            {error && <Stale at={dataUpdatedAt} error={error} busy={isFetching} onRetry={again} />}
-            <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />
-          </>
-        ) : error ? (
-          <div className="card st-e" role="alert" data-testid="stats-error">
-            <h2>The statistics could not be read</h2>
-            <p>{error.message}</p>
-            <button type="button" className="btn sm mv" disabled={isFetching} onClick={again}>
-              Try again
-            </button>
-          </div>
-        ) : (
-          <Skeleton />
-        )}
-      </div>
+      <ReportBody report={report} what="The statistics" loading={<Skeleton />} className="st-body">
+        {(s) => <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />}
+      </ReportBody>
     </div>
   );
 }
@@ -128,15 +91,15 @@ function Skeleton() {
   return (
     <div className="st-cols" data-testid="stats-loading">
       <div>
-        <div className="card st-sk" style={{ height: 338 }}>
+        <div className="card rp-sk" style={{ height: 338 }}>
           <i style={{ width: 120, height: 44 }} />
           <i style={{ width: '45%' }} />
         </div>
-        <div className="card st-sk" style={{ height: 520, marginTop: 64 }} />
+        <div className="card rp-sk" style={{ height: 520, marginTop: 64 }} />
       </div>
       <div className="st-r">
-        <div className="card st-sk" style={{ height: 400 }} />
-        <div className="card st-sk" style={{ height: 420, marginTop: 50 }} />
+        <div className="card rp-sk" style={{ height: 400 }} />
+        <div className="card rp-sk" style={{ height: 420, marginTop: 50 }} />
       </div>
       <span className="vh" role="status">
         Reading the statistics

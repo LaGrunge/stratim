@@ -40,8 +40,16 @@ import type {
   RestartRequest,
   Whoami,
 } from './types';
-import type { StatsReport, StatsSteps } from './generated';
-import { sawCount, statsHold, statsLeft } from './statsHold';
+import type {
+  FlakeFailurePage,
+  FlakesReport,
+  FlakyStepBrief,
+  FlakyStepReport,
+  StatsReport,
+  StatsSteps,
+} from './generated';
+import type { ReportQuery } from '../model/reportQuery';
+import { flakesAre, statsAre } from './statsHold';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -143,11 +151,17 @@ export interface PullsQuery {
   number?: number[];
 }
 
-/** The query of GET /api/v2/stats: no repo is the server's default, the user's own. */
-export interface StatsQuery {
-  repo: readonly string[];
-  days: number;
+/** The query of GET /api/v2/flakes. */
+export interface FlakesQuery extends ReportQuery {
+  workflow?: string;
+  /** the pipelines started by hand too */
+  manual?: true;
 }
+/** The days a flaky step is told of. */
+export type StepDays = Pick<FlakesQuery, 'days' | 'manual'>;
+
+/** The lines of a log told around its cause. */
+const AROUND_CAUSE = 12;
 
 /** Pipelines a page of the list asks for. */
 export const LIST_PAGE = 40;
@@ -237,10 +251,19 @@ export const api = {
   /** The default branches and the crons of the repositories, with their last runs. */
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** What the pipelines of the repositories took, by whole days up to yesterday. */
-  stats: (query: StatsQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
+  stats: (query: ReportQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
   /** The same of the steps of a workflow; repo is an id or a full name. */
   statsSteps: (repo: number, workflow: string, days: number, signal?: AbortSignal) =>
     get<StatsSteps>('api/v2/stats/steps' + qs({ repo, workflow, days }), signal),
+  /** The steps that failed and passed on the same code, by whole days up to today. */
+  flakes: (query: FlakesQuery, signal?: AbortSignal) => get<FlakesReport>('api/v2/flakes' + qs({ ...query }), signal),
+  /** One of them, by its id there; its failures, a page at a time; and the task for an agent. */
+  flakyStep: (id: number, days: StepDays, signal?: AbortSignal) =>
+    get<FlakyStepReport>(`api/v2/flakes/steps/${id}` + qs({ ...days }), signal),
+  flakeFailures: (id: number, query: StepDays & { day?: string; cursor?: string }, signal?: AbortSignal) =>
+    get<FlakeFailurePage>(`api/v2/flakes/steps/${id}/failures` + qs({ ...query }), signal),
+  flakyBrief: (id: number, days: StepDays, signal?: AbortSignal) =>
+    get<FlakyStepBrief>(`api/v2/flakes/steps/${id}/brief` + qs({ ...days }), signal),
   /** 201: the new pipeline's summary. */
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
@@ -315,8 +338,13 @@ export const keys = {
   pull: (repo: string, number: number) => ['pull', repo, number] as const,
   allHeads: ['heads'] as const,
   heads: (repo: readonly string[]) => ['heads', repo] as const,
-  stats: (query: StatsQuery) => ['stats', query] as const,
+  stats: (query: ReportQuery) => ['stats', query] as const,
   statsSteps: (repo: number, workflow: string, days: number) => ['stats-steps', repo, workflow, days] as const,
+  flakes: (query: FlakesQuery) => ['flakes', query] as const,
+  flakyStep: (id: number, days: StepDays) => ['flaky-step', id, days] as const,
+  flakeFailures: (id: number, days: StepDays, day?: string) => ['flaky-step', id, days, 'failures', day ?? ''] as const,
+  flakyBrief: (id: number, days: StepDays) => ['flaky-step', id, days, 'brief'] as const,
+  logAround: (stepId: number) => ['log', stepId, 'cause'] as const,
 };
 
 /**
@@ -428,12 +456,12 @@ export const q = {
       queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
       staleTime: 60_000,
     }),
-  stats: (query: StatsQuery) =>
+  stats: (query: ReportQuery) =>
     queryOptions({
       queryKey: keys.stats(query),
-      queryFn: async ({ signal }): Promise<StatsReport> => sawCount(await api.stats(query, signal)),
-      staleTime: statsHold,
-      refetchInterval: statsLeft,
+      queryFn: async ({ signal }): Promise<StatsReport> => statsAre.saw(await api.stats(query, signal)),
+      staleTime: statsAre.hold,
+      refetchInterval: statsAre.left,
       // a tab in the background does not read: once it is back, if it is time
       refetchOnWindowFocus: true,
       // another period or other repositories: the page stands as it was until they are in
@@ -442,11 +470,59 @@ export const q = {
   statsSteps: (repo: number, workflow: string, days: number) =>
     queryOptions({
       queryKey: keys.statsSteps(repo, workflow, days),
-      queryFn: async ({ signal }): Promise<StatsSteps> => sawCount(await api.statsSteps(repo, workflow, days, signal)),
-      staleTime: statsHold,
-      refetchInterval: statsLeft,
+      queryFn: async ({ signal }): Promise<StatsSteps> =>
+        statsAre.saw(await api.statsSteps(repo, workflow, days, signal)),
+      staleTime: statsAre.hold,
+      refetchInterval: statsAre.left,
       // a tab in the background does not read: once it is back, if it is time
       refetchOnWindowFocus: true,
+    }),
+  flakes: (query: FlakesQuery) =>
+    queryOptions({
+      queryKey: keys.flakes(query),
+      queryFn: async ({ signal }): Promise<FlakesReport> => flakesAre.saw(await api.flakes(query, signal)),
+      staleTime: flakesAre.hold,
+      refetchInterval: flakesAre.left,
+      refetchOnWindowFocus: true,
+      // another filter: the page stands as it was until its answer is in
+      placeholderData: keepPreviousData,
+    }),
+  flakyStep: (id: number, days: StepDays) =>
+    queryOptions({
+      queryKey: keys.flakyStep(id, days),
+      queryFn: async ({ signal }): Promise<FlakyStepReport> => flakesAre.saw(await api.flakyStep(id, days, signal)),
+      staleTime: flakesAre.hold,
+      refetchInterval: flakesAre.left,
+      refetchOnWindowFocus: true,
+    }),
+  /**
+   * The failures of a step, the newest first, a page at a time. The pages are
+   * of one list: once the step tells of others (its stamp), the first page is
+   * read anew; by themselves they are not read again.
+   */
+  flakeFailures: (id: number, days: StepDays, day: string | undefined, stamp: string) =>
+    infiniteQueryOptions({
+      queryKey: [...keys.flakeFailures(id, days, day), stamp],
+      queryFn: ({ signal, pageParam }) =>
+        api.flakeFailures(id, { ...days, day, cursor: pageParam || undefined }, signal),
+      initialPageParam: '',
+      getNextPageParam: (last: FlakeFailurePage) => last.next_cursor || undefined,
+      staleTime: Infinity,
+    }),
+  flakyBrief: (id: number, days: StepDays) =>
+    queryOptions({
+      queryKey: keys.flakyBrief(id, days),
+      queryFn: ({ signal }) => api.flakyBrief(id, days, signal),
+      // of the step as it is now: read when it is opened, and as the step changes
+      staleTime: 0,
+    }),
+  /** The lines around the first cause of a step that ended; the end of its log when there is none. */
+  logAround: (stepId: number) =>
+    queryOptions({
+      queryKey: keys.logAround(stepId),
+      queryFn: ({ signal }) => api.log(stepId, { around: 'cause', lines: AROUND_CAUSE }, signal),
+      staleTime: Infinity,
+      retry: false,
     }),
   /** A page of the log: final once the step ended; a running step's last page still grows. */
   logPage: (stepId: number, page: number, running = false) =>

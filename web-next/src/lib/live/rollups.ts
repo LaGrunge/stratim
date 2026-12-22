@@ -17,7 +17,7 @@
 // events that changes a pipeline's state reads them again, at most once per
 // window, and only those somebody looks at (TanStack Query refetches active
 // queries and marks the others stale). The lists of open pull requests are left to
-// pulls.ts, which reads only the rows the events are of.
+// pullsLive.ts, which reads only the rows the events are of.
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { api, keys } from '../api/client';
 import type { PipelineEvent, PullDetail } from '../api/types';
@@ -55,7 +55,7 @@ export function createRollupLive(
   waitMs = 1500,
   setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
   loadPulls: () => Promise<Pick<RollupLive, 'apply'>> = () =>
-    import('./pulls').then((m) => m.createPullsLive({ qc, fetchSome: api.pulls })),
+    import('./pullsLive').then((m) => m.createPullsLive({ qc, fetchSome: api.pulls })),
 ): RollupLive {
   let pulls: ReturnType<typeof loadPulls> | undefined;
   /** Also with no list on the screen: one opened next may be of before. Whole lists when the code does not load. */

@@ -1,0 +1,77 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* What the pages of a report share: what is not counted, a read that failed, a page with nothing to show. */
+@layer components {
+  .rp-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .rp-body:focus {
+    outline: 0;
+  }
+  /* the answer of the filter before, while the one asked for is read */
+  .rp-body.was {
+    opacity: 0.6;
+  }
+  .rp-gap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 10px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--s1);
+    color: var(--ink2);
+  }
+  .rp-old {
+    margin-bottom: 14px;
+    color: var(--fail-ink);
+  }
+  .rp-old button {
+    color: var(--accent);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .rp-sk {
+    padding: 28px 24px;
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+  }
+  .rp-sk i {
+    height: 14px;
+    border-radius: 6px;
+    background: var(--s2);
+  }
+  .rp-e {
+    padding: 30px 24px 26px;
+  }
+  .rp-e h2 {
+    font: 650 19px/27px var(--sans);
+  }
+  .rp-e p {
+    color: var(--ink2);
+    max-width: 68ch;
+    margin-top: 6px;
+  }
+  .rp-e .btn {
+    margin-top: 18px;
+  }
+}

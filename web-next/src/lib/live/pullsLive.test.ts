@@ -17,7 +17,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { keys, type PullsQuery } from '../api/client';
 import type { PipelineEvent, PullList, PullView } from '../api/types';
 import { event } from '../testing';
-import { createPullsLive, merged } from './pulls';
+import { createPullsLive, merged } from './pullsLive';
 
 const pull = (number: number, bucket = 'green', extra: Partial<PullView> = {}) =>
   ({

@@ -16,7 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { pullsAt, q } from '../../lib/api/client';
 import { useAfterPaint, useMe } from '../../lib/hooks';
-import { myMoves } from '../../lib/model/pulls';
+import { myMoves } from '../../lib/model/moves';
 import { loadSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
 

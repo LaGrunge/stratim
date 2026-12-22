@@ -7,8 +7,8 @@ a log of millions of lines: [SPIKE.md](SPIKE.md) (a historical record).
 Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, TanStack Virtual,
 Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
 `web/` or its build. CI (`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck,
-format check, unit tests, build and size budgets, and the Playwright tests of the pipeline page
-(`next-e2e`); the Playwright speed budgets join CI in U4.
+format check, unit tests, build and size budgets, and every Playwright test
+of `tests/` (`next-e2e-…`, in parts) but the speed budgets, which `perf-ui` times (`perf.jsonnet`).
 Dependencies are installed under the same policy as `web/` (`pnpm-workspace.yaml`: no build
 scripts, releases at least a day old).
 
@@ -22,7 +22,7 @@ pnpm dev:fixtures      # http://127.0.0.1:5173, /api proxied to the fixtures
 ```
 
 Open <http://127.0.0.1:5173/pipelines>: the pipelines of two repositories over a week (running,
-queued, finished), filters in the URL (`?repo=a/b,c/d&branch=&event=&author=&status=&scope=`,
+queued, finished), filters in the URL (`?repo=a/b,c/d&branch_contains=&event=&author=&status=&scope=`,
 scopes `mine`, `failed-today`, `default`, `crons`), updated live from the event stream. A row
 opens the pipeline page, e.g. `/r/mariadb-corporation/mariadb-columnstore-engine/p/4518` (a
 failed pipeline of 215 steps), or `/p/4519` (a running one: the fixture server moves a step on
@@ -34,13 +34,16 @@ the selection, `Enter` opens it, `f` the filters. On an open step: `j`/`k` move 
 (the user row of the rail) switches Graphite, Espresso, Porcelain and Linen; the repositories in
 scope (above it) are what a list shows when its URL names none: the user's own from
 `GET /api/v2/repos` (the first 20, the one of the newest pipeline first) until others are picked
-there. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
+there. A repository in the URL of Pipelines, Pull requests or Stats stands as a tag by the filters
+(`components/filters/OnlyRepos.tsx`), which takes it out; a choice in the switcher takes it out too.
+`branch_contains` is a part of the name of the branch worked on, `branch` (older links) the whole name
+as the API tells it. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
 and crons of each repository's default branch, as the API tells it.
 Pipelines and the pipeline page are built; the other screens of the rail say which step brings them.
 
 The fixture server (`fixtures/server.ts`, plain Node, no dependencies) answers the API v2 routes
 the pages use: `GET /api/v2/repos` (`limit`), `/api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
-`branch`, `author`, `number` with one repo, `pull_request`, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
+`branch`, `branch_contains`, `author`, `number` with one repo, `pull_request`, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
 `/api/v2/whoami` (with a `csrf` token, as for a session cookie),
 `POST /api/v2/pipelines/{id}/restart` and `/cancel` (they want that token as `X-CSRF-TOKEN`),
 `/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes, grep, regex,
@@ -86,6 +89,22 @@ that is not counted in full is said so, and never compared. All that knows the s
 is `readStats` and `readSteps` (`src/lib/model/stats.ts`); what each measure counts is told by the
 hints of `src/components/stats/How.tsx`, which must say what `server/stats` does. Keys: `j`/`k`,
 `Enter`. The fixtures' counts: `POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error` until a reset.
+
+## Flakes
+
+`/flakes?days=14|28|56|84&repo=a/b,c/d&workflow=&q=&manual=true&sort=lost&view=map&step=ID&tab=failures|brief&day=YYYY-MM-DD`
+(none: 28 days, the repositories in scope, the most flakes first, no step open): the steps that
+failed and passed on the same code, from one answer of `GET /api/v2/flakes`. A step opened reads
+`GET /api/v2/flakes/steps/{id}`, and by tab its `/failures`, a page at a time, or its `/brief`; the
+lines around a cause that were not kept are read from its log (`/log?around=cause`). The days are UTC
+and end today: the answers are read again each minute, every 15 seconds while the server counts its
+history (`counting`). A number that is not counted, or is of code that is not known, is told as
+that and never as none; an empty page says which of five reasons it is (`nothing` in
+`src/lib/model/flakes.ts`, which alone knows the shape of the answers). What is counted is told by
+`src/components/flakes/How.tsx`, which must say what `server/flakes` does. Titles of causes, logs
+and the brief are text of the build: they are drawn as text only. Keys: `j`/`k`, `Enter`, `m` the
+heat map (there Left and Right choose a day), `f` the filter, `Esc` closes the step. The fixtures'
+flakes: `POST /__fixture/flakes?mode=` (`FlakesMode` in `fixtures/flakes.ts`) until a reset.
 
 ## The pipeline page
 
@@ -193,10 +212,14 @@ The contract between the build and the server:
 
 ```bash
 pnpm test              # Vitest: the event layer and the lists, the models, the log pages, the number lookup
-pnpm size              # builds, then size-limit: JS ≤ 200 KB gzip, CSS ≤ 15 KB gzip, fonts
+pnpm size              # builds, then size-limit: the JS and CSS of every page and of each screen, fonts
 pnpm test:budgets      # Playwright: builds with marks, serves it with the fixtures; the budgets (CPU slowed 4×)
                        # and the pipeline page's actions and log tools (tests/pipeline.spec.ts)
 ```
+
+The JS and the CSS have a budget for what every page loads, and one for each screen: its chunk with
+those it shares with other screens. They are in `scripts/size-parts.ts`; a new screen fails `pnpm size` until
+it has its own.
 
 Both `size` and `test:budgets` build first, so they never measure a stale `dist/`. The first
 `pnpm test:budgets` needs `pnpm exec playwright install chromium`. Each test prints
@@ -226,5 +249,7 @@ node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porc
 | `public/`                | the logo; Golos Text and Inconsolata (width 110), latin subsets, OFL                |
 | `fixtures/`              | the fixture server and its synthetic data (two repositories, a week)                |
 | `scripts/gen-types.ts`   | the generator of the API types                                                      |
+| `scripts/page-css.ts`    | the check of the build: the CSS of a screen begins with the screen's root class     |
 | `src/**/*.test.ts`       | the unit tests (Vitest)                                                             |
 | `tests/budgets.spec.ts`  | the budget tests (Playwright)                                                       |
+| `tests/styles.spec.ts`   | every screen looks the same whatever was open before it                             |
