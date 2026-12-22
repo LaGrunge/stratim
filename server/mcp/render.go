@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -228,6 +229,59 @@ func stepLine(s *view.StepView) string {
 		line += fmt.Sprintf(" (%s)", duration(time.Duration(*s.DurationS)*time.Second))
 	}
 	return line
+}
+
+// maxAgentWorkflows are the most workflows an answer tells the agents of.
+const maxAgentWorkflows = 6
+
+// agentLines tell the agents of the workflows not ended: of the ones
+// stopping, a line each with how long since the cancel, and the ones running
+// on one line:
+//
+//	stopping: build on agent amd64-1 (604), 1m12s since the cancel
+//	running: lint on amd64-1 (604) · mtr on amd64-2 (611)
+func agentLines(workflows []view.WorkflowView, now time.Time) []string {
+	var lines, onAgents []string
+	told, more := 0, 0
+	for i := range workflows {
+		w := &workflows[i]
+		if !w.Stopping && (w.Status != string(model.StatusRunning) || w.Agent == nil) {
+			continue
+		}
+		if told == maxAgentWorkflows {
+			more++
+			continue
+		}
+		told++
+		if !w.Stopping {
+			onAgents = append(onAgents, oneLine(w.Name)+" on "+agentText(w.Agent))
+			continue
+		}
+		line := "stopping: " + oneLine(w.Name)
+		if w.Agent != nil {
+			line += " on agent " + agentText(w.Agent)
+		}
+		if since := at(w.StoppingSince); !since.IsZero() {
+			line += fmt.Sprintf(", %s since the cancel", duration(max(now.Sub(since), 0)))
+		}
+		lines = append(lines, line)
+	}
+	if len(onAgents) > 0 {
+		lines = append(lines, "running: "+strings.Join(onAgents, " · "))
+	}
+	if more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more workflows not ended", more))
+	}
+	return lines
+}
+
+// agentText is an agent's name and id, or its id alone when the name is not
+// told.
+func agentText(a *view.AgentView) string {
+	if a.Name == "" {
+		return fmt.Sprintf("#%d", a.ID)
+	}
+	return fmt.Sprintf("%s (%d)", oneLine(a.Name), a.ID)
 }
 
 // checkoutLine tells the other repositories a pipeline checks out, and

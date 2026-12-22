@@ -18,6 +18,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { PipelineSummary, Step } from '../../lib/api/types';
 import {
+  agentNote,
   clock,
   countSteps,
   spanSeconds,
@@ -304,7 +305,10 @@ const WorkflowNode = memo(function WorkflowNode({
         <Icon name={r.open ? 'chev-d' : 'chev-r'} size={14} />
       </span>
       <Glyph kind={workflowKind(r.wf)} size={14} />
-      <span className="nm">{r.wf.name}</span>
+      <span className="nm" title={agentNote(r.wf) || undefined}>
+        {r.wf.name}
+      </span>
+      {r.wf.stopping && <span className="tag">stopping</span>}
       <span className="cnt">
         {done} of {total}
       </span>

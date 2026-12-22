@@ -31,6 +31,21 @@ func (s storage) AgentFind(id int64) (*model.Agent, error) {
 	return agent, wrapGet(s.engine.ID(id).Get(agent))
 }
 
+func (s storage) AgentNames(ids ...int64) (map[int64]string, error) {
+	names := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var agents []*model.Agent
+	if err := s.engine.Cols("id", "name").In("id", ids).Find(&agents); err != nil {
+		return nil, err
+	}
+	for _, agent := range agents {
+		names[agent.ID] = agent.Name
+	}
+	return names, nil
+}
+
 func (s storage) AgentFindByToken(token string) (*model.Agent, error) {
 	// Searching with an empty token would result in an empty where clause and therefore returning first item
 	if token == "" {

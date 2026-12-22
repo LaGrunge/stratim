@@ -207,6 +207,39 @@ func TestStatusRunning(t *testing.T) {
 	golden(t, "status-running", text, 200)
 }
 
+// A workflow of a canceled pipeline its agent has not stopped yet is told as
+// stopping, with its agent, however the pipeline is asked for; one that runs,
+// with its agent.
+func TestStatusStopping(t *testing.T) {
+	h := newHarness(t)
+	killed := h.backend.pipelines[1]
+	killed.ID, killed.Number, killed.Status, killed.PullRequest = 48240, 1211, "killed", "81"
+	killed.StartedAt, killed.FinishedAt = rfc(5*time.Minute), rfc(72*time.Second)
+	h.backend.pipelines = append([]view.PipelineView{killed}, h.backend.pipelines...)
+	amd, gone := &view.AgentView{ID: 604, Name: "stratim-amd64-1"}, &view.AgentView{ID: 611}
+	h.backend.workflows = map[int64][]view.WorkflowView{48240: {
+		{ID: 1, Name: "build", Status: "running", Agent: amd, Stopping: true, StoppingSince: killed.FinishedAt},
+		{ID: 2, Name: "mtr", Status: "running", Agent: gone, Stopping: true, StoppingSince: killed.FinishedAt},
+		{ID: 3, Name: "lint", Status: "success", Agent: amd},
+	}}
+	byID := h.ok("ci_status", map[string]any{"pipeline": "48240"})
+	golden(t, "status-stopping", byID, 200)
+	assert.Equal(t, byID, h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": "81"}))
+
+	h.backend.pipelineErr = errors.New("database away")
+	assert.Contains(t, h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": "81"}),
+		"its workflows could not be read, some may not have ended: ci_status pipeline=48240")
+
+	workflows := make([]view.WorkflowView, 0, maxAgentWorkflows+2)
+	for range maxAgentWorkflows + 2 {
+		workflows = append(workflows, view.WorkflowView{Name: "w", Status: "running", Agent: amd})
+	}
+	assert.Equal(t, []string{
+		"running: " + strings.TrimSuffix(strings.Repeat("w on stratim-amd64-1 (604) · ", maxAgentWorkflows), " · "),
+		"and 2 more workflows not ended",
+	}, agentLines(workflows, now))
+}
+
 // A pipeline its config stopped tells why, as data, and its warnings.
 func TestStatusPipelineError(t *testing.T) {
 	h := newHarness(t)

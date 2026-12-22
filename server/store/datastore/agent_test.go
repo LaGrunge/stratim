@@ -60,6 +60,22 @@ func TestAgentFindByID(t *testing.T) {
 	assert.Equal(t, "secret-token", _agent.Token)
 }
 
+func TestAgentNames(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Agent))
+	defer closer()
+
+	for _, name := range []string{"amd64-1", "arm64-1", "amd64-2"} {
+		assert.NoError(t, store.AgentCreate(&model.Agent{Name: name, Token: "token-" + name}))
+	}
+	names, err := store.AgentNames(1, 3, 99)
+	assert.NoError(t, err)
+	assert.Equal(t, map[int64]string{1: "amd64-1", 3: "amd64-2"}, names, "none for one that is gone")
+
+	names, err = store.AgentNames()
+	assert.NoError(t, err)
+	assert.Empty(t, names)
+}
+
 func TestAgentList(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Agent))
 	defer closer()

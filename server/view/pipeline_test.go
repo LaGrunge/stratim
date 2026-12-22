@@ -90,6 +90,63 @@ func TestSummaryPIDs(t *testing.T) {
 	assert.Contains(t, string(body), `"pid":5`)
 }
 
+// A workflow tells its agent, and that it is stopping from the cancel of its
+// pipeline until it ends.
+func TestSummaryAgentAndStopping(t *testing.T) {
+	repo := &model.Repo{ID: 7, FullName: "o/r"}
+	summaryOf := func(status model.StatusValue) []WorkflowView {
+		p := &model.Pipeline{ID: 1, Status: status, Finished: 1000, Workflows: []*model.Workflow{
+			{ID: 10, State: model.StatusRunning, AgentID: 4},
+			{ID: 11, State: model.StatusPending},
+			{ID: 12, State: model.StatusKilled, AgentID: 5},
+		}}
+		return newSummary(repo, p, pipelineInputs{now: time.Now(), agents: map[int64]string{4: "amd64-1"}}, 1).Workflows
+	}
+	for _, status := range []model.StatusValue{model.StatusKilled, model.StatusCanceled} {
+		w := summaryOf(status)
+		assert.Equal(t, &AgentView{ID: 4, Name: "amd64-1"}, w[0].Agent)
+		assert.Nil(t, w[1].Agent, "no agent took it")
+		assert.Equal(t, &AgentView{ID: 5}, w[2].Agent, "an agent gone")
+		assert.Equal(t, []bool{true, true, false}, []bool{w[0].Stopping, w[1].Stopping, w[2].Stopping})
+		assert.Equal(t, TimeAt(1000), w[0].StoppingSince)
+		assert.Empty(t, w[2].StoppingSince)
+	}
+	for _, w := range summaryOf(model.StatusRunning) {
+		assert.False(t, w.Stopping, "not canceled")
+	}
+}
+
+type agentNameReads struct {
+	names map[int64]string
+	err   error
+	asked [][]int64
+}
+
+func (r *agentNameReads) AgentNames(ids ...int64) (map[int64]string, error) {
+	r.asked = append(r.asked, ids)
+	return r.names, r.err
+}
+
+// The names of agents are read once in a while, those of agents gone too.
+func TestAgentNamesKept(t *testing.T) {
+	var n agentNames
+	now := time.Now()
+	workflows := []*model.Workflow{{AgentID: 4}, {AgentID: 5}, {AgentID: 4}, {}}
+	r := &agentNameReads{err: errors.New("database away")}
+	assert.Empty(t, n.of(r, workflows, now))
+
+	r = &agentNameReads{names: map[int64]string{4: "amd64-1"}}
+	want := map[int64]string{4: "amd64-1", 5: ""}
+	assert.Equal(t, want, n.of(r, workflows, now))
+	assert.Equal(t, want, n.of(r, workflows, now.Add(agentNameTTL-time.Second)))
+	assert.Equal(t, [][]int64{{4, 5}}, r.asked)
+	n.of(r, workflows, now.Add(agentNameTTL))
+	assert.Len(t, r.asked, 2, "read again")
+
+	r.err = errors.New("database away")
+	assert.Equal(t, want, n.of(r, workflows, now.Add(3*agentNameTTL)), "the names kept stand")
+}
+
 func TestPipelineViewLinks(t *testing.T) {
 	repo := &model.Repo{ID: 7, FullName: "o/r"}
 	p := &model.Pipeline{

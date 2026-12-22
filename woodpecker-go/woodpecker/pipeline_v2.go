@@ -152,13 +152,26 @@ type StepCause struct {
 type WorkflowView struct {
 	ID int64 `json:"id"`
 	// PID is the workflow's number in its pipeline.
-	PID        int        `json:"pid"`
-	Name       string     `json:"name"`
-	Status     string     `json:"status"`
-	StartedAt  time.Time  `json:"started_at,omitzero"`
-	FinishedAt time.Time  `json:"finished_at,omitzero"`
-	Error      string     `json:"error,omitempty"`
-	Steps      []StepView `json:"steps"`
+	PID        int       `json:"pid"`
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	Error      string    `json:"error,omitempty"`
+	// Agent is the agent that runs it or ran it, once one took it.
+	Agent *AgentView `json:"agent,omitempty"`
+	// Stopping: its pipeline was canceled, at StoppingSince, and its agent has
+	// not ended it yet.
+	Stopping      bool       `json:"stopping,omitempty"`
+	StoppingSince time.Time  `json:"stopping_since,omitzero"`
+	Steps         []StepView `json:"steps"`
+}
+
+// AgentView is the agent of a workflow; without a name once it is gone, or
+// for a user who may not push to the repo.
+type AgentView struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 // PipelineSummary is a pipeline with its workflows and their steps, as it

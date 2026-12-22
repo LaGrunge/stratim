@@ -68,6 +68,32 @@ describe('applyEvents', () => {
     }
   });
 
+  it('a cancel marks the workflows not ended stopping, until each ends', () => {
+    const before = summary([workflow(1, [step(11)], 'running'), workflow(2, [step(21)], 'success')], {
+      status: 'running',
+    });
+    const { summary: killed, stale } = applyEvents(before, [
+      event(101, 'pipeline.finished', { status: 'killed', ts: 'T' }),
+    ]);
+    expect(stale).toBe(false);
+    expect(killed.workflows[0]).toMatchObject({ status: 'running', stopping: true, stopping_since: 'T' });
+    expect(killed.workflows[1]).toBe(before.workflows[1]);
+    const { summary: ended } = applyEvents(killed, [
+      event(102, 'workflow.finished', { workflow_id: 1, status: 'killed' }),
+    ]);
+    expect(ended.workflows[0]!.status).toBe('killed');
+    expect(ended.workflows[0]).not.toHaveProperty('stopping');
+    expect(ended.workflows[0]).not.toHaveProperty('stopping_since');
+  });
+
+  it('asks for a new read when a workflow starts on an agent not known yet', () => {
+    const started = event(101, 'workflow.started', { workflow_id: 1, status: 'running' });
+    expect(applyEvents(base(), [started]).stale).toBe(true);
+    const known = base();
+    known.workflows[0]!.agent = { id: 4 };
+    expect(applyEvents(known, [started]).stale).toBe(false);
+  });
+
   it('asks for a new read on pipeline.started and pipeline.blocked', () => {
     expect(applyEvents(base(), [event(101, 'pipeline.started', { status: 'running' })]).stale).toBe(true);
     expect(applyEvents(base(), [event(101, 'pipeline.blocked', { status: 'blocked' })]).stale).toBe(true);

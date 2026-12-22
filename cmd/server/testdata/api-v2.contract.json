@@ -1433,6 +1433,17 @@
     }
   },
   "definitions": {
+    "AgentView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "BotToken": {
       "type": "object",
       "properties": {
@@ -3480,6 +3491,13 @@
     "WorkflowView": {
       "type": "object",
       "properties": {
+        "agent": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AgentView"
+            }
+          ]
+        },
         "error": {
           "type": "string"
         },
@@ -3506,6 +3524,12 @@
           "items": {
             "$ref": "#/definitions/StepView"
           }
+        },
+        "stopping": {
+          "type": "boolean"
+        },
+        "stopping_since": {
+          "type": "string"
         }
       }
     }
