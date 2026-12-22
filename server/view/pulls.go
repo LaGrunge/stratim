@@ -27,8 +27,8 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
 // Bucket is what a pull request waits for, as its CI tells it.
@@ -400,16 +400,16 @@ func bucketOf(p *model.Pipeline) Bucket {
 	if p == nil {
 		return BucketRerunCI
 	}
-	switch {
-	case summary.Failed(p.Status):
+	switch pulls.CIOf(p.Status) {
+	case pulls.CIRed:
 		return BucketFixCI
-	case p.Status == model.StatusBlocked:
+	case pulls.CIBlocked:
 		return BucketApprove
-	case p.Status == model.StatusPending || p.Status == model.StatusRunning || p.Status == model.StatusCreated:
+	case pulls.CIRunning:
 		return BucketRunning
-	case p.Status == model.StatusSuccess:
+	case pulls.CIGreen:
 		return BucketGreen
-	default: // killed, canceled, declined, skipped
+	default:
 		return BucketRerunCI
 	}
 }
