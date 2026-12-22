@@ -17,6 +17,7 @@
 package scenarios
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -183,4 +184,38 @@ func TestDoneSurvivesStoreError(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, runs, "the workflow ran once")
+}
+
+// The database fails as the agent reports a step's end: the agent tries
+// again, and the end is told as it was. An end the store never took is not
+// told to have been a success.
+func TestStepEndSurvivesStoreError(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err      error
+		fails    int
+		pipeline model.StatusValue
+		step     model.StatusValue
+	}{
+		"for a while": {mysql.ErrInvalidConn, 3, model.StatusSuccess, model.StatusSuccess},
+		"for good":    {errors.New("no such column"), 1, model.StatusKilled, model.StatusKilled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+				{Name: ".woodpecker.yaml", Data: []byte(doneYAML)},
+			})
+			agent := setup.StartAgent(t, env.GRPCAddr)
+			setup.WaitForAgentRegistered(t, env.Store, agent)
+
+			created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+			require.NoError(t, err, "create pipeline")
+			setup.WaitForStepRunning(t, env.Store, created.ID, "build")
+			env.FailStepEnd(tt.fails, tt.err)
+
+			finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, tt.pipeline, 30*time.Second)
+			workflows := setup.WaitForWorkflowsDone(t, env.Store, finished)
+			require.Len(t, workflows, 1)
+			assert.Equal(t, tt.pipeline, workflows[0].State)
+			assert.Equal(t, tt.step, setup.WaitForStep(t, env.Store, finished, "build").State)
+		})
+	}
 }

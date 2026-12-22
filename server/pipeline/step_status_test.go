@@ -334,6 +334,21 @@ func TestUpdateStepStatus(t *testing.T) {
 		s.AssertCalled(t, "StepReport", mock.Anything, model.StatusRunning)
 	})
 
+	// The end made again after the cancel failed: the cancel is tried again,
+	// not for a step something else ended.
+	t.Run("FailureCancelToldAgain", func(t *testing.T) {
+		t.Parallel()
+		away := errors.New("store unavailable")
+		s := mocks.NewMockStore(t)
+		s.On("GetPipeline", int64(7)).Return(nil, away).Once()
+		step := &model.Step{State: model.StatusFailure, Started: 42, Finished: 100, ExitCode: 1, PipelineID: 7, Failure: model.FailureCancel}
+		state := rpc.StepState{Exited: true, Finished: 100, ExitCode: 1}
+		assert.ErrorIs(t, UpdateStepStatus(t.Context(), s, WorkflowEnd{}, step, state), away)
+
+		step.State, step.ExitCode = model.StatusKilled, 0
+		assert.Error(t, UpdateStepStatus(t.Context(), s, WorkflowEnd{}, step, state))
+	})
+
 	t.Run("Skipped", func(t *testing.T) {
 		t.Parallel()
 

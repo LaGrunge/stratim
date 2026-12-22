@@ -33,6 +33,27 @@ type FaultyStore struct {
 	finishFail int
 	// finishFailed counts the writes of a workflow's end failed so far.
 	finishFailed int
+
+	stepEndErr  error
+	stepEndFail int
+}
+
+func (f *FaultyStore) failStepEnd(n int, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stepEndFail, f.stepEndErr = n, err
+}
+
+func (f *FaultyStore) StepReport(step *model.Step, from model.StatusValue) (bool, error) {
+	f.mu.Lock()
+	if f.stepEndFail > 0 && step.State.IsDone() {
+		f.stepEndFail--
+		err := f.stepEndErr
+		f.mu.Unlock()
+		return false, err
+	}
+	f.mu.Unlock()
+	return f.Store.StepReport(step, from)
 }
 
 func (f *FaultyStore) failWorkflowFinish(n int, err error) {

@@ -408,6 +408,12 @@ func (env *ServerEnv) FailWorkflowFinish(n int, err error) {
 	env.rpcStore.failWorkflowFinish(n, err)
 }
 
+// FailStepEnd has the next n writes of a step's end its agent reports fail
+// with err.
+func (env *ServerEnv) FailStepEnd(n int, err error) {
+	env.rpcStore.failStepEnd(n, err)
+}
+
 // WorkflowFinishFailed tells how many writes of a workflow's end failed so
 // far, as FailWorkflowFinish told.
 func (env *ServerEnv) WorkflowFinishFailed() int {

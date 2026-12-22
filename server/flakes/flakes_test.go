@@ -214,8 +214,10 @@ func TestRestarted(t *testing.T) {
 		w    model.Workflow
 		want int64
 	}{
-		{model.Workflow{Name: "lint"}, 4}, {model.Workflow{Name: "build", Environ: map[string]string{"os": "x"}}, 5},
-		{model.Workflow{Name: "build"}, 6}, {model.Workflow{Name: "new"}, 6},
+		{model.Workflow{Name: "lint"}, 4},
+		{model.Workflow{Name: "build", Environ: map[string]string{"os": "x"}}, 5},
+		{model.Workflow{Name: "build"}, 6},
+		{model.Workflow{Name: "new"}, 6},
 	} {
 		got, err := pipeline.restarted(&tt.w)
 		require.NoError(t, err)
