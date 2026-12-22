@@ -60,7 +60,19 @@ const (
 	// the server it lost: its workflows keep running meanwhile, as a deploy
 	// or a database restart takes the server away for minutes.
 	DefaultConnectionRetryTimeout = 30 * time.Minute
+
+	// How long a long poll runs at least to count as held by a
+	// server the agent reached: longer than connecting to a server away takes
+	// to fail (gRPC's 20 s). A server that takes as long to fail renews the
+	// limit of a long poll too: it answered, and the other calls keep theirs.
+	heldCall = 30 * time.Second
 )
+
+// lostServerError wraps the error of a long poll that lost its server: the
+// agent has been without it only since then.
+type lostServerError struct{ error }
+
+func (e lostServerError) Unwrap() error { return e.error }
 
 type client struct {
 	client proto.WoodpeckerClient
@@ -145,31 +157,33 @@ func (c *client) IsConnected() bool {
 // file. The exponential backoff parameters preserve the original tuning
 // (10 ms initial, 10 s cap), and connectionRetryTimeout is wired straight into
 // WithMaxElapsedTime — when it elapses, backoff.Retry returns the last error,
-// which we translate into ErrConnectionLost in retryRPC.
+// which we translate into ErrConnectionLost in retryRPC. It counts the
+// time the calls run too: see retryLongPoll for those a server holds.
 func (c *client) retryOpts(op string) []backoff.RetryOption {
 	b := backoff.NewExponentialBackOff()
 	b.MaxInterval = 10 * time.Second          //nolint:mnd
 	b.InitialInterval = 10 * time.Millisecond //nolint:mnd
 
-	notify := func(err error, next time.Duration) {
-		// The "too_many_pings" GOAWAY is well-known noise; demote to trace.
-		// See https://github.com/woodpecker-ci/woodpecker/issues/717
-		if strings.Contains(err.Error(), `"too_many_pings"`) {
-			log.Trace().Err(err).Dur("retry_in", next).Msgf("grpc: %s(): too many keepalive pings without sending data", op)
-			return
-		}
-		if errors.Is(err, errNotConnected) {
-			log.Warn().Dur("retry_in", next).Msgf("grpc: %s() waiting for server connection...", op)
-			return
-		}
-		log.Warn().Err(err).Dur("retry_in", next).Msgf("grpc error: %s(): code: %v", op, status.Code(err))
-	}
-
 	return []backoff.RetryOption{
 		backoff.WithBackOff(b),
 		backoff.WithMaxElapsedTime(c.connectionRetryTimeout),
-		backoff.WithNotify(notify),
+		backoff.WithNotify(func(err error, next time.Duration) { logRetry(op, err, next) }),
 	}
+}
+
+// logRetry logs a call that failed and is made again after next.
+func logRetry(op string, err error, next time.Duration) {
+	// The "too_many_pings" GOAWAY is well-known noise; demote to trace.
+	// See https://github.com/woodpecker-ci/woodpecker/issues/717
+	if strings.Contains(err.Error(), `"too_many_pings"`) {
+		log.Trace().Err(err).Dur("retry_in", next).Msgf("grpc: %s(): too many keepalive pings without sending data", op)
+		return
+	}
+	if errors.Is(err, errNotConnected) {
+		log.Warn().Dur("retry_in", next).Msgf("grpc: %s() waiting for server connection...", op)
+		return
+	}
+	log.Warn().Err(err).Dur("retry_in", next).Msgf("grpc error: %s(): code: %v", op, status.Code(err))
 }
 
 // retryRPC is the workhorse used by every RPC method in this file. It runs op
@@ -188,6 +202,36 @@ func (c *client) retryOpts(op string) []backoff.RetryOption {
 //   - returning the raw error for retryable codes (Aborted/DataLoss/...)
 func retryRPC[T any](ctx context.Context, c *client, opName string, op backoff.Operation[T]) (T, error) {
 	res, err := backoff.Retry(ctx, op, c.retryOpts(opName)...)
+	return retryResult(opName, res, err)
+}
+
+// retryLongPoll is retryRPC for a call the server holds until it has
+// something to tell, as Wait is for as long as its workflow runs. The time it
+// was held is no time without the server: connectionRetryTimeout counts from
+// when the call lost it, anew each time the server held it again.
+func retryLongPoll[T any](ctx context.Context, c *client, opName string, op backoff.Operation[T]) (T, error) {
+	first := true
+	attempt := func() (T, error) {
+		started := time.Now()
+		res, err := op()
+		lost := first || time.Since(started) >= heldCall
+		first = false
+		if err != nil && lost && !errors.Is(err, backoff.ErrPermanent) && ctx.Err() == nil {
+			err = backoff.Permanent(lostServerError{err})
+		}
+		return res, err
+	}
+
+	res, err := backoff.Retry(ctx, attempt, c.retryOpts(opName)...)
+	for lost := (lostServerError{}); errors.As(err, &lost); {
+		logRetry(opName, lost.error, 0)
+		res, err = backoff.Retry(ctx, attempt, c.retryOpts(opName)...)
+	}
+	return retryResult(opName, res, err)
+}
+
+// retryResult translates the outcome of backoff.Retry, see retryRPC.
+func retryResult[T any](opName string, res T, err error) (T, error) {
 	if err == nil {
 		return res, nil
 	}
@@ -256,7 +300,7 @@ func (c *client) Version(ctx context.Context) (*rpc.Version, error) {
 func (c *client) Next(ctx context.Context, filter rpc.Filter) (*rpc.Workflow, error) {
 	req := &proto.NextRequest{Filter: &proto.Filter{Labels: filter.Labels}}
 
-	res, err := retryRPC(ctx, c, "next", func() (*proto.NextResponse, error) {
+	res, err := retryLongPoll(ctx, c, "next", func() (*proto.NextResponse, error) {
 		if !c.IsConnected() {
 			return nil, errNotConnected
 		}
@@ -293,7 +337,7 @@ func (c *client) WaitKilled(ctx context.Context, workflowID string) (killed bool
 }
 
 func (c *client) wait(ctx context.Context, req *proto.WaitRequest) (bool, error) {
-	resp, err := retryRPC(ctx, c, "wait", func() (*proto.WaitResponse, error) {
+	resp, err := retryLongPoll(ctx, c, "wait", func() (*proto.WaitResponse, error) {
 		if !c.IsConnected() {
 			return nil, errNotConnected
 		}

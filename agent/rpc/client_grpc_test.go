@@ -112,6 +112,112 @@ func TestRetryRPCUnauthenticatedRetriesUntilContextCancellation(t *testing.T) {
 	assert.Equal(t, 3, attempts)
 }
 
+// waitClient answers Wait as wait does.
+type waitClient struct {
+	proto.WoodpeckerClient
+
+	wait func(ctx context.Context, attempt int) (*proto.WaitResponse, error)
+
+	attempts int
+}
+
+func (w *waitClient) Wait(ctx context.Context, _ *proto.WaitRequest, _ ...grpc.CallOption) (*proto.WaitResponse, error) {
+	w.attempts++
+	return w.wait(ctx, w.attempts)
+}
+
+// The server goes away, as on a deploy, while the agent waits on a workflow
+// running longer than the agent waits for a server it lost: the time the
+// server held the call is no time without it, so the agent asks again, and
+// the workflow goes on.
+func TestWaitHeldLongerThanTheRetryTimeoutIsRetried(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &waitClient{wait: func(_ context.Context, attempt int) (*proto.WaitResponse, error) {
+			switch attempt {
+			case 1, 5: // held, then the server restarts; twice
+				time.Sleep(69 * time.Minute)
+				return nil, status.Error(codes.Unavailable, "server is shutting down")
+			case 2, 3, 4, 6:
+				return nil, status.Error(codes.Unavailable, "connection refused")
+			default:
+				return &proto.WaitResponse{}, nil
+			}
+		}}
+		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
+		defer c.conn.Close()
+
+		canceled, err := c.Wait(t.Context(), "1")
+
+		require.NoError(t, err)
+		assert.False(t, canceled)
+		assert.Equal(t, 7, server.attempts)
+	})
+}
+
+// The agent still gives up on a server away for longer than the timeout,
+// counted from when it lost it.
+func TestWaitGivesUpOnAServerAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const held = 69 * time.Minute
+		server := &waitClient{wait: func(_ context.Context, attempt int) (*proto.WaitResponse, error) {
+			if attempt == 1 {
+				time.Sleep(held)
+			}
+			return nil, status.Error(codes.Unavailable, "connection refused")
+		}}
+		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
+		defer c.conn.Close()
+		started := time.Now()
+
+		_, err := c.Wait(t.Context(), "1")
+
+		require.ErrorIs(t, err, backoff.ErrMaxElapsedTime)
+		away := time.Since(started) - held
+		assert.LessOrEqual(t, away, DefaultConnectionRetryTimeout)
+		assert.Greater(t, away, DefaultConnectionRetryTimeout-time.Minute)
+	})
+}
+
+// A timeout shorter than the call was held leaves its whole time to find the
+// server again.
+func TestWaitHeldLongerThanAShortRetryTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &waitClient{wait: func(_ context.Context, attempt int) (*proto.WaitResponse, error) {
+			if attempt == 1 {
+				time.Sleep(12 * time.Second)
+			}
+			if attempt < 5 {
+				return nil, status.Error(codes.Unavailable, "server is shutting down")
+			}
+			return &proto.WaitResponse{Canceled: true}, nil
+		}}
+		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: 10 * time.Second}
+		defer c.conn.Close()
+
+		canceled, err := c.Wait(t.Context(), "1")
+
+		require.NoError(t, err)
+		assert.True(t, canceled)
+	})
+}
+
+// A call that is no long poll has one timeout for all its attempts, however
+// long each hangs.
+func TestRetryRPCSlowAttemptsShareTheTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &client{connectionRetryTimeout: DefaultConnectionRetryTimeout}
+		started := time.Now()
+
+		_, err := retryRPC(t.Context(), c, "done", func() (struct{}, error) {
+			time.Sleep(time.Minute)
+			return struct{}{}, status.Error(codes.Unavailable, "the store is unavailable")
+		})
+
+		require.ErrorIs(t, err, backoff.ErrMaxElapsedTime)
+		assert.Less(t, time.Since(started), DefaultConnectionRetryTimeout+2*time.Minute)
+	})
+}
+
 type logRecorderClient struct {
 	proto.WoodpeckerClient
 

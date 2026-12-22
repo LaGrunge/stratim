@@ -105,6 +105,40 @@ func TestServerAwayDuringStep(t *testing.T) {
 	}
 }
 
+const outlastYAML = `
+skip_clone: true
+
+steps:
+  - name: long
+    image: dummy
+    environment:
+      SLEEP: '25s'
+    commands:
+      - echo longer than the agent waits for a server
+`
+
+// The server restarts, as on a deploy, while a workflow runs that has run for
+// longer than its agent waits for a server it lost: the agent waits for the
+// server from when it lost it, and the workflow goes on.
+func TestServerRestartKeepsWorkflowOlderThanRetryTimeout(t *testing.T) {
+	const retryTimeout = 10 * time.Second
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker.yaml", Data: []byte(outlastYAML)},
+	})
+	agent := setup.StartAgent(t, env.GRPCAddr, setup.WithRetryTimeout(retryTimeout))
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err, "create pipeline")
+	setup.WaitForStepRunning(t, env.Store, created.ID, "long")
+
+	time.Sleep(retryTimeout + 2*time.Second)
+	env.RestartServer(t)
+
+	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusSuccess, time.Minute)
+	assert.Equal(t, model.StatusSuccess, setup.WaitForStep(t, env.Store, finished, "long").State)
+}
+
 const doneYAML = `
 skip_clone: true
 
