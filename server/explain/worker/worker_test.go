@@ -195,8 +195,9 @@ func TestPoolKeepsTheCause(t *testing.T) {
 	pool.Start(t.Context())
 	next := explained(t, hub)
 
+	// before Append: the pool may have told the cause by the time it returns
+	failedID := hub.Head() + 1
 	hub.Append(failure(3, 9))
-	failedID := hub.Head()
 	got := next(1)[0]
 	assert.Equal(t, []*model.StepCause{{
 		StepID: 9, PipelineID: 3, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,

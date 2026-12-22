@@ -72,6 +72,10 @@ type agentConfig struct {
 	// agent; zero keeps the server's meaning, a minute.
 	timeoutUnit time.Duration
 
+	// retryTimeout is how long the agent waits for a server it lost; zero
+	// keeps its default.
+	retryTimeout time.Duration
+
 	// capacity is the number of workflows the agent runs in parallel
 	// (advertised to the server and number of runner goroutines).
 	capacity int
@@ -114,6 +118,12 @@ func WithOrgID(s store.Store, id int64) AgentOption {
 // after two seconds.
 func WithTimeoutUnit(unit time.Duration) AgentOption {
 	return func(c *agentConfig) { c.timeoutUnit = unit }
+}
+
+// WithRetryTimeout sets how long the agent waits for a server it lost before
+// it gives up on its workflows.
+func WithRetryTimeout(timeout time.Duration) AgentOption {
+	return func(c *agentConfig) { c.retryTimeout = timeout }
 }
 
 // WithCapacity sets how many workflows the agent runs in parallel. This is the
@@ -181,7 +191,11 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	}
 	t.Cleanup(agentConn.Close)
 
-	client := agent_rpc.NewGrpcClient(agentCtx, agentConn.MainConn)
+	var clientOpts []agent_rpc.ClientOption
+	if cfg.retryTimeout != 0 {
+		clientOpts = append(clientOpts, agent_rpc.SetConnectionRetryTimeout(cfg.retryTimeout))
+	}
+	client := agent_rpc.NewGrpcClient(agentCtx, agentConn.MainConn, clientOpts...)
 
 	grpcCtx := metadata.NewOutgoingContext(agentCtx, metadata.Pairs("hostname", cfg.hostname))
 
