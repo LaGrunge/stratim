@@ -93,7 +93,7 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 			_, is, err := st.PullApply(repo, pull.Number, 0, func(row *model.Pull) bool {
 				*row = *pull
 				return true
-			})
+			}, nil)
 			require.NoError(b, err)
 			require.NotNil(b, is)
 			if n >= open {

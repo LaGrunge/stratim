@@ -167,7 +167,8 @@ type Event struct {
 	WorkflowID int64  `json:"workflow_id,omitempty"`
 	Step       string `json:"step,omitempty"`
 	StepID     int64  `json:"step_id,omitempty"`
-	// Pull is the number of the pull request of pr.updated.
+	// Pull is the number of the pull request, of pr.updated and of a pipeline
+	// that runs on the commits of one.
 	Pull int64 `json:"pull,omitempty"`
 
 	// Status is the status of what the event is about after it: of a pull

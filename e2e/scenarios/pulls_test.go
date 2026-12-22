@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -145,9 +146,14 @@ func TestPullWebhook(t *testing.T) {
 	env.OpenPulls.Set(repo.ID, []*model.PullRequest{{Index: "7", Title: "Fix the join", Author: "anna", HeadSHA: "a7", UpdatedAt: 100}})
 	env.Pulls.Changed(model.PullAsk{RepoID: repo.ID, Number: 0})
 	require.Eventually(t, func() bool {
+		// the server reads by itself as it starts, maybe before there was one
+		_, err := env.Store.PullFind(repo.ID, 7)
+		if err != nil {
+			return false
+		}
 		sync, err := env.Store.PullSyncGet(repo.ID)
-		return err == nil && sync.SeededAt != 0
-	}, 10*time.Second, 50*time.Millisecond, "read from the forge")
+		return err == nil && sync.DueAt > time.Now().Unix()
+	}, 10*time.Second, 50*time.Millisecond, "read from the forge, and no other read due")
 	require.Eventually(t, func() bool {
 		pull, err := env.Store.PullFind(repo.ID, 7)
 		return err == nil && pull.ReviewOf != 0
@@ -192,6 +198,11 @@ func TestPullWebhook(t *testing.T) {
 	assert.Equal(t, events.PullUpdated, next().Type, "before the event of the pipeline")
 	assert.Equal(t, p.ID, row().HeadPipelineID)
 	assert.Equal(t, p.ID, next().PipelineID)
+
+	// one with no config is deleted: its head has none again
+	require.NoError(t, pipeline.Delete(env.Store, repo, p))
+	assert.Equal(t, events.PullUpdated, next().Type)
+	assert.Zero(t, row().HeadPipelineID)
 
 	// one that comes late changes nothing: the next event is of the one after
 	deliver("late", model.PullOpen, 105, "Fix the join")

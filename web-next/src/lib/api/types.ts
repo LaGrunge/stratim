@@ -270,6 +270,11 @@ export type PullList = Req<Omit<G.PullList, 'items' | 'counts' | 'errors'>, 'eve
   items: PullView[];
   counts: Record<Bucket, number> & { total: number };
   errors?: Req<G.RepoError, 'repo' | 'code'>[];
+  /**
+   * Not of the server: when rows were last read alone since the whole list was,
+   * and the event the answer was as of, by number (live/pulls.ts).
+   */
+  live?: { at: number; upTo: Record<number, number> };
 };
 
 /** G.WorkflowCell: one run of a check in the matrix of a PR. */

@@ -22,6 +22,7 @@ import { createPullsLive, merged } from './pulls';
 const pull = (number: number, bucket = 'green', extra: Partial<PullView> = {}) =>
   ({
     repo: 'o/r',
+    repo_id: 1,
     number,
     title: 't' + number,
     bucket,
@@ -31,8 +32,10 @@ const pull = (number: number, bucket = 'green', extra: Partial<PullView> = {}) =
   }) as PullView;
 const list = (event_id: number, ...items: PullView[]) =>
   ({ items, counts: { total: items.length }, event_id }) as unknown as PullList;
-const updated = (id: number, number: number, repo = 'o/r') =>
-  event(id, 'pr.updated', { pipeline_id: 0, pull: number, repo });
+const updated = (id: number, number: number, repo = 'o/r', repo_id = 1) =>
+  event(id, 'pr.updated', { pipeline_id: 0, pull: number, repo, repo_id });
+/** An event of a pipeline of a pull request, whatever head the list has of it. */
+const ran = (id: number, number: number) => event(id, 'step.explained', { pipeline_id: 999, pull: number, repo_id: 1 });
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -68,13 +71,15 @@ it('puts what is told in the server’s order and takes out what is not', () => 
   const now = merged(was, [2, 4, 5], told);
   expect(numbers(now)).toEqual([4, 1, 5, 3]);
   expect(now.counts.total).toBe(40);
-  expect(now.event_id).toBe(9);
+  // of the list as a whole nothing new is told
+  expect(now.event_id).toBe(1);
+  expect(now.live?.upTo).toEqual({ 2: 9, 4: 9, 5: 9 });
 });
 
 it('reads only what the events name, with the query of the list, once for a batch', async () => {
   const s = screen(list(1, pull(1), pull(2)), list(12, pull(2, 'running'), pull(3, 'fix_ci')));
-  s.apply(updated(10, 3), updated(11, 3), event(12, 'workflow.finished', { pipeline_id: 102 }));
-  s.apply(updated(13, 8, 'o/other'), event(14, 'workflow.finished', { pipeline_id: 999 }));
+  s.apply(updated(10, 3), updated(11, 3), ran(12, 2));
+  s.apply(updated(13, 8, 'o/other', 2), event(14, 'workflow.finished', { pipeline_id: 999 }));
   await vi.advanceTimersByTimeAsync(300);
   expect(s.fetchSome.mock.calls).toEqual([[{ repo: ['o/r'], author: 'me', number: [3, 2] }]]);
   expect(numbers(s.now())).toEqual([3, 2, 1]);
@@ -93,23 +98,82 @@ it('asks again when the answer is of before the event', async () => {
   expect(s.fetchSome).toHaveBeenCalledTimes(2);
 });
 
-it('reads the whole list when it cannot do with the rows', async () => {
+it('asks for what a head it does not know did after the answer', async () => {
+  // 13 is of the new head, and came while the answer as of 12 was under way
+  const s = screen(list(1, pull(1)), list(12, pull(1, 'running')), list(13, pull(1, 'fix_ci')));
+  s.apply(updated(12, 1));
+  await vi.advanceTimersByTimeAsync(250);
+  s.apply(ran(13, 1));
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(s.now().items[0]!.bucket).toBe('fix_ci');
+});
+
+it('reads the counts for a pull request of another author, too', async () => {
+  const told = list(10);
+  told.counts.total = 7;
+  const s = screen(list(1, pull(1)), told);
+  s.apply(ran(10, 33));
+  await vi.advanceTimersByTimeAsync(300);
+  expect([numbers(s.now()), s.now().counts.total]).toEqual([[1], 7]);
+});
+
+it('asks ever less often while the answers stay behind, and never gives up', async () => {
+  const s = screen(list(1, pull(1)), list(9, pull(1)));
+  s.apply(updated(10, 1));
+  await vi.advanceTimersByTimeAsync(60_000);
+  const n = s.fetchSome.mock.calls.length;
+  expect(n).toBeGreaterThan(5);
+  expect(n).toBeLessThan(12);
+  s.fetchSome.mockResolvedValue(list(10));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(numbers(s.now())).toEqual([]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.fetchSome).toHaveBeenCalledTimes(n + 1);
+});
+
+it('reads the whole list when the rows cannot be read, until it is as of the events', async () => {
   const failed = screen(list(1, pull(1)), new Error('502'));
+  failed.whole.mockResolvedValueOnce(list(9, pull(1))).mockResolvedValue(list(10));
   failed.apply(updated(10, 1));
   await vi.advanceTimersByTimeAsync(300);
-  expect(failed.whole).toHaveBeenCalledOnce();
+  expect(numbers(failed.now())).toEqual([1]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(numbers(failed.now())).toEqual([]);
+  expect(failed.whole).toHaveBeenCalledTimes(2);
+});
 
-  const behind = screen(list(1, pull(1)), list(9, pull(1)));
-  behind.apply(updated(10, 1));
-  await vi.advanceTimersByTimeAsync(20_000);
-  expect(behind.fetchSome).toHaveBeenCalledTimes(6);
-  expect(behind.whole).toHaveBeenCalledOnce();
-
-  const many = screen(list(1, pull(1)), list(99));
-  many.apply(...Array.from({ length: 51 }, (_, i) => updated(10 + i, i + 1)));
+it('reads the whole list for many, until it is as of the last of them', async () => {
+  const s = screen(list(1, pull(1)), list(99, pull(51)));
+  s.whole.mockResolvedValue(list(30, pull(1), pull(20)));
+  s.apply(...Array.from({ length: 51 }, (_, i) => updated(10 + i, i + 1)));
   await vi.advanceTimersByTimeAsync(300);
-  expect(many.fetchSome).not.toHaveBeenCalled();
-  expect(many.whole).toHaveBeenCalledOnce();
+  expect(s.whole).toHaveBeenCalledOnce();
+  expect(s.fetchSome).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(s.fetchSome.mock.calls.map(([q]) => q.number!.length)).toEqual([30]);
+  expect(numbers(s.now())).toEqual([1, 20, 51]);
+});
+
+it('reads the whole list when other repositories are told than before', async () => {
+  const warming = { ...list(1, pull(1)), errors: [{ repo: 'o/b', code: 'warming' }] };
+  const s = screen(warming, list(10, pull(1)));
+  s.whole.mockResolvedValue(list(10, pull(1), pull(2, 'green', { repo: 'o/b' })));
+  s.apply(updated(10, 1));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(s.whole).toHaveBeenCalledOnce();
+  expect(numbers(s.now())).toEqual([1, 2]);
+});
+
+it('keeps a whole list that came while the rows were read, when it is newer', async () => {
+  const s = screen(list(1, pull(1)));
+  let done = (_: PullList) => {};
+  s.fetchSome.mockReturnValueOnce(new Promise((r) => (done = r)));
+  s.apply(updated(10, 1));
+  await vi.advanceTimersByTimeAsync(300);
+  s.qc.setQueryData(s.queryKey, list(12, pull(3)));
+  done(list(11, pull(1)));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(numbers(s.now())).toEqual([3]);
 });
 
 it('waits for a read of the whole list under way, which may be of before', async () => {
@@ -125,11 +189,32 @@ it('waits for a read of the whole list under way, which may be of before', async
   expect(numbers(s.now())).toEqual([]);
 });
 
-it('reads nothing for a list nobody looks at', async () => {
+it('a list opened after an event is stale, and held to it as well', async () => {
   const qc = new QueryClient();
-  qc.setQueryData(keys.pulls({ repo: ['o/r'] }), list(1, pull(1)));
-  const fetchSome = vi.fn();
+  const queryKey = keys.pulls({ repo: ['o/r'] });
+  const other = keys.pulls({ repo: ['o/other'] });
+  for (const k of [queryKey, other]) qc.setQueryData(k, list(1, ...(k === other ? [] : [pull(1)])));
+  const fetchSome = vi.fn(() => Promise.resolve(list(10)));
   createPullsLive({ qc, fetchSome }).apply([updated(10, 1)]);
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(400);
   expect(fetchSome).not.toHaveBeenCalled();
+  expect([queryKey, other].map((k) => qc.getQueryState(k)!.isInvalidated)).toEqual([true, false]);
+
+  // read whole on opening, of before the event still
+  const queryFn = vi.fn(() => Promise.resolve(list(9, pull(1))));
+  new QueryObserver(qc, { queryKey, queryFn, staleTime: 60_000 }).subscribe(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(queryFn).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(numbers(qc.getQueryData<PullList>(queryKey)!)).toEqual([]);
+});
+
+it('so is one read for the first time', async () => {
+  const qc = new QueryClient();
+  const queryKey = keys.pulls({ repo: ['o/r'] });
+  const fetchSome = vi.fn(() => Promise.resolve(list(10)));
+  createPullsLive({ qc, fetchSome }).apply([updated(10, 1)]);
+  new QueryObserver(qc, { queryKey, queryFn: () => Promise.resolve(list(9, pull(1))) }).subscribe(() => {});
+  await vi.advanceTimersByTimeAsync(400);
+  expect(numbers(qc.getQueryData<PullList>(queryKey)!)).toEqual([]);
 });

@@ -13,7 +13,13 @@
 // limitations under the License.
 
 // A typed client of API v2 and the TanStack Query keys and options built on it.
-import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+  type QueryClient,
+  type QueryState,
+} from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { clearSnapshots } from '../snapshot';
 import type {
@@ -171,6 +177,23 @@ const PULLS_MS = 60_000;
  */
 export function pullsEvery(list: PullList | undefined): number {
   return warming(list) ? WARMING_MS : list?.errors?.length ? FORGE_DOWN_MS : PULLS_MS;
+}
+
+/** When a list was last read, the whole of it or a row alone, whose answer has the counts of all. */
+export const pullsAt = (q: { data?: PullList; dataUpdatedAt: number }) =>
+  Math.max(q.dataUpdatedAt, q.data?.live?.at ?? 0);
+
+/**
+ * How long until then: from the last read of the whole list, as each row put
+ * in it starts the wait anew.
+ */
+export function pullsLeft({
+  state,
+}: {
+  state: Pick<QueryState<PullList>, 'data' | 'dataUpdatedAt' | 'errorUpdatedAt'>;
+}) {
+  const last = Math.max(state.dataUpdatedAt, state.errorUpdatedAt);
+  return Math.max(250, last + pullsEvery(state.data) - Date.now());
 }
 
 export const api = {
@@ -391,7 +414,7 @@ export const q = {
       queryKey: keys.pulls(query),
       queryFn: ({ signal }) => api.pulls(query, signal),
       staleTime: 60_000,
-      refetchInterval: (q) => (warming(q.state.data) ? WARMING_MS : false),
+      refetchInterval: (q) => (warming(q.state.data) ? pullsLeft(q) : false),
     }),
   pull: (repo: string, number: number) =>
     queryOptions({

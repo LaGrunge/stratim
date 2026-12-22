@@ -294,9 +294,13 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	ask.Closed, ask.UpdatedAt = told.State != model.PullOpen, told.UpdatedAt
 	doubtful := false
 	change := merge(told, s.now())
+	differs := func(row model.Pull) bool {
+		row.UnlistedAt = 0 // no word of the forge
+		return row.Rev != 0 && change(&row)
+	}
 	wrote, err := s.writer.Apply(repo, hook.Number, nil, func(row *model.Pull) bool {
 		// two changes of one second: the forge tells which was the last
-		doubtful = row.Rev != 0 && told.UpdatedAt == row.ForgeUpdatedAt && (told.State != row.State || told.HeadSHA != row.HeadSHA)
+		doubtful = told.UpdatedAt == row.ForgeUpdatedAt && differs(*row)
 		return !unproven(row, told) && change(row)
 	})
 	if err != nil {
@@ -313,23 +317,12 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 // BasePushed takes a push to a branch of the repo: whether the open pull
 // requests into it merge is not known any more.
 func (s *Reader) BasePushed(repo *model.Repo, branch string) {
-	open, err := s.store.PullsOpen(repo.ID)
-	reset := false
-	for _, row := range open {
-		if err != nil {
-			break
-		}
-		if row.BaseRef == branch {
-			reset = true
-			_, err = s.writer.Apply(repo, row.Number, row, func(row *model.Pull) bool {
-				return row.BaseRef == branch && unmergeable(row, s.now())
-			})
-		}
-	}
+	reset, err := s.store.PullsBasePushed(repo, branch, s.now().Unix())
 	if err != nil {
 		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write that the base of pull requests was pushed to")
 	}
-	if reset {
+	if reset > 0 {
+		s.writer.tell(repo.ID)
 		s.askReviews(repo, mergeSettle)
 	}
 }

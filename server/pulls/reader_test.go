@@ -148,20 +148,20 @@ func (f *pagedForge) PullRequest(ctx context.Context, u *model.User, r *model.Re
 
 // savePull stores the pull request as given, unless the row was written since it
 // was read.
-func savePull(st store.Store, repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
+func savePull(st store.Store, repo *model.Repo, pull *model.Pull) error {
 	pull.Mergeable = cmp.Or(pull.Mergeable, model.PullMergeableUnknown)
 	pull.MergeState = cmp.Or(pull.MergeState, model.PullMergeStateUnknown)
-	_, is, err := st.PullApply(repo, pull.Number, read, func(row *model.Pull) bool {
+	_, is, err := st.PullApply(repo, pull.Number, 0, func(row *model.Pull) bool {
 		if row.Rev != pull.Rev {
 			return false
 		}
 		*row = *pull
 		return true
-	})
+	}, nil)
 	if is != nil {
 		*pull = *is
 	}
-	return is != nil, err
+	return err
 }
 
 func pr(number, updated int64, title string) *model.PullRequest {
@@ -968,7 +968,7 @@ func TestPartialList(t *testing.T) {
 		Number: 1, State: model.PullOpen, Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u",
 		HeadSHA: "h", HeadRef: "fix", BaseRef: "main", CreatedAt: 5, ForgeUpdatedAt: 9, SyncedAt: 10,
 	}
-	_, err := savePull(fx.store, fx.repo, whole, 0)
+	err := savePull(fx.store, fx.repo, whole)
 	require.NoError(t, err)
 	fx.forge.set(&model.PullRequest{Index: "1", Title: "renamed"})
 	fx.read(t)

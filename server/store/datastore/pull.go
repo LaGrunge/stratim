@@ -47,15 +47,19 @@ func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 // use the store. Of a read, unless 0, it is types.ErrPullReadOver once a later
 // one began.
 //
+// Then settle, unless nil, is called on the whole row, its CI too, for
+// what follows from it, also when nothing else changed: it tells whether it
+// changed the row, and is held to the same.
+//
 // It gives the row as it was and as it is; nil when nothing was written, as
 // for a repo that is gone or is of another repo of the forge now.
-func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool) (was, is *model.Pull, err error) {
-	return s.pullApply(repo, number, read, change, nil)
+func (s storage) PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error) {
+	return s.pullApply(repo, number, read, change, settle, nil)
 }
 
 // pullApply is PullApply, with after, unless nil, run in the same transaction
 // once the row is written.
-func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
+func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
 	err = retryWrite(func() error {
 		was, is = nil, nil
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
@@ -80,8 +84,12 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*mo
 			}
 			row.ID, row.RepoID, row.Number, row.Rev = before.ID, repo.ID, number, before.Rev+1
 			folded, err := s.foldHead(sess, &row)
-			if err != nil || !changed && !folded {
+			if err != nil {
 				return err
+			}
+			settled := settle != nil && settle(&row)
+			if !changed && !folded && !settled {
+				return nil
 			}
 			if exist {
 				_, err = sess.ID(row.ID).AllCols().Update(&row)
@@ -142,8 +150,26 @@ func readHolds(sess *xorm.Session, repoID, read int64) error {
 	return lockErr(err)
 }
 
-// PullDelete deletes the row as it was read: false when it was written
-// meanwhile. The read is as of PullApply.
+// PullsBasePushed takes a push to the branch at (unix seconds): of the open
+// pull requests of the repo into it, whether they merge is unknown since. It
+// counts them.
+func (s storage) PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error) {
+	var n int64
+	err := retryWrite(func() error {
+		n = 0
+		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) (err error) {
+			// those unknown too: what the forge tells of them may be of before
+			n, err = sess.Table("pulls").Where("repo_id = ? AND state = ? AND base_ref = ?", repo.ID, model.PullOpen, branch).
+				Incr("rev").
+				Update(map[string]any{"mergeable": model.PullMergeableUnknown, "merge_state": model.PullMergeStateUnknown, "merge_reset_at": at})
+			return lockErr(err)
+		})
+	})
+	return n, err
+}
+
+// PullDelete deletes the row, unless its forge told of it anew since it was
+// read: false then. Its CI may have changed. The read is as of PullApply.
 func (s storage) PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
 	deleted := false
 	err := retryWrite(func() error {
@@ -152,7 +178,8 @@ func (s storage) PullDelete(repo *model.Repo, pull *model.Pull, read int64) (boo
 			if err := readHolds(sess, repo.ID, read); err != nil {
 				return err
 			}
-			n, err := sess.Where("id = ? AND rev = ?", pull.ID, pull.Rev).Delete(new(model.Pull))
+			n, err := sess.Where("id = ? AND state = ? AND forge_updated_at = ? AND synced_at = ?",
+				pull.ID, pull.State, pull.ForgeUpdatedAt, pull.SyncedAt).Delete(new(model.Pull))
 			deleted = n == 1
 			if err != nil || !deleted {
 				return lockErr(err)

@@ -18,6 +18,8 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
@@ -367,4 +369,17 @@ func PullRequestOf(event WebhookEvent, ref string) string {
 		return ""
 	}
 	return pullRequestNumber.FindString(ref)
+}
+
+// PullNumber is the number of the pull request whose commits the pipeline runs
+// on, 0 for one of none.
+func (p *Pipeline) PullNumber() int64 {
+	if !slices.Contains(PullHeadEvents, p.Event) {
+		return 0
+	}
+	number, err := strconv.ParseInt(p.PullRequest, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return number
 }

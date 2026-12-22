@@ -34,7 +34,7 @@ func TestPullApplyReview(t *testing.T) {
 			row.State, row.OpenThreads = model.PullOpen, len(threads)
 			row.Reviewers = []model.PullReviewer{{Login: "anna", Requested: true, RequestedAt: 7}, {Login: "o/team", Team: true}}
 			return threads, ok
-		})
+		}, nil)
 		require.NoError(t, err)
 		return is
 	}

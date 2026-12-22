@@ -13,10 +13,11 @@
 // limitations under the License.
 
 import { expect, it, vi } from 'vitest';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { keys, pullsEvery } from '../api/client';
+import { environmentManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { keys, pullsEvery, pullsLeft } from '../api/client';
 import type { PipelineEvent } from '../api/types';
 import { event } from '../testing';
+import { createPullsLive } from './pulls';
 import { createRollupLive } from './rollups';
 
 const detail = (repo: string, ...ids: number[]) => ({
@@ -92,7 +93,42 @@ it('the list is read again each minute, sooner while it is not whole', () => {
   expect([every('stale'), every('forge_unavailable'), every('stale', 'warming')]).toEqual([10_000, 10_000, 1000]);
 });
 
-it('leaves the rows of the lists on the screen to pulls.ts, and marks the others stale', async () => {
+it('that minute is from the last whole read, however many rows were put in since', async () => {
+  vi.useFakeTimers();
+  // which reads nothing by the clock
+  environmentManager.setIsServer(() => false);
+  try {
+    const qc = new QueryClient();
+    const queryKey = keys.pulls({ repo: ['o/r'] });
+    const list = { items: [], counts: {} as never, event_id: 1 };
+    const queryFn = vi.fn(() => Promise.resolve(list));
+    const off = new QueryObserver(qc, { queryKey, queryFn, staleTime: Infinity, refetchInterval: pullsLeft }).subscribe(
+      () => {},
+    );
+    let id = 9;
+    const fetchSome = vi.fn(() =>
+      Promise.resolve({
+        ...list,
+        event_id: id,
+        items: [{ number: 1, repo: 'o/r', repo_id: 1, title: 't' + id } as never],
+      }),
+    );
+    const live = createPullsLive({ qc, fetchSome });
+    for (let i = 0; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(50_000);
+      live.apply([event(++id, 'pr.updated', { pull: 1 })]);
+    }
+    expect(fetchSome.mock.calls.length).toBeGreaterThanOrEqual(19);
+    expect(queryFn.mock.calls.length).toBeGreaterThanOrEqual(15);
+    expect(queryFn.mock.calls.length).toBeLessThanOrEqual(18);
+    off();
+  } finally {
+    environmentManager.setIsServer(() => typeof window === 'undefined');
+    vi.useRealTimers();
+  }
+});
+
+it('leaves the lists to pulls.ts, also with none on the screen; reads them whole when it does not load', async () => {
   const qc = new QueryClient();
   const list = { items: [], counts: {}, event_id: 1 };
   const [shown, other] = [keys.pulls({ repo: ['o/r'] }), keys.pulls({ repo: ['o/r'], author: 'me' })];
@@ -108,7 +144,16 @@ it('leaves the rows of the lists on the screen to pulls.ts, and marks the others
   ).apply([ev('pr.updated', 0)]);
   await vi.waitFor(() => expect(apply).toHaveBeenCalledOnce());
   expect(queryFn).not.toHaveBeenCalled();
-  expect([shown, other].map((k) => qc.getQueryState(k)!.isInvalidated)).toEqual([false, true]);
+  expect([shown, other].map((k) => qc.getQueryState(k)!.isInvalidated)).toEqual([false, false]);
+  off();
+  createRollupLive(
+    qc,
+    0,
+    (fn) => fn(),
+    () => Promise.resolve({ apply }),
+  ).apply([ev('pr.updated', 0)]);
+  await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
+  const away = new QueryObserver(qc, { queryKey: shown, queryFn, staleTime: Infinity }).subscribe(() => {});
   createRollupLive(
     qc,
     0,
@@ -116,7 +161,7 @@ it('leaves the rows of the lists on the screen to pulls.ts, and marks the others
     () => Promise.reject(new Error('no such chunk')),
   ).apply([ev('pr.updated', 0)]);
   await vi.waitFor(() => expect(queryFn).toHaveBeenCalled());
-  off();
+  away();
 });
 
 it('reads the details of a pull request that changed, and no heads', () => {

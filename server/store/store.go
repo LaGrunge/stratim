@@ -473,16 +473,24 @@ type PullStore interface {
 	// it, it is types.ErrPullReadOver once a later one of the repo began. It
 	// gives the row as it was and as it is; nil when nothing was written, as
 	// for a repo that is gone or is of another repo of the forge now.
-	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool) (was, is *model.Pull, err error)
+	//
+	// Then settle, unless nil, is called on the whole row, its CI too,
+	// for what follows from it, also when nothing else changed: it tells whether
+	// it changed the row, and is held to the same.
+	PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error)
 	// PullApplyReview is PullApply of a read of the review of a pull request,
 	// which stores its threads too: those change gives in place of those kept,
 	// which stay when it gives nil.
-	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) (was, is *model.Pull, err error)
+	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull) bool) (was, is *model.Pull, err error)
 	// PullThreads gives the threads kept of the pull requests of the repo with
 	// the numbers, by pull request in the order the forge told them.
 	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
-	// PullDelete deletes the row as it was read: false when it was written
-	// meanwhile. The read is as of PullApply.
+	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
+	// pull requests of the repo into it, whether they merge is unknown since. It
+	// counts them.
+	PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error)
+	// PullDelete deletes the row, unless its forge told of it anew since it was
+	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
 	// PullSyncBegin counts a read of the pull requests of the repo that
 	// begins, and tells how they stand: no earlier one writes anything
