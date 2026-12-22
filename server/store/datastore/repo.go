@@ -181,7 +181,15 @@ func (s storage) deleteRepo(sess *xorm.Session, repo *model.Repo) error {
 		}
 	}
 
-	return wrapDelete(sess.ID(repo.ID).Delete(new(model.Repo)))
+	if err := wrapDelete(sess.ID(repo.ID).Delete(new(model.Repo))); err != nil {
+		return err
+	}
+	// once the repo is gone, none is counted any more
+	if _, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.StatsPipeline)); err != nil {
+		return err
+	}
+	_, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.StatsDay))
+	return err
 }
 
 // RepoList list all repos where permissions for specific user are stored

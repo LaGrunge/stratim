@@ -7979,6 +7979,466 @@ func (_c *MockStore_ServerConfigSet_Call) RunAndReturn(run func(s string, s1 str
 	return _c
 }
 
+// StatsAdd provides a mock function for the type MockStore
+func (_mock *MockStore) StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay) (bool, error) {
+	ret := _mock.Called(ctx, p, days)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsAdd")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.StatsPipeline, []*model.StatsDay) (bool, error)); ok {
+		return returnFunc(ctx, p, days)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.StatsPipeline, []*model.StatsDay) bool); ok {
+		r0 = returnFunc(ctx, p, days)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *model.StatsPipeline, []*model.StatsDay) error); ok {
+		r1 = returnFunc(ctx, p, days)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsAdd_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsAdd'
+type MockStore_StatsAdd_Call struct {
+	*mock.Call
+}
+
+// StatsAdd is a helper method to define mock.On call
+//   - ctx context.Context
+//   - p *model.StatsPipeline
+//   - days []*model.StatsDay
+func (_e *MockStore_Expecter) StatsAdd(ctx any, p any, days any) *MockStore_StatsAdd_Call {
+	return &MockStore_StatsAdd_Call{Call: _e.mock.On("StatsAdd", ctx, p, days)}
+}
+
+func (_c *MockStore_StatsAdd_Call) Run(run func(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay)) *MockStore_StatsAdd_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.StatsPipeline
+		if args[1] != nil {
+			arg1 = args[1].(*model.StatsPipeline)
+		}
+		var arg2 []*model.StatsDay
+		if args[2] != nil {
+			arg2 = args[2].([]*model.StatsDay)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsAdd_Call) Return(b bool, err error) *MockStore_StatsAdd_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_StatsAdd_Call) RunAndReturn(run func(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay) (bool, error)) *MockStore_StatsAdd_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StatsDays provides a mock function for the type MockStore
+func (_mock *MockStore) StatsDays(repoIDs []int64, scope string, from int64, to int64) ([]*model.StatsDay, error) {
+	ret := _mock.Called(repoIDs, scope, from, to)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsDays")
+	}
+
+	var r0 []*model.StatsDay
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, string, int64, int64) ([]*model.StatsDay, error)); ok {
+		return returnFunc(repoIDs, scope, from, to)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, string, int64, int64) []*model.StatsDay); ok {
+		r0 = returnFunc(repoIDs, scope, from, to)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StatsDay)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, string, int64, int64) error); ok {
+		r1 = returnFunc(repoIDs, scope, from, to)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsDays_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsDays'
+type MockStore_StatsDays_Call struct {
+	*mock.Call
+}
+
+// StatsDays is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - scope string
+//   - from int64
+//   - to int64
+func (_e *MockStore_Expecter) StatsDays(repoIDs any, scope any, from any, to any) *MockStore_StatsDays_Call {
+	return &MockStore_StatsDays_Call{Call: _e.mock.On("StatsDays", repoIDs, scope, from, to)}
+}
+
+func (_c *MockStore_StatsDays_Call) Run(run func(repoIDs []int64, scope string, from int64, to int64)) *MockStore_StatsDays_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsDays_Call) Return(statsDays []*model.StatsDay, err error) *MockStore_StatsDays_Call {
+	_c.Call.Return(statsDays, err)
+	return _c
+}
+
+func (_c *MockStore_StatsDays_Call) RunAndReturn(run func(repoIDs []int64, scope string, from int64, to int64) ([]*model.StatsDay, error)) *MockStore_StatsDays_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StatsPulls provides a mock function for the type MockStore
+func (_mock *MockStore) StatsPulls(repoIDs []int64, from int64, to int64, limit int) ([]*model.StatsPull, error) {
+	ret := _mock.Called(repoIDs, from, to, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsPulls")
+	}
+
+	var r0 []*model.StatsPull
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, int) ([]*model.StatsPull, error)); ok {
+		return returnFunc(repoIDs, from, to, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64, int) []*model.StatsPull); ok {
+		r0 = returnFunc(repoIDs, from, to, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StatsPull)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64, int) error); ok {
+		r1 = returnFunc(repoIDs, from, to, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsPulls_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsPulls'
+type MockStore_StatsPulls_Call struct {
+	*mock.Call
+}
+
+// StatsPulls is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - from int64
+//   - to int64
+//   - limit int
+func (_e *MockStore_Expecter) StatsPulls(repoIDs any, from any, to any, limit any) *MockStore_StatsPulls_Call {
+	return &MockStore_StatsPulls_Call{Call: _e.mock.On("StatsPulls", repoIDs, from, to, limit)}
+}
+
+func (_c *MockStore_StatsPulls_Call) Run(run func(repoIDs []int64, from int64, to int64, limit int)) *MockStore_StatsPulls_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsPulls_Call) Return(statsPulls []*model.StatsPull, err error) *MockStore_StatsPulls_Call {
+	_c.Call.Return(statsPulls, err)
+	return _c
+}
+
+func (_c *MockStore_StatsPulls_Call) RunAndReturn(run func(repoIDs []int64, from int64, to int64, limit int) ([]*model.StatsPull, error)) *MockStore_StatsPulls_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StatsSlowest provides a mock function for the type MockStore
+func (_mock *MockStore) StatsSlowest(repoIDs []int64, from int64, to int64) ([]*model.StatsPipeline, error) {
+	ret := _mock.Called(repoIDs, from, to)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsSlowest")
+	}
+
+	var r0 []*model.StatsPipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64) ([]*model.StatsPipeline, error)); ok {
+		return returnFunc(repoIDs, from, to)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64) []*model.StatsPipeline); ok {
+		r0 = returnFunc(repoIDs, from, to)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StatsPipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64) error); ok {
+		r1 = returnFunc(repoIDs, from, to)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsSlowest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsSlowest'
+type MockStore_StatsSlowest_Call struct {
+	*mock.Call
+}
+
+// StatsSlowest is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - from int64
+//   - to int64
+func (_e *MockStore_Expecter) StatsSlowest(repoIDs any, from any, to any) *MockStore_StatsSlowest_Call {
+	return &MockStore_StatsSlowest_Call{Call: _e.mock.On("StatsSlowest", repoIDs, from, to)}
+}
+
+func (_c *MockStore_StatsSlowest_Call) Run(run func(repoIDs []int64, from int64, to int64)) *MockStore_StatsSlowest_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsSlowest_Call) Return(statsPipelines []*model.StatsPipeline, err error) *MockStore_StatsSlowest_Call {
+	_c.Call.Return(statsPipelines, err)
+	return _c
+}
+
+func (_c *MockStore_StatsSlowest_Call) RunAndReturn(run func(repoIDs []int64, from int64, to int64) ([]*model.StatsPipeline, error)) *MockStore_StatsSlowest_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StatsTrunk provides a mock function for the type MockStore
+func (_mock *MockStore) StatsTrunk(repoIDs []int64, from int64, to int64) ([]*model.StatsPipeline, error) {
+	ret := _mock.Called(repoIDs, from, to)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsTrunk")
+	}
+
+	var r0 []*model.StatsPipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64) ([]*model.StatsPipeline, error)); ok {
+		return returnFunc(repoIDs, from, to)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64, int64) []*model.StatsPipeline); ok {
+		r0 = returnFunc(repoIDs, from, to)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StatsPipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64, int64) error); ok {
+		r1 = returnFunc(repoIDs, from, to)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsTrunk_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsTrunk'
+type MockStore_StatsTrunk_Call struct {
+	*mock.Call
+}
+
+// StatsTrunk is a helper method to define mock.On call
+//   - repoIDs []int64
+//   - from int64
+//   - to int64
+func (_e *MockStore_Expecter) StatsTrunk(repoIDs any, from any, to any) *MockStore_StatsTrunk_Call {
+	return &MockStore_StatsTrunk_Call{Call: _e.mock.On("StatsTrunk", repoIDs, from, to)}
+}
+
+func (_c *MockStore_StatsTrunk_Call) Run(run func(repoIDs []int64, from int64, to int64)) *MockStore_StatsTrunk_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsTrunk_Call) Return(statsPipelines []*model.StatsPipeline, err error) *MockStore_StatsTrunk_Call {
+	_c.Call.Return(statsPipelines, err)
+	return _c
+}
+
+func (_c *MockStore_StatsTrunk_Call) RunAndReturn(run func(repoIDs []int64, from int64, to int64) ([]*model.StatsPipeline, error)) *MockStore_StatsTrunk_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StatsUncounted provides a mock function for the type MockStore
+func (_mock *MockStore) StatsUncounted(since int64, beforeID int64, endedBefore int64, limit int) ([]int64, error) {
+	ret := _mock.Called(since, beforeID, endedBefore, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatsUncounted")
+	}
+
+	var r0 []int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64, int) ([]int64, error)); ok {
+		return returnFunc(since, beforeID, endedBefore, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64, int) []int64); ok {
+		r0 = returnFunc(since, beforeID, endedBefore, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, int64, int64, int) error); ok {
+		r1 = returnFunc(since, beforeID, endedBefore, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StatsUncounted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatsUncounted'
+type MockStore_StatsUncounted_Call struct {
+	*mock.Call
+}
+
+// StatsUncounted is a helper method to define mock.On call
+//   - since int64
+//   - beforeID int64
+//   - endedBefore int64
+//   - limit int
+func (_e *MockStore_Expecter) StatsUncounted(since any, beforeID any, endedBefore any, limit any) *MockStore_StatsUncounted_Call {
+	return &MockStore_StatsUncounted_Call{Call: _e.mock.On("StatsUncounted", since, beforeID, endedBefore, limit)}
+}
+
+func (_c *MockStore_StatsUncounted_Call) Run(run func(since int64, beforeID int64, endedBefore int64, limit int)) *MockStore_StatsUncounted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StatsUncounted_Call) Return(int64s []int64, err error) *MockStore_StatsUncounted_Call {
+	_c.Call.Return(int64s, err)
+	return _c
+}
+
+func (_c *MockStore_StatsUncounted_Call) RunAndReturn(run func(since int64, beforeID int64, endedBefore int64, limit int) ([]int64, error)) *MockStore_StatsUncounted_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StepByUUID provides a mock function for the type MockStore
 func (_mock *MockStore) StepByUUID(uuid string) (*model.Step, error) {
 	ret := _mock.Called(uuid)

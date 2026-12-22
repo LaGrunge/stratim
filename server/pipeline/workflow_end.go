@@ -35,6 +35,13 @@ type WorkflowEndMetrics interface {
 	WorkflowEnded(repo *model.Repo, pipeline *model.Pipeline, workflow *model.Workflow)
 }
 
+// PipelineJobs queues the background jobs about a pipeline that ended whole:
+// its end written, and none of its own workflows running any more. A pipeline
+// may be told more than once.
+type PipelineJobs interface {
+	Ended(pipelineID int64) error
+}
+
 // WorkflowEnd is what follows the end of a workflow, once written, whoever
 // ended it (its agent's Done, its settle, a cancel, the sweep): the end of
 // its pipeline when it was the last one running, unless that ended already
@@ -45,10 +52,23 @@ type WorkflowEnd struct {
 	Publisher interface {
 		PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error
 	}
-	// Logs, Statuses and Metrics are left out when nil.
+	// Logs, Statuses, Metrics and Jobs are left out when nil.
 	Logs     logging.Log
 	Statuses WorkflowStatuses
 	Metrics  WorkflowEndMetrics
+	Jobs     PipelineJobs
+}
+
+// endedWhole has the jobs of a pipeline that ended whole queued, or that ends
+// now: before its end is written, as the contract of the jobs asks. An error
+// is logged: the jobs look for the pipelines they missed themselves.
+func (e WorkflowEnd) endedWhole(logger zerolog.Logger, pipelineID int64) {
+	if e.Jobs == nil {
+		return
+	}
+	if err := e.Jobs.Ended(pipelineID); err != nil {
+		logger.Error().Err(err).Msg("cannot queue the jobs of a pipeline that ended")
+	}
 }
 
 // WorkflowStatuses reports statuses to the forge.
@@ -165,7 +185,14 @@ func (e WorkflowEnd) finishPipeline(logger zerolog.Logger, currentPipeline *mode
 			logger.Error().Err(err).Msg("cannot update the workflows a pipeline took over")
 		}
 	}
-	if taken.running || len(currentPipeline.Workflows) == 0 || model.IsThereRunningStage(currentPipeline.Workflows) {
+	if len(currentPipeline.Workflows) == 0 || model.IsThereRunningStage(currentPipeline.Workflows) {
+		return currentPipeline, false, refreshed, nil
+	}
+	if !taken.running || currentPipeline.Status.IsDone() {
+		// one canceled does not wait for the workflows it took over
+		e.endedWhole(logger, currentPipeline.ID)
+	}
+	if taken.running {
 		return currentPipeline, false, refreshed, nil
 	}
 	finished = max(finished, taken.finished)

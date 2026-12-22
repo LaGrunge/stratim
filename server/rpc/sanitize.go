@@ -83,6 +83,8 @@ func (s *RPC) lockAgentToWorkflow(_ context.Context, agent *model.Agent, strWork
 	}
 
 	workflow.AgentID = agent.ID
+	// kept with it: the agent may be gone when it ended
+	workflow.Platform = agent.Platform
 	return s.store.WorkflowUpdate(workflow)
 }
 
