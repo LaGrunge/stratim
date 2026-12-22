@@ -49,15 +49,15 @@ export function restartOffer(
 }
 
 /**
- * How many workflows failed and can restart while the pipeline runs: none of
- * a deployment, whose status on the forge is one for all of them, and none
- * that were restarted already.
+ * How many workflows failed, its own or taken over, and can restart while the
+ * pipeline runs: none of a deployment, whose status on the forge is one for
+ * all of them, and none of a pipeline restarted already: the restart took its
+ * other workflows over, and offers to restart the ones that fail.
  */
-export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workflows'>): number {
-  if (p.trigger === 'deployment') return 0;
-  return p.workflows.filter(
-    (w) => !w.superseded_by && (w.status === 'failure' || w.status === 'error' || w.status === 'timeout'),
-  ).length;
+export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workflows' | 'reused'>): number {
+  if (p.trigger === 'deployment' || p.workflows.some((w) => w.superseded_by)) return 0;
+  const failed = (w: { status: string }) => w.status === 'failure' || w.status === 'error' || w.status === 'timeout';
+  return p.workflows.filter(failed).length + (p.reused ?? []).filter((r) => !r.awaits_rerun && failed(r)).length;
 }
 
 /** One line about a failed action, for the note under the header. */

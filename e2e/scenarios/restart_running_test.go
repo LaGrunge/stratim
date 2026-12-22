@@ -17,6 +17,9 @@
 package scenarios
 
 import (
+	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,7 +51,7 @@ steps:
     image: dummy
     commands: [echo slow]
     environment:
-      SLEEP: 4s
+      SLEEP: 10s
       STEP_EXIT_CODE: '${SLOW_EXIT:-0}'
 `)},
 }
@@ -123,8 +126,19 @@ func TestRestartFailedWhileRunning(t *testing.T) {
 	restarted, err := restartFailed(t, env, original, flakyPasses)
 	require.NoError(t, err)
 
+	require.False(t, reload(t, env, restarted).ReusedWorkflows[0].State.IsDone(), "slow was taken over running")
 	_, err = restartFailed(t, env, original, flakyPasses)
 	require.ErrorIs(t, err, &pipeline.ErrConflict{}, "restarted already")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+		fmt.Sprintf("%s/api/v2/pipelines/%d/restart", env.APIURL(t), original.ID), strings.NewReader(`{"failed_only":true}`))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+env.OwnerToken(t))
+	req.Header.Set("Content-Type", "application/json")
+	env.AllowOwner(t, true)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusConflict, resp.StatusCode)
 
 	require.Eventually(t, func() bool {
 		return workflowStates(t, env, restarted)["flaky"] == model.StatusSuccess

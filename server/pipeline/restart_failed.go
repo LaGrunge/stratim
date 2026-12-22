@@ -57,8 +57,10 @@ func (w ranWorkflow) key() string {
 }
 
 // outcome is what the workflow counts as, see model.ReusedWorkflow.Outcome.
-func (w ranWorkflow) outcome() model.StatusValue {
-	return (&model.ReusedWorkflow{State: w.State, AwaitsRerun: w.AwaitsRerun}).Outcome()
+func (w ranWorkflow) outcome() model.StatusValue { return w.reused().Outcome() }
+
+func (w ranWorkflow) reused() *model.ReusedWorkflow {
+	return &model.ReusedWorkflow{State: w.State, AwaitsRerun: w.AwaitsRerun}
 }
 
 // effectiveWorkflows returns the workflows that make up the outcome of a
@@ -270,6 +272,8 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 		seen[key] = struct{}{}
 	}
 
+	skipDoomed(old, oldByKey, items)
+
 	plan := &restartPlan{
 		rerun:     make(map[string]struct{}),
 		depStatus: make(map[string]map[string]model.StatusValue),
@@ -287,7 +291,7 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 			held[item.Workflow.Name] = struct{}{}
 			continue
 		}
-		if !existed || wf.State != model.StatusSuccess {
+		if !existed || wf.State != model.StatusSuccess || wf.AwaitsRerun {
 			affected[key] = struct{}{}
 			names[item.Workflow.Name] = struct{}{}
 		}
@@ -372,6 +376,43 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 	}
 
 	return plan, nil
+}
+
+// skipDoomed takes the workflows still pending in their pipeline that will
+// never run there for skipped, not live: all they depend on ended, and not so
+// that they run. The queue tells so only once an agent asks for work, which
+// may be long after, when all are busy.
+func skipDoomed(old []ranWorkflow, byKey map[string]ranWorkflow, items []*builder.Item) {
+	for changed := true; changed; {
+		changed = false
+		for _, item := range items {
+			key := workflowKey(item.Workflow.Name, item.Workflow.Environ)
+			wf := byKey[key]
+			if !wf.Live || wf.State != model.StatusPending || len(item.DependsOn) == 0 {
+				continue
+			}
+			task := model.Task{RunOn: item.RunsOn, DepStatus: make(map[string]model.StatusValue)}
+			known := true
+			for _, dep := range item.DependsOn {
+				found := false
+				for _, o := range old {
+					if o.Name != dep.Name {
+						continue
+					}
+					o = byKey[o.key()]
+					found = true
+					known = known && !o.Live && o.State.IsDone()
+					task.DepStatus[o.key()] = o.State
+				}
+				known = known && found
+			}
+			if known && !task.ShouldRun() {
+				wf.Live, wf.State = false, model.StatusSkipped
+				byKey[key] = wf
+				changed = true
+			}
+		}
+	}
 }
 
 // awaitingWarning tells the workflows that await a rerun of their own; nil

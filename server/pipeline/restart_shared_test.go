@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
@@ -125,17 +126,17 @@ func TestRestartEndsWithTakenOver(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newSharedPipelines(t)
 			e := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
-			first := func() { p.end(t, e, p.restarted, p.rerun, tt.rerun, 10) }
-			last := func() { p.end(t, e, p.original, p.slow, tt.slow, 20) }
+			first := func(at int64) { p.end(t, e, p.restarted, p.rerun, tt.rerun, at) }
+			last := func(at int64) { p.end(t, e, p.original, p.slow, tt.slow, at) }
 			if tt.slowFirst {
 				first, last = last, first
 			}
-			first()
+			first(10)
 			assert.Equal(t, model.StatusRunning, p.get(t, p.restarted).Status)
 			// the sweep of pipelines left unended does not end it early
 			require.NoError(t, e.EndPipeline(t.Context(), zerolog.Nop(), p.repo, p.get(t, p.restarted)))
 			assert.Equal(t, model.StatusRunning, p.get(t, p.restarted).Status)
-			last()
+			last(20)
 			got := p.get(t, p.restarted)
 			assert.Equal(t, tt.want, got.Status)
 			assert.Equal(t, int64(20), got.Finished, "the latest end of all")
@@ -159,14 +160,16 @@ func TestRestartEndsWithTakenOverAtOnce(t *testing.T) {
 	}
 }
 
-// One that awaits its rerun was skipped in its own pipeline: the restart does
-// not pass without it.
+// One that awaits its rerun did not run after what it depends on passed,
+// however it ended in its own pipeline: the restart does not pass without it.
 func TestRestartWithAwaitingFails(t *testing.T) {
-	p := newSharedPipelines(t, &model.ReusedWorkflow{Name: "after", State: model.StatusSkipped, AwaitsRerun: true})
-	e := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
-	p.end(t, e, p.restarted, p.rerun, model.StatusSuccess, 10)
-	p.end(t, e, p.original, p.slow, model.StatusSuccess, 20)
-	assert.Equal(t, model.StatusFailure, p.get(t, p.restarted).Status)
+	for _, state := range []model.StatusValue{model.StatusSkipped, model.StatusSuccess} {
+		p := newSharedPipelines(t, &model.ReusedWorkflow{Name: "after", State: state, AwaitsRerun: true})
+		e := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
+		p.end(t, e, p.restarted, p.rerun, model.StatusSuccess, 10)
+		p.end(t, e, p.original, p.slow, model.StatusSuccess, 20)
+		assert.Equal(t, model.StatusFailure, p.get(t, p.restarted).Status, state)
+	}
 }
 
 // The sweep ends a restart whose workflow taken over is gone with its
@@ -182,12 +185,12 @@ func TestRestartEndsWhenTakenOverIsGone(t *testing.T) {
 	assert.Equal(t, model.StatusKilled, got.ReusedWorkflows[0].State)
 }
 
-// A workflow restarted elsewhere blocks another restart while that pipeline
-// runs, not once it ended.
-func TestRestartedBy(t *testing.T) {
+// The chain of restarts of a workflow is followed: #2 restarted flaky and
+// ended, #3 restarted it from #2 and runs.
+func TestRestartedByChain(t *testing.T) {
 	p := newSharedPipelines(t)
-	workflows := []ranWorkflow{{ID: 1}, {ID: 2, SupersededBy: p.restarted.Number}}
-	by, err := restartedBy(p.store, p.repo, workflows)
+	flaky := []ranWorkflow{{ID: 1, Name: "flaky", SupersededBy: p.restarted.Number}}
+	by, _, err := restartedBy(p.store, p.repo, flaky)
 	require.NoError(t, err)
 	assert.Equal(t, p.restarted.Number, by)
 
@@ -195,9 +198,84 @@ func TestRestartedBy(t *testing.T) {
 	ended.Status = model.StatusFailure
 	_, err = p.store.PipelineFinish(ended)
 	require.NoError(t, err)
-	by, err = restartedBy(p.store, p.repo, append(workflows, ranWorkflow{ID: 3, SupersededBy: 999}))
+	by, later, err := restartedBy(p.store, p.repo, append(flaky, ranWorkflow{ID: 3, Name: "gone", SupersededBy: 999}))
 	require.NoError(t, err)
 	assert.Zero(t, by, "ended, and one deleted")
+	items := []*builder.Item{item("flaky", nil)}
+	assert.Equal(t, map[int64]int64{1: p.restarted.Number, p.rerun.ID: 0}, rerunRows(flaky, later, items),
+		"a new restart supersedes the run in the restart too")
+
+	next := &model.Pipeline{RepoID: p.repo.ID, Status: model.StatusRunning}
+	require.NoError(t, p.store.CreatePipeline(next))
+	won, err := p.store.WorkflowsSupersede(map[int64]int64{p.rerun.ID: 0}, next.Number)
+	require.NoError(t, err)
+	require.True(t, won)
+	by, _, err = restartedBy(p.store, p.repo, flaky)
+	require.NoError(t, err)
+	assert.Equal(t, next.Number, by)
+}
+
+// A restart being set up, what it took over written and its workflows not yet,
+// does not end with the workflow it took over.
+func TestRestartWithoutWorkflowsYet(t *testing.T) {
+	p := newSharedPipelines(t)
+	early := &model.Pipeline{RepoID: p.repo.ID, Status: model.StatusPending, PartialRestart: true, ReusedWorkflows: p.restarted.ReusedWorkflows}
+	require.NoError(t, p.store.CreatePipeline(early))
+	e := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
+	p.end(t, e, p.original, p.slow, model.StatusSuccess, 20)
+	assert.Equal(t, model.StatusPending, p.get(t, early).Status)
+}
+
+// What it took over is told as it ends, while its own workflows run, and once
+// it was canceled.
+func TestRestartTellsTakenOver(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		p := newSharedPipelines(t)
+		if canceled {
+			c := p.get(t, p.restarted)
+			c.Status, c.CancelInfo = model.StatusKilled, &model.CancelInfo{}
+			_, err := p.store.PipelineCancel(c)
+			require.NoError(t, err)
+		}
+		status := p.get(t, p.restarted).Status
+		events := &recordedEvents{}
+		p.end(t, WorkflowEnd{Store: p.store, Publisher: events}, p.original, p.slow, model.StatusFailure, 20)
+		got := p.get(t, p.restarted)
+		assert.Equal(t, status, got.Status)
+		assert.Equal(t, model.StatusFailure, got.ReusedWorkflows[0].State)
+		require.Len(t, events.pipelines, 2)
+		assert.Equal(t, p.restarted.ID, events.pipelines[1].ID)
+	}
+}
+
+// A workflow taken over pending that the cancel of its pipeline skips ends the
+// restart, not passed.
+func TestCancelEndsTaker(t *testing.T) {
+	p := newSharedPipelines(t)
+	e := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
+	p.end(t, e, p.restarted, p.rerun, model.StatusSuccess, 10)
+	pending := *p.slow
+	pending.State = model.StatusPending
+	require.NoError(t, p.store.WorkflowUpdate(&pending))
+	original := p.get(t, p.original)
+	original.CancelInfo = &model.CancelInfo{}
+	original.Status = model.StatusKilled
+	_, err := p.store.PipelineCancel(original)
+	require.NoError(t, err)
+	_, _, err = UpdateWorkflowToStatusSkipped(p.store, pending)
+	require.NoError(t, err)
+	e.endTakers(t.Context(), zerolog.Nop(), p.repo, original)
+	got := p.get(t, p.restarted)
+	assert.True(t, got.Status.IsDone())
+	assert.NotEqual(t, model.StatusSuccess, got.Status)
+	assert.Equal(t, model.StatusCanceled, got.ReusedWorkflows[0].State)
+}
+
+// The cancel of previous pipelines spares the ones a restart is made from.
+func TestRestartedFrom(t *testing.T) {
+	active := []*model.Pipeline{{Number: 12}, {Number: 13, PartialRestart: true, Parent: 12}, {Number: 9}}
+	assert.Equal(t, map[int64]struct{}{12: {}, 13: {}}, restartedFrom(&model.Pipeline{Number: 14, PartialRestart: true, Parent: 13}, active))
+	assert.Empty(t, restartedFrom(&model.Pipeline{Number: 14, Parent: 13}, active), "a full restart")
 }
 
 // Of two restarts of a pipeline at once, the second is refused.

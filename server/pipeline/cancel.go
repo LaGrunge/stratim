@@ -142,7 +142,7 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	updatePipelineStatus(&killed)
 	if skipped {
 		// no end of theirs is followed: tell the restarts that took them over
-		end.endTakers(ctx, log.Logger, repo, killed.Number)
+		end.endTakers(ctx, log.Logger, repo, &killed)
 	}
 
 	return publishCanceled(ctx, store, repo, &killed)
@@ -224,6 +224,7 @@ func cancelPreviousPipelines(
 		}
 	}
 
+	restarted := restartedFrom(pipeline, activeBuilds)
 	for _, active := range activeBuilds {
 		if active.ID == pipeline.ID {
 			// same pipeline. e.g. self
@@ -234,8 +235,9 @@ func cancelPreviousPipelines(
 			continue
 		}
 
-		// it runs workflows this restart took over
-		if takesOverFrom(pipeline, active.Number) {
+		// this restarts its failed workflows, and its others run on; or it runs
+		// workflows this restart took over
+		if _, ok := restarted[active.Number]; ok || takesOverFrom(pipeline, active.Number) {
 			continue
 		}
 
@@ -264,6 +266,24 @@ func cancelPreviousPipelines(
 	}
 
 	return nil
+}
+
+// restartedFrom are the numbers of the pipelines a restart of failed workflows
+// is made from: the one it restarts, the one that restarts, and so on while
+// they are active.
+func restartedFrom(pipeline *model.Pipeline, active []*model.Pipeline) map[int64]struct{} {
+	byNumber := make(map[int64]*model.Pipeline, len(active))
+	for _, p := range active {
+		byNumber[p.Number] = p
+	}
+	from := make(map[int64]struct{})
+	for p := pipeline; p != nil && p.PartialRestart; p = byNumber[p.Parent] {
+		if _, ok := from[p.Parent]; ok {
+			break
+		}
+		from[p.Parent] = struct{}{}
+	}
+	return from
 }
 
 // takesOverFrom reports whether the pipeline, a restart, took over a workflow

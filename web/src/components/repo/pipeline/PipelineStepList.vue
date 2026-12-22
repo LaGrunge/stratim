@@ -195,6 +195,8 @@ const workflowsCollapsed = ref<Record<PipelineStep['id'], boolean>>(
 const reusedWorkflowGroups = computed(() => {
   const groups: { pipelineNumber: number; workflows: ReusedWorkflow[] }[] = [];
   for (const reused of props.pipeline.reused_workflows ?? []) {
+    // new in the config, it awaits its first run: it ran in no pipeline
+    if (!reused.pipeline_number) continue;
     let group = groups.find((g) => g.pipelineNumber === reused.pipeline_number);
     if (!group) {
       group = { pipelineNumber: reused.pipeline_number, workflows: [] };

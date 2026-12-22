@@ -452,9 +452,15 @@ func TestWorkflowsSupersede(t *testing.T) {
 	}
 	require.NoError(t, store.WorkflowsCreate(workflows))
 	a, b := workflows[0], workflows[1]
+	supersede := func(was map[int64]int64, by int64, want bool) error {
+		won, err := store.WorkflowsSupersede(was, by)
+		assert.Equal(t, want, won)
+		return err
+	}
 
-	require.NoError(t, store.WorkflowsSupersede([]int64{a.ID}, 7))
-	require.NoError(t, store.WorkflowsSupersede(nil, 9))
+	require.NoError(t, supersede(map[int64]int64{a.ID: 0}, 7, true))
+	require.NoError(t, supersede(nil, 9, true))
+	require.NoError(t, supersede(map[int64]int64{b.ID: 0, a.ID: 0}, 8, false), "a was restarted since: neither is written")
 	a.Error = "written by a copy read before"
 	require.NoError(t, store.WorkflowUpdate(a))
 	byID, err := store.WorkflowsByID(a.ID, b.ID, 999)
@@ -465,6 +471,37 @@ func TestWorkflowsSupersede(t *testing.T) {
 	assert.Zero(t, byID[b.ID].SupersededBy)
 	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
 
-	require.NoError(t, store.WorkflowsSupersede([]int64{a.ID}, 0))
+	require.NoError(t, store.WorkflowsSupersedeUndo(map[int64]int64{a.ID: 5}, 6), "not its own")
+	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
+	require.NoError(t, store.WorkflowsSupersedeUndo(map[int64]int64{a.ID: 0}, 7))
 	assert.Equal(t, []int64{b.ID, a.ID}, candidateIDs(t, store, 0, 0, 10))
+}
+
+// Only the restarts of failed workflows newer than the pipeline that may still
+// wait for a workflow are read.
+func TestRestartsTakingOver(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	create := func(repo int64, status model.StatusValue, partial bool) *model.Pipeline {
+		p := &model.Pipeline{RepoID: repo, Status: status, PartialRestart: partial, ReusedWorkflows: []*model.ReusedWorkflow{{Name: "slow"}}}
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	create(1, model.StatusRunning, true) // older
+	from := create(1, model.StatusRunning, false)
+	want := []int64{create(1, model.StatusPending, true).ID, create(1, model.StatusRunning, true).ID, create(1, model.StatusKilled, true).ID}
+	create(1, model.StatusRunning, false)
+	create(1, model.StatusFailure, true)
+	other := &model.Repo{UserID: 1, FullName: "o/other", Owner: "o", Name: "other", ForgeRemoteID: "other"}
+	require.NoError(t, store.CreateRepo(other))
+	create(other.ID, model.StatusRunning, true)
+	got, err := store.RestartsTakingOver(1, from.ID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(got))
+	for _, p := range got {
+		ids = append(ids, p.ID)
+		assert.Equal(t, "slow", p.ReusedWorkflows[0].Name)
+	}
+	assert.ElementsMatch(t, want, ids)
 }

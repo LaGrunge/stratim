@@ -73,7 +73,20 @@ func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
 }
 
 func (s storage) PipelineReusedUpdate(pipeline *model.Pipeline) (bool, error) {
-	return s.conditionalUpdate(pipeline.ID, "status", unfinished, pipeline, "reused_workflows")
+	return s.conditionalUpdate(pipeline.ID, "status", takingOver, pipeline, "reused_workflows")
+}
+
+// takingOver are the statuses of a pipeline that may have taken over a
+// workflow not ended: it ends after them, unless canceled.
+var takingOver = append([]model.StatusValue{model.StatusKilled, model.StatusCanceled}, unfinished...)
+
+func (s storage) RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, error) {
+	pipelines := make([]*model.Pipeline, 0)
+	return pipelines, s.engine.
+		Where("repo_id = ? AND id > ? AND partial_restart = ?", repoID, afterID, true).
+		In("status", takingOver).
+		Cols("id", "number", "status", "reused_workflows").
+		Find(&pipelines)
 }
 
 func (s storage) PipelineCancel(pipeline *model.Pipeline) (bool, error) {

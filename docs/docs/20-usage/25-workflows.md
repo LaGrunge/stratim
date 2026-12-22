@@ -168,7 +168,7 @@ The other workflows of the configuration are not run again; a workflow that is n
 You don't have to wait for the pipeline to end: as soon as one of its workflows failed, **Restart failed** runs it again at once in a new pipeline, while the other workflows run on in the old one. They are neither stopped nor run twice: the new pipeline takes them over, ends only once they ended too, and passes only if they pass. If you cancel the old pipeline meanwhile, they count as not passed. The restart itself does not cancel the old pipeline even if the repository cancels previous pipelines; a new push cancels both.
 
 - A workflow that depends on both a failed and a running workflow cannot run in the new pipeline yet. The new pipeline shows a warning that names it and ends failed; restart its failed workflows once more to run it.
-- While the new pipeline runs, the same workflows cannot be restarted from the old one again.
+- While the new pipeline runs, no failed workflow can be restarted from the old one: restart the ones that fail meanwhile from the new one, which took them over, or cancel it first.
 - A deployment can only be restarted once it ended.
 
 A workflow is the smallest unit that can be restarted: all its steps run again from the start, as the workspace of the failed run is gone.

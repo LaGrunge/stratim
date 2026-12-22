@@ -49,4 +49,9 @@ func TestAPIModelCanRestartFailedOfRestart(t *testing.T) {
 	running := []*Workflow{{State: StatusFailure}, {State: StatusRunning}}
 	assert.True(t, can(&Pipeline{Status: StatusRunning, Event: EventPush, Workflows: running}))
 	assert.False(t, can(&Pipeline{Status: StatusRunning, Event: EventDeploy, Workflows: running}), "a deployment has one status")
+	restarted := []*Workflow{{State: StatusFailure, SupersededBy: 13}, {State: StatusFailure}, {State: StatusRunning}}
+	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: restarted}), "the restart took the others over")
+	own := []*Workflow{{State: StatusRunning}}
+	assert.True(t, can(&Pipeline{Status: StatusRunning, Workflows: own, ReusedWorkflows: []*ReusedWorkflow{{State: StatusFailure}}}))
+	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: own, ReusedWorkflows: []*ReusedWorkflow{{State: StatusSkipped, AwaitsRerun: true}}}))
 }

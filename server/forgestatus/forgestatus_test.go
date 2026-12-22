@@ -139,6 +139,21 @@ func (s *fakeStore) WorkflowList(p *model.Pipeline) ([]*model.Workflow, error) {
 	return out, nil
 }
 
+func (s *fakeStore) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byID := make(map[int64]*model.Workflow)
+	for _, workflows := range s.workflows {
+		for _, w := range workflows {
+			if slices.Contains(ids, w.ID) {
+				c := *w
+				byID[w.ID] = &c
+			}
+		}
+	}
+	return byID, nil
+}
+
 // set puts the pipeline in the store with the workflows in the states given.
 func (s *fakeStore) set(pipelineID int64, status model.StatusValue, states ...model.StatusValue) {
 	s.mu.Lock()

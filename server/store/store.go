@@ -252,9 +252,13 @@ type Store interface {
 	// WorkflowsByID are the workflows with the ids that exist, by id, without
 	// their steps.
 	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
-	// WorkflowsSupersede writes which pipeline, by number, restarted the
-	// workflows with the ids; 0 for none.
-	WorkflowsSupersede(ids []int64, by int64) error
+	// WorkflowsSupersede writes that the pipeline with the number by restarted
+	// the workflows, given by id with the superseded_by each was read with: all
+	// of them, or none and false if another restart wrote one meanwhile.
+	WorkflowsSupersede(was map[int64]int64, by int64) (bool, error)
+	// WorkflowsSupersedeUndo gives the workflows by restarted what they had
+	// before it.
+	WorkflowsSupersedeUndo(was map[int64]int64, by int64) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never
@@ -281,8 +285,12 @@ type Store interface {
 	// PipelineFinish writes a pipeline's end (status, finished, and the
 	// workflows it took over if any) if it still is pending or running.
 	PipelineFinish(*model.Pipeline) (bool, error)
+	// RestartsTakingOver are the restarts of failed workflows, of the repo and
+	// newer than the pipeline afterID, that may have taken over workflows not
+	// ended: only their ids, numbers, statuses and reused workflows.
+	RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, error)
 	// PipelineReusedUpdate writes the workflows a pipeline took over if it
-	// still is pending or running.
+	// still is pending or running, or was canceled.
 	PipelineReusedUpdate(*model.Pipeline) (bool, error)
 	// PipelineCancel writes a pipeline's cancel (status, finished,
 	// cancel_info) if it still is pending, running or blocked: of two

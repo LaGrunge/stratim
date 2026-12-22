@@ -139,6 +139,16 @@ func TestPlanRestart(t *testing.T) {
 			reused: []string{"b", "c"},
 		},
 		{
+			name: "a pending dependent of a failed one, which the queue will skip, is rerun with its own",
+			old: []ranWorkflow{
+				old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning),
+				live(3, "c", model.StatusPending), live(4, "d", model.StatusPending),
+			},
+			items:  []*builder.Item{item("a", nil), item("b", nil), item("c", nil, "a"), item("d", nil, "c")},
+			rerun:  []string{"a", "c", "d"},
+			reused: []string{"b"},
+		},
+		{
 			name: "a dependent of a failed and a live workflow awaits its rerun, and so do its own",
 			old: []ranWorkflow{
 				old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning),
