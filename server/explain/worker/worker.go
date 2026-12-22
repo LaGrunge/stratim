@@ -277,7 +277,12 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 	first := &r.Causes[0]
 	// kept before it is told, so that a pipeline read on a step.explained
 	// has it; one not kept is still told
-	p.keep(parent, model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), now.Unix()))
+	excerpt := make([]model.CauseLine, 0, len(first.Excerpt))
+	for _, l := range first.Excerpt {
+		excerpt = append(excerpt, model.CauseLine{N: l.N, Text: l.Text})
+	}
+	cause := model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), excerpt, now.Unix())
+	p.keep(parent, cause)
 	p.hub.Append(events.Explained(failed, EventCause(first), now))
 	return resultExplained
 }

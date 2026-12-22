@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package backfill goes once over the pipelines that ended before the server
-// kept something of each: a batch at a time, the newest first, by a
-// background job whose progress is stored.
+// Package backfill goes over the pipelines of which the server has not kept
+// something, a batch at a time, by background jobs whose progress is stored:
+// once over those that ended before it kept that of each, the newest first,
+// and now and then over those missed since.
 package backfill
 
 import (
@@ -22,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -53,23 +55,58 @@ type Store interface {
 
 // Backfill goes over the pipelines of the last Days before its first run.
 type Backfill struct {
-	// Key names the progress in the store, Kind the job.
-	Key, Kind string
-	Days      int64
-	Store     Store
+	// Key names the progress in the store, Kind the job, and KindMissed that
+	// which looks for those missed.
+	Key, Kind, KindMissed string
+	Days                  int64
+	Store                 Store
 	// Left lists at most limit pipelines not done yet, the newest first, with
 	// their ids and the times they were created: since, with an id below
 	// beforeID, ended whole before endedBefore.
 	Left func(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// Missed lists as Left does those that ended whole from endedFrom, up to
+	// but not at endedBefore, the last to end first, with the times they ended;
+	// of those that ended at endedBefore, the ones with an id below beforeID too.
+	Missed func(ctx context.Context, endedFrom, endedBefore, beforeID int64, limit int) ([]*model.Pipeline, error)
+	// Count counts those not done of the pipelines created since that ended
+	// whole before endedBefore: it gives how many ended before givenUp.
+	Count func(ctx context.Context, since, endedBefore, givenUp int64) (int64, error)
 	// Do does one, once; NotYet for one that did not end whole, which is left
 	// to its own job. An error of what it writes is a transient.WriteError.
 	Do  func(ctx context.Context, pipelineID int64) error
 	Now func() time.Time
+
+	givenUp atomic.Int64 // as last told
 }
 
 // Register has the runner run it.
 func (b *Backfill) Register(r *jobs.Runner) error {
-	return r.Handle(b.Kind, b.run, jobs.KindOptions{FirstRetry: Pause, WaitFor: waitFor, MaxAttempts: maxAttempts})
+	return errors.Join(
+		r.Handle(b.Kind, b.run, jobs.KindOptions{FirstRetry: Pause, WaitFor: waitFor, MaxAttempts: maxAttempts}),
+		r.Handle(b.KindMissed, b.missed, jobs.KindOptions{FirstRetry: Pause, WaitFor: missedWaitFor}),
+	)
+}
+
+// Run queues, now and every hour, the job for those missed, and that for the
+// history until it is done, until ctx ends. Two servers queue one job.
+func (b *Backfill) Run(ctx context.Context, q jobs.Enqueuer) { b.runEvery(ctx, q, missedEvery) }
+
+func (b *Backfill) runEvery(ctx context.Context, q jobs.Enqueuer, every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		if err := b.Queue(q); err != nil {
+			log.Error().Err(err).Str("kind", b.Kind).Msg("backfill: cannot queue the history")
+		}
+		if _, err := q.Enqueue(b.KindMissed, "missed", struct{}{}, Pause); err != nil {
+			log.Error().Err(err).Str("kind", b.KindMissed).Msg("backfill: cannot queue those missed")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // Queue queues it unless it is done, or queued already; one given up is tried

@@ -41,16 +41,19 @@ func (r *recordedEvents) PublishPipelineEvent(_ context.Context, _ *model.Repo, 
 
 // The end of a step left pending or running, by how its workflow ended.
 func TestStepEndState(t *testing.T) {
-	started := &model.Step{Started: 1}
+	started := &model.Step{Started: 1, Type: model.StepTypeCommands}
+	service, detached := &model.Step{Started: 1, Type: model.StepTypeService}, &model.Step{Started: 1, StallAfter: model.StallNever}
 	unstarted := &model.Step{}
 	for _, tt := range []struct {
-		end                StepEnd
-		started, unstarted model.StatusValue
+		end                        StepEnd
+		daemon, started, unstarted model.StatusValue
 	}{
-		{StepEndWorkflowDone, model.StatusSuccess, model.StatusKilled},
-		{StepEndWorkflowStopped, model.StatusSuccess, model.StatusCanceled},
-		{StepEndKilled, model.StatusKilled, model.StatusCanceled},
+		{StepEndWorkflowDone, model.StatusSuccess, model.StatusKilled, model.StatusKilled},
+		{StepEndWorkflowStopped, model.StatusSuccess, model.StatusKilled, model.StatusCanceled},
+		{StepEndKilled, model.StatusKilled, model.StatusKilled, model.StatusCanceled},
 	} {
+		assert.Equal(t, tt.daemon, StepEndState(service, tt.end), "a service, end %d", tt.end)
+		assert.Equal(t, tt.daemon, StepEndState(detached, tt.end), "detached, end %d", tt.end)
 		assert.Equal(t, tt.started, StepEndState(started, tt.end), "started, end %d", tt.end)
 		assert.Equal(t, tt.unstarted, StepEndState(unstarted, tt.end), "never started, end %d", tt.end)
 	}

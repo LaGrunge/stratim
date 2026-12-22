@@ -80,8 +80,8 @@ func TestWholeLogsAreReadOnce(t *testing.T) {
 	assert.EqualValues(t, 4, logs.streams.Load(), "a window from the end reads it once")
 	assert.Zero(t, logs.lastLines)
 
-	assert.True(t, service_log.ReadsWhole(ForgetDeleted(&wholeService{}, x)), "the wrapper reads as its store does")
-	assert.False(t, service_log.ReadsWhole(ForgetDeleted(&deletingLogs{}, x)))
+	assert.True(t, service_log.ReadsWhole(ForgetDeleted(&wholeService{}, x, &keptLines{})), "the wrapper reads as its store does")
+	assert.False(t, service_log.ReadsWhole(ForgetDeleted(&deletingLogs{}, x, &keptLines{})))
 }
 
 // Lines that end in CRLF, as a Windows build prints them, match as others.

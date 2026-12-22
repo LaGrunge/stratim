@@ -23,12 +23,14 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
-// WorkflowStatus determine workflow status based on corresponding step list.
+// WorkflowStatus determine workflow status based on corresponding step list: a step
+// that did not succeed counts unless its failure is ignored, the cancel one asks
+// for may not have been made.
 func WorkflowStatus(steps []*model.Step) model.StatusValue {
 	status := model.StatusSuccess
 
 	for _, p := range steps {
-		if p.Failure == model.FailureFail || !p.Failing() {
+		if p.Failure != model.FailureIgnore || !p.Failing() {
 			status = MergeStatusValues(status, p.State)
 		}
 	}

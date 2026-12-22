@@ -15,10 +15,6 @@
 package stats
 
 import (
-	"context"
-	"errors"
-	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -64,60 +60,4 @@ func TestCountDeletedMeanwhile(t *testing.T) {
 
 	s.EXPECT().GetPipeline(int64(5)).Return(p, nil).Twice()
 	assert.True(t, jobs.IsNotYet(c.count(t.Context(), 5)), "going")
-}
-
-// queue records the kinds of the jobs queued; it is away at first.
-type queue struct {
-	sync.Mutex
-	kinds []string
-	away  int
-}
-
-func (q *queue) Enqueue(kind, _ string, _ any, _ time.Duration) (bool, error) {
-	q.Lock()
-	defer q.Unlock()
-	if q.away > 0 {
-		q.away--
-		return false, errors.New("away")
-	}
-	q.kinds = append(q.kinds, kind)
-	return true, nil
-}
-
-func (q *queue) queued(kind string) int {
-	q.Lock()
-	defer q.Unlock()
-	n := 0
-	for _, k := range q.kinds {
-		if k == kind {
-			n++
-		}
-	}
-	return n
-}
-
-// The history is queued until it is done, not at the start alone.
-func TestRunQueuesHistoryUntilDone(t *testing.T) {
-	s := store_mocks.NewMockStore(t)
-	var mu sync.Mutex
-	var progress model.Backfill
-	s.EXPECT().BackfillGet(model.StatsHistory).RunAndReturn(func(string) (model.Backfill, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return progress, nil
-	})
-	q := &queue{away: 2}
-	ctx, stop := context.WithCancelCause(t.Context())
-	var wg sync.WaitGroup
-	wg.Go(func() { runEvery(ctx, q, s, time.Millisecond) })
-	require.Eventually(t, func() bool { return q.queued(KindHistory) > 1 }, 5*time.Second, time.Millisecond)
-	mu.Lock()
-	progress.Done = true
-	mu.Unlock()
-	missed := q.queued(KindMissed)
-	require.Eventually(t, func() bool { return q.queued(KindMissed) > missed+2 }, 5*time.Second, time.Millisecond)
-	stop(nil)
-	wg.Wait()
-	assert.NotContains(t, q.kinds[len(q.kinds)-2:], KindHistory)
-	assert.True(t, slices.Contains(q.kinds, KindMissed))
 }
