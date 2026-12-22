@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { q } from './api/client';
 import type { Whoami } from './api/types';
+import { moveCursor } from './model/cursor';
 
 /** True once the first content is painted: what is not needed for it waits until then. */
 export function useAfterPaint(): boolean {
@@ -64,6 +65,44 @@ export function useClock(ms: number, on = true): number {
   return on ? now : Date.now();
 }
 
+/** What was read less than this ago is not read again at once when the user comes back. */
+export const RETURN_GAP_MS = 5000;
+
+/**
+ * Reads a query again when the user comes back to the tab or its window: what
+ * they did elsewhere shows. Going back and forth reads it once in
+ * RETURN_GAP_MS at most, and no return is lost: one too soon is read later.
+ */
+export function useRereadOnReturn(query: UseQueryResult, on = true): void {
+  const ref = useRef(query);
+  ref.current = query;
+  useEffect(() => {
+    if (!on) return;
+    let away = false;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const look = (e: Event) => {
+      if (document.visibilityState === 'hidden' || e.type === 'blur') {
+        away = true;
+        clearTimeout(t);
+      } else if (away) {
+        away = false;
+        const { dataUpdatedAt, errorUpdatedAt } = ref.current;
+        const wait = Math.max(dataUpdatedAt, errorUpdatedAt) + RETURN_GAP_MS - Date.now();
+        t = setTimeout(() => void ref.current.refetch({ cancelRefetch: false }), Math.max(0, wait));
+      }
+    };
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('blur', look);
+    window.addEventListener('focus', look);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('blur', look);
+      window.removeEventListener('focus', look);
+    };
+  }, [on]);
+}
+
 /** Open state of a popover that closes on Esc and on a click outside it. */
 export function usePopover<T extends HTMLElement>(): {
   open: boolean;
@@ -102,8 +141,9 @@ export function typing(e: KeyboardEvent): boolean {
 
 /**
  * Single-key shortcuts of a page, by KeyboardEvent.key ('r', 'C' is Shift C):
- * not while typing in a field, nor with Ctrl, Alt or Meta. The handlers are
- * read at the key press, so they may change every render.
+ * not while typing in a field, nor with Ctrl, Alt or Meta; Enter on a focused
+ * button or link is that control's own. The handlers are read at the key
+ * press, so they may change every render.
  */
 export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on = true): void {
   const ref = useRef(map);
@@ -112,6 +152,7 @@ export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on
     if (!on) return;
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e)) return;
+      if (e.key === 'Enter' && (e.target as Element | null)?.closest?.('a, button')) return;
       const fn = ref.current[e.key];
       if (!fn) return;
       e.preventDefault();
@@ -120,4 +161,37 @@ export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [on]);
+}
+
+/**
+ * The cursor of a list over the keys of its rows: j, k and the arrows move
+ * it. It stays on its row as rows come and go, and starts over in another
+ * view (a tab, a filter, an order). A move takes the focus off any link or
+ * button, so that the next Enter is the row's; while the focus is in an open
+ * menu the keys are not the list's.
+ */
+export function useListCursor(keys: readonly string[], view = '', onMove?: (i: number) => void) {
+  const [cursor, setCursor] = useState<{ view: string; key: string } | undefined>();
+  // forgotten, not hidden: coming back to the view starts over too
+  if (cursor && cursor.view !== view) setCursor(undefined);
+  const key = cursor?.view === view ? cursor.key : undefined;
+  const at = key === undefined ? -1 : keys.indexOf(key);
+  const seen = useRef(0);
+  if (at >= 0) seen.current = at;
+  const select = useCallback((key: string) => setCursor({ view, key }), [view]);
+  const move = (delta: number) => {
+    const focused = document.activeElement;
+    if (focused?.closest('[role="dialog"], [role="menu"], [aria-haspopup][aria-expanded="true"]')) return;
+    const i = moveCursor(keys, key === undefined ? undefined : { key, at: seen.current }, delta);
+    if (i === undefined) return;
+    if (focused instanceof HTMLElement && focused.matches('a, button')) focused.blur();
+    select(keys[i]!);
+    onMove?.(i);
+  };
+  return {
+    /** the index of its row, -1 when it is on none */
+    at,
+    select,
+    shortcuts: { j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1) },
+  };
 }

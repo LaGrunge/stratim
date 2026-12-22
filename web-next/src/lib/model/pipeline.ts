@@ -51,16 +51,22 @@ export function kindOf(status: Status, attempts?: number): Kind {
 export const stepKind = (s: Step): Kind =>
   s.ignored && kindOf(s.status) === 'fail' ? 'ok' : kindOf(s.status, s.attempts);
 
-export const STATUS_WORD: Record<Kind, string> = {
-  ok: 'Passed',
-  fail: 'Failed',
-  run: 'Running',
-  pend: 'Pending',
-  skip: 'Skipped',
-  killed: 'Killed',
-  flaky: 'Passed on retry',
-  unknown: 'Unknown',
+/** The words of the kinds: alone, as a label, and inside a sentence or a count. */
+const WORDS: Record<Kind, { label: string; said: string }> = {
+  ok: { label: 'Passed', said: 'passed' },
+  fail: { label: 'Failed', said: 'failed' },
+  run: { label: 'Running', said: 'running' },
+  pend: { label: 'Pending', said: 'waiting' },
+  skip: { label: 'Skipped', said: 'skipped' },
+  killed: { label: 'Killed', said: 'stopped' },
+  flaky: { label: 'Passed on retry', said: 'passed on retry' },
+  unknown: { label: 'Unknown', said: 'unknown' },
 };
+const wordsOf = (w: 'label' | 'said') =>
+  Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, v[w]])) as Record<Kind, string>;
+
+export const STATUS_WORD = wordsOf('label');
+export const KIND_WORD = wordsOf('said');
 
 /** The word for a status: an unknown one is shown as the server names it. */
 export function statusWord(status: Status, kind: Kind): string {

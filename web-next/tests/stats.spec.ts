@@ -196,6 +196,35 @@ test('repositories chosen one after another are asked for once', async ({ page }
   expect(asked.map((u) => new URL(u).searchParams.getAll('repo'))).toEqual([[COL]]);
 });
 
+test('of more repositories than are asked for at once, the menu says so', async ({ page }) => {
+  const cut = page.getByText('the first 20 of your repositories');
+  let n = 21;
+  await page.route('**/api/v2/repos*', (route) =>
+    route.fulfill({ json: { items: Array.from({ length: n }, (_, i) => ({ id: i + 1, full_name: `o/r${i + 1}` })) } }),
+  );
+  await page.goto('/stats');
+  await page.locator('[data-filter=repo]').click();
+  await expect(cut).toBeVisible();
+  n = 20;
+  await page.reload();
+  await page.locator('[data-filter=repo]').click();
+  await expect(page.getByRole('menuitemcheckbox', { name: 'o/r20' })).toBeVisible();
+  await expect(cut).toHaveCount(0);
+});
+
+test('Jump to opens it', async ({ page }) => {
+  await page.goto('/pipelines');
+  await page.locator('.rail nav').waitFor();
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('input').fill('stats');
+  await expect(dialog.getByText('Stats')).toBeVisible();
+  await expect(dialog).not.toContainText('later step');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/stats$/);
+  await expect(page.getByTestId('answer')).toBeVisible();
+});
+
 test('the focus is never lost, and the arrows are of what has it', async ({ page }) => {
   await page.goto('/stats');
   await page.getByTestId('where').waitFor();

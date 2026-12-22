@@ -138,6 +138,135 @@ function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View, now
   };
 }
 
+/** The crowd: how many more open pull requests the forge has, of made-up people (POST /__fixture/pulls?crowd=). */
+let crowd = 0;
+export function setCrowd(n: number) {
+  crowd = n;
+}
+const CROWD_FIRST = 5001;
+const PEOPLE = ['anna', 'denis', 'kchen', 'roman', 'rsergeev', 'drrtuy'];
+const TITLES = [
+  'MCOL-5476 Keep the extent map lock across a cpimport rollback',
+  'MCOL-5489 Vectorised LIKE on short dictionary strings',
+  'Drop the unused snapshot thread',
+  'MCOL-5510 Aggregate pushdown over UNION ALL',
+  'Fix a typo in the usage text of cpimport',
+  'MCOL-5524 Report the row group size in calGetStats()',
+];
+const CHECKS = [
+  'rocky9-amd64',
+  'rocky9-arm64',
+  'ubuntu26.04-amd64',
+  'ubuntu26.04-arm64',
+  'debian12-amd64',
+  'packaging',
+];
+/** The states of the crowd, one after another; config is a run its config stopped, none a head without a run. */
+const CROWD = ['failure', 'success', 'running', 'config', 'success', 'killed', 'none', 'blocked', 'pending', 'success'];
+
+/** One of the crowd: made up whole, no pipeline of the fixtures is behind it. */
+function crowdPull(i: number, now: number): PullView {
+  const kind = CROWD[i % CROWD.length]!;
+  const number = CROWD_FIRST + i;
+  const status = kind === 'config' ? 'error' : kind;
+  const ago = (min: number) => iso(now - min * 60_000);
+  const since = ago(5 + ((i * 37) % 9000));
+  const title = TITLES[i % TITLES.length]!;
+  const author = PEOPLE[i % PEOPLE.length]!;
+  const source = 'feat/crowd-' + number;
+  const target = i % 4 ? 'stable-23.10' : 'main';
+  const sha = (number * 7919).toString(16).padStart(7, '0').repeat(6).slice(0, 40);
+  const ran = kind !== 'config' && kind !== 'none';
+  const failed: Step[] =
+    kind === 'failure'
+      ? CHECKS.slice(0, 2).map((workflow, w) => ({
+          id: 8_000_000 + i * 10 + w,
+          name: 'build',
+          workflow_id: 800_000 + i * 10 + w,
+          workflow,
+          status: 'failure',
+          exit_code: 2,
+          cause: {
+            kind: 'compile',
+            title: `dbcon/joblist/crowd_${number}.cpp:88: error: use of undeclared identifier`,
+            confidence: 'high',
+          },
+        }))
+      : [];
+  const head: Pipeline | null =
+    kind === 'none'
+      ? null
+      : {
+          id: 70_000 + i,
+          repo_id: 2,
+          repo: REPO,
+          number: 7000 + i,
+          trigger: 'pull_request',
+          commit: sha,
+          title,
+          author,
+          status,
+          url: '',
+          created_at: since,
+          finished_at: ['running', 'pending', 'blocked'].includes(kind) ? undefined : since,
+          steps_total: ran ? 212 : 0,
+          steps_ok: kind === 'success' ? 212 : kind === 'blocked' || kind === 'pending' || !ran ? 0 : 140,
+          steps_failed: failed.length,
+          eta_s: kind === 'running' ? 540 : undefined,
+          failed_steps: failed,
+          error: kind === 'config' ? 'workflow "images": steps[3].depends_on: step "buildx" is not in it' : undefined,
+        };
+  const statuses = CHECKS.map((name, c) => ({
+    name,
+    status: kind === 'failure' ? (c < 2 ? 'failure' : 'success') : kind,
+  }));
+  return {
+    repo: REPO,
+    repo_id: 2,
+    number,
+    title,
+    author,
+    draft: i % 9 === 0,
+    source_branch: source,
+    target_branch: target,
+    head_sha: sha,
+    url: `https://github.com/${REPO}/pull/${number}`,
+    created_at: ago(9000 + ((i * 53) % 9000)),
+    updated_at: since,
+    bucket: bucketOf(head ? ({ status } as PipelineSummary) : undefined),
+    since,
+    attempt: head ? 1 : 0,
+    head,
+    workflows: ran ? statuses : [],
+  };
+}
+
+function crowdDetail(number: number, now: number, eventId: number): PullDetail | undefined {
+  const i = number - CROWD_FIRST;
+  if (i < 0 || i >= crowd) return undefined;
+  const pull = crowdPull(i, now);
+  const workflows = pull.workflows.map((w, pid) => ({
+    name: w.name,
+    pid: pid + 1,
+    status: w.status,
+    duration_s: 1800 + pid * 60,
+    failed_step: w.status === 'failure' ? { id: pull.head!.failed_steps![pid]!.id, name: 'build' } : null,
+    flaky: false,
+  }));
+  return {
+    pull: { ...pull, state: 'open' },
+    commits: [
+      {
+        sha: pull.head_sha,
+        is_head: true,
+        attempts: pull.head ? [{ attempt: 1, superseded: false, pipeline: pull.head, workflows }] : [],
+      },
+    ],
+    rows: workflows.map((w) => w.name),
+    event_id: eventId,
+  };
+}
+
 const ORDER = ['fix_ci', 'rerun_ci', 'approve', 'running', 'green'];
 
 export function pullList(
@@ -149,6 +278,7 @@ export function pullList(
   eventId: number,
 ): PullList {
   const every = OPEN.filter((f) => repos.has(f.repo)).map((f) => pullView(all, f, view, now));
+  if (repos.has(REPO)) for (let i = 0; i < crowd; i++) every.push(crowdPull(i, now));
   const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
   for (const p of every) counts[p.bucket as keyof typeof counts]++;
   const items = every
@@ -182,7 +312,7 @@ export function pullDetail(
 ): PullDetail | undefined {
   const runs = ofPull(all, repo, number).slice(-60);
   const forge = OPEN.find((f) => f.repo === repo && f.number === number);
-  if (!forge && !runs.length) return undefined;
+  if (!forge && !runs.length) return repo === REPO ? crowdDetail(number, now, eventId) : undefined;
   const pull: PullView = forge
     ? { ...pullView(all, forge, view, now), state: 'open' }
     : { ...pullView(all, { repo, number, opened: 0 }, view, now), state: 'unknown' };

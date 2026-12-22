@@ -15,17 +15,17 @@
 // Main v0 (mockup H/main): the default branches and the crons with their last
 // 30 runs, a red one with the cause of its newest run. Incident cards (owner,
 // suspects, class) arrive in U7.
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
-import { useClock, useShortcuts } from '../../lib/hooks';
+import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
+import { runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
 import { clock } from '../../lib/model/pipeline';
-import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
@@ -53,8 +53,8 @@ export function MainPage() {
   const now = useClock(30_000);
   const navigate = useNavigate();
   const items = useMemo(() => headsQ.data?.items ?? [], [headsQ.data]);
-  const [cursor, setCursor] = useState<string | undefined>();
-  const at = cursor === undefined ? -1 : items.findIndex((h) => headKey(h) === cursor);
+  const itemKeys = useMemo(() => items.map(headKey), [items]);
+  const { at, shortcuts } = useListCursor(itemKeys, repo.join());
 
   const eventId = headsQ.data?.event_id;
   useEffect(() => {
@@ -67,24 +67,12 @@ export function MainPage() {
     markPainted('main:content');
   }, [hasData]);
 
-  const move = (d: number) => {
-    if (!items.length) return;
-    const i = at < 0 ? (d > 0 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, at + d));
-    setCursor(headKey(items[i]!));
-  };
   useShortcuts({
-    j: () => move(1),
-    k: () => move(-1),
-    ArrowDown: () => move(1),
-    ArrowUp: () => move(-1),
+    ...shortcuts,
     Enter: () => {
       const h = items[at];
       const newest = h?.runs.at(-1);
-      if (h && newest)
-        void navigate({
-          to: '/r/$owner/$repo/p/$number',
-          params: { ...repoParams(h.repo), number: String(newest.number) },
-        });
+      if (h && newest) void navigate(runLink(h.repo, newest.number));
     },
   });
 
@@ -184,9 +172,7 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
       </div>
       <div className={'st t-' + w.tone}>
         {newest && h.state === 'running' ? (
-          <Link to="/r/$owner/$repo/p/$number" params={{ ...repoParams(h.repo), number: String(newest.number) }}>
-            {w.text}
-          </Link>
+          <Link {...runLink(h.repo, newest.number)}>{w.text}</Link>
         ) : (
           <span>{w.text}</span>
         )}
