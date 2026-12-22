@@ -20,6 +20,7 @@ import (
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -102,7 +103,12 @@ func (s storage) PipelineCheckoutBaseline(p *model.Pipeline) (*model.Pipeline, e
 	}
 	// an empty slice is stored as null, or as nothing on a row from before
 	// the column
-	cond = cond.And(builder.NotIn("checkout", "", "null", "[]"))
+	if s.engine.Dialect().URI().DBType == schemas.POSTGRES {
+		// of type json there, which holds no empty text and does not compare
+		cond = cond.And(builder.Expr("CAST(checkout AS TEXT) NOT IN ('null', '[]')"))
+	} else {
+		cond = cond.And(builder.NotIn("checkout", "", "null", "[]"))
+	}
 	prev := new(model.Pipeline)
 	return prev, wrapGet(s.engine.Desc("number").Where(cond).Get(prev))
 }

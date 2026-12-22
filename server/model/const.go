@@ -103,6 +103,13 @@ func (s StatusValue) IsDone() bool {
 	}
 }
 
+// Failed reports whether s is the failure of what ran: a failure, a timeout
+// or an error. Killed, canceled and declined are stopped by a human, not
+// failed.
+func (s StatusValue) Failed() bool {
+	return s == StatusFailure || s == StatusTimeout || s == StatusError
+}
+
 // IsFailure reports whether s is a final state that did not succeed: a
 // failure, a timeout, a kill or an error. Skipped, canceled (never started)
 // and declined are not failures.
