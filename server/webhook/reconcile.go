@@ -64,6 +64,16 @@ type ReconcilerOptions struct {
 	ForgeOf func(*model.Repo) (forge.Forge, error)
 	// Inbox is told of the deliveries asked again, which come late.
 	Inbox *Inbox
+	// Reviews is told of those of reviews, which are not asked again; if nil
+	// they are.
+	Reviews Reviews
+}
+
+// Reviews reads the reviews of the pull requests of a repo from its forge.
+type Reviews interface {
+	// ReviewsMissed is told that webhooks of reviews did not reach the server,
+	// the last sent at then; it may be told of the same ones again.
+	ReviewsMissed(repo *model.Repo, then time.Time)
 }
 
 // Reconciler has the forges that keep the deliveries of their webhooks
@@ -77,13 +87,14 @@ type Reconciler struct {
 	now        func() time.Time
 	forgeOf    func(*model.Repo) (forge.Forge, error)
 	inbox      *Inbox
+	reviews    Reviews
 }
 
 // NewReconciler makes a Reconciler of the active repos of s.
 func NewReconciler(s store.Store, opts ReconcilerOptions) *Reconciler {
 	r := &Reconciler{
 		store: s, every: opts.Every, firstAfter: opts.FirstAfter, link: opts.Link, now: opts.Now,
-		forgeOf: opts.ForgeOf, inbox: opts.Inbox,
+		forgeOf: opts.ForgeOf, inbox: opts.Inbox, reviews: opts.Reviews,
 	}
 	if r.forgeOf == nil {
 		r.forgeOf = func(repo *model.Repo) (forge.Forge, error) {
@@ -195,8 +206,19 @@ func (r *Reconciler) repo(ctx context.Context, repo *model.Repo) (int, error) {
 	}
 
 	redelivered := 0
+	var reviewed time.Time // when the last one of a review was sent
+	defer func() {
+		if !reviewed.IsZero() {
+			r.reviews.ReviewsMissed(repo, reviewed)
+		}
+	}()
 	for _, d := range missed {
 		if slices.Contains(known, d.GUID) {
+			continue
+		}
+		if d.Review && r.reviews != nil {
+			// one read has all of them: they do not hold back a push
+			reviewed = d.sent
 			continue
 		}
 		if r.inbox != nil {

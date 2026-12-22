@@ -307,7 +307,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 
 		Inbox: inbox,
 		Reconciler: webhook.NewReconciler(memStore, webhook.ReconcilerOptions{
-			FirstAfter: reconcileFirstAfter, Link: server.Config.Server.Host, Inbox: inbox,
+			FirstAfter: reconcileFirstAfter, Link: server.Config.Server.Host, Inbox: inbox, Reviews: envPulls{env: &env},
 		}),
 		Hooks: hooks,
 	}
@@ -329,6 +329,10 @@ func (p envPulls) Changed(ask model.PullAsk) { (*p.env).Pulls.Changed(ask) }
 
 func (p envPulls) BasePushed(repo *model.Repo, branch string) {
 	(*p.env).Pulls.BasePushed(repo, branch)
+}
+
+func (p envPulls) ReviewsMissed(repo *model.Repo, then time.Time) {
+	(*p.env).Pulls.ReviewsMissed(repo, then)
 }
 
 // startPulls has the pull requests of the forge kept and the rows of /pulls
