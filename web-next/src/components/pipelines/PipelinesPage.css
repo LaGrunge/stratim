@@ -30,9 +30,6 @@
     color: var(--run);
     font-weight: 600;
   }
-  .pls .sk {
-    margin-top: 16px;
-  }
   .pls .pls-body {
     flex: 1;
     min-height: 0;

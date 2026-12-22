@@ -18,7 +18,7 @@
 @layer components {
   .pls .prow {
     display: grid;
-    grid-template-columns: 68px 18px 70px minmax(0, 1fr) 210px 104px 16px;
+    grid-template-columns: 78px 18px 60px minmax(0, 1fr) 210px 104px 16px;
     column-gap: 16px;
     align-items: center;
     padding: 10px 14px 10px 18px;
@@ -197,6 +197,9 @@
   .pls .prow .wh {
     font: 500 14px/20px var(--mono);
     white-space: nowrap;
+  }
+  .pls .prow .wh .lng {
+    font: 500 13px/20px var(--sans);
   }
   .pls .prow .wh small {
     margin-top: 3px;

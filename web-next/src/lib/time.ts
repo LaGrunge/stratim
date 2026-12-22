@@ -30,11 +30,11 @@ export function shortAgo(iso: string | undefined, now: number): string {
   return age === 'now' ? 'just now' : age && age + ' ago';
 }
 
-/** When a run began, in five characters: 22:26 of today, 2d of before. */
+/** When a run began, in five characters: 22:26 of today, and how long ago of before: 20m, 2d. */
 export function began(iso: string | undefined, now: number): string {
   if (!iso) return '';
   const at = new Date(iso);
-  if (at.toDateString() !== new Date(now).toDateString())
-    return `${Math.max(1, Math.floor((now - at.getTime()) / 86400_000))}d`;
+  // one a little ahead is the server's clock before ours, not another day
+  if (at.getTime() <= now && at.toDateString() !== new Date(now).toDateString()) return shortAge(iso, now);
   return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 }

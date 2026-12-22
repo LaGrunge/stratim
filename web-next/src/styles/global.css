@@ -328,6 +328,15 @@ body {
     background: var(--s2);
     color: var(--ink2);
   }
+  /* the name beside a tag that two repositories of the list have */
+  .repo-n {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--ink2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* for a screen reader only */
   .vh {
     position: absolute;

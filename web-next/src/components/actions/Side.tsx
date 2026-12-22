@@ -22,13 +22,13 @@ import { useKeep } from '../../lib/routeData';
 import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
 import { headWord } from '../../lib/model/heads';
-import { kindOf, splitTicket } from '../../lib/model/pipeline';
+import { kindOf, sameTagged, splitTicket } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useScope } from '../../lib/scope';
 import { Began } from '../Began';
 import { Glyph } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
 import { Strip } from '../heads/Strip';
 
 const LATEST = 12;
@@ -36,6 +36,7 @@ const LATEST = 12;
 export function Side({ repo, now }: { repo: string[]; now: number }) {
   const headsQ = useQuery(q.heads(repo));
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+  const names = sameTagged(headsQ.data?.items.map((h) => h.repo) ?? []);
   return (
     <aside className="act-r">
       <section className="side">
@@ -47,7 +48,9 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
         </h2>
         <div className="card" data-testid="side-heads">
           {headsQ.data?.items.length ? (
-            headsQ.data.items.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} now={now} />)
+            headsQ.data.items.map((h) => (
+              <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />
+            ))
           ) : (
             <div className="side-empty">{headsQ.data ? 'No default branch has run yet.' : ' '}</div>
           )}
@@ -58,19 +61,22 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
   );
 }
 
-function HeadMini({ h, now }: { h: HeadView; now: number }) {
+function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, string>; now: number }) {
   const w = headWord(h);
   const newest = h.runs.at(-1);
   return (
     <div className={'br' + (h.state === 'red' ? ' red' : '')}>
       <span className="nm">
         <RepoTag repo={h.repo} />
-        <span className="n">{h.name}</span>
+        <span className="n" title={h.name}>
+          {h.name}
+        </span>
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>
         {h.state === 'red' ? w.text.toLowerCase() : w.tone === 'ok' ? `green · ${w.sub}` : w.text}
       </span>
+      <RepoName repo={h.repo} names={names} />
       <Strip runs={h.runs} repo={h.repo} last={12} height={22} bar={8} />
       <span className="last">
         {newest && (

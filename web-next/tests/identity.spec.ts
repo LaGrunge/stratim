@@ -216,7 +216,7 @@ test.describe('a row begins with what the screen is about', () => {
 
   test('the short lists of runs too', async ({ page }) => {
     const first = async (row: Locator) => {
-      await expect(row.locator('> :first-child')).toHaveText(/^(\d\d:\d\d|\d+d)$/);
+      await expect(row.locator('> :first-child')).toHaveText(/^(\d\d:\d\d|\d+[mhd]|now)$/);
     };
     await page.goto('/');
     await first(page.getByTestId('side-latest').locator('.lt').first());
@@ -424,4 +424,165 @@ test('until the answer is in, bars stand where the rows will begin', async ({ pa
     await page.unrouteAll({ behavior: 'wait' });
     await page.evaluate(() => localStorage.removeItem('stratim.scope'));
   }
+});
+
+test.describe('Pipelines: the first cell of a row', () => {
+  const day = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m);
+  const NOW = day(22, 14, 30);
+  /** The cell of #4518, with these times and this status, at half past two of a Tuesday. */
+  async function cell(page: Page, status: string, times: { created: Date; started?: Date; finished?: Date }) {
+    await page.clock.setFixedTime(NOW);
+    // it alone: a row of another day is further down than the list draws
+    await page.route(/\/api\/v2\/pipelines(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const json = (await response.json()) as { items: Json[] };
+      const p = json.items.find((x) => x.number === 4518)!;
+      const [created_at, started_at, finished_at] = [times.created, times.started, times.finished].map((t) =>
+        t?.toISOString(),
+      );
+      await route.fulfill({
+        response,
+        json: { ...json, next_cursor: undefined, items: [{ ...p, status, created_at, started_at, finished_at }] },
+      });
+    });
+    await page.goto('/pipelines');
+    const when = page.getByTestId('pipeline-4518').locator('.wh');
+    await when.waitFor();
+    // whatever it says has room there
+    expect(await when.evaluate((e) => e.scrollWidth - e.clientWidth), await when.innerText()).toBeLessThanOrEqual(0);
+    return when;
+  }
+
+  test('one that waits: when it was queued, and its place in line', async ({ page }) => {
+    const when = await cell(page, 'pending', { created: day(22, 14, 10) });
+    await expect(when).toHaveText(/^14:10#\d+ in line$/);
+    await expect(when).toHaveAttribute('title', 'queued 14:10, 20 min ago');
+  });
+
+  test('one that waits for days: for how long, not a time of no day', async ({ page }) => {
+    const when = await cell(page, 'blocked', { created: day(20, 9, 5) });
+    await expect(when).toHaveText(/^queued 2d#\d+ in line$/);
+    await expect(when).toHaveAttribute('title', 'queued 09:05, 2d ago');
+  });
+
+  test('one that waits since yesterday, though not for a day', async ({ page }) => {
+    const when = await cell(page, 'pending', { created: day(21, 14, 40) });
+    await expect(when).toHaveText(/^queued 23h#\d+ in line$/);
+    await expect(when).toHaveAttribute('title', 'queued 14:40, 23h 50m ago');
+  });
+
+  test('one that was killed before it began: when it was created', async ({ page }) => {
+    const when = await cell(page, 'killed', { created: day(22, 13, 0), finished: day(22, 13, 30) });
+    await expect(when).toHaveText('13:001h ago');
+    await expect(when).toHaveAttribute('title', 'finished 1h 00m ago');
+  });
+
+  test('one that began on another day than its group: the time of the group, the start under it', async ({ page }) => {
+    const when = await cell(page, 'success', {
+      created: day(20, 23, 50),
+      started: day(21, 15, 0),
+      finished: day(22, 12, 30),
+    });
+    await expect(when).toHaveText('23:50started 23h');
+    await expect(when).toHaveAttribute(
+      'title',
+      'queued 23:50, 1d ago; started 15:00, 23h 30m ago; finished 2h 00m ago',
+    );
+    await expect(page.locator('.pls .grp b')).toHaveText('Sunday');
+  });
+
+  test('one that finished on another day than it began: when it began', async ({ page }) => {
+    const when = await cell(page, 'success', {
+      created: day(21, 22, 0),
+      started: day(21, 22, 1),
+      finished: day(22, 1, 0),
+    });
+    await expect(when).toHaveText('22:0116h ago');
+    await expect(when).toHaveAttribute('title', 'finished 13h 30m ago');
+  });
+});
+
+test('Pipelines: while other repositories are read the keys work and the selection stays', async ({ page }) => {
+  await open(page, SCREENS[3]);
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  const chosen = page.locator('.prow[aria-current="true"]');
+  const id = await chosen.getAttribute('data-id');
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route(/\/api\/v2\/pipelines\?/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.locator('button.scope').click();
+  await page.getByRole('menuitemcheckbox', { name: /mariadb-columnstore-engine/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sk')).toBeVisible();
+  // a move has nowhere to go yet, and loses nothing
+  await page.locator('h1').click();
+  await page.keyboard.press('j');
+  await page.keyboard.press('f');
+  await expect(page.locator('.filter-bar button').first()).toBeFocused();
+  go();
+  await expect(chosen).toHaveAttribute('data-id', id!);
+  await page.keyboard.press('j');
+  await expect(chosen).not.toHaveAttribute('data-id', id!);
+});
+
+test('two repositories with one tag have their names beside it', async ({ page }) => {
+  const OTHER = 'mariadb-corporation/columnstore-regression-tests-of-the-enterprise-server';
+  const name = OTHER.split('/')[1]!;
+  await change(page, /\/api\/v2\/(heads|pulls)(\?|$)/, (x, i) => {
+    x.repo = i % 2 ? OTHER : COL;
+    x.name = 'main' + i;
+  });
+  for (const width of [1180, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [at, rows] of [
+      ['/main', '.mn .hr'],
+      ['/', '.act .pr'],
+      ['/', '.side .br'],
+    ] as const) {
+      await page.goto(at);
+      const row = page.locator(rows).nth(1);
+      const label = row.locator('.repo-n');
+      await expect(label).toHaveText(name);
+      await expect(label).toHaveAttribute('title', OTHER);
+      await expect(page.locator(rows).first().locator('.repo-n')).toHaveText('mariadb-columnstore-engine');
+      // on the second line, in what room is left there
+      if (at === '/') expect((await box(label)).y).toBeGreaterThan((await box(row.locator('.tag'))).y + 16);
+      else expect((await box(label)).y).toBeGreaterThan((await box(row.locator('.nm b'))).y + 20);
+      expect(await label.evaluate((e) => getComputedStyle(e).textOverflow)).toBe('ellipsis');
+      expect((await box(label)).width, `${rows} at ${width}`).toBeGreaterThan(70);
+      expect(await clashes(page.locator(rows))).toEqual([]);
+    }
+  }
+  // one repository, or others told apart by their tags, have the tag alone
+  await page.unrouteAll({ behavior: 'wait' });
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto('/main');
+  await expect(page.locator('.mn .hr').first()).toBeVisible();
+  await expect(page.locator('.repo-n')).toHaveCount(0);
+});
+
+test('Actions: a very long cron takes two lines beside the pull requests, whole in its hint', async ({ page }) => {
+  const long = SOLID + '_' + SOLID + '_' + SOLID;
+  await change(page, /\/api\/v2\/heads(\?|$)/, (h) => (h.name = long));
+  for (const width of [1180, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const name = page.locator('.side .br .n').first();
+    await expect(name).toHaveAttribute('title', long);
+    expect((await box(name)).height).toBe(40);
+    expect(await name.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+  }
+});
+
+test('the items of the narrow rail are named with their counts', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('stratim.rail', 'narrow'));
+  await page.goto('/main');
+  const names = () => page.locator('.rail nav a').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
+  await expect.poll(names).toEqual(['Actions 3', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team']);
+  for (const name of (await names()) as string[])
+    await expect(page.getByRole('link', { name, exact: true })).toHaveCount(1);
 });

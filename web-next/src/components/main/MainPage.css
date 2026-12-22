@@ -86,6 +86,10 @@
     display: block;
     font: 650 16px/22px var(--sans);
   }
+  /* what has no room beside the name of a repository goes under it */
+  .mn .hr .nm .s:has(.repo-n) {
+    flex-wrap: wrap;
+  }
   .mn .hr .nm .s {
     display: flex;
     align-items: baseline;

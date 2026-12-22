@@ -16,14 +16,14 @@
 // title, what triggered it and who, the first cause of a failure, its steps
 // and its duration. Memoised on its pipeline object: an event re-renders only its row;
 // running rows alone take the 1 s clock.
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline } from '../../lib/api/types';
 import { clock, kindOf, splitTicket, repoTag, spanSeconds, human } from '../../lib/model/pipeline';
 import { agoLong, DEFAULT_BRANCH, firstCause, hhmm, repoParams, type Section } from '../../lib/model/pipelines';
 import { useClock } from '../../lib/hooks';
 import { mark } from '../../lib/perf';
-import { shortAgo } from '../../lib/time';
+import { shortAge, shortAgo } from '../../lib/time';
 import { StoppedCause } from '../StoppedCause';
 import { Glyph, Icon, type IconName } from '../glyphs';
 import './PipelineRow.css';
@@ -86,7 +86,7 @@ export const PipelineRow = memo(function PipelineRow({
       aria-current={selected ? 'true' : undefined}
       onClick={() => mark('nav:start')}
     >
-      <When p={p} now={now} queued={queued} inLine={inLine} />
+      <When p={p} now={now} section={section} inLine={inLine} />
       <Glyph kind={kind} size={16} label={p.status} />
       <span className="num">#{p.number}</span>
       <div className="m">
@@ -204,13 +204,34 @@ function Duration({ p, now, queued }: { p: Pipeline; now: number; queued: boolea
   );
 }
 
-/** When it began, by the clock, and how long ago; one in the queue: when it was queued, and its place there. */
-function When({ p, now, queued, inLine }: { p: Pipeline; now: number; queued: boolean; inLine?: number }) {
-  const at = queued ? p.created_at : (p.started_at ?? p.created_at);
+/**
+ * When it began, by the clock, and how long ago. A day's row whose start came
+ * on another day has the time of its group's day, when it was created. One in
+ * the queue: when it was queued, or how long it is there, and its place.
+ */
+function When({ p, now, section, inLine }: { p: Pipeline; now: number; section: Section; inLine?: number }) {
+  const { created_at: created, started_at: started } = p;
+  const day = (iso?: string) => iso && new Date(iso).toDateString();
+  const ago = (word: string, iso?: string) => `${word} ${hhmm(iso)}, ${agoLong(iso, now)}`;
+  const finished = p.finished_at && `finished ${agoLong(p.finished_at, now)}`;
+  let at: ReactNode = hhmm(started ?? created);
+  let sub = shortAgo(started ?? created, now);
+  let title = finished;
+  if (section === 'queued') {
+    if (created && day(created) !== day(new Date(now).toISOString()))
+      at = <span className="lng">queued {shortAge(created, now)}</span>;
+    else at = hhmm(created);
+    if (inLine) sub = `#${inLine} in line`;
+    title = ago('queued', created);
+  } else if (section === 'day' && started && created && day(started) !== day(created)) {
+    at = hhmm(created);
+    sub = `started ${shortAge(started, now)}`;
+    title = [ago('queued', created), ago('started', started), finished].filter(Boolean).join('; ');
+  }
   return (
-    <div className="wh" title={p.finished_at && `finished ${agoLong(p.finished_at, now)}`}>
-      {hhmm(at)}
-      <small>{queued && inLine ? `#${inLine} in line` : shortAgo(at, now)}</small>
+    <div className="wh" title={title}>
+      {at}
+      <small>{sub}</small>
     </div>
   );
 }

@@ -238,6 +238,10 @@
     white-space: nowrap;
     overflow: hidden;
   }
+  .act .pr .s .repo-n {
+    flex: none;
+    max-width: 30%;
+  }
   .act .pr .s .mono {
     font-size: 13px;
   }
@@ -391,7 +395,12 @@
     font-weight: 600;
     min-width: 0;
   }
-  .act .side .br .nm .n {
+  .act .side .br .nm .n:not(.tag) {
+    /* two lines at most, the whole name in the hint */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -399,6 +408,11 @@
     flex: none;
     color: var(--ink3);
     font-weight: 400;
+    font-size: 13px;
+  }
+  .act .side .br .repo-n {
+    grid-column: 1 / -1;
+    margin-top: -4px;
     font-size: 13px;
   }
   .act .side .br .stt {

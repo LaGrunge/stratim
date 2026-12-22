@@ -25,6 +25,7 @@ import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
 import { causeLink, pullLink, runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
+import { sameTagged } from '../../lib/model/pipeline';
 import { groupByBucket, myMoves } from '../../lib/model/pulls';
 import { saveSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
@@ -69,6 +70,7 @@ export function ActionsPage() {
   const items = useMemo(() => pullsQ.data?.items ?? [], [pullsQ.data]);
   const groups = useMemo(() => groupByBucket(items), [items]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const names = useMemo(() => sameTagged(items.map((p) => p.repo)), [items]);
   const flatKeys = useMemo(() => flat.map(pullKey), [flat]);
   const { at, shortcuts } = useListCursor(flatKeys, [me, ...repo].join(), (i) =>
     document.querySelector(`[data-pull="${flatKeys[i]}"]`)?.scrollIntoView({ block: 'nearest' }),
@@ -199,6 +201,7 @@ export function ActionsPage() {
                     <PullRow
                       key={pullKey(p)}
                       p={p}
+                      names={names}
                       me={me}
                       now={now}
                       selected={flat[at] === p}

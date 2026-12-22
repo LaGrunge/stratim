@@ -23,3 +23,15 @@ export function RepoTag({ repo }: { repo: string }) {
     </span>
   );
 }
+
+/** The name of a repository whose tag another one of the list has too (sameTagged); nothing for the others. */
+export function RepoName({ repo, names }: { repo: string; names: ReadonlyMap<string, string> }) {
+  const name = names.get(repo);
+  return (
+    name && (
+      <span className="repo-n" title={repo}>
+        {name}
+      </span>
+    )
+  );
+}

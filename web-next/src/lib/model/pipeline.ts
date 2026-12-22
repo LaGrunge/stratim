@@ -441,3 +441,11 @@ export function repoTag(repo: string): string {
   if (name.includes('stratim')) return 'str';
   return name.slice(0, 3);
 }
+
+/** What tells apart the repositories of a list that have one tag between them: their names, whole where those are alike too. */
+export function sameTagged(repos: readonly string[]): Map<string, string> {
+  const all = [...new Set(repos)];
+  const short = (r: string) => r.slice(r.lastIndexOf('/') + 1);
+  const twin = (r: string, of: (r: string) => string) => all.some((x) => x !== r && of(x) === of(r));
+  return new Map(all.filter((r) => twin(r, repoTag)).map((r) => [r, twin(r, short) ? r : short(r)]));
+}

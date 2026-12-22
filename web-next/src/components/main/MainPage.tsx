@@ -25,12 +25,12 @@ import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
-import { clock } from '../../lib/model/pipeline';
+import { clock, sameTagged } from '../../lib/model/pipeline';
 import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph, Icon } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { Strip } from '../heads/Strip';
 import './MainPage.css';
@@ -80,6 +80,7 @@ export function MainPage() {
     },
   });
 
+  const names = useMemo(() => sameTagged(items.map((h) => h.repo)), [items]);
   const c = headCounts(items);
   const crons = items.filter((h) => h.kind === 'cron' && h.next_at).sort((a, b) => (a.next_at! < b.next_at! ? -1 : 1));
 
@@ -121,7 +122,7 @@ export function MainPage() {
           ) : (
             <div className="card mn-list" role="list" data-testid="heads" ref={list}>
               {items.map((h, i) => (
-                <HeadRow key={headKey(h)} h={h} now={now} selected={i === at} />
+                <HeadRow key={headKey(h)} h={h} names={names} now={now} selected={i === at} />
               ))}
             </div>
           )}
@@ -135,6 +136,7 @@ export function MainPage() {
                   <div key={headKey(h)} className="ns">
                     <Icon name="clock" size={15} />
                     <RepoTag repo={h.repo} />
+                    <RepoName repo={h.repo} names={names} />
                     <span className="nm">{h.name}</span>
                     <span className="mono w">
                       {clockTime(h.next_at)} · {until(h.next_at, now)}
@@ -166,7 +168,17 @@ function Skeleton() {
   );
 }
 
-function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boolean }) {
+function HeadRow({
+  h,
+  names,
+  now,
+  selected,
+}: {
+  h: HeadView;
+  names: ReadonlyMap<string, string>;
+  now: number;
+  selected: boolean;
+}) {
   const w = headWord(h);
   const newest = h.runs.at(-1);
   const kind = h.state === 'red' ? 'fail' : h.state === 'running' ? 'run' : h.state === 'green' ? 'ok' : 'pend';
@@ -184,6 +196,7 @@ function HeadRow({ h, now, selected }: { h: HeadView; now: number; selected: boo
         <b>{h.name}</b>
         <div className="s">
           <RepoTag repo={h.repo} />
+          <RepoName repo={h.repo} names={names} />
           {h.kind === 'cron' ? (
             <span>
               cron · <span className="mono">{h.schedule ?? h.branch}</span>

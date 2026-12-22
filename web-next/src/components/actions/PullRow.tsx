@@ -25,7 +25,7 @@ import { BUCKET_META, headLine, nextMove, type MoveTone } from '../../lib/model/
 import { shortAge } from '../../lib/time';
 import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
-import { RepoTag } from '../RepoTag';
+import { RepoName, RepoTag } from '../RepoTag';
 import { Avatar } from '../avatar';
 import { StoppedCause } from '../StoppedCause';
 
@@ -47,6 +47,7 @@ const BUCKET_GLYPH: Record<string, Parameters<typeof Glyph>[0]['kind']> = {
 
 export const PullRow = memo(function PullRow({
   p,
+  names,
   me,
   now,
   selected,
@@ -54,6 +55,8 @@ export const PullRow = memo(function PullRow({
   onRestart,
 }: {
   p: PullView;
+  /** of the repositories whose tag is another's too */
+  names: ReadonlyMap<string, string>;
   me: string;
   now: number;
   selected: boolean;
@@ -94,7 +97,7 @@ export const PullRow = memo(function PullRow({
           </Link>
           {p.draft && <span className="draft">draft</span>}
         </div>
-        <Sub p={p} me={me} />
+        <Sub p={p} names={names} me={me} />
       </div>
       <span className="cks">
         <span className="ck" aria-label="Checks of the head">
@@ -122,8 +125,13 @@ export const PullRow = memo(function PullRow({
   );
 });
 
-function Sub({ p, me }: { p: PullView; me: string }) {
-  const by = p.author && p.author !== me ? <span className="by">by {p.author} ·</span> : null;
+function Sub({ p, names, me }: { p: PullView; names: ReadonlyMap<string, string>; me: string }) {
+  const by = (
+    <>
+      <RepoName repo={p.repo} names={names} />
+      {p.author && p.author !== me ? <span className="by">by {p.author} ·</span> : null}
+    </>
+  );
   const head = p.head;
   const line = headLine(p);
   switch (line.t) {

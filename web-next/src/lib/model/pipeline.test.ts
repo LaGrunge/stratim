@@ -30,6 +30,7 @@ import {
   treeRows,
   workflowCounts,
   workflowKind,
+  sameTagged,
 } from './pipeline';
 import { step, summary, workflow } from '../testing';
 
@@ -189,5 +190,25 @@ describe('the navigator cursor', () => {
   it('filters by name and status', () => {
     expect(treeRows(p, new Set(), 'failed', '').map((r) => r.key)).toEqual([]);
     expect(treeRows(p, new Set(), 'all', 'step-3').map((r) => r.key)).toEqual(['w2', 's3']);
+  });
+});
+
+describe('sameTagged', () => {
+  it('names the repositories of one tag, whole where the names are alike too', () => {
+    const [col, tests, fork] = ['m/columnstore', 'm/columnstore-tests', 'x/y/columnstore'];
+    expect(sameTagged([col, 'm/stratim', col])).toEqual(new Map());
+    expect(sameTagged([col, tests, 'm/stratim'])).toEqual(
+      new Map([
+        [col, 'columnstore'],
+        [tests, 'columnstore-tests'],
+      ]),
+    );
+    expect(sameTagged([col, tests, fork])).toEqual(
+      new Map([
+        [col, col],
+        [tests, 'columnstore-tests'],
+        [fork, fork],
+      ]),
+    );
   });
 });
