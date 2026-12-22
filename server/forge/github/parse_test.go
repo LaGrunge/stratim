@@ -549,3 +549,35 @@ func TestPullRequestHook(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, hook)
 }
+
+// TestPullRequestHookOfReview: a webhook of what is said of a pull request tells
+// which one it is of, a comment of an issue none; none of them makes a pipeline,
+// and why it does not leaves out what is said.
+func TestPullRequestHookOfReview(t *testing.T) {
+	c := new(client)
+	for name, tt := range map[string]struct {
+		event, payload string
+		number         int64
+	}{
+		"review":            {hookReview, `{"action":"submitted","review":{"body":"words"},"pull_request":{"number":7}}`, 7},
+		"comment of a line": {hookReviewComment, `{"action":"created","comment":{"body":"words"},"pull_request":{"number":7}}`, 7},
+		"thread":            {hookReviewThread, `{"action":"resolved","thread":{"node_id":"t"},"pull_request":{"number":7}}`, 7},
+		"comment":           {hookIssueComment, `{"action":"created","comment":{"body":"words"},"issue":{"number":7,"pull_request":{"url":"u"}}}`, 7},
+		"comment of issue":  {hookIssueComment, `{"action":"created","comment":{"body":"words"},"issue":{"number":7}}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hook, err := c.PullRequestHook(testHookRequest([]byte(tt.payload), tt.event))
+			require.NoError(t, err)
+			if tt.number == 0 {
+				assert.Nil(t, hook)
+			} else {
+				assert.Equal(t, &types.PullRequestHook{Number: tt.number}, hook)
+			}
+			_, _, _, _, _, err = parseHook(testHookRequest([]byte(tt.payload), tt.event), false)
+			assert.ErrorIs(t, err, &types.ErrIgnoreEvent{})
+			assert.NotContains(t, err.Error(), "words")
+		})
+	}
+	_, err := c.PullRequestHook(testHookRequest([]byte(`{}`), hookReview))
+	assert.Error(t, err)
+}

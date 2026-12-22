@@ -99,6 +99,8 @@ const clashes = (rows: Locator) =>
         for (const b of boxes.slice(i + 1)) {
           // a text that is cut short has a box with its dots and one without
           if (a.of === b.of) continue;
+          // the sign of a verdict is on the corner of the picture of its reviewer
+          if (a.of.parentElement === b.of.parentElement && a.of.parentElement?.matches('.r1')) continue;
           const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
           const h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
           // a line of text is taller than its letters: two lines may share a little
@@ -154,7 +156,7 @@ test.describe('a row begins with what the screen is about', () => {
     await open(page, SCREENS[1]);
     const row = page.getByTestId('pull-3312').locator('.rw');
     const [face, name, age, state] = [
-      await box(row.locator('.av')),
+      await box(row.locator('.au > .av')),
       await box(row.getByText('LaGrunge', { exact: true })),
       await box(row.locator('.wo .ag')),
       await box(row.locator('> .g')),
@@ -167,7 +169,7 @@ test.describe('a row begins with what the screen is about', () => {
     expect(state.x).toBeGreaterThan(name.x);
     // the names of the columns are over them
     const cols = page.locator('.pulls .cols');
-    const over = { Author: '.av', Number: '.id', 'Pull request': '.tt', Branch: '.br', Checks: '.ck' };
+    const over = { 'Author · reviewers': '.av', Number: '.id', 'Pull request': '.tt', Branch: '.br', Checks: '.ck' };
     for (const [head, cell] of Object.entries(over))
       expect((await box(cols.getByText(head, { exact: true }))).x, head).toBeCloseTo(
         (await box(row.locator(cell).first())).x,
@@ -178,7 +180,8 @@ test.describe('a row begins with what the screen is about', () => {
     await page.setViewportSize({ width: 1180, height: 900 });
     await expect(cols.getByText('In state')).toBeVisible();
     await expect(row.locator('> .ag')).toBeVisible();
-    await expect(row.locator('.wo')).toBeHidden();
+    await expect(row.locator('.wo .nm')).toBeHidden();
+    await expect(row.locator('.wo .ag')).toBeHidden();
   });
 
   test('Main: the branch, whole, its repository under it, and a strip that takes what room there is', async ({

@@ -88,7 +88,7 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 | `step.resumed`      | a stalled step wrote again             | notice                                                                                                    |
 | `pr.updated`        | a pull request changed                 | notice                                                                                                    |
 
-A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
+A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that its reviewers changed, their verdicts, its open threads, or that it conflicts with its base or is behind it, or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
 
 A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
 
@@ -312,7 +312,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 ## Pull requests
 
-`GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. There are no reviews or merge states here, only CI.
+`GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. Of GitHub it also tells who reviews them, the open threads, and whether they merge.
 
 | Parameter | Meaning                                                                                                                |
 | --------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -337,6 +337,21 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
       "url": "https://github.com/owner/name/pull/412",
       "state": "open",
       "synced_at": "2026-12-01T10:05:40Z",
+      "reviewers": [
+        {
+          "login": "anna",
+          "team": false,
+          "requested": false,
+          "state": "approved",
+          "reviewed_at": "2026-12-01T09:40:00Z"
+        },
+        { "login": "owner/storage", "team": true, "requested": true }
+      ],
+      "reviews_read_at": "2026-12-01T10:02:14Z",
+      "threads_open": 2,
+      "mergeable": "no",
+      "merge_state": "conflicts",
+      "conflict_since": "2026-12-01T08:12:00Z",
       "bucket": "fix_ci",
       "since": "2026-12-01T10:02:11Z",
       "attempt": 2,
@@ -362,7 +377,11 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
 | `green`    | succeeded                                                |
 
-The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads all open ones in the background, every minute, or every 5 minutes when the webhooks of the forge tell what changed, as those of GitHub do (less often when the repositories of one owner, whose token is used, take more than 20 calls of the forge together; every 10 minutes at the least) and a webhook of a pull request changes it at once, or has it read at once when the forge tells no more, unless the forge limits the token or does not answer: then once it takes calls again. `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes, or with a pull request the forge has not told of for as long, with `stale`, its pull requests still listed as last read; one that is not active with `inactive`, its pull requests not read and not listed; the others are still listed.
+`reviewers` are who was asked for a review or gave one, neither bots nor the author; `state` is `approved`, `changes_requested`, `commented` or `dismissed`, absent before a review. `threads_open` are the threads on the code that are not resolved, the last word not the author's; absent while they are not known. `mergeable` is `yes`, `no` or `unknown`, which it is for a moment after each push to the head or the base; `conflict_since` and `behind_since` stay through that until the pull request is known not to be so any more. `merge_state` is `ready`, `behind` (it needs the newest commits of its base), `blocked` by a rule of the base, `conflicts` or `unknown`. `reviews_read_at` is when the forge last told the reviewers and the threads, up to a day ago when nothing told of a change since; it is absent while they are not read, and for forges that are not asked for reviews. It says nothing of `mergeable` and `merge_state`, which are asked apart.
+
+The reviews are read moments after a webhook tells of one, and once a day; whether the pull requests merge also every 5 minutes. For that the server adds the events `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread` and `issue_comment` to the webhook of a repository that lacks them, and changes nothing else of it. Where the owner's token may not do so, a review is read as the pull request is next seen to have changed, and one with threads every 30 minutes.
+
+The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads all open ones in the background, every minute, or every 5 minutes when the webhooks of the forge tell what changed, as those of GitHub do (less often when the repositories of one owner, whose token is used, take more than 20 calls of the forge together; every 10 minutes at the least) and a webhook of a pull request changes it at once, or has it read at once when the forge tells no more, unless the forge limits the token or does not answer: then once it takes calls again. `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes, or with a pull request the forge has not told of for as long, with `stale`, its pull requests still listed as last read; one of which only the reviews, or whether the pull requests merge, are told as they were 15 minutes ago or before, as the forge fails to tell or limits the token, or whether one merges is not known for as long, with `reviews_stale`; one that is not active with `inactive`, its pull requests not read and not listed; the others are still listed.
 
 `GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
 
@@ -434,7 +453,7 @@ The commits are those with pipelines, the oldest first, and the head commit last
 
 The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
 
-The three answers have an `ETag`, which `synced_at` alone does not change, and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
+The three answers have an `ETag`, which `synced_at` and `reviews_read_at` alone do not change, and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
 
 ## Why a step failed
 

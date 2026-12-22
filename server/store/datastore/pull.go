@@ -54,6 +54,12 @@ func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 // It gives the row as it was and as it is; nil when nothing was written, as
 // for a repo that is gone or is of another repo of the forge now.
 func (s storage) PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error) {
+	return s.pullApply(repo, number, read, change, settle, nil)
+}
+
+// pullApply is PullApply, with after, unless nil, run in the same transaction
+// once the row is written.
+func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
 	err = retryWrite(func() error {
 		was, is = nil, nil
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
@@ -91,6 +97,9 @@ func (s storage) PullApply(repo *model.Repo, number, read int64, change, settle 
 			} else {
 				_, err = sess.Insert(&row)
 				err = wrapInsert(0, err)
+			}
+			if err == nil && after != nil {
+				err = after(sess)
 			}
 			was, is = before, &row
 			return err
@@ -141,18 +150,36 @@ func readHolds(sess *xorm.Session, repoID, read int64) error {
 	return lockErr(err)
 }
 
-// PullsBasePushed takes a push to the branch: of the open pull requests of the
-// repo into it, whether they merge is unknown then. It counts those of which it
-// was known.
-func (s storage) PullsBasePushed(repo *model.Repo, branch string) (int64, error) {
+// PullsBasePushed takes a push to the branch at (unix seconds): of the open
+// pull requests of the repo into it, whether they merge is unknown since. It
+// counts them.
+func (s storage) PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error) {
 	var n int64
 	err := retryWrite(func() error {
 		n = 0
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) (err error) {
-			n, err = sess.Table("pulls").Where("repo_id = ? AND state = ? AND base_ref = ?", repo.ID, model.PullOpen, branch).
-				And("(mergeable <> ? OR merge_state <> ?)", model.PullMergeableUnknown, model.PullMergeStateUnknown).
+			// a database may find Main for main
+			var into []struct {
+				ID      int64  `xorm:"'id'"`
+				BaseRef string `xorm:"'base_ref'"`
+			}
+			if err := sess.Table("pulls").Cols("id", "base_ref").
+				Where("repo_id = ? AND state = ? AND base_ref = ?", repo.ID, model.PullOpen, branch).Find(&into); err != nil {
+				return lockErr(err)
+			}
+			ids := make([]int64, 0, len(into))
+			for _, p := range into {
+				if p.BaseRef == branch {
+					ids = append(ids, p.ID)
+				}
+			}
+			if len(ids) == 0 {
+				return nil
+			}
+			// those unknown too: what the forge tells of them may be of before
+			n, err = sess.Table("pulls").In("id", ids).And("state = ?", model.PullOpen).
 				Incr("rev").
-				Update(map[string]any{"mergeable": model.PullMergeableUnknown, "merge_state": model.PullMergeStateUnknown})
+				Update(map[string]any{"mergeable": model.PullMergeableUnknown, "merge_state": model.PullMergeStateUnknown, "merge_reset_at": at})
 			return lockErr(err)
 		})
 	})
@@ -172,6 +199,10 @@ func (s storage) PullDelete(repo *model.Repo, pull *model.Pull, read int64) (boo
 			n, err := sess.Where("id = ? AND state = ? AND forge_updated_at = ? AND synced_at = ?",
 				pull.ID, pull.State, pull.ForgeUpdatedAt, pull.SyncedAt).Delete(new(model.Pull))
 			deleted = n == 1
+			if err != nil || !deleted {
+				return lockErr(err)
+			}
+			_, err = sess.Where("repo_id = ? AND number = ?", repo.ID, pull.Number).Delete(new(model.PullThread))
 			return lockErr(err)
 		})
 	})
@@ -427,7 +458,7 @@ func (s storage) PullDownClear(userID int64) error {
 
 // deletePulls deletes what is kept of the pull requests of the repo.
 func deletePulls(sess *xorm.Session, repoID int64) error {
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}

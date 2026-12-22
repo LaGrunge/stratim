@@ -248,6 +248,34 @@ func TestRefold(t *testing.T) {
 	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev)
 }
 
+// TestShown: what the marks of a pull request are of is told, not what is only
+// counted with.
+func TestShown(t *testing.T) {
+	base := func() *model.Pull {
+		return &model.Pull{Rev: 1, ReviewOf: 5, Reviewers: []model.PullReviewer{{Login: "bert", Requested: true}}}
+	}
+	for name, tt := range map[string]struct {
+		change func(*model.Pull)
+		want   bool
+	}{
+		"nothing":        {func(*model.Pull) {}, false},
+		"read again":     {func(p *model.Pull) { p.ReviewOf, p.ReviewReadAt, p.ReviewAskedAt = 9, 9, 9 }, false},
+		"read first":     {func(p *model.Pull) { p.ReviewOf = 0 }, true},
+		"merges":         {func(p *model.Pull) { p.Mergeable, p.MergeState = model.PullMergeableYes, model.PullMergeStateReady }, false},
+		"behind":         {func(p *model.Pull) { p.MergeState, p.BehindSince = model.PullMergeStateBehind, 9 }, true},
+		"not told":       {func(p *model.Pull) { p.ReviewFailedAt, p.ReviewRetryAt = 9, 9 }, false},
+		"conflict":       {func(p *model.Pull) { p.ConflictSince = 9 }, true},
+		"open thread":    {func(p *model.Pull) { p.OpenThreads = 1 }, true},
+		"verdict":        {func(p *model.Pull) { p.Reviewers[0].State = model.PullReviewApproved }, true},
+		"reviewer asked": {func(p *model.Pull) { p.Reviewers = nil }, true},
+		"answered":       {func(p *model.Pull) { p.Reviewers[0].AnsweredAt = 9 }, false},
+	} {
+		is := base()
+		tt.change(is)
+		assert.Equal(t, tt.want, shown(base(), is), name)
+	}
+}
+
 // TestHeadsAsFolded: the pipelines of the heads as refold reads them all at
 // once are those a write of each row folds.
 func TestHeadsAsFolded(t *testing.T) {

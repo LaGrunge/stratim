@@ -288,7 +288,7 @@ function Tab({
 
 /** What the list does not hold, and why; auto: no repositories are chosen, the server took the user's. */
 function Notes({ list, auto }: { list: PullList; auto: boolean }) {
-  const { warming, stale, inactive, down } = listTroubles(list);
+  const { warming, stale, reviews_stale: old, inactive, down } = listTroubles(list);
   const names = (repos: string[]) => listNames(repos.map(repoName));
   // the answer does not tell which it read: only those with pull requests, or in trouble
   const read = new Set([...list.items, ...(list.errors ?? [])].map((x) => x.repo)).size;
@@ -337,6 +337,15 @@ function Notes({ list, auto }: { list: PullList; auto: boolean }) {
             </b>{' '}
             {forgeOf(list.items, stale) ?? 'The forge'} has not answered for over 15 minutes: pull requests opened,
             closed or pushed to since then are not seen.
+          </span>
+        </div>
+      )}
+      {old.length > 0 && (
+        <div className="note" role="status" data-testid="pulls-reviews-stale">
+          <Glyph kind="unknown" size={14} />
+          <span>
+            <b>The reviews of {names(old)} are as last read.</b> {forgeOf(list.items, old) ?? 'The forge'} has not told
+            them for over 15 minutes: verdicts, threads and conflicts may be others by now.
           </span>
         </div>
       )}
@@ -523,7 +532,9 @@ function Table({
             {head}
             {rows.length > 0 && (
               <div className="cols rw" aria-hidden="true">
-                <span className="au">Author</span>
+                <span className="au">
+                  Author<span className="opt"> · reviewers</span>
+                </span>
                 <span />
                 <span>Number</span>
                 <span>Pull request</span>

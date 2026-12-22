@@ -10070,6 +10070,33 @@ const docTemplate = `{
                 }
             }
         },
+        "PullReviewer": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string"
+                },
+                "login": {
+                    "description": "Login is the forge's; the full name of a team.",
+                    "type": "string"
+                },
+                "requested": {
+                    "description": "Requested: a review of theirs is asked for now, also one more.",
+                    "type": "boolean"
+                },
+                "reviewed_at": {
+                    "description": "ReviewedAt is when they gave it.",
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is their verdict: approved, changes_requested, commented or\ndismissed; none before they gave one.",
+                    "type": "string"
+                },
+                "team": {
+                    "type": "boolean"
+                }
+            }
+        },
         "PullView": {
             "type": "object",
             "properties": {
@@ -10084,8 +10111,16 @@ const docTemplate = `{
                     "description": "AuthorAvatar is the URL of the author's picture: the forge's, else\nthat of the head pipeline's author.",
                     "type": "string"
                 },
+                "behind_since": {
+                    "description": "BehindSince is since when it has to have the newest commits of its base to\nbe merged, told as ConflictSince is.",
+                    "type": "string"
+                },
                 "bucket": {
                     "$ref": "#/definitions/Bucket"
+                },
+                "conflict_since": {
+                    "description": "ConflictSince is since when it conflicts with its base. It is told until it\nis known not to: also while Mergeable is unknown.",
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -10105,6 +10140,14 @@ const docTemplate = `{
                     "description": "HeadSHA is the whole sha of the newest commit of the pull request.",
                     "type": "string"
                 },
+                "merge_state": {
+                    "description": "MergeState is whether the forge lets it be merged: ready, behind when it\nhas to have the newest commits of the base, blocked by a rule of the base,\nconflicts, or unknown.",
+                    "type": "string"
+                },
+                "mergeable": {
+                    "description": "Mergeable is yes or no, unknown while the forge computes whether it merges\ninto its base without conflicts, as after a push to either.",
+                    "type": "string"
+                },
                 "number": {
                     "type": "integer"
                 },
@@ -10113,6 +10156,17 @@ const docTemplate = `{
                 },
                 "repo_id": {
                     "type": "integer"
+                },
+                "reviewers": {
+                    "description": "Reviewers are who was asked for a review or gave one, neither bots nor\nthe author: who requests changes first, then who approved, who only\ncommented, who has yet to review, and the teams.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PullReviewer"
+                    }
+                },
+                "reviews_read_at": {
+                    "description": "ReviewsReadAt is when the forge last told Reviewers and ThreadsOpen, up to\na day ago when nothing told of a change since; empty when they are not\nknown. Whether it merges is asked apart. A new one alone does not change an\nETag.",
+                    "type": "string"
                 },
                 "since": {
                     "description": "Since is when it came to its bucket: when its head pipeline finished,\nor was made; when it was updated if no pipeline ran on its head.",
@@ -10131,6 +10185,10 @@ const docTemplate = `{
                 },
                 "target_branch": {
                     "type": "string"
+                },
+                "threads_open": {
+                    "description": "ThreadsOpen are the threads on its code that are not resolved, the last\nword not the author's; absent when they are not known.",
+                    "type": "integer"
                 },
                 "title": {
                     "description": "Title is the forge's title of it: text of whoever wrote it.",
@@ -10355,7 +10413,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; inactive when the repo is not\nactive: its pull requests are not read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago, or the forge\ndoes not know for as long whether one merges; inactive when the repo is not\nactive: its pull requests are not read.",
                     "type": "string"
                 },
                 "repo": {

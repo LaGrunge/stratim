@@ -3788,6 +3788,29 @@
         }
       }
     },
+    "PullReviewer": {
+      "type": "object",
+      "properties": {
+        "avatar": {
+          "type": "string"
+        },
+        "login": {
+          "type": "string"
+        },
+        "requested": {
+          "type": "boolean"
+        },
+        "reviewed_at": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "team": {
+          "type": "boolean"
+        }
+      }
+    },
     "PullView": {
       "type": "object",
       "properties": {
@@ -3800,8 +3823,14 @@
         "author_avatar": {
           "type": "string"
         },
+        "behind_since": {
+          "type": "string"
+        },
         "bucket": {
           "$ref": "#/definitions/Bucket"
+        },
+        "conflict_since": {
+          "type": "string"
         },
         "created_at": {
           "type": "string"
@@ -3819,6 +3848,12 @@
         "head_sha": {
           "type": "string"
         },
+        "merge_state": {
+          "type": "string"
+        },
+        "mergeable": {
+          "type": "string"
+        },
         "number": {
           "type": "integer"
         },
@@ -3827,6 +3862,15 @@
         },
         "repo_id": {
           "type": "integer"
+        },
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PullReviewer"
+          }
+        },
+        "reviews_read_at": {
+          "type": "string"
         },
         "since": {
           "type": "string"
@@ -3842,6 +3886,9 @@
         },
         "target_branch": {
           "type": "string"
+        },
+        "threads_open": {
+          "type": "integer"
         },
         "title": {
           "type": "string"

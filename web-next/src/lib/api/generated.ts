@@ -665,23 +665,39 @@ export interface PullList {
   items?: PullView[];
 }
 
+export interface PullReviewer {
+  avatar?: string;
+  login?: string;
+  requested?: boolean;
+  reviewed_at?: string;
+  state?: string;
+  team?: boolean;
+}
+
 export interface PullView {
   attempt?: number;
   author?: string;
   author_avatar?: string;
+  behind_since?: string;
   bucket?: Bucket;
+  conflict_since?: string;
   created_at?: string;
   draft?: boolean;
   head?: PipelineView;
   head_sha?: string;
+  merge_state?: string;
+  mergeable?: string;
   number?: number;
   repo?: string;
   repo_id?: number;
+  reviewers?: PullReviewer[];
+  reviews_read_at?: string;
   since?: string;
   source_branch?: string;
   state?: string;
   synced_at?: string;
   target_branch?: string;
+  threads_open?: number;
   title?: string;
   updated_at?: string;
   url?: string;
