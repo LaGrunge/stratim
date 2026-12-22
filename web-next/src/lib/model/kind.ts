@@ -62,3 +62,6 @@ export function sameTagged(repos: readonly string[]): Map<string, string> {
   const twin = (r: string, of: (r: string) => string) => all.some((x) => x !== r && of(x) === of(r));
   return new Map(all.filter((r) => twin(r, repoTag)).map((r) => [r, twin(r, short) ? r : short(r)]));
 }
+
+/** owner/name → name */
+export const repoName = (full: string) => full.slice(full.lastIndexOf('/') + 1);

@@ -16,7 +16,7 @@
 // of the switcher in the rail: a tag each beside the filters, as the list is
 // then of these alone, and pressing it takes it out of the address.
 import { Icon } from '../glyphs';
-import { repoName } from '../../lib/model/pullList';
+import { repoName } from '../../lib/model/kind';
 import './filters.css';
 
 /** More than this many are one tag. */

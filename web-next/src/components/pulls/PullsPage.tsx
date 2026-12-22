@@ -36,7 +36,6 @@ import {
   matchPulls,
   orderPulls,
   pullItems,
-  repoName,
   SORT_META,
   STATE_META,
   stateCounts,
@@ -46,6 +45,7 @@ import { isOutside, PULL_STATES, type PullSort, type PullsSearch, type PullState
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
+import { repoName } from '../../lib/model/kind';
 import { useScope } from '../../lib/scope';
 import { Glyph, Icon } from '../glyphs';
 import { ScreenTitle } from '../Sign';

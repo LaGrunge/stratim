@@ -35,7 +35,7 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
     next('next-test', ['pnpm test'], afterNextInstall),
     // the TS types of API v2 are generated from the server's contract; stale ones fail here
     next('next-gen-types-check', ['pnpm gen:types --check'], afterNextInstall),
-    // builds, then checks JS ≤ 200 KB and CSS ≤ 15 KB gzip
+    // builds, then checks the JS of every page and of each screen, the CSS and the fonts
     next('next-size', ['pnpm size'], { depends_on: ['next-install-dependencies', 'next-format-check'] }),
   ] + [
     // the tests of the pages in Chromium, against a fixture build, in parts

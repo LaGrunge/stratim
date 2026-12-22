@@ -221,8 +221,6 @@ export function listNames(names: readonly string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
-export const repoName = (full: string) => full.slice(full.lastIndexOf('/') + 1);
-
 /** The seconds a run is expected to take still: as told at readAt, less what went by since. 0: none told, or over. */
 export function etaLeft(eta: number | undefined, readAt: number, now: number): number {
   return Math.max(0, (eta ?? 0) - Math.max(0, Math.floor((now - readAt) / 1000)));
