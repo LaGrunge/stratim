@@ -37,6 +37,10 @@ const (
 	SameCodeUnknown SameCodeAnswer = "unknown"
 )
 
+// builtCodeVersion is of every BuiltCode key: raise it when what a key is made
+// of changes, so that keys stored before are never the same as later ones.
+const builtCodeVersion = 1
+
 var fullCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // IsFullCommit tells a full commit id, SHA-1 or SHA-256.
@@ -71,9 +75,10 @@ func BuiltCode(p *Pipeline, run *Workflow) (key string, known bool) {
 	slices.SortFunc(checkouts, slices.Compare)
 	// JSON keeps the values apart, whatever they hold
 	code, err := json.Marshal(struct {
+		Version   int
 		Commit    string
 		Checkouts [][]string
-	}{run.BuiltCommit, checkouts})
+	}{builtCodeVersion, run.BuiltCommit, checkouts})
 	if err != nil {
 		return "", false
 	}

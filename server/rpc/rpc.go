@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"time"
 
@@ -341,10 +342,10 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the jobs of the step's end")
 		}
 	}
-	if step.Type == model.StepTypeClone && state.Exited && state.ExitCode == 0 {
+	if step.Type == model.StepTypeClone && state.Exited && state.ExitCode == 0 && state.Error == "" && !state.Canceled {
 		// before the end too: an ended clone has its commit, and a report
 		// tried again finds the step not ended
-		if err := s.storeBuiltCommit(workflow.ID, state.BuiltCommit, !step.State.IsDone()); err != nil {
+		if err := s.storeBuiltCommit(workflow, step, state.BuiltCommit); err != nil {
 			if transient.Is(err) {
 				// the agent reports the end again
 				return fmt.Errorf("store the commit built by workflow %d: %w", workflow.ID, err)
@@ -392,12 +393,24 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 }
 
 // storeBuiltCommit stores the commit a clone step that passed reported, see
-// WorkflowBuiltCommit; what is no commit is one not known.
-func (s *RPC) storeBuiltCommit(workflowID int64, commit string, first bool) error {
+// WorkflowBuiltCommit; what is no commit is one not known. A step after the
+// clone that started already tells that the clone had ended before, its
+// report lost: the workflow runs again.
+func (s *RPC) storeBuiltCommit(workflow *model.Workflow, clone *model.Step, commit string) error {
 	if commit != "" && !model.IsFullCommit(commit) {
 		commit = model.BuiltCommitUnknown
 	}
-	return s.store.WorkflowBuiltCommit(workflowID, commit, first)
+	first := !clone.State.IsDone()
+	if first {
+		steps, err := s.store.StepListFromWorkflowFind(workflow)
+		if err != nil {
+			return err
+		}
+		first = !slices.ContainsFunc(steps, func(step *model.Step) bool {
+			return step.PID > clone.PID && step.Started != 0
+		})
+	}
+	return s.store.WorkflowBuiltCommit(workflow.ID, commit, first)
 }
 
 // Init signals the workflow is initialized.

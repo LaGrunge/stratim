@@ -40,7 +40,7 @@ type builtCommitWrite struct {
 // updateStep reports state of a step to a server whose store answers the
 // write of the built commit with storeErr, and returns that write, if any,
 // and whether the step's end was written after it.
-func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusValue, state *proto.StepState, storeErr error) (write *builtCommitWrite, ended bool, err error) {
+func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusValue, state *proto.StepState, storeErr error, others ...*model.Step) (write *builtCommitWrite, ended bool, err error) {
 	t.Helper()
 	mockStore := store_mocks.NewMockStore(t)
 	logStore := log_mocks.NewMockService(t)
@@ -51,13 +51,13 @@ func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusVal
 
 	workflow := defaultWorkflow(model.StatusRunning)
 	step := defaultStep(stepState)
-	step.Type = stepType
+	step.Type, step.PID = stepType, 3
 	mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 	mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 	mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-	mockStore.On("StepListFromWorkflowFind", workflow).Return([]*model.Step{step}, nil).Maybe()
+	mockStore.On("StepListFromWorkflowFind", workflow).Return(append(others, step), nil).Maybe()
 	mockStore.EXPECT().WorkflowBuiltCommit(int64(30), mock.Anything, mock.Anything).RunAndReturn(func(_ int64, commit string, first bool) error {
 		assert.False(t, ended, "written before the step's end")
 		write = &builtCommitWrite{commit, first}
@@ -87,14 +87,18 @@ func TestUpdateStoresBuiltCommit(t *testing.T) {
 		state    *proto.StepState
 		want     *builtCommitWrite
 	}{
-		"a clone":          {clone, running, &proto.StepState{Exited: true, BuiltCommit: sha}, &builtCommitWrite{sha, true}},
-		"not told":         {clone, running, &proto.StepState{Exited: true}, &builtCommitWrite{"", true}},
-		"unknown":          {clone, running, &proto.StepState{Exited: true, BuiltCommit: "unknown"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
-		"not a commit":     {clone, running, &proto.StepState{Exited: true, BuiltCommit: "main"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
-		"ended before":     {clone, model.StatusSuccess, &proto.StepState{Exited: true, BuiltCommit: sha}, &builtCommitWrite{sha, false}},
-		"the clone starts": {clone, model.StatusPending, &proto.StepState{BuiltCommit: sha}, nil},
-		"the clone failed": {clone, running, &proto.StepState{Exited: true, ExitCode: 1}, nil},
-		"not a clone":      {model.StepTypeCommands, running, &proto.StepState{Exited: true, BuiltCommit: sha}, nil},
+		"a clone":                       {clone, running, &proto.StepState{Exited: true, BuiltCommit: sha}, &builtCommitWrite{sha, true}},
+		"not told":                      {clone, running, &proto.StepState{Exited: true}, &builtCommitWrite{"", true}},
+		"unknown":                       {clone, running, &proto.StepState{Exited: true, BuiltCommit: "unknown"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
+		"not a commit":                  {clone, running, &proto.StepState{Exited: true, BuiltCommit: "main"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
+		"ended before":                  {clone, model.StatusSuccess, &proto.StepState{Exited: true, BuiltCommit: sha}, &builtCommitWrite{sha, false}},
+		"the clone starts":              {clone, model.StatusPending, &proto.StepState{BuiltCommit: sha}, nil},
+		"the clone erred":               {clone, running, &proto.StepState{Exited: true, Error: "lost"}, nil},
+		"the clone erred, ended before": {clone, model.StatusSuccess, &proto.StepState{Exited: true, Error: "lost"}, nil},
+		"canceled":                      {clone, running, &proto.StepState{Exited: true, Canceled: true}, nil},
+		"canceled, ended before":        {clone, model.StatusSuccess, &proto.StepState{Exited: true, Canceled: true}, nil},
+		"the clone failed":              {clone, running, &proto.StepState{Exited: true, ExitCode: 1}, nil},
+		"not a clone":                   {model.StepTypeCommands, running, &proto.StepState{Exited: true, BuiltCommit: sha}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, _, err := updateStep(t, c.stepType, c.step, c.state, nil)
@@ -119,4 +123,27 @@ func TestUpdateBuiltCommitNotStored(t *testing.T) {
 	ended, err = report(errors.New("no such column"))
 	require.NoError(t, err)
 	assert.True(t, ended)
+}
+
+// The report of a clone lost for good, a step after it tells that it had
+// ended: the commit reported now is not known to be that step's.
+func TestUpdateBuiltCommitReportLost(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for name, c := range map[string]struct {
+		other *model.Step
+		first bool
+	}{
+		"a later step ended":       {&model.Step{PID: 4, State: model.StatusSuccess, Started: 50}, false},
+		"a later step runs":        {&model.Step{PID: 4, State: model.StatusRunning, Started: 50}, false},
+		"a later step waits":       {&model.Step{PID: 4, State: model.StatusPending}, true},
+		"a later step was skipped": {&model.Step{PID: 4, State: model.StatusSkipped}, true},
+		"a checkout before it":     {&model.Step{PID: 2, State: model.StatusSuccess, Started: 50}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, _, err := updateStep(t, model.StepTypeClone, model.StatusRunning,
+				&proto.StepState{Exited: true, BuiltCommit: sha}, nil, c.other)
+			require.NoError(t, err)
+			assert.Equal(t, &builtCommitWrite{sha, c.first}, got)
+		})
+	}
 }
