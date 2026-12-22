@@ -39,6 +39,17 @@ type Writer struct {
 	store store.PullStore
 	// changed is told the repo of each row written
 	changed func(repoID int64)
+	// read is the read whose writes they are, as store.PullSyncBegin numbered
+	// it, 0 for none
+	read int64
+}
+
+// during is the Writer of a read: types.ErrPullReadOver once a later one of
+// the repo began.
+func (w *Writer) during(read int64) *Writer {
+	of := *w
+	of.read = read
+	return &of
 }
 
 // NewWriter makes a Writer that tells changed the repo of each row written;
@@ -67,7 +78,7 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 		if !change(&next) {
 			return false, nil
 		}
-		saved, err := w.store.PullSave(repo, &next)
+		saved, err := w.store.PullSave(repo, &next, w.read)
 		if err != nil {
 			return false, err
 		}
@@ -86,9 +97,9 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 	return false, fmt.Errorf("pull request %d of repo %d: %w", number, repo.ID, errContended)
 }
 
-// Delete forgets the row as it was read, unless it was written meanwhile.
-func (w *Writer) Delete(row *model.Pull) error {
-	deleted, err := w.store.PullDelete(row)
+// Delete forgets the row of the repo as it was read, unless it was written meanwhile.
+func (w *Writer) Delete(repo *model.Repo, row *model.Pull) error {
+	deleted, err := w.store.PullDelete(repo, row, w.read)
 	if deleted {
 		w.tell(row.RepoID)
 	}
@@ -114,6 +125,21 @@ func (w *Writer) tell(repoID int64) {
 // row that ended is open again: not newer than how it ended.
 func unproven(row *model.Pull, told *forge_types.PullRequest) bool {
 	return row.Rev != 0 && row.State != model.PullOpen && told.State == model.PullOpen && told.UpdatedAt <= row.ForgeUpdatedAt
+}
+
+// proves tells whether what the forge told is of after the webhook that asked
+// for it. An open one after one that closed it is, only if updated since: the
+// forge may tell of it as it was.
+func proves(ask *model.PullAsk, told *forge_types.PullRequest) bool {
+	switch {
+	case told.State != model.PullOpen:
+		return true
+	case ask.UpdatedAt == 0 || told.UpdatedAt == 0:
+		return !ask.Closed
+	case ask.Closed:
+		return told.UpdatedAt > ask.UpdatedAt
+	}
+	return told.UpdatedAt >= ask.UpdatedAt
 }
 
 // merge is the change of a row to what a forge told of it at now. What is

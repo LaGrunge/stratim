@@ -19,6 +19,9 @@ package pulls
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -466,7 +469,7 @@ func TestSyncAsked(t *testing.T) {
 	require.NoError(t, fx.Register(runner, nil))
 	fx.forge.onList = func(page int) {
 		if page == 1 && fx.forge.lists == 0 {
-			fx.Changed(fx.repo.ID, 0)
+			fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 0})
 		}
 	}
 	require.NoError(t, fx.run(t.Context(), jobs.Job{Payload: []byte(`{"repo_id":` + strconv.FormatInt(fx.repo.ID, 10) + `}`)}))
@@ -504,7 +507,7 @@ func TestTwoServers(t *testing.T) {
 		wg.Go(func() { runner.Run(ctx) })
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				s.sweep(queued)
+				s.sweep()
 				time.Sleep(time.Millisecond)
 			}
 		})
@@ -526,7 +529,7 @@ type contended struct {
 	left int
 }
 
-func (c *contended) PullSave(repo *model.Repo, p *model.Pull) (bool, error) {
+func (c *contended) PullSave(repo *model.Repo, p *model.Pull, read int64) (bool, error) {
 	if c.left > 0 {
 		c.left--
 		row, err := c.PullFind(p.RepoID, p.Number)
@@ -534,11 +537,11 @@ func (c *contended) PullSave(repo *model.Repo, p *model.Pull) (bool, error) {
 			return false, err
 		}
 		row.SyncedAt++
-		if _, err := c.Store.PullSave(repo, row); err != nil {
+		if _, err := c.Store.PullSave(repo, row, 0); err != nil {
 			return false, err
 		}
 	}
-	return c.Store.PullSave(repo, p)
+	return c.Store.PullSave(repo, p, read)
 }
 
 func TestApplyContended(t *testing.T) {
@@ -618,12 +621,12 @@ func TestQueueBounded(t *testing.T) {
 		last = fx.addRepo(t, "n"+strconv.Itoa(i), fx.repo.UserID)
 	}
 	for range 3 {
-		fx.sweep(queued)
+		fx.sweep()
 	}
 	assert.Equal(t, []string{"1", "2", "3", "4"}, fx.queued(t))
 
-	fx.Changed(last.ID, 0)
-	first, err := fx.store.JobsClaim([]string{JobKind}, fx.at.UnixMilli(), fx.at.Add(time.Minute).UnixMilli(), 1)
+	fx.Changed(model.PullAsk{RepoID: last.ID, Number: 0})
+	first, err := fx.store.JobsClaim([]string{JobKind}, fx.at.UnixMilli(), fx.at.Add(time.Minute).UnixMilli(), 1, false)
 	require.NoError(t, err)
 	require.Len(t, first, 1)
 	assert.Equal(t, strconv.FormatInt(last.ID, 10), first[0].Key, "the webhook's before the planned")
@@ -633,8 +636,29 @@ func TestQueueBounded(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, done)
 	require.Len(t, fx.queued(t), queued)
-	require.NoError(t, fx.run(t.Context(), jobs.Job{Payload: []byte(`{"repo_id":1}`)}))
+	running, err := fx.store.JobsClaim([]string{JobKind}, fx.at.UnixMilli(), fx.at.Add(time.Minute).UnixMilli(), 1, false)
+	require.NoError(t, err)
+	require.Len(t, running, 1)
+	require.NoError(t, fx.run(t.Context(), jobs.Job{Payload: running[0].Payload}))
 	assert.Len(t, fx.queued(t), queued+1)
+}
+
+// TestOrphansTakeNoPlace: the reads of a server that is gone take no place in
+// the queue.
+func TestOrphansTakeNoPlace(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.queue(t)
+	for i := range 20 {
+		fx.addRepo(t, "n"+strconv.Itoa(i), fx.repo.UserID)
+	}
+	for range 2 {
+		fx.sweep()
+		taken, err := fx.store.JobsClaim([]string{JobKind}, fx.at.UnixMilli(), fx.at.Add(time.Hour).UnixMilli(), queued, false)
+		require.NoError(t, err)
+		require.Len(t, taken, queued)
+	}
+	fx.sweep()
+	assert.Len(t, fx.queued(t), 3*queued)
 }
 
 // TestLimitKept (2): the limit of a token holds for every repo of its owner,
@@ -664,7 +688,7 @@ func TestLimitKept(t *testing.T) {
 	for range 5 {
 		fx.at = fx.at.Add(5 * time.Minute)
 		for _, repo := range []*model.Repo{fx.repo, second} {
-			fx.Changed(repo.ID, 9)
+			fx.Changed(model.PullAsk{RepoID: repo.ID, Number: 9})
 			for _, s := range []*Reader{fx.Reader, restarted} {
 				_, err := s.Sync(t.Context(), repo.ID)
 				require.NoError(t, err)
@@ -729,7 +753,7 @@ func TestFailedWait(t *testing.T) {
 	tried := fx.at
 	for range 10 {
 		fx.at = fx.at.Add(time.Second)
-		fx.Changed(fx.repo.ID, 0)
+		fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 0})
 		_, err := fx.Sync(t.Context(), fx.repo.ID)
 		require.NoError(t, err)
 	}
@@ -857,9 +881,9 @@ func TestAskedByNumber(t *testing.T) {
 	fx.read(t)
 	assert.Empty(t, f.asked, "nobody told of them")
 
-	fx.Changed(fx.repo.ID, 1)
-	fx.Changed(fx.repo.ID, 7)
-	fx.Changed(fx.repo.ID, 404)
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 1})
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 7})
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 404})
 	f.listErr, f.listErrPage = errDown, 1
 	fx.read(t)
 	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
@@ -877,7 +901,7 @@ func TestAskedByNumber(t *testing.T) {
 
 	// listed open: not asked for besides
 	fx.forge.set(pr(8, 50, "eight"))
-	fx.Changed(fx.repo.ID, 8)
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 8})
 	calls := f.calls
 	fx.read(t)
 	assert.Equal(t, calls+1, f.calls)
@@ -887,7 +911,7 @@ func TestAskedByNumber(t *testing.T) {
 
 	// one the forge never tells of is given up
 	f.errs[9] = errDown
-	fx.Changed(fx.repo.ID, 9)
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 9})
 	fx.read(t)
 	asks, err = fx.store.PullAsks(fx.repo.ID)
 	require.NoError(t, err)
@@ -951,7 +975,7 @@ func TestPartialList(t *testing.T) {
 		Number: 1, State: model.PullOpen, Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u",
 		HeadSHA: "h", HeadRef: "fix", BaseRef: "main", CreatedAt: 5, ForgeUpdatedAt: 9, SyncedAt: 10,
 	}
-	_, err := fx.store.PullSave(fx.repo, whole)
+	_, err := fx.store.PullSave(fx.repo, whole, 0)
 	require.NoError(t, err)
 	fx.forge.set(&model.PullRequest{Index: "1", Title: "renamed"})
 	fx.read(t)
@@ -1027,4 +1051,238 @@ func TestMoved(t *testing.T) {
 	_, err := fx.Sync(t.Context(), fx.repo.ID)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{2}, fx.openNumbers(t))
+}
+
+// TestReadOver: a read another began after writes nothing more.
+func TestReadOver(t *testing.T) {
+	fx, f := newPagedFixture(t)
+	fx.forge.set(pr(1, 10, "one"))
+	fx.read(t)
+	fx.forge.set(pr(1, 20, "old"), pr(2, 20, "old"))
+	other := &overForge{pagedForge: f, during: func() {
+		_, err := fx.store.PullSyncBegin(fx.repo)
+		require.NoError(t, err)
+	}}
+	fx.forgeOf = func(*model.Repo) (forge.Forge, error) { return other, nil }
+	fx.at = fx.at.Add(syncEveryMax)
+	before := fx.status(t)
+	_, err := fx.Sync(t.Context(), fx.repo.ID)
+	assert.ErrorIs(t, err, types.ErrPullReadOver)
+	assert.Equal(t, []int64{1}, fx.openNumbers(t))
+	assert.Equal(t, "one", fx.pull(t, 1).Title)
+	assert.Equal(t, before.ListSyncedAt, fx.status(t).ListSyncedAt)
+}
+
+// overForge has during happen while a page is read.
+type overForge struct {
+	*pagedForge
+	during func()
+}
+
+func (f *overForge) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	f.during()
+	return f.pagedForge.PullRequestPage(ctx, u, r, p)
+}
+
+// TestForgeDown: a forge that does not answer one read is not asked for the
+// other repos of the owner, but by one read at a time; those of another are
+// read. An answer ends it.
+func TestForgeDown(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.writer.changed = nil
+	fx.queue(t)
+	second := fx.addRepo(t, "second", fx.repo.UserID)
+	fresh := fx.addRepo(t, "fresh", fx.repo.UserID)
+	fx.read(t)
+	sync := func(repo *model.Repo) {
+		t.Helper()
+		_, err := fx.Sync(t.Context(), repo.ID)
+		require.NoError(t, err)
+	}
+	sync(second)
+	fx.at = fx.at.Add(syncEveryMax)
+	hung := &url.Error{Op: "Get", URL: "https://forge", Err: context.DeadlineExceeded}
+	fx.forge.listErr, fx.forge.listErrPage = hung, 1
+	sync(fx.repo)
+	calls := fx.forge.calls
+	down := fx.at
+	for range 5 {
+		fx.Changed(model.PullAsk{RepoID: second.ID, Number: 9})
+		sync(second)
+		sync(fresh)
+		fx.at = fx.at.Add(10 * time.Second)
+	}
+	assert.Equal(t, calls, fx.forge.calls)
+	stands, err := fx.store.PullSyncGet(fresh.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ForgeUnavailable, TroubleOf(stands, fx.at))
+
+	fx.at = down.Add(syncEvery)
+	limit, err := fx.store.PullLimit(fx.repo.UserID)
+	require.NoError(t, err)
+	let, err := fx.store.PullDownProbe(limit, fx.at.Add(probeFor).Unix())
+	require.NoError(t, err)
+	require.True(t, let)
+	sync(second)
+	assert.Equal(t, calls, fx.forge.calls, "another asks")
+	fx.at = fx.at.Add(probeFor)
+	sync(second)
+	assert.Equal(t, calls+1, fx.forge.calls, "one asks")
+	sync(fresh)
+	assert.Equal(t, calls+1, fx.forge.calls, "down still")
+	limit, err = fx.store.PullLimit(fx.repo.UserID)
+	require.NoError(t, err)
+	assert.Equal(t, down.Unix(), limit.DownSince)
+	assert.Equal(t, fx.at.Add(fx.at.Sub(down)).Unix(), limit.Until, "the longer it is down the less often")
+
+	fx.at = time.Unix(limit.Until, 0)
+	fx.forge.listErr = errDown // it answers, though with an error
+	sync(second)
+	fx.forge.listErr = nil
+	sync(fresh)
+	assert.Equal(t, calls+3, fx.forge.calls)
+	limit, err = fx.store.PullLimit(fx.repo.UserID)
+	require.NoError(t, err)
+	assert.Zero(t, limit.Until+limit.DownSince)
+}
+
+func TestUnanswered(t *testing.T) {
+	for err, want := range map[error]bool{
+		context.DeadlineExceeded: true,
+		&url.Error{Op: "Get", Err: errors.New("connection refused")}:           true,
+		fmt.Errorf("read: %w", &net.OpError{Op: "read", Err: errors.New("x")}): true,
+		errDown:                    false,
+		forge_types.ErrRateLimited: false,
+		nil:                        false,
+	} {
+		assert.Equal(t, want, unanswered(err), "%v", err)
+	}
+}
+
+// TestClosedByWebhook: one a webhook told was closed is asked for by its number
+// though the list, late, tells it is open, until the forge tells of it as of
+// after the webhook.
+func TestClosedByWebhook(t *testing.T) {
+	fx, f := newPagedFixture(t)
+	fx.queue(t)
+	fx.forge.set(pr(1, 10, "one"))
+	fx.read(t)
+	next := func() {
+		t.Helper()
+		fx.at = time.Unix(fx.status(t).DueAt, 0)
+		_, err := fx.Sync(t.Context(), fx.repo.ID)
+		require.NoError(t, err)
+	}
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 1, Closed: true, UpdatedAt: 20})
+	f.ended[1] = &forge_types.PullRequest{PullRequest: *pr(1, 10, "one"), State: model.PullOpen}
+	_, err := fx.Sync(t.Context(), fx.repo.ID) // both late
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1}, f.asked)
+	assert.Equal(t, model.PullOpen, fx.pull(t, 1).State)
+	assert.Equal(t, fx.at.Add(askRetry).Unix(), fx.status(t).DueAt, "again soon")
+	f.ended[1] = endedPR(1, 20, model.PullMerged)
+	next() // the list late only
+	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
+	next()
+	assert.Equal(t, model.PullMerged, fx.pull(t, 1).State)
+
+	// one pushed to is asked for too as long as the list is of before
+	fx.forge.set(pr(2, 30, "two"))
+	fx.read(t)
+	f.asked = nil
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 2, UpdatedAt: 40})
+	f.ended[2] = &forge_types.PullRequest{PullRequest: *pr(2, 40, "TWO"), State: model.PullOpen}
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{2}, f.asked)
+	assert.Equal(t, "TWO", fx.pull(t, 2).Title)
+	asks, err := fx.store.PullAsks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, asks)
+
+	// a forge that never tells otherwise is believed in the end
+	fx.forge.set(pr(2, 40, "TWO"))
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 2, Closed: true})
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	fx.at = fx.at.Add(askLag)
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	asks, err = fx.store.PullAsks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, asks)
+}
+
+// TestClosedByWebhookUnread: of a forge that tells of none by number one closed
+// is read again soon while the list has it.
+func TestClosedByWebhookUnread(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.queue(t)
+	fx.forge.set(pr(1, 10, "one"))
+	fx.read(t)
+	fx.Changed(model.PullAsk{RepoID: fx.repo.ID, Number: 1, Closed: true, UpdatedAt: 20})
+	_, err := fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, fx.at.Add(askRetry).Unix(), fx.status(t).DueAt)
+	fx.forge.set()
+	fx.at = fx.at.Add(askRetry)
+	_, err = fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, fx.openNumbers(t))
+	asks, err := fx.store.PullAsks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, asks)
+}
+
+// TestRefusalIsNoLimit: a read not made for a known limit does not make it
+// longer.
+func TestRefusalIsNoLimit(t *testing.T) {
+	fx := newFixture(t, nil)
+	until := fx.at.Add(10 * time.Second).Unix()
+	require.NoError(t, fx.store.PullLimitSave(fx.repo.UserID, until))
+	_, err := fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Zero(t, fx.forge.calls)
+	limit, err := fx.store.PullLimit(fx.repo.UserID)
+	require.NoError(t, err)
+	assert.Equal(t, until, limit.Until)
+	assert.Equal(t, until, fx.status(t).DueAt)
+	assert.Zero(t, testutil.ToFloat64(fx.reads.WithLabelValues("limited")))
+}
+
+// TestFirstListOfTheRepo: the list must be of this repo also while none of its
+// pull requests is kept.
+func TestFirstListOfTheRepo(t *testing.T) {
+	fx := newFixture(t, nil)
+	fx.forge.set(pr(1, 10, "of another"))
+	fx.forge.nameID = "another"
+	fx.read(t)
+	assert.Empty(t, fx.openNumbers(t))
+	assert.Contains(t, fx.status(t).Error, errOtherRepo.Error())
+	fx.forge.nameID = "r1"
+	fx.read(t)
+	assert.Equal(t, []int64{1}, fx.openNumbers(t))
+}
+
+// lateStore lets another read ask a forge that is down as this one is about to.
+type lateStore struct{ store.Store }
+
+func (l lateStore) PullDownProbe(limit *model.PullLimit, until int64) (bool, error) {
+	if _, err := l.Store.PullDownProbe(limit, until+1); err != nil {
+		return false, err
+	}
+	return l.Store.PullDownProbe(limit, until)
+}
+
+// TestForgeDownOneAsks: of two reads that find a forge down due to be asked
+// again, one asks it.
+func TestForgeDownOneAsks(t *testing.T) {
+	fx := newFixture(t, nil)
+	at := fx.at.Unix()
+	require.NoError(t, fx.store.PullDownSave(fx.repo.UserID, at-90, at-30, at-90))
+	fx.store = lateStore{fx.store}
+	_, err := fx.Sync(t.Context(), fx.repo.ID)
+	require.NoError(t, err)
+	assert.Zero(t, fx.forge.calls)
+	assert.Equal(t, fx.at.Add(probeFor).Unix(), fx.status(t).DueAt)
 }

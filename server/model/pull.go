@@ -85,6 +85,9 @@ type PullSync struct {
 	// calls of the forge that took.
 	TriedAt int64 `xorm:"NOT NULL DEFAULT 0 'tried_at'"`
 	Calls   int64 `xorm:"NOT NULL DEFAULT 0 'calls'"`
+	// Reads counts the reads that began, the number of the last: what an
+	// earlier one writes since is refused.
+	Reads int64 `xorm:"NOT NULL DEFAULT 0 'read_no'"`
 }
 
 // TableName returns the database table name for xorm.
@@ -101,6 +104,11 @@ type PullAsk struct {
 	// Asks counts the webhooks; AskedAt is when the last came, unix seconds.
 	Asks    int64 `xorm:"NOT NULL DEFAULT 0 'asks'"`
 	AskedAt int64 `xorm:"NOT NULL DEFAULT 0 'asked_at'"`
+	// Closed tells the webhook told it was closed or merged; UpdatedAt is when
+	// it was last updated by then, by the forge's clock, 0 if not told. A forge
+	// that tells of it as it was before is asked again.
+	Closed    bool  `xorm:"NOT NULL DEFAULT false 'closed'"`
+	UpdatedAt int64 `xorm:"NOT NULL DEFAULT 0 'updated_at'"`
 }
 
 // TableName returns the database table name for xorm.
@@ -108,11 +116,15 @@ func (PullAsk) TableName() string {
 	return "pull_asks"
 }
 
-// PullLimit is a user whose token the forge takes no calls with for the pull
-// requests until then, unix seconds: a user is of one forge.
+// PullLimit is a user with whose token the forge is not asked for the pull
+// requests until then, unix seconds: it takes no more calls, or did not answer
+// since DownSince. A user is of one forge.
 type PullLimit struct {
 	UserID int64 `xorm:"pk 'user_id'"`
 	Until  int64 `xorm:"NOT NULL DEFAULT 0 'until'"`
+	// DownSince is 0 for a forge that answers. One read at a time asks one
+	// that does not, the others wait for it.
+	DownSince int64 `xorm:"NOT NULL DEFAULT 0 'down_since'"`
 }
 
 // TableName returns the database table name for xorm.

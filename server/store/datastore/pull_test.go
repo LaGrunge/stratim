@@ -59,7 +59,7 @@ func TestPullSave(t *testing.T) {
 		RepoID: repo.ID, Number: 7, State: model.PullOpen, Title: "Fix it 🎉", Author: "anna", AuthorAvatar: "https://a", Draft: true,
 		URL: "https://f/7", HeadSHA: "a1", HeadRef: "fix", BaseRef: "main", CreatedAt: 1, ForgeUpdatedAt: 2, SyncedAt: 3,
 	}
-	saved, err := store.PullSave(repo, pull)
+	saved, err := store.PullSave(repo, pull, 0)
 	require.NoError(t, err)
 	require.True(t, saved)
 	assert.EqualValues(t, 1, pull.Rev)
@@ -67,26 +67,26 @@ func TestPullSave(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pull, found)
 
-	saved, err = store.PullSave(repo, &model.Pull{Number: 7, State: model.PullOpen})
+	saved, err = store.PullSave(repo, &model.Pull{Number: 7, State: model.PullOpen}, 0)
 	require.NoError(t, err)
 	assert.False(t, saved, "stored already")
-	saved, err = store.PullSave(&model.Repo{ID: repo.ID + 100}, &model.Pull{Number: 7, State: model.PullOpen})
+	saved, err = store.PullSave(&model.Repo{ID: repo.ID + 100}, &model.Pull{Number: 7, State: model.PullOpen}, 0)
 	require.NoError(t, err)
 	assert.False(t, saved, "of no repo")
-	saved, err = store.PullSave(&model.Repo{ID: repo.ID, ForgeRemoteID: "before"}, &model.Pull{Number: 8, State: model.PullOpen})
+	saved, err = store.PullSave(&model.Repo{ID: repo.ID, ForgeRemoteID: "before"}, &model.Pull{Number: 8, State: model.PullOpen}, 0)
 	require.NoError(t, err)
 	assert.False(t, saved, "read of another repo of the forge")
 
 	stale := *found
 	found.State, found.Draft, found.MergedAt, found.ClosedAt = model.PullMerged, false, 9, 9
-	saved, err = store.PullSave(repo, found)
+	saved, err = store.PullSave(repo, found, 0)
 	require.NoError(t, err)
 	require.True(t, saved)
 	stale.Title = "older"
-	saved, err = store.PullSave(repo, &stale)
+	saved, err = store.PullSave(repo, &stale, 0)
 	require.NoError(t, err)
 	assert.False(t, saved, "written since it was read")
-	deleted, err := store.PullDelete(&stale)
+	deleted, err := store.PullDelete(repo, &stale, 0)
 	require.NoError(t, err)
 	assert.False(t, deleted, "written since it was read")
 	now, err := store.PullFind(repo.ID, 7)
@@ -98,7 +98,7 @@ func TestPullSave(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, open)
 	for _, n := range []int64{30, 4} {
-		_, err := store.PullSave(repo, &model.Pull{Number: n, State: model.PullOpen})
+		_, err := store.PullSave(repo, &model.Pull{Number: n, State: model.PullOpen}, 0)
 		require.NoError(t, err)
 	}
 	open, err = store.PullsOpen(repo.ID)
@@ -106,7 +106,7 @@ func TestPullSave(t *testing.T) {
 	require.Len(t, open, 2)
 	assert.Equal(t, []int64{4, 30}, []int64{open[0].Number, open[1].Number})
 
-	deleted, err = store.PullDelete(open[0])
+	deleted, err = store.PullDelete(repo, open[0], 0)
 	require.NoError(t, err)
 	assert.True(t, deleted)
 }
@@ -128,7 +128,7 @@ func TestPullSaveAtOnce(t *testing.T) {
 			wg.Go(func() {
 				mine := row
 				mine.Title = fmt.Sprint("written by ", i)
-				saved, err := store.PullSave(repo, &mine)
+				saved, err := store.PullSave(repo, &mine, 0)
 				assert.NoError(t, err)
 				if saved {
 					won.Add(1)
@@ -171,7 +171,7 @@ func TestPullSync(t *testing.T) {
 
 	// asked while it is read: due still once the read ends
 	ask := func(now int64) bool {
-		due, err := store.PullSyncAsk(repo.ID, 0, now, 30)
+		due, err := store.PullSyncAsk(&model.PullAsk{RepoID: repo.ID, Number: 0, AskedAt: now}, 30)
 		require.NoError(t, err)
 		return due
 	}
@@ -239,14 +239,15 @@ func TestPullLimit(t *testing.T) {
 		require.NoError(t, err)
 		return ids
 	}
-	until, err := store.PullLimit(1)
-	require.NoError(t, err)
-	assert.Zero(t, until)
+	until := func() int64 {
+		limit, err := store.PullLimit(1)
+		require.NoError(t, err)
+		return limit.Until
+	}
+	assert.Zero(t, until())
 	require.NoError(t, store.PullLimitSave(1, 100))
 	require.NoError(t, store.PullLimitSave(1, 50), "known to last longer")
-	until, err = store.PullLimit(1)
-	require.NoError(t, err)
-	assert.EqualValues(t, 100, until)
+	assert.EqualValues(t, 100, until())
 	assert.Equal(t, []int64{fresh.ID, other.ID}, due(99))
 	assert.Equal(t, []int64{repo.ID, fresh.ID, other.ID}, due(100))
 	require.NoError(t, store.PullLimitSave(1, 200))
@@ -265,7 +266,7 @@ func TestPullLimit(t *testing.T) {
 func TestPullAsks(t *testing.T) {
 	store, repo := newPullStore(t)
 	ask := func(number, now int64) {
-		due, err := store.PullSyncAsk(repo.ID, number, now, 30)
+		due, err := store.PullSyncAsk(&model.PullAsk{RepoID: repo.ID, Number: number, AskedAt: now}, 30)
 		require.NoError(t, err)
 		assert.True(t, due, "never read")
 	}
@@ -289,7 +290,7 @@ func TestPullAsks(t *testing.T) {
 	require.NoError(t, store.PullAsksDone(read))
 	assert.Equal(t, []int64{7}, numbers(), "asked for again since it was read")
 
-	_, err = store.PullSyncAsk(repo.ID+100, 7, 1, 30)
+	_, err = store.PullSyncAsk(&model.PullAsk{RepoID: repo.ID + 100, Number: 7, AskedAt: 1}, 30)
 	require.NoError(t, err)
 	n, err := store.engine.Count(new(model.PullAsk))
 	require.NoError(t, err)
@@ -302,11 +303,11 @@ func TestPullsOfMovedRepo(t *testing.T) {
 	store, repo := newPullStore(t)
 	other := newPullRepo(t, store, "b", true)
 	for _, r := range []*model.Repo{repo, other} {
-		_, err := store.PullSave(r, &model.Pull{Number: 1, State: model.PullOpen})
+		_, err := store.PullSave(r, &model.Pull{Number: 1, State: model.PullOpen}, 0)
 		require.NoError(t, err)
 		_, err = store.PullSyncSave(r, &model.PullSync{SeededAt: 1})
 		require.NoError(t, err)
-		_, err = store.PullSyncAsk(r.ID, 1, 1, 30)
+		_, err = store.PullSyncAsk(&model.PullAsk{RepoID: r.ID, Number: 1, AskedAt: 1}, 30)
 		require.NoError(t, err)
 	}
 	count := func() (n int64) {
@@ -329,7 +330,7 @@ func TestPullsOfMovedRepo(t *testing.T) {
 	assert.NoError(t, err)
 
 	// a read of the one before that goes on
-	saved, err := store.PullSave(&before, &model.Pull{Number: 2, State: model.PullOpen})
+	saved, err := store.PullSave(&before, &model.Pull{Number: 2, State: model.PullOpen}, 0)
 	require.NoError(t, err)
 	assert.False(t, saved)
 	_, err = store.PullSyncSave(&before, &model.PullSync{SeededAt: 1})
@@ -371,7 +372,7 @@ func TestPullsOfDeletedRepo(t *testing.T) {
 	store, repo := newPullStore(t)
 	other := newPullRepo(t, store, "b", true)
 	for _, r := range []*model.Repo{repo, other} {
-		saved, err := store.PullSave(r, &model.Pull{Number: 1, State: model.PullOpen})
+		saved, err := store.PullSave(r, &model.Pull{Number: 1, State: model.PullOpen}, 0)
 		require.NoError(t, err)
 		require.True(t, saved)
 		_, err = store.PullSyncSave(r, &model.PullSync{SeededAt: 1})
@@ -430,7 +431,7 @@ func TestPullsOfRepoDeletedMeanwhile(t *testing.T) {
 		saved := make(chan bool, 1)
 		synced := make(chan error, 1)
 		go func() {
-			ok, err := store.PullSave(repo, &model.Pull{Number: 1, State: model.PullOpen})
+			ok, err := store.PullSave(repo, &model.Pull{Number: 1, State: model.PullOpen}, 0)
 			assert.NoError(t, err)
 			saved <- ok
 		}()
@@ -444,4 +445,96 @@ func TestPullsOfRepoDeletedMeanwhile(t *testing.T) {
 		assert.NoError(t, <-synced)
 		assertNone(t, store)
 	})
+}
+
+// TestPullReadOver: once a read of a repo began, an earlier one writes nothing.
+func TestPullReadOver(t *testing.T) {
+	store, repo := newPullStore(t)
+	first, err := store.PullSyncBegin(repo)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, first.Reads)
+	row := &model.Pull{Number: 1, State: model.PullOpen}
+	saved, err := store.PullSave(repo, row, first.Reads)
+	require.NoError(t, err)
+	require.True(t, saved)
+
+	second, err := store.PullSyncBegin(repo)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, second.Reads)
+	was := *row
+	row.Title = "late"
+	_, err = store.PullSave(repo, row, first.Reads)
+	assert.ErrorIs(t, err, types.ErrPullReadOver)
+	_, err = store.PullSave(repo, &model.Pull{Number: 2, State: model.PullOpen}, first.Reads)
+	assert.ErrorIs(t, err, types.ErrPullReadOver)
+	_, err = store.PullDelete(repo, row, first.Reads)
+	assert.ErrorIs(t, err, types.ErrPullReadOver)
+	_, err = store.PullSyncSave(repo, &model.PullSync{Reads: first.Reads, SeededAt: 9})
+	assert.ErrorIs(t, err, types.ErrPullReadOver)
+	open, err := store.PullsOpen(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []*model.Pull{&was}, open)
+	sync, err := store.PullSyncGet(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, second, sync)
+
+	saved, err = store.PullSave(repo, row, second.Reads)
+	require.NoError(t, err)
+	assert.True(t, saved)
+	_, err = store.PullSyncSave(repo, &model.PullSync{Reads: second.Reads, SeededAt: 9})
+	require.NoError(t, err)
+
+	_, err = store.PullSyncBegin(&model.Repo{ID: repo.ID, ForgeRemoteID: "before"})
+	assert.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+// TestPullDown: a forge that does not answer holds the repos of the owner back,
+// but for one read at a time once it is asked again.
+func TestPullDown(t *testing.T) {
+	store, _ := newPullStore(t)
+	get := func() model.PullLimit {
+		limit, err := store.PullLimit(1)
+		require.NoError(t, err)
+		return *limit
+	}
+	require.NoError(t, store.PullDownSave(1, 10, 70, 10))
+	assert.Equal(t, model.PullLimit{UserID: 1, Until: 70, DownSince: 10}, get())
+	was := get()
+	let, err := store.PullDownProbe(&was, 160)
+	require.NoError(t, err)
+	assert.True(t, let)
+	let, err = store.PullDownProbe(&was, 161)
+	require.NoError(t, err)
+	assert.False(t, let, "another asks")
+	require.NoError(t, store.PullDownSave(1, 80, 150, 80))
+	assert.Equal(t, model.PullLimit{UserID: 1, Until: 150, DownSince: 10}, get(), "as long as the first")
+	require.NoError(t, store.PullDownClear(1))
+	assert.Equal(t, model.PullLimit{UserID: 1}, get())
+
+	// a limit is not taken for a forge that is down
+	require.NoError(t, store.PullLimitSave(1, 500))
+	require.NoError(t, store.PullDownSave(1, 90, 150, 90))
+	require.NoError(t, store.PullDownClear(1))
+	assert.Equal(t, model.PullLimit{UserID: 1, Until: 500}, get())
+}
+
+// TestPullAskLatest: what the webhook told that is the latest by the forge's
+// clock is kept, whichever came last.
+func TestPullAskLatest(t *testing.T) {
+	store, repo := newPullStore(t)
+	for i, tt := range []struct{ ask, want model.PullAsk }{
+		{model.PullAsk{UpdatedAt: 5}, model.PullAsk{UpdatedAt: 5}},
+		{model.PullAsk{UpdatedAt: 9, Closed: true}, model.PullAsk{UpdatedAt: 9, Closed: true}},
+		{model.PullAsk{UpdatedAt: 7}, model.PullAsk{UpdatedAt: 9, Closed: true}},
+		{model.PullAsk{UpdatedAt: 11}, model.PullAsk{UpdatedAt: 11}},
+	} {
+		tt.ask.RepoID, tt.ask.Number, tt.ask.AskedAt = repo.ID, 7, int64(i)
+		_, err := store.PullSyncAsk(&tt.ask, 30)
+		require.NoError(t, err)
+		asks, err := store.PullAsks(repo.ID)
+		require.NoError(t, err)
+		require.Len(t, asks, 1)
+		tt.want.ID, tt.want.RepoID, tt.want.Number, tt.want.AskedAt, tt.want.Asks = asks[0].ID, repo.ID, 7, int64(i), int64(i+1)
+		assert.Equal(t, tt.want, *asks[0])
+	}
 }

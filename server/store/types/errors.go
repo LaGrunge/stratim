@@ -23,6 +23,10 @@ var (
 	// RecordNotExist a Get or Update could not find the requested record.
 	ErrRecordNotExist = sql.ErrNoRows
 
+	// ErrPullReadOver is returned to a read of the pull requests of a repo that
+	// writes once a later one began.
+	ErrPullReadOver = errors.New("a later read of the pull requests of the repo began")
+
 	// ErrInsertDuplicateDetected is returned when an insert fails because of unique constrains.
 	ErrInsertDuplicateDetected = errors.New("on insert duplicate based on constraints was detected")
 

@@ -41,21 +41,34 @@ func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 // PullSave stores a pull request of the repo not stored yet (Rev 0), or writes
 // over the row as it was read, and counts the write: false, with nothing
 // written, when the row was written or stored meanwhile, or the repo is gone or
-// of another repo of the forge now.
-func (s storage) PullSave(repo *model.Repo, pull *model.Pull) (bool, error) {
+// of another repo of the forge now. Of a read, unless 0, it is
+// types.ErrPullReadOver once a later one began.
+func (s storage) PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
 	row := *pull
 	row.RepoID = repo.ID
 	row.Rev++
 	saved := false
+	update := func(sess *xorm.Session) error {
+		n, err := sess.Where("id = ? AND rev = ?", pull.ID, pull.Rev).AllCols().Omit("id").Update(&row)
+		saved = n == 1
+		return lockErr(err)
+	}
 	err := retryWrite(func() error {
 		saved = false
-		if pull.Rev != 0 {
-			n, err := s.engine.Where("id = ? AND rev = ?", pull.ID, pull.Rev).AllCols().Omit("id").Update(&row)
-			saved = n == 1
-			return lockErr(err)
+		if pull.Rev != 0 && read == 0 {
+			sess := s.engine.NewSession()
+			defer sess.Close()
+			return update(sess)
 		}
 		row.ID = 0
 		err := s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
+			if err := readHolds(sess, repo.ID, read); err != nil {
+				return err
+			}
+			if pull.Rev != 0 {
+				row.ID = pull.ID
+				return update(sess)
+			}
 			if _, err := sess.Insert(&row); err != nil {
 				return wrapInsert(0, err)
 			}
@@ -77,16 +90,70 @@ func (s storage) PullSave(repo *model.Repo, pull *model.Pull) (bool, error) {
 	return saved, nil
 }
 
+// readHolds is types.ErrPullReadOver when a later read of the repo than read
+// began; read is 0 for a write of none. In a transaction of ofRepo, whose lock
+// PullSyncBegin takes too.
+func readHolds(sess *xorm.Session, repoID, read int64) error {
+	if read == 0 {
+		return nil
+	}
+	holds, err := sess.Table("pull_syncs").Where("repo_id = ? AND read_no = ?", repoID, read).Exist()
+	if err == nil && !holds {
+		return types.ErrPullReadOver
+	}
+	return lockErr(err)
+}
+
 // PullDelete deletes the row as it was read: false when it was written
-// meanwhile.
-func (s storage) PullDelete(pull *model.Pull) (bool, error) {
+// meanwhile. The read is as of PullSave.
+func (s storage) PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
 	deleted := false
 	err := retryWrite(func() error {
-		n, err := s.engine.Where("id = ? AND rev = ?", pull.ID, pull.Rev).Delete(new(model.Pull))
-		deleted = n == 1
-		return lockErr(err)
+		deleted = false
+		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
+			if err := readHolds(sess, repo.ID, read); err != nil {
+				return err
+			}
+			n, err := sess.Where("id = ? AND rev = ?", pull.ID, pull.Rev).Delete(new(model.Pull))
+			deleted = n == 1
+			return lockErr(err)
+		})
 	})
 	return deleted, err
+}
+
+// PullSyncBegin counts a read of the pull requests of the repo that begins,
+// and tells how they stand: no earlier one writes anything from then on.
+func (s storage) PullSyncBegin(repo *model.Repo) (*model.PullSync, error) {
+	var sync *model.PullSync
+	err := retryWrite(func() error {
+		sync = nil
+		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
+			row := new(model.PullSync)
+			exist, err := s.forUpdate(sess.Where("repo_id = ?", repo.ID)).Get(row)
+			if err != nil {
+				return lockErr(err)
+			}
+			row.RepoID = repo.ID
+			row.Reads++
+			if exist {
+				_, err = sess.Where("repo_id = ?", repo.ID).Cols("read_no").Update(row)
+				err = lockErr(err)
+			} else {
+				_, err = sess.Insert(row)
+				err = wrapInsert(0, err)
+			}
+			sync = row
+			return err
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	if sync == nil {
+		return nil, types.ErrRecordNotExist
+	}
+	return sync, nil
 }
 
 // PullSyncGet tells how far the pull requests of the repo follow its forge.
@@ -97,8 +164,9 @@ func (s storage) PullSyncGet(repoID int64) (*model.PullSync, error) {
 
 // PullSyncSave stores how a read of the pull requests of the repo went. It
 // tells whether they were asked to be read again since sync was read; they
-// are due still then, but for a read that failed. Nothing is stored of a repo that is gone or of another
-// repo of the forge now, nor over a later read.
+// are due still then, but for a read that failed. Nothing is stored of a repo
+// that is gone or of another repo of the forge now, nor over a later read:
+// types.ErrPullReadOver once one began.
 func (s storage) PullSyncSave(repo *model.Repo, sync *model.PullSync) (bool, error) {
 	again := false
 	err := retryWrite(func() error {
@@ -115,6 +183,9 @@ func (s storage) PullSyncSave(repo *model.Repo, sync *model.PullSync) (bool, err
 				_, err := sess.Insert(&row)
 				return wrapInsert(0, err)
 			}
+			if now.Reads != sync.Reads {
+				return types.ErrPullReadOver
+			}
 			if now.TriedAt > sync.TriedAt || now.ListSyncedAt > sync.ListSyncedAt {
 				return nil
 			}
@@ -129,38 +200,47 @@ func (s storage) PullSyncSave(repo *model.Repo, sync *model.PullSync) (bool, err
 	return again, err
 }
 
-// PullSyncAsk makes the pull requests of the repo due to be read at now, or,
-// after a read that failed, once retry seconds passed since: it tells whether
-// they are due; those of a repo never read are. The one with the number, unless
-// 0, is kept to be asked for by itself.
-func (s storage) PullSyncAsk(repoID, number, now, retry int64) (bool, error) {
+// PullSyncAsk makes the pull requests of the repo due to be read at the time
+// of the ask, or, after a read that failed, once retry seconds passed since: it
+// tells whether they are due; those of a repo never read are. The one with the
+// number, unless 0, is kept to be asked for by itself, as the webhook told that
+// is the latest by the forge's clock.
+func (s storage) PullSyncAsk(ask *model.PullAsk, retry int64) (bool, error) {
 	due := false
+	now := ask.AskedAt
 	err := retryWrite(func() error {
 		due = false
-		return s.ofRepo(repoID, "", func(sess *xorm.Session) error {
+		return s.ofRepo(ask.RepoID, "", func(sess *xorm.Session) error {
 			if _, err := sess.Exec(`UPDATE pull_syncs SET asks = asks + 1, due_at = CASE
 WHEN error_at = 0 OR tried_at + ? <= ? THEN 0
 WHEN due_at > tried_at + ? THEN tried_at + ?
-ELSE due_at END WHERE repo_id = ?`, retry, now, retry, retry, repoID); err != nil {
+ELSE due_at END WHERE repo_id = ?`, retry, now, retry, retry, ask.RepoID); err != nil {
 				return lockErr(err)
 			}
-			waits, err := sess.Table("pull_syncs").Where("repo_id = ? AND due_at > ?", repoID, now).Exist()
+			waits, err := sess.Table("pull_syncs").Where("repo_id = ? AND due_at > ?", ask.RepoID, now).Exist()
 			if err != nil {
 				return lockErr(err)
 			}
 			due = !waits
-			if number == 0 {
+			if ask.Number == 0 {
 				return nil
 			}
-			res, err := sess.Exec("UPDATE pull_asks SET asks = asks + 1, asked_at = ? WHERE repo_id = ? AND number = ?", now, repoID, number)
+			row := new(model.PullAsk)
+			exist, err := sess.Where("repo_id = ? AND number = ?", ask.RepoID, ask.Number).Get(row)
 			if err != nil {
 				return lockErr(err)
 			}
-			if n, err := res.RowsAffected(); err != nil || n > 0 {
-				return err
+			if !exist || ask.UpdatedAt == 0 || ask.UpdatedAt >= row.UpdatedAt {
+				row.Closed, row.UpdatedAt = ask.Closed, ask.UpdatedAt
 			}
-			_, err = sess.Insert(&model.PullAsk{RepoID: repoID, Number: number, Asks: 1, AskedAt: now})
-			return wrapInsert(0, err)
+			row.RepoID, row.Number, row.AskedAt = ask.RepoID, ask.Number, now
+			row.Asks++
+			if !exist {
+				_, err = sess.Insert(row)
+				return wrapInsert(0, err)
+			}
+			_, err = sess.ID(row.ID).AllCols().Update(row)
+			return lockErr(err)
 		})
 	})
 	return due, err
@@ -226,26 +306,66 @@ func (s storage) PullSyncsBehind(since int64) (int64, error) {
 		Count()
 }
 
-// PullLimit tells until when the forge takes no calls with the token of the
-// user, 0 when it does.
-func (s storage) PullLimit(userID int64) (int64, error) {
+// PullLimit tells until when the forge is not asked with the token of the
+// user, and why; never when nothing is kept.
+func (s storage) PullLimit(userID int64) (*model.PullLimit, error) {
 	limit := new(model.PullLimit)
-	_, err := s.engine.Where("user_id = ?", userID).Get(limit)
-	return limit.Until, err
+	if _, err := s.engine.Where("user_id = ?", userID).Get(limit); err != nil {
+		return nil, err
+	}
+	limit.UserID = userID
+	return limit, nil
 }
 
 // PullLimitSave keeps that the forge takes no calls with the token of the user
-// until then, unless it is known not to for longer.
+// until then, unless it is known not to for longer: it answers.
 func (s storage) PullLimitSave(userID, until int64) error {
+	return s.pullLimit(&model.PullLimit{UserID: userID, Until: until}, `UPDATE pull_limits SET down_since = 0,
+until = CASE WHEN until < ? THEN ? ELSE until END WHERE user_id = ?`, until, until, userID)
+}
+
+// PullDownSave keeps that the forge did not answer the user since down, or
+// since it is known not to, and is not asked until then; not over a limit that
+// holds at now.
+func (s storage) PullDownSave(userID, now, until, down int64) error {
+	return s.pullLimit(&model.PullLimit{UserID: userID, Until: until, DownSince: down}, `UPDATE pull_limits SET until = ?,
+down_since = CASE WHEN down_since = 0 THEN ? ELSE down_since END
+WHERE user_id = ? AND (down_since <> 0 OR until <= ?)`, until, down, userID, now)
+}
+
+// pullLimit runs the update of the row of a user, or stores it if there is
+// none.
+func (s storage) pullLimit(row *model.PullLimit, update string, args ...any) error {
 	return retryWrite(func() error {
-		if _, err := s.engine.Exec("UPDATE pull_limits SET until = ? WHERE user_id = ? AND until < ?", until, userID, until); err != nil {
+		if _, err := s.engine.Exec(append([]any{update}, args...)...); err != nil {
 			return lockErr(err)
 		}
-		if exist, err := s.engine.Where("user_id = ?", userID).Exist(new(model.PullLimit)); err != nil || exist {
+		if exist, err := s.engine.Where("user_id = ?", row.UserID).Exist(new(model.PullLimit)); err != nil || exist {
 			return lockErr(err)
 		}
-		_, err := s.engine.Insert(&model.PullLimit{UserID: userID, Until: until})
+		_, err := s.engine.Insert(row)
 		return wrapInsert(0, err)
+	})
+}
+
+// PullDownProbe lets one read ask a forge that did not answer, the others
+// waiting until then: false when another was let since limit was read.
+func (s storage) PullDownProbe(limit *model.PullLimit, until int64) (bool, error) {
+	let := false
+	err := retryWrite(func() error {
+		n, err := s.engine.Where("user_id = ? AND until = ? AND down_since = ?", limit.UserID, limit.Until, limit.DownSince).
+			Cols("until").Update(&model.PullLimit{Until: until})
+		let = n == 1
+		return lockErr(err)
+	})
+	return let, err
+}
+
+// PullDownClear keeps that the forge answers the user again.
+func (s storage) PullDownClear(userID int64) error {
+	return retryWrite(func() error {
+		_, err := s.engine.Where("user_id = ? AND down_since <> 0", userID).Cols("until", "down_since").Update(new(model.PullLimit))
+		return lockErr(err)
 	})
 }
 

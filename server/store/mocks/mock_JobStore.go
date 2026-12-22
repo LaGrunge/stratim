@@ -243,6 +243,72 @@ func (_c *MockJobStore_JobFail_Call) RunAndReturn(run func(job *model.Job, now i
 	return _c
 }
 
+// JobRenew provides a mock function for the type MockJobStore
+func (_mock *MockJobStore) JobRenew(job *model.Job, until int64) (bool, error) {
+	ret := _mock.Called(job, until)
+
+	if len(ret) == 0 {
+		panic("no return value specified for JobRenew")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64) (bool, error)); ok {
+		return returnFunc(job, until)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Job, int64) bool); ok {
+		r0 = returnFunc(job, until)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Job, int64) error); ok {
+		r1 = returnFunc(job, until)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockJobStore_JobRenew_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'JobRenew'
+type MockJobStore_JobRenew_Call struct {
+	*mock.Call
+}
+
+// JobRenew is a helper method to define mock.On call
+//   - job *model.Job
+//   - until int64
+func (_e *MockJobStore_Expecter) JobRenew(job any, until any) *MockJobStore_JobRenew_Call {
+	return &MockJobStore_JobRenew_Call{Call: _e.mock.On("JobRenew", job, until)}
+}
+
+func (_c *MockJobStore_JobRenew_Call) Run(run func(job *model.Job, until int64)) *MockJobStore_JobRenew_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Job
+		if args[0] != nil {
+			arg0 = args[0].(*model.Job)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockJobStore_JobRenew_Call) Return(b bool, err error) *MockJobStore_JobRenew_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockJobStore_JobRenew_Call) RunAndReturn(run func(job *model.Job, until int64) (bool, error)) *MockJobStore_JobRenew_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // JobRetry provides a mock function for the type MockJobStore
 func (_mock *MockJobStore) JobRetry(job *model.Job, runAt int64, now int64, failures int, reason string) (bool, error) {
 	ret := _mock.Called(job, runAt, now, failures, reason)
@@ -328,8 +394,8 @@ func (_c *MockJobStore_JobRetry_Call) RunAndReturn(run func(job *model.Job, runA
 }
 
 // JobsClaim provides a mock function for the type MockJobStore
-func (_mock *MockJobStore) JobsClaim(kinds []string, now int64, until int64, limit int) ([]*model.Job, error) {
-	ret := _mock.Called(kinds, now, until, limit)
+func (_mock *MockJobStore) JobsClaim(kinds []string, now int64, until int64, limit int, expiredFirst bool) ([]*model.Job, error) {
+	ret := _mock.Called(kinds, now, until, limit, expiredFirst)
 
 	if len(ret) == 0 {
 		panic("no return value specified for JobsClaim")
@@ -337,18 +403,18 @@ func (_mock *MockJobStore) JobsClaim(kinds []string, now int64, until int64, lim
 
 	var r0 []*model.Job
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func([]string, int64, int64, int) ([]*model.Job, error)); ok {
-		return returnFunc(kinds, now, until, limit)
+	if returnFunc, ok := ret.Get(0).(func([]string, int64, int64, int, bool) ([]*model.Job, error)); ok {
+		return returnFunc(kinds, now, until, limit, expiredFirst)
 	}
-	if returnFunc, ok := ret.Get(0).(func([]string, int64, int64, int) []*model.Job); ok {
-		r0 = returnFunc(kinds, now, until, limit)
+	if returnFunc, ok := ret.Get(0).(func([]string, int64, int64, int, bool) []*model.Job); ok {
+		r0 = returnFunc(kinds, now, until, limit, expiredFirst)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Job)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func([]string, int64, int64, int) error); ok {
-		r1 = returnFunc(kinds, now, until, limit)
+	if returnFunc, ok := ret.Get(1).(func([]string, int64, int64, int, bool) error); ok {
+		r1 = returnFunc(kinds, now, until, limit, expiredFirst)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -365,11 +431,12 @@ type MockJobStore_JobsClaim_Call struct {
 //   - now int64
 //   - until int64
 //   - limit int
-func (_e *MockJobStore_Expecter) JobsClaim(kinds any, now any, until any, limit any) *MockJobStore_JobsClaim_Call {
-	return &MockJobStore_JobsClaim_Call{Call: _e.mock.On("JobsClaim", kinds, now, until, limit)}
+//   - expiredFirst bool
+func (_e *MockJobStore_Expecter) JobsClaim(kinds any, now any, until any, limit any, expiredFirst any) *MockJobStore_JobsClaim_Call {
+	return &MockJobStore_JobsClaim_Call{Call: _e.mock.On("JobsClaim", kinds, now, until, limit, expiredFirst)}
 }
 
-func (_c *MockJobStore_JobsClaim_Call) Run(run func(kinds []string, now int64, until int64, limit int)) *MockJobStore_JobsClaim_Call {
+func (_c *MockJobStore_JobsClaim_Call) Run(run func(kinds []string, now int64, until int64, limit int, expiredFirst bool)) *MockJobStore_JobsClaim_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 []string
 		if args[0] != nil {
@@ -387,11 +454,16 @@ func (_c *MockJobStore_JobsClaim_Call) Run(run func(kinds []string, now int64, u
 		if args[3] != nil {
 			arg3 = args[3].(int)
 		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -402,7 +474,7 @@ func (_c *MockJobStore_JobsClaim_Call) Return(jobs []*model.Job, err error) *Moc
 	return _c
 }
 
-func (_c *MockJobStore_JobsClaim_Call) RunAndReturn(run func(kinds []string, now int64, until int64, limit int) ([]*model.Job, error)) *MockJobStore_JobsClaim_Call {
+func (_c *MockJobStore_JobsClaim_Call) RunAndReturn(run func(kinds []string, now int64, until int64, limit int, expiredFirst bool) ([]*model.Job, error)) *MockJobStore_JobsClaim_Call {
 	_c.Call.Return(run)
 	return _c
 }

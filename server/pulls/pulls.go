@@ -21,14 +21,16 @@
 //
 // The calls with one token are the calls of one owner: the forge limits them
 // together, so the repos of an owner share a pace, and none is read while the
-// forge takes no more.
+// forge takes no more. While it does not answer, one read at a time asks it.
 package pulls
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
+	"net"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -63,14 +65,22 @@ const (
 	failEveryMax = 5 * time.Minute
 	askRetry     = 30 * time.Second
 	limitedMax   = time.Hour
+	// One that did not answer a call at all is not asked for the other repos of
+	// the owner either, as long as for the one it was asked of; then one read
+	// asks it, the others waiting for that for probeFor.
+	probeFor = 90 * time.Second
 
 	// A server reads readsAtOnce repos at once, and leaves its other workers
-	// to other jobs. At most queued reads are queued or run of all servers, so
+	// to other jobs. At most queued reads wait to be run of all servers, so
 	// that one a webhook asks for never waits long: the next is queued as one
-	// ends, and every sweepEvery.
+	// ends, and every sweepEvery. One whose server is gone is made again after
+	// lease.
 	readsAtOnce = 2
 	queued      = 2 * readsAtOnce
 	sweepEvery  = 5 * time.Second
+	lease       = time.Minute
+	// A read the store failed is tried again after retryMax at most.
+	retryMax = time.Minute
 	// A webhook's read goes before those queued less than ahead ago.
 	ahead = time.Hour
 
@@ -91,6 +101,9 @@ const (
 	// One a webhook told of that the forge fails to tell of is asked for no
 	// longer than askKeep.
 	askKeep = 24 * time.Hour
+	// One the forge tells of as it was before the webhook is asked for again
+	// every askRetry, for askLag at most.
+	askLag = 10 * time.Minute
 
 	// The longest error kept of a read.
 	maxErrorLen = 1000
@@ -172,7 +185,9 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 			return err
 		}
 	}
-	return runner.Handle(JobKind, s.run, jobs.KindOptions{Timeout: readTimeout + againFor + time.Minute, AtOnce: readsAtOnce})
+	return runner.Handle(JobKind, s.run, jobs.KindOptions{
+		Timeout: readTimeout + againFor + time.Minute, AtOnce: readsAtOnce, Lease: lease, MaxRetry: retryMax,
+	})
 }
 
 // Run queues the reads of the repos due, until ctx ends.
@@ -180,7 +195,7 @@ func (s *Reader) Run(ctx context.Context) {
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
-		s.sweep(queued)
+		s.sweep()
 		select {
 		case <-ctx.Done():
 			return
@@ -189,21 +204,22 @@ func (s *Reader) Run(ctx context.Context) {
 	}
 }
 
-// sweep queues reads of the repos due, until limit are queued or run.
-func (s *Reader) sweep(limit int) {
+// sweep queues reads of the repos due, until queued wait to be run.
+func (s *Reader) sweep() {
 	stored, err := s.store.JobsOfKind(JobKind)
 	if err != nil {
 		log.Error().Err(err).Msg("pulls: cannot list the reads queued")
 		return
 	}
 	now := s.now()
+	limit := queued
 	except := make([]int64, 0, len(stored))
 	for _, job := range stored {
 		if id, err := strconv.ParseInt(job.Key, 10, 64); err == nil {
 			except = append(except, id)
 		}
-		if job.State == model.JobRunning || job.RunAt <= now.UnixMilli() {
-			limit-- // not one that waits to be tried again
+		if job.State == model.JobPending && job.RunAt <= now.UnixMilli() {
+			limit-- // not one that runs, or waits to be tried again
 		}
 	}
 	if limit <= 0 {
@@ -227,13 +243,16 @@ func (s *Reader) enqueue(repoID int64, delay time.Duration) error {
 	return err
 }
 
-// Changed has the pull requests of the repo read at once, as after a webhook
-// of the one with the number, asked for by itself unless it is listed open; 0
-// for none in particular. A read on its way may be of before the change: it is
-// made again. A repo whose reads fail is not read more often than every
-// askRetry.
-func (s *Reader) Changed(repoID, number int64) {
-	due, err := s.store.PullSyncAsk(repoID, number, s.now().Unix(), int64(askRetry/time.Second))
+// Changed has the pull requests of a repo read at once, as after a webhook of
+// the one of ask: its number, whether it told it was closed, and when it was
+// updated, if it did. That one is asked for by itself, unless the list tells of
+// it as open since; number 0 is for none in particular. A read on its way may be
+// of before the change: it is made again. A repo whose reads fail is not read
+// more often than every askRetry.
+func (s *Reader) Changed(ask model.PullAsk) {
+	repoID := ask.RepoID
+	ask.AskedAt = s.now().Unix()
+	due, err := s.store.PullSyncAsk(&ask, int64(askRetry/time.Second))
 	if err == nil && due {
 		err = s.enqueue(repoID, -ahead)
 	}
@@ -247,7 +266,7 @@ func (s *Reader) Changed(repoID, number int64) {
 // requests forgotten: those of that one are read at once.
 func (s *Reader) Moved(repoID int64) {
 	s.writer.tell(repoID)
-	s.Changed(repoID, 0)
+	s.Changed(model.PullAsk{RepoID: repoID})
 }
 
 // run is the job of a repo.
@@ -257,7 +276,7 @@ func (s *Reader) run(ctx context.Context, job jobs.Job) error {
 		return err
 	}
 	// the next one is queued before this one is done
-	defer s.sweep(queued + 1)
+	defer s.sweep()
 	start := s.now()
 	for range againMax {
 		again, err := s.Sync(ctx, p.RepoID)
@@ -280,7 +299,10 @@ func (s *Reader) Sync(ctx context.Context, repoID int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	was, err := s.syncOf(repo)
+	was, err := s.store.PullSyncGet(repoID)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		was, err = &model.PullSync{RepoID: repoID}, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -288,25 +310,32 @@ func (s *Reader) Sync(ctx context.Context, repoID int64) (bool, error) {
 	if was.DueAt > began.Unix() {
 		return false, nil // read since the job was queued
 	}
-	until, err := s.store.PullLimit(repo.UserID)
-	if err != nil {
+	out, limit, err := s.refused(repo, began)
+	switch {
+	case err != nil:
 		return false, err
-	}
-	var out outcome
-	if limited := until > began.Unix(); !limited {
-		if out, err = s.read(ctx, repo, was, began); err == nil {
-			err = ctx.Err() // stopped, the forge did not fail
+	case out == nil:
+		if was, err = s.store.PullSyncBegin(repo); errors.Is(err, types.ErrRecordNotExist) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		if was.DueAt > began.Unix() {
+			return false, nil // read by another meanwhile
+		}
+		read, err := s.read(ctx, repo, was, began)
+		if err == nil {
+			err = context.Cause(ctx) // stopped, the forge did not fail
 		}
 		if err != nil {
 			return false, err
 		}
-	} else if was.TriedAt != 0 {
-		return false, nil // due still, once the forge takes calls again
-	} else {
-		out.failed = &forge_types.RateLimitError{Reset: time.Unix(until, 0)}
+		out = &read
+	case was.TriedAt != 0:
+		return false, nil // due still, once the forge is asked again
 	}
 
-	next, err := s.next(repo, was, &out, began)
+	next, err := s.next(repo, was, out, limit, began)
 	if err != nil {
 		return false, err
 	}
@@ -320,9 +349,38 @@ func (s *Reader) Sync(ctx context.Context, repoID int64) (bool, error) {
 	return (again || out.more) && out.failed == nil, nil
 }
 
+// refused is the outcome of a read not made: the forge is not asked with the
+// token of the owner of the repo yet. Nil when it is; one that did not answer
+// is asked by this read alone.
+func (s *Reader) refused(repo *model.Repo, began time.Time) (*outcome, *model.PullLimit, error) {
+	limit, err := s.store.PullLimit(repo.UserID)
+	if err != nil {
+		return nil, nil, err
+	}
+	until := time.Unix(limit.Until, 0)
+	if !until.After(began) {
+		if limit.DownSince == 0 {
+			return nil, limit, nil
+		}
+		until = began.Add(probeFor)
+		if let, err := s.store.PullDownProbe(limit, until.Unix()); err != nil || let {
+			return nil, limit, err
+		}
+	}
+	out := &outcome{refused: until, failed: &forge_types.RateLimitError{Reset: until}}
+	if limit.DownSince != 0 {
+		out.failed = errNoAnswer
+	}
+	return out, limit, nil
+}
+
+// errNoAnswer is a forge that did not answer the read of another repo.
+var errNoAnswer = errors.New("the forge does not answer")
+
 // next tells how the reads of the repo stand after one that began then and
-// went as out tells, counts and logs it, and keeps the limit of the forge.
-func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, began time.Time) (*model.PullSync, error) {
+// went as out tells, counts and logs it, and keeps what the forge told, or did
+// not, of the token of the owner; limit is what was kept.
+func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit *model.PullLimit, began time.Time) (*model.PullSync, error) {
 	next := *was
 	next.TriedAt = began.Unix()
 	next.Calls = out.calls
@@ -333,6 +391,11 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, began
 		}
 	}
 	logger := log.With().Str("repo", repo.FullName).Logger()
+	if limit.DownSince != 0 && out.calls > 0 && !out.down {
+		if err := s.store.PullDownClear(repo.UserID); err != nil {
+			return nil, err
+		}
+	}
 	if out.failed == nil {
 		s.reads.WithLabelValues("ok").Inc()
 		next.Error, next.ErrorAt = "", 0
@@ -348,7 +411,11 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, began
 			return nil, err
 		}
 		calls += max(out.calls, 1)
-		next.DueAt = began.Add(min(max(syncEvery, time.Duration(calls)*callShare), syncEveryMax)).Unix()
+		wait := min(max(syncEvery, time.Duration(calls)*callShare), syncEveryMax)
+		if out.behind {
+			wait = askRetry
+		}
+		next.DueAt = began.Add(wait).Unix()
 		return &next, nil
 	}
 
@@ -357,18 +424,30 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, began
 		next.ErrorAt = began.Unix()
 	}
 	since := time.Unix(next.ErrorAt, 0)
-	kind := "failed"
-	if errors.Is(out.failed, forge_types.ErrRateLimited) {
-		kind = "limited"
-		until := began.Add(limitedFor(out.failed, began))
-		if err := s.store.PullLimitSave(repo.UserID, until.Unix()); err != nil {
+	switch {
+	case !out.refused.IsZero():
+		// the forge was not asked: it told nothing new
+		next.DueAt = out.refused.Unix()
+	case errors.Is(out.failed, forge_types.ErrRateLimited):
+		s.reads.WithLabelValues("limited").Inc()
+		until := began.Add(limitedFor(out.failed, began)).Unix()
+		if err := s.store.PullLimitSave(repo.UserID, until); err != nil {
 			return nil, err
 		}
-		next.DueAt = until.Unix()
-	} else {
-		next.DueAt = began.Add(min(max(syncEvery, began.Sub(since)), failEveryMax)).Unix()
+		next.DueAt = until
+	default:
+		s.reads.WithLabelValues("failed").Inc()
+		next.DueAt = began.Add(failedFor(since, began)).Unix()
+		if out.down {
+			down := began
+			if limit.DownSince != 0 {
+				down = time.Unix(limit.DownSince, 0)
+			}
+			if err := s.store.PullDownSave(repo.UserID, began.Unix(), began.Add(failedFor(down, began)).Unix(), down.Unix()); err != nil {
+				return nil, err
+			}
+		}
 	}
-	s.reads.WithLabelValues(kind).Inc()
 	hour := func(at time.Time) int64 { return int64(at.Sub(since) / logEvery) }
 	if next.Error != was.Error || hour(began) != hour(time.Unix(was.TriedAt, 0)) {
 		logger.Warn().Err(out.failed).Time("since", since).Msg("pulls: the forge does not tell the pull requests of a repo")
@@ -376,16 +455,9 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, began
 	return &next, nil
 }
 
-// syncOf is how the reads of the repo went, stored now if none was made, for
-// what is asked for meanwhile to be counted.
-func (s *Reader) syncOf(repo *model.Repo) (*model.PullSync, error) {
-	sync, err := s.store.PullSyncGet(repo.ID)
-	if !errors.Is(err, types.ErrRecordNotExist) {
-		return sync, err
-	}
-	sync = &model.PullSync{RepoID: repo.ID}
-	_, err = s.store.PullSyncSave(repo, sync)
-	return sync, err
+// failedFor is how long after now a forge that fails since then is not asked.
+func failedFor(since, now time.Time) time.Duration {
+	return min(max(syncEvery, now.Sub(since)), failEveryMax)
 }
 
 // limitedFor is how long after now a forge that limits a token as err tells
@@ -396,6 +468,13 @@ func limitedFor(err error, now time.Time) time.Duration {
 		return syncEvery
 	}
 	return min(max(limit.Reset.Sub(now), syncEvery), limitedMax)
+}
+
+// unanswered tells whether err is of a call the forge did not answer: it timed
+// out or the connection failed.
+func unanswered(err error) bool {
+	var failed net.Error // a url.Error is one
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &failed)
 }
 
 func errorText(err error) string {
@@ -412,8 +491,13 @@ type outcome struct {
 	// not tell them, or of others
 	listed bool
 	failed error
-	// more tells others wait to be asked for
-	more bool
+	// refused, unless zero, is until when the forge is not asked: no read was
+	// made. down tells a call was not answered at all
+	refused time.Time
+	down    bool
+	// more tells others wait to be asked for; behind that the forge told of one
+	// as it was before a webhook
+	more, behind bool
 	// calls are those made of the forge
 	calls int64
 }
@@ -432,7 +516,11 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 		out.calls = src.calls
 	}()
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
+	defer func() {
+		// not when the whole read took too long: the forge answered so far
+		out.down = src.calls > 0 && ctx.Err() == nil && unanswered(out.failed)
+		cancel()
+	}()
 
 	if src.forge, err = s.forgeOf(repo); err != nil {
 		return outcome{failed: err}, nil
@@ -442,7 +530,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 	} else if err != nil {
 		return out, err
 	}
-	forge.Refresh(ctx, src.forge, s.store, src.user)
+	src.refresh(ctx, s.store)
 
 	// before the list: one asked for later is asked for again
 	asks, err := s.store.PullAsks(repo.ID)
@@ -457,7 +545,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 	if err != nil {
 		return out, err
 	}
-	r := &reading{Reader: s, src: src, now: s.now(), then: was.ListSyncedAt, open: make(map[int64]*model.Pull, len(rows))}
+	r := &reading{Reader: s, writer: s.writer.during(was.Reads), src: src, now: s.now(), then: was.ListSyncedAt, open: make(map[int64]*model.Pull, len(rows))}
 	missing := 0
 	for _, row := range rows {
 		r.open[row.Number] = row
@@ -465,8 +553,8 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 			missing++
 		}
 	}
-	if !ofRepo && (failed != nil && len(listed) > 0 || failed == nil && missing > 0) {
-		// the list ends some, or is a part only: it must be of this repo
+	if !ofRepo && (len(listed) > 0 || failed == nil && missing > 0) {
+		// a list must be of this repo: the forge did not tell of which it is
 		if err := src.check(ctx); err != nil {
 			return outcome{failed: errors.Join(failed, err)}, nil
 		}
@@ -481,20 +569,35 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 	out.listed = true
 	r.then = max(r.then, 1)
 	out.failed, out.more, err = r.lookup(ctx, listed, asks, began)
+	out.behind = r.behind
 	return out, err
 }
 
 // reading is one read of a repo as it goes.
 type reading struct {
 	*Reader
-	src *source
-	now time.Time
+	// writer writes as this read
+	writer *Writer
+	src    *source
+	now    time.Time
 	// then is when the last list before this one was read
 	then int64
 	// open are the open ones kept, by number; doubtful those listed as open
 	// that ended, the list not newer
 	open     map[int64]*model.Pull
 	doubtful []int64
+	// behind tells the forge told of one as it was before a webhook
+	behind bool
+}
+
+// answers tells whether what the forge told is the answer to the ask, or is to
+// be taken for it, the forge late for long.
+func (r *reading) answers(ask *model.PullAsk, told *forge_types.PullRequest) bool {
+	if proves(ask, told) || r.now.Sub(time.Unix(ask.AskedAt, 0)) >= askLag {
+		return true
+	}
+	r.behind = true
+	return false
 }
 
 // keep writes the pull requests listed open.
@@ -534,7 +637,8 @@ func (r *reading) lookup(ctx context.Context, listed map[int64]*forge_types.Pull
 	var numbers []int64
 	var done []*model.PullAsk
 	for _, ask := range asks {
-		if _, ok := listed[ask.Number]; ok && !doubtful[ask.Number] {
+		told := listed[ask.Number]
+		if told != nil && !doubtful[ask.Number] && !ask.Closed && proves(ask, told) {
 			done = append(done, ask) // told by the list
 			continue
 		}
@@ -562,7 +666,12 @@ func (r *reading) lookup(ctx context.Context, listed map[int64]*forge_types.Pull
 
 	if _, ok := r.src.forge.(forge.PullRequestReader); !ok {
 		// nothing to ask for by number
-		if err := r.store.PullAsksDone(asks); err != nil || !missing {
+		for _, ask := range askOf {
+			if told := listed[ask.Number]; told == nil || r.answers(ask, told) {
+				done = append(done, ask)
+			}
+		}
+		if err := r.store.PullAsksDone(done); err != nil || !missing {
 			return nil, false, err
 		}
 		failed, err = r.leftOut(ctx, listed)
@@ -589,7 +698,7 @@ asking:
 			if err := r.mark(row, false); err != nil {
 				return failed, false, err
 			}
-			if ctx.Err() != nil || errors.Is(callErr, forge_types.ErrRateLimited) || errors.Is(callErr, errOtherRepo) {
+			if ctx.Err() != nil || errors.Is(callErr, forge_types.ErrRateLimited) || errors.Is(callErr, errOtherRepo) || unanswered(callErr) {
 				waiting = numbers[i:]
 				break asking
 			}
@@ -609,7 +718,7 @@ asking:
 			}
 			progress = progress || told.State != model.PullOpen
 		}
-		if ask := askOf[number]; ask != nil {
+		if ask := askOf[number]; ask != nil && (told == nil || r.answers(ask, told)) {
 			done = append(done, ask)
 			progress = true
 		}
@@ -630,7 +739,7 @@ asking:
 			return errors.Join(failed, checkErr), false, r.store.PullAsksDone(done)
 		}
 		for _, row := range gone {
-			if err := r.writer.Delete(row); err != nil {
+			if err := r.writer.Delete(r.src.repo, row); err != nil {
 				return failed, false, err
 			}
 			if ask := askOf[row.Number]; ask != nil {
@@ -657,7 +766,7 @@ func (r *reading) leftOut(ctx context.Context, listed map[int64]*forge_types.Pul
 		case open:
 			err = r.mark(row, true)
 		default:
-			err = r.writer.Delete(row)
+			err = r.writer.Delete(r.src.repo, row)
 		}
 		if err != nil {
 			return failed, err
@@ -689,6 +798,13 @@ type source struct {
 	user  *model.User
 	repo  *model.Repo
 	calls int64
+}
+
+// refresh renews the token of the user if it is to end.
+func (src *source) refresh(ctx context.Context, st store.Store) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	forge.Refresh(ctx, src.forge, st, src.user)
 }
 
 // open reads the open pull requests by number, page by page: until the forge

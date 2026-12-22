@@ -170,6 +170,8 @@ func TestParseHook(t *testing.T) {
 		assert.NotNil(t, b)
 		assert.NotNil(t, p)
 		assert.Equal(t, model.EventPullClosed, b.Event)
+		assert.EqualValues(t, p.GetUpdatedAt().Unix(), b.PullUpdatedAt)
+		assert.NotZero(t, b.PullUpdatedAt)
 	})
 
 	t.Run("PR edited hook", func(t *testing.T) {

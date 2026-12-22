@@ -17,6 +17,7 @@ package datastore
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"xorm.io/xorm"
@@ -86,12 +87,16 @@ func (s storage) claimTxOptions() *sql.TxOptions {
 
 // JobsClaim takes at most limit jobs of kinds due at now (unix
 // milliseconds), pending ones whose turn came first, then running ones
-// whose lease expired, the earliest first, leasing them until; each counts
-// an attempt, and a lease expired a failure. Rows another server is taking meanwhile are skipped, not
-// waited for.
-func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error) {
+// whose lease expired, or those first with expiredFirst, the earliest first,
+// leasing them until; each counts an attempt, and a lease expired a failure.
+// Rows another server is taking meanwhile are skipped, not waited for.
+func (s storage) JobsClaim(kinds []string, now, until int64, limit int, expiredFirst bool) ([]*model.Job, error) {
 	if len(kinds) == 0 || limit <= 0 {
 		return nil, nil
+	}
+	states := []model.JobState{model.JobPending, model.JobRunning}
+	if expiredFirst {
+		slices.Reverse(states)
 	}
 	var claimed []*model.Job
 	err := retryWrite(func() error {
@@ -104,7 +109,7 @@ func (s storage) JobsClaim(kinds []string, now, until int64, limit int) ([]*mode
 		// a state at a time: the rows come in the order of the index on
 		// (state, run_at), no sort before the limit, and only those taken
 		// are locked
-		for _, state := range []model.JobState{model.JobPending, model.JobRunning} {
+		for _, state := range states {
 			if len(claimed) == limit {
 				break
 			}
@@ -188,6 +193,19 @@ func (s storage) jobHeld(update func() (int64, error)) (bool, error) {
 		held = n == 1
 		return lockErr(err)
 	})
+	return held, err
+}
+
+// JobRenew leases the job its attempt runs until then (unix milliseconds):
+// false if the lease was lost.
+func (s storage) JobRenew(job *model.Job, until int64) (bool, error) {
+	held, err := s.jobHeld(func() (int64, error) {
+		return s.engine.Where("id = ? AND state = ? AND attempts = ?", job.ID, model.JobRunning, job.Attempts).
+			Cols("run_at").Update(&model.Job{RunAt: until})
+	})
+	if held {
+		job.RunAt = until
+	}
 	return held, err
 }
 

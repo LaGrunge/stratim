@@ -278,7 +278,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, "127.0.0.1:0")
 
 	var env *ServerEnv
-	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, PullChanged: func(repoID, number int64) { env.Pulls.Changed(repoID, number) }})
+	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, PullChanged: func(ask model.PullAsk) { env.Pulls.Changed(ask) }})
 	env = &ServerEnv{
 		GRPCAddr:   grpcAddr,
 		Store:      memStore,

@@ -354,31 +354,48 @@ func (g *GitLab) Repos(ctx context.Context, user *model.User, p *model.ListOptio
 }
 
 func (g *GitLab) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
+	pulls, _, err := g.PullRequestPage(ctx, u, r, p)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*model.PullRequest, len(pulls))
+	for i, pr := range pulls {
+		result[i] = &pr.PullRequest
+	}
+	return result, nil
+}
+
+// PullRequestPage is PullRequests with the repo each is of, and whether another
+// page follows (forge.PullRequestLister).
+func (g *GitLab) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
 	token := common.UserToken(ctx, r, u)
 	client, err := newClient(g.url, token, g.skipVerify)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	_repo, err := g.getProject(ctx, client, r.ForgeRemoteID, r.Owner, r.Name)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	state := "opened"
-	pullRequests, _, err := client.MergeRequests.ListProjectMergeRequests(_repo.ID, &gitlab.ListProjectMergeRequestsOptions{
+	pullRequests, resp, err := client.MergeRequests.ListProjectMergeRequests(_repo.ID, &gitlab.ListProjectMergeRequestsOptions{
 		Page: int64(p.Page), PerPage: int64(p.PerPage),
 		State: &state,
-	})
+	}, gitlab.WithContext(ctx))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	result := make([]*model.PullRequest, len(pullRequests))
+	result := make([]*forge_types.PullRequest, len(pullRequests))
 	for i, mr := range pullRequests {
-		result[i] = toPullRequest(mr)
+		result[i] = &forge_types.PullRequest{PullRequest: *toPullRequest(mr), State: model.PullOpen}
+		if mr.TargetProjectID != 0 {
+			result[i].BaseRepoID = model.ForgeRemoteID(strconv.FormatInt(mr.TargetProjectID, 10))
+		}
 	}
-	return result, err
+	return result, resp.NextPage > 0, nil
 }
 
 // toPullRequest is an open merge request as GitLab lists it, the parts it

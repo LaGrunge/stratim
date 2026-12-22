@@ -137,6 +137,11 @@ func TestGitLab(t *testing.T) {
 		// the project scoped IID is used, as in the pipeline ref "refs/merge-requests/<iid>/head"
 		assert.Equal(t, model.ForgeRemoteID("7"), prs[0].Index)
 		assert.Equal(t, "Add feature X", prs[0].Title)
+
+		page, more, err := client.PullRequestPage(ctx, &user, &repo, &model.ListOptions{Page: 1, PerPage: 10})
+		assert.NoError(t, err)
+		assert.False(t, more)
+		assert.Equal(t, model.ForgeRemoteID("4"), page[0].BaseRepoID)
 	})
 
 	// Test activate method

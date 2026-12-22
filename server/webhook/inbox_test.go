@@ -272,10 +272,10 @@ func TestProcessSettles(t *testing.T) {
 // a push, or a webhook of another repo, does not.
 func TestProcessTellsPullChanges(t *testing.T) {
 	fx := newFixture(t)
-	var told [][2]int64
-	fx.inbox.pullChanged = func(repoID, number int64) { told = append(told, [2]int64{repoID, number}) }
+	var told []model.PullAsk
+	fx.inbox.pullChanged = func(ask model.PullAsk) { told = append(told, ask) }
 	other := &model.Repo{ForgeRemoteID: "other", FullName: "owner/other"}
-	closed := &model.Pipeline{Event: model.EventPullClosed, Branch: "main", Ref: "refs/pull/412/head"}
+	closed := &model.Pipeline{Event: model.EventPullClosed, Branch: "main", Ref: "refs/pull/412/head", PullUpdatedAt: 70}
 	fx.repo.AllowPull = false
 	require.NoError(t, fx.store.UpdateRepo(fx.repo))
 	for _, tc := range []struct {
@@ -291,7 +291,7 @@ func TestProcessTellsPullChanges(t *testing.T) {
 		fx.receive(t, tc.guid)
 		fx.run(t)
 	}
-	assert.Equal(t, [][2]int64{{fx.repo.ID, 412}}, told, "the closed pull request only, though pull requests are disabled")
+	assert.Equal(t, []model.PullAsk{{RepoID: fx.repo.ID, Number: 412, Closed: true, UpdatedAt: 70}}, told, "the closed pull request only, though pull requests are disabled")
 }
 
 func TestProcessInactiveRepo(t *testing.T) {

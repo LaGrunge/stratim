@@ -426,7 +426,9 @@ type JobStore interface {
 	// failure of each whose lease expired, in the same write, so that a
 	// run that ends its server each time is still counted; rows
 	// another server is taking are skipped, not waited for.
-	JobsClaim(kinds []string, now, until int64, limit int) ([]*model.Job, error)
+	JobsClaim(kinds []string, now, until int64, limit int, expiredFirst bool) ([]*model.Job, error)
+	// JobRenew leases the job its attempt runs until then.
+	JobRenew(job *model.Job, until int64) (bool, error)
 	// JobDone deletes the job its attempt ran.
 	JobDone(*model.Job) (bool, error)
 	// JobRetry puts the job back to wait until runAt, with its failures
@@ -453,23 +455,31 @@ type PullStore interface {
 	// PullSave stores a pull request of the repo not stored yet (Rev 0), or
 	// writes over the row as it was read: false, with nothing written, when
 	// the row was written or stored meanwhile, or the repo is gone or of
-	// another repo of the forge now.
-	PullSave(*model.Repo, *model.Pull) (bool, error)
+	// another repo of the forge now. A write of a read of the repo, read as
+	// PullSyncBegin numbered it, is types.ErrPullReadOver once a later one
+	// began; read is 0 for a write of none.
+	PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
 	// PullDelete deletes the row as it was read: false when it was written
-	// meanwhile.
-	PullDelete(*model.Pull) (bool, error)
+	// meanwhile. The read is as of PullSave.
+	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
+	// PullSyncBegin counts a read of the pull requests of the repo that
+	// begins, and tells how they stand: no earlier one writes anything
+	// from then on. types.ErrRecordNotExist when the repo is gone or of
+	// another repo of the forge now.
+	PullSyncBegin(*model.Repo) (*model.PullSync, error)
 	// PullSyncGet tells how far the pull requests of the repo follow.
 	PullSyncGet(repoID int64) (*model.PullSync, error)
 	// PullSyncSave stores how a read of the pull requests of the repo went,
 	// and tells whether they were asked to be read again meanwhile. Nothing is
 	// stored of a repo that is gone or of another repo of the forge now, nor
-	// over a later read.
+	// over a later read: types.ErrPullReadOver once one began.
 	PullSyncSave(*model.Repo, *model.PullSync) (again bool, err error)
-	// PullSyncAsk makes the pull requests of the repo due to be read at now,
-	// or, after a read that failed, once retry seconds passed since; it tells
-	// whether they are due. The one with the number, unless 0, is to be asked
-	// for by itself: kept in PullAsks until PullAsksDone.
-	PullSyncAsk(repoID, number, now, retry int64) (due bool, err error)
+	// PullSyncAsk makes the pull requests of the repo due to be read at the
+	// time of the ask, or, after a read that failed, once retry seconds passed
+	// since; it tells whether they are due. The one with the number, unless 0,
+	// is to be asked for by itself: kept in PullAsks until PullAsksDone, as
+	// the webhook told that is the latest by the forge's clock.
+	PullSyncAsk(ask *model.PullAsk, retry int64) (due bool, err error)
 	// PullAsks gives the pull requests of the repo to be asked for by
 	// themselves, the longest waiting first.
 	PullAsks(repoID int64) ([]*model.PullAsk, error)
@@ -486,12 +496,20 @@ type PullStore interface {
 	// PullSyncsBehind counts the active repos whose open pull requests were
 	// not read whole since.
 	PullSyncsBehind(since int64) (int64, error)
-	// PullLimit tells until when the forge takes no calls with the token of
-	// the user, 0 when it does.
-	PullLimit(userID int64) (until int64, err error)
-	// PullLimitSave keeps that it does not until then, unless it is known not
-	// to for longer.
+	// PullLimit tells until when the forge is not asked with the token of the
+	// user, and why.
+	PullLimit(userID int64) (*model.PullLimit, error)
+	// PullLimitSave keeps that the forge takes no calls with it until then,
+	// unless it is known not to for longer.
 	PullLimitSave(userID, until int64) error
+	// PullDownSave keeps that the forge did not answer since down, and is not
+	// asked until then; not over a limit that holds at now.
+	PullDownSave(userID, now, until, down int64) error
+	// PullDownProbe lets one read ask a forge that did not answer, the others
+	// waiting until then: false when another was let meanwhile.
+	PullDownProbe(limit *model.PullLimit, until int64) (bool, error)
+	// PullDownClear keeps that it answers again.
+	PullDownClear(userID int64) error
 }
 
 // TestsStore keeps the tests read of the steps' logs.

@@ -74,6 +74,14 @@ const (
 	// The longest error kept of a job, in bytes.
 	maxErrorLen = 1000
 
+	// A lease of a kind's own is renewed renewals times as long as it lasts.
+	renewals = 3
+	// How a job of such a kind ended is told the store again, after a wait of
+	// settleWait growing to settleWaitMax, for settleFor.
+	settleWait    = 500 * time.Millisecond
+	settleWaitMax = 5 * time.Second
+	settleFor     = 5 * time.Minute
+
 	// How long a stopping server waits for the jobs it stopped after the
 	// drain: one that ignores its context is left to its lease.
 	stopGrace = 5 * time.Second
@@ -143,8 +151,15 @@ type KindOptions struct {
 	MaxRetry   time.Duration
 	// AtOnce is how many jobs of the kind a server runs at once, as many as
 	// it has workers if 0: the others stay queued, no run of theirs counted.
-	// The lease of a job of a kind with a limit is of its own Timeout.
+	// The lease of a job of a kind with a limit is of its own Timeout, and
+	// one whose lease expired goes before those queued: it is found however
+	// many are.
 	AtOnce int
+	// Lease, for a kind with a limit, is how long a job outlives the server
+	// that ran it before another runs it again: renewed while it runs, and
+	// how it ended is told again when the store does not take it. A run that
+	// loses its lease is stopped. 0 for one lease of the whole Timeout.
+	Lease time.Duration
 }
 
 // Options tune a Runner; zero values take the defaults.
@@ -170,6 +185,9 @@ type Enqueuer interface {
 	// that ago.
 	Enqueue(kind, key string, payload any, delay time.Duration) (bool, error)
 }
+
+// errLeaseLost stops a run whose job another may run by now.
+var errLeaseLost = errors.New("jobs: the lease of the job was lost")
 
 // errDrained stops the jobs still running when the drain is over.
 var errDrained = errors.New("jobs: the server stops")
@@ -310,6 +328,9 @@ func (r *Runner) Handle(name string, h Handler, opts KindOptions) error {
 	if opts.WaitFor <= 0 {
 		opts.WaitFor = defaultWaitFor
 	}
+	if opts.Lease > 0 && opts.AtOnce <= 0 {
+		return fmt.Errorf("jobs: kind %q: a lease of its own is for a kind with a limit", name)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.running {
@@ -422,19 +443,28 @@ func (r *Runner) dispatch(ctx, work context.Context) {
 		opts, left := r.kinds[name].opts, r.kinds[name].opts.AtOnce-r.taken[name]
 		r.mu.Unlock()
 		if ctx.Err() == nil {
-			r.claim(work, []string{name}, opts.Timeout+leaseMargin, left)
+			r.claim(work, []string{name}, opts.lease(), left, true)
 		}
 	}
 	for ctx.Err() == nil && len(r.names) > 0 {
-		if !r.claim(work, r.names, r.lease, r.workers) {
+		if !r.claim(work, r.names, r.lease, r.workers, false) {
 			return
 		}
 	}
 }
 
+// lease is how long a claim of a job of a kind with a limit holds.
+func (o KindOptions) lease() time.Duration {
+	if o.Lease > 0 {
+		return o.Lease
+	}
+	return o.Timeout + leaseMargin
+}
+
 // claim takes at most limit jobs due of the kinds, as far as workers are
-// free, and runs them: false when no more are to be taken.
-func (r *Runner) claim(work context.Context, names []string, lease time.Duration, limit int) bool {
+// free, and runs them: false when no more are to be taken. With expiredFirst
+// those whose lease expired go before those queued.
+func (r *Runner) claim(work context.Context, names []string, lease time.Duration, limit int, expiredFirst bool) bool {
 	n := 0
 take:
 	for n < limit {
@@ -449,7 +479,7 @@ take:
 		return false
 	}
 	now := r.now()
-	jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(lease).UnixMilli(), n)
+	jobs, err := r.store.JobsClaim(names, now.UnixMilli(), now.Add(lease).UnixMilli(), n, expiredFirst)
 	if err != nil {
 		r.metrics.claimErrors.Inc()
 		log.Error().Err(err).Msg("jobs: cannot claim the jobs due")
@@ -502,6 +532,11 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	default:
 		ran = true
 		ctx, cancel := context.WithTimeout(work, k.opts.Timeout)
+		if k.opts.Lease > 0 {
+			var lost context.CancelCauseFunc
+			ctx, lost = context.WithCancelCause(ctx)
+			defer r.hold(job, k.opts.Lease, lost)()
+		}
 		err = call(ctx, k.handler, Job{
 			Kind: job.Kind, Key: job.Key, Payload: job.Payload, Attempt: job.Attempts, Failures: job.Failures,
 		})
@@ -511,23 +546,27 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 
 	outcome := "done"
 	failures := job.Failures
-	var held bool
-	var settleErr error
+	var settle func() (bool, error)
 	var perm permanent
 	var wait notYet
+	retryAt := func(at time.Time) func() (bool, error) {
+		return func() (bool, error) {
+			return r.store.JobRetry(job, at.UnixMilli(), now.UnixMilli(), failures, reason(err))
+		}
+	}
 	switch {
 	case err == nil:
-		held, settleErr = r.store.JobDone(job)
+		settle = func() (bool, error) { return r.store.JobDone(job) }
 	case !ok:
 		outcome = "unhandled"
-		held, settleErr = r.store.JobRetry(job, now.Add(unhandledDelay).UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now.Add(unhandledDelay))
 	case work.Err() != nil:
 		// the server stops: the next runs it again at once
 		outcome = "stopped"
-		held, settleErr = r.store.JobRetry(job, now.UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now)
 	case errors.As(err, &wait) && now.Sub(time.UnixMilli(job.Created)) < k.opts.WaitFor:
 		outcome = "waiting"
-		held, settleErr = r.store.JobRetry(job, now.Add(k.opts.FirstRetry).UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now.Add(k.opts.FirstRetry))
 	default:
 		if ran {
 			failures++
@@ -537,12 +576,15 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 		}
 		if errors.As(err, &perm) || failures >= k.opts.MaxAttempts {
 			outcome = "failed"
-			held, settleErr = r.store.JobFail(job, now.UnixMilli(), failures, reason(err))
+			settle = func() (bool, error) { return r.store.JobFail(job, now.UnixMilli(), failures, reason(err)) }
 			break
 		}
 		outcome = "retry"
-		next := now.Add(retryDelay(k.opts, failures))
-		held, settleErr = r.store.JobRetry(job, next.UnixMilli(), now.UnixMilli(), failures, reason(err))
+		settle = retryAt(now.Add(retryDelay(k.opts, failures)))
+	}
+	held, settleErr := settle()
+	if k.opts.Lease > 0 {
+		held, settleErr = settleAgain(work, settle, held, settleErr)
 	}
 	r.metrics.runsTotal.WithLabelValues(job.Kind, outcome).Inc()
 	r.metrics.runSeconds.WithLabelValues(job.Kind).Observe(now.Sub(start).Seconds())
@@ -562,6 +604,61 @@ func (r *Runner) run(work context.Context, job *model.Job) {
 	case outcome == "waiting":
 		logger.Debug().Err(err).Msg("jobs: job waits for what it follows")
 	}
+}
+
+// hold renews the lease of the job until the func it gives is called, and
+// calls lost once another took the job, or may have: the lease ran out while
+// the store took no renewal.
+func (r *Runner) hold(job *model.Job, lease time.Duration, lost context.CancelCauseFunc) (release func()) {
+	done, stopped := make(chan struct{}), make(chan struct{})
+	attempt := *job
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(lease / renewals)
+		defer tick.Stop()
+		until := time.UnixMilli(attempt.RunAt)
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+			next := r.now().Add(lease)
+			held, err := r.store.JobRenew(&attempt, next.UnixMilli())
+			switch {
+			case err != nil:
+				log.Warn().Err(err).Str("kind", attempt.Kind).Str("key", attempt.Key).Msg("jobs: cannot renew the lease of a job")
+				if !r.now().Before(until) {
+					lost(errLeaseLost)
+				}
+			case !held:
+				lost(errLeaseLost)
+				return
+			default:
+				until = next
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-stopped
+		lost(nil)
+	}
+}
+
+// settleAgain settles a job again as long as the store fails to, until work
+// ends: its place and its key are not held until the lease runs out.
+func settleAgain(work context.Context, settle func() (bool, error), held bool, err error) (bool, error) {
+	wait := settleWait
+	for until := time.Now().Add(settleFor); err != nil && time.Now().Before(until); wait = min(wait+wait, settleWaitMax) {
+		select {
+		case <-work.Done():
+			return held, err
+		case <-time.After(wait):
+		}
+		held, err = settle()
+	}
+	return held, err
 }
 
 // call runs h, a panic made an error.
