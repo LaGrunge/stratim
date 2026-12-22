@@ -462,9 +462,11 @@ test.describe('nothing to list', () => {
       l.errors = [
         { repo: COL, code: 'forge_unavailable' },
         { repo: 'LaGrunge/stratim', code: 'stale' },
+        { repo: 'LaGrunge/fork', code: 'reviews_stale' },
       ];
     });
     await open(page);
+    await expect(page.getByTestId('pulls-reviews-stale')).toContainText('The reviews of fork are as last read.');
     await expect(page.getByTestId('pulls-stale')).toContainText('stratim is as last read. GitHub has not answered');
     const down = page.getByTestId('pulls-down');
     await expect(down).toContainText('mariadb-columnstore-engine is not listed. The forge does not');

@@ -43,7 +43,7 @@ export function BaseMark({ p }: { p: PullView }) {
         conflict
       </span>
     );
-  if (p.merge_state === 'behind')
+  if (p.behind_since)
     return (
       <span className="bm" title={`Has to be updated from ${p.target_branch || 'its base'} before it can be merged`}>
         behind

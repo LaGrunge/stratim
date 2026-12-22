@@ -110,13 +110,18 @@ describe('the marks of a row', () => {
     expect(h).not.toMatch(/class="(bm|th|rv)/);
   });
 
-  it('a conflict, also while it is computed anew, before being behind', () => {
+  it('a conflict before being behind, both also while it is computed anew', () => {
     const conflict = html(
-      pull('green', null, { conflict_since: '2026-12-01T10:00:00Z', mergeable: 'unknown', merge_state: 'behind' }),
+      pull('green', null, {
+        conflict_since: '2026-12-01T10:00:00Z',
+        mergeable: 'unknown',
+        behind_since: '2026-12-01T09:00:00Z',
+      }),
     );
     expect(text(conflict)).toContain('→ main conflict');
     expect(text(conflict)).not.toContain('behind');
-    expect(text(html(pull('green', null, { merge_state: 'behind' })))).toContain('→ main behind');
+    const behind = pull('green', null, { behind_since: '2026-12-01T09:00:00Z', merge_state: 'unknown' });
+    expect(text(html(behind))).toContain('→ main behind');
     expect(html(pull('green', null, { merge_state: 'blocked' }))).not.toContain('class="bm');
   });
 

@@ -50,7 +50,10 @@ interface ForgePull {
 }
 
 /** What the forge says of its review and its base. */
-type Review = Pick<PullView, 'reviewers' | 'threads_open' | 'mergeable' | 'merge_state' | 'conflict_since'>;
+type Review = Pick<
+  PullView,
+  'reviewers' | 'threads_open' | 'mergeable' | 'merge_state' | 'conflict_since' | 'behind_since'
+>;
 type Verdict = 'approved' | 'changes_requested' | 'commented';
 const by = (login: string, state?: Verdict, requested = !state) => ({ login, state, requested, team: false });
 const askedTeam = { login: 'mariadb-corporation/columnstore-storage', requested: true, team: true };
@@ -64,7 +67,12 @@ export const OPEN: ForgePull[] = [
     opened: 2 * DAY,
     review: { reviewers: [by('denis', 'changes_requested'), by('kchen', 'approved'), by('roman')], threads_open: 3 },
   },
-  { repo: REPO, number: 3315, opened: DAY, review: { reviewers: [by('anna')], merge_state: 'behind' } },
+  {
+    repo: REPO,
+    number: 3315,
+    opened: DAY,
+    review: { reviewers: [by('anna')], merge_state: 'behind', behind_since: '2026-12-01T09:00:00Z' },
+  },
   { repo: REPO, number: 3314, opened: 5 * 3600 },
   {
     repo: REPO,
@@ -181,7 +189,11 @@ const REVIEWS: (Review | undefined)[] = [
   { reviewers: [by('kchen', 'approved')], merge_state: 'ready' },
   { reviewers: [by('roman', 'changes_requested'), by('anna')], threads_open: 12 },
   { reviewers: [by('denis')], mergeable: 'no', merge_state: 'conflicts', conflict_since: '2026-12-01T09:00:00Z' },
-  { reviewers: [by('anna', 'approved'), by('denis', 'approved'), by('kchen', 'commented')], merge_state: 'behind' },
+  {
+    reviewers: [by('anna', 'approved'), by('denis', 'approved'), by('kchen', 'commented')],
+    merge_state: 'behind',
+    behind_since: '2026-12-01T09:00:00Z',
+  },
   { reviewers: [askedTeam] },
   undefined,
 ];

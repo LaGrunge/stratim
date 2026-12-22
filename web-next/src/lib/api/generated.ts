@@ -678,6 +678,7 @@ export interface PullView {
   attempt?: number;
   author?: string;
   author_avatar?: string;
+  behind_since?: string;
   bucket?: Bucket;
   conflict_since?: string;
   created_at?: string;
