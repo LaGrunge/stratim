@@ -166,6 +166,7 @@ function emit(p: PipelineSummary, type: string, severity: string, extra: Partial
     pipeline_id: p.id,
     pipeline_number: p.number,
     branch: p.branch,
+    pull: p.trigger === 'pull_request' ? Number(p.pull_request) : undefined,
     status: p.status,
     summary,
     ...extra,

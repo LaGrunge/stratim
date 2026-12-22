@@ -16,9 +16,8 @@
 // default branches and crons) are not patched event by event: a batch of
 // events that changes a pipeline's state reads them again, at most once per
 // window, and only those somebody looks at (TanStack Query refetches active
-// queries and marks the others stale). Of the lists of open pull requests only
-// the rows the events are of are read (pulls.ts); a list nobody looks at is
-// marked stale.
+// queries and marks the others stale). The lists of open pull requests are left to
+// pulls.ts, which reads only the rows the events are of.
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { api, keys } from '../api/client';
 import type { PipelineEvent, PullDetail } from '../api/types';
@@ -59,9 +58,8 @@ export function createRollupLive(
     import('./pulls').then((m) => m.createPullsLive({ qc, fetchSome: api.pulls })),
 ): RollupLive {
   let pulls: ReturnType<typeof loadPulls> | undefined;
-  /** The rows of the lists on the screen; whole lists when the code for it does not load. */
+  /** Also with no list on the screen: one opened next may be of before. Whole lists when the code does not load. */
   const applyPulls = (evs: PipelineEvent[]) => {
-    if (!qc.getQueryCache().findAll({ queryKey: keys.allPulls, type: 'active' }).length) return;
     (pulls ??= loadPulls()).then(
       (p) => p.apply(evs),
       () => {
@@ -83,7 +81,6 @@ export function createRollupLive(
         due = false;
         const told = moved;
         moved = [];
-        void qc.invalidateQueries({ queryKey: keys.allPulls, type: 'inactive' });
         void qc.invalidateQueries({
           queryKey: keys.allPull,
           predicate: (query) => told.some((ev) => concerns(ev, query)),
