@@ -20,9 +20,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
 
 func TestCheckWorkflowAllowsStepUpdate(t *testing.T) {
@@ -429,4 +431,14 @@ func TestCheckAgentReportedStepState(t *testing.T) {
 			assert.ErrorIs(t, checkAgentReportedStepState(1, state), ErrAgentImpossibleStepState)
 		})
 	}
+}
+
+// A workflow keeps the platform of the agent it is given to, which may be
+// gone when the workflow ended.
+func TestLockAgentKeepsPlatform(t *testing.T) {
+	s := store_mocks.NewMockStore(t)
+	s.EXPECT().WorkflowLoad(int64(30)).Return(&model.Workflow{ID: 30, State: model.StatusPending}, nil)
+	s.EXPECT().WorkflowUpdate(&model.Workflow{ID: 30, State: model.StatusPending, AgentID: 1, Platform: "linux/arm64"}).Return(nil)
+	r := RPC{store: s}
+	require.NoError(t, r.lockAgentToWorkflow(t.Context(), &model.Agent{ID: 1, Platform: "linux/arm64"}, "30"))
 }

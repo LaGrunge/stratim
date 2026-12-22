@@ -596,6 +596,139 @@ export interface SLOReport {
   window_s?: number;
 }
 
+export interface StatsArch {
+  agent_s?: number[];
+  arch?: string;
+  runs?: number;
+  superseded_runs?: number;
+  superseded_s?: number[];
+}
+
+export interface StatsEvent {
+  agent_s?: number[];
+  event?: string;
+  runs?: number;
+  superseded_runs?: number;
+  superseded_s?: number[];
+}
+
+export interface StatsPull {
+  agent_s?: number;
+  author?: string;
+  number?: number;
+  repo_id?: number;
+  runs?: number;
+  superseded_s?: number;
+  title?: string;
+}
+
+export interface StatsRed {
+  count?: number;
+  of?: number;
+  prev_count?: number | null;
+  prev_of?: number | null;
+}
+
+export interface StatsRepo {
+  default_branch?: string;
+  default_branch_runs?: StatsTrunkRun[];
+  red?: StatsRed;
+  repo?: string;
+  repo_id?: number;
+  verdict?: StatsVerdict;
+  weeks?: StatsWeek[];
+}
+
+export interface StatsReport {
+  archs?: StatsArch[];
+  counted_since?: string;
+  counting?: boolean;
+  events?: StatsEvent[];
+  from?: string;
+  history_from?: string;
+  pulls?: StatsPull[];
+  repos?: StatsRepo[];
+  slowed_most?: StatsSlowed;
+  to?: string;
+  total?: StatsTotal;
+  workflows?: StatsWorkflow[];
+}
+
+export interface StatsSlowed {
+  p50_prev_s?: number;
+  p50_s?: number;
+  repo_id?: number;
+  step?: string;
+  step_p50_prev_s?: number;
+  step_p50_s?: number;
+  workflow?: string;
+}
+
+export interface StatsStep {
+  agent_s?: number[];
+  name?: string;
+  p50_day_s?: (number | null)[];
+  p50_prev_s?: number | null;
+  p50_s?: number | null;
+  runs?: number;
+  superseded_runs?: number;
+  superseded_s?: number[];
+}
+
+export interface StatsSteps {
+  counted_since?: string;
+  counting?: boolean;
+  from?: string;
+  history_from?: string;
+  repo_id?: number;
+  steps?: StatsStep[];
+  to?: string;
+  workflow?: string;
+}
+
+export interface StatsTotal {
+  agent_s?: number[];
+  pipelines?: number[];
+  superseded_s?: number[];
+}
+
+export interface StatsTrunkRun {
+  duration_s?: number;
+  ended_at?: string;
+  number?: number;
+  red?: boolean;
+}
+
+export interface StatsVerdict {
+  max_pipeline?: number;
+  max_s?: number | null;
+  p50_day_s?: (number | null)[];
+  p50_prev_s?: number | null;
+  p50_s?: number | null;
+  p90_s?: number | null;
+  week_runs?: number;
+}
+
+export interface StatsWeek {
+  agent_s?: number | null;
+  from?: string;
+  runs?: number | null;
+  superseded_runs?: number | null;
+  superseded_s?: number | null;
+}
+
+export interface StatsWorkflow {
+  agent_s?: number[];
+  name?: string;
+  p50_day_s?: (number | null)[];
+  p50_prev_s?: number | null;
+  p50_s?: number | null;
+  repo_id?: number;
+  runs?: number;
+  superseded_runs?: number;
+  superseded_s?: number[];
+}
+
 export interface StepCause {
   confidence?: string;
   kind?: string;
@@ -936,6 +1069,24 @@ export interface Paths {
       header: never;
       body: never;
       response: RepoList;
+    };
+  };
+  '/v2/stats': {
+    get: {
+      path: never;
+      query: { repo?: string; days?: number };
+      header: never;
+      body: never;
+      response: StatsReport;
+    };
+  };
+  '/v2/stats/steps': {
+    get: {
+      path: never;
+      query: { repo: string; workflow: string; days?: number };
+      header: never;
+      body: never;
+      response: StatsSteps;
     };
   };
   '/v2/steps/{step_id}/explain': {

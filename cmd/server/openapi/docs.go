@@ -6167,6 +6167,142 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/stats": {
+            "get": {
+                "description": "The time on agents of the repos given, or of the user's repos (20 at most), by whole UTC days up to\nyesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long\npushes and pull requests waited for their outcome; the red pushes to the default branch; and what the\npipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A\npipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,\nare of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days\nalone, and those named prev of the 7 days before. While the pipelines from before the server counted\nthem still are counted (counting), the numbers of weeks and those named prev are null for a week not\nall of which is counted; the others are not null for that, but of what is counted so far: those of\nthe last 7 days are of all of them once counted_since is no later than the first. Medians and\npercentiles are within 1 %, or a second. With If-None-Match and the ETag of a report that did not\nchange, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Statistics"
+                ],
+                "summary": "Get what the pipelines of repos took, by days",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 28,
+                        "description": "the days, whole weeks, 14 to 84",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StatsReport"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/stats/steps": {
+            "get": {
+                "description": "The steps of a workflow of a repo the user can read, those that took most first, by whole UTC days\nup to yesterday; none for a workflow that did not run. With If-None-Match and the ETag of an answer\nthat did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Statistics"
+                ],
+                "summary": "Get what the steps of a workflow took, by days",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the id or the full name of the repo",
+                        "name": "repo",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the name of the workflow",
+                        "name": "workflow",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 28,
+                        "description": "the days, whole weeks, 14 to 84",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StatsSteps"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/steps/{step_id}/explain": {
             "get": {
                 "description": "The causes found in the end of the step's log by rules for ninja, cmake and compiler errors,\ngtest, ctest and MTR failures, dh_install, OOM kills, timeouts and panics, the first cause first;\nnone when the step did not fail. Titles and excerpts are text of the log: the result is marked\nuntrusted. See the documentation of /api/v2/events.",
@@ -9769,6 +9905,478 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "string"
+                }
+            }
+        },
+        "StatsArch": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "arch": {
+                    "type": "string"
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "superseded_runs": {
+                    "type": "integer"
+                },
+                "superseded_s": {
+                    "description": "SupersededS is the part of the pipelines a newer one canceled.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "StatsEvent": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "event": {
+                    "type": "string"
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "superseded_runs": {
+                    "type": "integer"
+                },
+                "superseded_s": {
+                    "description": "SupersededS is the part of the pipelines a newer one canceled.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "StatsPull": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "type": "integer"
+                },
+                "author": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "superseded_s": {
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title and Author are those of its newest pipeline: text of others.",
+                    "type": "string"
+                }
+            }
+        },
+        "StatsRed": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count is how many of those counted of the last 7 days were red.",
+                    "type": "integer"
+                },
+                "of": {
+                    "description": "Of is how many of those counted of the last 7 days had an outcome.",
+                    "type": "integer"
+                },
+                "prev_count": {
+                    "description": "PrevCount is how many were red in the 7 days before, null until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "prev_of": {
+                    "description": "PrevOf is how many had an outcome in the 7 days before, null until all\nof them are counted.",
+                    "type": "integer",
+                    "x-nullable": true
+                }
+            }
+        },
+        "StatsRepo": {
+            "type": "object",
+            "properties": {
+                "default_branch": {
+                    "type": "string"
+                },
+                "default_branch_runs": {
+                    "description": "DefaultBranchRuns are those of the last 14 days, the oldest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsTrunkRun"
+                    }
+                },
+                "red": {
+                    "$ref": "#/definitions/StatsRed"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "verdict": {
+                    "$ref": "#/definitions/StatsVerdict"
+                },
+                "weeks": {
+                    "description": "Weeks are those of the range, of 7 days each up to its last day, the\noldest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsWeek"
+                    }
+                }
+            }
+        },
+        "StatsReport": {
+            "type": "object",
+            "properties": {
+                "archs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsArch"
+                    }
+                },
+                "counted_since": {
+                    "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day of the range is yet: the last one is yesterday.",
+                    "type": "string"
+                },
+                "counting": {
+                    "description": "Counting tells that those from before the server counted them still are\ncounted, or are to be: down to HistoryFrom.",
+                    "type": "boolean"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsEvent"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "history_from": {
+                    "description": "HistoryFrom is the first day that is counted at all.",
+                    "type": "string"
+                },
+                "pulls": {
+                    "description": "Pulls are the MaxStatsPulls that took most.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsPull"
+                    }
+                },
+                "repos": {
+                    "description": "Repos are those that took most first, one without a pipeline too.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsRepo"
+                    }
+                },
+                "slowed_most": {
+                    "description": "SlowedMost is left out when no workflow slowed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/StatsSlowed"
+                        }
+                    ]
+                },
+                "to": {
+                    "type": "string"
+                },
+                "total": {
+                    "$ref": "#/definitions/StatsTotal"
+                },
+                "workflows": {
+                    "description": "Workflows, Events and Archs are those that took most first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsWorkflow"
+                    }
+                }
+            }
+        },
+        "StatsSlowed": {
+            "type": "object",
+            "properties": {
+                "p50_prev_s": {
+                    "type": "integer"
+                },
+                "p50_s": {
+                    "type": "integer"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "step": {
+                    "description": "Step and its medians are left out when no one step slowed.",
+                    "type": "string"
+                },
+                "step_p50_prev_s": {
+                    "description": "0 of a step that took no time",
+                    "type": "integer"
+                },
+                "step_p50_s": {
+                    "type": "integer"
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
+        "StatsStep": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "p50_day_s": {
+                    "description": "P50DayS is of what is counted of each day, the oldest first, null\nwithout a run.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
+                "p50_prev_s": {
+                    "description": "P50PrevS is of the 7 days before, null without a run, and until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "p50_s": {
+                    "description": "P50S is of what is counted of the last 7 days, null without a run.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "superseded_runs": {
+                    "type": "integer"
+                },
+                "superseded_s": {
+                    "description": "SupersededS is the part of the pipelines a newer one canceled.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "StatsSteps": {
+            "type": "object",
+            "properties": {
+                "counted_since": {
+                    "description": "CountedSince is the first day since which all pipelines are counted;\nit moves back while those from before the server counted them are. Left\nout when no day of the range is yet: the last one is yesterday.",
+                    "type": "string"
+                },
+                "counting": {
+                    "description": "Counting tells that those from before the server counted them still are\ncounted, or are to be: down to HistoryFrom.",
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "history_from": {
+                    "description": "HistoryFrom is the first day that is counted at all.",
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StatsStep"
+                    }
+                },
+                "to": {
+                    "type": "string"
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
+        "StatsTotal": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "pipelines": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "superseded_s": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "StatsTrunkRun": {
+            "type": "object",
+            "properties": {
+                "duration_s": {
+                    "description": "DurationS is how long it took to its outcome; left out when none of it\nran, as with a config that does not parse.",
+                    "type": "integer"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "red": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "StatsVerdict": {
+            "type": "object",
+            "properties": {
+                "max_pipeline": {
+                    "description": "MaxPipeline is the number of the pipeline that took MaxS.",
+                    "type": "integer"
+                },
+                "max_s": {
+                    "description": "MaxS is the longest of those counted of the last 7 days, null without\none.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "p50_day_s": {
+                    "description": "P50DayS is of what is counted of each day, the oldest first, null\nwithout a run.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
+                "p50_prev_s": {
+                    "description": "P50PrevS is of the 7 days before, null without a run, and until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "p50_s": {
+                    "description": "P50S is of what is counted of the last 7 days, null without a run.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "p90_s": {
+                    "description": "P90S is what nine in ten of those counted of the last 7 days did not\nexceed, null without one.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "week_runs": {
+                    "description": "WeekRuns is how many are counted of the last 7 days.",
+                    "type": "integer"
+                }
+            }
+        },
+        "StatsWeek": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "description": "AgentS is what all pipelines took on agents, in seconds.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "from": {
+                    "description": "From is the first of the days.",
+                    "type": "string"
+                },
+                "runs": {
+                    "description": "Runs is how many pipelines there were.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "superseded_runs": {
+                    "description": "SupersededRuns is how many of Runs were superseded.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "superseded_s": {
+                    "description": "SupersededS is the part of AgentS of the superseded ones.",
+                    "type": "integer",
+                    "x-nullable": true
+                }
+            }
+        },
+        "StatsWorkflow": {
+            "type": "object",
+            "properties": {
+                "agent_s": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "p50_day_s": {
+                    "description": "P50DayS is of what is counted of each day, the oldest first, null\nwithout a run.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "x-nullable-items": true
+                },
+                "p50_prev_s": {
+                    "description": "P50PrevS is of the 7 days before, null without a run, and until all of\nthem are counted.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "p50_s": {
+                    "description": "P50S is of what is counted of the last 7 days, null without a run.",
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "integer"
+                },
+                "superseded_runs": {
+                    "type": "integer"
+                },
+                "superseded_s": {
+                    "description": "SupersededS is the part of the pipelines a newer one canceled.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
