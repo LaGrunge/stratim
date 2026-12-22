@@ -38,7 +38,7 @@ var record = flag.Bool("record", false, "run go test for the logs of the matrix"
 // that fails, by the form of the output.
 var (
 	matrixKinds = []string{"assert", "panic", "gopanic", "exit", "fatal", "testmain", "timeout", "race"}
-	// one test fails after one that passed; after one that failed; in the
+	// One test fails after one that passed; after one that failed; in the
 	// second of two runs; as one of parallel tests that run one at a time;
 	// while parallel tests are paused; after a child process, the test binary, printed PASS; after
 	// output without the end of its line, as the last test's is.
@@ -226,8 +226,8 @@ func TestGoMatrix(t *testing.T) {
 				require.Len(t, reports, 1)
 				got := []string{}
 				for _, r := range reports[0].Results {
-					switch {
-					case r.Status == Failed:
+					switch r.Status {
+					case Failed:
 						got = append(got, r.Name+": "+r.Message)
 						assert.Equal(t, 1, r.Runs, r.Name)
 						assert.Positive(t, r.Line)

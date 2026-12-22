@@ -49,6 +49,9 @@ type StepTests struct {
 	// groups it is in: the history of a test is found by it, without the
 	// names. Null of a step read before it was kept.
 	PassedNames []byte `xorm:"LONGBLOB 'passed_names'"`
+	// PassedNamesCut tells that more tests, or groups, passed than
+	// PassedNames has: one it does not have may have passed.
+	PassedNamesCut bool `xorm:"'passed_names_cut'"`
 	// Truncated tells that the log had more tests than were kept.
 	Truncated bool `xorm:"'truncated'"`
 	// PassedUnlisted tells that the log does not list all the tests that

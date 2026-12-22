@@ -223,3 +223,43 @@ func TestKeptPassedNames(t *testing.T) {
 	assert.Equal(t, want, tests[0].PassedNames)
 	assert.NotNil(t, tests[1].PassedNames, "none passed: known, not null")
 }
+
+// The names kept are bounded, whatever the names are, and tell that they
+// were cut; the history of a test they do not have is unknown.
+func TestPassedNamesBounded(t *testing.T) {
+	p := newPassedNames(testparse.GoTest)
+	p.add("ci/a.TestA" + strings.Repeat("/", 100_000))
+	assert.Len(t, p.hashes, 2*8, "the test and its one group: empty names are none")
+	assert.False(t, p.cut)
+
+	p = newPassedNames(testparse.GoTest)
+	p.add("ci/a.TestA" + strings.Repeat("/x", 100_000))
+	assert.Len(t, p.hashes, (1+maxGroups)*8)
+	assert.True(t, p.cut)
+
+	p = newPassedNames(testparse.GoTest)
+	for i := range 1_000_000 {
+		p.add(fmt.Sprintf("ci/a.TestA/%d/x", i))
+	}
+	assert.Len(t, p.hashes, maxPassedNamesBytes)
+	assert.LessOrEqual(t, cap(p.hashes), 2*maxPassedNamesBytes)
+	assert.Len(t, p.seen, maxPassedNamesBytes/8)
+	assert.True(t, p.cut)
+
+	s, step := setup(t, model.StatusSuccess, "")
+	require.NoError(t, s.StepTestsSave(t.Context(), step.ID, []*model.StepTests{{
+		PipelineID: step.PipelineID, RepoID: 1, Framework: testparse.GoTest, PassedNames: p.hashes, PassedNamesCut: p.cut,
+	}}, nil))
+	saved, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, saved, 1)
+	assert.True(t, saved[0].PassedNamesCut)
+	for name, status := range map[string]model.TestStatus{"ci/a.TestA/0/x": model.TestPassed, "ci/a.TestA/999999/x": model.TestUnknown} {
+		runs, err := s.TestHistory(model.TestHistoryKey{
+			RepoID: 1, StepID: step.ID, StepName: saved[0].StepName, Workflow: saved[0].Workflow, Framework: testparse.GoTest, Name: name,
+		}, 10)
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		assert.Equal(t, status, runs[0].Status, name)
+	}
+}

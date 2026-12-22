@@ -299,3 +299,24 @@ func TestTestHistoryManySubtests(t *testing.T) {
 		assert.Equal(t, 51, r.Line)
 	}
 }
+
+// The most names a step keeps, 1 MiB of them, fit their column; a test they
+// were cut before is unknown.
+func TestTestHistoryNamesCut(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.StepTests), new(model.TestResult))
+	defer closer()
+	_, err := store.engine.Insert(&model.Pipeline{ID: 1, RepoID: 7, Number: 1}, &model.Step{ID: 1, PipelineID: 1, PPID: 1, PID: 2, UUID: "s1", Name: "unit"})
+	require.NoError(t, err)
+	var names []byte
+	for i := range 1 << 17 {
+		names = append(names, model.TestNameHash(fmt.Sprint("ci/a.Test", i))...)
+	}
+	require.NoError(t, store.StepTestsSave(t.Context(), 1,
+		[]*model.StepTests{{PipelineID: 1, RepoID: 7, Framework: "gotest", PassedNames: names, PassedNamesCut: true}}, nil))
+	for name, want := range map[string]model.TestStatus{"ci/a.Test0": model.TestPassed, "ci/a.Test131071": model.TestPassed, "ci/a.Test131072": model.TestUnknown} {
+		runs, err := store.TestHistory(model.TestHistoryKey{RepoID: 7, StepID: 1, StepName: "unit", Framework: "gotest", Name: name}, 10)
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		assert.Equal(t, want, runs[0].Status, name)
+	}
+}
