@@ -14,7 +14,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { cancelPipeline, fetchLogPage, keys, LOG_PAGE, postHeaders, restartPipeline } from './client';
+import { api, cancelPipeline, fetchLogPage, keys, LOG_PAGE, postHeaders, restartPipeline } from './client';
 import { pipelineIdOf } from './resolve';
 import { qs } from './client';
 import type { LogWindow, Pipeline, PipelinePage } from './types';
@@ -223,5 +223,26 @@ describe('restart and cancel: the CSRF header', () => {
   it('postHeaders: csrf and key only when there are some', () => {
     expect(postHeaders(undefined)).toEqual({ Accept: 'application/json', 'Content-Type': 'application/json' });
     expect(postHeaders('t', 'k')).toMatchObject({ 'X-CSRF-TOKEN': 't', 'Idempotency-Key': 'k' });
+  });
+});
+
+describe('the event an answer is as of', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answers = (body: unknown, headers: Record<string, string> = {}) =>
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(body), { headers })));
+
+  it('is the header’s: the body of one that did not change is that kept from before', async () => {
+    answers({ items: [], counts: {}, event_id: 10 }, { 'X-Stratim-Event-ID': '12' });
+    expect((await api.pulls({ repo: [] })).event_id).toBe(12);
+    expect((await api.heads({})).event_id).toBe(12);
+    expect((await api.pull('o/r', 1)).event_id).toBe(12);
+    expect((await api.pipelines({ repo: [] })).event_id).toBe(12);
+  });
+
+  it('is the body’s when there is none, and is put in no other answer', async () => {
+    answers({ items: [], counts: {}, event_id: 10 });
+    expect((await api.pulls({ repo: [] })).event_id).toBe(10);
+    answers({ items: [] }, { 'X-Stratim-Event-ID': '12' });
+    expect(await api.pulls({ repo: [] })).toEqual({ items: [] });
   });
 });

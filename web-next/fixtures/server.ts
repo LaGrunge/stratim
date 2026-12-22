@@ -22,16 +22,18 @@
 //
 // Options in the environment: PORT, LIVE_TICK_MS (how often the live pipeline
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
-// POST /__fixture/reset starts again; POST /__fixture/create?repo= adds a
+// POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
 // access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
 // pull requests (200 in all) until a reset; POST /__fixture/merge?number=
-// merges one, with its event; POST /__fixture/stats?mode= sets
+// merges one, with its event, and POST /__fixture/touch?number= sends the
+// event alone; POST /__fixture/stats?mode= sets
 // how far the statistics are counted, or makes them fail, and
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
 // (403).
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -350,6 +352,17 @@ function send(
   body: unknown,
   headers: Record<string, string> = {},
 ) {
+  const asOf = (body as { event_id?: number } | null)?.event_id;
+  if (asOf !== undefined && status === 200 && req.method === 'GET') {
+    // as the server: the tag does not change with the event, which the header tells with a 304 too
+    const same = JSON.stringify(body, (k, v: unknown) => (k === 'event_id' || k === 'eta_s' ? undefined : v));
+    const tag = `W/"${createHash('sha1').update(same).digest('hex')}"`;
+    headers = { ETag: tag, 'X-Stratim-Event-ID': String(asOf), ...headers };
+    if (req.headers['if-none-match'] === tag) {
+      res.writeHead(304, { 'Cache-Control': 'private, no-cache', ...headers }).end();
+      return;
+    }
+  }
   let data: Buffer = Buffer.from(JSON.stringify(withAvatars(req, body)));
   const h: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
@@ -986,6 +999,7 @@ createServer((req, res) => {
   const u = new URL(req.url ?? '/', 'http://fixture');
   if (u.pathname === '/__fixture/reset' && req.method === 'POST') {
     init();
+    if (u.searchParams.get('live') === '0') clearInterval(liveTimer);
     res.writeHead(204).end();
     return;
   }
@@ -1007,6 +1021,11 @@ createServer((req, res) => {
     const number = Number(u.searchParams.get('number'));
     endPull(number);
     pullEvent(number, 'merged');
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/touch' && req.method === 'POST') {
+    pullEvent(Number(u.searchParams.get('number')), 'open');
     res.writeHead(204).end();
     return;
   }

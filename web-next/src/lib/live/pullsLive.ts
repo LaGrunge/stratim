@@ -17,7 +17,8 @@
 // those newer than what it tells of the pull requests they concern, and is
 // asked for these until its answer is as of them. They are read alone, by
 // number and with the list's own query, and put in their places; one no longer
-// told is not open. The answer has the counts of the whole scope with it. A
+// told is not open. The answer has the counts of the whole scope with it. When
+// a read of the whole list failed, that is read again first, events or not. A
 // list nobody looks at is marked stale, and held to the same once one does.
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { keys, type PullsQuery } from '../api/client';
@@ -35,9 +36,7 @@ export interface PullsLiveDeps {
 
 /** More than these at once are read with their whole list. */
 const MAX_NUMBERS = 50;
-/** The latest events remembered. A list behind by more is right again with its next whole read. */
-const MAX_EVENTS = 500;
-/** Each answer from before the events doubles the wait for the next read, up to this. */
+/** Each read that brings a list no further doubles the wait for the next one, up to this. */
 const MAX_WAIT_MS = 10_000;
 
 const rank = (p: PullView) => {
@@ -67,78 +66,113 @@ export function createPullsLive({ qc, fetchSome, ...o }: PullsLiveDeps) {
   const setTimer = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const { batchMs = 250, spacingMs = 1000 } = o;
   const cache = qc.getQueryCache();
-  let latest: PipelineEvent[] = [];
-  /** The lists that wait for their next read, by hash. */
-  const waiting = new Set<string>();
+  /** The newest event of each pull request, by its repository and number. */
+  const latest = new Map<string, PipelineEvent>();
+  /**
+   * The lists that are read, by hash: the reads in a row that brought them no
+   * further, what the last asked for and when it was in (0 while it is not),
+   * and the timer that counts.
+   */
+  const waiting = new Map<string, { tries: number; asked: readonly number[]; readAt: number; timer: number }>();
+
+  /** The event the list is as of, for a pull request. */
+  const upTo = (query: Query, n: number) => {
+    const list = query.state.data as PullList | undefined;
+    return list ? Math.max(list.event_id, list.live?.upTo[n] ?? 0) : 0;
+  };
 
   /** The pull requests of which the list is behind the events. */
-  function behind({ queryKey, state }: Query): number[] {
-    const list = state.data as PullList | undefined;
+  function behind(query: Query): number[] {
+    const list = query.state.data as PullList | undefined;
     if (!list) return [];
-    const { repo } = queryKey[1] as PullsQuery;
+    const { repo } = query.queryKey[1] as PullsQuery;
     const repos = new Set(list.items.map((p) => p.repo_id));
     const numbers = new Set<number>();
-    for (const ev of latest) {
+    for (const ev of latest.values()) {
       // also one the list does not have: it may be new, and the counts are of all
-      const n = ev.pull;
-      if (!n || ev.id <= Math.max(list.event_id, list.live?.upTo[n] ?? 0)) continue;
+      const n = ev.pull!;
+      if (ev.id <= upTo(query, n)) continue;
       // no repository named: the user's own, all of the scope; a long name is cut
       if (!repo?.length || repo.includes(ev.repo) || repos.has(ev.repo_id) || ev.truncated) numbers.add(n);
     }
     return [...numbers];
   }
 
-  const reading = (query: Query) => query.state.fetchStatus === 'fetching';
+  const reading = (query: Query) => query.state.fetchStatus !== 'idle';
+  /** The last read of the whole list failed, or was asked for and did not come: rows do not make up for it. */
+  const lost = ({ state }: Query) => state.data !== undefined && (state.isInvalidated || state.status === 'error');
 
   async function read(query: Query, numbers: number[]) {
     const whole = () => qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
-    if (numbers.length > MAX_NUMBERS) return whole();
+    if (lost(query) || numbers.length > MAX_NUMBERS) return whole();
     const told = await fetchSome({ ...(query.queryKey[1] as PullsQuery), number: numbers }).catch(() => undefined);
     const list = query.state.data as PullList | undefined;
     // a whole list that came meanwhile may be newer, one under way will be looked at
     if (!list || reading(query) || (told && told.event_id < list.event_id)) return;
     // the rows of a repository that is told again, or no longer, are not among these
-    if (!told || troubles(told) !== troubles(list)) return whole();
+    if (!told || lost(query) || troubles(told) !== troubles(list)) return whole();
     // when the whole list was last read stays
     qc.setQueryData<PullList>(query.queryKey, merged(list, numbers, told), { updatedAt: query.state.dataUpdatedAt });
   }
 
-  /** Reads what the list is behind of, after ms, until it is not. */
-  function follow(query: Query, ms: number, tries = 0) {
-    const hash = query.queryHash;
-    if (waiting.has(hash) || !query.isActive() || !behind(query).length) return;
-    waiting.add(hash);
+  const lacks = (query: Query) => query.isActive() && !reading(query) && (lost(query) || behind(query).length > 0);
+
+  /** Reads what the list lacks, after ms, until it lacks nothing. */
+  function follow(query: Query, ms: number) {
+    if (waiting.has(query.queryHash) || !lacks(query)) return;
+    waiting.set(query.queryHash, { tries: 0, asked: [], readAt: 0, timer: 0 });
+    next(query, ms);
+  }
+
+  function next(query: Query, ms: number) {
+    const w = waiting.get(query.queryHash)!;
+    const timer = ++w.timer;
     setTimer(() => {
-      void (async () => {
-        const numbers = query.isActive() && !reading(query) ? behind(query) : [];
-        if (numbers.length) await read(query, numbers);
-        const left = numbers.length > 0 && behind(query).some((n) => numbers.includes(n));
-        const again = left ? tries + 1 : 0;
-        setTimer(
-          () => {
-            waiting.delete(hash);
-            // a read of the whole list under way may be of before: once it is in
-            if (!reading(query)) follow(query, 0, again);
-          },
-          Math.min(spacingMs * 2 ** Math.max(0, again - 1), MAX_WAIT_MS),
-        );
-      })();
+      if (w.timer === timer) void step(query);
     }, ms);
+  }
+
+  async function step(query: Query) {
+    // a read of the whole list under way may be of before: once it is in
+    if (!lacks(query)) return void waiting.delete(query.queryHash);
+    const w = waiting.get(query.queryHash)!;
+    const numbers = behind(query);
+    const was = numbers.map((n) => upTo(query, n));
+    w.readAt = 0;
+    await read(query, numbers);
+    const further = !numbers.length || numbers.some((n, i) => upTo(query, n) > was[i]!);
+    w.tries = further && !lost(query) ? 0 : w.tries + 1;
+    w.asked = numbers;
+    w.readAt = Date.now();
+    next(query, Math.min(spacingMs * 2 ** Math.max(0, w.tries - 1), MAX_WAIT_MS));
+  }
+
+  /** What was not asked for yet does not wait for what the answers stay behind of. */
+  function hurry(query: Query) {
+    const w = waiting.get(query.queryHash);
+    if (!w?.readAt || w.tries < 2 || lost(query) || behind(query).every((n) => w.asked.includes(n))) return;
+    w.tries = 0;
+    next(query, Math.max(0, w.readAt + spacingMs - Date.now()));
   }
 
   // a list that was just opened, or read as a whole, may be behind too
   cache.subscribe((e) => {
     if (e.query.queryKey[0] !== keys.allPulls[0]) return;
     const came = e.type === 'updated' && (e.action.type === 'success' || e.action.type === 'error');
-    if ((came || e.type === 'observerAdded') && !reading(e.query)) follow(e.query, batchMs);
+    if (came || e.type === 'observerAdded') follow(e.query, batchMs);
   });
 
   return {
     apply(evs: readonly PipelineEvent[]) {
-      latest = latest.concat(evs).slice(-MAX_EVENTS);
+      for (const ev of evs) {
+        const key = ev.repo_id + '/' + ev.pull;
+        if (ev.pull && ev.id > (latest.get(key)?.id ?? 0)) latest.set(key, ev);
+      }
       for (const query of cache.findAll({ queryKey: keys.allPulls })) {
-        if (query.isActive()) follow(query, batchMs);
-        else if (!query.state.isInvalidated && behind(query).length) query.invalidate();
+        if (query.isActive()) {
+          hurry(query);
+          follow(query, batchMs);
+        } else if (!query.state.isInvalidated && behind(query).length) query.invalidate();
       }
     },
   };

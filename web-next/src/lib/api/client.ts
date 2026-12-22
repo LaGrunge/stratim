@@ -99,7 +99,12 @@ async function answer<T>(res: Response): Promise<T> {
     }
     throw new HttpError(res.status, code, message);
   }
-  return (await res.json()) as T;
+  const body = (await res.json()) as T;
+  // of an answer that did not change (304) the browser gives the body it kept:
+  // only the header tells the event it is as of now
+  const asOf = Number(res.headers.get('X-Stratim-Event-ID'));
+  if (asOf && body && typeof body === 'object' && 'event_id' in body) body.event_id = asOf;
+  return body;
 }
 
 /**
