@@ -20,7 +20,7 @@ import { statsReport, statsSteps, type StatsMode } from '../../../fixtures/stats
 import { REPO, REPO_ID } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
 import { keys } from '../../lib/api/client';
-import { readStats, reposShown } from '../../lib/model/stats';
+import { readStats } from '../../lib/model/stats';
 import type { StatsReport } from '../../lib/api/generated';
 import type { StatsSearch } from '../../lib/model/statsQuery';
 import { HOW } from './How';
@@ -208,10 +208,4 @@ describe('StatsView', () => {
 it('every hint has a title and tells what it counts', () => {
   for (const of of Object.values(HOW)) expect(of(28).length).toBeGreaterThanOrEqual(3);
   expect(HOW.pulls(56)[1]).toContain('56 days');
-});
-
-it('the repositories on the button', () => {
-  expect(reposShown([])).toBe('mine');
-  expect(reposShown([STR_REPO, REPO])).toBe('str + col');
-  expect(reposShown(['a/a', 'a/b', 'a/c', 'a/d'])).toBe('4 repositories');
 });

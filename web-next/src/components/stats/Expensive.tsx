@@ -20,7 +20,8 @@ import { splitTicket } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import { count, hours } from '../../lib/format';
 import { useMore } from '../../lib/focus';
-import { daysSaid, type PullStats, type Stats } from '../../lib/model/stats';
+import type { PullStats, Stats } from '../../lib/model/stats';
+import { daysSaid } from '../../lib/model/weeks';
 import { RepoTag } from '../RepoTag';
 import { How } from './How';
 

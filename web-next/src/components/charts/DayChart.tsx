@@ -14,11 +14,13 @@
 
 // A value by day: a bar a day in weeks of seven, each week with its sum. A
 // part of every bar can be hatched at its top; with a part told apart that
-// one stands on the axis and the rest above it.
+// one stands on the axis and the rest above it. Without an axis it is a low
+// chart, the sums under its weeks.
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { withModifier } from '../../lib/focus';
-import { dayName, weekday } from '../../lib/format';
-import { WEEK, weeksOf } from '../../lib/model/weeks';
+import { dayName, dayTitle } from '../../lib/format';
+import { WEEK, weeksOf, type Gap, type Week } from '../../lib/model/weeks';
+import { Tip } from './Tip';
 import './charts.css';
 
 export interface Series {
@@ -31,15 +33,18 @@ export interface DayChartProps {
   dates: readonly string[];
   /** the first day counted in full: those before are not drawn */
   counted: number;
+  /** why a day after it has no numbers either; not told of one that has */
+  gap?: (d: number) => Gap | undefined;
   whole: Series;
   /** the part of the whole at the top of each bar */
-  hatched: Series;
+  hatched?: Series;
   /** the part told apart */
   part?: Series & { hatched: boolean };
   /** what the hint of a day tells besides */
   also?: Series;
   format: (v: number) => string;
-  axis: Axis;
+  /** none: a low chart that has only its sums */
+  axis?: Axis;
 }
 
 export interface Axis {
@@ -49,11 +54,12 @@ export interface Axis {
   label: (v: number) => string;
 }
 
-const H = 176;
-const LEFT = 34;
-const TOP = 28;
+/** Its measures: with an axis, and low. */
+const TALL = { left: 34, top: 28, plot: 122, bar: 24 };
+const LOW = { left: 0, top: 0, plot: 58, bar: 18 };
 const BOTTOM = 26;
-const PLOT = H - TOP - BOTTOM;
+/** The least top of a low chart: one a day is no peak. */
+const LOW_TOP = 4;
 
 /** The top of the axis: the least round number of units over the highest day that halves well. */
 export function axisTop(max: number, { unit, least }: Pick<Axis, 'unit' | 'least'>): number {
@@ -68,12 +74,14 @@ function bar(x: number, foot: number, w: number, h: number, r: number): string {
 }
 
 /** The lines of a day: the whole, the part, and what is told besides. */
-const linesOf = ({ whole, hatched, part, also, format }: DayChartProps, d: number): [string, string][] => [
-  [whole.name, format(whole.values[d] ?? 0)],
-  [(part ?? hatched).name, format((part ?? hatched).values[d] ?? 0)],
-  ...(also ? [[also.name, String(also.values[d] ?? 0)] as [string, string]] : []),
-];
-const dayTitle = (date: string) => `${weekday(date)}, ${dayName(date)}`;
+const linesOf = ({ whole, hatched, part, also, format }: DayChartProps, d: number): [string, string][] => {
+  const told = part ?? hatched;
+  const lines: [string, string][] = [[whole.name, format(whole.values[d] ?? 0)]];
+  if (told) lines.push([told.name, format(told.values[d] ?? 0)]);
+  if (also) lines.push([also.name, String(also.values[d] ?? 0)]);
+  return lines;
+};
+const daysOf = (from: string, to: string) => `${dayName(from)} – ${dayName(to)}`;
 
 export function DayChart(p: DayChartProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -113,7 +121,16 @@ export function DayChart(p: DayChartProps) {
       onPointerLeave={() => setTip(undefined)}
     >
       <Bars {...p} width={width} on={tip?.keys ? tip.d : undefined} />
-      {tip && tip.d < n && <Tip {...p} {...tip} />}
+      {tip && tip.d < n && (
+        <Tip
+          x={tip.x}
+          y={tip.y}
+          head={dayTitle(p.dates[tip.d]!)}
+          lines={gapOf(p, tip.d) ? undefined : linesOf(p, tip.d)}
+        >
+          {capital(gapOf(p, tip.d)?.words)}
+        </Tip>
+      )}
       <span className="vh" role="status">
         {tip?.keys && tip.d < n && dayWords(p, tip.d)}
       </span>
@@ -122,17 +139,22 @@ export function DayChart(p: DayChartProps) {
   );
 }
 
+/** Why a day has no numbers, if it has none. */
+const gapOf = (p: Pick<DayChartProps, 'counted' | 'gap'>, d: number): Gap | undefined =>
+  d < p.counted ? { words: 'not counted in full' } : p.gap?.(d);
+const capital = (s: string | undefined) => s && s[0]!.toUpperCase() + s.slice(1);
+
 const dayWords = (p: DayChartProps, d: number) =>
   `${dayTitle(p.dates[d]!)}: ` +
-  (d < p.counted
-    ? 'not counted in full'
-    : linesOf(p, d)
-        .map(([name, v]) => `${name} ${v}`)
-        .join(', '));
+  (gapOf(p, d)?.words ??
+    linesOf(p, d)
+      .map(([name, v]) => `${name} ${v}`)
+      .join(', '));
 
 const Bars = memo(function Bars({
   dates,
   counted,
+  gap: gapFor,
   whole,
   hatched,
   part,
@@ -143,15 +165,27 @@ const Bars = memo(function Bars({
 }: DayChartProps & { width: number; on?: number }) {
   const hatch = 'hatch' + useId().replace(/\W/g, '');
   const n = dates.length;
-  const weeks = useMemo(() => weeksOf(part?.values ?? whole.values, counted), [part?.values, whole.values, counted]);
+  const { left: LEFT, top: TOP, plot: PLOT, bar: BAR } = axis ? TALL : LOW;
+  const H = TOP + PLOT + BOTTOM;
+  const weeks = useMemo(
+    () =>
+      weeksOf(part?.values ?? whole.values, counted).map((k) => {
+        // a week has a sum when a day of it has a number
+        const from = k.first + WEEK - k.days;
+        const some = !gapFor || Array.from({ length: k.days }, (_, i) => from + i).some((d) => !gapFor(d));
+        return some ? k : { ...k, days: 0, sum: 0 };
+      }),
+    [part?.values, whole.values, counted, gapFor],
+  );
   // more weeks stand closer, and under each only its first day
   const many = weeks.length > 4;
   const gap = many ? 12 : 22;
   const slot = (width - LEFT - gap * (weeks.length - 1)) / n;
-  const w = Math.max(1, Math.min(24, slot - 2));
+  const w = Math.max(1, Math.min(BAR, slot - 2));
   const left = (d: number) => LEFT + d * slot + Math.floor(d / WEEK) * gap;
   const inset = (slot - w) / 2;
-  const top = axisTop(Math.max(...whole.values.slice(counted), 1), axis);
+  const most = Math.max(...whole.values.slice(counted), 1);
+  const top = axis ? axisTop(most, axis) : Math.max(most, LOW_TOP);
   const px = (v: number) => (PLOT * v) / top;
   const foot = TOP + PLOT;
   const last = n - WEEK;
@@ -162,49 +196,42 @@ const Bars = memo(function Bars({
           <rect width="1.5" height="4" fill="var(--ink2)" />
         </pattern>
       </defs>
-      {[0, top / 2, top].map((v) => (
-        <g key={v}>
-          <line className="gl" x1={LEFT} x2={width} y1={foot - px(v)} y2={foot - px(v)} />
-          <text x={LEFT - 10} y={foot - px(v) + 4} textAnchor="end">
-            {axis.label(v)}
-          </text>
-        </g>
-      ))}
-      {weeks.map((k) => {
-        const x = left(k.first) + inset;
-        const words =
-          k.days === WEEK ? (k.first === last && !many ? 'last 7 days' : '') : k.days ? `in ${k.days}d` : '';
-        return (
-          <g key={k.first}>
-            <text className="w" x={x} y="14">
-              {k.days ? <tspan>{format(k.sum)}</tspan> : 'not counted'}
-              {words && ' ' + words}
-            </text>
-            <text x={x} y={H - 6}>
-              {dayName(dates[k.first]!)}
-              {!many && ` – ${dayName(dates[k.first + WEEK - 1]!)}`}
+      {axis &&
+        [0, top / 2, top].map((v) => (
+          <g key={v}>
+            <line className="gl" x1={LEFT} x2={width} y1={foot - px(v)} y2={foot - px(v)} />
+            <text x={LEFT - 10} y={foot - px(v) + 4} textAnchor="end">
+              {axis.label(v)}
             </text>
           </g>
+        ))}
+      {weeks.map((k) => {
+        const at = { dates, week: k, last: k.first === last, format };
+        return axis ? (
+          <Over key={k.first} {...at} x={left(k.first) + inset} foot={H - 6} many={many} />
+        ) : (
+          <Under key={k.first} {...at} x={left(k.first)} room={slot * WEEK} foot={foot} />
         );
       })}
       {dates.map((date, d) => {
+        const none = gapOf({ counted, gap: gapFor }, d);
         const at: BarProps = {
           x: left(d) + inset,
           w,
           foot,
-          whole: d >= counted ? px(whole.values[d] ?? 0) : 0,
+          whole: !none ? px(whole.values[d] ?? 0) : 0,
           now: d >= last ? 'now' : 'past',
           hatch: `url(#${hatch})`,
         };
         return (
           <g key={date} className={'dy' + (d === on ? ' on' : '')} data-d={d}>
             <rect className="hit" x={left(d)} y={TOP} width={slot} height={PLOT} />
-            {d < counted ? (
-              <rect className="none" x={at.x} y={foot - 3} width={w} height={3} rx={1} />
+            {none ? (
+              !none.idle && <rect className="none" x={at.x} y={foot - 3} width={w} height={3} rx={1} />
             ) : part ? (
               <Parted {...at} part={px(part.values[d] ?? 0)} hatched={part.hatched} />
             ) : (
-              <Whole {...at} hatched={px(hatched.values[d] ?? 0)} />
+              <Whole {...at} hatched={px(hatched?.values[d] ?? 0)} />
             )}
           </g>
         );
@@ -212,6 +239,54 @@ const Bars = memo(function Bars({
     </svg>
   );
 });
+
+interface CaptionProps {
+  dates: readonly string[];
+  week: Week;
+  /** the last week of all */
+  last: boolean;
+  format: (v: number) => string;
+  x: number;
+  foot: number;
+}
+const ofDays = (k: Week) => (k.days && k.days < WEEK ? `in ${k.days}d` : '');
+
+/** The sum of a week over it, and its days under it: with an axis. */
+function Over({ dates, week: k, last, format, x, foot, many }: CaptionProps & { many: boolean }) {
+  const words = ofDays(k) || (k.days && last && !many ? 'last 7 days' : '');
+  return (
+    <g>
+      <text className="w" x={x} y="14">
+        {k.days ? <tspan>{format(k.sum)}</tspan> : 'not counted'}
+        {words && ' ' + words}
+      </text>
+      <text x={x} y={foot}>
+        {many ? dayName(dates[k.first]!) : daysOf(dates[k.first]!, dates[k.first + WEEK - 1]!)}
+      </text>
+    </g>
+  );
+}
+
+/** The sum of a week under it: of a narrow week no more than that; of the last one, that it is. */
+function Under({ dates, week: k, last, format, x, foot, room }: CaptionProps & { room: number }) {
+  const from = dates[k.first]!;
+  const words =
+    ofDays(k) ||
+    (last ? 'last 7 days' : room > 125 ? daysOf(from, dates[k.first + WEEK - 1]!) : 'from ' + dayName(from));
+  return (
+    <g>
+      <line className="gl" x1={x} x2={x + room} y1={foot + 0.5} y2={foot + 0.5} />
+      <text className="w" x={x} y={foot + BOTTOM - 6}>
+        {k.days ? <tspan>{format(k.sum)}</tspan> : '–'}
+        {k.days > 0 && room > 100 && (
+          <tspan className="of" dx="7">
+            {words}
+          </tspan>
+        )}
+      </text>
+    </g>
+  );
+}
 
 interface BarProps {
   x: number;
@@ -257,24 +332,6 @@ function Parted({ x, w, foot, whole, part, hatched, now, hatch }: BarProps & { p
   );
 }
 
-function Tip({ d, x, y, ...p }: DayChartProps & { d: number; x: number; y: number }) {
-  return (
-    <div className="dc-tip" aria-hidden="true" style={{ left: Math.min(window.innerWidth - 250, x + 14), top: y + 14 }}>
-      <div className="hd">{dayTitle(p.dates[d]!)}</div>
-      {d < p.counted ? (
-        <div>Not counted in full</div>
-      ) : (
-        linesOf(p, d).map(([name, v]) => (
-          <div key={name}>
-            <span className="nm">{name}</span>
-            <b>{v}</b>
-          </div>
-        ))
-      )}
-    </div>
-  );
-}
-
 /** The same numbers for a screen reader. */
 const DayTable = memo(function DayTable(p: DayChartProps) {
   const heads = linesOf(p, 0).map(([name]) => name);
@@ -295,8 +352,8 @@ const DayTable = memo(function DayTable(p: DayChartProps) {
           {p.dates.map((date, d) => (
             <tr key={date}>
               <th>{dayName(date)}</th>
-              {d < p.counted ? (
-                <td colSpan={heads.length}>not counted in full</td>
+              {gapOf(p, d) ? (
+                <td colSpan={heads.length}>{gapOf(p, d)?.words}</td>
               ) : (
                 linesOf(p, d).map(([name, v]) => <td key={name}>{v}</td>)
               )}

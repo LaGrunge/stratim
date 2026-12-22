@@ -15,7 +15,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { askedRepos, loadKept } from '../lib/routeData';
-import { isOutside, validatePullsSearch } from '../lib/model/pullList';
+import { isOutside, validatePullsSearch } from '../lib/model/pullsSearch';
 import { PullsPage } from '../components/pulls/PullsPage';
 
 // The open pull requests of everybody (v0, CI only); every filter in the URL.

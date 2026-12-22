@@ -17,7 +17,7 @@ import { environmentManager, QueryClient, QueryObserver } from '@tanstack/react-
 import { keys, pullsEvery, pullsLeft } from '../api/client';
 import type { PipelineEvent } from '../api/types';
 import { event } from '../testing';
-import { createPullsLive } from './pulls';
+import { createPullsLive } from './pullsLive';
 import { createRollupLive } from './rollups';
 
 const detail = (repo: string, ...ids: number[]) => ({
@@ -128,7 +128,7 @@ it('that minute is from the last whole read, however many rows were put in since
   }
 });
 
-it('leaves the lists to pulls.ts, also with none on the screen; reads them whole when it does not load', async () => {
+it('leaves the lists to pullsLive.ts, also with none on the screen; reads them whole when it does not load', async () => {
   const qc = new QueryClient();
   const list = { items: [], counts: {}, event_id: 1 };
   const [shown, other] = [keys.pulls({ repo: ['o/r'] }), keys.pulls({ repo: ['o/r'], author: 'me' })];

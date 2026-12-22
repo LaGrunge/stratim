@@ -22,7 +22,16 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function dayName(date: string): string {
   return `${MONTHS[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`;
 }
+/** Whether it is a day there is, as YYYY-MM-DD: 2026-02-30 is not. */
+export function isDay(s: string): boolean {
+  const at = /^\d{4}-\d\d-\d\d$/.test(s) ? Date.parse(s + 'T00:00:00Z') : NaN;
+  return Number.isFinite(at) && new Date(at).toISOString().startsWith(s);
+}
+
 export const weekday = (date: string) => WEEKDAYS[new Date(date).getUTCDay()]!;
+
+/** Mon, Dec 22 */
+export const dayTitle = (date: string) => `${weekday(date)}, ${dayName(date)}`;
 
 /** Agent time: 168h, 9.4h, 12m */
 export function hours(s: number): string {

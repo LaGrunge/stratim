@@ -111,6 +111,8 @@ export interface PipelinePage {
 export interface PipelinesQuery {
   repo: string[];
   branch?: string;
+  /** a part of the name of the branch, whatever its case; of a pull request, of the one it is from */
+  branch_contains?: string;
   status?: string[];
   event?: string[];
   author?: string;
@@ -267,7 +269,7 @@ export type PullList = Req<Omit<G.PullList, 'items' | 'counts' | 'errors'>, 'eve
   errors?: Req<G.RepoError, 'repo' | 'code'>[];
   /**
    * Not of the server: when rows were last read alone since the whole list was,
-   * and the event the answer was as of, by number (live/pulls.ts).
+   * and the event the answer was as of, by number (live/pullsLive.ts).
    */
   live?: { at: number; upTo: Record<number, number> };
 };

@@ -17,6 +17,7 @@
 // appended there for the perf workflow (scripts/perf-ui.sh), which gates the
 // median of its runs on gate and compares it with main's.
 import { appendFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
 
 /**
  * The gate of the budgets of about 100 ms with the CPU 4× slower, until U4b
@@ -32,4 +33,17 @@ export function report(name: string, value: number, limit: number, unit = 'ms', 
   console.log(`BUDGET ${name} ${value.toFixed(1)}${unit} (budget ${limit}${unit})`);
   const out = process.env.BUDGETS_OUT;
   if (out) appendFileSync(out, JSON.stringify({ name, value, unit, budget: gate }) + '\n');
+}
+
+/** The startTime of the last mark of the name, waiting for it. */
+export async function markAt(page: Page, name: string): Promise<number> {
+  const h = await page.waitForFunction(
+    (n) => {
+      const all = performance.getEntriesByName(n, 'mark');
+      return all.length ? all[all.length - 1]!.startTime : null;
+    },
+    name,
+    { timeout: 20_000 },
+  );
+  return (await h.jsonValue()) as number;
 }

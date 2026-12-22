@@ -20,7 +20,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
 import { isBuilt, NAV } from './Shell';
 import { useScope } from '../../lib/scope';
-import { repoTag } from '../../lib/model/pipeline';
+import { repoTag } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import './JumpTo.css';
 

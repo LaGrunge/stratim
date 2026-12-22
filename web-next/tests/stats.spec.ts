@@ -64,7 +64,7 @@ test('the table for a screen reader shows nothing on the page, its caption neith
 });
 
 test('the cuts, the period and the repositories live in the URL', async ({ page }) => {
-  await page.goto('/stats');
+  await page.goto('/stats?repo=' + COL);
   await page.getByRole('radio', { name: 'Superseded' }).click();
   await page.getByRole('radio', { name: 'Event' }).click();
   await expect(row(page, 'pull_request')).toBeVisible();
@@ -72,9 +72,7 @@ test('the cuts, the period and the repositories live in the URL', async ({ page 
   await page.locator('[data-filter=last]').click();
   await page.getByRole('menuitemradio', { name: /84 days/ }).click();
   await expect(page.locator('g.dy')).toHaveCount(84);
-  await page.locator('[data-filter=repo]').click();
-  await page.getByRole('menuitemcheckbox', { name: COL }).click();
-  await expect(page.locator('[data-filter=repo]')).toContainText('col');
+  await expect(page.locator('.fb-only')).toHaveText('Only mariadb-columnstore-engine');
   await expect(page.locator('[data-measure=verdict] .ml')).toHaveCount(1);
   const u = new URL(page.url());
   expect(Object.fromEntries(u.searchParams)).toEqual({ days: '84', repo: COL, by: 'event', mode: 'superseded' });
@@ -197,43 +195,26 @@ test('a kept report is read again on opening; a read that failed is told beside 
   await expect.poll(reads).toBe(2);
   await mode(page, 'error');
   await page.reload();
-  await expect(page.getByTestId('stats-stale')).toContainText('the store does not answer');
+  await expect(page.getByTestId('report-stale')).toContainText('the store does not answer');
   await expect(page.locator('g.dy')).toHaveCount(28);
   await mode(page, 'whole');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByTestId('stats-stale')).toHaveCount(0);
+  await expect(page.getByTestId('report-stale')).toHaveCount(0);
   await expect(page.locator('.st-body')).toBeFocused();
 });
 
-test('repositories chosen one after another are asked for once', async ({ page }) => {
-  await page.goto('/stats');
-  await expect(page.getByTestId('answer')).toBeVisible();
-  const asked: string[] = [];
-  page.on('request', (r) => r.url().includes('/api/v2/stats?') && asked.push(r.url()));
-  await page.locator('[data-filter=repo]').click();
-  await page.getByRole('menuitemcheckbox', { name: COL }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'LaGrunge/stratim' }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'LaGrunge/stratim' }).click();
-  await expect(page.getByRole('menuitemcheckbox', { name: COL })).toHaveAttribute('aria-checked', 'true');
-  // closing does not wait
-  await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(/repo=/);
-  await expect(page.locator('[data-measure=verdict] .ml')).toHaveCount(1);
-  expect(asked.map((u) => new URL(u).searchParams.getAll('repo'))).toEqual([[COL]]);
-});
-
-test('of more repositories than are asked for at once, the menu says so', async ({ page }) => {
-  const cut = page.getByText('the first 20 of your repositories');
+test('of more repositories than are asked for at once, the switcher says so', async ({ page }) => {
+  const cut = page.getByText('My repositories, the 20 newest');
   let n = 21;
   await page.route('**/api/v2/repos*', (route) =>
     route.fulfill({ json: { items: Array.from({ length: n }, (_, i) => ({ id: i + 1, full_name: `o/r${i + 1}` })) } }),
   );
   await page.goto('/stats');
-  await page.locator('[data-filter=repo]').click();
+  await page.locator('button.scope').click();
   await expect(cut).toBeVisible();
   n = 20;
   await page.reload();
-  await page.locator('[data-filter=repo]').click();
+  await page.locator('button.scope').click();
   await expect(page.getByRole('menuitemcheckbox', { name: 'o/r20' })).toBeVisible();
   await expect(cut).toHaveCount(0);
 });
@@ -341,6 +322,13 @@ test('Left and Right go over the days', async ({ page }) => {
   await expect(page.locator('.dc-tip')).toHaveCount(0);
 });
 
+test('a day not counted is told as such at the pointer', async ({ page }) => {
+  await page.request.post('/__fixture/stats?mode=days');
+  await page.goto('/stats');
+  await page.getByTestId('day-chart').locator('[data-d="2"]').hover();
+  await expect(page.locator('.dc-tip')).toContainText('Not counted in full');
+});
+
 test('nothing counted, nothing ran, and a read that failed and is tried again', async ({ page }) => {
   await mode(page, 'none');
   await page.goto('/stats');
@@ -350,7 +338,7 @@ test('nothing counted, nothing ran, and a read that failed and is tried again', 
   await expect(page.getByTestId('stats-empty')).toContainText('these 14 days');
   await mode(page, 'error');
   await page.goto('/stats?days=56');
-  await expect(page.getByTestId('stats-error')).toContainText('the store does not answer');
+  await expect(page.getByTestId('report-error')).toContainText('the store does not answer');
   await mode(page, 'whole');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('g.dy')).toHaveCount(56);

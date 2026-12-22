@@ -145,7 +145,7 @@ function PipelineView({
   const close = useCallback(() => void navigate({ search: {} }), [navigate]);
 
   return (
-    <>
+    <div className="ppl">
       <Header
         p={p}
         owner={owner}
@@ -192,6 +192,6 @@ function PipelineView({
           showWarnings={warnings}
         />
       )}
-    </>
+    </div>
   );
 }

@@ -15,38 +15,7 @@
 // What the pipeline page derives from a summary: status kinds, counts, the
 // groups that need attention and the rows of the navigator tree.
 import type { Cause, Pipeline, PipelineSummary, Status, Step, Workflow } from '../api/types';
-
-/** The look of a status: each has its own glyph shape, not only a color. */
-export type Kind = 'ok' | 'fail' | 'run' | 'pend' | 'skip' | 'killed' | 'flaky' | 'unknown';
-
-/** Kinds of steps that ended: their status no longer changes but by a retry. */
-export const TERMINAL: ReadonlySet<Kind> = new Set<Kind>(['ok', 'fail', 'skip', 'killed', 'flaky']);
-
-export function kindOf(status: Status, attempts?: number): Kind {
-  switch (status) {
-    case 'success':
-      return attempts !== undefined && attempts > 1 ? 'flaky' : 'ok';
-    case 'failure':
-    case 'error':
-    case 'timeout':
-      return 'fail';
-    case 'running':
-      return 'run';
-    case 'killed':
-      return 'killed';
-    case 'skipped':
-    case 'canceled':
-    case 'declined':
-      return 'skip';
-    case 'pending':
-    case 'created':
-    case 'blocked':
-      return 'pend';
-    default:
-      // a status added after this client: shown as the server names it
-      return 'unknown';
-  }
-}
+import { kindOf, TERMINAL, type Kind } from './kind';
 
 export const stepKind = (s: Step): Kind =>
   s.ignored && kindOf(s.status) === 'fail' ? 'ok' : kindOf(s.status, s.attempts);
@@ -432,12 +401,4 @@ export function splitTicket(title: string | undefined): [string, string] {
   const t = title ?? '';
   const m = /^([A-Z][A-Z0-9]+-\d+)[:\s]+(.*)$/.exec(t);
   return m ? [m[1]!, m[2]!] : ['', t];
-}
-
-/** The short tag of a repository: col for ColumnStore, str for Stratim. */
-export function repoTag(repo: string): string {
-  const name = repo.slice(repo.lastIndexOf('/') + 1).toLowerCase();
-  if (name.includes('columnstore')) return 'col';
-  if (name.includes('stratim')) return 'str';
-  return name.slice(0, 3);
 }

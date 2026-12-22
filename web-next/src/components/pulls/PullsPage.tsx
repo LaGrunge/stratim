@@ -30,28 +30,28 @@ import { MAX_REPOS } from '../../lib/model/pipelines';
 import {
   forgeOf,
   isFiltered,
-  isOutside,
   isWhole,
   listNames,
   listTroubles,
   matchPulls,
   orderPulls,
-  PULL_STATES,
   pullItems,
-  repoName,
   SORT_META,
   STATE_META,
   stateCounts,
   type PullItem,
-  type PullSort,
-  type PullsSearch,
-  type PullState,
 } from '../../lib/model/pullList';
+import { isOutside, PULL_STATES, type PullSort, type PullsSearch, type PullState } from '../../lib/model/pullsSearch';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
+import { repoName } from '../../lib/model/kind';
 import { useScope } from '../../lib/scope';
+import { useUrlText } from '../filters/Find';
 import { Glyph, Icon } from '../glyphs';
+import { useSameTagged } from '../RepoTag';
+import { ScreenTitle } from '../Sign';
+import { ShowScope } from '../filters/OnlyRepos';
 import { PullsFilters, SortMenu } from './PullsFilters';
 import { PullsRow } from './PullsRow';
 import './PullsPage.css';
@@ -112,21 +112,13 @@ export function PullsPage() {
     markPainted('pulls:content');
   }, [hasData]);
 
-  // what is typed shows at once; the URL follows it, and leads when it
-  // changes by itself (back, a link)
-  const [text, setText] = useState(search.q ?? '');
-  const written = useRef(search.q ?? '');
-  useEffect(() => {
-    if ((search.q ?? '') === written.current) return;
-    written.current = search.q ?? '';
-    setText(written.current);
-  }, [search.q]);
+  const { text, setText, wrote } = useUrlText(search.q);
   const go = useCallback(
     (next: PullsSearch, replace = false) => {
-      written.current = next.q ?? '';
+      wrote(next.q);
       void navigate({ to: '/pulls', search: next, replace });
     },
-    [navigate],
+    [navigate, wrote],
   );
   const onText = (t: string) => {
     setText(t);
@@ -141,6 +133,7 @@ export function PullsPage() {
   const typed = useDeferredValue(text);
   const sort: PullSort = search.sort ?? 'ci';
   const items = useMemo(() => pullItems(list?.items ?? []), [list]);
+  const names = useSameTagged(list?.items ?? []);
   const scopeItems = useMemo(() => pullItems(inScope?.items ?? []), [inScope]);
   const matched = useMemo(() => matchPulls(items, { ...search, repo: only, q: typed }), [items, search, only, typed]);
   const counts = useMemo(() => stateCounts(matched), [matched]);
@@ -150,7 +143,7 @@ export function PullsPage() {
   return (
     <div className="pulls">
       <div className="phd">
-        <h1>Pull requests</h1>
+        <ScreenTitle icon="pr">Pull requests</ScreenTitle>
         {inScope && (
           <p aria-live="polite">
             <Total items={scopeItems} list={inScope} />
@@ -180,11 +173,12 @@ export function PullsPage() {
         onEscape={clear}
       />
       <Table
-        // another tab, filter or order starts at its top
-        view={[search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
+        // other repositories, another tab, filter or order start at the top
+        view={[repo, search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
         rows={shown}
         readAt={pullsQ.dataUpdatedAt}
         me={me}
+        names={names}
         now={now}
         sort={sort}
         notes={list && <Notes list={list} auto={!repo.length && !outside} />}
@@ -239,6 +233,7 @@ export function PullsPage() {
             <button type="button" className="btn sm" onClick={clear}>
               Clear filters <kbd>esc</kbd>
             </button>
+            <ShowScope repos={search.repo ? [search.repo] : undefined} onChange={() => set({ repo: undefined })} />
           </None>
         ) : (
           <NoneOpen />
@@ -417,7 +412,8 @@ function Skeleton() {
     <div className="sk" aria-hidden="true" data-testid="pulls-loading">
       {[62, 48, 70, 55, 40, 66].map((w, i) => (
         <div key={i} className="rw">
-          <i style={{ maxWidth: `${w}%` }} />
+          <i className="o" style={{ height: 28, width: 28 }} />
+          <i className="t" style={{ maxWidth: `${w}%` }} />
         </div>
       ))}
     </div>
@@ -429,6 +425,7 @@ function Table({
   view,
   rows,
   me,
+  names,
   now,
   readAt,
   sort,
@@ -441,6 +438,7 @@ function Table({
   view: string;
   rows: readonly PullItem[];
   me: string | undefined;
+  names: ReadonlyMap<string, string>;
   now: number;
   readAt: number;
   sort: PullSort;
@@ -525,11 +523,11 @@ function Table({
             {head}
             {rows.length > 0 && (
               <div className="cols rw" aria-hidden="true">
+                <span className="au">Author</span>
                 <span />
                 <span>Number</span>
                 <span>Pull request</span>
                 <span>Branch</span>
-                <span className="au">Author</span>
                 <span>Checks</span>
                 <span className="r">{SORT_META[sort].column}</span>
                 <span />
@@ -563,6 +561,7 @@ function Table({
                   <PullsRow
                     it={it}
                     me={me}
+                    names={names}
                     now={now}
                     // only a running one counts down: the others are not drawn again for it
                     readAt={it.line.t === 'running' ? readAt : 0}

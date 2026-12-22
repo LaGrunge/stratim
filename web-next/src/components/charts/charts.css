@@ -18,6 +18,7 @@
 @layer components {
   .dc,
   .dc-lg {
+    --now: var(--accent);
     --past: color-mix(in srgb, var(--accent) 45%, var(--s1));
     --rest: color-mix(in srgb, var(--line2) 72%, var(--s1));
   }
@@ -38,9 +39,12 @@
     font-size: 13px;
     fill: var(--ink2);
   }
-  .dc text.w tspan {
+  .dc text.w tspan:not(.of) {
     fill: var(--ink);
     font-weight: 650;
+  }
+  .dc .of {
+    fill: var(--ink3);
   }
   .dc .gl {
     stroke: var(--line);
@@ -49,7 +53,7 @@
     fill: var(--past);
   }
   .dc .now {
-    fill: var(--accent);
+    fill: var(--now);
   }
   .dc :is(.rest, .none) {
     fill: var(--rest);

@@ -1,0 +1,134 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The budgets of the JS and the CSS (pnpm size, .size-limit.mjs): one of what
+// every page loads, and one of each part loaded on demand: a screen, with the
+// files it shares with other screens, as who opens it first loads them all. A
+// part with no budget, a new screen's, fails the check, as does a budget of
+// no part.
+import { readdirSync, readFileSync } from 'node:fs';
+
+/** The chunk index.html loads. */
+const ENTRY = 'index';
+
+export interface Budget {
+  name: string;
+  js: number;
+  /** of a part that has CSS */
+  css?: number;
+}
+
+/** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
+export const BUDGETS: Record<string, Budget> = {
+  [ENTRY]: { name: 'every page', js: 124.3, css: 5.7 },
+  routes: { name: 'Actions', js: 15.5, css: 1.9 },
+  pulls: { name: 'Pull requests', js: 30.4, css: 2.9 },
+  'r._owner._repo.pull._number': { name: 'a pull request', js: 11.7, css: 1.5 },
+  main: { name: 'Main', js: 10.8, css: 0.95 },
+  pipelines: { name: 'Pipelines', js: 23.2, css: 2.2 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 41.4, css: 4.7 },
+  flakes: { name: 'Flakes', js: 30.3, css: 6.1 },
+  stats: { name: 'Stats', js: 22, css: 4.3 },
+  _section: { name: 'a screen to come', js: 0.3 },
+  JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
+  pullsLive: { name: 'the lists of pull requests, by the events', js: 1.2 },
+};
+
+export interface Part {
+  /** of its chunk, as in BUDGETS */
+  chunk: string;
+  budget: Budget;
+  js: string[];
+  css: string[];
+}
+
+/** flakes-TNtkPTmK.js → flakes */
+export const chunkOf = (file: string) => file.replace(/-[\w-]{8}\.js$/, '');
+
+const imports = (code: string, form: RegExp) => [...code.matchAll(form)].map((m) => m[1]!);
+const STATIC = /\b(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g;
+const DYNAMIC = /\bimport\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g;
+
+/** The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]), numbers of the list m.f. */
+function cssWith(file: string, code: Readonly<Record<string, string>>): string[] {
+  const css = new Set<string>();
+  for (const from of Object.values(code)) {
+    const list = JSON.parse(/\bm\.f\s*=\s*(\[[^\]]*\])/.exec(from)?.[1] ?? '[]') as string[];
+    for (const m of from.matchAll(/\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g))
+      if (m[1] === file)
+        for (const n of m[2]!.split(',')) if (n && list[+n]?.endsWith('.css')) css.add(list[+n]!.replace(/^.*\//, ''));
+  }
+  return [...css];
+}
+
+/** The parts of a build, from the code of its chunks by file name, its CSS files and those index.html loads. */
+export function partsOf(
+  code: Readonly<Record<string, string>>,
+  sheets: readonly string[],
+  first: readonly string[],
+  budgets = BUDGETS,
+): Part[] {
+  const files = Object.keys(code);
+  const lazy = new Set(files.flatMap((f) => imports(code[f]!, DYNAMIC)));
+  const entry = files.find((f) => chunkOf(f) === ENTRY && !lazy.has(f));
+  if (!entry) throw new Error('the build has no chunk ' + ENTRY);
+  // two chunks of one name would share a budget, and one of them pass for the other
+  const named = new Map<string, string>();
+  for (const f of [entry, ...lazy]) {
+    const other = named.get(chunkOf(f));
+    if (other && other !== f) throw new Error(`${other} and ${f} have one name, so one budget: rename one`);
+    named.set(chunkOf(f), f);
+  }
+  /** A chunk and all it imports, but for what is loaded already. */
+  const load = (file: string, loaded: ReadonlySet<string> = new Set()) => {
+    const all = new Set<string>();
+    const add = (f: string) => {
+      if (all.has(f) || loaded.has(f)) return;
+      if (code[f] === undefined) throw new Error(`${file} imports ${f}, which is not in the build`);
+      all.add(f);
+      imports(code[f], STATIC).forEach(add);
+    };
+    add(file);
+    return all;
+  };
+  const shared = load(entry);
+  const parts = [entry, ...[...lazy].filter((f) => !shared.has(f)).sort()].map((file) => {
+    const budget = budgets[chunkOf(file)];
+    if (!budget) throw new Error(`${file} has no budget: give it one in BUDGETS of scripts/size-parts.ts`);
+    const css = file === entry ? [...first] : cssWith(file, code).filter((f) => !first.includes(f));
+    if (!!css.length !== (budget.css !== undefined))
+      throw new Error(
+        `${file} has ${css.length ? 'CSS but no budget' : 'a budget but no CSS'}: see BUDGETS of scripts/size-parts.ts`,
+      );
+    return { chunk: chunkOf(file), budget, js: [...(file === entry ? shared : load(file, shared))], css };
+  });
+  const counted = new Set(parts.flatMap((p) => [...p.js, ...p.css]));
+  const missed = [...files, ...sheets].filter((f) => !counted.has(f));
+  if (missed.length) throw new Error('in no part, so in no budget: ' + missed.join(', '));
+  const gone = Object.keys(budgets).filter((c) => !named.has(c));
+  if (gone.length) throw new Error('a budget of what is not in the build: ' + gone.join(', '));
+  return parts;
+}
+
+/** The parts of the build in a directory, dist/. */
+export function builtParts(dist: string): Part[] {
+  const files = readdirSync(`${dist}/assets`);
+  const js = files.filter((f) => f.endsWith('.js'));
+  const html = readFileSync(`${dist}/index.html`, 'utf8');
+  return partsOf(
+    Object.fromEntries(js.map((f) => [f, readFileSync(`${dist}/assets/${f}`, 'utf8')])),
+    files.filter((f) => f.endsWith('.css')),
+    [...html.matchAll(/\/assets\/([^"/]+\.css)"/g)].map((m) => m[1]!),
+  );
+}

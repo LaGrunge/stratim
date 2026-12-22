@@ -23,25 +23,17 @@ import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
 import { actionError, canCancel, restartableWorkflows, restartOffer, type Action } from '../../lib/model/actions';
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
-import {
-  ago,
-  clock,
-  human,
-  kindOf,
-  repoTag,
-  spanSeconds,
-  splitTicket,
-  statusWord,
-  type Counts,
-  type Kind,
-} from '../../lib/model/pipeline';
-import { hhmm, repoParams } from '../../lib/model/pipelines';
+import { ago, clock, human, spanSeconds, splitTicket, statusWord, type Counts } from '../../lib/model/pipeline';
+import { kindOf, repoTag, type Kind } from '../../lib/model/kind';
+import { hhmm } from '../../lib/model/pipelineList';
+import { repoParams } from '../../lib/model/pipelines';
 import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
+import { Sign } from '../Sign';
 import './Header.css';
 
 /** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
@@ -246,6 +238,7 @@ export const Header = memo(function Header({
 function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; repo: string; pr?: string }) {
   return (
     <div className="crumbs">
+      <Sign icon="pipes" small />
       <span className="tag">{repoTag(repo)}</span>
       <Link to="/pipelines" search={{ repo: [`${owner}/${repo}`] }}>
         {repo}

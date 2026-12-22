@@ -16,7 +16,7 @@
 // failures say.
 import { HttpError } from '../api/client';
 import type { PipelineSummary, Status } from '../api/types';
-import { kindOf } from './pipeline';
+import { kindOf } from './kind';
 
 export type Action = 'restart' | 'cancel';
 
