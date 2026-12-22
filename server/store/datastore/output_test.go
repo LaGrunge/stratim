@@ -15,13 +15,17 @@
 package datastore
 
 import (
+	"context"
+	"crypto/rand"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -70,8 +74,8 @@ func (env *outputEnv) declare(step *model.Step, names ...string) {
 
 // blob keeps a blob of repo 1 with a content named as its SHA-256.
 func (env *outputEnv) blob(sum string, state model.BlobState, created int64) *model.Blob {
-	b := &model.Blob{Key: fmt.Sprint("k-", sum, state, created), SHA256: sum, Size: 10, RepoID: 1, State: state, Created: created}
-	require.NoError(env.t, env.BlobsCreate([]*model.Blob{b}))
+	b := &model.Blob{Key: fmt.Sprint("k-", sum, state, created), SHA256: sum, Size: 10, RepoID: 1, StoreID: "s", StepID: env.step.ID, Attempt: 1, State: state, Created: created}
+	require.NoError(env.t, env.BlobsCreate([]*model.Blob{b}, model.BlobLimit{Files: 1000, Size: 10000}))
 	return b
 }
 
@@ -90,7 +94,7 @@ func kept(name string, files ...string) *model.OutputResult {
 }
 
 func (env *outputEnv) publish(step *model.Step, repo int64, results ...*model.OutputResult) ([]string, error) {
-	return env.OutputsPublish(env.t.Context(), model.BlobScope{RepoID: repo}, step.ID, 1, results, 2000)
+	return env.OutputsPublish(env.t.Context(), model.BlobScope{StoreID: "s", RepoID: repo, StepID: step.ID}, step.ID, 1, results, 2000)
 }
 
 func TestOutputsPublish(t *testing.T) {
@@ -153,9 +157,9 @@ func TestOutputsPublish(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrOutputSettled)
 	_, err = env.publish(env.step, 1, kept("other", "aa"))
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
-	_, err = env.OutputsPublish(t.Context(), model.BlobScope{RepoID: 1}, env.step.ID, 2, []*model.OutputResult{kept("cores", "aa")}, 2000)
+	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, env.step.ID, 2, []*model.OutputResult{kept("cores", "aa")}, 2000)
 	require.ErrorIs(t, err, types.ErrRecordNotExist, "of another attempt")
-	_, err = env.OutputsPublish(t.Context(), model.BlobScope{RepoID: 1}, env.step.ID+100, 1, []*model.OutputResult{kept("cores", "aa")}, 2000)
+	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, env.step.ID+100, 1, []*model.OutputResult{kept("cores", "aa")}, 2000)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 }
 
@@ -176,10 +180,12 @@ func TestBlobsFindInScope(t *testing.T) {
 		}
 		return ids
 	}
-	assert.Equal(t, []int64{a.ID, waiting.ID}, find(model.BlobScope{RepoID: 1}, 50))
-	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{RepoID: 1}, 51))
-	assert.Empty(t, find(model.BlobScope{RepoID: 2}, 0))
-	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{RepoID: 2, AnyRepo: true}, 0))
+	assert.Equal(t, []int64{a.ID, waiting.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID}, 50))
+	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1, StepID: env.step.ID + 1}, 50), "another step's to write")
+	assert.Empty(t, find(model.BlobScope{StoreID: "other", RepoID: 1, StepID: env.step.ID, AnyRepo: true}, 0), "another store")
+	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 1}, 51))
+	assert.Empty(t, find(model.BlobScope{StoreID: "s", RepoID: 2}, 0))
+	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 2, AnyRepo: true}, 0))
 
 	// a set of the other repo has it: then it may
 	other := env.addStep(env.step.PipelineID, 3)
@@ -187,9 +193,9 @@ func TestBlobsFindInScope(t *testing.T) {
 	missing, err := env.publish(other, 2, kept("a", "aa"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"aa"}, missing)
-	_, err = env.OutputsPublish(t.Context(), model.BlobScope{RepoID: 2, AnyRepo: true}, other.ID, 1, []*model.OutputResult{kept("a", "aa")}, 2000)
+	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 2, AnyRepo: true}, other.ID, 1, []*model.OutputResult{kept("a", "aa")}, 2000)
 	require.NoError(t, err)
-	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{RepoID: 2}, 0))
+	assert.Equal(t, []int64{a.ID}, find(model.BlobScope{StoreID: "s", RepoID: 2}, 0))
 }
 
 func TestFileSetsExpire(t *testing.T) {
@@ -200,7 +206,7 @@ func TestFileSetsExpire(t *testing.T) {
 	shared, own := env.blob("aa", model.BlobStored, 1), env.blob("bb", model.BlobStored, 1)
 	_, err := env.publish(env.step, 1, kept("a", "aa", "bb"))
 	require.NoError(t, err)
-	_, err = env.OutputsPublish(t.Context(), model.BlobScope{RepoID: 1}, other.ID, 1, []*model.OutputResult{kept("a", "aa")}, 3000)
+	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, other.ID, 1, []*model.OutputResult{kept("a", "aa")}, 3000)
 	require.NoError(t, err)
 
 	expire := func(now int64) (rounds int) {
@@ -217,13 +223,27 @@ func TestFileSetsExpire(t *testing.T) {
 	assert.Equal(t, 3, expire(2100), "a file at a time, then the set")
 	assert.Equal(t, model.BlobReady, env.state(shared))
 	assert.Equal(t, model.BlobDead, env.state(own))
-	size, err := env.BlobsSize(t.Context())
-	require.NoError(t, err)
-	assert.EqualValues(t, 20, size, "until it is deleted")
+	size := func() int64 {
+		size, _, err := env.BlobsSize(t.Context(), "s")
+		require.NoError(t, err)
+		return size
+	}
+	assert.EqualValues(t, 20, size(), "until it is deleted")
 
 	dead, err := env.BlobsDead(10)
 	require.NoError(t, err)
 	require.Len(t, dead, 1)
+	require.NoError(t, env.BlobForget(own.ID), "not before its object is deleted")
+	require.NoError(t, env.BlobDeleted(own.ID))
+	require.NoError(t, env.BlobDeleted(shared.ID), "not one in use")
+	assert.Equal(t, model.BlobDeleted, env.state(own))
+	assert.EqualValues(t, 10, size())
+	deleted, err := env.BlobsDeleted(1, 10)
+	require.NoError(t, err)
+	assert.Empty(t, deleted)
+	deleted, err = env.BlobsDeleted(2, 10)
+	require.NoError(t, err)
+	assert.Len(t, deleted, 1)
 	require.NoError(t, env.BlobForget(dead[0].ID))
 	require.NoError(t, env.BlobForget(dead[0].ID))
 	require.NoError(t, env.BlobForget(shared.ID), "not one in use")
@@ -234,14 +254,186 @@ func TestBlobsAbandon(t *testing.T) {
 	env := newOutputEnv(t)
 	pending, stored := env.blob("aa", model.BlobPending, 10), env.blob("bb", model.BlobStored, 10)
 	ready, recent := env.blob("cc", model.BlobReady, 10), env.blob("dd", model.BlobPending, 20)
-	n, err := env.BlobsAbandon(20, 100)
+	n, err := env.BlobsAbandon(20, 0, 100)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, n)
 	assert.Equal(t, []model.BlobState{model.BlobDead, model.BlobDead, model.BlobReady, model.BlobPending},
 		[]model.BlobState{env.state(pending), env.state(stored), env.state(ready), env.state(recent)})
-	require.NoError(t, env.BlobsStored([]int64{recent.ID, pending.ID}))
+	changed, err := env.BlobsStored([]int64{recent.ID, pending.ID})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{recent.ID}, changed)
 	assert.Equal(t, model.BlobStored, env.state(recent))
 	assert.Equal(t, model.BlobDead, env.state(pending), "it does not come back")
+}
+
+func TestBlobsAbandonOfWorkflowsThatEnded(t *testing.T) {
+	env := newOutputEnv(t)
+	pending, stored := env.blob("aa", model.BlobPending, 10), env.blob("bb", model.BlobStored, 10)
+	_, err := env.engine.Exec("UPDATE workflows SET finished = 100")
+	require.NoError(t, err)
+	n, err := env.BlobsAbandon(0, 100, 100)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	n, err = env.BlobsAbandon(0, 101, 100)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	assert.Equal(t, model.BlobDead, env.state(pending))
+	assert.Equal(t, model.BlobStored, env.state(stored))
+
+	of := env.blob("cc", model.BlobPending, 10)
+	_, err = env.engine.ID(env.step.ID).Delete(new(model.Step))
+	require.NoError(t, err)
+	_, err = env.BlobsAbandon(0, 0, 100)
+	require.NoError(t, err)
+	assert.Equal(t, model.BlobDead, env.state(of), "its step is gone")
+}
+
+func TestBlobsCreateLimit(t *testing.T) {
+	env := newOutputEnv(t)
+	limit := model.BlobLimit{Since: 10, Files: 3, Size: 40}
+	give := func(step *model.Step, attempt int, created int64, sizes ...int64) error {
+		var blobs []*model.Blob
+		for _, size := range sizes {
+			blobs = append(blobs, &model.Blob{
+				Key: rand.Text(), SHA256: "aa", Size: size, RepoID: 1, StoreID: "s", StepID: step.ID, Attempt: attempt,
+				State: model.BlobPending, Created: created,
+			})
+		}
+		return env.BlobsCreate(blobs, limit)
+	}
+	require.ErrorIs(t, give(env.step, 1, 10, 20, 21), types.ErrBlobLimit)
+	require.ErrorIs(t, give(env.step, 1, 10, 0, 0, 0, 0), types.ErrBlobLimit)
+	require.NoError(t, give(env.step, 1, 10, 20, 20))
+	require.ErrorIs(t, give(env.step, 1, 10, 1), types.ErrBlobLimit, "with those of the call before")
+	require.NoError(t, give(env.step, 1, 10, 0))
+	require.ErrorIs(t, give(env.step, 1, 10, 0), types.ErrBlobLimit)
+	require.NoError(t, give(env.step, 2, 10, 40), "another attempt")
+	require.NoError(t, give(env.addStep(env.step.PipelineID, 3), 1, 10, 40), "another step")
+	require.ErrorIs(t, give(&model.Step{ID: 999}, 1, 10, 1), types.ErrRecordNotExist)
+	limit.Since = 11
+	require.NoError(t, give(env.step, 1, 11, 40), "those before are given up")
+	total, pending, err := env.BlobsSize(t.Context(), "s")
+	require.NoError(t, err)
+	assert.EqualValues(t, 160, total)
+	assert.EqualValues(t, 160, pending)
+	total, _, err = env.BlobsSize(t.Context(), "other")
+	require.NoError(t, err)
+	assert.Zero(t, total)
+
+	// two calls at once are counted both
+	env.engine.SetMaxOpenConns(8)
+	step := env.addStep(env.step.PipelineID, 4)
+	if env.lockRows() == "" {
+		return // one write at a time
+	}
+	results := make(chan error, 8)
+	for range cap(results) {
+		go func() { results <- give(step, 1, 11, 20) }()
+	}
+	given := 0
+	for range cap(results) {
+		if err := <-results; err == nil {
+			given++
+		} else {
+			require.ErrorIs(t, err, types.ErrBlobLimit)
+		}
+	}
+	assert.Equal(t, 2, given)
+}
+
+func TestOutputsDeclareAgain(t *testing.T) {
+	env := newOutputEnv(t)
+	declare := func(state model.OutputState, reason string, names ...string) {
+		var rows []*model.StepOutput
+		for _, name := range names {
+			rows = append(rows, &model.StepOutput{PipelineID: 1, StepID: env.step.ID, Attempt: 1, Name: name, State: state, Reason: reason, Created: 1, Updated: 1})
+		}
+		require.NoError(t, env.OutputsDeclare(rows))
+	}
+	states := func() (states []model.OutputState) {
+		rows, err := env.OutputsOfStep(env.step.ID)
+		require.NoError(t, err)
+		for _, o := range rows {
+			states = append(states, o.State)
+			assert.Equal(t, o.State == model.OutputFailed, o.Reason != "", "%s: %s", o.State, o.Reason)
+		}
+		return states
+	}
+	declare(model.OutputPending, "", "a")
+	declare(model.OutputFailed, model.OutputAgentTooOld, "a", "b")
+	assert.Equal(t, []model.OutputState{model.OutputFailed, model.OutputFailed}, states(), "to an agent that is not able to")
+	declare(model.OutputPending, "", "a", "b", "c")
+	assert.Equal(t, []model.OutputState{model.OutputPending, model.OutputPending, model.OutputPending}, states(), "to one that is")
+
+	_, err := env.publish(env.step, 1, &model.OutputResult{Name: "a", State: model.OutputEmpty}, &model.OutputResult{Name: "b", State: model.OutputFailed, Reason: "no space"})
+	require.NoError(t, err)
+	told := []model.OutputState{model.OutputEmpty, model.OutputFailed, model.OutputPending}
+	declare(model.OutputPending, "", "a", "b", "c")
+	assert.Equal(t, told, states(), "what was told stays")
+
+	// all or none
+	rows := []*model.StepOutput{
+		{PipelineID: 1, StepID: env.step.ID, Attempt: 1, Name: "d", State: model.OutputPending},
+		{PipelineID: 1, StepID: env.step.ID, Attempt: 1, Name: "e", State: model.OutputPending},
+		{PipelineID: 1, StepID: env.step.ID, Attempt: 1, Name: "e", State: model.OutputPending},
+	}
+	require.Error(t, env.OutputsDeclare(rows))
+	assert.Equal(t, told, states())
+}
+
+// A step that tells of many files there already, and of a few new ones, does not
+// wait for the blobs of others: were the new ones looked for by their state too,
+// MariaDB would lock those of everybody.
+func TestPublishLocksItsOwnBlobs(t *testing.T) {
+	env := newOutputEnv(t)
+	if env.lockRows() == "" {
+		t.Skip("one write at a time")
+	}
+	const had, own = 900, 2
+	var blobs []*model.Blob
+	blob := func(sum string, state model.BlobState) string {
+		blobs = append(blobs, &model.Blob{Key: sum, SHA256: sum, Size: 10, RepoID: 1, StoreID: "s", StepID: env.step.ID, State: state, Created: 1})
+		return sum
+	}
+	var sums []string
+	for i := range had {
+		sums = append(sums, blob(fmt.Sprint("had", i), model.BlobReady))
+	}
+	for i := range 20000 { // so that the plans are those of a real table
+		blob(fmt.Sprint("other", i), model.BlobReady)
+	}
+	for i := range own {
+		sums = append(sums, blob(fmt.Sprint("own", i), model.BlobStored))
+	}
+	for i := range 100 {
+		blob(fmt.Sprint("foreign", i), model.BlobStored)
+	}
+	for chunk := range slices.Chunk(blobs, 500) {
+		_, err := env.engine.Insert(chunk)
+		require.NoError(t, err)
+	}
+	if env.engine.Dialect().URI().DBType == schemas.MYSQL {
+		_, err := env.engine.Exec("ANALYZE TABLE blobs PERSISTENT FOR ALL")
+		require.NoError(t, err)
+	}
+	env.engine.SetMaxOpenConns(4)
+
+	other := env.engine.NewSession()
+	defer other.Close()
+	require.NoError(t, other.Begin())
+	var locked []int64
+	require.NoError(t, other.SQL("SELECT id FROM blobs WHERE sha256 IN ('foreign7', 'foreign70') FOR UPDATE").Find(&locked))
+	require.Len(t, locked, 2)
+
+	env.declare(env.step, "a")
+	result := kept("a", sums...)
+	result.Digest = "d"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	missing, err := env.OutputsPublish(ctx, model.BlobScope{StoreID: "s", RepoID: 1}, env.step.ID, 1, []*model.OutputResult{result}, 2000)
+	require.NoError(t, err)
+	assert.Empty(t, missing)
+	require.NoError(t, other.Rollback())
 }
 
 func TestOutputsPending(t *testing.T) {
@@ -251,7 +443,6 @@ func TestOutputsPending(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, model.StatusRunning, rows[0].StepState)
-	assert.NotZero(t, rows[0].WorkflowID)
 	more, err := env.OutputsPending(rows[1].ID, 2)
 	require.NoError(t, err)
 	require.Len(t, more, 1)
@@ -320,7 +511,7 @@ func TestPublishMeetsExpiry(t *testing.T) {
 			}
 			expired <- err
 		}()
-		missing, err := env.OutputsPublish(t.Context(), model.BlobScope{RepoID: 1}, other.ID, 1, []*model.OutputResult{kept(name, sums...)}, 5000)
+		missing, err := env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, other.ID, 1, []*model.OutputResult{kept(name, sums...)}, 5000)
 		require.NoError(t, err)
 		require.NoError(t, <-expired)
 		for _, b := range blobs {

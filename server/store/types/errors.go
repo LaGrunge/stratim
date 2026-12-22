@@ -41,6 +41,9 @@ var (
 	// not theirs anymore.
 	ErrUserSecretChanged = errors.New("the secret of the user changed")
 
+	// ErrBlobLimit is a step that wants to write more than it may.
+	ErrBlobLimit = errors.New("the step has more to write than it may")
+
 	// ErrOutputSettled is an output of a step told of again, and otherwise.
 	ErrOutputSettled = errors.New("the output of the step is told of already")
 )

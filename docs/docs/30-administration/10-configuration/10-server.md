@@ -239,6 +239,42 @@ ProxyPassReverse /api/v2/ http://127.0.0.1:8000/api/v2/
 
 [Bot tokens](../../20-usage/96-bot-tokens.md#behind-a-proxy) come in the `X-Stratim-Token` header: a proxy passes it unchanged on the requests under `/api/v2/`.
 
+### Large files over gRPC
+
+With a blob store without links, as `file`, agents send the outputs of steps through the gRPC port, each file in one request of up to [`STRATIM_OUTPUTS_MAX_FILE_MIB`](#outputs_max_file_mib). It takes as long as the connection of the agent needs: the server allows a minute and what 512 KiB a second need, 6 hours at most. A proxy before the port must not end it sooner, nor limit its size.
+
+Traefik ends a request whose body takes more than 60 seconds. Turn that off for the entrypoint of the gRPC router, in the static configuration:
+
+```yaml
+entryPoints:
+  web-secure:
+    address: ':443'
+    transport:
+      respondingTimeouts:
+        readTimeout: 0
+```
+
+nginx takes bodies of up to 1 MiB and gives up after 60 seconds without one. Give the gRPC port a server of its own:
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name woodpecker-grpc.example.com;
+
+    client_max_body_size 0;
+    client_body_timeout 90s;
+
+    location / {
+        grpc_pass grpc://127.0.0.1:9000;
+        grpc_read_timeout 6h;
+        grpc_send_timeout 6h;
+    }
+}
+```
+
+Caddy needs nothing for this.
+
 ### Trusted proxies
 
 The server takes the client's address, which the audit of [bot tokens](../../20-usage/96-bot-tokens.md#audit) records, from the connection. Behind a proxy, list the proxy's addresses or networks in `STRATIM_TRUSTED_PROXIES`, separated by commas, for example `STRATIM_TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8`; each is an IP address or a CIDR network, blanks around it are ignored, and the server does not start with one that is neither: the address then comes from the `X-Forwarded-For` header the proxy sets. A request that does not come from one of them keeps the address of its connection, whatever its `X-Forwarded-For` says. The proxy sets the header, as `proxy_set_header X-Forwarded-For $remote_addr` does in the nginx example above.
@@ -1419,7 +1455,7 @@ The service must support conditional writes (`If-None-Match`), as AWS S3 does; t
 - Name: `WOODPECKER_BLOB_STORE_S3_PREFIX`
 - Default: none
 
-What the names of all objects start with, with a slash after it, for a bucket that has more than the files of the server. After it comes `objects/`; the server touches nothing else in the bucket.
+What the names of all objects start with, with a slash after it, for a bucket that has more than the files of the server. After it comes `objects/`; the server touches nothing else in the bucket. A lifecycle rule of the bucket that deletes objects must leave out this prefix: the server deletes its own.
 
 ---
 
@@ -1475,6 +1511,10 @@ Have the bucket in the path of the URLs, `<endpoint>/<bucket>`, not in the host 
 
 How long the outputs of a step are kept: the files it leaves, which the server keeps in the [blob store](#blob_store). An output may set its own time, 365 days at most. A job looks every 10 minutes for what is to be deleted.
 
+With another blob store, as after a change from `file` to `s3`, the files kept before are not there: they are answered with 404, unless you copy the objects with it, and new ones are written anew. The object `store-id` tells the server which store it has. What is left in the old one is yours to delete.
+
+Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pending_bytes`, `woodpecker_outputs_limit_bytes` and `woodpecker_outputs_refused_total`, by `reason`: `total`, `disk` or `store`.
+
 ---
 
 ### OUTPUTS_MAX_STEP_MIB
@@ -1482,7 +1522,7 @@ How long the outputs of a step are kept: the files it leaves, which the server k
 - Name: `STRATIM_OUTPUTS_MAX_STEP_MIB`
 - Default: `5120`
 
-How much the outputs of one step may have, in MiB. An agent has to have as much disk space free for a while.
+How much the outputs of one step may have, in MiB, also of what it only announced. An agent has to have as much disk space free for a while.
 
 ---
 
@@ -1509,7 +1549,7 @@ How many files the outputs of one step may have, 15000 at most. Each is an objec
 - Name: `STRATIM_OUTPUTS_MAX_TOTAL_MIB`
 - Default: `204800` (200 GiB)
 
-How much all outputs may take in the blob store, in MiB; `0` is no limit. Beyond it new ones are not kept until others expire, which the outputs of the step tell. The same content is kept once.
+How much all outputs may take in the blob store, in MiB; `0` is no limit. Beyond it new ones are not kept until others expire, which the outputs of the step and the log of the server tell. What steps announced counts before it is written. The same content is kept once.
 
 ---
 
@@ -1518,7 +1558,7 @@ How much all outputs may take in the blob store, in MiB; `0` is no limit. Beyond
 - Name: `STRATIM_OUTPUTS_MIN_FREE_MIB`
 - Default: `10240` (10 GiB)
 
-How much the disk of the `file` blob store has to have left for new outputs to be kept, in MiB; `0` is no limit. The `s3` store has none.
+How much the disk of the `file` blob store has to have left for new outputs to be kept, in MiB, after all that steps announced is written; `0` is no limit. The `s3` store has none.
 
 ---
 

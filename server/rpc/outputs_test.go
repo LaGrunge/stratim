@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -41,12 +42,14 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // outputsEnv is a server with a workflow handed to the agent mine, whose step
@@ -205,7 +208,11 @@ func TestOutputsOfAnAgent(t *testing.T) {
 	assert.EqualValues(t, len(content), env.output().Size)
 
 	_, err = client.Publish(ctx, &proto.OutputPublishRequest{Step: env.asked(), Outputs: []*proto.OutputResult{{Name: "logs", State: "empty"}}})
-	assert.Equal(t, codes.FailedPrecondition, status.Code(err), "told otherwise")
+	assert.Equal(t, codes.AlreadyExists, status.Code(err), "told otherwise")
+	assert.Equal(t, proto.OutputsSettled, proto.OutputsReasonOf(err))
+	_, err = client.Upload(ctx, &proto.OutputUploadRequest{Step: env.asked()})
+	assert.Equal(t, codes.FailedPrecondition, status.Code(err), "all are told of")
+	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err))
 }
 
 func TestOutputsOfWhom(t *testing.T) {
@@ -234,6 +241,99 @@ func TestOutputsOfWhom(t *testing.T) {
 	}
 	_, err := client.Limits(t.Context(), &proto.OutputLimitsRequest{})
 	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+}
+
+// What an agent does next is told by more than the message.
+func TestOutputsReasons(t *testing.T) {
+	for reason, c := range map[proto.OutputsReason]struct {
+		err  error
+		code codes.Code
+	}{
+		proto.OutputsBlobGone: {outputs.ErrGone, codes.NotFound},
+		proto.OutputsOver:     {outputs.ErrOver, codes.FailedPrecondition},
+		proto.OutputsSettled:  {types.ErrOutputSettled, codes.AlreadyExists},
+	} {
+		err := outputsError(fmt.Errorf("why: %w", c.err))
+		assert.Equal(t, c.code, status.Code(err))
+		assert.Equal(t, reason, proto.OutputsReasonOf(err))
+		assert.Contains(t, err.Error(), "why")
+	}
+	for err, code := range map[error]codes.Code{
+		outputs.ErrBusy: codes.Unavailable, blob.ErrTemporary: codes.Unavailable, outputs.ErrSlow: codes.DeadlineExceeded,
+		outputs.ErrRefused: codes.ResourceExhausted, outputs.ErrInvalid: codes.InvalidArgument, blob.ErrMismatch: codes.InvalidArgument,
+	} {
+		answer := outputsError(err)
+		assert.Equal(t, code, status.Code(answer), "%v", err)
+		assert.Empty(t, proto.OutputsReasonOf(answer))
+	}
+	assert.Empty(t, proto.OutputsReasonOf(outputs.ErrGone))
+
+	env := newOutputsEnv(t, true)
+	env.next(env.mine, rpc.CapabilityOutputs)
+	put, err := proto.NewStratimOutputsClient(env.conn).Put(env.as(env.mine))
+	require.NoError(t, err)
+	require.NoError(t, put.Send(&proto.OutputPutRequest{Part: &proto.OutputPutRequest_Start_{Start: &proto.OutputPutRequest_Start{Step: env.asked(), BlobId: 999}}}))
+	_, err = put.CloseAndRecv()
+	assert.Equal(t, proto.OutputsBlobGone, proto.OutputsReasonOf(err), "one that was forgotten: %v", err)
+}
+
+// The outputs were not kept as the workflow was handed out: the config that the
+// queue keeps of it has them.
+func TestOutputsDeclaredByTheTask(t *testing.T) {
+	env := newOutputsEnv(t, true)
+	client, ctx := proto.NewStratimOutputsClient(env.conn), env.as(env.mine)
+	env.workflow.AgentID = env.mine.ID
+	require.NoError(t, env.store.WorkflowUpdate(env.workflow))
+	_, err := client.Upload(ctx, &proto.OutputUploadRequest{Step: env.asked()})
+	require.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err), "%v", err)
+	data, err := json.Marshal(env.config)
+	require.NoError(t, err)
+	require.NoError(t, env.store.TaskInsert(&model.Task{ID: env.config.ID, Data: data}))
+	_, err = client.Upload(ctx, &proto.OutputUploadRequest{Step: env.asked()})
+	require.NoError(t, err)
+	assert.Equal(t, model.OutputPending, env.output().State)
+}
+
+// Handed to another agent, the outputs are what that one is able to.
+func TestOutputsOfTheNextAgent(t *testing.T) {
+	env := newOutputsEnv(t, true)
+	for _, able := range []bool{false, true, false} {
+		if able {
+			env.next(env.mine, rpc.CapabilityOutputs)
+			assert.Equal(t, model.OutputPending, env.output().State)
+			assert.Empty(t, env.output().Reason)
+			continue
+		}
+		env.next(env.mine)
+		assert.Equal(t, model.OutputFailed, env.output().State)
+	}
+}
+
+// changing is a store in which the step a call is about changes hands right after
+// its workflow is read.
+type changing struct {
+	store.Store
+	loaded func()
+}
+
+func (c changing) WorkflowLoad(id int64) (*model.Workflow, error) {
+	w, err := c.Store.WorkflowLoad(id)
+	c.loaded()
+	return w, err
+}
+
+// The step is read before the lease is looked at: not one that changed after.
+func TestOutputsReadTheStepFirst(t *testing.T) {
+	env := newOutputsEnv(t, true)
+	env.workflow.AgentID = env.mine.ID
+	require.NoError(t, env.store.WorkflowUpdate(env.workflow))
+	s := &OutputsServer{peer: &RPC{store: changing{env.store, func() {
+		env.step.State = model.StatusFailure
+		require.NoError(t, env.store.StepUpdate(env.step))
+	}}}}
+	step, err := s.of(context.WithValue(t.Context(), agentIDKey, env.mine.ID), env.asked())
+	require.NoError(t, err)
+	assert.Equal(t, model.StatusRunning, step.State)
 }
 
 func TestOutputsOfAnAgentWithoutThem(t *testing.T) {

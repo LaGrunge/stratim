@@ -46,13 +46,26 @@ const (
 // StratimOutputs keeps the files steps leave. A server without it answers
 // UNIMPLEMENTED. An agent that uses it tells so with "outputs" in the metadata
 // "capabilities" of every call.
+//
+// UNAVAILABLE is tried again after a while, nothing else is as it was. What to
+// do instead the reason of the google.rpc.ErrorInfo in the details tells, of
+// the domain "stratim", whatever the message:
+//
+//	OUTPUTS_BLOB_GONE (NOT_FOUND): ask Upload for another blob.
+//	OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step.
+//	OUTPUTS_SETTLED (ALREADY_EXISTS): stop, another thing was told of an output.
+//
+// Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
+// what may not be kept, DEADLINE_EXCEEDED a Put that was too slow, and
+// PERMISSION_DENIED a workflow of another agent.
 type StratimOutputsClient interface {
 	// Limits tells what may be kept, before any file is read.
 	Limits(ctx context.Context, in *OutputLimitsRequest, opts ...grpc.CallOption) (*OutputLimitsResponse, error)
 	// Upload tells which contents are to be written and where: at most 100.
 	Upload(ctx context.Context, in *OutputUploadRequest, opts ...grpc.CallOption) (*OutputUploadResponse, error)
 	// Put writes a content through the server: the first message tells which,
-	// those after it have its bytes.
+	// those after it have its bytes. It waits up to a minute for its turn, then
+	// it is UNAVAILABLE, and may take as long as 512 KiB a second do.
 	Put(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[OutputPutRequest, OutputPutResponse], error)
 	// Publish tells what became of the outputs of a step, all of them or none.
 	// Told again the same, it is well.
@@ -117,13 +130,26 @@ func (c *stratimOutputsClient) Publish(ctx context.Context, in *OutputPublishReq
 // StratimOutputs keeps the files steps leave. A server without it answers
 // UNIMPLEMENTED. An agent that uses it tells so with "outputs" in the metadata
 // "capabilities" of every call.
+//
+// UNAVAILABLE is tried again after a while, nothing else is as it was. What to
+// do instead the reason of the google.rpc.ErrorInfo in the details tells, of
+// the domain "stratim", whatever the message:
+//
+//	OUTPUTS_BLOB_GONE (NOT_FOUND): ask Upload for another blob.
+//	OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step.
+//	OUTPUTS_SETTLED (ALREADY_EXISTS): stop, another thing was told of an output.
+//
+// Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
+// what may not be kept, DEADLINE_EXCEEDED a Put that was too slow, and
+// PERMISSION_DENIED a workflow of another agent.
 type StratimOutputsServer interface {
 	// Limits tells what may be kept, before any file is read.
 	Limits(context.Context, *OutputLimitsRequest) (*OutputLimitsResponse, error)
 	// Upload tells which contents are to be written and where: at most 100.
 	Upload(context.Context, *OutputUploadRequest) (*OutputUploadResponse, error)
 	// Put writes a content through the server: the first message tells which,
-	// those after it have its bytes.
+	// those after it have its bytes. It waits up to a minute for its turn, then
+	// it is UNAVAILABLE, and may take as long as 512 KiB a second do.
 	Put(grpc.ClientStreamingServer[OutputPutRequest, OutputPutResponse]) error
 	// Publish tells what became of the outputs of a step, all of them or none.
 	// Told again the same, it is well.

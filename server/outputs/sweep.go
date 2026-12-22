@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sync/errgroup"
 
@@ -35,15 +36,26 @@ const (
 	// How often it is run, and what the blobs take is counted.
 	sweepEvery   = 10 * time.Minute
 	sweepTimeout = 10 * time.Minute
+	// How long a sweep outlives its server before another runs it again.
+	sweepLease = time.Minute
 	// The rows one transaction changes.
 	sweepBatch = 1000
 	// The objects deleted at a time.
 	deletesAtOnce = 8
 )
 
-// Register has the runner sweep.
-func (s *Service) Register(r *jobs.Runner) error {
-	return r.Handle(Kind, func(ctx context.Context, _ jobs.Job) error { return s.Sweep(ctx) }, jobs.KindOptions{Timeout: sweepTimeout})
+// Register has the runner run the sweeps, one at a time; before Run. The
+// registerer takes the metrics, none if nil.
+func (s *Service) Register(r *jobs.Runner, registerer prometheus.Registerer) error {
+	if registerer != nil {
+		for _, c := range s.collectors() {
+			if err := registerer.Register(c); err != nil {
+				return err
+			}
+		}
+	}
+	return r.Handle(Kind, func(ctx context.Context, _ jobs.Job) error { return s.Sweep(ctx) },
+		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sweepLease})
 }
 
 // Run has the sweep queued and what the blobs take counted, now and every
@@ -54,7 +66,9 @@ func (s *Service) Run(ctx context.Context, queue jobs.Enqueuer) {
 	defer ticker.Stop()
 	linksKnown := false
 	for {
-		s.count(ctx)
+		if err := s.count(ctx); err != nil && ctx.Err() == nil {
+			log.Error().Err(err).Msg("outputs: cannot tell what they take")
+		}
 		if !linksKnown {
 			linksKnown = s.tryLinks(ctx)
 		}
@@ -67,19 +81,6 @@ func (s *Service) Run(ctx context.Context, queue jobs.Enqueuer) {
 		case <-ticker.C:
 		}
 	}
-}
-
-// count counts what the blobs take. What is created meanwhile is counted
-// next time.
-func (s *Service) count(ctx context.Context) {
-	size, err := s.store.BlobsSize(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			log.Error().Err(err).Msg("outputs: cannot count what they take")
-		}
-		return
-	}
-	s.used.Store(size)
 }
 
 // tryLinks has the links to write used if they do as they should. It tells
@@ -114,43 +115,51 @@ func (s *Service) Sweep(ctx context.Context) error {
 			return fmt.Errorf("delete the files that expired: %w", err)
 		}
 	}
-	for n := int64(sweepBatch); n == sweepBatch; {
+	for n := int64(1); n > 0; {
 		var err error
-		if n, err = s.store.BlobsAbandon(now.Add(-abandonAfter).Unix(), sweepBatch); err != nil {
+		if n, err = s.store.BlobsAbandon(now.Add(-abandonAfter).Unix(), now.Add(-lateFor).Unix(), sweepBatch); err != nil {
 			return fmt.Errorf("give up the blobs nothing refers to: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 	}
-	for {
-		dead, err := s.store.BlobsDead(sweepBatch)
-		if err != nil {
-			return err
-		}
-		if len(dead) == 0 {
-			s.count(ctx)
-			return nil
-		}
-		if err := s.delete(ctx, dead); err != nil {
-			return fmt.Errorf("delete the blobs nothing refers to: %w", err)
-		}
+	if err := s.delete(ctx, s.store.BlobsDead, s.store.BlobDeleted); err != nil {
+		return fmt.Errorf("delete the blobs nothing refers to: %w", err)
 	}
+	// a link, or a Put, may have written one after that: again, now that nobody
+	// can any more
+	old := func(limit int) ([]*model.Blob, error) {
+		return s.store.BlobsDeleted(now.Add(-abandonAfter).Unix(), limit)
+	}
+	if err := s.delete(ctx, old, s.store.BlobForget); err != nil {
+		return fmt.Errorf("forget the blobs deleted: %w", err)
+	}
+	return s.count(ctx)
 }
 
-// delete deletes the objects of the blobs, each before its row.
-func (s *Service) delete(ctx context.Context, blobs []*model.Blob) error {
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(deletesAtOnce)
-	for _, b := range blobs {
-		group.Go(func() error {
-			if err := s.blobs.Delete(ctx, b.Key); err != nil {
-				return err
-			}
-			return s.store.BlobForget(b.ID)
-		})
+// delete deletes the objects of the blobs that next gives, until it gives none,
+// and then tells done of each.
+func (s *Service) delete(ctx context.Context, next func(limit int) ([]*model.Blob, error), done func(id int64) error) error {
+	for {
+		blobs, err := next(sweepBatch)
+		if err != nil || len(blobs) == 0 {
+			return err
+		}
+		group, ctx := errgroup.WithContext(ctx)
+		group.SetLimit(deletesAtOnce)
+		for _, b := range blobs {
+			group.Go(func() error {
+				if err := s.blobs.Delete(ctx, b.Key); err != nil {
+					return err
+				}
+				return done(b.ID)
+			})
+		}
+		if err := group.Wait(); err != nil {
+			return err
+		}
 	}
-	return group.Wait()
 }
 
 // settle has the outputs failed that are not told of and will not be.

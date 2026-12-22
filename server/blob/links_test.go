@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,39 @@ func TestCheckPutLinks(t *testing.T) {
 	err = blob.CheckPutLinks(t.Context(), linked{s, "http://127.0.0.1:1/?signature=s"})
 	require.ErrorIs(t, err, blob.ErrTemporary)
 	assert.NotContains(t, err.Error(), "signature")
+}
+
+func TestID(t *testing.T) {
+	dir := t.TempDir()
+	open := func(dir string) blob.Store {
+		s, err := file.New(dir)
+		require.NoError(t, err)
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	ids := make(chan string, 8)
+	for range cap(ids) { // servers that start at once
+		s := open(dir)
+		go func() {
+			id, err := blob.ID(t.Context(), s)
+			assert.NoError(t, err)
+			ids <- id
+		}()
+	}
+	id := <-ids
+	assert.Len(t, id, 26)
+	for range cap(ids) - 1 {
+		assert.Equal(t, id, <-ids)
+	}
+	other, err := blob.ID(t.Context(), open(t.TempDir()))
+	require.NoError(t, err)
+	assert.NotEqual(t, id, other)
+	_, err = blob.ID(t.Context(), blob.Unusable(io.ErrUnexpectedEOF))
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	_, err = open(dir).Put(t.Context(), "store-id", strings.NewReader("Not One"), 7, blob.PutOptions{})
+	require.NoError(t, err)
+	_, err = blob.ID(t.Context(), open(dir))
+	require.ErrorContains(t, err, "does not have its ID")
 }
 
 func TestFree(t *testing.T) {
