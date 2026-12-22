@@ -209,7 +209,7 @@ func judgeFlakes(sess *xorm.Session, w *model.FlakeWorkflow) ([]*model.FlakeFail
 		}
 		f.FlakeVerdict = *verdict
 		if _, err := sess.ID(f.StepID).
-			Cols("outcome", "run", "runs", "passed_step_id", "passed_pipeline_id", "passed_number", "lost_s").Update(f); err != nil {
+			Cols("outcome", "run", "runs", "passed_step_id", "passed_pipeline_id", "passed_number", "passed_finished", "lost_s").Update(f); err != nil {
 			return nil, err
 		}
 		changed = append(changed, f)
@@ -345,6 +345,53 @@ func (s storage) FlakesUnkept(ctx context.Context, since, beforeID, endedBefore 
 // endedFrom, up to but not at endedBefore, the last to end first.
 func (s storage) FlakesMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error) {
 	return s.missed(ctx, endedFrom, endedBefore, limit, flakesLeft)
+}
+
+// FlakesLeft counts the pipelines created since (unix seconds) that ended
+// whole before endedBefore and of which a workflow is not kept, by repo and
+// day, for FlakesUncounted: it gives how many of them ended before givenUp.
+func (s storage) FlakesLeft(ctx context.Context, since, endedBefore, givenUp int64) (int64, error) {
+	left, gone, err := s.leftByDay(ctx, since, endedBefore, givenUp, flakesLeft)
+	if err != nil {
+		return 0, err
+	}
+	return gone, retryWriteCtx(ctx, func() error {
+		sess := s.engine.NewSession().Context(ctx)
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		if _, err := sess.Where("day >= 0").Delete(new(model.FlakeLeft)); err != nil {
+			return lockErr(err)
+		}
+		for batch := range slices.Chunk(left, flakesBatch) {
+			if _, err := sess.Insert(batch); err != nil {
+				return lockErr(err)
+			}
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
+// FlakesUncounted are the pipelines of the repos of the days from, up to but
+// not to, that FlakesLeft counted last.
+func (s storage) FlakesUncounted(repoIDs []int64, from, to int64) (int64, error) {
+	if len(repoIDs) == 0 {
+		return 0, nil
+	}
+	return s.engine.In("repo_id", repoIDs).And("day >= ? AND day < ?", from, to).SumInt(new(model.FlakeLeft), "pipelines")
+}
+
+// FlakeStepGet is the run of a step of a pipeline, if it failed or passed.
+func (s storage) FlakeStepGet(stepID int64) (*model.FlakeStep, error) {
+	step := new(model.FlakeStep)
+	return step, wrapGet(s.engine.ID(stepID).Get(step))
+}
+
+// FlakeSeriesFind is the step of the repo with the hash of its names.
+func (s storage) FlakeSeriesFind(repoID int64, keyHash string) (*model.FlakeSeries, error) {
+	series := new(model.FlakeSeries)
+	return series, wrapGet(s.engine.Where("repo_id = ? AND key_hash = ?", repoID, keyHash).Get(series))
 }
 
 // flakesOf are the rows of the days from, up to but not to; with those by hand

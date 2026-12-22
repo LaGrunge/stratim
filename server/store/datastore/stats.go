@@ -17,6 +17,7 @@ package datastore
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
@@ -160,15 +161,39 @@ func (s storage) missed(ctx context.Context, endedFrom, endedBefore int64, limit
 		Desc("finished", "id"), limit, left)
 }
 
+// leftByDay counts the pipelines created since that ended whole before
+// endedBefore and are left, by repo and day, and those of them that ended
+// before givenUp.
+func (s storage) leftByDay(ctx context.Context, since, endedBefore, givenUp int64, left string) ([]*model.FlakeLeft, int64, error) {
+	var rows []*struct {
+		model.FlakeLeft `xorm:"extends"`
+		GivenUp         int64 `xorm:"'given_up'"`
+	}
+	day := "created - created % 86400"
+	if err := wholeAndLeft(s.engine.Context(ctx).Table("pipelines").
+		Where("created >= ? AND finished > 0 AND finished < ?", since, endedBefore), left).
+		Select("repo_id, " + day + " AS day, COUNT(*) AS pipelines, SUM(CASE WHEN finished < " + strconv.FormatInt(givenUp, 10) + " THEN 1 ELSE 0 END) AS given_up").
+		GroupBy("repo_id, " + day).Find(&rows); err != nil {
+		return nil, 0, err
+	}
+	days, gone := make([]*model.FlakeLeft, 0, len(rows)), int64(0)
+	for _, row := range rows {
+		days, gone = append(days, &row.FlakeLeft), gone+row.GivenUp
+	}
+	return days, gone, nil
+}
+
 // endedWhole lists those of the pipelines that ended whole and are left.
 func endedWhole(of *xorm.Session, limit int, left string) ([]*model.Pipeline, error) {
 	pipelines := make([]*model.Pipeline, 0, limit)
-	return pipelines, of.Cols("id", "created").
-		In("status", model.StatsStatuses).
+	return pipelines, wholeAndLeft(of, left).Cols("id", "created", "finished").Limit(limit).Find(&pipelines)
+}
+
+func wholeAndLeft(of *xorm.Session, left string) *xorm.Session {
+	return of.In("status", model.StatsStatuses).
 		And("NOT EXISTS (SELECT 1 FROM workflows w WHERE w.pipeline_id = pipelines.id AND w.state IN (?, ?))",
 			model.StatusPending, model.StatusRunning).
-		And(left).
-		Limit(limit).Find(&pipelines)
+		And(left)
 }
 
 // StatsPulls are the pull requests of the repos whose pipelines of the days

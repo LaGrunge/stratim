@@ -218,9 +218,11 @@ export interface FlakeFailure {
   failed?: FlakeRunRef;
   failed_at?: string;
   flaky_step_id?: number;
+  matrix?: Record<string, string>;
   name?: string;
   outcome?: string;
   passed?: FlakeRunRef;
+  passed_at?: string;
   pull_request?: string;
   repo?: string;
   repo_id?: number;
@@ -254,7 +256,20 @@ export interface FlakeStepRun {
   url?: string;
 }
 
+export interface FlakesAsked {
+  failure?: FlakeFailure;
+  flaky_step_id?: number;
+  known_flake?: boolean;
+  matrix?: Record<string, string>;
+  name?: string;
+  repo?: string;
+  repo_id?: number;
+  step_id?: number;
+  workflow?: string;
+}
+
 export interface FlakesReport {
+  asked?: FlakesAsked;
   counted_since?: string;
   counting?: boolean;
   from?: string;
@@ -267,6 +282,7 @@ export interface FlakesReport {
   steps_total?: number;
   to?: string;
   total?: FlakesTotal;
+  uncounted_pipelines?: number;
   weeks?: FlakesWeek[];
   workflows?: string[];
 }
@@ -275,7 +291,7 @@ export interface FlakesTotal {
   commits?: number;
   commits_rerun?: number;
   flakes?: number;
-  flakes_day?: number[];
+  flakes_day?: (number | null)[];
   real?: number;
   unknown_failures?: number;
   workflow_runs?: number;
@@ -294,7 +310,7 @@ export interface FlakesWeek {
 
 export interface FlakyStep {
   flakes?: number;
-  flakes_day?: number[];
+  flakes_day?: (number | null)[];
   id?: number;
   last_flake_at?: string;
   lost_s?: number;
@@ -302,14 +318,14 @@ export interface FlakyStep {
   name?: string;
   pulls_hit?: number;
   real?: number;
-  real_day?: number[];
+  real_day?: (number | null)[];
   repo?: string;
   repo_id?: number;
   runs?: number;
-  runs_day?: number[];
+  runs_day?: (number | null)[];
   unknown_failures?: number;
   unknown_runs?: number;
-  unknown_runs_day?: number[];
+  unknown_runs_day?: (number | null)[];
   workflow?: string;
 }
 
@@ -330,6 +346,7 @@ export interface FlakyStepReport {
   recent?: FlakeStepRun[];
   step?: FlakyStep;
   to?: string;
+  uncounted_pipelines?: number;
   without_cause?: number;
 }
 
@@ -1082,7 +1099,7 @@ export interface Paths {
   '/v2/flakes': {
     get: {
       path: never;
-      query: { repo?: string; workflow?: string; days?: number; manual?: boolean };
+      query: { repo?: string; workflow?: string; step?: number; days?: number; manual?: boolean };
       header: never;
       body: never;
       response: FlakesReport;

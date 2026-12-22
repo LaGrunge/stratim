@@ -205,7 +205,7 @@ func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	}
 	for _, counted := range []any{
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep),
-		new(model.FlakeFailure), new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode),
+		new(model.FlakeFailure), new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft),
 	} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(counted); err != nil {
 			return err

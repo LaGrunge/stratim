@@ -42,7 +42,7 @@ var statsTables = []any{
 	new(model.Perm), new(model.Registry), new(model.Secret), new(model.Redirection),
 	new(model.Job), new(model.ServerConfig), new(model.StatsPipeline), new(model.StatsDay),
 	new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure), new(model.FlakeDay),
-	new(model.FlakeRepoDay), new(model.FlakeCode),
+	new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft),
 }
 
 // statsServers are two servers on one database: that of the environment, or a

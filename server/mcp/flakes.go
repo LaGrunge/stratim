@@ -17,8 +17,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -28,10 +30,11 @@ const flakesListed = 20
 var flakesTool = &Tool{
 	Name:  "ci_flakes",
 	Title: "Flaky steps",
-	Description: "Steps that failed and passed on the same code: is a failure a known flake? With flaky_step, the brief " +
-		"to fix one: causes, builds, log.",
+	Description: "Steps that failed and passed on the same code. With step: is its failure a known flake? With flaky_step, " +
+		"the brief to fix one: causes, builds, log.",
 	Props: []Prop{
 		{Name: "repo", Type: "string", Desc: "owner/name", Default: repoDefault},
+		{Name: "step", Type: "integer", Desc: "step id"},
 		{Name: "flaky_step", Type: "integer", Desc: "id from the list"},
 		{Name: "days", Type: "integer", Desc: "whole weeks, default 28"},
 		{Name: "manual", Type: "boolean", Desc: "manual runs too"},
@@ -43,26 +46,37 @@ var flakesTool = &Tool{
 func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, error) {
 	var a struct {
 		Repo   string `json:"repo"`
-		Step   Int    `json:"flaky_step"`
-		Days   Int    `json:"days"`
+		Step   *Int   `json:"step"`
+		Flaky  *Int   `json:"flaky_step"`
+		Days   *Int   `json:"days"`
 		Manual bool   `json:"manual"`
 	}
 	if err := decode(args, &a); err != nil {
 		return "", err
 	}
-	if a.Step < 0 || a.Days < 0 {
-		return "", view.InvalidError("flaky_step, days: want a number above 0")
+	for _, n := range []*Int{a.Step, a.Flaky, a.Days} {
+		if n != nil && *n <= 0 {
+			return "", view.InvalidError("step, flaky_step, days: want a number above 0")
+		}
 	}
-	days := int(min(a.Days, view.MaxStatsDays+1)) // more is refused as it is
-	if a.Step > 0 {
-		brief, err := env.Backend.FlakyStepBrief(int64(a.Step), days, a.Manual)
+	days := 0
+	if a.Days != nil {
+		days = int(min(*a.Days, view.MaxStatsDays+1)) // more is refused as it is
+	}
+	if a.Flaky != nil {
+		if a.Step != nil {
+			return "", view.InvalidError("step and flaky_step: want one of them")
+		}
+		brief, err := env.Backend.FlakyStepBrief(int64(*a.Flaky), days, a.Manual)
 		if err != nil {
 			return "", err
 		}
 		return strings.TrimRight(brief.Text, "\n"), nil
 	}
 	q := view.FlakesQuery{Days: days, Manual: a.Manual}
-	if a.Repo == "" {
+	if a.Step != nil {
+		q.StepID, a.Repo = int64(*a.Step), "" // the step tells its repo
+	} else if a.Repo == "" {
 		a.Repo = env.Defaults().Repo
 	}
 	if a.Repo != "" {
@@ -73,7 +87,13 @@ func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, erro
 		return "", err
 	}
 	var o out
+	if r.Asked != nil {
+		askedLine(&o, r.Asked)
+	}
 	where := "your repos"
+	if r.Asked != nil {
+		where = "this step"
+	}
 	if a.Repo != "" {
 		where = oneLine(a.Repo)
 	}
@@ -85,6 +105,9 @@ func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, erro
 		o.linef("no day counted whole yet: there may be more flakes")
 	case r.CountedSince > r.From:
 		o.linef("counted whole only since %s: there may be more flakes before", r.CountedSince)
+	}
+	if r.UncountedPipelines > 0 {
+		o.linef("%d pipelines that ended are not counted: there may be more flakes", r.UncountedPipelines)
 	}
 	listed := r.Steps[:min(len(r.Steps), flakesListed)]
 	for _, st := range listed {
@@ -101,4 +124,24 @@ func callFlakes(_ context.Context, env *Env, args json.RawMessage) (string, erro
 		o.linef("next: ci_flakes flaky_step=%d", listed[0].ID)
 	}
 	return o.text(), nil
+}
+
+// askedLine tells whether the failure of the step asked for is a known flake.
+func askedLine(o *out, a *view.FlakesAsked) {
+	known := "no known flake of the days below"
+	if a.KnownFlake {
+		known = "a known flake"
+	}
+	run := "no failure of this run is counted: it passed, was stopped, or its workflow has not ended"
+	if a.Failure != nil {
+		switch model.FlakeOutcome(a.Failure.Outcome) {
+		case model.FlakeOutcomeFlake:
+			run = fmt.Sprintf("this failure is a flake: the code passed too, in #%d", a.Failure.Passed.PipelineNumber)
+		case model.FlakeOutcomeReal:
+			run = "this failure is real so far: the step never passed on this code"
+		default:
+			run = "whether this failure is a flake is not known: what it built is not"
+		}
+	}
+	o.linef("step %d, %s %s › %s: %s · %s", a.StepID, oneLine(a.Repo), oneLine(a.Workflow+view.MatrixText(a.Matrix)), oneLine(a.Name), known, run)
 }

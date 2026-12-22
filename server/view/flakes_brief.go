@@ -87,6 +87,9 @@ func (s *Service) flakyBrief(r *FlakyStepReport, flakes []FlakeFailureView) stri
 	case r.CountedSince > r.From:
 		line("- Counted whole only since %s: there may be more before", r.CountedSince)
 	}
+	if r.UncountedPipelines > 0 {
+		line("- %d pipelines that ended are not counted: there may be more", r.UncountedPipelines)
+	}
 	line("- Pull requests hit: %d; agent time lost to reruns: %s\n", step.PullsHit, time.Duration(step.LostS)*time.Second)
 
 	if len(r.Causes) > 0 || r.WithoutCause > 0 {

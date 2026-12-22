@@ -346,7 +346,7 @@ func TestRepoCrud(t *testing.T) {
 		new(model.Workflow),
 		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
-		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode))
+		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	defer closer()
 
 	repo := model.Repo{
@@ -415,7 +415,7 @@ func TestRepoDelete(t *testing.T) {
 		new(model.Workflow),
 		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
-		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode))
+		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	defer closer()
 
 	repo := model.Repo{

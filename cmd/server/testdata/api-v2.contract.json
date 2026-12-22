@@ -318,6 +318,11 @@
             "type": "string"
           },
           {
+            "name": "step",
+            "in": "query",
+            "type": "integer"
+          },
+          {
             "name": "days",
             "in": "query",
             "type": "integer",
@@ -2412,6 +2417,12 @@
         "flaky_step_id": {
           "type": "integer"
         },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "name": {
           "type": "string"
         },
@@ -2424,6 +2435,9 @@
               "$ref": "#/definitions/FlakeRunRef"
             }
           ]
+        },
+        "passed_at": {
+          "type": "string"
         },
         "pull_request": {
           "type": "string"
@@ -2511,9 +2525,55 @@
         }
       }
     },
+    "FlakesAsked": {
+      "type": "object",
+      "properties": {
+        "failure": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakeFailure"
+            }
+          ]
+        },
+        "flaky_step_id": {
+          "type": "integer"
+        },
+        "known_flake": {
+          "type": "boolean"
+        },
+        "matrix": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
     "FlakesReport": {
       "type": "object",
       "properties": {
+        "asked": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlakesAsked"
+            }
+          ]
+        },
         "counted_since": {
           "type": "string"
         },
@@ -2559,6 +2619,9 @@
         "total": {
           "$ref": "#/definitions/FlakesTotal"
         },
+        "uncounted_pipelines": {
+          "type": "integer"
+        },
         "weeks": {
           "type": "array",
           "items": {
@@ -2589,7 +2652,8 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "real": {
           "type": "integer"
@@ -2647,7 +2711,8 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "id": {
           "type": "integer"
@@ -2677,7 +2742,8 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "repo": {
           "type": "string"
@@ -2692,7 +2758,8 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "unknown_failures": {
           "type": "integer"
@@ -2704,7 +2771,8 @@
           "type": "array",
           "items": {
             "type": "integer"
-          }
+          },
+          "x-nullable-items": true
         },
         "workflow": {
           "type": "string"
@@ -2770,6 +2838,9 @@
         },
         "to": {
           "type": "string"
+        },
+        "uncounted_pipelines": {
+          "type": "integer"
         },
         "without_cause": {
           "type": "integer"

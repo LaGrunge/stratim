@@ -483,6 +483,16 @@ type FlakesStore interface {
 	// FlakesMissed lists as FlakesUnkept does those that ended whole from
 	// endedFrom, up to but not at endedBefore, the last to end first.
 	FlakesMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// FlakesLeft counts anew, for FlakesUncounted, the pipelines created since
+	// that FlakesUnkept would list; it gives how many of them ended before
+	// givenUp.
+	FlakesLeft(ctx context.Context, since, endedBefore, givenUp int64) (int64, error)
+	// FlakesUncounted are the pipelines of the repos FlakesLeft counted.
+	FlakesUncounted(repoIDs []int64, from, to int64) (int64, error)
+	// FlakeStepGet is the run of a step of a pipeline.
+	FlakeStepGet(stepID int64) (*model.FlakeStep, error)
+	// FlakeSeriesFind is the step of a repo with the hash of its names.
+	FlakeSeriesFind(repoID int64, keyHash string) (*model.FlakeSeries, error)
 	// Flakes are the flakes of the repos: only what sums them.
 	Flakes(repoIDs []int64, from, to int64, manual bool) ([]*model.FlakeFailure, error)
 	// FlakesOther count the other failures of the steps of the repos.

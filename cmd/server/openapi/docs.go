@@ -5267,7 +5267,7 @@ const docTemplate = `{
         },
         "/v2/flakes": {
             "get": {
-                "description": "The steps of the repos given, or of the user's repos (20 at most), that failed on code they passed on\ntoo, before or after, by UTC days up to today. Every repo given must be one the user can read, else\n404. Runs of the same workflow, with the same matrix values, are compared if what they built is known\nto be the same: the commit checked out, not that of the pipeline. A step killed, canceled or skipped\nneither failed nor passed, and one whose failure is ignored is not told. A failure is real until the\nstep passes on its code. It counts once its workflow ended, on the day its pipeline was created.\nWhile the pipelines from before the server counted them still are counted (counting), the numbers of\na week not all of which is counted are null, and the others are of what is counted so far. No flakes\nmeans none only as far as workflow_runs_known goes of workflow_runs, and on the commits_rerun. With\nIf-None-Match and the ETag of a report that did not change, 304.",
+                "description": "The flakes of steps, not of single tests: a step that failed one test, and then another, flaked twice.\nThe steps of the repos given, or of the user's repos (20 at most), that failed on code they passed on\ntoo, before or after, by UTC days up to today. Every repo given must be one the user can read, else\n404. Runs of the same workflow, with the same matrix values, are compared if what they built is known\nto be the same: the commit checked out, not that of the pipeline. A step killed, canceled or skipped\nneither failed nor passed, and one whose failure is ignored is not told. A failure is real until the\nstep passes on its code. It counts once its workflow ended, on the day its pipeline was created.\nWhile the pipelines from before the server counted them still are counted (counting), the numbers of\na week not all of which is counted, and of the days before, are null, and the others are of what is\ncounted so far. With step, the id of a step of a pipeline, asked tells whether its failure is a known\nflake, also while the workflow runs on. No flakes\nmeans none only as far as workflow_runs_known goes of workflow_runs, and on the commits_rerun. With\nIf-None-Match and the ETag of a report that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -5294,6 +5294,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "the name of the only workflow to tell of",
                         "name": "workflow",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of a step of a pipeline: tell of that step alone, without repo and workflow",
+                        "name": "step",
                         "in": "query"
                     },
                     {
@@ -8126,7 +8132,15 @@ const docTemplate = `{
                     "description": "FlakyStepID is the id of the FlakyStep.",
                     "type": "integer"
                 },
+                "matrix": {
+                    "description": "Matrix are the values of the workflow, if it is one of a matrix.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "name": {
+                    "description": "Name is that of the step.",
                     "type": "string"
                 },
                 "outcome": {
@@ -8140,6 +8154,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/FlakeRunRef"
                         }
                     ]
+                },
+                "passed_at": {
+                    "description": "PassedAt is when that one passed.",
+                    "type": "string"
                 },
                 "pull_request": {
                     "type": "string"
@@ -8233,9 +8251,59 @@ const docTemplate = `{
                 }
             }
         },
+        "FlakesAsked": {
+            "type": "object",
+            "properties": {
+                "failure": {
+                    "description": "Failure is the failure of this run of the step: left out if it passed,\nif it neither failed nor passed, and until its workflow ended and is\ncounted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/FlakeFailure"
+                        }
+                    ]
+                },
+                "flaky_step_id": {
+                    "description": "FlakyStepID is the id of the FlakyStep, left out if no run of it is\ncounted.",
+                    "type": "integer"
+                },
+                "known_flake": {
+                    "description": "KnownFlake tells that the step flaked in the range: in this run or in\nothers.",
+                    "type": "boolean"
+                },
+                "matrix": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
         "FlakesReport": {
             "type": "object",
             "properties": {
+                "asked": {
+                    "description": "Asked is the step of a pipeline asked for: the flakes, the failures and\nthe steps are then those of this step alone, and the rest that of its\nworkflow.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/FlakesAsked"
+                        }
+                    ]
+                },
                 "counted_since": {
                     "description": "CountedSince is the first day since which the workflows of all pipelines\nare counted; it moves back while those from before the server counted\nthem are. Left out when no day of the range is yet.",
                     "type": "string"
@@ -8288,6 +8356,10 @@ const docTemplate = `{
                 "total": {
                     "$ref": "#/definitions/FlakesTotal"
                 },
+                "uncounted_pipelines": {
+                    "description": "UncountedPipelines are those of the days since CountedSince that ended,\nand of which a workflow is not counted yet, or could not be: as last\nlooked for, each hour. Unless it is 0 there may be more flakes.",
+                    "type": "integer"
+                },
                 "weeks": {
                     "description": "Weeks are those of the range, the oldest first.",
                     "type": "array",
@@ -8315,14 +8387,16 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "flakes": {
+                    "description": "Flakes are the failures of steps on code the step passed on too.",
                     "type": "integer"
                 },
                 "flakes_day": {
-                    "description": "FlakesDay are the flakes of each day, the oldest first.",
+                    "description": "FlakesDay are the flakes of each day, the oldest first: null of the days\nbefore counted_since.",
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "real": {
                     "description": "Real are the failures on code the step never passed on.",
@@ -8345,6 +8419,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "flakes": {
+                    "description": "Flakes are the failures of steps that were flakes.",
                     "type": "integer",
                     "x-nullable": true
                 },
@@ -8386,7 +8461,8 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "id": {
                     "description": "ID names it: /api/v2/flakes/steps/{id}.",
@@ -8421,7 +8497,8 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "repo": {
                     "type": "string"
@@ -8434,11 +8511,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "runs_day": {
-                    "description": "The same by day, the oldest first.",
+                    "description": "The same by day, the oldest first: null of the days before counted_since,\nthough what is counted of them so far is in the sums.",
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "unknown_failures": {
                     "type": "integer"
@@ -8451,7 +8529,8 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "x-nullable-items": true
                 },
                 "workflow": {
                     "type": "string"
@@ -8527,6 +8606,10 @@ const docTemplate = `{
                 },
                 "to": {
                     "type": "string"
+                },
+                "uncounted_pipelines": {
+                    "description": "UncountedPipelines are those of the days since CountedSince that ended,\nand of which a workflow is not counted yet, or could not be: as last\nlooked for, each hour. Unless it is 0 there may be more flakes.",
+                    "type": "integer"
                 },
                 "without_cause": {
                     "type": "integer"
