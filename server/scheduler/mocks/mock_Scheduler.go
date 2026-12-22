@@ -252,16 +252,16 @@ func (_c *MockScheduler_Error_Call) RunAndReturn(run func(c context.Context, id 
 }
 
 // Extend provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) Extend(c context.Context, agentID int64, workflowID string) error {
-	ret := _mock.Called(c, agentID, workflowID)
+func (_mock *MockScheduler) Extend(c context.Context, holder queue.Holder, workflowID string) error {
+	ret := _mock.Called(c, holder, workflowID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Extend")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string) error); ok {
-		r0 = returnFunc(c, agentID, workflowID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, queue.Holder, string) error); ok {
+		r0 = returnFunc(c, holder, workflowID)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -275,21 +275,21 @@ type MockScheduler_Extend_Call struct {
 
 // Extend is a helper method to define mock.On call
 //   - c context.Context
-//   - agentID int64
+//   - holder queue.Holder
 //   - workflowID string
-func (_e *MockScheduler_Expecter) Extend(c any, agentID any, workflowID any) *MockScheduler_Extend_Call {
-	return &MockScheduler_Extend_Call{Call: _e.mock.On("Extend", c, agentID, workflowID)}
+func (_e *MockScheduler_Expecter) Extend(c any, holder any, workflowID any) *MockScheduler_Extend_Call {
+	return &MockScheduler_Extend_Call{Call: _e.mock.On("Extend", c, holder, workflowID)}
 }
 
-func (_c *MockScheduler_Extend_Call) Run(run func(c context.Context, agentID int64, workflowID string)) *MockScheduler_Extend_Call {
+func (_c *MockScheduler_Extend_Call) Run(run func(c context.Context, holder queue.Holder, workflowID string)) *MockScheduler_Extend_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 int64
+		var arg1 queue.Holder
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(queue.Holder)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -309,22 +309,22 @@ func (_c *MockScheduler_Extend_Call) Return(err error) *MockScheduler_Extend_Cal
 	return _c
 }
 
-func (_c *MockScheduler_Extend_Call) RunAndReturn(run func(c context.Context, agentID int64, workflowID string) error) *MockScheduler_Extend_Call {
+func (_c *MockScheduler_Extend_Call) RunAndReturn(run func(c context.Context, holder queue.Holder, workflowID string) error) *MockScheduler_Extend_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ExtendFinalizing provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) ExtendFinalizing(c context.Context, agentID int64, workflowID string, finalizeDeadline time.Time) error {
-	ret := _mock.Called(c, agentID, workflowID, finalizeDeadline)
+func (_mock *MockScheduler) ExtendFinalizing(c context.Context, holder queue.Holder, workflowID string, finalizeDeadline time.Time) error {
+	ret := _mock.Called(c, holder, workflowID, finalizeDeadline)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ExtendFinalizing")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, time.Time) error); ok {
-		r0 = returnFunc(c, agentID, workflowID, finalizeDeadline)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, queue.Holder, string, time.Time) error); ok {
+		r0 = returnFunc(c, holder, workflowID, finalizeDeadline)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -338,22 +338,22 @@ type MockScheduler_ExtendFinalizing_Call struct {
 
 // ExtendFinalizing is a helper method to define mock.On call
 //   - c context.Context
-//   - agentID int64
+//   - holder queue.Holder
 //   - workflowID string
 //   - finalizeDeadline time.Time
-func (_e *MockScheduler_Expecter) ExtendFinalizing(c any, agentID any, workflowID any, finalizeDeadline any) *MockScheduler_ExtendFinalizing_Call {
-	return &MockScheduler_ExtendFinalizing_Call{Call: _e.mock.On("ExtendFinalizing", c, agentID, workflowID, finalizeDeadline)}
+func (_e *MockScheduler_Expecter) ExtendFinalizing(c any, holder any, workflowID any, finalizeDeadline any) *MockScheduler_ExtendFinalizing_Call {
+	return &MockScheduler_ExtendFinalizing_Call{Call: _e.mock.On("ExtendFinalizing", c, holder, workflowID, finalizeDeadline)}
 }
 
-func (_c *MockScheduler_ExtendFinalizing_Call) Run(run func(c context.Context, agentID int64, workflowID string, finalizeDeadline time.Time)) *MockScheduler_ExtendFinalizing_Call {
+func (_c *MockScheduler_ExtendFinalizing_Call) Run(run func(c context.Context, holder queue.Holder, workflowID string, finalizeDeadline time.Time)) *MockScheduler_ExtendFinalizing_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 int64
+		var arg1 queue.Holder
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(queue.Holder)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -378,7 +378,7 @@ func (_c *MockScheduler_ExtendFinalizing_Call) Return(err error) *MockScheduler_
 	return _c
 }
 
-func (_c *MockScheduler_ExtendFinalizing_Call) RunAndReturn(run func(c context.Context, agentID int64, workflowID string, finalizeDeadline time.Time) error) *MockScheduler_ExtendFinalizing_Call {
+func (_c *MockScheduler_ExtendFinalizing_Call) RunAndReturn(run func(c context.Context, holder queue.Holder, workflowID string, finalizeDeadline time.Time) error) *MockScheduler_ExtendFinalizing_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -508,7 +508,7 @@ func (_c *MockScheduler_Pause_Call) RunAndReturn(run func()) *MockScheduler_Paus
 }
 
 // Poll provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(taskID string) error) (*rpc.Workflow, error) {
+func (_mock *MockScheduler) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
 	ret := _mock.Called(c, agentID, agentFilter, markSkipped)
 
 	if len(ret) == 0 {
@@ -517,17 +517,17 @@ func (_mock *MockScheduler) Poll(c context.Context, agentID int64, agentFilter r
 
 	var r0 *rpc.Workflow
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func(taskID string) error) (*rpc.Workflow, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func(task *model.Task) error) (*rpc.Workflow, error)); ok {
 		return returnFunc(c, agentID, agentFilter, markSkipped)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func(taskID string) error) *rpc.Workflow); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func(task *model.Task) error) *rpc.Workflow); ok {
 		r0 = returnFunc(c, agentID, agentFilter, markSkipped)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*rpc.Workflow)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, rpc.Filter, func(taskID string) error) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, rpc.Filter, func(task *model.Task) error) error); ok {
 		r1 = returnFunc(c, agentID, agentFilter, markSkipped)
 	} else {
 		r1 = ret.Error(1)
@@ -544,12 +544,12 @@ type MockScheduler_Poll_Call struct {
 //   - c context.Context
 //   - agentID int64
 //   - agentFilter rpc.Filter
-//   - markSkipped func(taskID string) error
+//   - markSkipped func(task *model.Task) error
 func (_e *MockScheduler_Expecter) Poll(c any, agentID any, agentFilter any, markSkipped any) *MockScheduler_Poll_Call {
 	return &MockScheduler_Poll_Call{Call: _e.mock.On("Poll", c, agentID, agentFilter, markSkipped)}
 }
 
-func (_c *MockScheduler_Poll_Call) Run(run func(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(taskID string) error)) *MockScheduler_Poll_Call {
+func (_c *MockScheduler_Poll_Call) Run(run func(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error)) *MockScheduler_Poll_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -563,9 +563,9 @@ func (_c *MockScheduler_Poll_Call) Run(run func(c context.Context, agentID int64
 		if args[2] != nil {
 			arg2 = args[2].(rpc.Filter)
 		}
-		var arg3 func(taskID string) error
+		var arg3 func(task *model.Task) error
 		if args[3] != nil {
-			arg3 = args[3].(func(taskID string) error)
+			arg3 = args[3].(func(task *model.Task) error)
 		}
 		run(
 			arg0,
@@ -582,7 +582,7 @@ func (_c *MockScheduler_Poll_Call) Return(workflow *rpc.Workflow, err error) *Mo
 	return _c
 }
 
-func (_c *MockScheduler_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(taskID string) error) (*rpc.Workflow, error)) *MockScheduler_Poll_Call {
+func (_c *MockScheduler_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error)) *MockScheduler_Poll_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -820,6 +820,46 @@ func (_c *MockScheduler_Resume_Call) RunAndReturn(run func()) *MockScheduler_Res
 	return _c
 }
 
+// SetAttemptEndedHandler provides a mock function for the type MockScheduler
+func (_mock *MockScheduler) SetAttemptEndedHandler(handler func(workflow *model.Workflow)) {
+	_mock.Called(handler)
+	return
+}
+
+// MockScheduler_SetAttemptEndedHandler_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetAttemptEndedHandler'
+type MockScheduler_SetAttemptEndedHandler_Call struct {
+	*mock.Call
+}
+
+// SetAttemptEndedHandler is a helper method to define mock.On call
+//   - handler func(workflow *model.Workflow)
+func (_e *MockScheduler_Expecter) SetAttemptEndedHandler(handler any) *MockScheduler_SetAttemptEndedHandler_Call {
+	return &MockScheduler_SetAttemptEndedHandler_Call{Call: _e.mock.On("SetAttemptEndedHandler", handler)}
+}
+
+func (_c *MockScheduler_SetAttemptEndedHandler_Call) Run(run func(handler func(workflow *model.Workflow))) *MockScheduler_SetAttemptEndedHandler_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 func(workflow *model.Workflow)
+		if args[0] != nil {
+			arg0 = args[0].(func(workflow *model.Workflow))
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockScheduler_SetAttemptEndedHandler_Call) Return() *MockScheduler_SetAttemptEndedHandler_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockScheduler_SetAttemptEndedHandler_Call) RunAndReturn(run func(handler func(workflow *model.Workflow))) *MockScheduler_SetAttemptEndedHandler_Call {
+	_c.Run(run)
+	return _c
+}
+
 // SetCanceledExpiredHandler provides a mock function for the type MockScheduler
 func (_mock *MockScheduler) SetCanceledExpiredHandler(handler func(task *model.Task)) {
 	_mock.Called(handler)
@@ -993,16 +1033,16 @@ func (_c *MockScheduler_Subscribe_Call) RunAndReturn(run func(c context.Context,
 }
 
 // Wait provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) Wait(c context.Context, id string) error {
-	ret := _mock.Called(c, id)
+func (_mock *MockScheduler) Wait(c context.Context, holder queue.Holder, id string) error {
+	ret := _mock.Called(c, holder, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Wait")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
-		r0 = returnFunc(c, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, queue.Holder, string) error); ok {
+		r0 = returnFunc(c, holder, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1016,24 +1056,30 @@ type MockScheduler_Wait_Call struct {
 
 // Wait is a helper method to define mock.On call
 //   - c context.Context
+//   - holder queue.Holder
 //   - id string
-func (_e *MockScheduler_Expecter) Wait(c any, id any) *MockScheduler_Wait_Call {
-	return &MockScheduler_Wait_Call{Call: _e.mock.On("Wait", c, id)}
+func (_e *MockScheduler_Expecter) Wait(c any, holder any, id any) *MockScheduler_Wait_Call {
+	return &MockScheduler_Wait_Call{Call: _e.mock.On("Wait", c, holder, id)}
 }
 
-func (_c *MockScheduler_Wait_Call) Run(run func(c context.Context, id string)) *MockScheduler_Wait_Call {
+func (_c *MockScheduler_Wait_Call) Run(run func(c context.Context, holder queue.Holder, id string)) *MockScheduler_Wait_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 queue.Holder
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(queue.Holder)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -1044,22 +1090,22 @@ func (_c *MockScheduler_Wait_Call) Return(err error) *MockScheduler_Wait_Call {
 	return _c
 }
 
-func (_c *MockScheduler_Wait_Call) RunAndReturn(run func(c context.Context, id string) error) *MockScheduler_Wait_Call {
+func (_c *MockScheduler_Wait_Call) RunAndReturn(run func(c context.Context, holder queue.Holder, id string) error) *MockScheduler_Wait_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // WaitKilled provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) WaitKilled(c context.Context, id string) error {
-	ret := _mock.Called(c, id)
+func (_mock *MockScheduler) WaitKilled(c context.Context, holder queue.Holder, id string) error {
+	ret := _mock.Called(c, holder, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WaitKilled")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
-		r0 = returnFunc(c, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, queue.Holder, string) error); ok {
+		r0 = returnFunc(c, holder, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1073,24 +1119,30 @@ type MockScheduler_WaitKilled_Call struct {
 
 // WaitKilled is a helper method to define mock.On call
 //   - c context.Context
+//   - holder queue.Holder
 //   - id string
-func (_e *MockScheduler_Expecter) WaitKilled(c any, id any) *MockScheduler_WaitKilled_Call {
-	return &MockScheduler_WaitKilled_Call{Call: _e.mock.On("WaitKilled", c, id)}
+func (_e *MockScheduler_Expecter) WaitKilled(c any, holder any, id any) *MockScheduler_WaitKilled_Call {
+	return &MockScheduler_WaitKilled_Call{Call: _e.mock.On("WaitKilled", c, holder, id)}
 }
 
-func (_c *MockScheduler_WaitKilled_Call) Run(run func(c context.Context, id string)) *MockScheduler_WaitKilled_Call {
+func (_c *MockScheduler_WaitKilled_Call) Run(run func(c context.Context, holder queue.Holder, id string)) *MockScheduler_WaitKilled_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 queue.Holder
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(queue.Holder)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -1101,7 +1153,7 @@ func (_c *MockScheduler_WaitKilled_Call) Return(err error) *MockScheduler_WaitKi
 	return _c
 }
 
-func (_c *MockScheduler_WaitKilled_Call) RunAndReturn(run func(c context.Context, id string) error) *MockScheduler_WaitKilled_Call {
+func (_c *MockScheduler_WaitKilled_Call) RunAndReturn(run func(c context.Context, holder queue.Holder, id string) error) *MockScheduler_WaitKilled_Call {
 	_c.Call.Return(run)
 	return _c
 }

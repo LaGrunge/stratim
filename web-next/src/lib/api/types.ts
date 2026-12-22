@@ -209,6 +209,7 @@ export const EVENT_TYPES = [
   'pipeline.finished',
   'workflow.started',
   'workflow.finished',
+  'workflow.requeued',
   'step.started',
   'step.finished',
   'step.failed',

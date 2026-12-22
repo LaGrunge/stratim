@@ -29,8 +29,11 @@ import (
 
 // createTracer returns the tracer reporting step states. The workflowCtx is
 // the context the workflow runs in: it tells a step stopped by the
-// workflow's timeout from a canceled one.
-func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerolog.Logger, workflow *rpc.Workflow) tracing.TraceFunc {
+// workflow's timeout from a canceled one. Of an attempt that is over, attemptOver
+// is called.
+func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerolog.Logger, workflow *rpc.Workflow,
+	run attemptRun, attemptOver func(error),
+) tracing.TraceFunc {
 	return func(state *state.State) error {
 		stepLogger := logger.With().
 			Str("image", state.CurrStep.Image).
@@ -41,7 +44,7 @@ func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerol
 			Logger()
 
 		stepState := rpc.StepState{
-			StepUUID: state.CurrStep.UUID,
+			StepUUID: run.stepUUID(state.CurrStep),
 			Exited:   state.CurrStepState.Exited,
 			ExitCode: state.CurrStepState.ExitCode,
 			Started:  state.CurrStepState.Started,
@@ -64,7 +67,11 @@ func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerol
 		stepLogger.Debug().Msg("update step status")
 		defer stepLogger.Debug().Msg("update step status complete")
 
-		return r.client.Update(ctxMeta, workflow.ID, stepState)
+		err := r.client.Update(ctxMeta, workflow.ID, workflow.Attempt, stepState)
+		if errors.Is(err, rpc.ErrAttemptOver) {
+			attemptOver(err)
+		}
+		return err
 	}
 }
 

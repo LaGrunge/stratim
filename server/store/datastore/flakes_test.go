@@ -660,8 +660,8 @@ func TestStepCausesOf(t *testing.T) {
 		require.NoError(t, err)
 	}
 	lines := []model.CauseLine{{N: 7, Text: "é ✓ boom"}}
-	require.NoError(t, s.StepCauseSave(t.Context(), &model.StepCause{StepID: 1, PipelineID: 1, Kind: "k", Title: "t", Excerpt: lines}))
-	require.NoError(t, s.StepCauseSave(t.Context(), &model.StepCause{StepID: 2, PipelineID: 1, Kind: "k", Title: "t"}))
+	require.NoError(t, errOf(s.StepCauseSave(t.Context(), 1, &model.StepCause{StepID: 1, PipelineID: 1, Kind: "k", Title: "t", Excerpt: lines})))
+	require.NoError(t, errOf(s.StepCauseSave(t.Context(), 1, &model.StepCause{StepID: 2, PipelineID: 1, Kind: "k", Title: "t"})))
 	for excerpts, want := range map[bool][]model.CauseLine{true: lines, false: nil} {
 		causes, err := s.StepCausesOf([]int64{1, 2, 3}, excerpts)
 		require.NoError(t, err)

@@ -36,7 +36,7 @@ import (
 func TestUnavailableOnTransientStoreError(t *testing.T) {
 	info := &grpc.UnaryServerInfo{FullMethod: proto.Woodpecker_Done_FullMethodName}
 	call := func(err error) error {
-		_, got := unavailableOnTransientStoreError(t.Context(), nil, info, func(context.Context, any) (any, error) {
+		_, got := answerStoreErrors(t.Context(), nil, info, func(context.Context, any) (any, error) {
 			return nil, err
 		})
 		return got
@@ -45,6 +45,11 @@ func TestUnavailableOnTransientStoreError(t *testing.T) {
 	assert.NoError(t, call(nil))
 	assert.Equal(t, codes.Unavailable, status.Code(call(fmt.Errorf("load workflow: %w", mysql.ErrInvalidConn))))
 	assert.Equal(t, codes.Unavailable, status.Code(call(&mysql.MySQLError{Number: 1213})))
+
+	over := call(fmt.Errorf("done: %w", rpc.ErrAttemptOver))
+	assert.Equal(t, codes.NotFound, status.Code(over))
+	assert.True(t, proto.IsAttemptOver(over), "an agent tells it from what else is not found")
+	assert.False(t, proto.IsAttemptOver(status.Error(codes.NotFound, "a blob")))
 
 	illegal := call(ErrAgentIllegalWorkflowReRunStateChange)
 	assert.ErrorIs(t, illegal, ErrAgentIllegalWorkflowReRunStateChange, "not the store's: as it was")

@@ -53,12 +53,12 @@ func (p *impl) Error(c context.Context, id string, err error) error {
 	return p.q.Error(c, id, err)
 }
 
-func (p *impl) Extend(c context.Context, agentID int64, workflowID string) error {
-	return p.q.Extend(c, agentID, workflowID)
+func (p *impl) Extend(c context.Context, holder queue.Holder, workflowID string) error {
+	return p.q.Extend(c, holder, workflowID)
 }
 
-func (p *impl) ExtendFinalizing(c context.Context, agentID int64, workflowID string, finalizeDeadline time.Time) error {
-	return p.q.ExtendFinalizing(c, agentID, workflowID, finalizeDeadline)
+func (p *impl) ExtendFinalizing(c context.Context, holder queue.Holder, workflowID string, finalizeDeadline time.Time) error {
+	return p.q.ExtendFinalizing(c, holder, workflowID, finalizeDeadline)
 }
 
 func (p *impl) Info(c context.Context) queue.InfoT {
@@ -75,8 +75,8 @@ func (p *impl) Pause() {
 
 // TODO: markSkipped is a callback helper that is only needed as we use the rpc.Done to mark skipped workflows as done
 // this is a hack for another refactor later.
-func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(taskID string) error) (*rpc.Workflow, error) {
-	filter := createFilterFunc(agentFilter)
+func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
+	filter := createFilterFunc(agentID, agentFilter)
 
 	for {
 		// poll blocks until a task is available or the context is canceled / worker is kicked
@@ -88,11 +88,12 @@ func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, ma
 		if task.ShouldRun() {
 			workflow := new(rpc.Workflow)
 			err = json.Unmarshal(task.Data, workflow)
+			workflow.Attempt = task.Attempt
 			return workflow, err
 		}
 
 		// task should not run, so let the caller mark it as done
-		if err := markSkipped(task.ID); err != nil {
+		if err := markSkipped(task); err != nil {
 			log.Error().Err(err).Msgf("marking workflow task '%s' as done failed", task.ID)
 		}
 	}
@@ -102,12 +103,12 @@ func (p *impl) Resume() {
 	p.q.Resume()
 }
 
-func (p *impl) Wait(c context.Context, id string) error {
-	return p.q.Wait(c, id)
+func (p *impl) Wait(c context.Context, holder queue.Holder, id string) error {
+	return p.q.Wait(c, holder, id)
 }
 
-func (p *impl) WaitKilled(c context.Context, id string) error {
-	return p.q.WaitKilled(c, id)
+func (p *impl) WaitKilled(c context.Context, holder queue.Holder, id string) error {
+	return p.q.WaitKilled(c, holder, id)
 }
 
 //
@@ -216,4 +217,8 @@ func (p *impl) PrioritizeWorkflows(c context.Context, workflowIDs []string) ([]s
 
 func (p *impl) SetCanceledExpiredHandler(handler func(task *model.Task)) {
 	p.q.SetCanceledExpiredHandler(handler)
+}
+
+func (p *impl) SetAttemptEndedHandler(handler func(workflow *model.Workflow)) {
+	p.q.SetAttemptEndedHandler(handler)
 }

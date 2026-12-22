@@ -40,9 +40,25 @@ const (
 // its workflows and its steps, nothing else.
 type pipelineState struct {
 	status    model.StatusValue
-	workflows map[int64]model.StatusValue
-	steps     map[int64]model.StatusValue
+	workflows map[int64]attemptState
+	steps     map[int64]attemptState
 	lastSeen  time.Time
+}
+
+// attemptState is how far an attempt of a workflow or a step is.
+type attemptState struct {
+	attempt int
+	state   model.StatusValue
+}
+
+// next is what is remembered of the attempt a snapshot shows: nothing yet of
+// one newer than the one seen last, and false for an older one, which the
+// snapshot is too late to tell of.
+func (a attemptState) next(attempt int) (attemptState, bool) {
+	if attempt > a.attempt {
+		return attemptState{attempt: attempt}, true
+	}
+	return a, attempt == a.attempt
 }
 
 // Differ turns the snapshots of pipelines into the events between them. It
@@ -51,7 +67,8 @@ type pipelineState struct {
 // The snapshots of one pipeline may arrive out of order: two goroutines
 // each build one from the store and publish it. So states only move forward
 // (created, blocked, pending, running, done): a snapshot that shows something
-// as less far than the differ has seen it changes nothing.
+// as less far than the differ has seen it changes nothing. A workflow that
+// runs again starts over at its next attempt, and so do its steps.
 type Differ struct {
 	pipelines    map[int64]*pipelineState
 	maxPipelines int
@@ -111,7 +128,7 @@ func (d *Differ) Observe(repo *model.Repo, p *model.Pipeline, now time.Time) []E
 
 	prev, known := d.pipelines[p.ID]
 	if !known {
-		prev = &pipelineState{workflows: make(map[int64]model.StatusValue), steps: make(map[int64]model.StatusValue), lastSeen: now}
+		prev = &pipelineState{workflows: make(map[int64]attemptState), steps: make(map[int64]attemptState), lastSeen: now}
 		d.evict()
 		d.pipelines[p.ID] = prev
 	}
@@ -151,9 +168,20 @@ func (d *Differ) Observe(repo *model.Repo, p *model.Pipeline, now time.Time) []E
 }
 
 func (d *Differ) workflow(b *builder, prev *pipelineState, w *model.Workflow) {
-	prevRank, curRank := rank(prev.workflows[w.ID]), rank(w.State)
+	before := prev.workflows[w.ID]
+	seen, ok := before.next(w.Attempt)
+	if !ok {
+		return
+	}
+	if before.attempt != 0 && w.Attempt > before.attempt {
+		b.workflowRequeued(w)
+	}
+	prevRank, curRank := rank(seen.state), rank(w.State)
 	if curRank > prevRank {
-		prev.workflows[w.ID] = w.State
+		seen.state = w.State
+	}
+	prev.workflows[w.ID] = seen
+	if curRank > prevRank {
 		if w.State == model.StatusRunning {
 			b.workflow(w, WorkflowStarted, Info)
 		}
@@ -162,11 +190,13 @@ func (d *Differ) workflow(b *builder, prev *pipelineState, w *model.Workflow) {
 	steps := slices.Clone(w.Children)
 	slices.SortFunc(steps, func(a, b *model.Step) int { return cmp.Compare(a.PID, b.PID) })
 	for _, s := range steps {
-		stepPrevRank, stepCurRank := rank(prev.steps[s.ID]), rank(s.State)
-		if stepCurRank <= stepPrevRank {
+		seen, ok := prev.steps[s.ID].next(s.Attempt)
+		stepCurRank := rank(s.State)
+		if !ok || stepCurRank <= rank(seen.state) {
 			continue
 		}
-		prev.steps[s.ID] = s.State
+		seen.state = s.State
+		prev.steps[s.ID] = seen
 		switch {
 		case s.State == model.StatusRunning:
 			b.step(w, s, StepStarted, Debug)
@@ -321,7 +351,28 @@ func (b *builder) withWorkflow(e Event, w *model.Workflow) Event {
 	e.Workflow = w.Name
 	e.WorkflowID = w.ID
 	e.Status = string(w.State)
+	e.Attempt = attemptOf(w.Attempt)
 	return e
+}
+
+// attemptOf is an attempt as an event tells it: the first is left out.
+func attemptOf(attempt int) int {
+	if attempt > 1 {
+		return attempt
+	}
+	return 0
+}
+
+func (b *builder) workflowRequeued(w *model.Workflow) {
+	e := b.withWorkflow(b.base(WorkflowRequeued, Warning, 0), w)
+	// as it was put back, whatever it is by now
+	e.Status = string(model.StatusPending)
+	e.Reason = string(w.RequeueReason)
+	what := fmt.Sprintf("runs again, attempt %d", w.Attempt)
+	if w.RequeueReason == model.AttemptAgentLost {
+		what += ": its agent was lost"
+	}
+	b.add(e, short(e.Workflow)+" ", what)
 }
 
 func (b *builder) workflow(w *model.Workflow, t Type, severity Severity) {
@@ -339,6 +390,7 @@ func (b *builder) withStep(e Event, w *model.Workflow, s *model.Step) Event {
 	e = b.withWorkflow(e, w)
 	e.Step = s.Name
 	e.StepID = s.ID
+	e.Attempt = attemptOf(s.Attempt)
 	e.Status = string(s.State)
 	return e
 }

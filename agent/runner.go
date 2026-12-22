@@ -19,7 +19,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"runtime"
 	"strconv"
 	"time"
@@ -61,6 +60,7 @@ type Runner struct {
 }
 
 func NewRunner(workEngine rpc.Peer, f rpc.Filter, h string, agentID int64, state *State, backend backend_types.Backend) Runner {
+	f.Attempts = true // it names them
 	return Runner{
 		client:   workEngine,
 		filter:   f,
@@ -128,14 +128,17 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	repoName := extractRepositoryName(workflow.Config)       // hack
 	pipelineNumber := extractPipelineNumber(workflow.Config) // hack
 
+	attempt := newAttemptRun(workflow)
+
 	// Track workflow execution in runner state
-	r.counter.Add(workflow.ID, timeout, repoName, pipelineNumber)
-	defer r.counter.Done(workflow.ID)
+	r.counter.Add(attempt.id, timeout, repoName, pipelineNumber)
+	defer r.counter.Done(attempt.id)
 
 	logger := log.With().
 		Str("repo", repoName).
 		Str("pipeline", pipelineNumber).
 		Str("workflow_id", workflow.ID).
+		Int("attempt", workflow.Attempt).
 		Logger()
 
 	logger.Debug().Msg("received execution")
@@ -167,11 +170,21 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	// A second cancel stops the finalizers too, whenever it comes.
 	killSignal, signalKill := context.WithCancelCause(context.Background())
 	defer signalKill(nil)
+	// The server runs the workflow again as another attempt: this one stops at
+	// once, its finalizers too, as they are the other's to run, and what they
+	// clean up may be the other's by now. Nothing it reports is taken.
+	attemptOver := func(err error) {
+		logger.Warn().Err(err).Msg("this attempt of the workflow is over: stopping it")
+		signalKill(err)
+		cancelWorkflowCtx(err)
+	}
 	go func() {
 		logger.Debug().Msg("start listening for server side cancel signal")
 
-		canceled, err := r.client.Wait(runCtx, workflow.ID)
+		canceled, err := r.client.Wait(runCtx, workflow.ID, workflow.Attempt)
 		switch {
+		case errors.Is(err, rpc.ErrAttemptOver):
+			attemptOver(err)
 		case runCtx.Err() != nil:
 			logger.Debug().Msg("cancel listener exited with the run")
 		case err != nil:
@@ -187,7 +200,11 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 
 			// then wait for the finalizers to be stopped too: a second
 			// cancel, or the server giving up on the workflow
-			if killed, err := r.client.WaitKilled(runCtx, workflow.ID); err == nil && killed && runCtx.Err() == nil {
+			killed, err := r.client.WaitKilled(runCtx, workflow.ID, workflow.Attempt)
+			switch {
+			case errors.Is(err, rpc.ErrAttemptOver):
+				attemptOver(err)
+			case err == nil && killed && runCtx.Err() == nil:
 				logger.Debug().Msg("server side signal to stop the finalizers received")
 				signalKill(pipeline_errors.ErrCancel)
 			}
@@ -203,9 +220,9 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		pipeline_runtime.WithContext(workflowCtx),
 		pipeline_runtime.WithCancelSignal(cancelSignal),
 		pipeline_runtime.WithKillSignal(killSignal),
-		pipeline_runtime.WithTaskUUID(fmt.Sprint(workflow.ID)),
-		pipeline_runtime.WithLogger(r.createLogger(logger, workflow)),
-		pipeline_runtime.WithTracer(r.createTracer(ctxMeta, workflowCtx, logger, workflow)),
+		pipeline_runtime.WithTaskUUID(attempt.id),
+		pipeline_runtime.WithLogger(r.createLogger(logger, workflow, attempt)),
+		pipeline_runtime.WithTracer(r.createTracer(ctxMeta, workflowCtx, logger, workflow, attempt, attemptOver)),
 		pipeline_runtime.WithDescription(map[string]string{
 			"workflow_id":     workflow.ID,
 			"repo":            repoName,
@@ -213,19 +230,23 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		}),
 	)
 
-	// Periodically extend the workflow lease while running: until the run
-	// ended, not the workflow's context, as finalizers run after that ended,
-	// but no longer than a grace past the end of their time, for the
-	// teardown of the workflow (its services) after them
+	// Periodically extend the workflow lease while running: until the server
+	// took its end, not the workflow's context, as finalizers run after that
+	// ended, and the end may have to wait for a server that is away: its lease
+	// over, the workflow would run again. A canceled one's no longer than a
+	// grace past the end of their time, for the teardown of the workflow (its
+	// services) after them
 	leaseGrace := r.finalizeLeaseGrace
 	if leaseGrace == 0 {
 		leaseGrace = finalizeLeaseGrace
 	}
+	leaseCtx, stopLease := context.WithCancelCause(ctxMeta)
+	defer stopLease(nil)
 	extendEvery := constant.TaskTimeout / extendsPerLease
 	go func() {
 		for {
 			select {
-			case <-runCtx.Done():
+			case <-leaseCtx.Done():
 				logger.Debug().Msg("workflow run done")
 				return
 
@@ -239,12 +260,17 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 					return
 				}
 				logger.Debug().Msg("renewing workflow lease")
-				extend := func() error { return r.client.Extend(runCtx, workflow.ID) }
+				extend := func() error { return r.client.Extend(leaseCtx, workflow.ID, workflow.Attempt) }
 				if !finalizeDeadline.IsZero() {
 					// the server caps a canceled workflow's lease by it
-					extend = func() error { return r.client.ExtendFinalizing(runCtx, workflow.ID, finalizeDeadline) }
+					extend = func() error {
+						return r.client.ExtendFinalizing(leaseCtx, workflow.ID, workflow.Attempt, finalizeDeadline)
+					}
 				}
-				if err := extend(); err != nil {
+				if err := extend(); errors.Is(err, rpc.ErrAttemptOver) {
+					attemptOver(err)
+					return
+				} else if err != nil {
 					// a canceled workflow left the queue: nothing to extend
 					if workflowCtx.Err() != nil {
 						logger.Debug().Err(err).Msg("failed to extend the lease of a stopped workflow")
@@ -260,7 +286,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		Started: time.Now().Unix(),
 	}
 
-	if err := r.client.Init(runnerCtx, workflow.ID, state); err != nil {
+	if err := r.client.Init(runnerCtx, workflow.ID, workflow.Attempt, state); err != nil {
 		logger.Error().Err(err).Msg("signaling workflow initialization to server failed")
 		// We have an error, maybe the server is currently unreachable or other server-side errors occurred.
 		// So let's clean up and end this not yet started workflow run.
@@ -282,6 +308,10 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	// Run pipeline
 	err = run.Run(runnerCtx)
 	stopRun(nil)
+	if cause := context.Cause(workflowCtx); errors.Is(cause, rpc.ErrAttemptOver) {
+		logger.Info().Msg("stopped an attempt of the workflow that is over")
+		return nil
+	}
 
 	state.Finished = time.Now().Unix()
 
@@ -312,7 +342,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		doneCtx = metadata.NewOutgoingContext(shutdownCtx, meta)
 	}
 
-	if err := r.client.Done(doneCtx, workflow.ID, state); err != nil {
+	if err := r.client.Done(doneCtx, workflow.ID, workflow.Attempt, state); err != nil {
 		logger.Error().Err(err).Msg("failed to update workflow status")
 	} else {
 		logger.Debug().Msg("signaling workflow stopped done")

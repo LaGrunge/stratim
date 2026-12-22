@@ -75,6 +75,16 @@ func TestClassifyRPCErrUnauthenticatedIsRetryable(t *testing.T) {
 	assert.False(t, errors.Is(classified, backoff.ErrPermanent))
 }
 
+// An attempt that is over is told apart, and the call not tried again.
+func TestClassifyRPCErrAttemptOver(t *testing.T) {
+	t.Parallel()
+
+	classified := classifyRPCErr(t.Context(), proto.AttemptOverStatus("over"))
+	assert.ErrorIs(t, classified, rpc.ErrAttemptOver)
+	assert.ErrorIs(t, classified, backoff.ErrPermanent)
+	assert.NotErrorIs(t, classifyRPCErr(t.Context(), status.Error(codes.NotFound, "else")), rpc.ErrAttemptOver)
+}
+
 func TestRetryRPCUnauthenticatedHonorsFiniteTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -146,7 +156,7 @@ func TestWaitHeldLongerThanTheRetryTimeoutIsRetried(t *testing.T) {
 		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
 		defer c.conn.Close()
 
-		canceled, err := c.Wait(t.Context(), "1")
+		canceled, err := c.Wait(t.Context(), "1", 1)
 
 		require.NoError(t, err)
 		assert.False(t, canceled)
@@ -169,7 +179,7 @@ func TestWaitGivesUpOnAServerAway(t *testing.T) {
 		defer c.conn.Close()
 		started := time.Now()
 
-		_, err := c.Wait(t.Context(), "1")
+		_, err := c.Wait(t.Context(), "1", 1)
 
 		require.ErrorIs(t, err, backoff.ErrMaxElapsedTime)
 		away := time.Since(started) - held
@@ -194,7 +204,7 @@ func TestWaitHeldLongerThanAShortRetryTimeout(t *testing.T) {
 		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: 10 * time.Second}
 		defer c.conn.Close()
 
-		canceled, err := c.Wait(t.Context(), "1")
+		canceled, err := c.Wait(t.Context(), "1", 1)
 
 		require.NoError(t, err)
 		assert.True(t, canceled)
@@ -345,6 +355,6 @@ func (u *updateRecorderClient) Update(_ context.Context, in *proto.UpdateRequest
 func TestUpdateSendsBuiltCommit(t *testing.T) {
 	server := &updateRecorderClient{}
 	c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
-	require.NoError(t, c.Update(t.Context(), "1", rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc"}))
+	require.NoError(t, c.Update(t.Context(), "1", 2, rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc"}))
 	assert.Equal(t, "abc", server.state.GetBuiltCommit())
 }

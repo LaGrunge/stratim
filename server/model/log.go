@@ -33,6 +33,9 @@ type LogEntry struct {
 	Data    []byte       `json:"data"    xorm:"LONGBLOB"`
 	Created int64        `json:"-"       xorm:"created"`
 	Type    LogEntryType `json:"type"    xorm:"'type'"`
+	// Attempt is the one of the step the line is of, told to those who follow
+	// the log; a store keeps the lines by that of the step it is given.
+	Attempt int `json:"-" xorm:"-"`
 } //	@name	LogEntry
 
 // TODO: store info what specific command the line belongs to (must be optional and impl. by backend)

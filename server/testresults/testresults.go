@@ -63,7 +63,7 @@ const (
 type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 	GetPipeline(id int64) (*model.Pipeline, error)
-	StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error
+	StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, err error)
 }
 
 // payload is a job's: the step whose tests are read.
@@ -145,7 +145,12 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 	if err != nil {
 		return err
 	}
-	return h.store.StepTestsSave(ctx, step.ID, tests, results)
+	saved, err := h.store.StepTestsSave(ctx, step.ID, step.Attempt, tests, results)
+	if err == nil && !saved {
+		// what was read is of an attempt that is over
+		return jobs.NotYet(fmt.Errorf("step %d runs again", step.ID))
+	}
+	return err
 }
 
 // kept is what is kept of the reports of a step: the tests of each

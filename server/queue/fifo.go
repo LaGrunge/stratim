@@ -51,6 +51,9 @@ type entry struct {
 	// config (see persistentQueue): its lease expiring, it is not run again
 	// but settled, its agent gone, and held running until its Done.
 	adopted bool
+	// ending is set while the end of its attempt is stored, its lease expired:
+	// it stays running until that is known.
+	ending bool
 }
 
 // runningTask is a task handed out to an agent before the queue was
@@ -102,6 +105,14 @@ type fifo struct {
 	// onCanceledExpired settles a canceled task whose lease expired before
 	// its Done: its agent is gone. Nil if not set.
 	onCanceledExpired func(task *model.Task)
+	// endAttempt stores the end of the attempt of a task whose lease expired,
+	// see persistentQueue.endAttempt; nil keeps the attempts in memory only.
+	endAttempt func(task *model.Task) (attemptEnded, error)
+	// runsAgain tells whether a task whose lease expired is run again, or
+	// settled as an adopted one is; nil is always.
+	runsAgain func(task *model.Task) bool
+	// background are process and the ends of attempts.
+	background sync.WaitGroup
 	// waits are why the tasks queued wait, by ID, to time their waits.
 	waits map[string]*waiting
 	// waitTick counts the ticks that noted why the tasks wait.
@@ -145,8 +156,16 @@ func NewMemoryQueue(ctx context.Context) Queue {
 		waits:         make(map[string]*waiting),
 		now:           time.Now,
 	}
-	go q.process()
+	q.background.Go(q.process)
 	return q
+}
+
+// attemptEnded is what became of a task whose attempt ended.
+type attemptEnded struct {
+	// next is the task to queue again, nil if the workflow ended.
+	next *model.Task
+	// state is the one the workflow ended with then.
+	state model.StatusValue
 }
 
 // PushAtOnce pushes multiple tasks to the tail of this queue.
@@ -202,10 +221,20 @@ func (q *fifo) putBack(id string) {
 	if !ok || taskEntry.canceling {
 		return
 	}
-	delete(q.running, id)
+	// not the task itself, which who polled it may read still
+	task := *taskEntry.item
+	task.AgentID = 0
+	q.requeue(taskEntry, &task)
+}
+
+// requeue puts next, the task of the entry to run again, at the head of the
+// pending ones, and has those who wait for the entry go.
+// Expects the queue to be locked by the caller.
+func (q *fifo) requeue(taskEntry *entry, next *model.Task) {
+	delete(q.running, next.ID)
 	taskEntry.error = ErrTaskExpired
 	close(taskEntry.done)
-	q.pending.PushFront(taskEntry.item)
+	q.pending.PushFront(next)
 	q.dirty = true
 }
 
@@ -229,6 +258,12 @@ func (q *fifo) Poll(c context.Context, agentID int64, filter func(*model.Task) (
 			q.Lock()
 			delete(q.workers, w)
 			q.Unlock()
+			select {
+			case t := <-w.channel:
+				// given to it as it left: it never had it
+				q.putBack(t.ID)
+			default:
+			}
 			return nil, ctx.Err()
 		case t := <-w.channel:
 			return t, nil
@@ -366,13 +401,15 @@ func (q *fifo) finished(ids []string, exitStatus model.StatusValue, err error, e
 
 // Wait waits until the item is done executing.
 // Also signals via error ErrCancel if workflow got canceled, as often as
-// asked once canceled. ErrNotFound for a task not running: ended already, or
-// one the queue does not hold (yet), see rpc.RPC.Wait.
-func (q *fifo) Wait(ctx context.Context, taskID string) error {
+// asked once canceled. ErrNotFound for a task the holder does not run: ended
+// already, given to another, or one the queue does not hold (yet), see
+// rpc.RPC.Wait.
+func (q *fifo) Wait(ctx context.Context, holder Holder, taskID string) error {
 	q.Lock()
 	state := q.running[taskID]
+	held := state != nil && holder.holds(state.item)
 	q.Unlock()
-	if state == nil {
+	if !held {
 		return ErrNotFound
 	}
 	select {
@@ -396,9 +433,10 @@ func (q *fifo) Wait(ctx context.Context, taskID string) error {
 // ends first. For a task the queue does not have, as after a server restart
 // (its agent's wait retried), it waits until ctx ends: the restart is no
 // reason to stop the finalizers, their time or the sweep ends them.
-func (q *fifo) WaitKilled(ctx context.Context, taskID string) error {
+func (q *fifo) WaitKilled(ctx context.Context, holder Holder, taskID string) error {
 	q.Lock()
 	state, ok := q.running[taskID]
+	ok = ok && holder.holds(state.item)
 	var killed chan bool
 	if ok {
 		killed = state.killed
@@ -420,18 +458,18 @@ func (q *fifo) WaitKilled(ctx context.Context, taskID string) error {
 }
 
 // Extend extends the task execution deadline.
-func (q *fifo) Extend(_ context.Context, agentID int64, taskID string) error {
-	return q.extend(agentID, taskID, time.Time{})
+func (q *fifo) Extend(_ context.Context, holder Holder, taskID string) error {
+	return q.extend(holder, taskID, time.Time{})
 }
 
 // ExtendFinalizing extends the task execution deadline, its agent telling
 // when its finalizers' time ends: a canceled task is held until then (and a
 // grace), not until its finalizers' time counted from the cancel.
-func (q *fifo) ExtendFinalizing(_ context.Context, agentID int64, taskID string, finalizeDeadline time.Time) error {
-	return q.extend(agentID, taskID, finalizeDeadline)
+func (q *fifo) ExtendFinalizing(_ context.Context, holder Holder, taskID string, finalizeDeadline time.Time) error {
+	return q.extend(holder, taskID, finalizeDeadline)
 }
 
-func (q *fifo) extend(agentID int64, taskID string, finalizeDeadline time.Time) error {
+func (q *fifo) extend(holder Holder, taskID string, finalizeDeadline time.Time) error {
 	q.Lock()
 	defer q.Unlock()
 
@@ -439,7 +477,7 @@ func (q *fifo) extend(agentID int64, taskID string, finalizeDeadline time.Time) 
 	if !ok {
 		return ErrNotFound
 	}
-	if state.item.AgentID != agentID {
+	if !holder.holds(state.item) {
 		return ErrAgentMissMatch
 	}
 	if !finalizeDeadline.IsZero() {
@@ -792,39 +830,90 @@ func (q *fifo) SetCanceledExpiredHandler(handler func(task *model.Task)) {
 	q.onCanceledExpired = handler
 }
 
-// resubmitExpiredPipelines puts the running tasks whose lease expired back
-// to pending, for another agent. A canceled one, or one adopted without its
-// config, is not run again: it is returned, to be settled by the caller once
-// the queue is unlocked. An adopted one stays running until its Done.
+// SetAttemptEndedHandler does nothing: without a store the queue knows of no
+// workflow.
+func (q *fifo) SetAttemptEndedHandler(func(*model.Workflow)) {}
+
+// resubmitExpiredPipelines ends the attempts of the running tasks whose
+// lease expired: they go back to pending, for another agent. A canceled one,
+// one adopted without its config, or one that lost its agents too often, is
+// not run again: it is returned, to be settled by the caller once the queue
+// is unlocked. The latter two stay running until their Done.
 // Expects the queue to be locked by the caller.
 func (q *fifo) resubmitExpiredPipelines() (canceledExpired []*model.Task) {
+	now := time.Now()
 	for taskID, taskState := range q.running {
-		if time.Now().After(taskState.deadline) && taskState.canceling {
-			log.Info().Str("task_id", taskID).Msg("queue: canceled task expired before its agent reported it done")
-			delete(q.running, taskID)
-			taskState.kill()
-			canceledExpired = append(canceledExpired, taskState.item)
+		if taskState.ending || !now.After(taskState.deadline) {
 			continue
 		}
-		if time.Now().After(taskState.deadline) && taskState.adopted {
+		logger := log.With().Str("task_id", taskID).Int("attempt", taskState.item.Attempt).Logger()
+		switch {
+		case taskState.canceling:
+			logger.Info().Msg("queue: canceled task expired before its agent reported it done")
+			q.giveUp(taskState)
+			canceledExpired = append(canceledExpired, taskState.item)
+		case taskState.adopted || q.runsAgain != nil && !q.runsAgain(taskState.item):
 			// held until settled: its Done then releases the tasks depending
 			// on it with the state its workflow ended with; if that fails, it
 			// expires again
-			log.Info().Str("task_id", taskID).Msg("queue: adopted task expired, its agent is gone")
-			taskState.deadline = time.Now().Add(q.extension)
+			logger.Info().Msg("queue: task expired, its agent is gone: not run again")
+			taskState.deadline = now.Add(q.extension)
 			canceledExpired = append(canceledExpired, taskState.item)
-			continue
-		}
-		if time.Now().After(taskState.deadline) {
-			log.Info().Str("task_id", taskID).Msg("queue: resubmitting expired task")
-			taskState.error = ErrTaskExpired
-			q.pending.PushFront(taskState.item)
-			q.dirty = true
-			delete(q.running, taskID)
-			close(taskState.done)
+		case q.endAttempt == nil:
+			logger.Info().Msg("queue: resubmitting expired task")
+			q.requeue(taskState, taskState.item.NextAttempt(taskState.item.Attempt+1))
+		default:
+			// not here: the queue hands out other tasks while the store is slow
+			logger.Info().Msg("queue: ending the attempt of an expired task")
+			taskState.ending = true
+			q.background.Go(func() { q.attemptOver(taskState) })
 		}
 	}
 	return canceledExpired
+}
+
+// giveUp takes a canceled task whose agent is gone from the running ones.
+// Expects the queue to be locked by the caller.
+func (q *fifo) giveUp(taskState *entry) {
+	delete(q.running, taskState.item.ID)
+	taskState.kill()
+}
+
+// attemptOver ends the attempt of an expired task in the store, then queues
+// it again. If the store cannot, its agent has a whole lease again to report:
+// it may be there still, and the store that was away kept it from being told.
+func (q *fifo) attemptOver(taskState *entry) {
+	task := taskState.item
+	ended, err := q.endAttempt(task)
+
+	q.Lock()
+	if q.running[task.ID] != taskState {
+		q.Unlock()
+		return // released meanwhile, its workflow ended
+	}
+	taskState.ending = false
+	switch {
+	case err != nil:
+		log.Error().Err(err).Str("task_id", task.ID).Msg("queue: cannot end the attempt of an expired task, held on")
+		taskState.deadline = time.Now().Add(q.extension)
+	case ended.next == nil:
+		q.Unlock()
+		if err := q.Done(q.ctx, task.ID, ended.state); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Error().Err(err).Str("task_id", task.ID).Msg("queue: cannot release an expired task that ended")
+		}
+		return
+	case taskState.canceling:
+		// canceled meanwhile, its agent refused by now: nobody else ends it
+		q.giveUp(taskState)
+		if handler := q.onCanceledExpired; handler != nil {
+			q.Unlock()
+			handler(ended.next)
+			return
+		}
+	default:
+		q.requeue(taskState, ended.next)
+	}
+	q.Unlock()
 }
 
 func (q *fifo) depsInQueue(task *model.Task, pendingIDs map[string]struct{}) bool {

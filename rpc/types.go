@@ -22,6 +22,9 @@ type (
 	// Filter defines filters for fetching items from the queue.
 	Filter struct {
 		Labels map[string]string `json:"labels"`
+		// Attempts tells that the agent names the attempt of a workflow in
+		// what it reports of it.
+		Attempts bool `json:"attempts"`
 	}
 
 	// StepState defines the step state.
@@ -61,6 +64,9 @@ type (
 		ID      string                `json:"id"`
 		Config  *backend_types.Config `json:"config"`
 		Timeout int64                 `json:"timeout"`
+		// Attempt is which run of the workflow it is, from 1; 0 from a server
+		// that does not tell.
+		Attempt int `json:"attempt,omitempty"`
 	}
 
 	Version struct {

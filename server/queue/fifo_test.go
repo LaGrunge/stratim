@@ -130,7 +130,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		// Start waiting on the task
 		waitDone := make(chan error, 1)
 		go func() {
-			waitDone <- q.Wait(ctx, got1.ID)
+			waitDone <- q.Wait(ctx, holderOf(ctx, q, got1.ID), got1.ID)
 		}()
 
 		time.Sleep(10 * time.Millisecond)
@@ -158,7 +158,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		waitCtx, waitCancel := context.WithCancelCause(ctx)
 		waitDone2 := make(chan error, 1)
 		go func() {
-			waitDone2 <- q.Wait(waitCtx, got2.ID)
+			waitDone2 <- q.Wait(waitCtx, holderOf(waitCtx, q, got2.ID), got2.ID)
 		}()
 
 		time.Sleep(10 * time.Millisecond)
@@ -190,7 +190,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		waitResults := make(chan error, numWaiters)
 		for range numWaiters {
 			go func() {
-				waitResults <- q.Wait(ctx, got3.ID)
+				waitResults <- q.Wait(ctx, holderOf(ctx, q, got3.ID), got3.ID)
 			}()
 		}
 
@@ -1190,7 +1190,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		assert.NoError(t, err)
 
 		errCh := make(chan error, 1)
-		go func() { errCh <- q.Wait(ctx, got.ID) }()
+		go func() { errCh <- q.Wait(ctx, holderOf(ctx, q, got.ID), got.ID) }()
 
 		waitForProcess()
 		select {
@@ -1226,15 +1226,15 @@ func TestFifoLeaseManagement(t *testing.T) {
 		waitForProcess()
 		got, _ := q.Poll(ctx, 5, filterFnTrue)
 
-		assert.NoError(t, q.Extend(ctx, 5, got.ID))
-		assert.ErrorIs(t, q.Extend(ctx, 999, got.ID), ErrAgentMissMatch)
-		assert.ErrorIs(t, q.Extend(ctx, 1, got.ID), ErrAgentMissMatch)
-		assert.ErrorIs(t, q.Extend(ctx, 1, "non-existent"), ErrNotFound)
+		assert.NoError(t, q.Extend(ctx, Holder{AgentID: 5}, got.ID))
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 999}, got.ID), ErrAgentMissMatch)
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), ErrAgentMissMatch)
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 1}, "non-existent"), ErrNotFound)
 
 		// Edge case: extend multiple times rapidly
 		for range 3 {
 			time.Sleep(30 * time.Millisecond)
-			assert.NoError(t, q.Extend(ctx, 5, got.ID))
+			assert.NoError(t, q.Extend(ctx, Holder{AgentID: 5}, got.ID))
 		}
 
 		info := q.Info(ctx)
@@ -1244,7 +1244,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		// Edge case: extend after Done should error
 		assert.NoError(t, q.Done(ctx, got.ID, model.StatusSuccess))
 		waitForProcess()
-		assert.ErrorIs(t, q.Extend(ctx, 5, got.ID), ErrNotFound)
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 5}, got.ID), ErrNotFound)
 
 		// Verify cleanup
 		info = q.Info(ctx)
@@ -1266,7 +1266,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			assert.NoError(t, q.Wait(ctx, got.ID))
+			assert.NoError(t, q.Wait(ctx, holderOf(ctx, q, got.ID), got.ID))
 		})
 
 		time.Sleep(time.Millisecond)
@@ -1275,7 +1275,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 
 		// Edge case: Wait on non-existent task returns at once, telling it
 		// does not hold it
-		assert.ErrorIs(t, q.Wait(ctx, "non-existent"), ErrNotFound)
+		assert.ErrorIs(t, q.Wait(ctx, holderOf(ctx, q, "non-existent"), "non-existent"), ErrNotFound)
 
 		dummyTask2 := &model.Task{ID: "wait-2"}
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{dummyTask2}))
@@ -1284,7 +1284,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 
 		waitCtx, waitCancel := context.WithCancelCause(ctx)
 		errCh := make(chan error, 1)
-		go func() { errCh <- q.Wait(waitCtx, got2.ID) }()
+		go func() { errCh <- q.Wait(waitCtx, holderOf(waitCtx, q, got2.ID), got2.ID) }()
 
 		time.Sleep(50 * time.Millisecond)
 		waitCancel(nil)
@@ -1310,7 +1310,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		wg2.Add(3)
 		for range 3 {
 			go func() {
-				assert.NoError(t, q.Wait(ctx, got3.ID))
+				assert.NoError(t, q.Wait(ctx, holderOf(ctx, q, got3.ID), got3.ID))
 				wg2.Done()
 			}()
 		}
@@ -1589,4 +1589,14 @@ func findTaskByAgent(tasks map[string]int64, agentID int64) string {
 		}
 	}
 	return ""
+}
+
+// holderOf is who runs the task: nobody if it is not running.
+func holderOf(ctx context.Context, q Queue, id string) Holder {
+	for _, task := range q.Info(ctx).Running {
+		if task.ID == id {
+			return Holder{AgentID: task.AgentID, Attempt: task.Attempt}
+		}
+	}
+	return Holder{}
 }

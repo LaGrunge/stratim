@@ -46,13 +46,13 @@ func TestFifoCanceledRunningTaskStaysUntilDone(t *testing.T) {
 	canceling, err := q.CancelAtOnce(ctx, []string{got.ID, "not-in-the-queue"}, false)
 	assert.Error(t, err, "one it does not have")
 	assert.Equal(t, []string{got.ID}, canceling)
-	assert.ErrorIs(t, q.Wait(ctx, got.ID), ErrCancel, "its agent is told")
-	assert.ErrorIs(t, q.Wait(ctx, got.ID), ErrCancel, "and told again: a Wait retried after a lost reply")
+	assert.ErrorIs(t, q.Wait(ctx, holderOf(ctx, q, got.ID), got.ID), ErrCancel, "its agent is told")
+	assert.ErrorIs(t, q.Wait(ctx, holderOf(ctx, q, got.ID), got.ID), ErrCancel, "and told again: a Wait retried after a lost reply")
 
 	info := q.Info(ctx)
 	require.Len(t, info.Running, 1, "it runs on for its agent")
 	assert.Equal(t, int64(7), info.Running[0].AgentID)
-	assert.NoError(t, q.Extend(ctx, 7, got.ID), "its lease is extended")
+	assert.NoError(t, q.Extend(ctx, Holder{AgentID: 7}, got.ID), "its lease is extended")
 	assert.Len(t, q.Info(ctx).Running, 1)
 
 	waitForProcess()
@@ -63,7 +63,7 @@ func TestFifoCanceledRunningTaskStaysUntilDone(t *testing.T) {
 
 	require.NoError(t, q.Done(ctx, got.ID, model.StatusKilled))
 	assert.Empty(t, q.Info(ctx).Running, "its Done ends it")
-	assert.ErrorIs(t, q.Extend(ctx, 7, got.ID), ErrNotFound)
+	assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 7}, got.ID), ErrNotFound)
 }
 
 // canceledTask is a task polled by agent 1 and canceled.
@@ -82,7 +82,7 @@ func canceledTask(t *testing.T, ctx context.Context, q *fifo, task *model.Task) 
 // waitKilled runs WaitKilled in the background.
 func waitKilled(ctx context.Context, q *fifo, id string) <-chan error {
 	killed := make(chan error, 1)
-	go func() { killed <- q.WaitKilled(ctx, id) }()
+	go func() { killed <- q.WaitKilled(ctx, holderOf(ctx, q, id), id) }()
 	return killed
 }
 
@@ -123,8 +123,8 @@ func TestFifoSecondCancel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{got.ID}, canceling)
 	assertKilled(t, killed)
-	assert.ErrorIs(t, q.WaitKilled(ctx, got.ID), ErrCancel, "whoever waits after it")
-	assert.ErrorIs(t, q.Wait(ctx, got.ID), ErrCancel, "a plain Wait still tells the cancel")
+	assert.ErrorIs(t, q.WaitKilled(ctx, holderOf(ctx, q, got.ID), got.ID), ErrCancel, "whoever waits after it")
+	assert.ErrorIs(t, q.Wait(ctx, holderOf(ctx, q, got.ID), got.ID), ErrCancel, "a plain Wait still tells the cancel")
 
 	canceling, err = q.CancelAtOnce(ctx, []string{got.ID}, true)
 	require.NoError(t, err)
@@ -196,7 +196,7 @@ func TestFifoWaitKilledWhenGivenUp(t *testing.T) {
 		got := canceledTask(t, ctx, q, &model.Task{ID: "capped"})
 		killed := waitKilled(ctx, q, got.ID)
 		time.Sleep(100 * time.Millisecond)
-		assert.ErrorIs(t, q.Extend(ctx, 1, got.ID), ErrCanceledLeaseOver)
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), ErrCanceledLeaseOver)
 		assertKilled(t, killed)
 	})
 	t.Run("not canceled", func(t *testing.T) {
@@ -205,7 +205,7 @@ func TestFifoWaitKilledWhenGivenUp(t *testing.T) {
 		waitForProcess()
 		got, err := q.Poll(ctx, 1, filterFnTrue)
 		require.NoError(t, err)
-		assert.NoError(t, q.WaitKilled(ctx, got.ID), "nothing to wait for")
+		assert.NoError(t, q.WaitKilled(ctx, holderOf(ctx, q, got.ID), got.ID), "nothing to wait for")
 	})
 }
 
@@ -218,9 +218,9 @@ func TestFifoCanceledLeaseCapped(t *testing.T) {
 	got := canceledTask(t, ctx, q, &model.Task{ID: "capped", FinalizeTimeout: 1})
 
 	time.Sleep(300 * time.Millisecond)
-	assert.NoError(t, q.Extend(ctx, 1, got.ID), "within its finalizers' second")
+	assert.NoError(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), "within its finalizers' second")
 	time.Sleep(900 * time.Millisecond)
-	assert.ErrorIs(t, q.Extend(ctx, 1, got.ID), ErrCanceledLeaseOver, "past it and the grace")
+	assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), ErrCanceledLeaseOver, "past it and the grace")
 
 	running := &model.Task{ID: "not-canceled"}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{running}))
@@ -228,7 +228,7 @@ func TestFifoCanceledLeaseCapped(t *testing.T) {
 	got2, err := q.Poll(ctx, 1, filterFnTrue)
 	require.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
-	assert.NoError(t, q.Extend(ctx, 1, got2.ID), "a running task is not capped")
+	assert.NoError(t, q.Extend(ctx, Holder{AgentID: 1}, got2.ID), "a running task is not capped")
 }
 
 // An agent telling when its finalizers' time ends is held until then and a
@@ -241,10 +241,10 @@ func TestFifoCanceledLeaseFollowsReportedDeadline(t *testing.T) {
 		// the regular steps took long to stop: the finalizers end later
 		deadline := time.Now().Add(time.Second)
 		time.Sleep(300 * time.Millisecond)
-		assert.NoError(t, q.ExtendFinalizing(ctx, 1, got.ID, deadline), "past the old cap, within the reported end")
-		assert.NoError(t, q.Extend(ctx, 1, got.ID), "the reported end is kept")
+		assert.NoError(t, q.ExtendFinalizing(ctx, Holder{AgentID: 1}, got.ID, deadline), "past the old cap, within the reported end")
+		assert.NoError(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), "the reported end is kept")
 		time.Sleep(time.Until(deadline) + 200*time.Millisecond)
-		assert.ErrorIs(t, q.Extend(ctx, 1, got.ID), ErrCanceledLeaseOver, "past the reported end and the grace")
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), ErrCanceledLeaseOver, "past the reported end and the grace")
 	})
 	t.Run("bounded", func(t *testing.T) {
 		ctx, _, q := setupTestQueue(t)
@@ -253,7 +253,7 @@ func TestFifoCanceledLeaseFollowsReportedDeadline(t *testing.T) {
 		q.Lock()
 		q.running[got.ID].canceledAt = time.Now().Add(-maxFinalizeStartDelay - time.Second)
 		q.Unlock()
-		assert.ErrorIs(t, q.ExtendFinalizing(ctx, 1, got.ID, time.Now().Add(time.Hour)), ErrCanceledLeaseOver,
+		assert.ErrorIs(t, q.ExtendFinalizing(ctx, Holder{AgentID: 1}, got.ID, time.Now().Add(time.Hour)), ErrCanceledLeaseOver,
 			"an end reported far off is not followed past the bound")
 	})
 	t.Run("old agent", func(t *testing.T) {
@@ -261,7 +261,7 @@ func TestFifoCanceledLeaseFollowsReportedDeadline(t *testing.T) {
 		q.canceledGrace = 100 * time.Millisecond
 		got := canceledTask(t, ctx, q, &model.Task{ID: "old", FinalizeTimeout: 0})
 		time.Sleep(200 * time.Millisecond)
-		assert.ErrorIs(t, q.Extend(ctx, 1, got.ID), ErrCanceledLeaseOver, "no end reported: counted from the cancel")
+		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 1}, got.ID), ErrCanceledLeaseOver, "no end reported: counted from the cancel")
 	})
 }
 
@@ -347,4 +347,92 @@ func TestFifoSkippedWaiterIsNoSkip(t *testing.T) {
 		}
 		require.NoError(t, q.Done(ctx, got.ID, model.StatusSuccess))
 	}
+}
+
+// endingAttempt is a queue whose ends of attempts wait for what release
+// gives, with a task of agent 1 whose lease just expired.
+func endingAttempt(t *testing.T) (q *fifo, settled chan *model.Task, release chan error) {
+	t.Helper()
+	ctx, _, q := setupTestQueue(t)
+	q.extension = 50 * time.Millisecond
+	settled, release = make(chan *model.Task, 1), make(chan error)
+	q.SetCanceledExpiredHandler(func(task *model.Task) { settled <- task })
+	ending := make(chan struct{}, 1)
+	q.Lock()
+	q.endAttempt = func(task *model.Task) (attemptEnded, error) {
+		ending <- struct{}{}
+		if err := <-release; err != nil {
+			return attemptEnded{}, err
+		}
+		return attemptEnded{next: task.NextAttempt(task.Attempt + 1)}, nil
+	}
+	q.runsAgain = func(task *model.Task) bool { return model.RunsAgain(task.Attempt) }
+	q.Unlock()
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "1", Attempt: 1}}))
+	got, err := q.Poll(ctx, 1, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, "1", got.ID)
+	<-ending
+	return q, settled, release
+}
+
+// While the end of an attempt is stored the queue does the rest of its work.
+func TestFifoGoesOnWhileAttemptEnds(t *testing.T) {
+	q, _, release := endingAttempt(t)
+	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "2", Attempt: 1}}))
+	got, err := q.Poll(t.Context(), 2, filterFnTrue)
+	require.NoError(t, err)
+	assert.Equal(t, "2", got.ID)
+	release <- nil
+	require.Eventually(t, func() bool {
+		pending := q.Info(t.Context()).Pending
+		return len(pending) == 1 && pending[0].Attempt == 2
+	}, 5*time.Second, 5*time.Millisecond)
+	next := q.Info(t.Context()).Pending[0]
+	assert.Equal(t, []int64{1}, next.Holders)
+	assert.Zero(t, next.AgentID)
+}
+
+// A cancel that comes while the end of an attempt is stored is of the next
+// one, which nobody runs: it is settled at once, not queued.
+func TestFifoCanceledWhileAttemptEnds(t *testing.T) {
+	q, settled, release := endingAttempt(t)
+	canceling, err := q.CancelAtOnce(t.Context(), []string{"1"}, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, canceling)
+	release <- nil
+	select {
+	case task := <-settled:
+		assert.Equal(t, 2, task.Attempt)
+	case <-time.After(5 * time.Second):
+		t.Fatal("not settled")
+	}
+	info := q.Info(t.Context())
+	assert.Empty(t, info.Running)
+	assert.Empty(t, info.Pending)
+}
+
+// A workflow that lost its agents too often is settled, not run again, and
+// held until its Done.
+func TestFifoAttemptsLost(t *testing.T) {
+	ctx, _, q := setupTestQueue(t)
+	q.extension = 50 * time.Millisecond
+	settled := make(chan *model.Task, 10)
+	q.SetCanceledExpiredHandler(func(task *model.Task) { settled <- task })
+	q.runsAgain = func(task *model.Task) bool { return model.RunsAgain(task.Attempt) }
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "1", Attempt: 1}}))
+	for attempt := 1; attempt <= 3; attempt++ {
+		got, err := q.Poll(ctx, int64(attempt), filterFnTrue)
+		require.NoError(t, err)
+		require.Equal(t, attempt, got.Attempt)
+	}
+	select {
+	case task := <-settled:
+		assert.Equal(t, 3, task.Attempt)
+	case <-time.After(5 * time.Second):
+		t.Fatal("not settled")
+	}
+	info := q.Info(ctx)
+	assert.Len(t, info.Running, 1)
+	assert.Empty(t, info.Pending)
 }

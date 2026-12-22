@@ -37,7 +37,7 @@ func TestPersistentQueuePollDropsStaleTask(t *testing.T) {
 
 	store := store_mocks.NewMockStore(t)
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusPending}, nil).Once()
-	store.EXPECT().TaskSetAgent("1", int64(1)).Return(types.ErrRecordNotExist).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(false, types.ErrRecordNotExist).Once()
 
 	pq := &persistentQueue{Queue: q, store: store}
 
@@ -122,7 +122,7 @@ func TestPersistentQueuePollReturnsLiveTask(t *testing.T) {
 	store.EXPECT().GetPipeline(int64(9)).Return(&model.Pipeline{ID: 9, Status: model.StatusRunning}, nil).Once()
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, PipelineID: 9, State: model.StatusPending}, nil).Once()
 	// stays stored, with its agent, until its Done
-	store.EXPECT().TaskSetAgent("1", int64(1)).Return(nil).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(true, nil).Once()
 
 	pq := &persistentQueue{Queue: q, store: store}
 
@@ -216,39 +216,35 @@ func TestPersistentQueueDoneRemovesPendingTaskFromBackup(t *testing.T) {
 }
 
 // A task whose pipeline cannot be read is not handed out: it keeps its
-// stored copy and its lease, the agent polls on; once its lease expires it
-// is put back and a later poll hands it out, its pipeline read then.
+// stored copy and is put back, at the attempt it is at, as no agent had it; a
+// later poll hands it out, its pipeline read then.
 func TestPersistentQueuePipelineUnknownRetriedLater(t *testing.T) {
 	ctx, cancel, q := setupTestQueue(t)
 	defer cancel(nil)
-	q.extension = 300 * time.Millisecond
 
 	store := store_mocks.NewMockStore(t)
 	store.EXPECT().GetPipeline(int64(9)).Return(nil, errors.New("store unavailable")).Once()
 	pq := &persistentQueue{Queue: q, store: store}
 	task := genDummyTask()
-	task.PipelineID = 9
+	task.PipelineID, task.Attempt = 9, 1
 	assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
 	got, err := pq.Poll(ctx, 1, filterFnTrue)
 	assert.NoError(t, err)
 	assert.Nil(t, got, "not handed out while its pipeline is unknown")
-	store.AssertNotCalled(t, "TaskSetAgent", mock.Anything, mock.Anything)
-
-	// the next poll does not get it again at once
-	pollCtx, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-	got, _ = pq.Poll(pollCtx, 1, filterFnTrue)
-	stop()
-	assert.Nil(t, got, "held by its lease: no busy loop")
+	store.AssertNotCalled(t, "WorkflowHandOut", mock.Anything, mock.Anything, mock.Anything)
+	info := q.Info(ctx)
+	assert.Empty(t, info.Running)
+	assert.Len(t, info.Pending, 1)
 
 	store.EXPECT().GetPipeline(int64(9)).Return(&model.Pipeline{ID: 9, Status: model.StatusRunning}, nil).Once()
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, PipelineID: 9, State: model.StatusPending}, nil).Once()
-	store.EXPECT().TaskSetAgent("1", int64(1)).Return(nil).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), 1, int64(1)).Return(true, nil).Once()
 	waitCtx, stopWait := context.WithTimeout(ctx, 5*time.Second)
 	defer stopWait()
 	got, err = pq.Poll(waitCtx, 1, filterFnTrue)
 	assert.NoError(t, err)
-	if assert.NotNil(t, got, "its lease expired, it is handed out") {
+	if assert.NotNil(t, got) {
 		assert.Equal(t, "1", got.ID)
 	}
 }
@@ -260,7 +256,7 @@ func TestPersistentQueueDoneIgnoresAlreadyRemovedBackupTask(t *testing.T) {
 	store := store_mocks.NewMockStore(t)
 	store.EXPECT().GetPipeline(int64(9)).Return(&model.Pipeline{ID: 9, Status: model.StatusRunning}, nil).Once()
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, PipelineID: 9, State: model.StatusPending}, nil).Once()
-	store.EXPECT().TaskSetAgent("1", int64(1)).Return(nil).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(true, nil).Once()
 	store.EXPECT().TaskDelete("1").Return(types.ErrRecordNotExist).Once()
 
 	pq := &persistentQueue{Queue: q, store: store}

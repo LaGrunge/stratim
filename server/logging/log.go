@@ -47,9 +47,11 @@ type stream struct {
 	sync.Mutex
 
 	stepID int64
-	list   []*model.LogEntry
-	subs   map[*subscriber]struct{}
-	done   chan struct{}
+	// attempt is the latest one of the step that wrote
+	attempt int
+	list    []*model.LogEntry
+	subs    map[*subscriber]struct{}
+	done    chan struct{}
 }
 
 type logger struct {
@@ -95,6 +97,15 @@ func (l *logger) Write(ctx context.Context, stepID int64, entries []*model.LogEn
 	l.Unlock()
 
 	s.Lock()
+	defer s.Unlock()
+	if len(entries) > 0 {
+		switch attempt := entries[0].Attempt; {
+		case attempt < s.attempt:
+			return nil // late lines of an attempt that is over
+		case attempt > s.attempt:
+			s.attempt, s.list = attempt, nil
+		}
+	}
 	s.list = append(s.list, entries...)
 	for sub := range s.subs {
 		select {
@@ -103,7 +114,6 @@ func (l *logger) Write(ctx context.Context, stepID int64, entries []*model.LogEn
 			log.Info().Msgf("subscriber channel is full -- dropping logs for step %d", stepID)
 		}
 	}
-	s.Unlock()
 
 	return nil
 }

@@ -2126,6 +2126,9 @@
     "Event": {
       "type": "object",
       "properties": {
+        "attempt": {
+          "type": "integer"
+        },
         "branch": {
           "type": "string"
         },
@@ -2156,6 +2159,9 @@
         },
         "pull": {
           "type": "integer"
+        },
+        "reason": {
+          "type": "string"
         },
         "repo": {
           "type": "string"

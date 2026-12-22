@@ -61,11 +61,15 @@ func (f *flakyLogServer) Log(_ context.Context, in *proto.LogRequest, _ ...grpc.
 		f.lines = make(map[string][]*proto.LogEntry)
 	}
 	for _, e := range in.GetLogEntries() {
-		got := f.lines[e.GetStepUuid()]
+		key := e.GetStepUuid()
+		if e.GetAttempt() != 0 { // a log of its own
+			key = fmt.Sprintf("%s/%d", key, e.GetAttempt())
+		}
+		got := f.lines[key]
 		if len(got) > 0 && e.GetLine() <= got[len(got)-1].GetLine() {
 			continue
 		}
-		f.lines[e.GetStepUuid()] = append(got, e)
+		f.lines[key] = append(got, e)
 	}
 	return &proto.Empty{}, nil
 }
@@ -234,6 +238,35 @@ func TestSendSpooledMarksBatchNotTaken(t *testing.T) {
 		assert.Equal(t, []int32{1, 2}, numbers(got))
 		assert.Equal(t, "[stratim] 2 log lines are missing here: "+lostNotTaken, string(got[0].GetData()))
 		assert.Equal(t, "c", string(got[1].GetData()))
+
+		cancel(nil)
+		synctest.Wait()
+	})
+}
+
+// Lines lost of two attempts of a step are told in the log of each.
+func TestSendSpooledMarksEachAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+
+		server := &flakyLogServer{fail: func(_ int, in *proto.LogRequest) error {
+			if !strings.HasPrefix(string(in.GetLogEntries()[0].GetData()), "[stratim]") {
+				return status.Error(codes.InvalidArgument, "refused")
+			}
+			return nil
+		}}
+		c := newSpoolingClient(t, server)
+		c.spool = newLogSpool(c.spoolDir, c.spoolMaxBytes)
+		c.spool.push([]*proto.LogEntry{
+			{StepUuid: "step", Attempt: 1, Line: 7, Data: []byte("a")},
+			{StepUuid: "step", Attempt: 2, Line: 0, Data: []byte("b")},
+		}, 10)
+		go c.sendSpooled(ctx, c.spool)
+		synctest.Wait()
+
+		assert.Equal(t, []int32{7}, numbers(server.log("step/1")))
+		assert.Equal(t, []int32{0}, numbers(server.log("step/2")))
 
 		cancel(nil)
 		synctest.Wait()

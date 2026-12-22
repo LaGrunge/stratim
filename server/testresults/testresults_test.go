@@ -15,6 +15,7 @@
 package testresults
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -247,9 +248,9 @@ func TestPassedNamesBounded(t *testing.T) {
 	assert.True(t, p.cut)
 
 	s, step := setup(t, model.StatusSuccess, "")
-	require.NoError(t, s.StepTestsSave(t.Context(), step.ID, []*model.StepTests{{
+	require.NoError(t, errOf(s.StepTestsSave(t.Context(), step.ID, 1, []*model.StepTests{{
 		PipelineID: step.PipelineID, RepoID: 1, Framework: testparse.GoTest, PassedNames: p.hashes, PassedNamesCut: p.cut,
-	}}, nil))
+	}}, nil)))
 	saved, err := s.StepTestsOfStep(step.ID)
 	require.NoError(t, err)
 	require.Len(t, saved, 1)
@@ -263,3 +264,24 @@ func TestPassedNamesBounded(t *testing.T) {
 		assert.Equal(t, status, runs[0].Status, name)
 	}
 }
+
+// overStore has the step start over between the log read and its tests kept.
+type overStore struct{ store.Store }
+
+func (s overStore) StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (bool, error) {
+	return s.Store.StepTestsSave(ctx, stepID, attempt-1, tests, results)
+}
+
+// The tests of an attempt that is over are not kept, and those of the next
+// one are read once it ended.
+func TestReadAttemptOver(t *testing.T) {
+	s, step := setup(t, model.StatusFailure, mtrLog)
+	h := &reader{store: overStore{s}, logs: s, now: time.Now}
+	assert.True(t, jobs.IsNotYet(h.handle(t.Context(), job(t, step))))
+	found, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	assert.Empty(t, found)
+}
+
+// errOf is the error of a call that also tells whether it wrote.
+func errOf(_ bool, err error) error { return err }

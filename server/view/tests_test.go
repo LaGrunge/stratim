@@ -59,13 +59,13 @@ func TestTests(t *testing.T) {
 	results = append(results,
 		&model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: "main.flaky", Status: model.TestFlaky, Runs: 2, Line: 500},
 		&model.TestResult{PipelineID: p.ID, RepoID: mine.ID, Name: "main.big", Status: model.TestSkipped, Line: 501, Message: "Need --big-test"})
-	require.NoError(t, s.StepTestsSave(t.Context(), mtr.ID,
-		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 1500, Passed: 398, Failed: 1100, Flaky: 1, Skipped: 1}}, results))
-	require.NoError(t, s.StepTestsSave(t.Context(), unit.ID,
-		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "gotest", Total: 3, Passed: 3, PassedUnlisted: true}}, nil))
-	require.NoError(t, s.StepTestsSave(t.Context(), otherStep.ID,
+	require.NoError(t, errOf(s.StepTestsSave(t.Context(), mtr.ID, 1,
+		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "mtr", Total: 1500, Passed: 398, Failed: 1100, Flaky: 1, Skipped: 1}}, results)))
+	require.NoError(t, errOf(s.StepTestsSave(t.Context(), unit.ID, 1,
+		[]*model.StepTests{{PipelineID: p.ID, RepoID: mine.ID, Framework: "gotest", Total: 3, Passed: 3, PassedUnlisted: true}}, nil)))
+	require.NoError(t, errOf(s.StepTestsSave(t.Context(), otherStep.ID, 1,
 		[]*model.StepTests{{PipelineID: other.ID, RepoID: denied.ID, Framework: "mtr", Total: 1, Failed: 1}},
-		[]*model.TestResult{{PipelineID: other.ID, RepoID: denied.ID, Name: "secret", Status: model.TestFailed}}))
+		[]*model.TestResult{{PipelineID: other.ID, RepoID: denied.ID, Name: "secret", Status: model.TestFailed}})))
 
 	svc := &Service{}
 	a := NewAccess(s, Principal{User: user})
@@ -141,10 +141,10 @@ func TestTestHistory(t *testing.T) {
 		p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
 		st := &model.Step{UUID: fmt.Sprint("s", i), PID: 1, Name: "mtr", State: model.StatusFailure}
 		require.NoError(t, s.CreatePipeline(p, st))
-		require.NoError(t, s.StepTestsSave(t.Context(), st.ID, []*model.StepTests{
+		require.NoError(t, errOf(s.StepTestsSave(t.Context(), st.ID, 1, []*model.StepTests{
 			{PipelineID: p.ID, RepoID: r.ID, Framework: "mtr", Total: 1, Failed: 1},
 			{PipelineID: p.ID, RepoID: r.ID, Framework: "gtest", Total: 1, Passed: 1},
-		}, []*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: "main.a", Status: model.TestFailed, Framework: "mtr"}}))
+		}, []*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: "main.a", Status: model.TestFailed, Framework: "mtr"}})))
 		last = st
 	}
 	p := &model.Pipeline{RepoID: r.ID, Status: model.StatusSuccess}
@@ -171,9 +171,9 @@ func TestTestHistory(t *testing.T) {
 		p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
 		last = &model.Step{UUID: fmt.Sprint("go", i), PID: 1, Name: "unit", State: model.StatusFailure}
 		require.NoError(t, s.CreatePipeline(p, last))
-		require.NoError(t, s.StepTestsSave(t.Context(), last.ID,
+		require.NoError(t, errOf(s.StepTestsSave(t.Context(), last.ID, 1,
 			[]*model.StepTests{{PipelineID: p.ID, RepoID: r.ID, Framework: "gotest", Total: 1, Failed: 1}},
-			[]*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: name, Status: model.TestFailed, Framework: "gotest"}}))
+			[]*model.TestResult{{PipelineID: p.ID, RepoID: r.ID, Name: name, Status: model.TestFailed, Framework: "gotest"}})))
 	}
 	page, err = svc.TestHistory(a, last.ID, "ci/a.TestA", "", 0)
 	require.NoError(t, err)
@@ -189,3 +189,6 @@ func TestTestHistory(t *testing.T) {
 	assert.NotNil(t, page.Runs)
 	assert.Empty(t, page.Runs, "a step whose tests were not read")
 }
+
+// errOf is the error of a call that also tells whether it wrote.
+func errOf(_ bool, err error) error { return err }

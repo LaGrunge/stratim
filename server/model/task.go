@@ -58,11 +58,21 @@ type Task struct {
 	// A unique, increasing stamp, the latest move the highest; 0 if it was
 	// not moved.
 	Boost int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'boost'"`
+	// Attempt is the attempt of the workflow the task stands for, see
+	// Workflow.Attempt.
+	Attempt int `json:"attempt" xorm:"NOT NULL DEFAULT 1 'attempt'"`
+	// Holders are the agents the attempts before were given to.
+	Holders []int64 `json:"-" xorm:"json 'holders'"`
 } //	@name	Task
 
 // TableName return database table name for xorm.
 func (Task) TableName() string {
 	return "tasks"
+}
+
+// BeforeInsert has a task made without one start at its first attempt.
+func (t *Task) BeforeInsert() {
+	t.Attempt = max(t.Attempt, 1)
 }
 
 func (t *Task) String() string {

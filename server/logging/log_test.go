@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -107,4 +108,29 @@ func TestTailUnopenedStreamReturnsErrNotFound(t *testing.T) {
 	err := New().Tail(t.Context(), int64(789), receiver)
 
 	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+// Who follows the log of a step that runs again gets the lines of one attempt
+// or the other as they come, and none of the one before once the next began.
+func TestLogStartsOverWithAttempt(t *testing.T) {
+	logger := New()
+	require.NoError(t, logger.Open(t.Context(), 1))
+	write := func(attempt int, data string) {
+		require.NoError(t, logger.Write(t.Context(), 1, []*model.LogEntry{{StepID: 1, Attempt: attempt, Data: []byte(data)}}))
+	}
+	write(1, "first")
+	write(2, "second")
+	write(1, "late")
+	lines := make(LogChan, 10)
+	ctx, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	_ = logger.Tail(ctx, 1, lines)
+	close(lines)
+	var got []string
+	for entries := range lines {
+		for _, e := range entries {
+			got = append(got, string(e.Data))
+		}
+	}
+	assert.Equal(t, []string{"second"}, got)
 }

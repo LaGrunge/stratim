@@ -73,13 +73,13 @@ func TestRunReportsCancelWithoutError(t *testing.T) {
 	var done rpc.WorkflowState
 	peer := rpc_mocks.NewMockPeer(t)
 	peer.On("Next", mock.Anything, mock.Anything).Return(dummyWorkflow(), nil)
-	peer.On("Init", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	peer.On("Wait", mock.Anything, mock.Anything).Return(true, nil)
-	peer.On("WaitKilled", mock.Anything, mock.Anything).Return(false, nil).Maybe()
-	peer.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	peer.On("Done", mock.Anything, mock.Anything, mock.Anything).
+	peer.On("Init", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	peer.On("Wait", mock.Anything, mock.Anything, mock.Anything).Return(true, nil)
+	peer.On("WaitKilled", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe()
+	peer.On("Update", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	peer.On("Done", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			state, ok := args.Get(2).(rpc.WorkflowState)
+			state, ok := args.Get(3).(rpc.WorkflowState)
 			if !ok {
 				t.Error("Done called without a workflow state")
 				return

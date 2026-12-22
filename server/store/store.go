@@ -191,9 +191,6 @@ type Store interface {
 	// TaskSetQueued sets when the stored task of id was queued, if it was
 	// not set yet (0).
 	TaskSetQueued(id string, queued int64) error
-	// TaskSetAgent sets the agent the stored task of id is handed out to, 0
-	// for none: types.ErrRecordNotExist if it is not stored.
-	TaskSetAgent(id string, agentID int64) error
 
 	// ServerConfig
 	ServerConfigGet(string) (string, error)
@@ -270,13 +267,29 @@ type Store interface {
 	// tells that the step had not ended before. A workflow that has another
 	// commit already, or whose step ended before without one, has run again,
 	// its steps maybe on both: it gets model.BuiltCommitUnknown, which stays.
-	// The same commit told again changes nothing.
-	WorkflowBuiltCommit(id int64, commit string, first bool) error
+	// The same commit told again changes nothing, nor does one of an attempt
+	// that is over.
+	WorkflowBuiltCommit(id int64, attempt int, commit string, first bool) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never
-	// overwrites what another write wrote meanwhile.
+	// overwrites what another write wrote meanwhile. Those of a workflow or a
+	// step write only the attempt it was read at too.
 	//
+	// WorkflowHandOut gives the attempt of a workflow to the agent, its task
+	// too, in one transaction, if no agent has it and the workflow did not end:
+	// it reports whether it did, types.ErrRecordNotExist if its task is not
+	// stored. An attempt has one agent.
+	WorkflowHandOut(workflowID int64, attempt int, agentID int64) (bool, error)
+	// WorkflowAttemptEnd ends the attempt of a workflow that is to run again,
+	// in one transaction: it is kept as a WorkflowAttempt, and the workflow, its
+	// steps and its task are at the next attempt, as before they ran, held by
+	// no agent. It gives the workflow with its steps as they are stored then:
+	// one ended meanwhile, or at the next attempt already, is left as it is.
+	WorkflowAttemptEnd(workflowID int64, attempt int, reason model.AttemptEnd) (*model.Workflow, error)
+	// WorkflowAttempts lists the attempts that ended, and ran again, of the
+	// workflows of the pipeline, by workflow and attempt.
+	WorkflowAttempts(pipelineID int64) ([]*model.WorkflowAttempt, error)
 	// WorkflowFinish writes a workflow's end (state, finished, error) if it
 	// still is pending or running.
 	WorkflowFinish(*model.Workflow) (bool, error)
@@ -388,8 +401,9 @@ type Store interface {
 	// StepCause
 	// StepCauseSave keeps the cause of a failed step, replacing the one it
 	// had; nothing for a step that is gone, and no excerpt for one whose log
-	// was deleted.
-	StepCauseSave(context.Context, *model.StepCause) error
+	// was deleted. It is found for an attempt of the step: false, and nothing
+	// kept, if the step runs again since.
+	StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, err error)
 	// StepLogForget clears the lines kept from the log of a step that is
 	// deleted, and has none kept later; the rest of its cause stays.
 	StepLogForget(ctx context.Context, stepID int64) error
@@ -539,8 +553,9 @@ type PullStore interface {
 type TestsStore interface {
 	// StepTestsSave keeps the tests read of a step, one of each framework,
 	// replacing those it had: none of them, tests empty, when it ran none;
-	// nothing for a step that is gone.
-	StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error
+	// nothing for a step that is gone. They are read of an attempt of the step:
+	// false, and nothing changed, if the step runs again since.
+	StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, err error)
 	// StepTestsOfStep gives the tests read of the step, without their
 	// durations.
 	StepTestsOfStep(stepID int64) ([]*model.StepTests, error)

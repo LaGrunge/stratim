@@ -106,7 +106,7 @@ func TestLeaseRestartKeepsDependentWaiting(t *testing.T) {
 	assert.Nil(t, pollOne(ctx2, q2, 8, 500*time.Millisecond), "the gate waits for its running dependency")
 
 	// its agent goes on: it extends its lease and reports it done
-	require.NoError(t, q2.Extend(ctx2, 7, dep.ID))
+	require.NoError(t, q2.Extend(ctx2, Holder{AgentID: 7}, dep.ID))
 	setWorkflowState(t, s, dep.ID, model.StatusSuccess)
 	require.NoError(t, q2.Done(ctx2, dep.ID, model.StatusSuccess))
 
@@ -135,7 +135,7 @@ func TestLeaseCancelAfterRestart(t *testing.T) {
 
 	ctx2, q2, stop2 := startServerQueue(t, s, 0)
 	waited := make(chan error, 1)
-	go func() { waited <- q2.Wait(ctx2, dep.ID) }()
+	go func() { waited <- q2.Wait(ctx2, holderOf(ctx2, q2, dep.ID), dep.ID) }()
 	canceling, err := q2.CancelAtOnce(ctx2, []string{dep.ID}, false)
 	require.NoError(t, err)
 	assert.Equal(t, []string{dep.ID}, canceling)
@@ -153,9 +153,9 @@ func TestLeaseCancelAfterRestart(t *testing.T) {
 	pipeline.Finished = time.Now().Unix()
 	require.NoError(t, s.UpdatePipeline(pipeline))
 	ctx3, q3, _ := startServerQueue(t, s, 0)
-	assert.ErrorIs(t, q3.Wait(ctx3, dep.ID), ErrCancel, "still canceled")
+	assert.ErrorIs(t, q3.Wait(ctx3, holderOf(ctx3, q3, dep.ID), dep.ID), ErrCancel, "still canceled")
 	killed := make(chan error, 1)
-	go func() { killed <- q3.WaitKilled(ctx3, dep.ID) }()
+	go func() { killed <- q3.WaitKilled(ctx3, holderOf(ctx3, q3, dep.ID), dep.ID) }()
 	_, err = q3.CancelAtOnce(ctx3, []string{dep.ID}, true)
 	require.NoError(t, err)
 	select {
@@ -221,7 +221,7 @@ func TestLeaseAdoptsOrphanedWorkflow(t *testing.T) {
 	assert.Equal(t, map[string]int64{dep.ID: 7, gate.ID: 0}, storedAgents(t, s), "stored")
 	assert.Nil(t, pollOne(ctx, q, 8, 500*time.Millisecond), "the gate waits for it")
 
-	require.NoError(t, q.Extend(ctx, 7, dep.ID), "its agent extends it")
+	require.NoError(t, q.Extend(ctx, Holder{AgentID: 7}, dep.ID), "its agent extends it")
 	setWorkflowState(t, s, dep.ID, model.StatusSuccess)
 	require.NoError(t, q.Done(ctx, dep.ID, model.StatusSuccess))
 	got := pollOne(ctx, q, 8, 5*time.Second)
@@ -250,7 +250,7 @@ func TestLeaseAdoptedExpiresSettled(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		settled = append(settled, task.ID)
-		// as rpc.RPC.settleCanceledWorkflow does: killed
+		// as rpc.RPC.settleWorkflow does: killed
 		setWorkflowState(t, s, task.ID, model.StatusKilled)
 	})
 
@@ -286,10 +286,18 @@ func setWorkflowRunningOn(t *testing.T, s store.Store, id string, agentID int64)
 	var workflowID int64
 	_, err := fmt.Sscan(id, &workflowID)
 	require.NoError(t, err)
+	if agentID != 0 {
+		// given out with a task, which is not stored after unless it was
+		inserted := s.TaskInsert(&model.Task{ID: id}) == nil
+		_, err := s.WorkflowHandOut(workflowID, 1, agentID)
+		require.NoError(t, err)
+		if inserted {
+			require.NoError(t, s.TaskDelete(id))
+		}
+	}
 	workflow, err := s.WorkflowLoad(workflowID)
 	require.NoError(t, err)
 	workflow.State = model.StatusRunning
-	workflow.AgentID = agentID
 	require.NoError(t, s.WorkflowUpdate(workflow))
 }
 
@@ -304,7 +312,7 @@ func TestLeaseAdoptsOrphanWithoutAgent(t *testing.T) {
 	ctx1, q1, stop1 := startServerQueue(t, s, 0)
 	assert.Equal(t, map[string]int64{dep.ID: model.IDNotSet}, runningTasks(q1.Info(ctx1)))
 	assert.Equal(t, map[string]int64{dep.ID: model.IDNotSet}, storedAgents(t, s))
-	assert.ErrorIs(t, q1.Extend(ctx1, 0, dep.ID), ErrAgentMissMatch, "no agent extends it")
+	assert.ErrorIs(t, q1.Extend(ctx1, Holder{AgentID: 0}, dep.ID), ErrAgentMissMatch, "no agent extends it")
 	stop1()
 
 	ctx2, q2, _ := startServerQueue(t, s, 0)
@@ -347,8 +355,8 @@ func TestLeasePollPutsBackUnstoredTask(t *testing.T) {
 	defer cancel(nil)
 	mockStore := store_mocks.NewMockStore(t)
 	mockStore.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusPending}, nil).Twice()
-	mockStore.EXPECT().TaskSetAgent("1", int64(1)).Return(errors.New("database is down")).Once()
-	mockStore.EXPECT().TaskSetAgent("1", int64(1)).Return(nil).Once()
+	mockStore.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(false, errors.New("database is down")).Once()
+	mockStore.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(true, nil).Once()
 	pq := &persistentQueue{Queue: q, store: mockStore}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{genDummyTask()}))
 

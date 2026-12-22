@@ -157,6 +157,9 @@ func (s storage) workflowsDelete(sess *xorm.Session, pipelineID int64) error {
 	if err := stepTestsDelete(sess, "pipeline_id", pipelineID); err != nil {
 		return err
 	}
+	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.WorkflowAttempt)); err != nil {
+		return err
+	}
 
 	_, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.Workflow))
 	return err
@@ -197,14 +200,15 @@ func (s storage) WorkflowByStep(step *model.Step) (*model.Workflow, error) {
 func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	return retryWrite(func() error {
 		// these have their own writers: a copy read before must not clear them
-		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Omit("superseded_by", "built_commit").Update(workflow))
+		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().
+			Omit("superseded_by", "built_commit", "attempt", "requeue_reason", "agent_id", "platform").Update(workflow))
 	})
 }
 
-func (s storage) WorkflowBuiltCommit(id int64, commit string, first bool) error {
+func (s storage) WorkflowBuiltCommit(id int64, attempt int, commit string, first bool) error {
 	// each write tells by the row itself, not by a copy read before
 	write := func(cond builder.Cond, commit string) (int64, error) {
-		affected, err := s.engine.ID(id).Where(cond).Cols("built_commit").Update(&model.Workflow{BuiltCommit: commit})
+		affected, err := s.engine.ID(id).Where(cond.And(builder.Eq{"attempt": attempt})).Cols("built_commit").Update(&model.Workflow{BuiltCommit: commit})
 		return affected, lockErr(err)
 	}
 	return retryWrite(func() error {

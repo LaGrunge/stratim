@@ -294,7 +294,7 @@ func TestCreateFilterFunc(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			filterFunc := createFilterFunc(tt.agentFilter)
+			filterFunc := createFilterFunc(1, tt.agentFilter)
 			gotMatched, gotScore := filterFunc(tt.task)
 
 			assert.Equal(t, tt.wantMatched, gotMatched, "Matched result")
@@ -341,5 +341,20 @@ func TestMissingRequiredLabels(t *testing.T) {
 		if got := requiredLabelsMissing(tt.taskLabels, tt.requiredLabels); got != tt.want {
 			t.Errorf("requiredLabelsMissing(%v, %v) = %v, want %v", tt.taskLabels, tt.requiredLabels, got, tt.want)
 		}
+	}
+}
+
+// An agent that names no attempt does not get a workflow it held before; one
+// that does may, and so does any other.
+func TestFilterHeldBefore(t *testing.T) {
+	task := &model.Task{Labels: map[string]string{"repo": "a"}, Attempt: 3, Holders: []int64{1, 2}}
+	labels := map[string]string{"repo": "*"}
+	for _, tc := range []struct {
+		agent int64
+		named bool
+		want  bool
+	}{{1, false, false}, {2, false, false}, {3, false, true}, {1, true, true}} {
+		got, _ := createFilterFunc(tc.agent, rpc.Filter{Labels: labels, Attempts: tc.named})(task)
+		assert.Equal(t, tc.want, got, "agent %d, named %t", tc.agent, tc.named)
 	}
 }

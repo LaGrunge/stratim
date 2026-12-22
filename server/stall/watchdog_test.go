@@ -91,7 +91,7 @@ func pipeline(status model.StatusValue, ss ...*model.Step) *model.Pipeline {
 }
 
 func step(id int64, state model.StatusValue, stallAfter int64) *model.Step {
-	return &model.Step{ID: id, PipelineID: 7, Name: "mtr", State: state, StallAfter: stallAfter, Type: model.StepTypeCommands}
+	return &model.Step{ID: id, Attempt: 1, PipelineID: 7, Name: "mtr", State: state, StallAfter: stallAfter, Type: model.StepTypeCommands}
 }
 
 func setup(after time.Duration) (*Watchdog, *hub, *steps, *clock) {
@@ -149,6 +149,29 @@ func TestOutputPutsOffTheStall(t *testing.T) {
 	// an output older than the last one changes nothing
 	w.Output(1, c.Now().Add(-time.Hour))
 	assert.True(t, w.Stalled(7))
+}
+
+// A snapshot more of a step watched is no output; the step run again is
+// watched from its start.
+func TestRunsAgain(t *testing.T) {
+	w, h, s, c := setup(10 * time.Minute)
+	s.set(1, model.StatusRunning)
+	first, second := step(1, model.StatusRunning, 0), step(1, model.StatusRunning, 0)
+	second.Attempt = 2
+	w.Observe(repo, pipeline(model.StatusRunning, first))
+	c.Add(9 * time.Minute)
+	w.Observe(repo, pipeline(model.StatusRunning, first))
+	c.Add(time.Minute)
+	w.Check()
+	assert.Equal(t, []events.Type{events.StepStalled}, h.types())
+
+	w.Observe(repo, pipeline(model.StatusRunning, second))
+	assert.False(t, w.Stalled(7))
+	w.Observe(repo, pipeline(model.StatusRunning, first)) // late
+	c.Add(10 * time.Minute)
+	w.Check()
+	assert.Len(t, h.events, 2)
+	assert.Equal(t, 2, h.last().Attempt)
 }
 
 func TestResumed(t *testing.T) {

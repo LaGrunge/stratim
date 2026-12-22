@@ -17,8 +17,13 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrAttemptOver is a call about an attempt of a workflow that is over: the
+// workflow runs again as another one, or is about to.
+var ErrAttemptOver = errors.New("this attempt of the workflow is over")
 
 // Peer defines the bidirectional communication interface between Woodpecker agents and servers.
 //
@@ -39,6 +44,13 @@ import (
 //   - The same Peer instance may be called concurrently from multiple goroutines
 //   - Each workflow is identified by a unique workflowID string
 //   - Implementations must properly isolate workflow state using workflowID
+//
+// # Attempts
+//
+// A workflow whose agent is lost runs again, as its next attempt, maybe on the
+// same agent. The calls about a workflow name the attempt they are of, as
+// Next gave it, 0 for none told. Of one that is over the server takes
+// nothing: the call gives ErrAttemptOver, and the agent stops running it.
 //
 // # Error Handling Conventions
 //
@@ -128,7 +140,7 @@ type Peer interface {
 	//   - canceled=true, err=nil: Server initiated cancellation, agent should stop workflow
 	//   - canceled=false, err=nil: Workflow completed normally (Wait unblocked by Done call)
 	//   - canceled=false, err!=nil: Communication error, agent should retry or handle error
-	Wait(c context.Context, workflowID string) (canceled bool, err error)
+	Wait(c context.Context, workflowID string, attempt int) (canceled bool, err error)
 
 	// WaitKilled blocks, once Wait reported the workflow canceled, until its
 	// finalizers are to be stopped too: a second cancel, or the server giving
@@ -138,7 +150,7 @@ type Peer interface {
 	//   - killed=true, err=nil: stop the finalizers
 	//   - killed=false, err=nil: the context ended first
 	//   - killed=false, err!=nil: Communication error
-	WaitKilled(c context.Context, workflowID string) (killed bool, err error)
+	WaitKilled(c context.Context, workflowID string, attempt int) (killed bool, err error)
 
 	// Init signals to the server that the workflow has been initialized and execution has started.
 	//
@@ -155,7 +167,7 @@ type Peer interface {
 	// Returns:
 	//   - nil on success
 	//   - error if communication fails or server rejects the state
-	Init(c context.Context, workflowID string, state WorkflowState) error
+	Init(c context.Context, workflowID string, attempt int, state WorkflowState) error
 
 	// Done signals to the server that the workflow has completed execution.
 	//
@@ -183,7 +195,7 @@ type Peer interface {
 	// Returns:
 	//   - nil on success
 	//   - error if communication fails or server rejects the state
-	Done(c context.Context, workflowID string, state WorkflowState) error
+	Done(c context.Context, workflowID string, attempt int, state WorkflowState) error
 
 	// Extend extends the timeout for the workflow with the given ID in the task queue.
 	//
@@ -203,13 +215,13 @@ type Peer interface {
 	// Returns:
 	//   - nil on success (timeout was extended)
 	//   - error if communication fails or workflow is not found
-	Extend(c context.Context, workflowID string) error
+	Extend(c context.Context, workflowID string, attempt int) error
 
 	// ExtendFinalizing is Extend once the workflow's finalizers started,
 	// telling when their time ends: the server holds a canceled workflow for
 	// its agent until then, and a grace, instead of counting their time from
 	// the cancel.
-	ExtendFinalizing(c context.Context, workflowID string, finalizeDeadline time.Time) error
+	ExtendFinalizing(c context.Context, workflowID string, attempt int, finalizeDeadline time.Time) error
 
 	// Update reports step state changes to the server as the workflow progresses.
 	//
@@ -230,7 +242,7 @@ type Peer interface {
 	// Returns:
 	//   - nil on success
 	//   - error if communication fails or server rejects the state
-	Update(c context.Context, workflowID string, state StepState) error
+	Update(c context.Context, workflowID string, attempt int, state StepState) error
 
 	// EnqueueLog queues a log entry for delayed batch sending to the server.
 	//

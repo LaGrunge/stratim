@@ -280,6 +280,9 @@ func LogStreamSSE(c *gin.Context) {
 		innerDone.Go(func() {
 			for entries := range batches {
 				for _, entry := range entries {
+					if entry.Attempt != 0 && entry.Attempt != step.Attempt {
+						continue // the client asks for the log of a new attempt anew
+					}
 					if ee, err := json.Marshal(entry); err == nil {
 						select {
 						case <-ctx.Done():

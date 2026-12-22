@@ -91,7 +91,7 @@ var causeSaveFailures = promauto.NewCounter(prometheus.CounterOpts{
 // pipeline.
 type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
-	StepCauseSave(context.Context, *model.StepCause) error
+	StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, err error)
 }
 
 // Options configure the workers; zero fields take the defaults.
@@ -282,20 +282,25 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 		excerpt = append(excerpt, model.CauseLine{N: l.N, Text: l.Text})
 	}
 	cause := model.NewStepCause(step, first.Kind, first.Title, first.Line, string(first.Confidence), excerpt, now.Unix())
-	p.keep(parent, cause)
+	if !p.keep(parent, step.Attempt, cause) {
+		return resultNone
+	}
 	p.hub.Append(events.Explained(failed, EventCause(first), now))
 	return resultExplained
 }
 
 // keep keeps the cause of a step within CauseSaveTimeout, or until the pool
-// stops, logging and counting a failure.
-func (p *Pool) keep(ctx context.Context, cause *model.StepCause) {
+// stops, logging and counting a failure. False if the step runs again since:
+// its cause is that of an attempt that is over.
+func (p *Pool) keep(ctx context.Context, attempt int, cause *model.StepCause) bool {
 	ctx, cancel := context.WithTimeout(ctx, CauseSaveTimeout)
 	defer cancel()
-	if err := p.store.StepCauseSave(ctx, cause); err != nil {
+	saved, err := p.store.StepCauseSave(ctx, attempt, cause)
+	if err != nil {
 		causeSaveFailures.Inc()
 		log.Warn().Err(err).Int64("step", cause.StepID).Msg("explain: cannot keep the cause of a failed step")
 	}
+	return saved || err != nil
 }
 
 // EventCause is a cause as an event carries it.

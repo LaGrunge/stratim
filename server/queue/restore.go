@@ -175,6 +175,7 @@ func (q *persistentQueue) adopt(ctx context.Context, holder *fifo, workflow *mod
 		Name:       workflow.Name,
 		PipelineID: workflow.PipelineID,
 		AgentID:    agentID,
+		Attempt:    workflow.Attempt,
 	}
 	if pipeline, err := q.store.GetPipeline(workflow.PipelineID); err == nil {
 		task.RepoID = pipeline.RepoID
