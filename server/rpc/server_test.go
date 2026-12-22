@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
@@ -146,21 +147,19 @@ func TestServerUnregisterAgent(t *testing.T) {
 // the server's clock when it comes: the agent's clock does not matter.
 func TestExtendFinalizeLeft(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
-	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+	// when the agent last worked, stored beside the answer
+	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil).Maybe()
 	mockStore.On("AgentUpdate", mock.Anything).Return(nil).Maybe()
-	mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
-	mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
-	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 	mockQueue := queue_mocks.NewMockQueue(t)
 	var got time.Time
-	mockQueue.On("ExtendFinalizing", mock.Anything, int64(1), "30", mock.Anything).Run(func(args mock.Arguments) {
+	mockQueue.On("ExtendFinalizing", mock.Anything, queue.Holder{AgentID: 1, Attempt: 2}, "30", mock.Anything).Run(func(args mock.Arguments) {
 		got, _ = args.Get(3).(time.Time)
 	}).Return(nil).Once()
 	srv := &WoodpeckerServer{peer: newTestRPC(t, mockStore, mockQueue)}
 
 	left := int64(90_000)
 	before := time.Now()
-	_, err := srv.Extend(ctxWithAgentID(1), &proto.ExtendRequest{Id: "30", FinalizeLeftMs: &left})
+	_, err := srv.Extend(ctxWithAgentID(1), &proto.ExtendRequest{Id: "30", Attempt: 2, FinalizeLeftMs: &left})
 	require.NoError(t, err)
 	after := time.Now()
 	assert.False(t, got.Before(before.Add(90*time.Second)), "counted from the server's clock")
@@ -172,13 +171,11 @@ func TestExtendFinalizeLeft(t *testing.T) {
 // An older agent tells no end: a plain Extend.
 func TestExtendWithoutFinalizeLeft(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
-	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+	// when the agent last worked, stored beside the answer
+	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil).Maybe()
 	mockStore.On("AgentUpdate", mock.Anything).Return(nil).Maybe()
-	mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
-	mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
-	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 	mockQueue := queue_mocks.NewMockQueue(t)
-	mockQueue.On("Extend", mock.Anything, int64(1), "30").Return(nil).Once()
+	mockQueue.On("Extend", mock.Anything, queue.Holder{AgentID: 1}, "30").Return(nil).Once()
 	srv := &WoodpeckerServer{peer: newTestRPC(t, mockStore, mockQueue)}
 
 	_, err := srv.Extend(ctxWithAgentID(1), &proto.ExtendRequest{Id: "30"})

@@ -7280,6 +7280,15 @@ const docTemplate = `{
                 }
             }
         },
+        "AttemptEnd": {
+            "type": "string",
+            "enum": [
+                "agent_lost"
+            ],
+            "x-enum-varnames": [
+                "AttemptAgentLost"
+            ]
+        },
         "BotToken": {
             "type": "object",
             "properties": {
@@ -7737,6 +7746,10 @@ const docTemplate = `{
         "Event": {
             "type": "object",
             "properties": {
+                "attempt": {
+                    "description": "Attempt is which run of the step it is, on a step event, or of the\nworkflow, from 2 on: left out for the first. The two are counted apart,\nand may differ: a step event is of its workflow by WorkflowID.",
+                    "type": "integer"
+                },
                 "branch": {
                     "type": "string"
                 },
@@ -7775,6 +7788,10 @@ const docTemplate = `{
                 "pull": {
                     "description": "Pull is the number of the pull request, of pr.updated and of a pipeline\nthat runs on the commits of one.",
                     "type": "integer"
+                },
+                "reason": {
+                    "description": "Reason is why, on workflow.requeued: agent_lost; the reasons are open.",
+                    "type": "string"
                 },
                 "repo": {
                     "type": "string"
@@ -11436,6 +11453,10 @@ const docTemplate = `{
         "Step": {
             "type": "object",
             "properties": {
+                "attempt": {
+                    "description": "Attempt counts the runs of the step, from 1: what a run leaves, as its\nlog, is kept by it. It is the step's own number, not its workflow's\n(see Workflow.Attempt): do not take one for the other. Only\nWorkflowAttemptEnd raises it: a write of a Step does not.",
+                    "type": "integer"
+                },
                 "depends_on": {
                     "type": "array",
                     "items": {
@@ -11667,6 +11688,10 @@ const docTemplate = `{
                 "agent_id": {
                     "type": "integer"
                 },
+                "attempt": {
+                    "description": "Attempt is the attempt of the workflow the task stands for, see\nWorkflow.Attempt.",
+                    "type": "integer"
+                },
                 "concurrency_group": {
                     "description": "ConcurrencyGroup identifies tasks that are limited against each other.\nIt is empty when no concurrency limit applies.",
                     "type": "string"
@@ -11694,6 +11719,13 @@ const docTemplate = `{
                 "finalize_timeout": {
                     "description": "FinalizeTimeout is how long, in seconds, the workflow's finalizers\nmay run in all: the queue holds it no longer for them once canceled.",
                     "type": "integer"
+                },
+                "holders": {
+                    "description": "Holders are the agents attempts before were given to that named none:\nthey do not get it again, see MayRun.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 },
                 "id": {
                     "type": "string"
@@ -12591,6 +12623,10 @@ const docTemplate = `{
                 "agent_name": {
                     "type": "string"
                 },
+                "attempt": {
+                    "description": "Attempt is the attempt of the workflow the task stands for, see\nWorkflow.Attempt.",
+                    "type": "integer"
+                },
                 "concurrency_group": {
                     "description": "ConcurrencyGroup identifies tasks that are limited against each other.\nIt is empty when no concurrency limit applies.",
                     "type": "string"
@@ -12618,6 +12654,13 @@ const docTemplate = `{
                 "finalize_timeout": {
                     "description": "FinalizeTimeout is how long, in seconds, the workflow's finalizers\nmay run in all: the queue holds it no longer for them once canceled.",
                     "type": "integer"
+                },
+                "holders": {
+                    "description": "Holders are the agents attempts before were given to that named none:\nthey do not get it again, see MayRun.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 },
                 "id": {
                     "type": "string"
@@ -12689,6 +12732,10 @@ const docTemplate = `{
                 "agent_id": {
                     "type": "integer"
                 },
+                "attempt": {
+                    "description": "Attempt counts the times the workflow was given to an agent, from 1.\nWith AgentID it tells who runs it: a report of another attempt, or of\nanother agent, changes nothing. Only WorkflowAttemptEnd raises it, and\nonly WorkflowHandOut sets AgentID: a write of a Workflow does neither.",
+                    "type": "integer"
+                },
                 "children": {
                     "type": "array",
                     "items": {
@@ -12727,6 +12774,14 @@ const docTemplate = `{
                 },
                 "platform": {
                     "type": "string"
+                },
+                "requeue_reason": {
+                    "description": "RequeueReason is why the attempt before ended, \"\" for a first one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AttemptEnd"
+                        }
+                    ]
                 },
                 "started": {
                     "type": "integer"

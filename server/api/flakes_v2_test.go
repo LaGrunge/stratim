@@ -243,10 +243,10 @@ func TestFlakyStepV2(t *testing.T) {
 	env := newFlakedEnv(t)
 	cause := func(stepID int64, title string, line int) {
 		require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{{PipelineID: 500 + stepID, PID: 1, Children: []*model.Step{{ID: stepID, PipelineID: 500 + stepID, PPID: 1, PID: 2, UUID: fmt.Sprint(stepID)}}}}))
-		require.NoError(t, env.store.StepCauseSave(t.Context(), &model.StepCause{
+		require.NoError(t, errOf(env.store.StepCauseSave(t.Context(), 1, &model.StepCause{
 			StepID: stepID, PipelineID: 1, Kind: "go", Title: title, Line: line, Confidence: "high",
 			Excerpt: []model.CauseLine{{N: line, Text: "```\u202e boom"}},
-		}))
+		})))
 	}
 	cause(101, "wait_test.go:88: got 3 `# x`", 88)
 	cause(301, "wait_test.go:91: got 5 `# x`", 91)

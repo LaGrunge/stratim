@@ -27,7 +27,7 @@ import (
 
 func TestStepCauses(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step),
-		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult))
+		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult))
 	defer closer()
 
 	_, err := store.engine.Insert(
@@ -46,19 +46,19 @@ func TestStepCauses(t *testing.T) {
 		StepID: 11, PipelineID: 1, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
 		Confidence: "high", Created: 100,
 	}
-	require.NoError(t, store.StepCauseSave(t.Context(), gtest))
-	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, gtest)))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, &model.StepCause{
 		StepID: 12, PipelineID: 1, Kind: "exit", Title: "exit code 1", Confidence: "low", Created: 100,
-	}))
-	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{
+	})))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, &model.StepCause{
 		StepID: 21, PipelineID: 2, Kind: "oom", Title: "killed: out of memory", Confidence: "high", Created: 100,
-	}))
-	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{
+	})))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, &model.StepCause{
 		StepID: 31, PipelineID: 3, Kind: "panic", Title: "panic: boom", Confidence: "high", Created: 100,
-	}))
+	})))
 
 	// not for a step that is not there
-	require.NoError(t, store.StepCauseSave(t.Context(), &model.StepCause{StepID: 999, PipelineID: 1, Kind: "exit", Created: 100}))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, &model.StepCause{StepID: 999, PipelineID: 1, Kind: "exit", Created: 100})))
 
 	causes, err := store.StepCausesFind(1, 2)
 	require.NoError(t, err)
@@ -68,12 +68,12 @@ func TestStepCauses(t *testing.T) {
 	assert.Equal(t, "oom", causes[21].Kind)
 
 	// explained again: replaced, also when nothing changed
-	require.NoError(t, store.StepCauseSave(t.Context(), gtest))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, gtest)))
 	again := &model.StepCause{
 		StepID: 11, PipelineID: 1, Kind: "compile", Title: "a.cc:1:2: error: boom", Line: 7,
 		Confidence: "medium", Created: 200,
 	}
-	require.NoError(t, store.StepCauseSave(t.Context(), again))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, again)))
 	causes, err = store.StepCausesFind(1)
 	require.NoError(t, err)
 	require.Len(t, causes, 2)
@@ -99,7 +99,7 @@ func TestStepCauseTitleFits(t *testing.T) {
 	// not every database takes: NUL, other controls, bytes not UTF-8
 	title := strings.Repeat("😀", model.MaxStepCauseTitle)
 	cause := model.NewStepCause(step, "error", "\x00\x1b\xff"+title, 0, "low", nil, 1)
-	require.NoError(t, store.StepCauseSave(t.Context(), cause))
+	require.NoError(t, errOf(store.StepCauseSave(t.Context(), 1, cause)))
 	causes, err := store.StepCausesFind(1)
 	require.NoError(t, err)
 	assert.Equal(t, "\uFFFD"+strings.Repeat("😀", model.MaxStepCauseTitle-1), causes[5].Title)
@@ -111,5 +111,5 @@ func TestStepCauseSaveEndsWithItsContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(nil)
-	assert.Error(t, store.StepCauseSave(ctx, &model.StepCause{StepID: 5, PipelineID: 1, Kind: "exit"}))
+	assert.Error(t, errOf(store.StepCauseSave(ctx, 1, &model.StepCause{StepID: 5, PipelineID: 1, Kind: "exit"})))
 }

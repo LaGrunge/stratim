@@ -49,6 +49,9 @@ type bucketState struct {
 type bucketDecision struct {
 	Bucket agentBucket
 	Delta  int // positive = scale up, negative = drain
+	// FreeSlots is how many of the agents no pending task may run on are to
+	// go, for as many that MaxAgents left no slot for.
+	FreeSlots int
 }
 
 // agentBuckets renders the buckets the autoscaler can deploy into, in

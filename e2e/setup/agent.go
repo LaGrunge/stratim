@@ -83,6 +83,27 @@ type agentConfig struct {
 
 	// hold keeps the steps from ending until it is closed. See WithHold.
 	hold <-chan struct{}
+
+	// namesNoAttempt is an agent of the version before. See NamingNoAttempt.
+	namesNoAttempt bool
+}
+
+// NamingNoAttempt makes the agent one of the version before attempts: it
+// neither tells that it names them nor does.
+func NamingNoAttempt() AgentOption {
+	return func(c *agentConfig) { c.namesNoAttempt = true }
+}
+
+// noAttempts is the client of an agent that knows of no attempt.
+type noAttempts struct{ rpc.Peer }
+
+func (p noAttempts) Next(ctx context.Context, f rpc.Filter) (*rpc.Workflow, error) {
+	f.Attempts = false
+	workflow, err := p.Peer.Next(ctx, f)
+	if workflow != nil {
+		workflow.Attempt = 0
+	}
+	return workflow, err
 }
 
 // WithHostname sets the agent's hostname label (default: "test-agent").
@@ -269,9 +290,13 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		Metadata: make(map[string]agent.Info),
 	}
 
+	peer := client
+	if cfg.namesNoAttempt {
+		peer = noAttempts{client}
+	}
 	for i := range cfg.capacity {
 		go func(slot int) {
-			runner := agent.NewRunner(client, filter, cfg.hostname, env.AgentID, counter, backend).
+			runner := agent.NewRunner(peer, filter, cfg.hostname, env.AgentID, counter, backend).
 				WithTimeoutUnit(cfg.timeoutUnit)
 			log.Debug().Int("slot", slot).Str("hostname", cfg.hostname).Msg("test agent: runner started")
 			for {

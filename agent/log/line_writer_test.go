@@ -53,7 +53,7 @@ func TestLineWriter(t *testing.T) {
 	peer := rpc_mocks.NewMockPeer(t)
 	entries := enqueued(peer)
 
-	lw := log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d")
+	lw := log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d", 2)
 
 	before := time.Now()
 	_, err := lw.Write([]byte("hello world\n"))
@@ -63,12 +63,14 @@ func TestLineWriter(t *testing.T) {
 
 	assert.Equal(t, []*rpc.LogEntry{{
 		StepUUID: "e9ea76a5-44a1-4059-9c4a-6956c478b26d",
+		Attempt:  2,
 		Time:     0,
 		Type:     rpc.LogEntryStdout,
 		Line:     0,
 		Data:     []byte("hello world"),
 	}, {
 		StepUUID: "e9ea76a5-44a1-4059-9c4a-6956c478b26d",
+		Attempt:  2,
 		Time:     0,
 		Type:     rpc.LogEntryStdout,
 		Line:     1,
@@ -84,7 +86,7 @@ func TestLineWriterWithSecretsReplaceWriter(t *testing.T) {
 	entries := enqueued(peer)
 
 	lw := shared.NewSecretsReplaceWriter(
-		log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d"),
+		log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d", 2),
 		[]string{"world"},
 	)
 
@@ -94,6 +96,7 @@ func TestLineWriterWithSecretsReplaceWriter(t *testing.T) {
 
 	assert.Equal(t, []*rpc.LogEntry{{
 		StepUUID: "e9ea76a5-44a1-4059-9c4a-6956c478b26d",
+		Attempt:  2,
 		Time:     0,
 		Type:     rpc.LogEntryStdout,
 		Line:     0,
@@ -110,7 +113,7 @@ func TestLineWriterDoesNotRetainInput(t *testing.T) {
 		got, _ = args.Get(0).(*rpc.LogEntry)
 	})
 
-	lw := log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d")
+	lw := log.NewLineWriter(peer, "e9ea76a5-44a1-4059-9c4a-6956c478b26d", 2)
 
 	buf := []byte("hello world\n")
 	_, err := lw.Write(buf)

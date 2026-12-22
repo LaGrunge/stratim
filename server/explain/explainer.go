@@ -150,7 +150,7 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 
 	// the explanations of a step asked at once are found once, with the
 	// context of the first that asked
-	key := fmt.Sprintf("%d/%s/%d", step.ID, step.State, step.Finished)
+	key := fmt.Sprintf("%d/%d/%s/%d", step.ID, step.Attempt, step.State, step.Finished)
 	v, err, _ := x.flight.Do(key, func() (any, error) { return x.explain(ctx, step) })
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, error) {
 	final := !step.Running() && step.Failing()
 	if final {
-		if cached, last, at, whole, ok := x.cache.get(step.ID); ok {
+		if cached, last, at, whole, ok := x.cache.get(step.ID, step.Attempt); ok {
 			switch {
 			case !whole:
 				if x.now().Before(at.Add(PartialTTL)) {
@@ -211,7 +211,7 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 	if final {
 		// a result of a log not looked through whole is kept PartialTTL, then
 		// found again
-		x.cache.put(step.ID, r, last, found, whole)
+		x.cache.put(step.ID, step.Attempt, r, last, found, whole)
 	}
 	return r, nil
 }
@@ -423,7 +423,9 @@ type cache struct {
 
 type cacheEntry struct {
 	stepID int64
-	result *Result
+	// attempt is the one of the step the result is of
+	attempt int
+	result  *Result
 	// last is the last line of the log the result was found from, at when
 	// it was found.
 	last int
@@ -436,11 +438,11 @@ func newCache(size int) *cache {
 	return &cache{size: size, order: list.New(), byID: make(map[int64]*list.Element)}
 }
 
-func (c *cache) get(stepID int64) (*Result, int, time.Time, bool, bool) {
+func (c *cache) get(stepID int64, attempt int) (*Result, int, time.Time, bool, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	el, ok := c.byID[stepID]
-	if !ok {
+	if !ok || entryOf(el).attempt != attempt {
 		return nil, 0, time.Time{}, false, false
 	}
 	c.order.MoveToFront(el)
@@ -448,16 +450,16 @@ func (c *cache) get(stepID int64) (*Result, int, time.Time, bool, bool) {
 	return entry.result, entry.last, entry.at, entry.whole, true
 }
 
-func (c *cache) put(stepID int64, r *Result, last int, at time.Time, whole bool) {
+func (c *cache) put(stepID int64, attempt int, r *Result, last int, at time.Time, whole bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.byID[stepID]; ok {
 		entry := entryOf(el)
-		entry.result, entry.last, entry.at, entry.whole = r, last, at, whole
+		entry.attempt, entry.result, entry.last, entry.at, entry.whole = attempt, r, last, at, whole
 		c.order.MoveToFront(el)
 		return
 	}
-	c.byID[stepID] = c.order.PushFront(&cacheEntry{stepID: stepID, result: r, last: last, at: at, whole: whole})
+	c.byID[stepID] = c.order.PushFront(&cacheEntry{stepID: stepID, attempt: attempt, result: r, last: last, at: at, whole: whole})
 	for c.order.Len() > c.size {
 		oldest := c.order.Back()
 		c.order.Remove(oldest)

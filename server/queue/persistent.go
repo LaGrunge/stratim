@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rs/zerolog/log"
 
@@ -54,6 +55,11 @@ func WithTaskStore(ctx context.Context, q Queue, s store.Store) Queue {
 	slices.SortStableFunc(tasks, compareQueued)
 	restoreStamps(s, tasks)
 	pq := &persistentQueue{Queue: q, store: s}
+	if holder, ok := q.(*fifo); ok {
+		holder.Lock()
+		holder.endAttempt = pq.endAttempt
+		holder.Unlock()
+	}
 	stored := make(map[string]struct{}, len(tasks))
 	for _, task := range tasks {
 		stored[task.ID] = struct{}{}
@@ -150,6 +156,8 @@ type persistentQueue struct {
 	store store.Store
 	// orphans is the watch of orphans, waited for by WaitBackground
 	orphans sync.WaitGroup
+	// attemptEnded is set by SetAttemptEndedHandler.
+	attemptEnded atomic.Pointer[func(*model.Task, *model.Workflow)]
 }
 
 // BackgroundWaiter is a queue with work in the background: a stopping
@@ -163,7 +171,12 @@ var _ BackgroundWaiter = (*persistentQueue)(nil)
 // WaitBackground waits for the watch of orphans to end, once the context the queue
 // was made with ended: a stopping server waits for it before it closes the
 // store.
-func (q *persistentQueue) WaitBackground() { q.orphans.Wait() }
+func (q *persistentQueue) WaitBackground() {
+	q.orphans.Wait()
+	if holder, ok := q.Queue.(*fifo); ok {
+		holder.background.Wait()
+	}
+}
 
 // Pause stops handing out new work and persists that state so a server
 // restart keeps the queue paused.
@@ -224,8 +237,8 @@ func (q *persistentQueue) PushAtOnce(c context.Context, tasks []*model.Task) err
 
 // Poll retrieves a task head of this queue, and stores the agent it is
 // handed out to with it: the task stays stored until its Done.
-func (q *persistentQueue) Poll(c context.Context, agentID int64, f func(*model.Task) (bool, int)) (*model.Task, error) {
-	task, err := q.Queue.Poll(c, agentID, f)
+func (q *persistentQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error) {
+	task, err := q.Queue.Poll(c, agentID, namesAttempt, f)
 	if task != nil && task.PipelineID != 0 {
 		// Its pipeline canceled (or ended) after the task was stored and
 		// before the cancel evicted it, as when the server stopped in
@@ -233,10 +246,9 @@ func (q *persistentQueue) Poll(c context.Context, agentID int64, f func(*model.T
 		ended, lookupErr := q.pipelineEnded(task.PipelineID)
 		switch {
 		case lookupErr != nil:
-			// Cannot tell: not handed out this time. It keeps its stored copy
-			// and its place in the queue's running tasks, whose lease expires
-			// and puts it back for a later poll; the agent polls on, for
-			// other tasks.
+			// Cannot tell: not handed out this time, but put back for a later
+			// poll; the agent polls on.
+			q.putBack(task)
 			log.Error().Err(lookupErr).Msgf("pull queue item: %s: cannot load pipeline %d, retried later", task.ID, task.PipelineID)
 			return nil, nil
 		case ended:
@@ -253,29 +265,82 @@ func (q *persistentQueue) Poll(c context.Context, agentID int64, f func(*model.T
 		if stop := q.dropStale(c, task); stop {
 			return nil, nil
 		}
-		if setErr := q.store.TaskSetAgent(task.ID, agentID); setErr != nil {
-			if errors.Is(setErr, types.ErrRecordNotExist) {
-				// The task is no longer in the store, which means it was
-				// already finished/removed (e.g. its workflow was canceled) and
-				// only lingered in the in-memory queue. Handing it to the agent
-				// would loop forever, so drop it from the queue instead.
-				log.Error().Err(setErr).Msgf("pull queue item: %s: not found in backup, dropping stale task", task.ID)
-				if dropErr := q.Queue.Error(c, task.ID, setErr); dropErr != nil {
-					log.Error().Err(dropErr).Msgf("pull queue item: %s: failed to drop stale task", task.ID)
-				}
-				return nil, nil
-			}
-			// Not handed out with its agent not stored: after a restart it would be queued
-			// again while its agent runs it. It is put back at once, for a
-			// later poll; if the queue cannot, its lease expires and does.
-			log.Error().Err(setErr).Msgf("pull queue item: %s: cannot store its agent, retried later", task.ID)
-			if holder, ok := q.Queue.(*fifo); ok {
-				holder.putBack(task.ID)
-			}
+		if !task.ShouldRun() {
+			return task, nil // ended by who polled it, no agent has it
+		}
+		if !q.handOut(c, task, agentID, namesAttempt) {
 			return nil, nil
 		}
 	}
 	return task, err
+}
+
+// handOut stores the task given to the agent, in one write with its
+// workflow; false if it is not, and the agent gets nothing.
+func (q *persistentQueue) handOut(c context.Context, task *model.Task, agentID int64, namesAttempt bool) bool {
+	logger := log.With().Str("task_id", task.ID).Int("attempt", task.Attempt).Logger()
+	won, err := false, types.ErrRecordNotExist // of a task that is no workflow
+	if workflowID, parseErr := strconv.ParseInt(task.ID, 10, 64); parseErr == nil {
+		won, err = q.store.WorkflowHandOut(workflowID, task.Attempt, agentID, namesAttempt)
+	}
+	switch {
+	case errors.Is(err, types.ErrRecordNotExist):
+		// The task is no longer in the store, which means it was
+		// already finished/removed (e.g. its workflow was canceled) and
+		// only lingered in the in-memory queue. Handing it to the agent
+		// would loop forever, so drop it from the queue instead.
+		logger.Error().Err(err).Msg("pull queue item: not found in backup, dropping stale task")
+		if dropErr := q.Queue.Error(c, task.ID, err); dropErr != nil {
+			logger.Error().Err(dropErr).Msg("pull queue item: failed to drop stale task")
+		}
+	case err != nil:
+		// Not handed out with its agent not stored: after a restart it would be queued
+		// again while its agent runs it. It is put back at once, for a
+		// later poll; if the queue cannot, its lease expires and does.
+		logger.Error().Err(err).Msg("pull queue item: cannot store its agent, retried later")
+		q.putBack(task)
+	case !won && !q.dropStale(c, task):
+		// stored as given out already, the answer to an earlier write lost: its
+		// lease expires, and the end of its attempt tells what is stored
+		logger.Warn().Msg("pull queue item: stored as given out already, retried later")
+	}
+	return won
+}
+
+// putBack puts back a task polled that its agent does not get.
+func (q *persistentQueue) putBack(polled *model.Task) {
+	if holder, ok := q.Queue.(*fifo); ok {
+		holder.putBack(polled)
+	}
+}
+
+// endAttempt stores the end of the attempt of a task whose agent stopped
+// extending its lease, and tells of it.
+func (q *persistentQueue) endAttempt(task *model.Task) (attemptEnded, error) {
+	workflowID, err := strconv.ParseInt(task.ID, 10, 64)
+	if err != nil {
+		return attemptEnded{}, err
+	}
+	workflow, err := q.store.WorkflowAttemptEnd(workflowID, task.Attempt, model.AttemptAgentLost)
+	switch {
+	case errors.Is(err, types.ErrRecordNotExist):
+		q.deleteTask(task.ID)
+		return attemptEnded{state: model.StatusKilled}, nil
+	case err != nil:
+		return attemptEnded{}, err
+	case workflow.State.IsDone():
+		q.deleteTask(task.ID)
+		return attemptEnded{state: workflow.State}, nil
+	}
+	if handler := q.attemptEnded.Load(); handler != nil {
+		(*handler)(task, workflow)
+	}
+	return attemptEnded{attempt: workflow.Attempt}, nil
+}
+
+// SetAttemptEndedHandler sets what follows the end of an attempt, see Queue.
+func (q *persistentQueue) SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow)) {
+	q.attemptEnded.Store(&handler)
 }
 
 // dropStale drops a polled task whose workflow is missing or ended

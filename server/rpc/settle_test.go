@@ -78,10 +78,10 @@ func TestCanceledWorkflowSettledAfterLease(t *testing.T) {
 	mockStore.On("PipelineFinish", mock.Anything).Run(func(mock.Arguments) { close(pipelineChecked) }).Return(false, nil).Once()
 
 	rpcInst := newTestRPC(t, mockStore, q)
-	rpcInst.scheduler.SetCanceledExpiredHandler(rpcInst.settleCanceledWorkflow)
+	rpcInst.scheduler.SetCanceledExpiredHandler(rpcInst.settleWorkflow)
 
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "30", PipelineID: 20}}))
-	task, err := q.Poll(t.Context(), 1, func(*model.Task) (bool, int) { return true, 1 })
+	task, err := q.Poll(t.Context(), 1, false, func(*model.Task) (bool, int) { return true, 1 })
 	require.NoError(t, err)
 	canceling, err := rpcInst.scheduler.CancelWorkflows(t.Context(), []string{task.ID}, false)
 	require.NoError(t, err)
@@ -138,7 +138,7 @@ func TestServerSettlesCanceledWorkflow(t *testing.T) {
 	NewWoodpeckerServer(sched, logs, mockStore, testWorkflowEnd(mockStore, sched, logs), nil)
 
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "30", PipelineID: 20}}))
-	task, err := q.Poll(t.Context(), 1, func(*model.Task) (bool, int) { return true, 1 })
+	task, err := q.Poll(t.Context(), 1, false, func(*model.Task) (bool, int) { return true, 1 })
 	require.NoError(t, err)
 	_, err = sched.CancelWorkflows(t.Context(), []string{task.ID}, false)
 	require.NoError(t, err)
@@ -172,7 +172,7 @@ func TestSettleWithAnotherWorkflowRunning(t *testing.T) {
 	}, nil)
 
 	rpcInst := newTestRPC(t, mockStore, nil)
-	rpcInst.settleCanceledWorkflow(&model.Task{ID: "30", PipelineID: 20})
+	rpcInst.settleWorkflow(&model.Task{ID: "30", PipelineID: 20})
 	mockStore.AssertNotCalled(t, "PipelineFinish", mock.Anything)
 	mockStore.AssertNotCalled(t, "UpdatePipeline", mock.Anything)
 }
@@ -188,7 +188,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 		mockStore.On("WorkflowFinish", mock.Anything).Return(false, nil).Once()
 
 		rpcInst := newTestRPC(t, mockStore, nil)
-		rpcInst.settleCanceledWorkflow(&model.Task{ID: "30", PipelineID: 20})
+		rpcInst.settleWorkflow(&model.Task{ID: "30", PipelineID: 20})
 		mockStore.AssertNotCalled(t, "StepFinish", mock.Anything, mock.Anything)
 		mockStore.AssertNotCalled(t, "GetPipeline", mock.Anything)
 	})
@@ -209,13 +209,14 @@ func TestSettleAndDoneRace(t *testing.T) {
 		mockStore.EXPECT().GetPipeline(int64(20)).RunAndReturn(func(int64) (*model.Pipeline, error) { return killedPipeline(), nil })
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+		mockStore.On("AgentUpdate", mock.Anything).Return(nil).Once()
 		mockStore.On("WorkflowFinish", mock.Anything).Run(func(mock.Arguments) { settled = true }).Return(false, nil).Once()
 		// the agent does not hold it any more
 		mockQueue.On("Done", mock.Anything, "30", model.StatusKilled).Return(queue.ErrNotFound).Once()
 
 		rpcInst := newTestRPC(t, mockStore, mockQueue)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-		require.NoError(t, rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200, Canceled: true}))
+		require.NoError(t, rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200, Canceled: true}))
 		mockStore.AssertNotCalled(t, "StepFinish", mock.Anything, mock.Anything)
 		mockStore.AssertNotCalled(t, "WorkflowGetTree", mock.Anything)
 	})
@@ -235,7 +236,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 
 		rpcInst := newTestRPC(t, mockStore, mockQueue)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200, Canceled: true})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200, Canceled: true})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 		mockStore.AssertNotCalled(t, "WorkflowFinish", mock.Anything)
 	})
@@ -258,7 +259,7 @@ func TestDoneEndNotWritten(t *testing.T) {
 
 	rpcInst := newTestRPC(t, mockStore, mockQueue)
 	ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-	err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200})
+	err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200})
 	assert.ErrorIs(t, err, lockWait)
 	mockStore.AssertNotCalled(t, "StepFinish", mock.Anything, mock.Anything)
 	mockStore.AssertNotCalled(t, "WorkflowGetTree", mock.Anything)
@@ -287,7 +288,7 @@ func TestDoneAfterCancelKeepsPipelineKilled(t *testing.T) {
 
 	rpcInst := newTestRPC(t, mockStore, mockQueue)
 	ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-	require.NoError(t, rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200, Canceled: true}))
+	require.NoError(t, rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200, Canceled: true}))
 	mockStore.AssertNotCalled(t, "UpdatePipeline", mock.Anything)
 }
 
@@ -314,7 +315,7 @@ func TestWaitKilledWorkflowEndedInStore(t *testing.T) {
 
 	killed := make(chan bool, 1)
 	go func() {
-		k, err := rpcInst.WaitKilled(ctx, "30")
+		k, err := rpcInst.WaitKilled(ctx, "30", 0)
 		assert.NoError(t, err)
 		killed <- k
 	}()
@@ -373,7 +374,7 @@ func TestInitMarksStatusesThroughTheEnd(t *testing.T) {
 		rpcInst.end.Statuses = statuses
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		require.NoError(t, rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100}))
+		require.NoError(t, rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100}))
 		if event == model.EventDeploy {
 			assert.Equal(t, []int64{20}, statuses.pipelines)
 			assert.Empty(t, statuses.workflows)
@@ -401,7 +402,7 @@ func TestWaitWorkflowHeldLater(t *testing.T) {
 
 	canceled := make(chan bool, 1)
 	go func() {
-		c, err := rpcInst.Wait(ctx, "30")
+		c, err := rpcInst.Wait(ctx, "30", 0)
 		assert.NoError(t, err)
 		canceled <- c
 	}()
@@ -414,7 +415,7 @@ func TestWaitWorkflowHeldLater(t *testing.T) {
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "30"}}))
 	pollCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
-	_, err := q.Poll(pollCtx, 1, func(*model.Task) (bool, int) { return true, 1 })
+	_, err := q.Poll(pollCtx, 1, false, func(*model.Task) (bool, int) { return true, 1 })
 	require.NoError(t, err)
 	time.Sleep(100 * time.Millisecond) // Wait finds it held
 	_, err = q.CancelAtOnce(ctx, []string{"30"}, false)
@@ -448,7 +449,7 @@ func TestWaitWorkflowEndedNotHeld(t *testing.T) {
 
 	canceled := make(chan bool, 1)
 	go func() {
-		c, err := rpcInst.Wait(ctx, "30")
+		c, err := rpcInst.Wait(ctx, "30", 0)
 		assert.NoError(t, err)
 		canceled <- c
 	}()

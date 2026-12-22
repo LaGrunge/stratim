@@ -44,6 +44,7 @@ func (a *Autoscaler) loadAgents(_ context.Context) error {
 			Page: page,
 		})
 	}, 0)
+	a.answered(err)
 	if err != nil {
 		return fmt.Errorf("client.AgentListWithOpts: %w", err)
 	}
@@ -97,7 +98,7 @@ func (a *Autoscaler) createAgents(ctx context.Context, bucket agentBucket, amoun
 		if reactivated >= amount {
 			break
 		}
-		if !agent.NoSchedule {
+		if !agent.NoSchedule || !a.isCapacity(agent) {
 			continue
 		}
 		if !agentMatchesBucket(agent, bucket) {
@@ -167,7 +168,7 @@ func (a *Autoscaler) drainAgents(_ context.Context, bucket agentBucket, amount i
 		if !agentMatchesBucket(agent, bucket) {
 			continue
 		}
-		if !a.agentReadyForDrain(agent) {
+		if !a.isCapacity(agent) || !a.agentReadyForDrain(agent) {
 			continue
 		}
 		if err := a.markAgentForDrain(agent); err != nil {
@@ -237,6 +238,11 @@ func (a *Autoscaler) isAgentIdle(agent *woodpecker.Agent) (bool, error) {
 	// agent still has tasks => not idle
 	if len(tasks) > 0 {
 		return false, nil
+	}
+
+	// it does not wait for work any more
+	if a.silent(agent) {
+		return true, nil
 	}
 
 	// hourly-round-up: recency of work does not gate removal. The paid hour is

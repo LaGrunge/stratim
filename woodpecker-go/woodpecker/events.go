@@ -37,6 +37,10 @@ const (
 	PipelineFinished PipelineEventType = "pipeline.finished"
 	WorkflowStarted  PipelineEventType = "workflow.started"
 	WorkflowFinished PipelineEventType = "workflow.finished"
+	// WorkflowRequeued is a workflow put back to the queue to run again from
+	// its start, as its agent was lost: the states of it and its steps before
+	// no longer count.
+	WorkflowRequeued PipelineEventType = "workflow.requeued"
 	StepStarted      PipelineEventType = "step.started"
 	StepFinished     PipelineEventType = "step.finished"
 	StepFailed       PipelineEventType = "step.failed"
@@ -57,7 +61,7 @@ const (
 // documented.
 var PipelineEventTypes = []PipelineEventType{
 	PipelineCreated, PipelineBlocked, PipelineStarted, PipelineFinished,
-	WorkflowStarted, WorkflowFinished,
+	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
 	StepStarted, StepFinished, StepFailed, StepExplained,
 	StepStalled, StepResumed,
 	PullUpdated,
@@ -154,6 +158,10 @@ type PipelineEvent struct {
 	StepID     int64  `json:"step_id,omitempty"`
 	// Pull is the number of the pull request of pr.updated.
 	Pull int64 `json:"pull,omitempty"`
+	// Attempt is which run of the step it is, on a step event, or of the
+	// workflow, from 2 on: left out for the first. The two are counted apart,
+	// and may differ: a step event is of its workflow by WorkflowID.
+	Attempt int `json:"attempt,omitempty"`
 
 	// Status is the status of what the event is about after it: of a pull
 	// request open, closed or merged, unknown when its forge no longer tells of
@@ -168,6 +176,9 @@ type PipelineEvent struct {
 	// SilentS is how long the step wrote nothing to its log, in seconds:
 	// so far on step.stalled, in all on step.resumed.
 	SilentS *int64 `json:"silent_s,omitempty"`
+
+	// Reason is why, on workflow.requeued: agent_lost; the reasons are open.
+	Reason string `json:"reason,omitempty"`
 
 	// Summary is one line for a human, made from the fields above and never
 	// from a log.

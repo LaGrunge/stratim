@@ -296,3 +296,27 @@ func TestLogMeta(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, service_log.Meta{Lines: 2, Bytes: info.Size(), Time: 7}, m)
 }
+
+// Each attempt of a step has a log of its own; all go with the step.
+func TestLogOfAttempts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s, err := NewLogStore(dir)
+	require.NoError(t, err)
+	first, second := &model.Step{ID: 7, Attempt: 1}, &model.Step{ID: 7, Attempt: 2}
+	for _, step := range []*model.Step{first, second} {
+		require.NoError(t, s.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: 7, Line: 0, Data: []byte{byte('0' + step.Attempt)}}}))
+	}
+	for _, step := range []*model.Step{first, second} {
+		entries, err := s.LogFind(t.Context(), step)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, []byte{byte('0' + step.Attempt)}, entries[0].Data)
+	}
+	assert.FileExists(t, filepath.Join(dir, "7.json"), "the first attempt's is where it was")
+
+	require.NoError(t, service_log.DeleteAll(t.Context(), s, second))
+	left, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}

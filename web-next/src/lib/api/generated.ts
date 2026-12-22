@@ -111,6 +111,7 @@ export interface ErrorBody {
 }
 
 export interface Event {
+  attempt?: number;
   branch?: string;
   cause?: EventCause;
   duration_s?: number;
@@ -120,6 +121,7 @@ export interface Event {
   pipeline_id?: number;
   pipeline_number?: number;
   pull?: number;
+  reason?: string;
   repo?: string;
   repo_id?: number;
   severity?: string;

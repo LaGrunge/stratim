@@ -40,9 +40,56 @@ type workflowState struct {
 	pluginGitBinary string
 }
 
+// stepState is the process of a step. The runtime destroys it, and so may who
+// destroys its workflow at the same time: each reads it once, with the lock.
 type stepState struct {
+	mu     sync.Mutex
 	cmd    *exec.Cmd
 	output io.ReadCloser
+	// exited is how the process ended, once it was waited for.
+	exited *os.ProcessState
+}
+
+// errStepDestroyed is that of a step destroyed before it started.
+var errStepDestroyed = errors.New("exec: step destroyed")
+
+// start starts the process, unless the step was destroyed.
+func (s *stepState) start() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cmd == nil {
+		return errStepDestroyed
+	}
+	return s.cmd.Start()
+}
+
+// process is the command, nil once destroyed, and how it ended, nil before.
+func (s *stepState) process() (*exec.Cmd, *os.ProcessState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cmd, s.exited
+}
+
+// kill closes the output and kills the processes of the step. It gives the
+// command to the one who killed it, nil to any other.
+func (s *stepState) kill() *exec.Cmd {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.output != nil {
+		_ = s.output.Close()
+		s.output = nil
+	}
+	cmd := s.cmd
+	if cmd == nil {
+		return nil
+	}
+	s.cmd = nil
+	_ = cmd.Cancel()
+	if cmd.Process != nil && s.exited == nil {
+		// reap the killed process, unless a wait for it already runs
+		go func() { _, _ = cmd.Process.Wait() }()
+	}
+	return cmd
 }
 
 type local struct {
@@ -192,32 +239,32 @@ func (e *local) WaitStep(ctx context.Context, step *types.Step, taskUUID string)
 		return nil, err
 	}
 
-	if state.cmd == nil {
+	cmd, exited := state.process()
+	if cmd == nil {
 		return nil, errors.New("exec: step command not set up")
 	}
 
 	// normally we use cmd.Wait() to wait for *exec.Cmd, but cmd.StdoutPipe() tells us not
 	// as Wait() would close the io pipe even if not all logs where read and send back
 	// so we have to do use the underlying functions
-	if state.cmd.Process == nil {
+	if cmd.Process == nil {
 		return nil, errors.New("exec: not started")
 	}
-	if state.cmd.ProcessState == nil {
+	if exited == nil {
 		// wait for the process, or for ctx: a step's timeout ends the wait,
 		// and DestroyStep kills the process, which this wait then reaps
-		cmd := state.cmd
 		type exit struct {
 			state *os.ProcessState
 			err   error
 		}
-		exited := make(chan exit, 1)
+		waited := make(chan exit, 1)
 		go func() {
 			cmdState, err := cmd.Process.Wait()
-			exited <- exit{cmdState, err}
+			waited <- exit{cmdState, err}
 		}()
 		var result exit
 		select {
-		case result = <-exited:
+		case result = <-waited:
 		case <-ctx.Done():
 			stepState.Error = ctx.Err()
 			return stepState, nil
@@ -228,14 +275,12 @@ func (e *local) WaitStep(ctx context.Context, step *types.Step, taskUUID string)
 		if result.state == nil {
 			return nil, errors.New("exec: cmd state after Wait() can not be nil but is")
 		}
-		stepState.ExitCode = result.state.ExitCode()
-		// can be nil if step got canceled
-		if state.cmd != nil {
-			state.cmd.ProcessState = result.state
-		}
-	} else {
-		stepState.ExitCode = state.cmd.ProcessState.ExitCode()
+		exited = result.state
+		state.mu.Lock()
+		state.exited = exited
+		state.mu.Unlock()
 	}
+	stepState.ExitCode = exited.ExitCode()
 
 	if step.Type == types.StepTypeClone && stepState.ExitCode == 0 {
 		stepState.BuiltCommit = e.builtCommit(taskUUID)
@@ -248,7 +293,10 @@ func (e *local) TailStep(_ context.Context, step *types.Step, taskUUID string) (
 	state, err := e.getStepState(taskUUID, step.UUID)
 	if err != nil {
 		return nil, err
-	} else if state.output == nil {
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.output == nil {
 		return nil, ErrStepReaderNotFound
 	}
 	return state.output, nil
@@ -265,21 +313,13 @@ func (e *local) DestroyStep(ctx context.Context, step *types.Step, taskUUID stri
 
 	// As WaitStep can not use cmd.Wait() witch ensures the process already finished and
 	// the io pipe is closed on process end, we make sure it is done.
-	if state.output != nil {
-		_ = state.output.Close()
-		state.output = nil
-	}
-	if state.cmd != nil {
-		_ = state.cmd.Cancel()
-		if cmd := state.cmd; cmd.Process != nil && cmd.ProcessState == nil {
-			// reap the killed process, unless a wait for it already runs
-			go func() { _, _ = cmd.Process.Wait() }()
-		}
-		waitProcessGroupGone(ctx, state.cmd)
-		state.cmd = nil
+	if cmd := state.kill(); cmd != nil {
+		waitProcessGroupGone(ctx, cmd)
 	}
 	workflowState, err := e.getWorkflowState(taskUUID)
-	if err != nil {
+	if errors.Is(err, ErrWorkflowStateNotFound) {
+		return nil // the workflow was destroyed meanwhile
+	} else if err != nil {
 		return err
 	}
 
@@ -298,14 +338,7 @@ func (e *local) DestroyWorkflow(_ context.Context, _ *types.Config, taskUUID str
 	// clean up steps not cleaned up because of context cancel or detached function
 	state.stepState.Range(func(_, value any) bool {
 		if state, ok := value.(*stepState); ok && state != nil {
-			if state.output != nil {
-				_ = state.output.Close()
-				state.output = nil
-			}
-			if state.cmd != nil {
-				_ = state.cmd.Cancel()
-				state.cmd = nil
-			}
+			state.kill()
 		}
 		return true
 	})

@@ -95,18 +95,18 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 
 	peer := rpc_mocks.NewMockPeer(t)
 	peer.On("Next", mock.Anything, mock.Anything).Return(workflow, nil)
-	peer.On("Init", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	peer.On("Init", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	start := time.Now()
-	peer.On("Extend", mock.Anything, mock.Anything).
+	peer.On("Extend", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) {
 			got.Lock()
 			got.extended = append(got.extended, time.Since(start))
 			got.Unlock()
 		}).
 		Return(nil).Maybe()
-	peer.On("ExtendFinalizing", mock.Anything, mock.Anything, mock.Anything).
+	peer.On("ExtendFinalizing", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			deadline, _ := args.Get(2).(time.Time)
+			deadline, _ := args.Get(3).(time.Time)
 			got.Lock()
 			got.extended = append(got.extended, time.Since(start))
 			got.finalizeDeadlines = append(got.finalizeDeadlines, deadline)
@@ -114,7 +114,7 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 		}).
 		Return(nil).Maybe()
 	peer.On("EnqueueLog", mock.Anything).Maybe()
-	peer.EXPECT().Wait(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string) (bool, error) {
+	peer.EXPECT().Wait(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string, _ int) (bool, error) {
 		if cancelAfter == 0 {
 			<-ctx.Done()
 			return false, nil
@@ -126,7 +126,7 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 			return false, nil
 		}
 	})
-	peer.EXPECT().WaitKilled(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string) (bool, error) {
+	peer.EXPECT().WaitKilled(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string, _ int) (bool, error) {
 		select {
 		case <-time.After(cancelAfter):
 			return true, nil
@@ -134,18 +134,18 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 			return false, nil
 		}
 	}).Maybe()
-	peer.On("Update", mock.Anything, mock.Anything, mock.Anything).
+	peer.On("Update", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			state, ok := args.Get(2).(rpc.StepState)
+			state, ok := args.Get(3).(rpc.StepState)
 			require.True(t, ok)
 			got.Lock()
 			got.steps[state.StepUUID] = state
 			got.Unlock()
 		}).
 		Return(nil)
-	peer.On("Done", mock.Anything, mock.Anything, mock.Anything).
+	peer.On("Done", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			state, ok := args.Get(2).(rpc.WorkflowState)
+			state, ok := args.Get(3).(rpc.WorkflowState)
 			require.True(t, ok)
 			got.Lock()
 			got.done = state

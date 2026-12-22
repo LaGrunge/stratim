@@ -46,13 +46,29 @@ type Workflow struct {
 	// backend that does not tell, a row or an agent from before it),
 	// BuiltCommitUnknown stays. Neither is the same as another's: see
 	// BuiltCode. It has its own writer, WorkflowBuiltCommit.
-	BuiltCommit string  `json:"-"                  xorm:"varchar(64) NOT NULL DEFAULT '' 'built_commit'"`
-	Children    []*Step `json:"children,omitempty" xorm:"-"`
+	BuiltCommit string `json:"-" xorm:"varchar(64) NOT NULL DEFAULT '' 'built_commit'"`
+	// Attempt counts the times the workflow was given to an agent, from 1.
+	// With AgentID it tells who runs it: a report of another attempt, or of
+	// another agent, changes nothing. Only WorkflowAttemptEnd raises it, and
+	// only WorkflowHandOut sets AgentID: a write of a Workflow does neither.
+	Attempt int `json:"attempt" xorm:"NOT NULL DEFAULT 1 'attempt'"`
+	// NamesAttempt tells that the agent it is given to names the attempt in
+	// what it reports: a report that names none is not its. Set with AgentID.
+	NamesAttempt bool `json:"-" xorm:"NOT NULL DEFAULT false 'names_attempt'"`
+	// RequeueReason is why the attempt before ended, "" for a first one.
+	RequeueReason AttemptEnd `json:"requeue_reason,omitempty" xorm:"varchar(32) NOT NULL DEFAULT '' 'requeue_reason'"`
+
+	Children []*Step `json:"children,omitempty" xorm:"-"`
 }
 
 // TableName return database table name for xorm.
 func (Workflow) TableName() string {
 	return "workflows"
+}
+
+// BeforeInsert has a workflow made without one start at its first attempt.
+func (p *Workflow) BeforeInsert() {
+	p.Attempt = max(p.Attempt, 1)
 }
 
 // Running returns true if the process state is pending or running.

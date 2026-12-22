@@ -62,7 +62,10 @@ func st(id int64, name string, state model.StatusValue, opts ...stepOpt) *model.
 }
 
 func wf(id int64, name string, state model.StatusValue, start, end int64, steps ...*model.Step) *model.Workflow {
-	return &model.Workflow{ID: id, PID: int(id), Name: name, State: state, Started: startedAt(start), Finished: startedAt(end), Children: steps}
+	for _, s := range steps {
+		s.Attempt = 1
+	}
+	return &model.Workflow{ID: id, Attempt: 1, PID: int(id), Name: name, State: state, Started: startedAt(start), Finished: startedAt(end), Children: steps}
 }
 
 func pl(status model.StatusValue, start, end int64, workflows ...*model.Workflow) *model.Pipeline {
@@ -71,6 +74,15 @@ func pl(status model.StatusValue, start, end int64, workflows ...*model.Workflow
 		Created: t0, Started: startedAt(start), Finished: startedAt(end),
 		Workflows: workflows,
 	}
+}
+
+// again is the workflow at the attempt.
+func again(attempt int, w *model.Workflow) *model.Workflow {
+	w.Attempt, w.RequeueReason = attempt, model.AttemptAgentLost
+	for _, s := range w.Children {
+		s.Attempt = attempt
+	}
+	return w
 }
 
 // differCases are sequences of snapshots of one pipeline; the events each
@@ -158,6 +170,18 @@ var differCases = map[string][]*model.Pipeline{
 		pl(model.StatusFailure, 5, 50,
 			wf(2, "build", model.StatusSuccess, 5, 40, st(21, "make", model.StatusSuccess, times(6, 39))),
 			wf(1, "build", model.StatusFailure, 5, 50, st(11, "make", model.StatusFailure, times(6, 49), exit(1)))),
+	},
+	// an agent is lost: the workflow and its steps start over, told once; a
+	// late snapshot of the attempt before changes nothing, and a second attempt
+	// lost before a snapshot showed it is told by the third
+	"runs_again": {
+		pl(model.StatusPending, -1, -1, wf(1, "build", model.StatusPending, -1, -1, st(11, "clone", model.StatusPending), st(12, "test", model.StatusPending))),
+		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "clone", model.StatusSuccess, times(6, 9)), st(12, "test", model.StatusRunning, times(9, -1)))),
+		pl(model.StatusRunning, 5, -1, again(2, wf(1, "build", model.StatusPending, -1, -1, st(11, "clone", model.StatusPending), st(12, "test", model.StatusPending)))),
+		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "clone", model.StatusSuccess, times(6, 9)), st(12, "test", model.StatusFailure, times(9, 20)))),
+		pl(model.StatusRunning, 5, -1, again(2, wf(1, "build", model.StatusRunning, 75, -1, st(11, "clone", model.StatusRunning, times(76, -1)), st(12, "test", model.StatusPending)))),
+		pl(model.StatusRunning, 5, -1, again(4, wf(1, "build", model.StatusRunning, 80, -1, st(11, "clone", model.StatusRunning, times(81, -1)), st(12, "test", model.StatusPending)))),
+		pl(model.StatusSuccess, 5, 99, again(4, wf(1, "build", model.StatusSuccess, 80, 99, st(11, "clone", model.StatusSuccess, times(81, 85)), st(12, "test", model.StatusSuccess, times(85, 98))))),
 	},
 	// a finalizer runs after the failure and is a step as any other
 	"finalizer": {

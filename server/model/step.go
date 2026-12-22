@@ -48,6 +48,11 @@ type Step struct {
 	// LogDeleted tells that its log was deleted, so that no line of it is
 	// kept any more. Only StepLogForget sets it: a write of a Step does not.
 	LogDeleted bool `json:"-" xorm:"NOT NULL DEFAULT false 'log_deleted'"`
+	// Attempt counts the runs of the step, from 1: what a run leaves, as its
+	// log, is kept by it. It is the step's own number, not its workflow's
+	// (see Workflow.Attempt): do not take one for the other. Only
+	// WorkflowAttemptEnd raises it: a write of a Step does not.
+	Attempt int `json:"attempt" xorm:"NOT NULL DEFAULT 1 'attempt'"`
 } //	@name	Step
 
 // StallNever is the StallAfter of a step never told stalled.
@@ -56,6 +61,11 @@ const StallNever = -1
 // TableName return database table name for xorm.
 func (Step) TableName() string {
 	return "steps"
+}
+
+// BeforeInsert has a step made without one start at its first attempt.
+func (p *Step) BeforeInsert() {
+	p.Attempt = max(p.Attempt, 1)
 }
 
 // Running returns true if the process state is pending or running.

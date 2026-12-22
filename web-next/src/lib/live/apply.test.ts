@@ -94,6 +94,11 @@ describe('applyEvents', () => {
     expect(applyEvents(known, [started]).stale).toBe(false);
   });
 
+  it('asks for a new read when a workflow runs again: all its steps start over', () => {
+    const requeued = event(101, 'workflow.requeued', { workflow_id: 1, status: 'pending', attempt: 2 });
+    expect(applyEvents(base(), [requeued]).stale).toBe(true);
+  });
+
   it('asks for a new read on pipeline.started and pipeline.blocked', () => {
     expect(applyEvents(base(), [event(101, 'pipeline.started', { status: 'running' })]).stale).toBe(true);
     expect(applyEvents(base(), [event(101, 'pipeline.blocked', { status: 'blocked' })]).stale).toBe(true);

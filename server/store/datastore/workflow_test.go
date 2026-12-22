@@ -166,14 +166,14 @@ func TestWorkflowBuiltCommit(t *testing.T) {
 		{"unknown stays, none told", unknown, "", true, unknown},
 	} {
 		wf := create(c.stored)
-		assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, c.commit, c.first), c.name)
+		assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, 1, c.commit, c.first), c.name)
 		assert.Equal(t, c.want, stored(wf.ID), c.name)
 	}
 	assert.Empty(t, stored(other.ID), "the others are not written")
 
 	// a copy read before does not clear it
 	wf := create("")
-	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, a, true))
+	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, 1, a, true))
 	assert.NoError(t, store.WorkflowUpdate(wf))
 	assert.Equal(t, a, stored(wf.ID))
 }

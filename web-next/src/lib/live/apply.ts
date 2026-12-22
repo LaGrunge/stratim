@@ -26,8 +26,8 @@ export interface Applied {
   stale: boolean;
 }
 
-/** Events that change what only a new read of the pipeline tells (its workflows, approval). */
-const REREAD = new Set(['pipeline.created', 'pipeline.blocked', 'pipeline.started']);
+/** Events that change what only a new read of the pipeline tells (its workflows, approval, the steps of a workflow that runs again). */
+const REREAD = new Set(['pipeline.created', 'pipeline.blocked', 'pipeline.started', 'workflow.requeued']);
 
 /**
  * Applies events in id order to a summary, returning a new one that shares

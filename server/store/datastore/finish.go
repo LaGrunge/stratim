@@ -25,16 +25,27 @@ import (
 // unfinished are the states a workflow or pipeline can still end from.
 var unfinished = []model.StatusValue{model.StatusPending, model.StatusRunning}
 
-// conditionalUpdate writes the columns cols of bean, of id, only if its
-// column status is in from, and reports whether it did. A write of what
+// statusUpdate writes the columns cols of the pipeline only if its status is
+// in from, and reports whether it did. A write of what
 // was read before, racing with a cancel, an agent's Init or Done, a settle
 // or the sweep, never overwrites what one of them wrote meanwhile.
-func (s storage) conditionalUpdate(id int64, status string, from []model.StatusValue, bean any, cols ...string) (bool, error) {
+func (s storage) statusUpdate(pipeline *model.Pipeline, from []model.StatusValue, cols ...string) (bool, error) {
+	return s.updateIf(pipeline.ID, builder.In("status", from), pipeline, cols...)
+}
+
+// attemptUpdate is statusUpdate of a workflow or a step, only if it
+// still is at the attempt it was read at too: what was read of an attempt
+// before never changes the one that runs.
+func (s storage) attemptUpdate(id int64, attempt int, from []model.StatusValue, bean any, cols ...string) (bool, error) {
+	return s.updateIf(id, builder.In("state", from).And(builder.Eq{"attempt": attempt}), bean, cols...)
+}
+
+func (s storage) updateIf(id int64, cond builder.Cond, bean any, cols ...string) (bool, error) {
 	var affected int64
 	err := retryWrite(func() error {
 		var err error
 		affected, err = s.engine.ID(id).
-			In(status, from).
+			Where(cond).
 			Cols(cols...).
 			Update(bean)
 		return wrapUpdate(affected, err)
@@ -43,27 +54,27 @@ func (s storage) conditionalUpdate(id int64, status string, from []model.StatusV
 }
 
 func (s storage) WorkflowFinish(workflow *model.Workflow) (bool, error) {
-	return s.conditionalUpdate(workflow.ID, "state", unfinished, workflow, "state", "finished", "error")
+	return s.attemptUpdate(workflow.ID, workflow.Attempt, unfinished, workflow, "state", "finished", "error")
 }
 
 func (s storage) WorkflowStart(workflow *model.Workflow) (bool, error) {
-	return s.conditionalUpdate(workflow.ID, "state", []model.StatusValue{model.StatusPending}, workflow, "state", "started")
+	return s.attemptUpdate(workflow.ID, workflow.Attempt, []model.StatusValue{model.StatusPending}, workflow, "state", "started")
 }
 
 func (s storage) WorkflowSkip(workflow *model.Workflow) (bool, error) {
-	return s.conditionalUpdate(workflow.ID, "state", []model.StatusValue{model.StatusPending}, workflow, "state", "finished")
+	return s.attemptUpdate(workflow.ID, workflow.Attempt, []model.StatusValue{model.StatusPending}, workflow, "state", "finished")
 }
 
 func (s storage) StepFinish(step *model.Step, from ...model.StatusValue) (bool, error) {
-	return s.conditionalUpdate(step.ID, "state", from, step, "state", "finished")
+	return s.attemptUpdate(step.ID, step.Attempt, from, step, "state", "finished")
 }
 
 func (s storage) StepReport(step *model.Step, from model.StatusValue) (bool, error) {
-	return s.conditionalUpdate(step.ID, "state", []model.StatusValue{from}, step, "state", "started", "finished", "exit_code", "error")
+	return s.attemptUpdate(step.ID, step.Attempt, []model.StatusValue{from}, step, "state", "started", "finished", "exit_code", "error")
 }
 
 func (s storage) PipelineStart(pipeline *model.Pipeline) (bool, error) {
-	return s.conditionalUpdate(pipeline.ID, "status", []model.StatusValue{model.StatusPending}, pipeline, "status", "started")
+	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusPending}, "status", "started")
 }
 
 func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
@@ -71,7 +82,7 @@ func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
 	if len(pipeline.ReusedWorkflows) > 0 {
 		cols = append(cols, "reused_workflows")
 	}
-	return s.conditionalUpdate(pipeline.ID, "status", unfinished, pipeline, cols...)
+	return s.statusUpdate(pipeline, unfinished, cols...)
 }
 
 func (s storage) PipelineReusedUpdate(pipeline *model.Pipeline) (bool, error) {
@@ -134,13 +145,12 @@ func (s storage) RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, e
 }
 
 func (s storage) PipelineCancel(pipeline *model.Pipeline) (bool, error) {
-	return s.conditionalUpdate(pipeline.ID, "status",
-		[]model.StatusValue{model.StatusPending, model.StatusRunning, model.StatusBlocked},
-		pipeline, "status", "finished", "cancel_info")
+	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusPending, model.StatusRunning, model.StatusBlocked},
+		"status", "finished", "cancel_info")
 }
 
 func (s storage) PipelineCanceledKilled(pipeline *model.Pipeline) (bool, error) {
-	return s.conditionalUpdate(pipeline.ID, "status", []model.StatusValue{model.StatusCanceled}, pipeline, "status")
+	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusCanceled}, "status")
 }
 
 func (s storage) WorkflowsLeftInCanceledPipelines(canceledBefore int64, limit int) ([]*model.Workflow, error) {

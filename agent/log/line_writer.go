@@ -32,18 +32,21 @@ type LineWriter struct {
 
 	peer      rpc.Peer
 	stepUUID  string
+	attempt   int
 	num       int
 	startTime time.Time
 }
 
-// NewLineWriter returns a new line reader.
+// NewLineWriter returns a new line reader of the step, of the attempt of its
+// workflow.
 //
 // Secret masking is not handled here; wrap the writer with
 // shared.NewSecretsReplaceWriter.
-func NewLineWriter(peer rpc.Peer, stepUUID string) io.Writer {
+func NewLineWriter(peer rpc.Peer, stepUUID string, attempt int) io.Writer {
 	lw := &LineWriter{
 		peer:      peer,
 		stepUUID:  stepUUID,
+		attempt:   attempt,
 		startTime: time.Now().UTC(),
 	}
 	return lw
@@ -56,6 +59,7 @@ func (w *LineWriter) Write(p []byte) (n int, err error) {
 		// remove trailing newline; clone as p must not be retained
 		Data:     bytes.Clone(bytes.TrimSuffix(p, []byte("\n"))),
 		StepUUID: w.stepUUID,
+		Attempt:  w.attempt,
 		Time:     int64(time.Since(w.startTime).Seconds()),
 		Type:     rpc.LogEntryStdout,
 		Line:     w.num,

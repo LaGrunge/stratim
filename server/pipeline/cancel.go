@@ -64,8 +64,8 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 
 	hasPendingOnly := true
 	for _, workflow := range workflows {
-		if workflow.State != model.StatusPending {
-			hasPendingOnly = false
+		if workflow.State != model.StatusPending || workflow.Attempt > 1 {
+			hasPendingOnly = false // it runs, or ran before its agent was lost
 		}
 	}
 	killed := *pipeline
@@ -140,7 +140,12 @@ func followCancel(ctx context.Context, store store.Store, end WorkflowEnd, repo 
 		switch {
 		case agentStops:
 		case workflow.State == model.StatusPending:
-			if _, _, err = UpdateWorkflowToStatusSkipped(store, *workflow); err != nil {
+			_, won, err := UpdateWorkflowToStatusSkipped(store, *workflow)
+			if err == nil && !won {
+				// started since, or put back to run again: no agent holds it
+				err = end.KillAndEnd(ctx, log.Logger, workflow)
+			}
+			if err != nil {
 				left = errors.Join(left, err)
 				log.Error().Err(err).Msgf("cannot update workflow with id %d state", workflow.ID)
 			}

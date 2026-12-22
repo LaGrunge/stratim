@@ -499,6 +499,13 @@ watch(stepSlug, async () => {
 
 watch(step, async (newStep, oldStep) => {
   if (oldStep?.name === newStep?.name) {
+    if (oldStep?.id === newStep?.id && oldStep?.attempt !== newStep?.attempt) {
+      // it runs again: the lines are those of its run before
+      loadedStepSlug.value = undefined;
+      await loadLogs();
+      return;
+    }
+
     if (oldStep?.finished !== newStep?.finished && autoScroll.value && isScrolledToBottom()) {
       scrollDown();
     }

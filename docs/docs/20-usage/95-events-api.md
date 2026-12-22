@@ -61,11 +61,13 @@ Every event is one line of JSON of at most 512 bytes; a `step.explained` with it
 | `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids  |
 | `step`, `step_id`         | the step, on step events                                                                                   |
 | `pull`                    | the number of the pull request, on `pr.updated` and on the events of a pipeline of one                     |
+| `attempt`                 | on workflow and step events, which run of it this is, from `2` on; left out for the first: see below       |
 | `status`                  | the status of what the event is about after it                                                             |
 | `exit_code`               | on the end of a step that started                                                                          |
 | `ignored`                 | `true` on a failed step whose failure is ignored (`failure: ignore`)                                       |
 | `duration_s`              | on an end, how long it ran in seconds                                                                      |
 | `silent_s`                | on `step.stalled` and `step.resumed`, how long the step wrote nothing, see [Stalled steps](#stalled-steps) |
+| `reason`                  | on `workflow.requeued`, why: `agent_lost`; more may be added                                               |
 | `summary`                 | one line for a human, at most 160 characters, never taken from a log                                       |
 | `cause`                   | on `step.explained`, why the step failed, see [Why a step failed](#why-a-step-failed)                      |
 | `truncated`               | `true` when a name was cut to fit the event                                                                |
@@ -80,6 +82,7 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 | `pipeline.finished` | it ended                               | notice on success; error on failure, error or timeout; warning when killed, canceled or declined          |
 | `workflow.started`  | a workflow starts                      | info                                                                                                      |
 | `workflow.finished` | a workflow ended                       | notice on success; error on failure, error or timeout; warning when killed; info when skipped or canceled |
+| `workflow.requeued` | a workflow runs again from its start   | warning                                                                                                   |
 | `step.started`      | a step starts                          | debug                                                                                                     |
 | `step.finished`     | a step ended without failing           | info on success; warning when killed; debug when skipped, or canceled before it started                   |
 | `step.failed`       | a step failed, timed out or errored    | error; notice when its failure is ignored                                                                 |
@@ -91,6 +94,8 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that its reviewers changed, their verdicts, its open threads, or that it conflicts with its base or is behind it, or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
 
 A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
+
+An agent that is lost, as when its machine died, stops extending the lease of its workflow. After a minute the workflow goes back to the queue, for another agent to run it from its start: `workflow.requeued` tells it, with the `attempt` that is to come. All its steps are pending again; their states before no longer count, and their `step.started`, `step.finished` and `step.failed` come again. A step event tells the `attempt` of the step, a count of its own: it may differ from that of its workflow, so match a step event to its workflow by `workflow_id` and by the order of the events, not by equal attempts. A workflow whose agents were lost three times fails.
 
 The severities, from the least: `debug` (progress nobody waits for), `info` (progress worth a look), `notice` (what one watching a pipeline waits for), `warning` (a human is needed, or a human stopped it), `error` (a failure).
 

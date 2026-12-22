@@ -450,7 +450,7 @@ func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config
 		log.Error().Err(err).Msgf("could not remove volume '%s'", conf.Volume)
 	}
 
-	if _, err := e.client.NetworkRemove(ctx, conf.Network, client.NetworkRemoveOptions{}); err != nil {
+	if _, err := e.client.NetworkRemove(ctx, conf.Network, client.NetworkRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
 		log.Error().Err(err).Msgf("could not remove network '%s'", conf.Network)
 	}
 	return nil

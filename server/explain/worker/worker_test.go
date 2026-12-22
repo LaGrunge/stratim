@@ -76,7 +76,7 @@ func (s steps) StepLoad(pipelineID, stepID int64) (*model.Step, error) {
 	return nil, types.ErrRecordNotExist
 }
 
-func (steps) StepCauseSave(context.Context, *model.StepCause) error { return nil }
+func (steps) StepCauseSave(context.Context, int, *model.StepCause) (bool, error) { return true, nil }
 
 // keeping is a store that keeps the causes, or fails to with err, noting
 // the newest event of the hub at each save. One that blocks waits for the
@@ -91,7 +91,7 @@ type keeping struct {
 	heads  []int64
 }
 
-func (k *keeping) StepCauseSave(ctx context.Context, c *model.StepCause) error {
+func (k *keeping) StepCauseSave(ctx context.Context, _ int, c *model.StepCause) (bool, error) {
 	if k.blocks {
 		<-ctx.Done()
 	}
@@ -100,9 +100,9 @@ func (k *keeping) StepCauseSave(ctx context.Context, c *model.StepCause) error {
 	k.saved = append(k.saved, c)
 	k.heads = append(k.heads, k.hub.Head())
 	if k.blocks {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
-	return k.err
+	return k.err == nil, k.err
 }
 
 func (k *keeping) headsAtSave() []int64 {

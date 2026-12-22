@@ -33,12 +33,12 @@ import (
 func TestTestsV2(t *testing.T) {
 	env := newStepsV2Env(t)
 	step := env.mine
-	require.NoError(t, env.store.StepTestsSave(t.Context(), step.ID,
+	require.NoError(t, errOf(env.store.StepTestsSave(t.Context(), step.ID, 1,
 		[]*model.StepTests{{PipelineID: step.PipelineID, RepoID: env.mineRepo.ID, Framework: "mtr", Total: 5, Passed: 3, Failed: 2}},
 		[]*model.TestResult{
 			{PipelineID: step.PipelineID, RepoID: env.mineRepo.ID, Name: "main.a", Status: model.TestFailed, Line: 3, Framework: "mtr"},
 			{PipelineID: step.PipelineID, RepoID: env.mineRepo.ID, Name: "main.b", Status: model.TestFailed, Line: 9, Framework: "mtr"},
-		}))
+		})))
 
 	for _, path := range []string{
 		fmt.Sprintf("pipelines/%d/tests?limit=1", step.PipelineID),
@@ -100,3 +100,6 @@ func TestTestsV2(t *testing.T) {
 	code, _ = env.get(t, fmt.Sprintf("steps/%d/tests", step.ID), false)
 	assert.Equal(t, http.StatusUnauthorized, code)
 }
+
+// errOf is the error of a call that also tells whether it wrote.
+func errOf(_ bool, err error) error { return err }

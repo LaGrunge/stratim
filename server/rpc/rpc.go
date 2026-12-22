@@ -23,6 +23,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -60,6 +61,8 @@ type RPC struct {
 	// killedCheckInterval replaces the const of the name when set; only
 	// tests set it.
 	killedCheckInterval time.Duration
+	// working are the agents whose leases are extended.
+	working workingAgents
 	// now is the clock the SLIs are timed on; time.Now if nil.
 	now func() time.Time
 }
@@ -93,43 +96,31 @@ func (s *RPC) Next(c context.Context, agentFilter rpc.Filter) (*rpc.Workflow, er
 
 	log.Trace().Msgf("Agent %s[%d] tries to pull task with labels: %v", agent.Name, agent.ID, agentFilter.Labels)
 
-	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func(taskID string) error {
-		// a skipped workflow is finalized through the regular Done flow; it
-		// was never initialized by an agent, so lock it to this agent first
-		// to satisfy the workflow ownership check.
-		if err := s.lockAgentToWorkflow(c, agent, taskID); err != nil {
-			return err
-		}
-		return s.Done(c, taskID, rpc.WorkflowState{})
+	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func(task *model.Task) error {
+		return s.skip(c, task)
 	})
 	if err != nil || rpcWorkflow == nil {
 		return nil, err
 	}
-
-	if err := s.lockAgentToWorkflow(c, agent, rpcWorkflow.ID); err != nil {
-		return nil, err
-	}
-
 	return rpcWorkflow, nil
 }
 
 // Wait blocks until the workflow with the given ID is completed or got canceled.
 // Used to let agents wait for cancel signals from server side.
-func (s *RPC) Wait(c context.Context, workflowID string) (canceled bool, err error) {
-	agent, err := s.getAgentFromContext(c)
+func (s *RPC) Wait(c context.Context, workflowID string, attempt int) (canceled bool, err error) {
+	held, err := s.lease(c, workflowID, attempt)
 	if err != nil {
 		return false, err
 	}
 
-	if err := s.checkAgentPermissionByWorkflow(c, agent, workflowID, nil, nil); err != nil {
-		return false, err
-	}
-
-	if err := s.waitHeld(c, workflowID); err != nil {
+	if err := s.waitHeld(c, workflowID, held.holder(attempt)); err != nil {
 		if errors.Is(err, queue.ErrCancel) {
 			// we explicit send a cancel signal
 			log.Debug().Str("workflowID", workflowID).Msg("while waiting the queue reported the workflow as canceled")
 			return true, nil
+		}
+		if errors.Is(err, queue.ErrTaskExpired) {
+			err = fmt.Errorf("%w: %w", rpc.ErrAttemptOver, err)
 		}
 		// unknown error happened
 		log.Error().Err(err).Str("workflowID", workflowID).Msg("while waiting the queue returned an unexpected error")
@@ -152,18 +143,21 @@ const killedCheckInterval = 15 * time.Second
 // queue adopts one running that it lost (see queue.WithTaskStore), which this
 // checks every killedCheckInterval, its agent listening for a cancel from
 // then. One ended meanwhile, the server ended it, as for a workflow canceled:
-// ErrCancel, its agent stops.
-func (s *RPC) waitHeld(c context.Context, workflowID string) error {
+// ErrCancel, its agent stops. So it does of one whose attempt is over
+// meanwhile: rpc.ErrAttemptOver.
+func (s *RPC) waitHeld(c context.Context, workflowID string, holder queue.Holder) error {
 	interval := s.killedCheckInterval
 	if interval == 0 {
 		interval = killedCheckInterval
 	}
 	for {
-		err := s.scheduler.Wait(c, workflowID)
+		err := s.scheduler.Wait(c, holder, workflowID)
 		if !errors.Is(err, queue.ErrNotFound) {
 			return err
 		}
-		if s.workflowEnded(workflowID) {
+		if state, err := s.storedState(workflowID, holder); err != nil {
+			return err
+		} else if state.IsDone() {
 			return queue.ErrCancel
 		}
 		select {
@@ -179,20 +173,17 @@ func (s *RPC) waitHeld(c context.Context, workflowID string) error {
 // stored ended. The queue does not have a task after a server restart: a
 // second cancel then kills the workflow in the store only, which this
 // checks every killedCheckInterval.
-func (s *RPC) WaitKilled(c context.Context, workflowID string) (killed bool, err error) {
-	agent, err := s.getAgentFromContext(c)
+func (s *RPC) WaitKilled(c context.Context, workflowID string, attempt int) (killed bool, err error) {
+	held, err := s.lease(c, workflowID, attempt)
 	if err != nil {
 		return false, err
 	}
-
-	if err := s.checkAgentPermissionByWorkflow(c, agent, workflowID, nil, nil); err != nil {
-		return false, err
-	}
+	holder := held.holder(attempt)
 
 	ctx, cancel := context.WithCancelCause(c)
 	defer cancel(nil)
 	waited := make(chan error, 1)
-	go func() { waited <- s.scheduler.WaitKilled(ctx, workflowID) }()
+	go func() { waited <- s.scheduler.WaitKilled(ctx, holder, workflowID) }()
 
 	interval := s.killedCheckInterval
 	if interval == 0 {
@@ -209,7 +200,11 @@ func (s *RPC) WaitKilled(c context.Context, workflowID string) (killed bool, err
 			}
 			return false, err
 		case <-ticker.C:
-			if s.workflowEnded(workflowID) {
+			state, err := s.storedState(workflowID, holder)
+			if err != nil {
+				return false, err
+			}
+			if state.IsDone() {
 				log.Debug().Str("workflowID", workflowID).Msg("the workflow ended: its finalizers stop")
 				return true, nil
 			}
@@ -217,108 +212,94 @@ func (s *RPC) WaitKilled(c context.Context, workflowID string) (killed bool, err
 	}
 }
 
-// workflowEnded reports whether the workflow of id is stored ended; not
-// when it cannot tell.
-func (s *RPC) workflowEnded(id string) bool {
+// storedState is the state the workflow of id is stored with now, none when
+// it cannot tell, and rpc.ErrAttemptOver if its attempt is not the holder's
+// any more.
+func (s *RPC) storedState(id string, holder queue.Holder) (model.StatusValue, error) {
 	workflowID, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
-		return false
+		return "", nil //nolint:nilerr // not told
 	}
 	workflow, err := s.store.WorkflowLoad(workflowID)
 	if err != nil {
-		log.Error().Err(err).Str("workflowID", id).Msg("cannot load the workflow waiting to be killed")
-		return false
+		log.Error().Err(err).Str("workflowID", id).Msg("cannot load the workflow its agent asks about")
+		return "", nil
 	}
-	return workflow.State.IsDone()
+	return workflow.State, checkHolder(workflow, holder)
 }
 
 // Extend extends the lease for the workflow with the given ID.
-func (s *RPC) Extend(c context.Context, workflowID string) error {
-	agent, err := s.getAgentFromContext(c)
-	if err != nil {
-		return err
-	}
-
-	err = s.updateAgentLastWork(agent)
-	if err != nil {
-		return err
-	}
-
-	if err := s.checkAgentPermissionByWorkflow(c, agent, workflowID, nil, nil); err != nil {
-		return err
-	}
-
-	return s.scheduler.Extend(c, agent.ID, workflowID)
+func (s *RPC) Extend(c context.Context, workflowID string, attempt int) error {
+	return s.extend(c, workflowID, attempt, func(holder queue.Holder) error {
+		return s.scheduler.Extend(c, holder, workflowID)
+	})
 }
 
 // ExtendFinalizing extends the lease for the workflow with the given ID, its
 // agent telling when its finalizers' time ends.
-func (s *RPC) ExtendFinalizing(c context.Context, workflowID string, finalizeDeadline time.Time) error {
-	agent, err := s.getAgentFromContext(c)
+func (s *RPC) ExtendFinalizing(c context.Context, workflowID string, attempt int, finalizeDeadline time.Time) error {
+	return s.extend(c, workflowID, attempt, func(holder queue.Holder) error {
+		return s.scheduler.ExtendFinalizing(c, holder, workflowID, finalizeDeadline)
+	})
+}
+
+// extend extends a lease with extendLease. The queue holds the lease and
+// knows its holder: the store is not asked, so that a store away for longer
+// than a lease lasts ends none.
+func (s *RPC) extend(c context.Context, workflowID string, attempt int, extendLease func(queue.Holder) error) error {
+	agentID, err := agentIDFromContext(c)
 	if err != nil {
 		return err
 	}
-
-	err = s.updateAgentLastWork(agent)
+	err = extendLease(queue.Holder{AgentID: agentID, Attempt: attempt})
+	if errors.Is(err, queue.ErrNotFound) || errors.Is(err, queue.ErrAgentMissMatch) {
+		// the store tells whether its attempt is over
+		if _, leaseErr := s.lease(c, workflowID, attempt); leaseErr != nil {
+			return leaseErr
+		}
+	}
 	if err != nil {
 		return err
 	}
-
-	if err := s.checkAgentPermissionByWorkflow(c, agent, workflowID, nil, nil); err != nil {
-		return err
+	if s.working.due(agentID, s.clock()) {
+		go func() { // the next extension waits for the answer to this one
+			agent, err := s.store.AgentFind(agentID)
+			if err == nil {
+				err = s.updateAgentLastWork(agent)
+			}
+			if err != nil {
+				log.Warn().Err(err).Int64("agent_id", agentID).Msg("cannot store when the agent last worked")
+			}
+		}()
 	}
-
-	return s.scheduler.ExtendFinalizing(c, agent.ID, workflowID, finalizeDeadline)
+	return nil
 }
 
 // Update let agent updates the step state at the server.
-func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepState) error {
-	workflowID, err := strconv.ParseInt(strWorkflowID, 10, 64)
-	if err != nil {
-		return err
-	}
-
-	workflow, err := s.store.WorkflowLoad(workflowID)
-	if err != nil {
-		log.Error().Err(err).Msgf("rpc.update: cannot find workflow with id %d", workflowID)
-		return err
-	}
-
-	currentPipeline, err := s.store.GetPipeline(workflow.PipelineID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find pipeline with id %d", workflow.PipelineID)
-		return err
-	}
-
-	agent, err := s.getAgentFromContext(c)
-	if err != nil {
-		return err
-	}
-
+func (s *RPC) Update(c context.Context, strWorkflowID string, attempt int, state rpc.StepState) error {
+	// before the lease is checked: a step read of an attempt that is over then
+	// is not written, as it is at another one of its own by then
 	step, err := s.store.StepByUUID(state.StepUUID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot find step with uuid %s", state.StepUUID)
 		return err
 	}
 
-	if step.PipelineID != currentPipeline.ID {
+	// check before agent can alter some state
+	held, err := s.lease(c, strWorkflowID, attempt)
+	if err != nil {
+		return err
+	}
+	agent, workflow, currentPipeline, repo := held.agent, held.workflow, held.pipeline, held.repo
+
+	if step.PipelineID != workflow.PipelineID || step.PPID != workflow.PID {
 		msg := fmt.Sprintf("agent returned status with step uuid '%s' which does not belong to current pipeline", state.StepUUID)
 		log.Error().
 			Int64("stepPipelineID", step.PipelineID).
 			Int64("currentPipelineID", currentPipeline.ID).
+			Int64("workflowID", workflow.ID).
 			Msg(msg)
 		return errors.New(msg)
-	}
-
-	repo, err := s.store.GetRepo(currentPipeline.RepoID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find repo with id %d", currentPipeline.RepoID)
-		return err
-	}
-
-	// check before agent can alter some state
-	if err := s.checkAgentPermissionByWorkflow(c, agent, strWorkflowID, currentPipeline, repo); err != nil {
-		return err
 	}
 
 	// sanitize agent input: reject states no compatible agent can produce
@@ -360,6 +341,11 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 	}
 	wasDone := step.State.IsDone()
 	updateErr := pipeline.UpdateStepStatus(c, s.store, s.end, step, state)
+	if errors.Is(updateErr, pipeline.ErrStepEnded) {
+		if _, err := s.storedState(strWorkflowID, held.holder(attempt)); err != nil {
+			return err
+		}
+	}
 	// counted by the report that ended the step, not by one made again
 	ended := state.Exited && !wasDone && step.State.IsDone()
 
@@ -434,43 +420,17 @@ func (s *RPC) storeBuiltCommit(workflow *model.Workflow, clone *model.Step, comm
 			return step.PID > clone.PID && step.Started != 0
 		})
 	}
-	return s.store.WorkflowBuiltCommit(workflow.ID, commit, first)
+	return s.store.WorkflowBuiltCommit(workflow.ID, workflow.Attempt, commit, first)
 }
 
 // Init signals the workflow is initialized.
-func (s *RPC) Init(c context.Context, strWorkflowID string, state rpc.WorkflowState) error {
-	workflowID, err := strconv.ParseInt(strWorkflowID, 10, 64)
-	if err != nil {
-		return err
-	}
-
-	workflow, err := s.store.WorkflowLoad(workflowID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find workflow with id %d", workflowID)
-		return err
-	}
-
-	agent, err := s.getAgentFromContext(c)
-	if err != nil {
-		return err
-	}
-
-	currentPipeline, err := s.store.GetPipeline(workflow.PipelineID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find pipeline with id %d", workflow.PipelineID)
-		return err
-	}
-
-	repo, err := s.store.GetRepo(currentPipeline.RepoID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find repo with id %d", currentPipeline.RepoID)
-		return err
-	}
-
+func (s *RPC) Init(c context.Context, strWorkflowID string, attempt int, state rpc.WorkflowState) error {
 	// check before agent can alter some state
-	if err := s.checkAgentPermissionByWorkflow(c, agent, strWorkflowID, currentPipeline, repo); err != nil {
+	held, err := s.lease(c, strWorkflowID, attempt)
+	if err != nil {
 		return err
 	}
+	agent, workflow, currentPipeline, repo := held.agent, held.workflow, held.pipeline, held.repo
 
 	// check workflow's own state to prevent re-initializing a finished or blocked workflow
 	if err := checkWorkflowState(workflow.State); err != nil {
@@ -514,48 +474,63 @@ func (s *RPC) Init(c context.Context, strWorkflowID string, state rpc.WorkflowSt
 		return err
 	} else if !won {
 		log.Debug().Msgf("init: workflow %d is not pending any more", workflow.ID)
+		if _, err := s.storedState(strWorkflowID, held.holder(attempt)); err != nil {
+			return err
+		}
 	}
 
 	return s.updateAgentLastWork(agent)
 }
 
 // Done marks the workflow with the given ID as stopped.
-func (s *RPC) Done(c context.Context, strWorkflowID string, state rpc.WorkflowState) error {
-	workflowID, err := strconv.ParseInt(strWorkflowID, 10, 64)
+func (s *RPC) Done(c context.Context, strWorkflowID string, attempt int, state rpc.WorkflowState) error {
+	// check before agent can alter some state
+	held, err := s.lease(c, strWorkflowID, attempt)
 	if err != nil {
 		return err
 	}
-
-	workflow, err := s.store.WorkflowLoad(workflowID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find workflow with id %d", workflowID)
+	// sanitize agent input: reject states no compatible agent can produce
+	if err := checkAgentReportedDoneState(held.agent.ID, state); err != nil {
 		return err
 	}
+	if err := s.done(c, held, held.holder(attempt), state); err != nil {
+		return err
+	}
+	return s.updateAgentLastWork(held.agent)
+}
 
+// skip ends a workflow that is not to run, as its dependencies ended: no agent
+// has it.
+func (s *RPC) skip(c context.Context, task *model.Task) error {
+	workflowID, err := strconv.ParseInt(task.ID, 10, 64)
+	if err != nil {
+		return err
+	}
+	held := new(leased)
+	if held.workflow, err = s.store.WorkflowLoad(workflowID); err != nil {
+		return err
+	}
+	if held.pipeline, err = s.store.GetPipeline(held.workflow.PipelineID); err != nil {
+		return err
+	}
+	if held.repo, err = s.store.GetRepo(held.pipeline.RepoID); err != nil {
+		return err
+	}
+	holder := queue.Holder{Attempt: task.Attempt}
+	if err := checkHolder(held.workflow, holder); err != nil {
+		return err
+	}
+	return s.done(c, held, holder, rpc.WorkflowState{})
+}
+
+// done ends the workflow with the state, as its holder tells.
+func (s *RPC) done(c context.Context, held *leased, holder queue.Holder, state rpc.WorkflowState) (err error) {
+	workflow, currentPipeline, repo := held.workflow, held.pipeline, held.repo
+	strWorkflowID := strconv.FormatInt(workflow.ID, 10)
+
+	// read after: if its end is written below, no attempt began meanwhile
 	workflow.Children, err = s.store.StepListFromWorkflowFind(workflow)
 	if err != nil {
-		return err
-	}
-
-	currentPipeline, err := s.store.GetPipeline(workflow.PipelineID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find pipeline with id %d", workflow.PipelineID)
-		return err
-	}
-
-	repo, err := s.store.GetRepo(currentPipeline.RepoID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find repo with id %d", currentPipeline.RepoID)
-		return err
-	}
-
-	agent, err := s.getAgentFromContext(c)
-	if err != nil {
-		return err
-	}
-
-	// check before agent can alter some state
-	if err := s.checkAgentPermissionByWorkflow(c, agent, strWorkflowID, currentPipeline, repo); err != nil {
 		return err
 	}
 
@@ -567,11 +542,6 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, state rpc.WorkflowSt
 		if endErr := s.endRestOfEnded(c, repo, currentPipeline, workflow, state); endErr != nil {
 			return endErr
 		}
-		return err
-	}
-
-	// sanitize agent input: reject states no compatible agent can produce
-	if err := checkAgentReportedDoneState(agent.ID, state); err != nil {
 		return err
 	}
 
@@ -590,10 +560,15 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, state rpc.WorkflowSt
 
 	if workflow, err = pipeline.UpdateWorkflowStatusToDone(s.store, *workflow, state); err != nil {
 		if errors.Is(err, pipeline.ErrWorkflowEnded) {
+			ended, err := s.storedState(strWorkflowID, holder)
+			if err != nil {
+				// it runs again: the queue holds another attempt, not this one
+				return err
+			}
 			// settled or swept meanwhile: that end stands
 			logger.Warn().Msg("done: the workflow ended already")
-			if stored, err := s.store.WorkflowLoad(workflowID); err == nil {
-				s.releaseEnded(c, strWorkflowID, stored.State)
+			if ended != "" {
+				s.releaseEnded(c, strWorkflowID, ended)
 			}
 			return nil
 		}
@@ -620,30 +595,18 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, state rpc.WorkflowSt
 	if err := s.end.Ended(c, logger, repo, currentPipeline, workflow); err != nil {
 		return err
 	}
-	if stepsErr != nil {
-		return stepsErr
-	}
-
-	return s.updateAgentLastWork(agent)
+	return stepsErr
 }
 
 // Log writes a log entry to the database and publishes it to the pubsub.
 // An explicit stepUUID makes it obvious that all entries must come from the same step.
-func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEntry) error {
+// They are kept in the log of the attempt of the step they are of.
+func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries []*rpc.LogEntry) error {
+	// before the lease is checked: the lines go to the log of the attempt of
+	// the step read here, whichever is over by the time they are written
 	step, err := s.store.StepByUUID(stepUUID)
 	if err != nil {
 		return fmt.Errorf("could not find step with uuid %s in store: %w", stepUUID, err)
-	}
-
-	agent, err := s.getAgentFromContext(c)
-	if err != nil {
-		return err
-	}
-
-	currentPipeline, err := s.store.GetPipeline(step.PipelineID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find pipeline with id %d", step.PipelineID)
-		return err
 	}
 
 	workflow, err := s.store.WorkflowByStep(step)
@@ -653,9 +616,11 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 	}
 
 	// check before agent can alter some state
-	if err := s.checkAgentPermissionByWorkflow(c, agent, strconv.FormatInt(workflow.ID, 10), currentPipeline, nil); err != nil {
+	held, err := s.leaseOf(c, workflow, attempt)
+	if err != nil {
 		return err
 	}
+	agent, currentPipeline := held.agent, held.pipeline
 
 	// sanitize agent input
 	if err := allowAppendingLogs(currentPipeline, step); err != nil {
@@ -682,11 +647,12 @@ func (s *RPC) Log(c context.Context, stepUUID string, rpcLogEntries []*rpc.LogEn
 			return fmt.Errorf("expected step UUID %s, got %s", stepUUID, rpcLogEntry.StepUUID)
 		}
 		logEntries = append(logEntries, &model.LogEntry{
-			StepID: step.ID,
-			Time:   rpcLogEntry.Time,
-			Line:   rpcLogEntry.Line,
-			Data:   rpcLogEntry.Data,
-			Type:   model.LogEntryType(rpcLogEntry.Type),
+			StepID:  step.ID,
+			Time:    rpcLogEntry.Time,
+			Line:    rpcLogEntry.Line,
+			Data:    rpcLogEntry.Data,
+			Type:    model.LogEntryType(rpcLogEntry.Type),
+			Attempt: step.Attempt,
 		})
 	}
 
@@ -876,17 +842,45 @@ func (s *RPC) storeSteps(steps []*model.Step) error {
 	return errs
 }
 
-func (s *RPC) getAgentFromContext(ctx context.Context) (*model.Agent, error) {
+func agentIDFromContext(ctx context.Context) (int64, error) {
 	rawAgentID := ctx.Value(agentIDKey)
 	if rawAgentID == nil {
-		return nil, errors.New("agent_id is not provided")
+		return 0, errors.New("agent_id is not provided")
 	}
 	agentID, ok := rawAgentID.(int64)
 	if !ok {
-		return nil, errors.New("agent_id is not a valid integer")
+		return 0, errors.New("agent_id is not a valid integer")
 	}
+	return agentID, nil
+}
 
+func (s *RPC) getAgentFromContext(ctx context.Context) (*model.Agent, error) {
+	agentID, err := agentIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return s.store.AgentFind(agentID)
+}
+
+// workingAgents tells when it is time to store that an agent works, so that
+// extending a lease does not read it from the store each time.
+type workingAgents struct {
+	mu   sync.Mutex
+	told map[int64]time.Time
+}
+
+// due tells that it was not told of the agent for updateAgentLastWorkDelay.
+func (w *workingAgents) due(agentID int64, now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if now.Sub(w.told[agentID]) < updateAgentLastWorkDelay {
+		return false
+	}
+	if w.told == nil {
+		w.told = make(map[int64]time.Time)
+	}
+	w.told[agentID] = now
+	return true
 }
 
 func (s *RPC) getHostnameFromContext(ctx context.Context) (string, error) {
