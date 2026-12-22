@@ -22,7 +22,7 @@ pnpm dev:fixtures      # http://127.0.0.1:5173, /api proxied to the fixtures
 ```
 
 Open <http://127.0.0.1:5173/pipelines>: the pipelines of two repositories over a week (running,
-queued, finished), filters in the URL (`?repo=a/b,c/d&branch=&event=&author=&status=&scope=`,
+queued, finished), filters in the URL (`?repo=a/b,c/d&branch_contains=&event=&author=&status=&scope=`,
 scopes `mine`, `failed-today`, `default`, `crons`), updated live from the event stream. A row
 opens the pipeline page, e.g. `/r/mariadb-corporation/mariadb-columnstore-engine/p/4518` (a
 failed pipeline of 215 steps), or `/p/4519` (a running one: the fixture server moves a step on
@@ -34,13 +34,16 @@ the selection, `Enter` opens it, `f` the filters. On an open step: `j`/`k` move 
 (the user row of the rail) switches Graphite, Espresso, Porcelain and Linen; the repositories in
 scope (above it) are what a list shows when its URL names none: the user's own from
 `GET /api/v2/repos` (the first 20, the one of the newest pipeline first) until others are picked
-there. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
+there. A repository in the URL of Pipelines, Pull requests or Stats stands as a tag by the filters
+(`components/filters/OnlyRepos.tsx`), which takes it out; a choice in the switcher takes it out too.
+`branch_contains` is a part of the name of the branch worked on, `branch` (older links) the whole name
+as the API tells it. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
 and crons of each repository's default branch, as the API tells it.
 Pipelines and the pipeline page are built; the other screens of the rail say which step brings them.
 
 The fixture server (`fixtures/server.ts`, plain Node, no dependencies) answers the API v2 routes
 the pages use: `GET /api/v2/repos` (`limit`), `/api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
-`branch`, `author`, `number` with one repo, `pull_request`, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
+`branch`, `branch_contains`, `author`, `number` with one repo, `pull_request`, `cursor`, `limit`), `/api/v2/pipelines/{id}`,
 `/api/v2/whoami` (with a `csrf` token, as for a session cookie),
 `POST /api/v2/pipelines/{id}/restart` and `/cancel` (they want that token as `X-CSRF-TOKEN`),
 `/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes, grep, regex,

@@ -12,19 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The filters of the pipelines list (Repo, Branch, Event, Author, Status)
+// The filters of the pipelines list (Branch, Event, Author, Status)
 // and its quick scopes (All, Mine, Failed today, Default branches, Crons).
-// They change the URL only; the list follows the URL.
-import { useState, type ReactNode, type RefObject } from 'react';
+// They change the URL only; the list follows the URL. The repositories are
+// those of the switcher in the rail, unless the URL names some.
+import { useState, type RefObject } from 'react';
+import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
 import { usePopover } from '../../lib/hooks';
-import { repoTag } from '../../lib/model/pipeline';
 import {
   EVENT_LABEL,
   EVENTS,
-  MAX_REPOS,
-  REPO_RE,
   STATUS_LABEL,
   STATUSES,
   type ListCounts,
@@ -35,8 +34,6 @@ import './FilterBar.css';
 
 export interface FilterBarProps {
   search: ListSearch;
-  /** The repositories in scope: the list's repositories when the URL names none. */
-  scope: readonly string[];
   counts: ListCounts;
   /** The address of the list as it stands, to show that filters live in it. */
   href: string;
@@ -52,9 +49,7 @@ const SCOPE_LABEL: [Scope | undefined, string][] = [
   ['crons', 'Crons'],
 ];
 
-const joinTags = (repos: readonly string[]) => repos.map(repoTag).join(' + ');
-
-export function FilterBar({ search, scope, counts, href, firstRef, onChange }: FilterBarProps) {
+export function FilterBar({ search, counts, href, firstRef, onChange }: FilterBarProps) {
   const set = (patch: Partial<ListSearch>) => {
     const next: ListSearch = { ...search, ...patch };
     for (const k of Object.keys(next) as (keyof ListSearch)[]) {
@@ -63,38 +58,20 @@ export function FilterBar({ search, scope, counts, href, firstRef, onChange }: F
     }
     onChange(next);
   };
-  const repos = [...new Set([...scope, ...(search.repo ?? [])])].sort();
   const scopeCount: Partial<Record<Scope, number>> = { mine: counts.mine, 'failed-today': counts.failedToday };
   return (
     <div className="filter-bar" role="toolbar" aria-label="Filters">
-      <Multi
-        label="Repo"
-        icon="repo"
-        btnRef={firstRef}
-        value={search.repo}
-        empty={joinTags(scope) || 'none'}
-        options={repos.map((r) => [r, r])}
-        show={(v) => joinTags(v)}
-        onChange={(repo) => set({ repo })}
-        extra={(close) => (
-          <AddText
-            placeholder="owner/name"
-            label="Add a repository"
-            ok={(v) => REPO_RE.test(v) && (search.repo?.length ?? 0) < MAX_REPOS}
-            onAdd={(v) => {
-              set({ repo: [...new Set([...(search.repo ?? []), v])].sort() });
-              close();
-            }}
-          />
-        )}
-      />
+      <OnlyRepos repos={search.repo} onChange={(repo) => set({ repo })} />
       <Text
         label="Branch"
         icon="pr"
-        value={search.branch}
+        btnRef={firstRef}
+        value={search.branch_contains ?? search.branch}
+        shown={search.branch && `= ${search.branch}`}
         empty="any"
-        placeholder="branch name"
-        onChange={(branch) => set({ branch })}
+        placeholder="part of the name"
+        hint="Pushes to the branches with it in their name, and pull requests from them."
+        onChange={(branch_contains) => set({ branch_contains, branch: undefined })}
       />
       <Multi
         label="Event"
@@ -160,8 +137,6 @@ function Multi({
   options,
   show,
   onChange,
-  extra,
-  btnRef,
 }: {
   label: string;
   icon?: IconName;
@@ -171,8 +146,6 @@ function Multi({
   options: [string, string][];
   show: (v: string[]) => string;
   onChange: (v: string[] | undefined) => void;
-  extra?: (close: () => void) => ReactNode;
-  btnRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const chosen = new Set(value ?? []);
@@ -192,7 +165,6 @@ function Multi({
         isSet={!!value?.length}
         open={open}
         onClick={() => setOpen(!open)}
-        btnRef={btnRef}
       />
       {open && (
         <div className="pop fb-pop" role="dialog" aria-label={label}>
@@ -213,7 +185,6 @@ function Multi({
               {chosen.has(v) && <Icon name="check" size={14} />}
             </button>
           ))}
-          {extra?.(() => setOpen(false))}
         </div>
       )}
     </div>
@@ -224,16 +195,24 @@ function Text({
   label,
   icon,
   value,
+  shown = value,
   empty,
   placeholder,
+  hint,
   onChange,
+  btnRef,
 }: {
   label: string;
   icon: IconName;
   value: string | undefined;
+  /** the value on the button, where it is not told as it is */
+  shown?: string;
   empty: string;
   placeholder: string;
+  /** what the text finds */
+  hint?: string;
   onChange: (v: string | undefined) => void;
+  btnRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   return (
@@ -241,10 +220,11 @@ function Text({
       <Trigger
         label={label}
         icon={icon}
-        shown={value || empty}
+        shown={shown || empty}
         isSet={!!value}
         open={open}
         onClick={() => setOpen(!open)}
+        btnRef={btnRef}
       />
       {open && (
         <div className="pop fb-pop" role="dialog" aria-label={label}>
@@ -252,13 +232,13 @@ function Text({
             placeholder={placeholder}
             label={label}
             initial={value}
-            action="Apply"
             ok={(v) => v.length <= 200}
             onAdd={(v) => {
               onChange(v || undefined);
               setOpen(false);
             }}
           />
+          {hint && <p className="fb-hint">{hint}</p>}
           {value && (
             <button
               type="button"
@@ -281,14 +261,12 @@ function AddText({
   placeholder,
   label,
   initial,
-  action = 'Add',
   ok,
   onAdd,
 }: {
   placeholder: string;
   label: string;
   initial?: string;
-  action?: string;
   ok: (v: string) => boolean;
   onAdd: (v: string) => void;
 }) {
@@ -311,7 +289,7 @@ function AddText({
         spellCheck={false}
       />
       <button type="submit" className="btn sm mv" disabled={!ok(v)}>
-        {action}
+        Apply
       </button>
     </form>
   );

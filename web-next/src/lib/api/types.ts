@@ -111,6 +111,8 @@ export interface PipelinePage {
 export interface PipelinesQuery {
   repo: string[];
   branch?: string;
+  /** a part of the name of the branch, whatever its case; of a pull request, of the one it is from */
+  branch_contains?: string;
   status?: string[];
   event?: string[];
   author?: string;

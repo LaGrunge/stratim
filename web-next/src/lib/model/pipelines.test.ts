@@ -23,6 +23,7 @@ import {
   listRows,
   MAX_REPOS,
   matchesQuery,
+  noneText,
   moveSelection,
   REPO_RE,
   repoParams,
@@ -145,10 +146,37 @@ describe('filters ↔ URL', () => {
     const p = pipe({ trigger: 'pull_request', branch: 'main', source_branch: 'feat/x', author: 'anna' });
     expect(matchesQuery(p, { repo: ['o/r'] })).toBe(true);
     expect(matchesQuery(p, { repo: ['o/x'] })).toBe(false);
-    expect(matchesQuery(p, { repo: ['o/r'], branch: 'feat/x' })).toBe(true);
+    // the whole name is that of the branch the API tells, as the server has it
+    expect(matchesQuery(p, { repo: ['o/r'], branch: 'main' })).toBe(true);
+    expect(matchesQuery(p, { repo: ['o/r'], branch: 'feat/x' })).toBe(false);
+    // a part of it is of the branch worked on
+    expect(matchesQuery(p, { repo: ['o/r'], branch_contains: 'AT/X' })).toBe(true);
+    expect(matchesQuery(p, { repo: ['o/r'], branch_contains: 'main' })).toBe(false);
+    const push = pipe({ trigger: 'push', branch: 'Feat/x' });
+    expect(matchesQuery(push, { repo: ['o/r'], branch_contains: 'feat' })).toBe(true);
+    expect(matchesQuery(push, { repo: ['o/r'], branch_contains: 'fix' })).toBe(false);
     expect(matchesQuery(p, { repo: ['o/r'], event: ['push'] })).toBe(false);
     expect(matchesQuery(p, { repo: ['o/r'], status: ['failure'] })).toBe(false);
     expect(matchesQuery(p, { repo: ['o/r'], author: 'denis' })).toBe(false);
+  });
+});
+
+describe('the branch of the list', () => {
+  it('is a part of a name, or a whole one of an older link', () => {
+    const whole = validateListSearch({ branch: 'main' });
+    expect(whole).toEqual({ branch: 'main' });
+    expect(listQuery(whole, ['o/r'])).toEqual({ repo: ['o/r'], branch: 'main' });
+    const part = validateListSearch({ branch: 'main', branch_contains: ' fix ' });
+    expect(part).toEqual({ branch_contains: 'fix' });
+    expect(listQuery(part, ['o/r'])).toEqual({ repo: ['o/r'], branch_contains: 'fix' });
+  });
+
+  it('is told when nothing is of it', () => {
+    expect(noneText({})).toBe('No pipelines match these filters');
+    expect(noneText({ branch_contains: 'fix' })).toBe('No pipelines of a branch with “fix” in its name');
+    expect(noneText({ branch: 'fix', status: ['failure'] })).toBe(
+      'No pipelines of the branch “fix” match the other filters',
+    );
   });
 });
 

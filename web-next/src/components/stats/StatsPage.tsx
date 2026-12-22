@@ -27,7 +27,8 @@ import { DEFAULT_DAYS, type StatsSearch } from '../../lib/model/statsQuery';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { useKeepReport } from '../../lib/routeData';
-import { Period, Repos } from './Menus';
+import { OnlyRepos } from '../filters/OnlyRepos';
+import { Period } from './Menus';
 import { Stale } from './parts';
 import { StatsView } from './StatsView';
 import './StatsPage.css';
@@ -83,11 +84,7 @@ export function StatsPage() {
       <header className="phd st-hd">
         <h1>Stats</h1>
         <Period days={days} onChange={(d) => onSearch({ days: d })} />
-        <Repos
-          value={search.repo}
-          shown={s?.repos.map((r) => r.repo) ?? scope ?? []}
-          onChange={(repo) => onSearch({ repo, open: undefined })}
-        />
+        <OnlyRepos repos={search.repo} onChange={(repo) => onSearch({ repo, open: undefined })} />
         <div className="keys" aria-hidden="true">
           <kbd>j</kbd>
           <kbd>k</kbd>
