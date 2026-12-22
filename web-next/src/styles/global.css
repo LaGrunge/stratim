@@ -325,6 +325,21 @@ body {
     background: var(--s2);
     color: var(--ink2);
   }
+  /* for a screen reader only */
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* a change for the better, and for the worse */
+  .d-ok {
+    color: var(--ok-ink);
+  }
+  .d-bad {
+    color: var(--fail-ink);
+  }
   /* a calm action: 14% tint and a 38% line (9% in the light themes); chosen, 30% (16%) */
   .btn.mv {
     --c: var(--accent);

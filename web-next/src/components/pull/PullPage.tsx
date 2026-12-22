@@ -25,11 +25,12 @@ import { useClock, useShortcuts } from '../../lib/hooks';
 import { Avatar } from '../avatar';
 import { useLive } from '../../lib/live/useLive';
 import { actionError } from '../../lib/model/actions';
-import { kindOf, repoTag, splitTicket } from '../../lib/model/pipeline';
+import { kindOf, splitTicket } from '../../lib/model/pipeline';
 import { agoLong, repoParams } from '../../lib/model/pipelines';
 import { blockerLine, buildMatrix, causeGroups, type Matrix } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Glyph, Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
 import { Matrix as MatrixTable } from './Matrix';
 import './PullPage.css';
 
@@ -112,7 +113,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
   return (
     <div className="pull">
       <div className="crumbs">
-        <span className={'tag' + (repoTag(p.repo) === 'col' ? '' : ' n')}>{repoTag(p.repo)}</span>
+        <RepoTag repo={p.repo} />
         <Link to="/pipelines" search={{ repo: [p.repo] }}>
           {repo}
         </Link>

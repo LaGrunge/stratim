@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -309,6 +310,8 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 			Environ:    item.Workflow.Environ,
 			AxisID:     item.Workflow.AxisID,
 			DependsOn:  item.DependsOn.Names(),
+
+			BuiltCommit: builtCommitAtStart(item),
 		}
 
 		if pipeline.Status == model.StatusBlocked {
@@ -344,6 +347,37 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 	}
 
 	return workflows
+}
+
+// submoduleRemoteEnvs are the settings of the clone plugin, as it gets them,
+// to take the submodules at the heads of their branches.
+var submoduleRemoteEnvs = []string{"PLUGIN_SUBMODULE_UPDATE_REMOTE", "PLUGIN_SUBMODULES_UPDATE_REMOTE"}
+
+// builtCommitAtStart is the BuiltCommit of a workflow not started: unknown,
+// for good, if the commit its clone leaves would not tell the code. That is
+// one with several clone steps, which take repositories or revisions the
+// commit does not name, or with submodules not at the revisions it names. The
+// steps of a checkout are no clone steps: the pipeline has their revisions.
+func builtCommitAtStart(item *builder.Item) string {
+	clones := 0
+	for _, stage := range item.Config.Stages {
+		for _, step := range stage.Steps {
+			if model.StepType(step.Type) != model.StepTypeClone {
+				continue
+			}
+			clones++
+			for _, name := range submoduleRemoteEnvs {
+				value := step.Environment[name]
+				if remote, err := strconv.ParseBool(value); value != "" && (err != nil || remote) {
+					return model.BuiltCommitUnknown
+				}
+			}
+		}
+	}
+	if clones > 1 {
+		return model.BuiltCommitUnknown
+	}
+	return ""
 }
 
 func setPipelineItemWorkflowIDs(pipelineItems []*builder.Item, workflows []*model.Workflow) {

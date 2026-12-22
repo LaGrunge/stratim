@@ -93,6 +93,8 @@ export type IconName =
   | 'cron'
   | 'filter'
   | 'check'
+  | 'how'
+  | 'cal'
   | 'theme'
   | 'copy'
   | 'link';

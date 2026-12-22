@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // A typed client of API v2 and the TanStack Query keys and options built on it.
-import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { clearSnapshots } from '../snapshot';
 import type {
@@ -34,6 +34,8 @@ import type {
   RestartRequest,
   Whoami,
 } from './types';
+import type { StatsReport, StatsSteps } from './generated';
+import { sawCount, statsHold, statsLeft } from './statsHold';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -133,6 +135,12 @@ export interface PullsQuery {
   author?: string;
 }
 
+/** The query of GET /api/v2/stats: no repo is the server's default, the user's own. */
+export interface StatsQuery {
+  repo: readonly string[];
+  days: number;
+}
+
 /** Pipelines a page of the list asks for. */
 export const LIST_PAGE = 40;
 
@@ -202,6 +210,11 @@ export const api = {
     get<PullDetail>(`api/v2/pulls/${repo.split('/').map(encodeURIComponent).join('/')}/${number}`, signal),
   /** The default branches and the crons of the repositories, with their last runs. */
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
+  /** What the pipelines of the repositories took, by whole days up to yesterday. */
+  stats: (query: StatsQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
+  /** The same of the steps of a workflow; repo is an id or a full name. */
+  statsSteps: (repo: number, workflow: string, days: number, signal?: AbortSignal) =>
+    get<StatsSteps>('api/v2/stats/steps' + qs({ repo, workflow, days }), signal),
   /** 201: the new pipeline's summary. */
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
@@ -276,6 +289,8 @@ export const keys = {
   pull: (repo: string, number: number) => ['pull', repo, number] as const,
   allHeads: ['heads'] as const,
   heads: (repo: readonly string[]) => ['heads', repo] as const,
+  stats: (query: StatsQuery) => ['stats', query] as const,
+  statsSteps: (repo: number, workflow: string, days: number) => ['stats-steps', repo, workflow, days] as const,
 };
 
 /**
@@ -386,6 +401,26 @@ export const q = {
       queryKey: keys.heads(repo),
       queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
       staleTime: 60_000,
+    }),
+  stats: (query: StatsQuery) =>
+    queryOptions({
+      queryKey: keys.stats(query),
+      queryFn: async ({ signal }): Promise<StatsReport> => sawCount(await api.stats(query, signal)),
+      staleTime: statsHold,
+      refetchInterval: statsLeft,
+      // a tab in the background does not read: once it is back, if it is time
+      refetchOnWindowFocus: true,
+      // another period or other repositories: the page stands as it was until they are in
+      placeholderData: keepPreviousData,
+    }),
+  statsSteps: (repo: number, workflow: string, days: number) =>
+    queryOptions({
+      queryKey: keys.statsSteps(repo, workflow, days),
+      queryFn: async ({ signal }): Promise<StatsSteps> => sawCount(await api.statsSteps(repo, workflow, days, signal)),
+      staleTime: statsHold,
+      refetchInterval: statsLeft,
+      // a tab in the background does not read: once it is back, if it is time
+      refetchOnWindowFocus: true,
     }),
   /** A page of the log: final once the step ended; a running step's last page still grows. */
   logPage: (stepId: number, page: number, running = false) =>
