@@ -74,10 +74,13 @@ func CIOf(status model.StatusValue) CI {
 	}
 }
 
-// Reviewer is a person who was asked to review a pull request, or did.
+// Reviewer is a person who was asked to review a pull request, or did, or
+// whose word waits for the author. What stands between them and the author is
+// told of each by itself: an answer to one is none to another.
 type Reviewer struct {
 	Login string
-	// Requested: a review of theirs is requested now, since RequestedAt.
+	// Requested: a review of theirs is requested now. RequestedAt is when one
+	// last was.
 	Requested   bool
 	RequestedAt int64
 	// State is their verdict, "" without a review. ReviewedAt is their last
@@ -85,6 +88,25 @@ type Reviewer struct {
 	State      model.PullReviewState
 	ReviewedAt int64
 	StateAt    int64
+	// UnansweredSince is their first word the author has yet to answer, 0
+	// when there is none: a request for changes, a question or a comment in a
+	// thread that is open. Another request to them answers what was before.
+	UnansweredSince int64
+	// AnsweredAt is when the author last answered them. A push and a comment
+	// answer everybody.
+	AnsweredAt int64
+}
+
+// reviews tells whether they are a reviewer, not only somebody with a
+// question.
+func (r *Reviewer) reviews() bool { return r.Requested || r.State != "" }
+
+// asked tells whether a review is requested of them that they have yet to
+// give. An approval from before the request or the last push is not the one
+// asked for, whatever they said since.
+func (r *Reviewer) asked(lastPush int64) bool {
+	return r.Requested && (r.State == "" || r.RequestedAt > r.ReviewedAt ||
+		r.State == model.PullReviewApproved && r.StateAt < max(lastPush, r.RequestedAt))
 }
 
 // Activity is what happened in the review of a pull request.
@@ -93,18 +115,14 @@ type Activity struct {
 	Reviewers []Reviewer
 	// LastPush is the last push of anybody.
 	LastPush int64
-	// LastAuthor is the last move of the author: opening it, a push, a
-	// comment, a review, a request for one or an answer in a thread.
+	// LastAuthor is the last move of the author, whoever it was for: opening
+	// it, a push, a comment, a review, a request for one or making it ready.
 	LastAuthor int64
-	// LastFeedback is the last word of a reviewer or a maintainer that asks
-	// something of the author, but for those in threads.
-	LastFeedback int64
 	// ReadySince is when it stopped being a draft, 0 when it never was one.
 	ReadySince int64
 	Threads    int
-	// OpenThreads wait for the author, the first since FirstOpenThreadAt.
-	OpenThreads       int
-	FirstOpenThreadAt int64
+	// OpenThreads are not resolved, and the last word is not the author's.
+	OpenThreads int
 }
 
 // Reviews is whether the reviews of a pull request are known.
@@ -124,9 +142,9 @@ const (
 // Facts are what Classify judges a pull request by.
 //
 // Who writes them on a push has to set Stale until CI knows the new head,
-// Mergeable to unknown until the forge computed it anew, and LastPush, with
-// LastAuthor if the author pushed; on a push to its base, Mergeable. No time
-// may be later than the time it is judged at.
+// Mergeable to unknown until the forge computed it anew, and the Activity to
+// what Fold makes of the review with the push in it; on a push to its base,
+// Mergeable. No time may be later than the time it is judged at.
 type Facts struct {
 	Author string
 	// AuthorBot: the author is a bot, which will not make a move.
@@ -148,12 +166,15 @@ type Facts struct {
 	MainOwner string
 
 	// BaseGone: its base is not the default branch, and no open pull request
-	// has that branch any more.
-	BaseGone bool
+	// has that branch any more. BaseGoneSince is when that was first seen.
+	BaseGone      bool
+	BaseGoneSince int64
 	// Mergeable and MergeState are told together: while Mergeable is
-	// unknown, MergeState does not count.
-	Mergeable  model.PullMergeable
-	MergeState model.PullMergeState
+	// unknown, MergeState does not count. ConflictSince is when Mergeable was
+	// first seen to be no.
+	Mergeable     model.PullMergeable
+	MergeState    model.PullMergeState
+	ConflictSince int64
 
 	Reviews Reviews
 	Activity
@@ -173,7 +194,7 @@ type Task struct {
 type Verdict struct {
 	Group model.PullGroup
 	Role  model.PullRole
-	// Movers are the logins of who has the move, sorted. An admin is not
+	// Movers are the logins of who has the move, by login. An admin is not
 	// named.
 	Movers []string
 	// Since is when it came to wait for that.
@@ -207,21 +228,13 @@ const (
 	sleepGroup              // the pull request is dormant
 )
 
-// owed is what the reviewers owe in a group.
-type owed int
-
-const (
-	owedNothing owed = iota // the author has to move first
-	owedAsked               // who was asked still owes the first review
-	owedMoved               // and who reviewed before the last move another
-	owedVerdict             // and who gave no verdict one
-)
-
 // groupRule is what is told of a group.
 type groupRule struct {
 	group model.PullGroup
 	role  model.PullRole
-	owed  owed
+	// tasks: who owes a review can give it. Otherwise the author, or another,
+	// has to clear the way first.
+	tasks bool
 	sleep sleep
 	// since is when it came to the group, 0 when that is not known.
 	since func(*Facts) int64
@@ -237,7 +250,7 @@ const (
 
 // groupRules have a row for each group.
 var groupRules = []groupRule{
-	{group: model.PullGroupMainRed, role: model.PullRoleMainOwner, owed: owedMoved, sleep: sleepTag, since: ciEnded},
+	{group: model.PullGroupMainRed, role: model.PullRoleMainOwner, tasks: true, sleep: sleepTag, since: ciEnded},
 	{group: model.PullGroupDraftRed, role: authorRole, sleep: sleepTag, since: ciEnded},
 	{group: model.PullGroupReadyRed, role: authorRole, sleep: sleepTag, since: ciEnded},
 	{group: model.PullGroupCIBlocked, role: model.PullRoleAdmin, sleep: sleepTag, since: ciEnded},
@@ -249,22 +262,22 @@ var groupRules = []groupRule{
 	// what is owed is judged as if it were not marked
 	{group: model.PullGroupDNM, role: nobodyRole, sleep: sleepGroup, since: unknown},
 	{group: model.PullGroupPending, role: nobodyRole, since: unknown},
-	{group: model.PullGroupRetarget, role: authorRole, sleep: sleepGroup, since: changed, came: lastAnswer},
-	{group: model.PullGroupConflicts, role: authorRole, sleep: sleepGroup, since: changed, came: lastAnswer},
+	{group: model.PullGroupRetarget, role: authorRole, sleep: sleepGroup, since: baseGone, came: baseGoneOrAnswer},
+	{group: model.PullGroupConflicts, role: authorRole, sleep: sleepGroup, since: conflict, came: conflictOrAnswer},
 	{group: model.PullGroupCIOnly, role: nobodyRole, since: ciEnded},
-	{group: model.PullGroupApprovedBehind, role: authorRole, sleep: sleepGroup, since: changed, came: approvedAt},
-	{group: model.PullGroupApprovedMerge, role: authorRole, owed: owedMoved, sleep: sleepGroup, since: approvedAt},
-	{group: model.PullGroupApprovedBlocked, role: authorRole, sleep: sleepGroup, since: approvedAt},
-	{group: model.PullGroupAwaitingAuthor, role: authorRole, owed: owedAsked, sleep: sleepGroup, since: askedAuthor},
+	{group: model.PullGroupApprovedBehind, role: authorRole, tasks: true, sleep: sleepGroup, since: changed, came: approvedAt},
+	{group: model.PullGroupApprovedMerge, role: authorRole, tasks: true, sleep: sleepGroup, since: approvedAt},
+	{group: model.PullGroupApprovedBlocked, role: authorRole, tasks: true, sleep: sleepGroup, since: approvedAt},
+	{group: model.PullGroupAwaitingAuthor, role: authorRole, tasks: true, sleep: sleepGroup, since: firstWord, came: lastAnswer},
 	{group: model.PullGroupNoReviewer, role: authorRole, sleep: sleepGroup, since: reviewable},
 	{
-		group: model.PullGroupReviewersSilent, role: authorRole, owed: owedMoved, sleep: sleepGroup, since: firstReview,
+		group: model.PullGroupReviewersSilent, role: authorRole, tasks: true, sleep: sleepGroup, since: firstTask,
 		came: (*Facts).silentAt,
 	},
-	{group: model.PullGroupAwaitingReview, role: reviewerRole, owed: owedVerdict, since: firstReview},
-	// a ready one soon passes; a draft may wait for an approval of its
-	// pipeline for ever, see dormantAt
-	{group: model.PullGroupWaiting, role: nobodyRole, owed: owedMoved, since: unknown},
+	{group: model.PullGroupAwaitingReview, role: reviewerRole, tasks: true, since: firstTask},
+	// soon passes, but for a draft whose pipeline nobody approves: see
+	// asleepAt
+	{group: model.PullGroupWaiting, role: nobodyRole, tasks: true, since: unknown},
 }
 
 // Groups are all groups, in the order pull requests are told in: those CI
@@ -314,7 +327,7 @@ func (f *Facts) settle() {
 	reviewers := make([]Reviewer, 0, len(f.Reviewers))
 	for _, r := range f.Reviewers {
 		// neither the author nor who has no account any more can owe a review
-		if r.Login != "" && !sameLogin(r.Login, f.Author) && (r.Requested || r.State != "") {
+		if r.Login != "" && !sameLogin(r.Login, f.Author) && (r.reviews() || r.UnansweredSince != 0) {
 			reviewers = append(reviewers, r)
 		}
 	}
@@ -326,7 +339,7 @@ func (f *Facts) settle() {
 // verdict, in order. That a group begun later falls asleep comes after it
 // began.
 func (f *Facts) flips(now int64) []int64 {
-	flips := []int64{f.silentAt(), after(f.LastAuthor, DormantAfter), f.dormantAt(awakeGroupOf(f, now))}
+	flips := []int64{f.silentAt(), f.asleepAt(awakeGroupOf(f, now))}
 	slices.Sort(flips)
 	return flips
 }
@@ -335,14 +348,18 @@ func (f *Facts) flips(now int64) []int64 {
 func decide(f *Facts, now int64) Verdict {
 	awake := awakeGroupOf(f, now)
 	group, since := awake, ruleOf(awake).since(f)
-	if at := f.dormantAt(awake); at != 0 && now >= at {
-		group, since = model.PullGroupDormant, f.authorSince(awake)
+	asleep := false
+	if at := f.asleepAt(awake); at != 0 && now >= at {
+		asleep = true
+		if ruleOf(awake).sleep != sleepTag {
+			group, since = model.PullGroupDormant, f.authorSince(awake)
+		}
 	}
 	v := Verdict{
 		Group: group,
 		Role:  ruleOf(group).role,
 		Since: cmp.Or(since, f.Updated),
-		Also:  alsoOf(f, group, now),
+		Also:  alsoOf(f, group, asleep),
 		// the author may sleep: that takes nothing from the reviewers
 		Tasks: tasksOf(f, awake, now),
 	}
@@ -363,14 +380,14 @@ func decide(f *Facts, now int64) Verdict {
 			v.Movers = []string{f.MainOwner}
 		}
 	case model.PullRoleReviewer:
-		for _, t := range v.Tasks {
-			v.Movers = append(v.Movers, t.Login)
+		for _, r := range f.awaited() {
+			v.Movers = append(v.Movers, r.Login)
 		}
 		if len(v.Movers) == 0 {
 			v.Orphan = model.PullOrphanNoReviewer
 		}
 	}
-	if group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.dormantAt(group) == 0 {
+	if group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.asleepAt(group) == 0 {
 		v.Orphan = model.PullOrphanParked
 	}
 	return v
@@ -409,17 +426,18 @@ func awakeGroupOf(f *Facts, now int64) model.PullGroup {
 		return model.PullGroupWaiting
 	case f.Reviews != ReviewsRead:
 		return model.PullGroupCIOnly
+	case slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.UnansweredSince != 0 }):
+		return model.PullGroupAwaitingAuthor
+	case len(f.awaited()) > 0:
+		if at := f.silentAt(); at != 0 && now >= at {
+			return model.PullGroupReviewersSilent
+		}
+		return model.PullGroupAwaitingReview
 	case f.approved():
 		return approvedGroupOf(f)
-	case f.OpenThreads > 0 || f.objected() || f.LastFeedback > f.LastAuthor:
-		return model.PullGroupAwaitingAuthor
-	case len(f.Reviewers) == 0:
+	default:
 		return model.PullGroupNoReviewer
 	}
-	if at := f.silentAt(); at != 0 && now >= at {
-		return model.PullGroupReviewersSilent
-	}
-	return model.PullGroupAwaitingReview
 }
 
 func draftGroupOf(f *Facts) model.PullGroup {
@@ -441,42 +459,53 @@ func approvedGroupOf(f *Facts) model.PullGroup {
 	switch {
 	case f.MergeState == model.PullMergeStateBehind:
 		return model.PullGroupApprovedBehind
-	case f.OpenThreads > 0:
-		return model.PullGroupAwaitingAuthor
 	case f.CI != CIGreen:
 		return model.PullGroupWaiting
 	case f.MergeState == model.PullMergeStateReady:
 		return model.PullGroupApprovedMerge
-	case f.MergeState != model.PullMergeStateBlocked:
-		return model.PullGroupWaiting // not known, so nobody is told to merge
-	case slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.Requested && !f.approves(r) }):
-		// the approval the forge wants may be the one still asked for
-		return model.PullGroupAwaitingReview
-	default:
+	case f.MergeState == model.PullMergeStateBlocked:
 		return model.PullGroupApprovedBlocked
+	default:
+		return model.PullGroupWaiting // not known, so nobody is told to merge
 	}
 }
 
 // approves tells whether the approval of a reviewer stands: it outlives a
 // push, unless another is asked for.
-func (f *Facts) approves(r Reviewer) bool {
-	return r.State == model.PullReviewApproved && (!r.Requested || r.ReviewedAt >= f.LastPush)
+func (f *Facts) approves(r *Reviewer) bool {
+	return r.State == model.PullReviewApproved && !r.asked(f.LastPush)
 }
 
 // approved: somebody approves, and nobody requests changes.
 func (f *Facts) approved() bool {
-	return slices.ContainsFunc(f.Reviewers, f.approves) && !slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
-		return r.State == model.PullReviewChangesRequested
-	})
+	approved := false
+	for i := range f.Reviewers {
+		if f.Reviewers[i].State == model.PullReviewChangesRequested {
+			return false
+		}
+		approved = approved || f.approves(&f.Reviewers[i])
+	}
+	return approved
 }
 
-// objected: changes were requested, and the author has not moved since. A
-// forge keeps a request for changes until the next review, so it alone tells
-// nothing.
-func (f *Facts) objected() bool {
-	return slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
-		return r.State == model.PullReviewChangesRequested && f.LastAuthor <= cmp.Or(r.StateAt, r.ReviewedAt)
-	})
+// owes tells whether a reviewer owes a review: one is asked for, or the
+// author answered all they said and they do not approve yet.
+func (f *Facts) owes(r *Reviewer) bool {
+	return r.asked(f.LastPush) || r.State != "" && r.State != model.PullReviewApproved && r.UnansweredSince == 0
+}
+
+// awaited are the reviewers it waits for. Once it is approved and may be
+// merged, those are only the ones asked for a review: who once had a question
+// and got the answer does not hold it.
+func (f *Facts) awaited() []Reviewer {
+	enough := f.approved() && f.MergeState != model.PullMergeStateBlocked
+	var awaited []Reviewer
+	for _, r := range f.Reviewers {
+		if r.asked(f.LastPush) || !enough && f.owes(&r) {
+			awaited = append(awaited, r)
+		}
+	}
+	return awaited
 }
 
 // authorSince is since when the author has the move in a group, or was last
@@ -490,47 +519,41 @@ func (f *Facts) authorSince(group model.PullGroup) int64 {
 	return max(f.LastAuthor, came(f))
 }
 
-// dormantAt is the first second a pull request in a group is dormant, 0 when
-// it never is.
-func (f *Facts) dormantAt(group model.PullGroup) int64 {
-	sleeps := ruleOf(group).sleep == sleepGroup || f.Draft && group == model.PullGroupWaiting
+// asleepAt is the first second the author has had the move in a group for too
+// long, 0 when that never comes.
+func (f *Facts) asleepAt(group model.PullGroup) int64 {
+	sleeps := ruleOf(group).sleep != 0 || f.Draft && f.CI == CIBlocked && group == model.PullGroupWaiting
 	if !sleeps || f.Reviews != ReviewsRead {
 		return 0
 	}
 	return after(f.authorSince(group), DormantAfter)
 }
 
-// silentAt is the first second the requested reviewers are silent, 0 when
-// one has reviewed or it is not known since when they are asked.
+// silentAt is the first second the reviewers it waits for are silent, 0 when
+// none was asked: the author can remind who was. They have the time from the
+// last request or the last move of the author.
 func (f *Facts) silentAt() int64 {
-	var first int64
-	for _, r := range f.Reviewers {
-		if r.State != "" {
-			return 0
+	since, asked := f.LastAuthor, false
+	for _, r := range f.awaited() {
+		asked = asked || r.asked(f.LastPush)
+		since = max(since, f.owesSince(&r))
+	}
+	if !asked {
+		return 0
+	}
+	return after(since, SilentAfter)
+}
+
+// owesSince is since when a reviewer owes a review. Nobody has to review a
+// draft.
+func (f *Facts) owesSince(r *Reviewer) int64 {
+	if r.asked(f.LastPush) {
+		if r.State != "" && r.RequestedAt <= r.StateAt { // given once, before the push
+			return max(f.LastPush, f.ReadySince)
 		}
-		first = earlier(first, f.reviewSince(r))
+		return cmp.Or(max(r.RequestedAt, f.ReadySince), f.LastPush, f.LastAuthor, f.Updated)
 	}
-	return after(first, SilentAfter)
-}
-
-// moved is when the pull request last moved, by its author or a push.
-func (f *Facts) moved() int64 {
-	return max(f.LastPush, f.LastAuthor)
-}
-
-// reviewSince is since when a reviewer could have given the review asked of
-// them: nobody has to review a draft.
-func (f *Facts) reviewSince(r Reviewer) int64 {
-	return cmp.Or(max(r.RequestedAt, f.ReadySince), f.moved(), f.Updated)
-}
-
-// reReviewSince is since when a reviewer owes another review.
-func (f *Facts) reReviewSince(r Reviewer) int64 {
-	since := max(f.moved(), r.ReviewedAt)
-	if r.Requested {
-		since = max(since, r.RequestedAt)
-	}
-	return cmp.Or(since, f.Updated)
+	return cmp.Or(max(r.AnsweredAt, r.ReviewedAt), f.Updated)
 }
 
 // after is the first second more than d after t, 0 when t is not known.
@@ -551,43 +574,75 @@ func earlier(a, b int64) int64 {
 
 func unknown(*Facts) int64 { return 0 }
 
-func ciEnded(f *Facts) int64 { return f.HeadFinished }
+// ciEnded is when CI had its last word: of the head, none since it was pushed.
+func ciEnded(f *Facts) int64 {
+	if f.Stale {
+		return cmp.Or(f.LastPush, f.HeadFinished)
+	}
+	return f.HeadFinished
+}
 
-// changed: nothing tells when a base moved.
+// changed is all that is known of a base that moved before it was looked at.
 func changed(f *Facts) int64 { return max(f.LastPush, f.Updated) }
+
+func baseGone(f *Facts) int64 { return cmp.Or(f.BaseGoneSince, changed(f)) }
+
+func baseGoneOrAnswer(f *Facts) int64 { return max(f.BaseGoneSince, lastAnswer(f)) }
+
+func conflict(f *Facts) int64 { return cmp.Or(f.ConflictSince, changed(f)) }
+
+func conflictOrAnswer(f *Facts) int64 { return max(f.ConflictSince, lastAnswer(f)) }
 
 func reviewable(f *Facts) int64 { return cmp.Or(f.ReadySince, f.LastPush) }
 
-func askedAuthor(f *Facts) int64 { return cmp.Or(f.FirstOpenThreadAt, f.LastFeedback) }
+// firstWord is since when the first word waits for an answer.
+func firstWord(f *Facts) int64 {
+	var first int64
+	for _, r := range f.Reviewers {
+		first = earlier(first, r.UnansweredSince)
+	}
+	return first
+}
+
+// lastAnswer is when a reviewer last gave the author the move.
+func lastAnswer(f *Facts) int64 {
+	last := lastApproval(f)
+	for _, r := range f.Reviewers {
+		last = max(last, r.UnansweredSince)
+	}
+	return last
+}
+
+func lastApproval(f *Facts) int64 {
+	var last int64
+	for _, r := range f.Reviewers {
+		if f.approves(&r) {
+			last = max(last, cmp.Or(r.StateAt, r.ReviewedAt))
+		}
+	}
+	return last
+}
 
 // approvedAt is when it was both approved and green.
 func approvedAt(f *Facts) int64 {
-	var approved int64
-	for _, r := range f.Reviewers {
-		if f.approves(r) {
-			approved = max(approved, cmp.Or(r.StateAt, r.ReviewedAt))
-		}
-	}
+	approved := lastApproval(f)
 	if approved == 0 {
 		return 0
 	}
 	return max(approved, f.HeadFinished)
 }
 
-// lastAnswer is when a reviewer last gave the author the move.
-func lastAnswer(f *Facts) int64 { return max(approvedAt(f), f.LastFeedback) }
-
-// firstReview is since when the first of the reviews owed is.
-func firstReview(f *Facts) int64 {
+// firstTask is since when the first of who it waits for owes a review.
+func firstTask(f *Facts) int64 {
 	var first int64
-	for _, t := range reviewsOwed(f, owedVerdict) {
-		first = earlier(first, t.Since)
+	for _, r := range f.awaited() {
+		first = earlier(first, f.owesSince(&r))
 	}
 	return first
 }
 
 // alsoOf are the obstacles the group does not tell of.
-func alsoOf(f *Facts, group model.PullGroup, now int64) []model.PullTag {
+func alsoOf(f *Facts, group model.PullGroup, asleep bool) []model.PullTag {
 	var also []model.PullTag
 	add := func(tag model.PullTag, is bool, told ...model.PullGroup) {
 		if is && !slices.Contains(told, group) {
@@ -598,11 +653,11 @@ func alsoOf(f *Facts, group model.PullGroup, now int64) []model.PullTag {
 	add(model.PullTagConflicts, f.Mergeable == model.PullMergeableNo, model.PullGroupConflicts)
 	add(model.PullTagBehind, f.MergeState == model.PullMergeStateBehind, model.PullGroupApprovedBehind)
 	add(model.PullTagStale, f.Stale, model.PullGroupNoCI, model.PullGroupDraftNoCI)
-	add(model.PullTagNoReviewer, f.Reviews == ReviewsRead && !f.Draft && !f.DNM && len(f.Reviewers) == 0,
+	add(model.PullTagNoReviewer, f.Reviews == ReviewsRead && !f.Draft && !f.DNM &&
+		!slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.reviews() }),
 		model.PullGroupNoReviewer)
 	add(model.PullTagBaseGone, f.BaseGone, model.PullGroupRetarget)
-	asleep := after(f.LastAuthor, DormantAfter)
-	add(model.PullTagDormant, ruleOf(group).sleep == sleepTag && asleep != 0 && now >= asleep)
+	add(model.PullTagDormant, asleep, model.PullGroupDormant)
 	return also
 }
 
@@ -617,26 +672,19 @@ func tasksOf(f *Facts, group model.PullGroup, now int64) []Task {
 		unmarked.DNM = false
 		group = awakeGroupOf(&unmarked, now)
 	}
-	if group == model.PullGroupAwaitingAuthor && (f.OpenThreads > 0 || f.objected()) {
-		// a question is no reason not to review, a flaw is
-		return nil
-	}
-	return reviewsOwed(f, ruleOf(group).owed)
-}
-
-func reviewsOwed(f *Facts, owes owed) []Task {
-	if owes == owedNothing {
+	if !ruleOf(group).tasks {
 		return nil
 	}
 	var tasks []Task
 	for _, r := range f.Reviewers {
-		switch {
-		case r.State == "":
-			tasks = append(tasks, Task{Login: r.Login, Kind: model.PullTaskReview, Since: f.reviewSince(r)})
-		case owes == owedAsked || f.approves(r):
-		case owes == owedVerdict || r.ReviewedAt < f.moved():
-			tasks = append(tasks, Task{Login: r.Login, Kind: model.PullTaskReReview, Since: f.reReviewSince(r)})
+		if !f.owes(&r) {
+			continue
 		}
+		task := Task{Login: r.Login, Kind: model.PullTaskReReview, Since: f.owesSince(&r)}
+		if r.State == "" {
+			task.Kind = model.PullTaskReview
+		}
+		tasks = append(tasks, task)
 	}
 	return tasks
 }

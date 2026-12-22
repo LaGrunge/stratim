@@ -16,6 +16,7 @@ package pulls
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"os"
 	"slices"
@@ -32,7 +33,7 @@ import (
 // The files of testdata are the answers of an older implementation of these
 // rules to made up pull requests. They are frozen: nothing in this
 // repository makes them, and they are not to be changed with the rules.
-// Where the rules mean to answer otherwise, departures and foldDepartures
+// Where the rules mean to answer otherwise, departures
 // say so.
 
 // readLines calls fn with the lines of a file but for the comments.
@@ -87,15 +88,33 @@ func fromRow(line string) (f Facts, status model.StatusValue, v Verdict) {
 	if is(9) {
 		f.Reviews = ReviewsRead
 	}
-	f.LastPush, f.LastAuthor, f.LastFeedback, f.ReadySince = ago(c[11]), ago(c[12]), ago(c[13]), ago(c[14])
+	f.LastPush, f.LastAuthor, f.ReadySince = ago(c[11]), ago(c[12]), ago(c[14])
 	f.OpenThreads, _ = strconv.Atoi(c[15])
-	f.FirstOpenThreadAt = ago(c[16])
 	for _, r := range list(17) {
 		p := strings.Split(r, ":")
 		f.Reviewers = append(f.Reviewers, Reviewer{
 			Login: p[0], Requested: p[1] == "1", RequestedAt: ago(p[2]),
-			State: model.PullReviewState(text(p[3])), ReviewedAt: ago(p[4]), StateAt: ago(p[5]),
+			State: model.PullReviewState(text(p[3])), ReviewedAt: ago(p[4]), StateAt: ago(p[5]), AnsweredAt: f.LastAuthor,
 		})
+	}
+	// Whose word waits was not told, only when the last was and since when a
+	// thread is open: it is of who requested changes then, or of others.
+	feedback, threadAt := ago(c[13]), ago(c[16])
+	theirs := false
+	for i := range f.Reviewers {
+		r := &f.Reviewers[i]
+		if r.State == model.PullReviewChangesRequested && r.StateAt >= f.LastAuthor {
+			theirs = theirs || r.StateAt == feedback
+			if r.StateAt >= r.RequestedAt {
+				r.UnansweredSince = r.StateAt
+			}
+		}
+	}
+	if feedback > f.LastAuthor && !theirs {
+		f.Reviewers = append(f.Reviewers, Reviewer{Login: "x-asks", UnansweredSince: feedback})
+	}
+	if f.OpenThreads > 0 {
+		f.Reviewers = append(f.Reviewers, Reviewer{Login: "x-thread", UnansweredSince: cmp.Or(threadAt, 1)})
 	}
 
 	v = Verdict{Group: model.PullGroup(c[18]), Since: ago(c[20])}
@@ -127,6 +146,24 @@ func forgetSince(v *Verdict) { v.Since = 0 }
 
 func forgetTasks(v *Verdict) { v.Tasks = nil }
 
+func forgetTag(v *Verdict, forget model.PullTag) {
+	v.Also = slices.DeleteFunc(v.Also, func(tag model.PullTag) bool { return tag == forget })
+	if len(v.Also) == 0 {
+		v.Also = nil
+	}
+}
+
+// goesToMerge tells whether a verdict is of an approved pull request.
+func goesToMerge(v *Verdict) bool {
+	return slices.Contains([]model.PullGroup{
+		model.PullGroupApprovedBehind, model.PullGroupApprovedMerge, model.PullGroupApprovedBlocked, model.PullGroupWaiting,
+	}, v.Group)
+}
+
+// requestAnswers is a departure no row of the file has: it takes a request
+// by another person than the author. TestAnswers has one.
+const requestAnswers = "who requested changes and is asked for a review after that waits no more"
+
 var departures = []departure{
 	{
 		"a killed pipeline has no verdict, it is not red",
@@ -145,12 +182,82 @@ var departures = []departure{
 		}, nil,
 	},
 	{
-		"an approval does not stand once another is asked for after a push",
+		"an approval does not stand once another is asked for or, if one still is, after a push",
 		func(f *Facts, _ model.StatusValue, _ *Verdict) bool {
 			return anyReviewer(f, func(r Reviewer) bool {
-				return r.Requested && r.State == model.PullReviewApproved && r.ReviewedAt < f.LastPush
+				return r.State == model.PullReviewApproved && r.asked(f.LastPush)
 			})
 		}, nil,
+	},
+	{
+		"the word of a reviewer waits for the author though another approves",
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return (goesToMerge(recorded) || recorded.Group == model.PullGroupAwaitingReview) && firstWord(f) != 0
+		}, nil,
+	},
+	{
+		"so does the review of who is asked, and that of who got an answer while the forge wants more",
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return goesToMerge(recorded) && anyReviewer(f, func(r Reviewer) bool {
+				return r.asked(f.LastPush) || f.MergeState == model.PullMergeStateBlocked && f.owes(&r)
+			})
+		}, nil,
+	},
+	{
+		requestAnswers,
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return (recorded.Group == model.PullGroupAwaitingAuthor || recorded.Group == model.PullGroupDNM) &&
+				firstWord(f) == 0 && anyReviewer(f, func(r Reviewer) bool {
+				return r.State == model.PullReviewChangesRequested && r.StateAt >= f.LastAuthor && r.asked(f.LastPush)
+			})
+		}, nil,
+	},
+	{
+		"reviewers are silent since the last request or the last move of the author, whoever reviewed",
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return (recorded.Group == model.PullGroupReviewersSilent || recorded.Group == model.PullGroupAwaitingReview) &&
+				firstWord(f) == 0 && anyReviewer(f, func(r Reviewer) bool { return r.asked(f.LastPush) })
+		},
+		func(v *Verdict) {
+			if v.Group == model.PullGroupReviewersSilent {
+				v.Group = model.PullGroupAwaitingReview
+			}
+		},
+	},
+	{
+		"the head has no pipeline since it was pushed, not since that of an older one ended",
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return f.Stale && recorded.Group == model.PullGroupNoCI
+		}, forgetSince,
+	},
+	{
+		"it awaits the author since the first word they did not answer",
+		func(_ *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return recorded.Group == model.PullGroupAwaitingAuthor
+		}, forgetSince,
+	},
+	{
+		"dormant is told by the way as it is told by the group",
+		func(f *Facts, _ model.StatusValue, _ *Verdict) bool { return now-f.LastAuthor > 14*day },
+		func(v *Verdict) { forgetTag(v, model.PullTagDormant) },
+	},
+	{
+		"who owes a review is told of an approved one too",
+		func(f *Facts, _ model.StatusValue, _ *Verdict) bool { return f.approved() }, forgetTasks,
+	},
+	{
+		"who owes another review is told of, also while another reviewer waits for the author or main is red",
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return recorded.Group != model.PullGroupAwaitingReview && anyReviewer(f, func(r Reviewer) bool {
+				return r.State != "" && f.owes(&r)
+			})
+		},
+		func(v *Verdict) {
+			v.Tasks = slices.DeleteFunc(v.Tasks, func(task Task) bool { return task.Kind == model.PullTaskReReview })
+			if len(v.Tasks) == 0 {
+				v.Tasks = nil
+			}
+		},
 	},
 	{
 		"nobody has to review before it is ready, or before the last move if it is not known when they were asked",
@@ -163,12 +270,7 @@ var departures = []departure{
 	{
 		"a conflict is told in every group",
 		func(f *Facts, _ model.StatusValue, _ *Verdict) bool { return f.Mergeable == model.PullMergeableNo },
-		func(v *Verdict) {
-			v.Also = slices.DeleteFunc(v.Also, func(tag model.PullTag) bool { return tag == model.PullTagConflicts })
-			if len(v.Also) == 0 {
-				v.Also = nil
-			}
-		},
+		func(v *Verdict) { forgetTag(v, model.PullTagConflicts) },
 	},
 	{
 		"it is approved since the approval and the green, not since the last word of who approved",
@@ -198,8 +300,7 @@ var departures = []departure{
 	{
 		"a question to the author does not free who is asked for a review",
 		func(f *Facts, _ model.StatusValue, _ *Verdict) bool {
-			return f.LastFeedback > f.LastAuthor && f.OpenThreads == 0 && !f.objected() &&
-				anyReviewer(f, func(r Reviewer) bool { return r.State == "" })
+			return firstWord(f) != 0 && anyReviewer(f, func(r Reviewer) bool { return r.State == "" })
 		}, forgetTasks,
 	},
 }
@@ -259,41 +360,18 @@ func TestVerdictsAsRecorded(t *testing.T) {
 	})
 	assert.Len(t, groups, len(Groups())-1, "there was no %s", model.PullGroupCIOnly)
 	for _, d := range departures {
-		assert.NotZero(t, departed[d.why], "makes no difference: %s", d.why)
+		assert.Equal(t, d.why != requestAnswers, departed[d.why] > 0, "makes no difference: %s", d.why)
 	}
 }
 
-// foldDepartures are where a review is meant to be folded otherwise than
-// recorded.
-var foldDepartures = []struct {
-	why    string
-	of     func(*Review) bool
-	forget func(*Activity)
-}{
-	{
-		"an answer in a thread is a move of the author",
-		func(r *Review) bool {
-			return slices.ContainsFunc(r.Threads, func(t Thread) bool {
-				return slices.ContainsFunc(t.Comments, func(c Comment) bool { return c.Author.Login == r.Author })
-			})
-		},
-		func(a *Activity) { a.LastAuthor = 0 },
-	},
-	{
-		"approvals, reviews taken back or without a text, and comments of who passes by ask nothing of the author",
-		func(r *Review) bool {
-			return slices.ContainsFunc(r.Events, func(e Event) bool {
-				return e.Kind == EventComment || e.Kind == EventReview && e.State != model.PullReviewChangesRequested
-			})
-		},
-		func(a *Activity) { a.LastFeedback = 0 },
-	},
-}
-
-// activityRow is a line of activities.jsonl.
+// activityRow is a line of activities.jsonl. Who waits for whom it tells for
+// the pull request as a whole, not for each reviewer.
 type activityRow struct {
 	Review   Review
-	Activity Activity
+	Activity struct {
+		Activity
+		LastFeedback, FirstOpenThreadAt int64
+	}
 	Approved bool
 	Learned  []string
 }
@@ -301,23 +379,51 @@ type activityRow struct {
 func (row *activityRow) check(t *testing.T, line string, departed map[string]int) {
 	t.Helper()
 	got, learned := fold(row.Review)
-	assert.Equal(t, row.Approved, (&Facts{Reviewers: got.Reviewers}).approved(), line)
+	if !slices.ContainsFunc(got.Reviewers, func(r Reviewer) bool { return r.State == model.PullReviewApproved && r.asked(0) }) {
+		// an approval does not stand once another is asked for
+		assert.Equal(t, row.Approved, (&Facts{Reviewers: got.Reviewers}).approved(), line)
+	}
 	assert.ElementsMatch(t, row.Learned, learned, line)
-	want := row.Activity
+
+	var waits int64
+	var reviewers []Reviewer
+	for _, r := range got.Reviewers {
+		waits = max(waits, r.UnansweredSince)
+		if r.reviews() {
+			r.UnansweredSince, r.AnsweredAt = 0, 0
+			reviewers = append(reviewers, r)
+		}
+	}
+	got.Reviewers = reviewers
+	assert.LessOrEqual(t, waits, max(row.Activity.LastFeedback, lastInThreads(&row.Review)), "nobody said a word then: %s", line)
+
+	want := row.Activity.Activity
 	if len(want.Reviewers) == 0 {
 		want.Reviewers = nil // not empty
 	}
-	for _, d := range foldDepartures {
-		if d.of(&row.Review) {
-			same := assert.ObjectsAreEqual(want, got)
-			d.forget(&want)
-			d.forget(&got)
-			if !same {
-				departed[d.why]++
-			}
+	if answersInThread(&row.Review) {
+		if want.LastAuthor != got.LastAuthor {
+			departed["an answer in a thread is a move of the author"]++
 		}
+		want.LastAuthor, got.LastAuthor = 0, 0
 	}
 	assert.Equal(t, want, got, line)
+}
+
+func answersInThread(r *Review) bool {
+	return slices.ContainsFunc(r.Threads, func(t Thread) bool {
+		return slices.ContainsFunc(t.Comments, func(c Comment) bool { return c.Author.Login == r.Author })
+	})
+}
+
+func lastInThreads(r *Review) int64 {
+	var last int64
+	for _, t := range r.Threads {
+		for _, c := range t.Comments {
+			last = max(last, c.At)
+		}
+	}
+	return last
 }
 
 func TestActivitiesAsRecorded(t *testing.T) {
@@ -328,7 +434,5 @@ func TestActivitiesAsRecorded(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(line), &row))
 		row.check(t, line, departed)
 	})
-	for _, d := range foldDepartures {
-		assert.NotZero(t, departed[d.why], "makes no difference: %s", d.why)
-	}
+	assert.Len(t, departed, 1)
 }

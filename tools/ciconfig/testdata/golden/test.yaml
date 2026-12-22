@@ -172,7 +172,7 @@ steps:
     - Makefile
     - codecov.yaml
 - commands:
-  - go test -race -parallel 4 -timeout 120s -tags test ./server/pulls
+  - go test -timeout 300s -tags test ./server/pulls
   depends_on:
   - vendor
   image: docker.io/golang:1.27

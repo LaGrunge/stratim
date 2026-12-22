@@ -15,6 +15,7 @@
 package pulls
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -71,27 +72,31 @@ func TestReviewOfReporterCounts(t *testing.T) {
 	a, _ := fold(r)
 	assert.Equal(t, []Reviewer{{
 		Login: "r1", RequestedAt: 200, State: model.PullReviewChangesRequested, ReviewedAt: 400, StateAt: 400,
+		UnansweredSince: 400, AnsweredAt: 100,
 	}}, a.Reviewers)
 	assert.False(t, (&Facts{Activity: a}).approved())
 }
 
 func TestReportIsNoFeedback(t *testing.T) {
 	t.Parallel()
-	a, _ := fold(reportedByReviewer())
-	assert.EqualValues(t, 400, a.LastFeedback, "the review is, the report after it is not")
+	r := reportedByReviewer()
+	r.Events = slices.Delete(r.Events, 4, 5) // the review
+	r.Requested = []User{reviewer}
+	a, _ := fold(r)
+	assert.Equal(t, []Reviewer{{Login: "r1", Requested: true, RequestedAt: 200, AnsweredAt: 100}}, a.Reviewers)
 }
 
 func TestCommentOfReporterIsNoFeedback(t *testing.T) {
 	t.Parallel()
 	r := Review{
-		Author: "author", Automation: []string{"r1"},
+		Author: "author", Automation: []string{"r1"}, Requested: []User{reviewer},
 		Events: []Event{{Kind: EventComment, At: 100, Actor: reviewer, Body: "3 commits pushed"}},
 	}
 	a, _ := fold(r)
-	assert.Zero(t, a.LastFeedback)
-	r.Automation, r.Requested = nil, []User{reviewer}
+	assert.Zero(t, a.Reviewers[0].UnansweredSince)
+	r.Automation = nil
 	a, _ = fold(r)
-	assert.EqualValues(t, 100, a.LastFeedback, "of any other reviewer it is")
+	assert.EqualValues(t, 100, a.Reviewers[0].UnansweredSince, "of any other reviewer it is")
 }
 
 func TestThreadOfReporterIsOpen(t *testing.T) {
@@ -100,7 +105,7 @@ func TestThreadOfReporterIsOpen(t *testing.T) {
 		Author: "author", Automation: []string{"r1"},
 		Threads: []Thread{{Comments: []Comment{{Author: reviewer, At: 100}}}},
 	})
-	assert.Equal(t, Activity{Threads: 1, OpenThreads: 1, FirstOpenThreadAt: 100}, a)
+	assert.Equal(t, Activity{Reviewers: []Reviewer{{Login: "r1", UnansweredSince: 100}}, Threads: 1, OpenThreads: 1}, a)
 }
 
 func TestBotsAndDeletedUsersDoNotCount(t *testing.T) {
@@ -187,12 +192,56 @@ func TestVerdictOfReviewer(t *testing.T) {
 	}
 }
 
-// A maintainer who pushes to the pull request of a bot moves it, but not for
-// the bot.
+// Nobody else makes the moves of a bot; those of a person are their own.
 func TestPushOfPersonToBot(t *testing.T) {
 	t.Parallel()
-	a, _ := fold(Review{Author: botName.Login, Opened: 100, Events: []Event{{Kind: EventPush, At: 200, Actor: reviewer}}})
-	assert.Equal(t, Activity{LastPush: 200, LastAuthor: 100}, a)
+	for _, isBot := range []bool{true, false} {
+		a, _ := fold(Review{
+			Author: "updater", AuthorBot: isBot, Opened: 100,
+			Events: []Event{{Kind: EventPush, At: 200, Actor: reviewer}, {Kind: EventPush, At: 300, Actor: bot}},
+		})
+		want := Activity{LastPush: 300, LastAuthor: 100}
+		if isBot {
+			want.LastAuthor = 200
+		}
+		assert.Equal(t, want, a, isBot)
+	}
+}
+
+// What answers whom: r1 and r2 want changes, r1 also in a thread.
+func TestAnswers(t *testing.T) {
+	t.Parallel()
+	second := User{Login: "r2"}
+	at := func(r1, r2 int64) [2]int64 { return [2]int64{r1, r2} }
+	for name, tt := range map[string]struct {
+		then   []Event
+		thread []Comment
+		want   [2]int64 // since when they wait for an answer
+	}{
+		"nothing":                 {nil, nil, at(10, 20)},
+		"a push":                  {[]Event{{Kind: EventPush, At: 50, Actor: author}}, nil, at(0, 0)},
+		"a push of another":       {[]Event{{Kind: EventPush, At: 50, Actor: second}}, nil, at(10, 20)},
+		"a comment":               {[]Event{{Kind: EventComment, At: 50, Actor: author, Body: "so"}}, nil, at(0, 0)},
+		"a review with a text":    {[]Event{{Kind: EventReview, At: 50, Actor: author, State: model.PullReviewCommented, Body: "so"}}, nil, at(0, 0)},
+		"a review without":        {[]Event{{Kind: EventReview, At: 50, Actor: author, State: model.PullReviewCommented}}, nil, at(10, 20)},
+		"a request to r1":         {[]Event{{Kind: EventRequested, At: 50, Actor: author, Subject: reviewer}}, nil, at(0, 20)},
+		"a request by another":    {[]Event{{Kind: EventRequested, At: 50, Actor: second, Subject: reviewer}}, nil, at(0, 20)},
+		"it is ready":             {[]Event{{Kind: EventReady, At: 50, Actor: author}}, nil, at(10, 20)},
+		"a push, a thread open":   {[]Event{{Kind: EventPush, At: 50, Actor: author}}, []Comment{{reviewer, 11}}, at(11, 0)},
+		"a request, a thread too": {[]Event{{Kind: EventRequested, At: 50, Actor: author, Subject: reviewer}}, []Comment{{reviewer, 11}}, at(0, 20)},
+		"in the thread":           {nil, []Comment{{reviewer, 11}, {author, 50}}, at(0, 20)},
+		"there, not in order":     {nil, []Comment{{author, 50}, {reviewer, 11}}, at(0, 20)},
+		"and again there":         {nil, []Comment{{reviewer, 11}, {author, 50}, {reviewer, 60}, {reviewer, 70}}, at(60, 20)},
+	} {
+		a, _ := fold(Review{
+			Author: "author", Threads: []Thread{{Comments: tt.thread}},
+			Events: append([]Event{
+				{Kind: EventReview, At: 10, Actor: reviewer, State: model.PullReviewChangesRequested},
+				{Kind: EventReview, At: 20, Actor: second, State: model.PullReviewChangesRequested},
+			}, tt.then...),
+		})
+		assert.Equal(t, tt.want, at(a.Reviewers[0].UnansweredSince, a.Reviewers[1].UnansweredSince), name)
+	}
 }
 
 func TestNothingHappensAfterNow(t *testing.T) {
@@ -210,8 +259,9 @@ func TestNothingHappensAfterNow(t *testing.T) {
 	assert.Equal(t, Activity{
 		Reviewers: []Reviewer{{
 			Login: "r1", Requested: true, RequestedAt: now, State: model.PullReviewChangesRequested, ReviewedAt: now, StateAt: now,
+			UnansweredSince: now,
 		}},
-		LastAuthor: now, LastFeedback: now, ReadySince: now, Threads: 1, OpenThreads: 1, FirstOpenThreadAt: now,
+		LastAuthor: now, ReadySince: now, Threads: 1, OpenThreads: 1,
 	}, a)
 }
 
@@ -325,5 +375,5 @@ func TestResolvedThreadIsClosedWithoutAnswer(t *testing.T) {
 	assert.Equal(t, model.PullGroupApprovedMerge, g)
 	assert.Equal(t, 1, a.Threads)
 	assert.Zero(t, a.OpenThreads)
-	assert.Zero(t, a.FirstOpenThreadAt)
+	assert.Zero(t, a.Reviewers[0].UnansweredSince)
 }

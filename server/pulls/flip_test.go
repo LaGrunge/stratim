@@ -64,13 +64,8 @@ func anyFacts(r *rand.Rand) Facts {
 		BaseGone: r.IntN(5) == 0, Mergeable: pick(r, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableNo, model.PullMergeableUnknown, ""),
 		MergeState: pick(r, "", model.PullMergeStateReady, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateConflicts), Reviews: pick(r, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsUnread, ReviewsUnsupported), Updated: at(),
 	}
-	f.LastPush, f.LastAuthor, f.LastFeedback, f.ReadySince = at(), at(), at(), at()
-	if flip() {
-		f.LastFeedback = 0
-	}
-	if r.IntN(4) == 0 {
-		f.OpenThreads, f.FirstOpenThreadAt = 1+r.IntN(3), at()
-	}
+	f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince = at(), at(), at(), at(), at()
+	f.OpenThreads = r.IntN(2)
 	for _, login := range []string{"r1", "R2", "Author", ""} {
 		if flip() {
 			continue
@@ -78,7 +73,7 @@ func anyFacts(r *rand.Rand) Facts {
 		f.Reviewers = append(f.Reviewers, Reviewer{
 			Login: login, Requested: flip(), RequestedAt: at(),
 			State:      pick(r, "", "", model.PullReviewApproved, model.PullReviewChangesRequested, model.PullReviewCommented, model.PullReviewDismissed),
-			ReviewedAt: at(), StateAt: at(),
+			ReviewedAt: at(), StateAt: at(), AnsweredAt: at(), UnansweredSince: at() * int64(r.IntN(4)/3),
 		})
 	}
 	return f
@@ -88,10 +83,10 @@ func anyFacts(r *rand.Rand) Facts {
 // looked at any fact, and some between.
 func timesAround(r *rand.Rand, f *Facts) []int64 {
 	facts := []int64{
-		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.LastFeedback, f.ReadySince, f.FirstOpenThreadAt, f.Updated,
+		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.Updated,
 	}
 	for _, reviewer := range f.Reviewers {
-		facts = append(facts, reviewer.RequestedAt, reviewer.ReviewedAt, reviewer.StateAt)
+		facts = append(facts, reviewer.RequestedAt, reviewer.ReviewedAt, reviewer.StateAt, reviewer.AnsweredAt, reviewer.UnansweredSince)
 	}
 	var times []int64
 	for _, fact := range facts {

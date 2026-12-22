@@ -54,9 +54,9 @@ local afterVendor = { depends_on: ['vendor'] };
 
     test: goStep(['make test-agent', 'make test-server', 'make test-cli', 'make test-lib', 'make test-autoscaler'], afterVendor { when: onChange }),
 
-    // every case of the rules, of which test tries a sample: it measures the coverage.
-    // With more at once the race detector is slower.
-    'test-pull-rules': goStep(['go test -race -parallel 4 -timeout 120s -tags test ./server/pulls'], afterVendor { when: onChange }),
+    // every case of the rules, of which test, with the race detector and the
+    // coverage, tries a sample
+    'test-pull-rules': goStep(['go test -timeout 300s -tags test ./server/pulls'], afterVendor { when: onChange }),
 
     'test-e2e': goStep(['make test-e2e'], afterVendor { when: onChange }),
 

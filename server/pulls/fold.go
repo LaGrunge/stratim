@@ -17,6 +17,7 @@ package pulls
 import (
 	"cmp"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,6 +109,9 @@ func (t Thread) Open(author string) (since int64, open bool) {
 // Review is the review of a pull request as the forge has it.
 type Review struct {
 	Author string
+	// AuthorBot: the author is a bot. What a person pushes is then a move of
+	// the author: nobody else answers for it.
+	AuthorBot bool
 	// Opened is when the author opened it, their first move.
 	Opened int64
 	// Requested are whose reviews are requested now.
@@ -135,106 +139,173 @@ var (
 // Bots do not count, nor do reports and slash commands. CI may report with
 // the token of a person: then their plain comments are taken for those of
 // CI, but their reviews, threads and requests are their own.
-//
-// What a person pushes to the pull request of a bot is a push, not a move of
-// its author.
 func Fold(r Review, now time.Time) (Activity, []string) {
 	learned := learnAutomation(r)
-	var a Activity
-	authorMoved := func(at int64) { a.LastAuthor = max(a.LastAuthor, min(at, now.Unix())) }
-	asksAuthor := func(at int64) { a.LastFeedback = max(a.LastFeedback, at) }
-	authorMoved(r.Opened)
-
-	reviewers := make(map[string]*Reviewer)
-	of := func(login string) *Reviewer {
-		key := loginKey(login)
-		if reviewers[key] == nil {
-			reviewers[key] = &Reviewer{Login: login}
+	at := now.Unix()
+	a := Activity{LastAuthor: min(r.Opened, at)}
+	people := make(participants)
+	var answeredAll int64 // when the author last said something to everybody
+	authorMoved := func(at int64, toAll bool) {
+		a.LastAuthor = max(a.LastAuthor, at)
+		if toAll {
+			answeredAll = max(answeredAll, at)
 		}
-		return reviewers[key]
 	}
-	// the last comment of each person but the author
-	commented := make(map[string]int64)
 
-	times := timesOf(r.Events, now.Unix())
+	times := timesOf(r.Events, at)
 	for i, e := range r.Events {
 		at := times[i]
 		byAuthor := e.Actor.Login != "" && sameLogin(e.Actor.Login, r.Author)
-		if byAuthor && (e.Kind == EventPush || e.Kind == EventReady || e.Kind == EventRequested) {
-			authorMoved(at)
-		}
 		switch e.Kind {
 		case EventPush:
 			a.LastPush = max(a.LastPush, at)
-			if e.Actor.Login == "" {
-				authorMoved(at)
+			if byAuthor || e.Actor.Login == "" || r.AuthorBot && e.Actor.person() {
+				authorMoved(at, true)
 			}
 		case EventReady:
 			a.ReadySince = at
+			if byAuthor {
+				authorMoved(at, false)
+			}
 		case EventDraft:
 			a.ReadySince = 0
 		case EventRequested:
-			of(e.Subject.Login).RequestedAt = at
+			people.of(e.Subject.Login).RequestedAt = at
+			if byAuthor {
+				authorMoved(at, false) // an answer to who is asked, see settle
+			}
 		case EventUnrequested:
-			of(e.Subject.Login).RequestedAt = 0
+			people.of(e.Subject.Login).RequestedAt = 0
 		case EventReview:
 			switch {
 			case !e.Actor.person() || !submitted(e.State):
 			case byAuthor:
-				authorMoved(at)
+				// without a text it only has answers in threads
+				authorMoved(at, hasText(e))
 			default:
-				of(e.Actor.Login).review(e.State, at)
-				if asks(e) {
-					asksAuthor(at)
-				}
+				people.of(e.Actor.Login).review(e, at)
 			}
 		case EventComment:
 			switch {
 			case !e.Actor.person() || isNoise(e.Body) ||
 				hasLogin(r.Automation, e.Actor.Login) || hasLogin(learned, e.Actor.Login):
 			case byAuthor:
-				authorMoved(at)
+				authorMoved(at, true)
 			default:
-				key := loginKey(e.Actor.Login)
-				commented[key] = max(commented[key], at)
+				p := people.of(e.Actor.Login)
+				p.words = append(p.words, at)
 			}
 		}
 	}
-
 	for _, u := range r.Requested {
 		if u.person() && !sameLogin(u.Login, r.Author) {
-			of(u.Login).Requested = true
+			people.of(u.Login).Requested = true
 		}
 	}
-	for login, at := range commented {
-		// who only passes by asks nothing of the author
-		if reviewers[login].takesPart() || hasLogin(r.Maintainers, login) {
-			asksAuthor(at)
-		}
-	}
-	for _, reviewer := range reviewers {
-		if reviewer.Requested || reviewer.State != "" {
-			a.Reviewers = append(a.Reviewers, *reviewer)
-		}
-	}
-	sortReviewers(a.Reviewers)
-
 	for _, t := range r.Threads {
 		if _, found := t.last(); !found {
 			continue
 		}
 		a.Threads++
-		for _, c := range t.Comments {
-			if c.Author.person() && sameLogin(c.Author.Login, r.Author) {
-				authorMoved(c.At)
-			}
-		}
-		if since, open := t.Open(r.Author); open {
+		if _, open := t.Open(r.Author); open {
 			a.OpenThreads++
-			a.FirstOpenThreadAt = earlier(a.FirstOpenThreadAt, min(since, now.Unix()))
+		}
+		a.LastAuthor = max(a.LastAuthor, people.thread(t, r.Author, at))
+	}
+
+	for _, p := range people {
+		p.settle(a.LastPush, answeredAll, hasLogin(r.Maintainers, p.Login))
+		if p.reviews() || p.UnansweredSince != 0 {
+			a.Reviewers = append(a.Reviewers, p.Reviewer)
 		}
 	}
+	sortReviewers(a.Reviewers)
 	return a, learned
+}
+
+// participant is a reviewer, or who might be one, while a review is folded.
+type participant struct {
+	Reviewer
+	// words are when they said something that is for the author to answer,
+	// inThreads what is so in the threads that are open.
+	words, inThreads []int64
+}
+
+// participants are people by loginKey.
+type participants map[string]*participant
+
+func (ps participants) of(login string) *participant {
+	key := loginKey(login)
+	if ps[key] == nil {
+		ps[key] = &participant{Login: login}
+	}
+	return ps[key]
+}
+
+// thread takes in a thread, and tells when the author last wrote in it. That
+// answers who wrote before; what others wrote since waits, unless the thread
+// is resolved.
+func (ps participants) thread(t Thread, author string, now int64) (answered int64) {
+	comments := slices.Clone(t.Comments)
+	slices.SortStableFunc(comments, func(a, b Comment) int { return cmp.Compare(a.At, b.At) })
+	var spoke, waiting []Comment
+	for _, c := range comments {
+		c.At = min(c.At, now)
+		switch {
+		case !c.Author.person():
+		case sameLogin(c.Author.Login, author):
+			answered = c.At
+			for _, said := range spoke {
+				p := ps.of(said.Author.Login)
+				p.AnsweredAt = max(p.AnsweredAt, c.At)
+			}
+			waiting = nil
+		default:
+			spoke, waiting = append(spoke, c), append(waiting, c)
+		}
+	}
+	if !t.Resolved {
+		for _, c := range waiting {
+			p := ps.of(c.Author.Login)
+			p.inThreads = append(p.inThreads, c.At)
+		}
+	}
+	return answered
+}
+
+// review takes a later review: one that only comments leaves the verdict
+// before it, and an approval takes back what they asked before.
+func (p *participant) review(e Event, at int64) {
+	p.ReviewedAt = at
+	switch {
+	case e.State == model.PullReviewApproved:
+		p.words = nil
+	case e.State == model.PullReviewChangesRequested, e.State == model.PullReviewCommented && hasText(e):
+		p.words = append(p.words, at)
+	}
+	if e.State != model.PullReviewCommented || p.State == "" {
+		p.State, p.StateAt = e.State, at
+	}
+}
+
+// settle tells what of their words waits for the author.
+func (p *participant) settle(lastPush, answeredAll int64, maintainer bool) {
+	p.AnsweredAt = max(p.AnsweredAt, answeredAll)
+	approves := p.State == model.PullReviewApproved && !p.asked(lastPush)
+	takesPart := p.reviews() || maintainer
+	// who passes by asks nothing, nor does the thanks of who approves
+	if takesPart && !approves {
+		for _, at := range p.words {
+			if at >= p.AnsweredAt && at >= p.RequestedAt {
+				p.UnansweredSince = earlier(p.UnansweredSince, at)
+			}
+		}
+	}
+	for _, at := range p.inThreads {
+		if at >= p.RequestedAt {
+			p.UnansweredSince = earlier(p.UnansweredSince, at)
+		}
+	}
 }
 
 // timesOf are when the events happened: none after now, and no push after
@@ -256,12 +327,7 @@ func timesOf(events []Event, now int64) []int64 {
 	return times
 }
 
-// asks tells whether a review asks something of the author that no thread
-// tells: an approval does not, nor one that was taken back.
-func asks(e Event) bool {
-	return e.State == model.PullReviewChangesRequested ||
-		e.State == model.PullReviewCommented && strings.TrimSpace(e.Body) != ""
-}
+func hasText(e Event) bool { return strings.TrimSpace(e.Body) != "" }
 
 // submitted: a review not submitted yet is seen only by who writes it.
 func submitted(s model.PullReviewState) bool {
@@ -271,21 +337,6 @@ func submitted(s model.PullReviewState) bool {
 	default:
 		return false
 	}
-}
-
-// review takes a later review: one that only comments leaves the verdict
-// before it.
-func (r *Reviewer) review(state model.PullReviewState, at int64) {
-	r.ReviewedAt = at
-	if state == model.PullReviewCommented && r.State != "" {
-		return
-	}
-	r.State, r.StateAt = state, at
-}
-
-// takesPart: they are or were asked for a review, or gave one.
-func (r *Reviewer) takesPart() bool {
-	return r != nil && (r.Requested || r.RequestedAt != 0 || r.State != "")
 }
 
 // isNoise tells whether a comment is a report of CI or a slash command.

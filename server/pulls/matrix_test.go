@@ -42,8 +42,8 @@ type situation struct {
 	// in is the groups the pull request is in: each is told by itself, not by
 	// what is left when others are not, so that it might be in none or two.
 	in []model.PullGroup
-	// owes are who is to review if the move is the reviewers'.
-	owes []string
+	// awaits are who is to review if the move is the reviewers'.
+	awaits []string
 }
 
 func situationOf(f *Facts, at int64) situation {
@@ -55,41 +55,56 @@ func situationOf(f *Facts, at int64) situation {
 	behind := !unknown && f.MergeState == model.PullMergeStateBehind
 	stuck := !unknown && f.MergeState == model.PullMergeStateBlocked
 
-	var owes []string
-	var anyAsked, askedOpen, anyReview, approval, objection, unanswered bool
-	var approvedAt int64
-	firstAsked := at
-	for _, r := range f.Reviewers {
-		approves := r.State == model.PullReviewApproved && (!r.Requested || r.ReviewedAt >= f.LastPush)
-		if r.Requested {
-			anyAsked = true
-			askedOpen = askedOpen || !approves
-			firstAsked = min(firstAsked, max(r.RequestedAt, f.ReadySince))
+	var s situation
+	var approval, authorOwes, asked, anyReviewer bool
+	var approvedAt, wordAt int64
+	awaitedAt := f.LastAuthor
+	for pass := range 2 { // whom it waits for depends on whether another approves
+		for _, r := range f.Reviewers {
+			// they were asked, and what they said is not what they were asked for
+			toReview := r.Requested && (r.State == "" || r.RequestedAt > r.ReviewedAt)
+			if r.Requested && r.State == model.PullReviewApproved && (r.StateAt < f.LastPush || r.StateAt < r.RequestedAt) {
+				toReview = true
+			}
+			approves := r.State == model.PullReviewApproved && !toReview
+			answered := r.State != "" && r.State != model.PullReviewApproved && r.UnansweredSince == 0
+			if pass == 0 {
+				anyReviewer = anyReviewer || r.Requested || r.State != ""
+				authorOwes = authorOwes || r.UnansweredSince > 0
+				wordAt = max(wordAt, r.UnansweredSince)
+				if approves {
+					approval, approvedAt = true, max(approvedAt, r.StateAt)
+				}
+				continue
+			}
+			objects := slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.State == model.PullReviewChangesRequested })
+			if toReview || answered && (!approval || objects || stuck) {
+				s.awaits = append(s.awaits, r.Login)
+				asked = asked || toReview
+				switch {
+				case !toReview:
+					awaitedAt = max(awaitedAt, r.AnsweredAt, r.ReviewedAt)
+				case r.State != "" && r.RequestedAt <= r.StateAt:
+					awaitedAt = max(awaitedAt, f.LastPush, f.ReadySince)
+				default:
+					awaitedAt = max(awaitedAt, r.RequestedAt, f.ReadySince)
+				}
+			}
 		}
-		if (r.Requested || r.State != "") && !approves {
-			owes = append(owes, r.Login)
-		}
-		if approves {
-			approvedAt = max(approvedAt, r.StateAt, f.HeadFinished)
-		}
-		anyReview = anyReview || r.State != ""
-		approval = approval || approves
-		objection = objection || r.State == model.PullReviewChangesRequested
-		unanswered = unanswered || r.State == model.PullReviewChangesRequested && r.StateAt >= f.LastAuthor
 	}
-	long := func(since int64) bool { return read && at-max(since, f.LastAuthor) > 14*day }
+	long := func(since ...int64) bool { return read && at-max(f.LastAuthor, slices.Max(since)) > 14*day }
 
 	ready := !f.Draft && (green || running)                              // CI lets it through
 	open := ready && !f.DNM && f.Reviews != ReviewsUnread                // it can be judged
 	sound := open && !f.BaseGone && f.Mergeable != model.PullMergeableNo // and be merged, as far as is known
-	approved := sound && read && approval && !objection
-	settled := approved && !behind && f.OpenThreads == 0
-	reviewing := sound && read && (!approval || objection)
-	authorOwes := f.OpenThreads > 0 || f.LastFeedback > f.LastAuthor || unanswered
-	silent := reviewing && !authorOwes && anyAsked && !anyReview && at-firstAsked > 2*day
+	reviewed := sound && read && !authorOwes
+	approved := reviewed && approval && len(s.awaits) == 0
+	silent := reviewed && asked && at-awaitedAt > 2*day
+	ciAt := f.HeadFinished
+	if f.Stale {
+		ciAt = f.LastPush
+	}
 
-	var s situation
-	s.owes = owes
 	add := func(group model.PullGroup, is, sleeps bool) {
 		if is && sleeps {
 			group = model.PullGroupDormant
@@ -103,28 +118,24 @@ func situationOf(f *Facts, at int64) situation {
 	add(model.PullGroupReadyRed, red && !f.MainRed && !f.Draft, false)
 	add(model.PullGroupCIBlocked, blocked && !f.Draft, false)
 	add(model.PullGroupNoCI, none && !f.Draft, false)
-	add(model.PullGroupDraftGreen, f.Draft && green && !f.DNM, long(f.HeadFinished))
-	add(model.PullGroupDraftNoCI, f.Draft && none, long(f.HeadFinished))
+	add(model.PullGroupDraftGreen, f.Draft && green && !f.DNM, long(ciAt))
+	add(model.PullGroupDraftNoCI, f.Draft && none, long(ciAt))
 	add(model.PullGroupDNM, f.DNM && (ready || f.Draft && (green || running || blocked)), long(0))
 	add(model.PullGroupPending, ready && !f.DNM && f.Reviews == ReviewsUnread, false)
-	add(model.PullGroupRetarget, open && f.BaseGone, long(max(approvedAt, f.LastFeedback)))
+	add(model.PullGroupRetarget, open && f.BaseGone, long(approvedAt, wordAt, f.BaseGoneSince))
 	add(model.PullGroupConflicts, open && !f.BaseGone && f.Mergeable == model.PullMergeableNo,
-		long(max(approvedAt, f.LastFeedback)))
+		long(approvedAt, wordAt, f.ConflictSince))
 	add(model.PullGroupCIOnly, sound && green && !read, false)
-	add(model.PullGroupApprovedBehind, approved && behind, long(approvedAt))
-	add(model.PullGroupApprovedMerge, settled && green && !unknown && !stuck, long(approvedAt))
-	add(model.PullGroupApprovedBlocked, settled && green && stuck && !askedOpen, long(approvedAt))
-	threadsAt := f.LastFeedback
-	if f.OpenThreads > 0 {
-		threadsAt = f.FirstOpenThreadAt
-	}
-	add(model.PullGroupAwaitingAuthor, approved && !behind && f.OpenThreads > 0 || reviewing && authorOwes, long(threadsAt))
-	add(model.PullGroupNoReviewer, reviewing && !authorOwes && !anyAsked && !anyReview, long(max(f.LastPush, f.ReadySince)))
-	add(model.PullGroupReviewersSilent, silent, long(firstAsked+2*day+1))
-	add(model.PullGroupAwaitingReview, settled && green && stuck && askedOpen ||
-		reviewing && !authorOwes && (anyReview || anyAsked) && !silent, false)
-	add(model.PullGroupWaiting, settled && (running || unknown) || sound && !read && running, false)
-	add(model.PullGroupWaiting, f.Draft && !f.DNM && (running || blocked), long(0))
+	add(model.PullGroupApprovedBehind, approved && behind, long(approvedAt, f.HeadFinished))
+	add(model.PullGroupApprovedMerge, approved && !behind && green && !unknown && !stuck, long(approvedAt, f.HeadFinished))
+	add(model.PullGroupApprovedBlocked, approved && green && stuck, long(approvedAt, f.HeadFinished))
+	add(model.PullGroupAwaitingAuthor, sound && read && authorOwes, long(approvedAt, wordAt))
+	add(model.PullGroupNoReviewer, reviewed && !anyReviewer, long(f.LastPush, f.ReadySince))
+	add(model.PullGroupReviewersSilent, silent, long(awaitedAt+2*day+1))
+	add(model.PullGroupAwaitingReview, reviewed && len(s.awaits) > 0 && !silent, false)
+	add(model.PullGroupWaiting, approved && !behind && (running || unknown) || sound && !read && running, false)
+	add(model.PullGroupWaiting, f.Draft && !f.DNM && running, false)
+	add(model.PullGroupWaiting, f.Draft && !f.DNM && blocked, long(0))
 	return s
 }
 
@@ -143,7 +154,7 @@ func drains(f *Facts, v *Verdict, s *situation, at int64) string {
 	case model.PullRoleAdmin:
 		return "admin"
 	case model.PullRoleReviewer:
-		if len(v.Movers) > 0 && slices.Equal(v.Movers, s.owes) {
+		if len(v.Movers) > 0 && slices.Equal(v.Movers, s.awaits) {
 			return "reviewer"
 		}
 	case model.PullRoleNone:
@@ -168,67 +179,62 @@ func drains(f *Facts, v *Verdict, s *situation, at int64) string {
 }
 
 // matrixReviews are the reviews of the matrix: when it was pushed and the
-// author last moved, what two reviewers were asked and said, and when. While
-// the coverage is measured they are all of those of one reviewer and every
-// 23rd of the others.
+// author last moved, what two reviewers were asked and said, when, and
+// whether they wait for an answer. While the coverage is measured they are
+// all of those of one reviewer and every 23rd of the others.
 func matrixReviews() []Activity {
 	type said struct {
+		asked bool
 		state model.PullReviewState
 		when  int // before the last push, between it and the author's last move, after both
+		waits bool
 	}
-	says := []said{{}}
-	for _, state := range []model.PullReviewState{
-		model.PullReviewApproved, model.PullReviewChangesRequested, model.PullReviewCommented, model.PullReviewDismissed,
-	} {
-		for when := range 3 {
-			says = append(says, said{state, when})
+	var says []said
+	for _, asked := range []bool{false, true} {
+		for _, waits := range []bool{false, true} {
+			says = append(says, said{asked: asked, waits: waits})
+			for _, state := range []model.PullReviewState{
+				model.PullReviewApproved, model.PullReviewChangesRequested, model.PullReviewCommented, model.PullReviewDismissed,
+			} {
+				for when := range 3 {
+					says = append(says, said{asked, state, when, waits})
+				}
+			}
 		}
 	}
-	bools := []bool{false, true}
 	var reviews []Activity
 	n := 0
 	for _, push := range []int64{now - 5*day, now - 20*day} {
 		for _, author := range []int64{push, push + day} {
 			whens := [3]int64{push - day, push + day/2, author + day}
 			for _, asked := range []int64{now - day, now - 5*day, now - 19*day} {
-				of := func(login string, s said, requested bool) Reviewer {
-					r := Reviewer{Login: login, Requested: requested, State: s.state}
-					if requested {
+				of := func(login string, s said) Reviewer {
+					r := Reviewer{Login: login, Requested: s.asked, State: s.state, AnsweredAt: author}
+					if s.asked {
 						r.RequestedAt = asked
 					}
 					if s.state != "" {
 						// a word of thanks came later
 						r.StateAt, r.ReviewedAt = whens[s.when], whens[s.when]+hour
 					}
+					if s.waits {
+						r.UnansweredSince = max(r.ReviewedAt, author+2*hour)
+					}
 					return r
 				}
-				for i := range says {
-					for _, askedOne := range bools {
-						for j := range i + 1 { // the reviewers are alike: one order will do
-							for _, askedTwo := range bools {
-								n++
-								if measured() && (j > 0 || askedTwo) && n%23 != 0 {
-									continue
-								}
-								a := Activity{LastPush: push, LastAuthor: author}
-								a.Reviewers = []Reviewer{of("r1", says[i], askedOne), of("r2", says[j], askedTwo)}
-								feedback := int64(0)
-								for _, r := range a.Reviewers {
-									if r.State != model.PullReviewApproved {
-										feedback = max(feedback, r.StateAt)
-									}
-								}
-								// ready from the first, or only since yesterday
-								for _, a.ReadySince = range []int64{0, now - day - hour} {
-									// or a comment that is no review
-									for _, a.LastFeedback = range []int64{feedback, author + 2*day} {
-										a.OpenThreads, a.FirstOpenThreadAt = 0, 0
-										reviews = append(reviews, a)
-										a.OpenThreads, a.FirstOpenThreadAt = 1, push+hour
-										reviews = append(reviews, a)
-									}
-								}
-							}
+				for i, one := range says {
+					for j, two := range says[:i+1] { // the reviewers are alike: one order will do
+						n++
+						if measured() && j > 0 && n%23 != 0 {
+							continue
+						}
+						a := Activity{
+							LastPush: push, LastAuthor: author, OpenThreads: n % 2,
+							Reviewers: []Reviewer{of("r1", one), of("r2", two)},
+						}
+						// ready from the first, or only since yesterday
+						for _, a.ReadySince = range []int64{0, now - day - hour} {
+							reviews = append(reviews, a)
 						}
 					}
 				}
@@ -320,6 +326,9 @@ func TestMatrix(t *testing.T) {
 										}
 										for i := 0; i < len(reviews); i += step {
 											f.Activity = reviews[i]
+											// not known, long ago or lately
+											seen := [3]int64{0, now - 16*day, now - 2*day}[i/2%3]
+											f.BaseGoneSince, f.ConflictSince = seen, seen
 											l.check(t, &f)
 										}
 									}

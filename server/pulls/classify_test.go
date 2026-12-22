@@ -107,8 +107,8 @@ func TestThresholds(t *testing.T) {
 		"requested reviewers are silent": {
 			func(*Facts) {}, now - hour, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
 		},
-		"asked before the last push": {
-			func(f *Facts) { f.Reviewers[0].RequestedAt = now - day }, now - day, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
+		"asked before the last move of the author": {
+			func(f *Facts) { f.Reviewers[0].RequestedAt = now - day }, now - hour, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
 		},
 		"asked when it was made ready": {
 			func(f *Facts) { f.Reviewers[0].RequestedAt, f.ReadySince = 0, now-7 }, now - 7, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
@@ -116,10 +116,10 @@ func TestThresholds(t *testing.T) {
 		"asked at a time not known": {
 			func(f *Facts) { f.Reviewers[0].RequestedAt, f.LastAuthor = 0, now-60 }, now - 60, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
 		},
-		"the first asked counts": {
+		"the last asked counts": {
 			func(f *Facts) {
-				f.Reviewers = append(f.Reviewers, Reviewer{Login: "r2", Requested: true, RequestedAt: now - 2*hour})
-			}, now - 2*hour, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
+				f.Reviewers = append(f.Reviewers, Reviewer{Login: "r2", Requested: true, RequestedAt: now - 60})
+			}, now - 60, SilentAfter, model.PullGroupAwaitingReview, model.PullGroupReviewersSilent,
 		},
 		"parked": {
 			func(f *Facts) { f.DNM = true }, now - hour, DormantAfter, model.PullGroupDNM, model.PullGroupDormant,
@@ -238,6 +238,7 @@ func TestReviewNotRead(t *testing.T) {
 	t.Parallel()
 	f := inReview()
 	f.Reviews, f.LastAuthor, f.OpenThreads = ReviewsUnread, now-20*day, 3
+	f.Reviewers[0].UnansweredSince = now
 	assert.Equal(t, Verdict{Group: model.PullGroupPending, Role: model.PullRoleNone, Since: f.Updated}, classifyAt(f, now))
 }
 
@@ -309,16 +310,45 @@ func TestReviewerTasks(t *testing.T) {
 
 func TestChangesRequestedUntilTheAuthorMoves(t *testing.T) {
 	t.Parallel()
+	asked := now - 60
+	for answered, want := range map[int64]model.PullGroup{
+		asked - 1: model.PullGroupAwaitingAuthor, asked: model.PullGroupAwaitingAuthor, asked + 1: model.PullGroupAwaitingReview,
+	} {
+		f := inReview()
+		f.Activity, _ = fold(Review{Author: "author", Events: []Event{
+			{Kind: EventPush, At: now - hour, Actor: author},
+			{Kind: EventReview, At: asked, Actor: reviewer, State: model.PullReviewChangesRequested},
+			{Kind: EventComment, At: answered, Actor: author, Body: "done"},
+		}})
+		v := classifyAt(f, now)
+		assert.Equal(t, want, v.Group, answered-asked)
+		if want == model.PullGroupAwaitingReview {
+			assert.Equal(t, []Task{{Login: "r1", Kind: model.PullTaskReReview, Since: answered}}, v.Tasks)
+		}
+	}
+}
+
+// Another review is owed since the push if the last request was met before it.
+func TestReviewOwedSinceThePush(t *testing.T) {
+	t.Parallel()
 	f := inReview()
-	f.Reviewers = []Reviewer{{Login: "r1", State: model.PullReviewChangesRequested, ReviewedAt: now - 60, StateAt: now - 60}}
-	f.LastFeedback = now - 60
-	assert.Equal(t, model.PullGroupAwaitingAuthor, classifyAt(f, now).Group)
-	f.LastAuthor = now - 60
-	assert.Equal(t, model.PullGroupAwaitingAuthor, classifyAt(f, now).Group, "in the same second")
-	f.LastAuthor = now - 59
+	f.Reviewers[0] = Reviewer{
+		Login: "r1", Requested: true, RequestedAt: now - 3*day, State: model.PullReviewApproved, StateAt: now - 2*day, ReviewedAt: now - 2*day,
+	}
+	assert.Equal(t, []Task{{Login: "r1", Kind: model.PullTaskReReview, Since: now - hour}}, classifyAt(f, now).Tasks)
+}
+
+// The tag tells what the group does where the group is of CI.
+func TestDormantTag(t *testing.T) {
+	t.Parallel()
+	f := inReview()
+	f.CI, f.HeadFinished, f.LastPush, f.LastAuthor = CIRed, now-day, now-20*day, now-20*day
 	v := classifyAt(f, now)
-	assert.Equal(t, model.PullGroupAwaitingReview, v.Group)
-	assert.Equal(t, []Task{{Login: "r1", Kind: model.PullTaskReReview, Since: now - 59}}, v.Tasks)
+	assert.Empty(t, v.Also, "red since yesterday")
+	assert.Equal(t, now-day+14*day+1, v.FlipAt)
+	v = classifyAt(f, v.FlipAt)
+	assert.Equal(t, model.PullGroupReadyRed, v.Group)
+	assert.Equal(t, []model.PullTag{model.PullTagDormant}, v.Also)
 }
 
 func TestDoNotMerge(t *testing.T) {
