@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { keys, q, restartPipeline } from '../../lib/api/client';
+import { keys, pullsAt, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
@@ -218,7 +218,7 @@ export function ActionsPage() {
         </div>
         <Side repo={repo} now={now} />
       </div>
-      {pullsQ.data && <Footer list={pullsQ.data} now={now} at={pullsQ.dataUpdatedAt} />}
+      {pullsQ.data && <Footer list={pullsQ.data} now={now} at={pullsAt(pullsQ)} />}
     </div>
   );
 }

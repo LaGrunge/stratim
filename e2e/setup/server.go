@@ -282,7 +282,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, steps, "127.0.0.1:0")
 
 	var env *ServerEnv
-	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, PullChanged: func(ask model.PullAsk) { env.Pulls.Changed(ask) }})
+	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, Pulls: envPulls{&env}})
 	env = &ServerEnv{
 		GRPCAddr:   grpcAddr,
 		Store:      memStore,
@@ -322,6 +322,20 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	return env
 }
 
+// envPulls are the Pulls of the environment once there are, those it was
+// started with last.
+type envPulls struct{ env **ServerEnv }
+
+func (p envPulls) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
+	(*p.env).Pulls.Hooked(repo, hook)
+}
+
+func (p envPulls) Changed(ask model.PullAsk) { (*p.env).Pulls.Changed(ask) }
+
+func (p envPulls) BasePushed(repo *model.Repo, branch string) {
+	(*p.env).Pulls.BasePushed(repo, branch)
+}
+
 // startPulls has the pull requests of the forge kept and the rows of /pulls
 // and /heads kept by events, as the server does (cmd/server), until
 // StopServer.
@@ -329,7 +343,7 @@ func (env *ServerEnv) startPulls(ctx context.Context, t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithCancelCause(ctx)
 	env.Board = view.NewBoard(env.Events, env.Store)
-	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, env.Board.Changed)
+	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, pulls.NewWriter(env.Store, env.Events, env.Board.Changed))
 	runner, err := jobs.New(env.Store, jobs.Options{Poll: inboxPoll})
 	require.NoError(t, err)
 	require.NoError(t, env.Pulls.Register(runner, nil))
@@ -378,7 +392,9 @@ func (env *ServerEnv) startInbox(ctx context.Context, t *testing.T) {
 const StallTick = 100 * time.Millisecond
 
 func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.PubSub, hub *events.Hub, durations *summary.Durations, stalls *stall.Watchdog) scheduler.Scheduler {
-	return scheduler.NewScheduler(ctx, s, q, ps, scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations),
+	// as the server does (cmd/server): the CI of a pull request before the hub
+	heads := pulls.NewHeadObserver(pulls.NewWriter(s, hub, nil))
+	return scheduler.NewScheduler(ctx, s, q, ps, scheduler.WithPipelineObserver(heads), scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations),
 		scheduler.WithPipelineObserver(stalls))
 }
 

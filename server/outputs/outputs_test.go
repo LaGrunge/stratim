@@ -127,7 +127,7 @@ func (env *testEnv) step(repoID int64, names ...string) Step {
 		declared = append(declared, Declaration{StepUUID: uuid, Name: name})
 	}
 	require.NoError(env.t, env.Declare(workflow, declared, true))
-	return Step{Step: step, Workflow: workflow, RepoID: repoID, AgentID: 1}
+	return Step{Step: step, Workflow: workflow, RepoID: repoID, AgentID: 1, OrgID: 1}
 }
 
 func sum(content string) string {
@@ -415,7 +415,27 @@ func TestRoom(t *testing.T) {
 	opts = testOptions
 	opts.MinFree = 1 << 60
 	assert.Contains(t, newTestEnv(t, directory(t), opts).Limits().Refused, "has to have")
-	assert.Equal(t, "no disk", newTestEnv(t, blob.Unusable(errors.New("no disk")), testOptions).Limits().Refused)
+}
+
+// What did not work out is told also while the store of blobs does not work,
+// with why it did not, but not where that is.
+func TestStoreThatDoesNotWork(t *testing.T) {
+	for _, broken := range []error{errors.New("no disk at /srv/blobs"), fmt.Errorf("%w: /srv/blobs", blob.ErrTemporary)} {
+		env := newTestEnv(t, blob.Unusable(broken), testOptions)
+		step := env.step(1, "a", "b", "c")
+		refused := env.Limits().Refused
+		assert.Contains(t, refused, "its blob store does not work now")
+		assert.NotContains(t, refused, "/srv")
+		require.ErrorIs(t, env.hasRoom(0), broken)
+		require.ErrorIs(t, env.hasRoom(0), ErrRefused)
+		_, err := env.Publish(t.Context(), step, []*model.OutputResult{
+			{Name: "a", State: model.OutputFailed, Reason: refused}, {Name: "b", State: model.OutputEmpty},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, refused, env.output(step, "a").Reason)
+		_, err = env.Publish(t.Context(), step, []*model.OutputResult{keptOf("c", [2]string{"a", "a"})})
+		require.ErrorIs(t, err, broken)
+	}
 }
 
 // disk is a store on a disk with as much left as free tells.
@@ -555,67 +575,154 @@ func TestPutDeadline(t *testing.T) {
 	assert.Equal(t, putLongest, putFor(1<<40))
 	assert.Less(t, writableFor+writeExpiry+putWait+putLongest, abandonAfter-4*time.Hour, "nobody writes a key that is forgotten")
 
-	env := newTestEnv(t, directory(t), testOptions)
-	step := env.step(1, "a")
-	synctest.Test(t, func(t *testing.T) {
-		b := &model.Blob{ID: 1, Key: "outputs/slow", SHA256: sum("a"), Size: 1000, StepID: step.ID, State: model.BlobPending, Created: time.Now().Unix()}
-		s := &Service{store: only{b, env.store, step}, blobs: env.blobs, opts: testOptions, now: time.Now, puts: newTurns(1, 1), metrics: newMetrics()}
+	putting(t, directory(t), func(t *testing.T, s *Service, step Step, _ *only) {
 		start := time.Now()
 		require.ErrorIs(t, s.Put(t.Context(), step, 1, slowly{50 * time.Second}), ErrSlow)
 		assert.Less(t, time.Since(start), 2*time.Minute)
-		done, err := s.puts.take(t.Context(), 1)
-		require.NoError(t, err, "its turn is over")
-		done()
+		assert.Empty(t, s.puts.shares, "its turn is over")
 	})
 }
 
-// only is a store with the blob, and with an output pending of the step.
-type only struct {
-	blob *model.Blob
-	store.OutputStore
-	step Step
+// putting runs fn with a step that is to write blob 1 of 1000 bytes, at the time
+// of a synctest.
+func putting(t *testing.T, blobs blob.Store, fn func(*testing.T, *Service, Step, *only)) {
+	env := newTestEnv(t, blobs, testOptions)
+	step := env.step(1, "a")
+	synctest.Test(t, func(t *testing.T) {
+		o := &only{OutputStore: env.store}
+		o.is(model.BlobPending, step)
+		fn(t, &Service{store: o, blobs: blobs, opts: testOptions, now: time.Now, puts: newTurns(putsAtOnce), metrics: newMetrics()}, step, o)
+	})
 }
 
-func (o only) BlobGet(int64) (*model.Blob, error) { return o.blob, nil }
+// only is a store with a blob, and with an output pending of any step.
+type only struct {
+	store.OutputStore
+	blob atomic.Pointer[model.Blob]
+}
 
-func (o only) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
+func (o *only) is(state model.BlobState, step Step) {
+	o.blob.Store(&model.Blob{ID: 1, Key: "outputs/slow", SHA256: sum("a"), Size: 1000, StepID: step.ID, Attempt: 1, State: state, Created: time.Now().Unix()})
+}
+
+func (o *only) BlobGet(int64) (*model.Blob, error) { return o.blob.Load(), nil }
+
+func (o *only) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
 	return []*model.StepOutput{{StepID: id, Attempt: 1, State: model.OutputPending}}, nil
+}
+
+// hanging is a store that takes all bytes and does not answer then.
+type hanging struct{ blob.Store }
+
+func (hanging) Put(ctx context.Context, _ string, r io.Reader, size int64, _ blob.PutOptions) (blob.Written, error) {
+	if _, err := io.CopyN(io.Discard, r, size); err != nil {
+		return blob.Written{}, err
+	}
+	<-ctx.Done()
+	return blob.Written{}, ctx.Err()
+}
+
+func TestPutWhoseStoreDoesNotAnswer(t *testing.T) {
+	putting(t, hanging{directory(t)}, func(t *testing.T, s *Service, step Step, _ *only) {
+		err := s.Put(t.Context(), step, 1, slowly{time.Millisecond})
+		require.ErrorIs(t, err, blob.ErrTemporary)
+		require.NotErrorIs(t, err, ErrSlow)
+	})
+}
+
+// What comes of a blob that is not pending any more hides nothing of what others
+// were promised for long, and takes no turn.
+func TestPutEndsWithItsBlob(t *testing.T) {
+	for state, want := range map[model.BlobState]error{model.BlobDead: ErrGone, model.BlobDeleted: ErrGone, model.BlobStored: nil, model.BlobReady: nil} {
+		putting(t, directory(t), func(t *testing.T, s *Service, step Step, o *only) {
+			o.blob.Load().Size = 1 << 30
+			wrote := make(chan error, 1)
+			go func() { wrote <- s.Put(t.Context(), step, 1, slowly{time.Second}) }()
+			time.Sleep(90 * time.Second)
+			synctest.Wait()
+			s.room.mu.Lock()
+			assert.Positive(t, s.room.arrived)
+			s.room.mu.Unlock()
+			o.is(state, step)
+			start := time.Now()
+			require.ErrorIs(t, <-wrote, want)
+			assert.LessOrEqual(t, time.Since(start), putLooks+time.Second)
+			assert.Zero(t, s.room.arrived)
+			assert.Empty(t, s.puts.shares)
+		})
+	}
+}
+
+// A store may read on after its Put: that counts no more.
+func TestArrivalAfterTheEnd(t *testing.T) {
+	r := new(room)
+	a := &arrival{r: strings.NewReader("0123456789"), room: r}
+	_, err := io.ReadFull(a, make([]byte, 4))
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, r.arrived)
+	a.end()
+	_, err = io.ReadAll(a)
+	require.NoError(t, err)
+	assert.Zero(t, r.arrived)
+	assert.True(t, a.all(10))
+}
+
+// A blob that an earlier run of the step was to write is not this one's.
+func TestPutOfAnEarlierRun(t *testing.T) {
+	putting(t, directory(t), func(t *testing.T, s *Service, step Step, o *only) {
+		o.blob.Load().Attempt = 2
+		require.ErrorIs(t, s.Put(t.Context(), step, 1, strings.NewReader("a")), ErrGone)
+	})
 }
 
 func TestPutTurns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		turns := newTurns(4, 2)
+		turns := newTurns(putsAtOnce)
 		var held []func()
-		take := func(agent int64) error {
-			done, err := turns.take(t.Context(), agent)
+		take := func(agent, org int64) error {
+			done, err := turns.take(t.Context(), agent, org)
 			if err == nil {
 				held = append(held, done)
 			}
 			return err
 		}
-		require.NoError(t, take(1))
-		require.NoError(t, take(1))
+		took := func(n int, agent, org int64) {
+			t.Helper()
+			for range n {
+				require.NoError(t, take(agent, org))
+			}
+		}
+		took(3, 1, 7)
 		start := time.Now()
-		require.ErrorIs(t, take(1), ErrBusy, "one agent does not take them all")
+		require.ErrorIs(t, take(1, 7), ErrBusy, "one agent does not take them all")
 		assert.Equal(t, putWait, time.Since(start))
-		require.NoError(t, take(2))
-		require.NoError(t, take(2))
-		require.ErrorIs(t, take(3), ErrBusy, "all are taken")
+		took(1, 2, 7)
+		require.ErrorIs(t, take(2, 7), ErrBusy, "nor the agents of one organization")
+		require.ErrorIs(t, take(3, 7), ErrBusy)
+		took(3, 4, model.IDNotSet)
+		took(1, 5, model.IDNotSet)
+		require.ErrorIs(t, take(6, 8), ErrBusy, "all are taken")
 
 		waited := make(chan error, 1)
-		go func() { waited <- take(3) }()
+		go func() { waited <- take(6, 8) }()
 		synctest.Wait()
 		held[0]()
 		require.NoError(t, <-waited)
 		canceled, cancel := context.WithCancelCause(t.Context())
 		cancel(nil)
-		_, err := turns.take(canceled, 4)
+		_, err := turns.take(canceled, 9, 9)
 		require.ErrorIs(t, err, context.Canceled)
 		for _, done := range held[1:] {
 			done()
 		}
-		assert.Empty(t, turns.agents)
+		held = nil
+		assert.Empty(t, turns.shares)
 		assert.Empty(t, turns.all)
+
+		took(3, 1, model.IDNotSet)
+		took(3, 2, model.IDNotSet)
+		require.ErrorIs(t, take(3, model.IDNotSet), ErrBusy, "nor those of the system")
+		took(2, 3, 7)
 	})
 }
 
@@ -638,8 +745,8 @@ func TestPutOfABlobGivenUp(t *testing.T) {
 	require.NoError(t, err)
 	d.put = func(io.Reader) { t.Error("it is written") }
 	var held []func()
-	for range putsOfAgent {
-		done, err := env.puts.take(t.Context(), step.AgentID)
+	for range PutsOfAgent {
+		done, err := env.puts.take(t.Context(), step.AgentID, step.OrgID)
 		require.NoError(t, err)
 		held = append(held, done)
 	}
@@ -648,7 +755,7 @@ func TestPutOfABlobGivenUp(t *testing.T) {
 	require.Eventually(t, func() bool {
 		env.puts.mu.Lock()
 		defer env.puts.mu.Unlock()
-		return env.puts.agents[step.AgentID].asking > putsOfAgent
+		return env.puts.shares[sharer{agent: true, id: step.AgentID}].asking > PutsOfAgent
 	}, 10*time.Second, time.Millisecond)
 	giveUp()
 	for _, done := range held {
@@ -796,6 +903,75 @@ func TestAnotherStore(t *testing.T) {
 	moveTo(open(moved))
 	assert.Zero(t, env.send(env.step(1, "logs"), "a log"))
 	assert.Equal(t, "a log", env.read(before))
+}
+
+// What expires while the server has another store is deleted once it has the
+// first one again: until then its rows tell of it.
+func TestSweepOfAnotherStore(t *testing.T) {
+	first := directory(t)
+	env := newTestEnv(t, first, testOptions)
+	step := env.step(1, "logs")
+	env.send(step, "a log")
+	_, err := env.Publish(t.Context(), step, []*model.OutputResult{keptOf("logs", [2]string{"a", "a log"})})
+	require.NoError(t, err)
+	sweepWith := func(blobs blob.Store) {
+		service, err := New(env.store, env.store, blobs, testOptions)
+		require.NoError(t, err)
+		service.now = env.now
+		require.NoError(t, service.Sweep(t.Context()))
+	}
+	env.at = env.at.Add(testOptions.Keep + abandonAfter)
+	sweepWith(directory(t))
+	assert.Equal(t, 1, env.objects())
+	b, err := env.store.BlobGet(1)
+	require.NoError(t, err)
+	assert.Equal(t, model.BlobDead, b.State)
+	sweepWith(first)
+	assert.Zero(t, env.objects())
+	_, err = env.store.BlobGet(1)
+	require.ErrorIs(t, err, store_types.ErrRecordNotExist)
+}
+
+// waiting is a store whose objects come only once the context is done.
+type waiting struct {
+	blob.Store
+	gets atomic.Int64
+}
+
+func (w *waiting) Get(ctx context.Context, _ string, _ blob.Range) (io.ReadCloser, blob.Info, error) {
+	w.gets.Add(1)
+	return io.NopCloser(readerFunc(func([]byte) (int, error) {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	})), blob.Info{}, nil
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// A file is closed while a goroutine still reads it, as http.ServeContent has
+// one for several ranges.
+func TestCloseWhileItIsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := new(waiting)
+		f, err := (&Service{blobs: w}).Open(t.Context(), &model.StoredFile{Key: "k", Size: 10})
+		require.NoError(t, err)
+		read := make(chan error, 1)
+		go func() {
+			_, err := f.Read(make([]byte, 1))
+			read <- err
+		}()
+		synctest.Wait()
+		require.NoError(t, f.Err(), "it does not wait for the Read")
+		require.NoError(t, f.Close())
+		require.ErrorIs(t, <-read, context.Canceled)
+		_, err = f.Seek(5, io.SeekStart)
+		require.NoError(t, err)
+		_, err = f.Read(make([]byte, 1))
+		require.ErrorIs(t, err, os.ErrClosed)
+		assert.EqualValues(t, 1, w.gets.Load(), "nothing is opened that nobody closes")
+	})
 }
 
 func TestReadLinkOfAnotherStore(t *testing.T) {

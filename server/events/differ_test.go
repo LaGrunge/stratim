@@ -263,3 +263,19 @@ func TestDifferBoundsThePipelines(t *testing.T) {
 		assert.Contains(t, d.pipelines, id, "the ones seen last are kept")
 	}
 }
+
+// TestDifferNamesThePull: the events of a pipeline on the commits of a pull
+// request name it, those of any other pipeline do not.
+func TestDifferNamesThePull(t *testing.T) {
+	for event, want := range map[model.WebhookEvent]int64{
+		model.EventPull: 7, model.EventPush: 0, model.EventPullMetadata: 0, model.EventPullClosed: 0,
+	} {
+		p := pl(model.StatusPending, 0, 0)
+		p.Event, p.PullRequest = event, "7"
+		evs := NewDiffer(0, time.Unix(t0, 0)).Observe(testRepo, p, time.Unix(t0, 0))
+		require.NotEmpty(t, evs, event)
+		for _, e := range evs {
+			assert.Equal(t, want, e.Pull, "%s of %s", e.Type, event)
+		}
+	}
+}

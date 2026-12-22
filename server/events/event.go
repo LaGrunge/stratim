@@ -58,6 +58,9 @@ const (
 	StepStalled Type = "step.stalled"
 	// StepResumed is a stalled step that wrote to its log again.
 	StepResumed Type = "step.resumed"
+	// PullUpdated is a pull request that changed: it was opened, pushed to,
+	// renamed, closed or merged, or its CI changed. It is of no pipeline.
+	PullUpdated Type = "pr.updated"
 )
 
 // Types are all event types, in the order they are documented.
@@ -66,6 +69,7 @@ var Types = []Type{
 	WorkflowStarted, WorkflowFinished,
 	StepStarted, StepFinished, StepFailed, StepExplained,
 	StepStalled, StepResumed,
+	PullUpdated,
 }
 
 // ParseType parses the name of an event type.
@@ -136,7 +140,7 @@ func (s *Severity) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Event is one change of a pipeline, a workflow or a step. Its JSON is flat
+// Event is one change of a pipeline, a workflow, a step or a pull request. Its JSON is flat
 // and within MaxBytes of its type.
 type Event struct {
 	V int `json:"v"`
@@ -151,9 +155,10 @@ type Event struct {
 	// TS is when it happened, RFC 3339 in UTC.
 	TS string `json:"ts"`
 
-	RepoID     int64  `json:"repo_id"`
-	Repo       string `json:"repo"`
-	PipelineID int64  `json:"pipeline_id"`
+	RepoID int64  `json:"repo_id"`
+	Repo   string `json:"repo"`
+	// PipelineID is 0 on pr.updated.
+	PipelineID int64 `json:"pipeline_id"`
 	// PipelineNumber is the number of the pipeline in its repo.
 	PipelineNumber int64  `json:"pipeline_number"`
 	Branch         string `json:"branch,omitempty"`
@@ -162,8 +167,13 @@ type Event struct {
 	WorkflowID int64  `json:"workflow_id,omitempty"`
 	Step       string `json:"step,omitempty"`
 	StepID     int64  `json:"step_id,omitempty"`
+	// Pull is the number of the pull request, of pr.updated and of a pipeline
+	// that runs on the commits of one.
+	Pull int64 `json:"pull,omitempty"`
 
-	// Status is the status of what the event is about after it.
+	// Status is the status of what the event is about after it: of a pull
+	// request open, closed or merged, unknown when its forge no longer tells of
+	// it.
 	Status string `json:"status"`
 	// ExitCode is set on the end of a step that started.
 	ExitCode *int `json:"exit_code,omitempty"`
@@ -351,6 +361,17 @@ func Stalled(started *Event, silent time.Duration, at time.Time) Event {
 // again after being silent for the time given.
 func Resumed(started *Event, silent time.Duration, at time.Time) Event {
 	return silence(started, StepResumed, Notice, silent, at, "output again after %s")
+}
+
+// PullChanged is the pr.updated event of the pull request of the repo with the
+// number, in the state now. It names no title: that is text of whoever wrote
+// it. It gets its id when it is appended.
+func PullChanged(repo *model.Repo, number int64, state string, at time.Time) Event {
+	return Event{
+		Type: PullUpdated, Severity: Notice, TS: at.UTC().Format(time.RFC3339),
+		RepoID: repo.ID, Repo: repo.FullName, Pull: number, Status: state,
+		Summary: fmt.Sprintf("pull request #%d changed: %s", number, state),
+	}
 }
 
 func silence(started *Event, t Type, severity Severity, silent time.Duration, at time.Time, what string) Event {

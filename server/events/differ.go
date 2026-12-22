@@ -282,6 +282,7 @@ func (b *builder) base(t Type, severity Severity, at int64) Event {
 		PipelineID:     b.p.ID,
 		PipelineNumber: b.p.Number,
 		Branch:         b.p.Branch,
+		Pull:           b.p.PullNumber(),
 	}
 }
 

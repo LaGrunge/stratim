@@ -105,7 +105,7 @@ function bucketOf(head: PipelineSummary | undefined): PullView['bucket'] {
   return 'green';
 }
 
-function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View, now: number): PullView {
+function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View): PullView {
   const runs = ofPull(all, f.repo, f.number);
   const newest = runs.at(-1);
   const headSha = f.head ?? newest?.commit ?? '';
@@ -123,10 +123,10 @@ function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View, now
     target_branch: f.target ?? newest?.target_branch,
     head_sha: headSha,
     url: `https://github.com/${f.repo}/pull/${f.number}`,
-    created_at: iso(now - f.opened * 1000),
-    updated_at: iso(Math.max(now - f.opened * 1000, time(newest?.created_at))),
+    created_at: iso(born - f.opened * 1000),
+    updated_at: iso(Math.max(born - f.opened * 1000, time(newest?.created_at))),
     bucket,
-    since: head ? (head.finished_at ?? head.created_at) : iso(now - f.opened * 1000),
+    since: head ? (head.finished_at ?? head.created_at) : iso(born - f.opened * 1000),
     attempt: onHead.length,
     head: head ? view(head) : null,
     workflows: head
@@ -138,10 +138,22 @@ function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View, now
   };
 }
 
+/** When the fixtures began: what was opened before then stays opened at one time. */
+let born = Date.now();
+
 /** The crowd: how many more open pull requests the forge has, of made-up people (POST /__fixture/pulls?crowd=). */
 let crowd = 0;
 export function setCrowd(n: number) {
   crowd = n;
+}
+/** The pull requests that ended since the reset. */
+const ended = new Set<number>();
+export function endPull(n: number) {
+  ended.add(n);
+}
+export function reopenPulls() {
+  born = Date.now();
+  ended.clear();
 }
 const CROWD_FIRST = 5001;
 const PEOPLE = ['anna', 'denis', 'kchen', 'roman', 'rsergeev', 'drrtuy'];
@@ -276,13 +288,14 @@ export function pullList(
   view: View,
   now: number,
   eventId: number,
+  numbers: readonly number[] = [],
 ): PullList {
-  const every = OPEN.filter((f) => repos.has(f.repo)).map((f) => pullView(all, f, view, now));
+  const every = OPEN.filter((f) => repos.has(f.repo) && !ended.has(f.number)).map((f) => pullView(all, f, view));
   if (repos.has(REPO)) for (let i = 0; i < crowd; i++) every.push(crowdPull(i, now));
   const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
   for (const p of every) counts[p.bucket as keyof typeof counts]++;
   const items = every
-    .filter((p) => !author || p.author === author)
+    .filter((p) => (!author || p.author === author) && (!numbers.length || numbers.includes(p.number)))
     .sort((a, b) => ORDER.indexOf(a.bucket) - ORDER.indexOf(b.bucket) || time(a.since) - time(b.since));
   return { items, counts, event_id: eventId };
 }
@@ -314,8 +327,8 @@ export function pullDetail(
   const forge = OPEN.find((f) => f.repo === repo && f.number === number);
   if (!forge && !runs.length) return repo === REPO ? crowdDetail(number, now, eventId) : undefined;
   const pull: PullView = forge
-    ? { ...pullView(all, forge, view, now), state: 'open' }
-    : { ...pullView(all, { repo, number, opened: 0 }, view, now), state: 'unknown' };
+    ? { ...pullView(all, forge, view), state: 'open' }
+    : { ...pullView(all, { repo, number, opened: 0 }, view), state: 'unknown' };
   const shas: string[] = [];
   for (const p of runs) if (!shas.includes(p.commit)) shas.push(p.commit);
   // the head last, also without runs

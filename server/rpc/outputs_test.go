@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -167,6 +168,8 @@ func TestOutputsOfAnAgent(t *testing.T) {
 	assert.Empty(t, limits.GetRefused())
 	assert.EqualValues(t, 1<<30, limits.GetMaxFileBytes())
 	assert.EqualValues(t, 60000, limits.GetReadTimeoutMs())
+	assert.EqualValues(t, 3, limits.GetMaxPuts())
+	assert.EqualValues(t, 100, limits.GetMaxContents())
 
 	content := bytes.Repeat([]byte("0123456789"), 300_000) // more than a message
 	sum := sha256.Sum256(content)
@@ -241,6 +244,13 @@ func TestOutputsOfWhom(t *testing.T) {
 	}
 	_, err := client.Limits(t.Context(), &proto.OutputLimitsRequest{})
 	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+
+	workflow, err := env.store.WorkflowLoad(env.workflow.ID)
+	require.NoError(t, err)
+	workflow.AgentID = 999
+	require.NoError(t, env.store.WorkflowUpdate(workflow))
+	_, err = client.Upload(env.as(env.mine), &proto.OutputUploadRequest{Step: env.asked()})
+	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err), "handed to another agent: %v", err)
 }
 
 // What an agent does next is told by more than the message.
@@ -267,6 +277,10 @@ func TestOutputsReasons(t *testing.T) {
 		assert.Empty(t, proto.OutputsReasonOf(answer))
 	}
 	assert.Empty(t, proto.OutputsReasonOf(outputs.ErrGone))
+	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(outputsError(ErrAgentIllegalWorkflowAgentID)), "another agent has it")
+	for _, err := range []error{errors.New("open /srv/blobs"), fmt.Errorf("%w: /srv/blobs", blob.ErrTemporary)} {
+		assert.NotContains(t, outputsError(err).Error(), "/srv")
+	}
 
 	env := newOutputsEnv(t, true)
 	env.next(env.mine, rpc.CapabilityOutputs)
@@ -400,5 +414,6 @@ func TestPutOfASilentAgent(t *testing.T) {
 		assert.Equal(t, "a", string(b))
 		require.ErrorIs(t, err, errPutIdle)
 		require.ErrorIs(t, *r.err.Load(), errPutIdle)
+		assert.Equal(t, codes.Unavailable, status.Code(outputsError(err)), "it is tried again")
 	})
 }

@@ -16,7 +16,6 @@
 package github
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,6 +49,9 @@ const (
 	actionUnlabeled        = "unlabeled"
 	actionUnlocked         = "unlocked"
 
+	// The event of the webhooks of a pull request.
+	hookPull = "pull_request"
+
 	labelCleared = "label_cleared"
 	labelUpdated = "label_updated"
 )
@@ -57,18 +59,20 @@ const (
 // parseHook parses a GitHub hook from an http.Request request and returns
 // Repo and Pipeline detail. If a hook type is unsupported nil values are returned.
 func parseHook(r *http.Request, merge bool) (*github.PullRequest, *model.Repo, *model.Pipeline, string, string, error) {
-	var reader io.Reader = r.Body
-
-	if payload := r.FormValue(hookField); payload != "" {
-		reader = bytes.NewBufferString(payload)
-	}
-
-	raw, err := io.ReadAll(reader)
+	raw, err := hookPayload(r)
 	if err != nil {
 		return nil, nil, nil, "", "", err
 	}
 
 	return parseHookPayload(github.WebHookType(r), raw, merge)
+}
+
+// hookPayload is the JSON of a webhook.
+func hookPayload(r *http.Request) ([]byte, error) {
+	if payload := r.FormValue(hookField); payload != "" {
+		return []byte(payload), nil
+	}
+	return io.ReadAll(r.Body)
 }
 
 // parseHookPayload parses a raw GitHub hook payload of the given webhook type
@@ -99,6 +103,27 @@ func parseHookPayload(webhookType string, raw []byte, merge bool) (_ *github.Pul
 	default:
 		return nil, nil, nil, "", "", &types.ErrIgnoreEvent{Event: github.Stringify(hook)}
 	}
+}
+
+// PullRequestHook is what a webhook tells of a pull request, whatever happened
+// to it (forge.PullRequestHooker).
+func (c *client) PullRequestHook(r *http.Request) (*types.PullRequestHook, error) {
+	if github.WebHookType(r) != hookPull {
+		return nil, nil
+	}
+	raw, err := hookPayload(r)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := github.ParseWebHook(hookPull, raw)
+	if err != nil {
+		return nil, err
+	}
+	hook, ok := payload.(*github.PullRequestEvent)
+	if !ok || hook.GetPullRequest() == nil {
+		return nil, fmt.Errorf("a webhook of a pull request without one: %T", payload)
+	}
+	return &types.PullRequestHook{Number: int64(hook.GetPullRequest().GetNumber()), Pull: toPullRequest(hook.GetPullRequest())}, nil
 }
 
 // parsePushHook parses a push hook and returns the Repo and Pipeline details.

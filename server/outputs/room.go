@@ -30,6 +30,10 @@ import (
 // room is what the blobs take, as this server knows it: as last counted, with
 // what changed since.
 type room struct {
+	// first is held for the first count: another during it would count what is
+	// added after that one twice.
+	first sync.Mutex
+
 	mu      sync.Mutex
 	counted bool
 	// used is what they take or will, pending what of it is not known to be
@@ -62,23 +66,36 @@ func (r *room) written(mark func() ([]int64, error), sizes map[int64]int64) (int
 type arrival struct {
 	r    io.Reader
 	room *room
-	n    int64
+	// n is how much came, counted in the room until it ended.
+	n     int64
+	ended bool
 }
 
 func (a *arrival) Read(p []byte) (int, error) {
 	n, err := a.r.Read(p)
-	a.add(int64(n))
+	a.room.mu.Lock()
+	defer a.room.mu.Unlock()
+	a.n += int64(n)
+	if !a.ended {
+		a.room.arrived += int64(n)
+	}
 	return n, err
 }
 
-func (a *arrival) add(n int64) {
+// all tells whether as much came.
+func (a *arrival) all(size int64) bool {
 	a.room.mu.Lock()
 	defer a.room.mu.Unlock()
-	a.n += n
-	a.room.arrived += n
+	return a.n >= size
 }
 
-func (a *arrival) end() { a.add(-a.n) }
+// end has it not counted any more; a store may still read then.
+func (a *arrival) end() {
+	a.room.mu.Lock()
+	defer a.room.mu.Unlock()
+	a.room.arrived -= a.n
+	a.ended = true
+}
 
 // count counts what the blobs take, and tells the log once there is room again.
 func (s *Service) count(ctx context.Context) error {
@@ -112,18 +129,27 @@ func (s *Service) count(ctx context.Context) error {
 	return nil
 }
 
-// reserve has size bytes more counted, if there is room for them, and create
-// keep the rows of them; without the rows they are not.
-func (s *Service) reserve(ctx context.Context, size int64, create func() error) error {
+// countFirst counts what the blobs take if nobody did yet.
+func (s *Service) countFirst(ctx context.Context) error {
 	r := &s.room
+	r.first.Lock()
+	defer r.first.Unlock()
 	r.mu.Lock()
 	counted := r.counted
 	r.mu.Unlock()
-	if !counted {
-		if err := s.count(ctx); err != nil {
-			return err
-		}
+	if counted {
+		return nil
 	}
+	return s.count(ctx)
+}
+
+// reserve has size bytes more counted, if there is room for them, and create
+// keep the rows of them; without the rows they are not.
+func (s *Service) reserve(ctx context.Context, size int64, create func() error) error {
+	if err := s.countFirst(ctx); err != nil {
+		return err
+	}
+	r := &s.room
 	r.mu.Lock()
 	reason, err := s.lacks(size)
 	if err == nil {
@@ -165,6 +191,16 @@ const (
 	refusedStore = "store"
 )
 
+// storeError is a store of blobs that does not work: ErrRefused, whose message
+// goes to users, and what is wrong with it.
+type storeError struct{ err error }
+
+func (e storeError) Error() string {
+	return ErrRefused.Error() + ": its blob store does not work now"
+}
+
+func (e storeError) Unwrap() []error { return []error{ErrRefused, e.err} }
+
 // lacks tells what there is no room in for size bytes more; the room is locked.
 func (s *Service) lacks(size int64) (string, error) {
 	r := &s.room
@@ -175,7 +211,7 @@ func (s *Service) lacks(size int64) (string, error) {
 	switch {
 	case errors.Is(err, blob.ErrUnsupported):
 	case err != nil:
-		return refusedStore, err
+		return refusedStore, storeError{err}
 	// what others may write yet is as good as taken
 	case s.opts.MinFree > 0 && free-max(r.pending-r.arrived, 0)-size < s.opts.MinFree:
 		return refusedDisk, fmt.Errorf("%w: its disk has to have %s left", ErrRefused, bytesText(s.opts.MinFree))
@@ -187,12 +223,16 @@ func (s *Service) lacks(size int64) (string, error) {
 // the first: the next is told of once there was room for a while.
 func (s *Service) refuse(reason string, err error) error {
 	s.metrics.refused.WithLabelValues(reason).Inc()
+	cause := err
+	if broken, ok := errors.AsType[storeError](err); ok {
+		cause = broken.err
+	}
 	s.room.mu.Lock()
 	first := !s.room.refusing
 	s.room.refusing, s.room.refused = true, true
 	s.room.mu.Unlock()
 	if first {
-		log.Warn().Err(err).Msg("outputs: the files of steps are not kept for now")
+		log.Warn().Err(cause).Msg("outputs: the files of steps are not kept for now")
 	}
 	return err
 }

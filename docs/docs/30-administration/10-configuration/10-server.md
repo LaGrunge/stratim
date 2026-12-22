@@ -1511,7 +1511,7 @@ Have the bucket in the path of the URLs, `<endpoint>/<bucket>`, not in the host 
 
 How long the outputs of a step are kept: the files it leaves, which the server keeps in the [blob store](#blob_store). An output may set its own time, 365 days at most. A job looks every 10 minutes for what is to be deleted.
 
-With another blob store, as after a change from `file` to `s3`, the files kept before are not there: they are answered with 404, unless you copy the objects with it, and new ones are written anew. The object `store-id` tells the server which store it has. What is left in the old one is yours to delete.
+With another blob store, as after a change from `file` to `s3`, the files kept before are not there: they are answered with 404, unless you copy the objects with it, and new ones are written anew. The object `store-id` tells the server which store it has. The server deletes only from the store it has: files of the old one that expire are deleted if it is set again, else what is left in it is yours to delete.
 
 Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pending_bytes`, `woodpecker_outputs_limit_bytes` and `woodpecker_outputs_refused_total`, by `reason`: `total`, `disk` or `store`.
 

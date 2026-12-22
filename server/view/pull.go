@@ -109,7 +109,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 		return nil, err
 	}
 	pipelines, err := a.Store().PipelineFind(repo.ID, &model.PipelineQuery{
-		PullRequest: number, Events: pullEvents, Limit: MaxPullPipelines,
+		PullRequest: number, Events: model.PullHeadEvents, Limit: MaxPullPipelines,
 	})
 	if err != nil {
 		return nil, err
@@ -132,6 +132,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	case len(pipelines) == 0:
 		return nil, ErrNotFound
 	default:
+		pr = nil
 		v = pullViewOfPipeline(repo, n, pipelines[0])
 	}
 	if v.HeadSHA == "" && len(pipelines) > 0 {
@@ -163,7 +164,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	detail.Rows = rowsOf(detail.Commits)
 
 	v.Workflows = []WorkflowChip{}
-	head := headAttempt(pipelines, headSHA)
+	head, attempts := headAttempt(pr, pipelines, headSHA)
 	v.Bucket = bucketOf(head)
 	v.Since = v.UpdatedAt
 	if head != nil {
@@ -172,11 +173,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 		v.adoptHeadAvatar(&hv)
 		v.Since = sinceOf(head)
 		v.Workflows = chipsOf(head.Workflows)
-		for _, p := range pipelines {
-			if p.Commit == headSHA {
-				v.Attempt++
-			}
-		}
+		v.Attempt = attempts
 	}
 	detail.Pull = v
 	return detail, nil
@@ -193,15 +190,25 @@ func pullViewOfPipeline(repo *model.Repo, number int64, newest *model.Pipeline) 
 	}
 }
 
-// headAttempt is the newest of the pipelines, newest first, on the head
-// commit; nil if none.
-func headAttempt(pipelines []*model.Pipeline, headSHA string) *model.Pipeline {
+// headAttempt is the head pipeline of the pull request and how many ran there,
+// as its row has them; nil if none. Of one with no row, or whose row was last
+// written before rows had them, it is the newest of the pipelines, newest
+// first, on the head commit.
+func headAttempt(row *model.Pull, pipelines []*model.Pipeline, headSHA string) (*model.Pipeline, int) {
+	var newest *model.Pipeline
+	n := 0
 	for _, p := range pipelines {
+		if row != nil && p.ID == row.HeadPipelineID {
+			return p, row.Attempts
+		}
 		if p.Commit == headSHA {
-			return p
+			if newest == nil {
+				newest = p
+			}
+			n++
 		}
 	}
-	return nil
+	return newest, n
 }
 
 // groupByCommit groups the pipelines of a pull request, newest first, by

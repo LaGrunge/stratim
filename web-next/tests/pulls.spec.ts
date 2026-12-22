@@ -230,7 +230,7 @@ test('j goes on from where its pull request was when that is gone; another tab s
   await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
 });
 
-test('a merge, which makes no event, is seen within a minute, and at once on coming back; a hidden tab does not ask', async ({
+test('a merge is seen without its event within a minute, and at once on coming back; a hidden tab does not ask', async ({
   page,
 }) => {
   await page.clock.install();
@@ -481,7 +481,8 @@ test.describe('nothing to list', () => {
     code = 'warming';
     await page.goto(`/pulls?repo=${COL}`);
     await page.reload();
-    await expect(page.getByTestId('pulls-loading')).toBeVisible();
+    // no event tells that it is read now: asked again every 10 s
+    await expect(page.getByTestId('pulls-loading')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('.tabs .c')).toHaveCount(0);
     // the other one is read
     await page.goto('/pulls?repo=LaGrunge/stratim');
@@ -563,4 +564,46 @@ test('the built styles keep the beat of a running glyph, and stop it when motion
   expect(await name()).toBe('beat');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await name()).toBe('none');
+});
+
+test('a pull request that is merged leaves the list by its event, the list not read again', async ({ page }) => {
+  await open(page);
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname === '/api/v2/pulls') asked.push(u.search);
+  });
+  const first = (await rows(page).first().getAttribute('data-testid'))!.replace('pull-', '');
+  const total = Number(await count(page, 'all').textContent());
+  await page.request.post('/__fixture/merge?number=' + first);
+  await expect(page.getByTestId('pull-' + first)).toHaveCount(0);
+  await expect(count(page, 'all')).toHaveText(String(total - 1));
+  await expect(page.locator('.rail nav a.on')).toContainText('Pull requests' + (total - 1));
+  expect(asked.length).toBeGreaterThan(0);
+  for (const search of asked) expect(search).toContain('number=');
+});
+
+test('an event that changed nothing is asked about once, though the browser keeps the body', async ({ page }) => {
+  // no other event, so that the answers are the same
+  await page.request.post('/__fixture/reset?live=0');
+  await open(page);
+  // as they go over the network: the page itself sees a 304 as the 200 it kept
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  const asked: string[] = [];
+  const answered: number[] = [];
+  cdp.on('Network.requestWillBeSent', (e) => {
+    if (new URL(e.request.url).pathname === '/api/v2/pulls') asked.push(e.requestId);
+  });
+  cdp.on('Network.responseReceivedExtraInfo', (e) => {
+    if (asked.includes(e.requestId)) answered.push(e.statusCode);
+  });
+  const number = (await rows(page).first().getAttribute('data-testid'))!.replace('pull-', '');
+  for (const times of [1, 2, 3]) {
+    await page.request.post('/__fixture/touch?number=' + number);
+    await expect.poll(() => asked.length).toBe(times);
+    await page.waitForTimeout(2500);
+    expect(asked.length).toBe(times);
+  }
+  expect(answered).toEqual([200, 304, 304]);
 });

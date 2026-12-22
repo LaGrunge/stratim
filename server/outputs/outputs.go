@@ -74,14 +74,19 @@ const (
 	// by a link, which ends when it wants.
 	abandonAfter = 24 * time.Hour
 
-	// The most Puts at a time, on the whole server and of an agent, and how
-	// long one waits for its turn.
+	// PutsOfAgent are the most Puts of an agent at a time: others wait.
+	PutsOfAgent = 3
+	// The most Puts at a time, on the whole server, of the agents of the system
+	// and of those of an organization, and how long one waits for its turn.
 	putsAtOnce   = 8
-	putsOfAgent  = 3
+	putsOfSystem = 6
+	putsOfOrg    = 4
 	putWait      = time.Minute
 	putLeastRate = 512 << 10 // bytes a second
 	putLeast     = time.Minute
 	putLongest   = 6 * time.Hour
+	// How often a Put looks whether its blob is still to be written.
+	putLooks = time.Minute
 	// The most blobs one Publish looks for at a time.
 	statsAtOnce = 16
 	maxReason   = 1000
@@ -164,7 +169,7 @@ func New(s store.OutputStore, steps Steps, blobs blob.Store, opts Options) (*Ser
 	}
 	return &Service{
 		store: s, steps: steps, blobs: blobs, opts: opts, now: time.Now,
-		puts: newTurns(putsAtOnce, putsOfAgent), metrics: newMetrics(),
+		puts: newTurns(putsAtOnce), metrics: newMetrics(),
 	}, nil
 }
 
@@ -192,7 +197,7 @@ type Limits struct {
 func (s *Service) Limits() Limits {
 	l := Limits{Options: s.opts}
 	if err := s.hasRoom(0); err != nil {
-		l.Refused = err.Error()
+		l.Refused = err.Error() // for the user: nothing of the server in it
 	}
 	return l
 }
@@ -220,8 +225,9 @@ type Step struct {
 	// of any other without writing it.
 	RepoID  int64
 	AnyRepo bool
-	// AgentID is the agent that calls.
-	AgentID int64
+	// AgentID is the agent that calls, OrgID whose it is, model.IDNotSet if it is
+	// the system's.
+	AgentID, OrgID int64
 	// Declared gives what the config of the workflow declares, for when that
 	// was not kept as the workflow was handed out.
 	Declared func() ([]Declaration, error)
@@ -229,7 +235,7 @@ type Step struct {
 
 // scope has the blobs the step may use.
 func (s Step) scope(storeID string) model.BlobScope {
-	return model.BlobScope{StoreID: storeID, RepoID: s.RepoID, StepID: s.ID, AnyRepo: s.AnyRepo}
+	return model.BlobScope{StoreID: storeID, RepoID: s.RepoID, StepID: s.ID, Attempt: Attempt(s.Step), AnyRepo: s.AnyRepo}
 }
 
 // Declare keeps the outputs steps of the workflow declare, as it is handed to
@@ -469,7 +475,7 @@ func (s *Service) Put(ctx context.Context, step Step, blobID int64, r io.Reader)
 	if b, err := s.writable(step, blobID); err != nil || b == nil {
 		return err
 	}
-	done, err := s.puts.take(ctx, step.AgentID)
+	done, err := s.puts.take(ctx, step.AgentID, step.OrgID)
 	if err != nil {
 		return err
 	}
@@ -486,9 +492,21 @@ func (s *Service) Put(ctx context.Context, step Step, blobID int64, r io.Reader)
 	defer arriving.end()
 	writing, cancel := context.WithTimeoutCause(ctx, putFor(b.Size), ErrSlow)
 	defer cancel()
+	writing, giveUp := context.WithCancelCause(writing)
+	defer giveUp(nil)
+	go s.look(writing, b.ID, giveUp)
 	// one that exists has the content: nothing else is ever written to the key
 	if _, err := s.blobs.Put(writing, b.Key, arriving, b.Size, blob.PutOptions{SHA256: b.SHA256, IfAbsent: true}); err != nil && !errors.Is(err, blob.ErrExists) {
-		if errors.Is(context.Cause(writing), ErrSlow) && ctx.Err() == nil {
+		switch cause := context.Cause(writing); {
+		case ctx.Err() != nil:
+			return err
+		case errors.Is(cause, errNotPending):
+			_, err := s.writable(step, blobID)
+			return err
+		case errors.Is(cause, ErrSlow) && arriving.all(b.Size):
+			// all of it came: it is the store that does not answer
+			return fmt.Errorf("%w: %w", blob.ErrTemporary, err)
+		case errors.Is(cause, ErrSlow):
 			return fmt.Errorf("%w: %s in more than %s", ErrSlow, bytesText(b.Size), putFor(b.Size))
 		}
 		return err
@@ -499,6 +517,28 @@ func (s *Service) Put(ctx context.Context, step Step, blobID int64, r io.Reader)
 	// another one wrote it meanwhile, or it was given up
 	_, err = s.writable(step, blobID)
 	return err
+}
+
+// errNotPending ends a Put whose blob another one wrote, or that was given up.
+var errNotPending = errors.New("the blob is not pending any more")
+
+// look calls giveUp once the blob is not pending any more, until ctx is done:
+// the room does not count on what is written of it then, and nobody needs it.
+func (s *Service) look(ctx context.Context, blobID int64, giveUp context.CancelCauseFunc) {
+	ticker := time.NewTicker(putLooks)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		b, err := s.store.BlobGet(blobID)
+		if errors.Is(err, types.ErrRecordNotExist) || (err == nil && b.State != model.BlobPending) {
+			giveUp(errNotPending)
+			return
+		}
+	}
 }
 
 // writable gives the blob that the step was given to write, nil if it is
@@ -514,6 +554,8 @@ func (s *Service) writable(step Step, blobID int64) (*model.Blob, error) {
 		return nil, fmt.Errorf("%w: blob %d", ErrInvalid, blobID)
 	case b.State == model.BlobStored || b.State == model.BlobReady:
 		return nil, nil // by an earlier one, its answer lost
+	case b.Attempt != Attempt(step.Step):
+		return nil, ErrGone // of an earlier run
 	case b.State != model.BlobPending || s.now().After(time.Unix(b.Created, 0).Add(writableFor+writeExpiry)):
 		return nil, ErrGone
 	}
@@ -541,12 +583,15 @@ func (s *Service) Publish(ctx context.Context, step Step, results []*model.Outpu
 	if err := s.check(results, declared); err != nil {
 		return nil, err
 	}
-	id, err := s.id(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.seeWritten(ctx, step.scope(id), results); err != nil {
-		return nil, err
+	// what has no files is told also while the store of blobs does not work
+	var id string
+	if slices.ContainsFunc(results, func(r *model.OutputResult) bool { return len(r.Files) > 0 }) {
+		if id, err = s.id(ctx); err != nil {
+			return nil, err
+		}
+		if err := s.seeWritten(ctx, step.scope(id), results); err != nil {
+			return nil, err
+		}
 	}
 	missing, err := s.store.OutputsPublish(ctx, step.scope(id), step.ID, Attempt(step.Step), results, s.now().Unix())
 	if errors.Is(err, types.ErrRecordNotExist) {
@@ -625,9 +670,6 @@ func (s *Service) seeWritten(ctx context.Context, scope model.BlobScope, results
 		for _, f := range r.Files {
 			contents = append(contents, Content{f.SHA256, f.Size})
 		}
-	}
-	if len(contents) == 0 {
-		return nil
 	}
 	found, err := s.find(scope, contents, s.now().Add(-abandonAfter))
 	if err != nil {

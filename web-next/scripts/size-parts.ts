@@ -42,6 +42,7 @@ export const BUDGETS: Record<string, Budget> = {
   stats: { name: 'Stats', js: 22, css: 4.3 },
   _section: { name: 'a screen to come', js: 0.3 },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
+  pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
 };
 
 export interface Part {

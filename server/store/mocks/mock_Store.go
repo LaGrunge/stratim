@@ -936,8 +936,8 @@ func (_c *MockStore_BlobsCreate_Call) RunAndReturn(run func(blobs []*model.Blob,
 }
 
 // BlobsDead provides a mock function for the type MockStore
-func (_mock *MockStore) BlobsDead(limit int) ([]*model.Blob, error) {
-	ret := _mock.Called(limit)
+func (_mock *MockStore) BlobsDead(storeID string, limit int) ([]*model.Blob, error) {
+	ret := _mock.Called(storeID, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BlobsDead")
@@ -945,18 +945,18 @@ func (_mock *MockStore) BlobsDead(limit int) ([]*model.Blob, error) {
 
 	var r0 []*model.Blob
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int) ([]*model.Blob, error)); ok {
-		return returnFunc(limit)
+	if returnFunc, ok := ret.Get(0).(func(string, int) ([]*model.Blob, error)); ok {
+		return returnFunc(storeID, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int) []*model.Blob); ok {
-		r0 = returnFunc(limit)
+	if returnFunc, ok := ret.Get(0).(func(string, int) []*model.Blob); ok {
+		r0 = returnFunc(storeID, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Blob)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int) error); ok {
-		r1 = returnFunc(limit)
+	if returnFunc, ok := ret.Get(1).(func(string, int) error); ok {
+		r1 = returnFunc(storeID, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -969,79 +969,17 @@ type MockStore_BlobsDead_Call struct {
 }
 
 // BlobsDead is a helper method to define mock.On call
+//   - storeID string
 //   - limit int
-func (_e *MockStore_Expecter) BlobsDead(limit any) *MockStore_BlobsDead_Call {
-	return &MockStore_BlobsDead_Call{Call: _e.mock.On("BlobsDead", limit)}
+func (_e *MockStore_Expecter) BlobsDead(storeID any, limit any) *MockStore_BlobsDead_Call {
+	return &MockStore_BlobsDead_Call{Call: _e.mock.On("BlobsDead", storeID, limit)}
 }
 
-func (_c *MockStore_BlobsDead_Call) Run(run func(limit int)) *MockStore_BlobsDead_Call {
+func (_c *MockStore_BlobsDead_Call) Run(run func(storeID string, limit int)) *MockStore_BlobsDead_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int
+		var arg0 string
 		if args[0] != nil {
-			arg0 = args[0].(int)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_BlobsDead_Call) Return(blobs []*model.Blob, err error) *MockStore_BlobsDead_Call {
-	_c.Call.Return(blobs, err)
-	return _c
-}
-
-func (_c *MockStore_BlobsDead_Call) RunAndReturn(run func(limit int) ([]*model.Blob, error)) *MockStore_BlobsDead_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// BlobsDeleted provides a mock function for the type MockStore
-func (_mock *MockStore) BlobsDeleted(before int64, limit int) ([]*model.Blob, error) {
-	ret := _mock.Called(before, limit)
-
-	if len(ret) == 0 {
-		panic("no return value specified for BlobsDeleted")
-	}
-
-	var r0 []*model.Blob
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int) ([]*model.Blob, error)); ok {
-		return returnFunc(before, limit)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int) []*model.Blob); ok {
-		r0 = returnFunc(before, limit)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*model.Blob)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int) error); ok {
-		r1 = returnFunc(before, limit)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_BlobsDeleted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BlobsDeleted'
-type MockStore_BlobsDeleted_Call struct {
-	*mock.Call
-}
-
-// BlobsDeleted is a helper method to define mock.On call
-//   - before int64
-//   - limit int
-func (_e *MockStore_Expecter) BlobsDeleted(before any, limit any) *MockStore_BlobsDeleted_Call {
-	return &MockStore_BlobsDeleted_Call{Call: _e.mock.On("BlobsDeleted", before, limit)}
-}
-
-func (_c *MockStore_BlobsDeleted_Call) Run(run func(before int64, limit int)) *MockStore_BlobsDeleted_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int64
-		if args[0] != nil {
-			arg0 = args[0].(int64)
+			arg0 = args[0].(string)
 		}
 		var arg1 int
 		if args[1] != nil {
@@ -1055,12 +993,86 @@ func (_c *MockStore_BlobsDeleted_Call) Run(run func(before int64, limit int)) *M
 	return _c
 }
 
+func (_c *MockStore_BlobsDead_Call) Return(blobs []*model.Blob, err error) *MockStore_BlobsDead_Call {
+	_c.Call.Return(blobs, err)
+	return _c
+}
+
+func (_c *MockStore_BlobsDead_Call) RunAndReturn(run func(storeID string, limit int) ([]*model.Blob, error)) *MockStore_BlobsDead_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// BlobsDeleted provides a mock function for the type MockStore
+func (_mock *MockStore) BlobsDeleted(storeID string, before int64, limit int) ([]*model.Blob, error) {
+	ret := _mock.Called(storeID, before, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BlobsDeleted")
+	}
+
+	var r0 []*model.Blob
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, int64, int) ([]*model.Blob, error)); ok {
+		return returnFunc(storeID, before, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, int64, int) []*model.Blob); ok {
+		r0 = returnFunc(storeID, before, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Blob)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, int64, int) error); ok {
+		r1 = returnFunc(storeID, before, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_BlobsDeleted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BlobsDeleted'
+type MockStore_BlobsDeleted_Call struct {
+	*mock.Call
+}
+
+// BlobsDeleted is a helper method to define mock.On call
+//   - storeID string
+//   - before int64
+//   - limit int
+func (_e *MockStore_Expecter) BlobsDeleted(storeID any, before any, limit any) *MockStore_BlobsDeleted_Call {
+	return &MockStore_BlobsDeleted_Call{Call: _e.mock.On("BlobsDeleted", storeID, before, limit)}
+}
+
+func (_c *MockStore_BlobsDeleted_Call) Run(run func(storeID string, before int64, limit int)) *MockStore_BlobsDeleted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
 func (_c *MockStore_BlobsDeleted_Call) Return(blobs []*model.Blob, err error) *MockStore_BlobsDeleted_Call {
 	_c.Call.Return(blobs, err)
 	return _c
 }
 
-func (_c *MockStore_BlobsDeleted_Call) RunAndReturn(run func(before int64, limit int) ([]*model.Blob, error)) *MockStore_BlobsDeleted_Call {
+func (_c *MockStore_BlobsDeleted_Call) RunAndReturn(run func(storeID string, before int64, limit int) ([]*model.Blob, error)) *MockStore_BlobsDeleted_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9723,6 +9735,100 @@ func (_c *MockStore_PipelinesLeftUnended_Call) RunAndReturn(run func(endedBefore
 	return _c
 }
 
+// PullApply provides a mock function for the type MockStore
+func (_mock *MockStore) PullApply(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool, settle func(*model.Pull) bool) (*model.Pull, *model.Pull, error) {
+	ret := _mock.Called(repo, number, read, change, settle)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullApply")
+	}
+
+	var r0 *model.Pull
+	var r1 *model.Pull
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int64, func(*model.Pull) bool, func(*model.Pull) bool) (*model.Pull, *model.Pull, error)); ok {
+		return returnFunc(repo, number, read, change, settle)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int64, func(*model.Pull) bool, func(*model.Pull) bool) *model.Pull); ok {
+		r0 = returnFunc(repo, number, read, change, settle)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo, int64, int64, func(*model.Pull) bool, func(*model.Pull) bool) *model.Pull); ok {
+		r1 = returnFunc(repo, number, read, change, settle)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).(*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(*model.Repo, int64, int64, func(*model.Pull) bool, func(*model.Pull) bool) error); ok {
+		r2 = returnFunc(repo, number, read, change, settle)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockStore_PullApply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullApply'
+type MockStore_PullApply_Call struct {
+	*mock.Call
+}
+
+// PullApply is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - number int64
+//   - read int64
+//   - change func(*model.Pull) bool
+//   - settle func(*model.Pull) bool
+func (_e *MockStore_Expecter) PullApply(repo any, number any, read any, change any, settle any) *MockStore_PullApply_Call {
+	return &MockStore_PullApply_Call{Call: _e.mock.On("PullApply", repo, number, read, change, settle)}
+}
+
+func (_c *MockStore_PullApply_Call) Run(run func(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool, settle func(*model.Pull) bool)) *MockStore_PullApply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 func(*model.Pull) bool
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Pull) bool)
+		}
+		var arg4 func(*model.Pull) bool
+		if args[4] != nil {
+			arg4 = args[4].(func(*model.Pull) bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullApply_Call) Return(was *model.Pull, is *model.Pull, err error) *MockStore_PullApply_Call {
+	_c.Call.Return(was, is, err)
+	return _c
+}
+
+func (_c *MockStore_PullApply_Call) RunAndReturn(run func(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool, settle func(*model.Pull) bool) (*model.Pull, *model.Pull, error)) *MockStore_PullApply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullAsks provides a mock function for the type MockStore
 func (_mock *MockStore) PullAsks(repoID int64) ([]*model.PullAsk, error) {
 	ret := _mock.Called(repoID)
@@ -10281,78 +10387,6 @@ func (_c *MockStore_PullLimitSave_Call) RunAndReturn(run func(userID int64, unti
 	return _c
 }
 
-// PullSave provides a mock function for the type MockStore
-func (_mock *MockStore) PullSave(repo *model.Repo, pull *model.Pull, read int64) (bool, error) {
-	ret := _mock.Called(repo, pull, read)
-
-	if len(ret) == 0 {
-		panic("no return value specified for PullSave")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pull, int64) (bool, error)); ok {
-		return returnFunc(repo, pull, read)
-	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pull, int64) bool); ok {
-		r0 = returnFunc(repo, pull, read)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Repo, *model.Pull, int64) error); ok {
-		r1 = returnFunc(repo, pull, read)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_PullSave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullSave'
-type MockStore_PullSave_Call struct {
-	*mock.Call
-}
-
-// PullSave is a helper method to define mock.On call
-//   - repo *model.Repo
-//   - pull *model.Pull
-//   - read int64
-func (_e *MockStore_Expecter) PullSave(repo any, pull any, read any) *MockStore_PullSave_Call {
-	return &MockStore_PullSave_Call{Call: _e.mock.On("PullSave", repo, pull, read)}
-}
-
-func (_c *MockStore_PullSave_Call) Run(run func(repo *model.Repo, pull *model.Pull, read int64)) *MockStore_PullSave_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Repo
-		if args[0] != nil {
-			arg0 = args[0].(*model.Repo)
-		}
-		var arg1 *model.Pull
-		if args[1] != nil {
-			arg1 = args[1].(*model.Pull)
-		}
-		var arg2 int64
-		if args[2] != nil {
-			arg2 = args[2].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_PullSave_Call) Return(b bool, err error) *MockStore_PullSave_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *MockStore_PullSave_Call) RunAndReturn(run func(repo *model.Repo, pull *model.Pull, read int64) (bool, error)) *MockStore_PullSave_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // PullSyncAsk provides a mock function for the type MockStore
 func (_mock *MockStore) PullSyncAsk(ask *model.PullAsk, retry int64) (bool, error) {
 	ret := _mock.Called(ask, retry)
@@ -10805,6 +10839,72 @@ func (_c *MockStore_PullSyncsDue_Call) Return(int64s []int64, err error) *MockSt
 }
 
 func (_c *MockStore_PullSyncsDue_Call) RunAndReturn(run func(now int64, except []int64, limit int) ([]int64, error)) *MockStore_PullSyncsDue_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullsBasePushed provides a mock function for the type MockStore
+func (_mock *MockStore) PullsBasePushed(repo *model.Repo, branch string) (int64, error) {
+	ret := _mock.Called(repo, branch)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullsBasePushed")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string) (int64, error)); ok {
+		return returnFunc(repo, branch)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string) int64); ok {
+		r0 = returnFunc(repo, branch)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo, string) error); ok {
+		r1 = returnFunc(repo, branch)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PullsBasePushed_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullsBasePushed'
+type MockStore_PullsBasePushed_Call struct {
+	*mock.Call
+}
+
+// PullsBasePushed is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - branch string
+func (_e *MockStore_Expecter) PullsBasePushed(repo any, branch any) *MockStore_PullsBasePushed_Call {
+	return &MockStore_PullsBasePushed_Call{Call: _e.mock.On("PullsBasePushed", repo, branch)}
+}
+
+func (_c *MockStore_PullsBasePushed_Call) Run(run func(repo *model.Repo, branch string)) *MockStore_PullsBasePushed_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullsBasePushed_Call) Return(n int64, err error) *MockStore_PullsBasePushed_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockStore_PullsBasePushed_Call) RunAndReturn(run func(repo *model.Repo, branch string) (int64, error)) *MockStore_PullsBasePushed_Call {
 	_c.Call.Return(run)
 	return _c
 }
