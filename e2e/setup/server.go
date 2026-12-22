@@ -408,6 +408,12 @@ func (env *ServerEnv) FailWorkflowFinish(n int, err error) {
 	env.rpcStore.failWorkflowFinish(n, err)
 }
 
+// LoseCancel has the next cancel of a pipeline a step makes written, its
+// answer lost with err.
+func (env *ServerEnv) LoseCancel(err error) {
+	env.rpcStore.loseCancel(err)
+}
+
 // FailStepEnd has the next n writes of a step's end its agent reports fail
 // with err.
 func (env *ServerEnv) FailStepEnd(n int, err error) {

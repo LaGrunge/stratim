@@ -24,6 +24,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
@@ -347,6 +348,39 @@ func TestUpdateStepStatus(t *testing.T) {
 
 		step.State, step.ExitCode = model.StatusKilled, 0
 		assert.Error(t, UpdateStepStatus(t.Context(), s, WorkflowEnd{}, step, state))
+	})
+
+	// The cancel this step made was written, what follows it not: it is done
+	// now, the finalizers left to run. Nothing is, of another's cancel.
+	t.Run("FailureCancelStoppedHalfway", func(t *testing.T) {
+		step := &model.Step{Name: "build", State: model.StatusFailure, Started: 42, Finished: 100, ExitCode: 1, PipelineID: 7, Failure: model.FailureCancel}
+		state := rpc.StepState{Exited: true, Finished: 100, ExitCode: 1}
+		canceled := &model.Pipeline{ID: 7, RepoID: 3, Status: model.StatusKilled, CancelInfo: &model.CancelInfo{CanceledByStep: "build"}}
+		workflows := []*model.Workflow{{ID: 2, PipelineID: 7, State: model.StatusRunning}, {ID: 5, PipelineID: 7, State: model.StatusPending}}
+		away := errors.New("store unavailable")
+
+		s := mocks.NewMockStore(t)
+		s.EXPECT().GetPipeline(int64(7)).RunAndReturn(func(int64) (*model.Pipeline, error) {
+			p := *canceled
+			return &p, nil
+		})
+		s.EXPECT().GetRepo(int64(3)).Return(&model.Repo{ID: 3}, nil)
+		s.EXPECT().WorkflowGetTree(mock.Anything).Return(workflows, nil)
+		s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil)
+		s.EXPECT().WorkflowSkip(mock.MatchedBy(func(w *model.Workflow) bool { return w.ID == 5 })).Return(false, away).Once()
+		s.EXPECT().WorkflowSkip(mock.MatchedBy(func(w *model.Workflow) bool { return w.ID == 5 })).Return(true, nil).Once()
+		scheduler := scheduler_mocks.NewMockScheduler(t)
+		scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2", "5"}, false).Return([]string{"2"}, nil).Twice()
+		scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Twice()
+		withScheduler(t, scheduler)
+
+		assert.ErrorIs(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state), away, "told again until all is stopped")
+		assert.NoError(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state))
+
+		canceled.CancelInfo = &model.CancelInfo{CanceledByUser: "octocat"}
+		assert.NoError(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state))
+		canceled.CancelInfo, workflows[0].State, workflows[1].State = &model.CancelInfo{CanceledByStep: "build"}, model.StatusKilled, model.StatusSkipped
+		assert.NoError(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state), "all ended")
 	})
 
 	t.Run("Skipped", func(t *testing.T) {

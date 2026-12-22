@@ -219,3 +219,47 @@ func TestStepEndSurvivesStoreError(t *testing.T) {
 		})
 	}
 }
+
+// The cancel a failed step makes is written and the database goes away: told
+// of the step's end again, the server stops the other workflows then, not
+// when the sweep finds them.
+func TestStepCancelSurvivesStoreError(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker/fails.yaml", Data: []byte(`
+skip_clone: true
+
+steps:
+  - name: fails
+    image: dummy
+    failure: cancel
+    environment:
+      SLEEP: '3s'
+      STEP_EXIT_CODE: '1'
+    commands:
+      - echo fails
+`)},
+		{Name: ".woodpecker/long.yaml", Data: []byte(`
+skip_clone: true
+
+steps:
+  - name: long
+    image: dummy
+    environment:
+      SLEEP: '120s'
+    commands:
+      - echo long
+`)},
+	})
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err, "create pipeline")
+	setup.WaitForStepRunning(t, env.Store, created.ID, "long")
+	env.LoseCancel(mysql.ErrInvalidConn)
+
+	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusKilled, 30*time.Second)
+	workflows := setup.WaitForWorkflowsDone(t, env.Store, finished)
+	require.Len(t, workflows, 2)
+	assert.Equal(t, model.StatusFailure, setup.WaitForStep(t, env.Store, finished, "fails").State)
+	assert.Equal(t, model.StatusKilled, setup.WaitForStep(t, env.Store, finished, "long").State)
+}

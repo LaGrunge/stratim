@@ -34,6 +34,7 @@ type FaultyStore struct {
 	// finishFailed counts the writes of a workflow's end failed so far.
 	finishFailed int
 
+	cancelLost  error
 	stepEndErr  error
 	stepEndFail int
 }
@@ -42,6 +43,24 @@ func (f *FaultyStore) failStepEnd(n int, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stepEndFail, f.stepEndErr = n, err
+}
+
+func (f *FaultyStore) loseCancel(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelLost = err
+}
+
+// PipelineCancel writes the cancel; its answer is lost once, when told.
+func (f *FaultyStore) PipelineCancel(pipeline *model.Pipeline) (bool, error) {
+	won, err := f.Store.PipelineCancel(pipeline)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if lost := f.cancelLost; lost != nil {
+		f.cancelLost = nil
+		return false, lost
+	}
+	return won, err
 }
 
 func (f *FaultyStore) StepReport(step *model.Step, from model.StatusValue) (bool, error) {
