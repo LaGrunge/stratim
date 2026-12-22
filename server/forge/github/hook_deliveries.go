@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,8 +79,11 @@ func findHook(ctx context.Context, client *github.Client, r *model.Repo, link st
 		if err != nil {
 			return nil, err
 		}
-		if hook := matchingHooks(hooks, link); hook != nil {
-			return hook, nil
+		// not another tool's on the same host
+		for _, hook := range hooks {
+			if isServerHook(hook) && matchingHooks([]*github.Hook{hook}, link) != nil {
+				return hook, nil
+			}
 		}
 		if resp == nil || resp.NextPage == 0 {
 			return nil, nil
@@ -107,6 +111,7 @@ func listDeliveries(ctx context.Context, client *github.Client, r *model.Repo, h
 				ID:          fmt.Sprintf("%d/%d", hookID, d.GetID()),
 				GUID:        d.GetGUID(),
 				Event:       d.GetEvent(),
+				Review:      slices.Contains(reviewEvents, d.GetEvent()),
 				DeliveredAt: at,
 				StatusCode:  d.GetStatusCode(),
 			})

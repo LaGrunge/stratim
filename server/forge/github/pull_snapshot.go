@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/common"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -36,17 +38,25 @@ const (
 	// for page by page, for snapshotMaxPages more; the oldest events and the
 	// last threads past those are not told.
 	snapshotMaxPages = 10
-	// The pages of open pull requests whose merge state is asked for at most.
+	// The pages of open pull requests whose merge state is asked for at most, of
+	// mergesPerPage; as few as mergesPageMin when more are too heavy.
 	mergesMaxPages = 50
+	mergesPerPage  = 100
+	mergesPageMin  = 10
+	// The comments of a thread the first page has: the last ones.
+	threadComments = 50
+	// The most requested reviewers GitHub tells at once.
+	requestsAtOnce = 100
 )
 
 const (
-	graphUser   = `__typename login avatarUrl`
-	graphMerge  = `mergeable mergeStateStatus baseRef{id}`
-	graphAsked  = `requestedReviewer{__typename ... on User{login avatarUrl} ... on Mannequin{login avatarUrl} ... on Bot{login avatarUrl} ... on Team{combinedSlug avatarUrl}}`
-	graphThread = `pageInfo{hasNextPage endCursor} nodes{id isResolved resolvedBy{login} path line comments(last:50){totalCount nodes{author{` + graphUser + `} publishedAt state url}}}`
-	graphEvents = `itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT,READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT,REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT,PULL_REQUEST_REVIEW,REVIEW_DISMISSED_EVENT,ISSUE_COMMENT]`
-	graphEvent  = `pageInfo{hasPreviousPage startCursor} nodes{__typename
+	graphUser    = `__typename login avatarUrl`
+	graphMerge   = `mergeable mergeStateStatus baseRef{id}`
+	graphAsked   = `requestedReviewer{__typename ... on User{login avatarUrl} ... on Mannequin{login avatarUrl} ... on Bot{login avatarUrl} ... on Team{combinedSlug avatarUrl}}`
+	graphReview  = `pageInfo{hasNextPage endCursor} nodes{id isResolved resolvedBy{login} path line comments(last:50){totalCount nodes{` + graphComment + `}}}`
+	graphComment = `author{` + graphUser + `} publishedAt state url`
+	graphEvents  = `itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT,READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT,REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT,PULL_REQUEST_REVIEW,REVIEW_DISMISSED_EVENT,ISSUE_COMMENT]`
+	graphEvent   = `pageInfo{hasPreviousPage startCursor} nodes{__typename
  ... on HeadRefForcePushedEvent{createdAt actor{` + graphUser + `}}
  ... on ReadyForReviewEvent{createdAt actor{` + graphUser + `}}
  ... on ConvertToDraftEvent{createdAt actor{` + graphUser + `}}
@@ -59,14 +69,16 @@ const (
 	graphPull = `fragment pull on PullRequest{number title state isDraft url createdAt updatedAt closedAt mergedAt
  headRefOid headRefName baseRefName author{` + graphUser + `} ` + graphMerge + `
  commits(last:1){nodes{commit{oid committedDate}}}
- reviewRequests(first:50){nodes{` + graphAsked + `}}
+ reviewRequests(first:100){totalCount nodes{` + graphAsked + `}}
  timelineItems(last:100,` + graphEvents + `){` + graphEvent + `}
- reviewThreads(first:50){` + graphThread + `}}`
+ reviewThreads(first:50){` + graphReview + `}}`
 
-	graphMerges = `query($owner:String!,$name:String!,$after:String){` + graphRate + ` repository(owner:$owner,name:$name){databaseId
- pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number headRefOid ` + graphMerge + `}}}}`
+	graphMerges = `query($owner:String!,$name:String!,$first:Int!,$after:String){` + graphRate + ` repository(owner:$owner,name:$name){databaseId
+ pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number headRefOid ` + graphMerge + `}}}}`
+	graphUp          = `query($owner:String!,$name:String!){` + graphRate + ` repository(owner:$owner,name:$name){databaseId}}`
+	graphFirst       = `query($ids:[ID!]!){` + graphRate + ` nodes(ids:$ids){... on PullRequestReviewThread{id comments(first:1){nodes{` + graphComment + `}}}}}`
 	graphMoreThreads = `query($owner:String!,$name:String!,$number:Int!,$cursor:String){` + graphRate + ` repository(owner:$owner,name:$name){
- pullRequest(number:$number){reviewThreads(first:50,after:$cursor){` + graphThread + `}}}}`
+ pullRequest(number:$number){reviewThreads(first:50,after:$cursor){` + graphReview + `}}}}`
 	graphMoreEvents = `query($owner:String!,$name:String!,$number:Int!,$cursor:String){` + graphRate + ` repository(owner:$owner,name:$name){
  pullRequest(number:$number){timelineItems(last:100,before:$cursor,` + graphEvents + `){` + graphEvent + `}}}}`
 )
@@ -133,23 +145,27 @@ func (m *graphMergeable) merge() forge_types.PullMerge {
 }
 
 type graphThreads struct {
-	PageInfo graphPage `json:"pageInfo"`
-	Nodes    []struct {
-		ID         string      `json:"id"`
-		IsResolved bool        `json:"isResolved"`
-		ResolvedBy *graphActor `json:"resolvedBy"`
-		Path       string      `json:"path"`
-		Line       int64       `json:"line"`
-		Comments   struct {
-			TotalCount int `json:"totalCount"`
-			Nodes      []struct {
-				Author      *graphActor `json:"author"`
-				PublishedAt time.Time   `json:"publishedAt"`
-				State       string      `json:"state"`
-				URL         string      `json:"url"`
-			} `json:"nodes"`
-		} `json:"comments"`
-	} `json:"nodes"`
+	PageInfo graphPage      `json:"pageInfo"`
+	Nodes    []*graphThread `json:"nodes"`
+}
+
+type graphThread struct {
+	ID         string      `json:"id"`
+	IsResolved bool        `json:"isResolved"`
+	ResolvedBy *graphActor `json:"resolvedBy"`
+	Path       string      `json:"path"`
+	Line       int64       `json:"line"`
+	Comments   struct {
+		TotalCount int                  `json:"totalCount"`
+		Nodes      []graphThreadComment `json:"nodes"`
+	} `json:"comments"`
+}
+
+type graphThreadComment struct {
+	Author      *graphActor `json:"author"`
+	PublishedAt time.Time   `json:"publishedAt"`
+	State       string      `json:"state"`
+	URL         string      `json:"url"`
 }
 
 type graphTimeline struct {
@@ -196,7 +212,8 @@ type graphPullRequest struct {
 		} `json:"nodes"`
 	} `json:"commits"`
 	ReviewRequests struct {
-		Nodes []struct {
+		TotalCount int `json:"totalCount"`
+		Nodes      []struct {
 			RequestedReviewer *graphActor `json:"requestedReviewer"`
 		} `json:"nodes"`
 	} `json:"reviewRequests"`
@@ -206,40 +223,66 @@ type graphPullRequest struct {
 
 // PullSnapshots are the pull requests of the repo with the numbers, with their
 // reviews (forge.PullSnapshotter).
-func (c *client) PullSnapshots(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) ([]*forge_types.PullSnapshot, forge_types.CallBudget, error) {
+func (c *client) PullSnapshots(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) (*forge_types.PullSnapshots, forge_types.CallBudget, error) {
 	g, err := c.newGraph(ctx, common.UserToken(ctx, r, u))
 	if err != nil {
-		return nil, forge_types.CallBudget{}, err
+		return new(forge_types.PullSnapshots), forge_types.CallBudget{}, err
 	}
-	var all []*forge_types.PullSnapshot
+	all := new(snapshots)
 	for batch := range slices.Chunk(numbers, snapshotsAtOnce) {
-		var told []*forge_types.PullSnapshot
-		told, err = g.snapshots(ctx, r, batch)
-		all = append(all, told...)
-		if err != nil {
+		if err = g.snapshots(ctx, r, batch, all); err != nil {
 			break
 		}
 	}
-	return all, g.budget, errors.Join(append(g.failed, err)...)
+	return &all.PullSnapshots, g.budget, err
 }
 
-// snapshots asks for the pull requests at once, or, when that takes GitHub too
-// long, for each half of them. Its error is of the calls; those of single pull
-// requests are kept in failed.
-func (g *graph) snapshots(ctx context.Context, r *model.Repo, numbers []int64) ([]*forge_types.PullSnapshot, error) {
-	told, err := g.snapshotsAtOnce(ctx, r, numbers)
-	if !errors.Is(err, errTooHeavy) || len(told) > 0 || len(numbers) == 1 {
-		return told, err
+// snapshots is an answer as it is put together.
+type snapshots struct {
+	forge_types.PullSnapshots
+	// up tells GitHub answers of the repo: what it does not is the query's.
+	up bool
+}
+
+// snapshots asks for the pull requests at once, or, when that is too heavy for
+// GitHub, for each half of them. One that is so by itself is a failure of that
+// one, if GitHub answers at all.
+func (g *graph) snapshots(ctx context.Context, r *model.Repo, numbers []int64, all *snapshots) error {
+	err := g.snapshotsAtOnce(ctx, r, numbers, all)
+	switch {
+	case !errors.Is(err, errTooHeavy):
+		return err
+	case len(numbers) == 1:
+		if !all.up {
+			if upErr := g.answers(ctx, r); upErr != nil {
+				return upErr
+			}
+			all.up = true
+		}
+		all.Fail(numbers[0], err)
+		return nil
 	}
 	half := len(numbers) / 2 //nolint:mnd
-	if told, err = g.snapshots(ctx, r, numbers[:half]); err != nil {
-		return told, err
+	if err := g.snapshots(ctx, r, numbers[:half], all); err != nil {
+		return err
 	}
-	rest, err := g.snapshots(ctx, r, numbers[half:])
-	return append(told, rest...), err
+	return g.snapshots(ctx, r, numbers[half:], all)
 }
 
-func (g *graph) snapshotsAtOnce(ctx context.Context, r *model.Repo, numbers []int64) ([]*forge_types.PullSnapshot, error) {
+// answers asks for next to nothing of the repo: an error when GitHub does not
+// answer.
+func (g *graph) answers(ctx context.Context, r *model.Repo) error {
+	var data struct {
+		Repository *graphRepo `json:"repository"`
+	}
+	errs, err := g.query(ctx, graphUp, map[string]any{"owner": r.Owner, "name": r.Name}, &data)
+	if err == nil && data.Repository == nil {
+		err = repoError(errs)
+	}
+	return err
+}
+
+func (g *graph) snapshotsAtOnce(ctx context.Context, r *model.Repo, numbers []int64, all *snapshots) error {
 	var query strings.Builder
 	query.WriteString("query($owner:String!,$name:String!){" + graphRate + " repository(owner:$owner,name:$name){databaseId}")
 	query.WriteString(" pulls:repository(owner:$owner,name:$name){")
@@ -254,31 +297,35 @@ func (g *graph) snapshotsAtOnce(ctx context.Context, r *model.Repo, numbers []in
 	}
 	errs, err := g.query(ctx, query.String(), map[string]any{"owner": r.Owner, "name": r.Name}, &data)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if data.Repository == nil {
-		return nil, repoError(errs)
+		return repoError(errs)
 	}
-	var told []*forge_types.PullSnapshot
+	all.up = true
 	for _, number := range numbers {
 		field := fmt.Sprintf("p%d", number)
-		pr, err := data.Pulls[field], pullErrorOf(errs, field)
-		if err == nil && pr != nil {
+		pr := data.Pulls[field]
+		err := pullErrorOf(errs, field, pr != nil)
+		if err == nil {
 			err = g.rest(ctx, r, pr)
 		}
 		_, ofPull := errors.AsType[*graphError](err)
 		switch {
+		case err == nil:
+			if n := pr.ReviewRequests.TotalCount; n > requestsAtOnce {
+				log.Warn().Str("repo", r.FullName).Int64("pull", number).Int("requested", n).Msg("github: more reviews are requested of a pull request than are read")
+			}
+			all.Told = append(all.Told, pr.snapshot(data.Repository.id()))
 		case errors.Is(err, forge_types.ErrPullRequestNotFound):
-			// gone meanwhile
-		case err != nil && (!ofPull || errors.Is(err, forge_types.ErrRateLimited)):
-			return told, err
-		case err != nil:
-			g.failed = append(g.failed, fmt.Errorf("pull request %d: %w", number, err))
-		case pr != nil:
-			told = append(told, pr.snapshot(data.Repository.id()))
+			all.Missing = append(all.Missing, number)
+		case errors.Is(err, forge_types.ErrRateLimited) || !ofPull && !errors.Is(err, errTooHeavy):
+			return err
+		default:
+			all.Fail(number, err)
 		}
 	}
-	return told, nil
+	return nil
 }
 
 type graphRepo struct {
@@ -299,18 +346,30 @@ func repoError(errs []*graphError) error {
 	return forge_types.ErrRepoNotFound
 }
 
-// pullErrorOf is the error of the pull request of the field, nil when it was
-// told, or is not there. A reviewer the token may not read is no error.
-func pullErrorOf(errs []*graphError, field string) error {
+// errNotTold is a pull request GitHub gave neither nor told why.
+var errNotTold = &graphError{Message: "the pull request is not told"}
+
+// pullErrorOf is why the pull request of the field is not told, or not whole:
+// types.ErrPullRequestNotFound only when GitHub says it is not there. A reviewer
+// the token may not read is no error.
+func pullErrorOf(errs []*graphError, field string, told bool) error {
 	for _, e := range errs {
-		if e.at(field) && !e.at("requestedReviewer") && (e.Type != "NOT_FOUND" || len(e.Path) > 2) {
+		switch {
+		case !e.at(field) || e.at("requestedReviewer"):
+		case e.Type == "NOT_FOUND" && e.is(field):
+			return forge_types.ErrPullRequestNotFound
+		default:
 			return e
 		}
+	}
+	if !told {
+		return errNotTold
 	}
 	return nil
 }
 
-// rest asks for the threads and the events past the first page.
+// rest asks for the threads and the events past the first page, and for how the
+// long threads began.
 func (g *graph) rest(ctx context.Context, r *model.Repo, pr *graphPullRequest) error {
 	var data struct {
 		Repository *struct {
@@ -323,13 +382,13 @@ func (g *graph) rest(ctx context.Context, r *model.Repo, pr *graphPullRequest) e
 	ask := func(query, cursor string) error {
 		data.Repository = nil
 		errs, err := g.query(ctx, query, map[string]any{"owner": r.Owner, "name": r.Name, "number": pr.Number, "cursor": cursor}, &data)
-		if err == nil {
-			err = pullErrorOf(errs, "pullRequest")
+		switch {
+		case err != nil:
+			return err
+		case data.Repository == nil:
+			return repoError(errs)
 		}
-		if err == nil && (data.Repository == nil || data.Repository.PullRequest == nil) {
-			err = forge_types.ErrPullRequestNotFound
-		}
-		return err
+		return pullErrorOf(errs, "pullRequest", data.Repository.PullRequest != nil)
 	}
 	for page, n := pr.ReviewThreads.PageInfo, 0; page.HasNextPage && n < snapshotMaxPages; n++ {
 		if err := ask(graphMoreThreads, page.EndCursor); err != nil {
@@ -346,6 +405,39 @@ func (g *graph) rest(ctx context.Context, r *model.Repo, pr *graphPullRequest) e
 		more := data.Repository.PullRequest.TimelineItems
 		pr.TimelineItems.Nodes = append(more.Nodes, pr.TimelineItems.Nodes...)
 		page = more.PageInfo
+	}
+	return g.firstComments(ctx, pr.ReviewThreads.Nodes)
+}
+
+// firstComments puts the first comment before the last ones of the threads that
+// have more.
+func (g *graph) firstComments(ctx context.Context, threads []*graphThread) error {
+	long := make(map[string]*graphThread)
+	var ids []string
+	for _, t := range threads {
+		if t != nil && len(t.Comments.Nodes) >= threadComments && t.Comments.TotalCount > len(t.Comments.Nodes) {
+			long[t.ID] = t
+			ids = append(ids, t.ID)
+		}
+	}
+	for ids := range slices.Chunk(ids, 100) { //nolint:mnd // the most GitHub takes
+		var data struct {
+			Nodes []*graphThread `json:"nodes"`
+		}
+		errs, err := g.query(ctx, graphFirst, map[string]any{"ids": ids}, &data)
+		if err != nil {
+			return err
+		}
+		if len(errs) > 0 {
+			return errs[0]
+		}
+		for _, first := range data.Nodes {
+			if first == nil || long[first.ID] == nil {
+				continue
+			}
+			t := long[first.ID]
+			t.Comments.Nodes = append(first.Comments.Nodes, t.Comments.Nodes...)
+		}
 	}
 	return nil
 }
@@ -443,6 +535,9 @@ func reviewStateOf(state string) model.PullReviewState {
 func (t *graphThreads) threads() []forge_types.PullThread {
 	threads := make([]forge_types.PullThread, 0, len(t.Nodes))
 	for _, n := range t.Nodes {
+		if n == nil {
+			continue
+		}
 		thread := forge_types.PullThread{
 			ID: n.ID, Path: n.Path, Line: n.Line, Resolved: n.IsResolved, ResolvedBy: n.ResolvedBy.user().Login, Total: n.Comments.TotalCount,
 		}
@@ -478,14 +573,15 @@ func (c *client) PullMerges(ctx context.Context, u *model.User, r *model.Repo) (
 		return nil, forge_types.CallBudget{}, err
 	}
 	var all []forge_types.PullMergeOf
+	first := mergesPerPage
 	variables := map[string]any{"owner": r.Owner, "name": r.Name}
-	for range mergesMaxPages {
+	for page := 0; page < mergesMaxPages; {
 		var data struct {
 			Repository *struct {
 				graphRepo
 				PullRequests struct {
 					PageInfo graphPage `json:"pageInfo"`
-					Nodes    []struct {
+					Nodes    []*struct {
 						Number     int64  `json:"number"`
 						HeadRefOid string `json:"headRefOid"`
 						graphMergeable
@@ -493,25 +589,40 @@ func (c *client) PullMerges(ctx context.Context, u *model.User, r *model.Repo) (
 				} `json:"pullRequests"`
 			} `json:"repository"`
 		}
+		variables["first"] = first
 		errs, err := g.query(ctx, graphMerges, variables, &data)
+		if errors.Is(err, errTooHeavy) && first/2 >= mergesPageMin {
+			first /= 2
+			continue
+		}
 		switch {
 		case err != nil:
 			return all, g.budget, err
 		case data.Repository == nil:
 			return all, g.budget, repoError(errs)
-		case len(errs) > 0:
-			return all, g.budget, errs[0]
 		case r.ForgeRemoteID.IsValid() && data.Repository.id() != r.ForgeRemoteID:
 			return nil, g.budget, fmt.Errorf("%w: the name is another repo's now", forge_types.ErrRepoNotFound)
 		}
-		page := data.Repository.PullRequests
-		for _, n := range page.Nodes {
-			all = append(all, forge_types.PullMergeOf{Number: n.Number, HeadSHA: n.HeadRefOid, PullMerge: n.merge()})
+		failed := make(map[int]bool)
+		for _, e := range errs {
+			node, ok := e.node()
+			if !ok {
+				return all, g.budget, e // of all of them
+			}
+			failed[node] = true
+			log.Debug().Err(e).Str("repo", r.FullName).Msg("github: whether a pull request merges is not told")
 		}
-		if !page.PageInfo.HasNextPage {
+		pulls := data.Repository.PullRequests
+		for i, n := range pulls.Nodes {
+			if n != nil && !failed[i] {
+				all = append(all, forge_types.PullMergeOf{Number: n.Number, HeadSHA: n.HeadRefOid, PullMerge: n.merge()})
+			}
+		}
+		if !pulls.PageInfo.HasNextPage {
 			break
 		}
-		variables["after"] = page.PageInfo.EndCursor
+		variables["after"] = pulls.PageInfo.EndCursor
+		page++
 	}
 	return all, g.budget, nil
 }

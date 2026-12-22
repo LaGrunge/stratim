@@ -52,13 +52,16 @@ type PullView struct {
 	// when its forge was last asked for them, empty when they are not known.
 	Reviewers     []PullReviewer `json:"reviewers,omitempty"`
 	ReviewsReadAt string         `json:"reviews_read_at,omitempty"`
-	// ThreadsOpen are the threads on its code that wait for the author.
-	ThreadsOpen int `json:"threads_open"`
+	// ThreadsOpen are the threads on its code that wait for the author; nil when
+	// they are not known.
+	ThreadsOpen *int `json:"threads_open,omitempty"`
 	// Mergeable is yes, no or unknown; MergeState ready, behind, blocked,
-	// conflicts or unknown. ConflictSince is told until it is known to merge.
+	// conflicts or unknown. ConflictSince and BehindSince are told until it is
+	// known not to be so any more.
 	Mergeable     string `json:"mergeable,omitempty"`
 	MergeState    string `json:"merge_state,omitempty"`
 	ConflictSince string `json:"conflict_since,omitempty"`
+	BehindSince   string `json:"behind_since,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`

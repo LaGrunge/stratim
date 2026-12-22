@@ -118,6 +118,9 @@ const (
 	ForgeUnavailable Trouble = "forge_unavailable"
 	// Stale: they were not read for StaleAfter, and are told as they were.
 	Stale Trouble = "stale"
+	// ReviewsStale: a review that changed, or any, was not read for StaleAfter,
+	// nor whether they merge: that is told as it was.
+	ReviewsStale Trouble = "reviews_stale"
 )
 
 // TroubleOf is the trouble at now of a repo whose reads went as sync tells,
@@ -216,26 +219,15 @@ func (s *Reader) Run(ctx context.Context) {
 
 // sweep queues reads of the repos due, until queued wait to be run.
 func (s *Reader) sweep() {
-	stored, err := s.store.JobsOfKind(JobKind)
+	except, limit, err := s.toQueue(JobKind)
 	if err != nil {
 		log.Error().Err(err).Msg("pulls: cannot list the reads queued")
 		return
 	}
-	now := s.now()
-	limit := queued
-	except := make([]int64, 0, len(stored))
-	for _, job := range stored {
-		if id, err := strconv.ParseInt(job.Key, 10, 64); err == nil {
-			except = append(except, id)
-		}
-		if job.State == model.JobPending && job.RunAt <= now.UnixMilli() {
-			limit-- // not one that runs, or waits to be tried again
-		}
-	}
 	if limit <= 0 {
 		return
 	}
-	due, err := s.store.PullSyncsDue(now.Unix(), except, limit)
+	due, err := s.store.PullSyncsDue(s.now().Unix(), except, limit)
 	if err != nil {
 		log.Error().Err(err).Msg("pulls: cannot list the repos to read the pull requests of")
 		return
@@ -246,6 +238,27 @@ func (s *Reader) sweep() {
 			return
 		}
 	}
+}
+
+// toQueue tells how many reads of the kind are to be queued for queued to wait
+// to be run, and the repos that have one already.
+func (s *Reader) toQueue(kind string) (except []int64, limit int, err error) {
+	stored, err := s.store.JobsOfKind(kind)
+	if err != nil {
+		return nil, 0, err
+	}
+	now := s.now().UnixMilli()
+	limit = queued
+	except = make([]int64, 0, len(stored))
+	for _, job := range stored {
+		if id, err := strconv.ParseInt(job.Key, 10, 64); err == nil {
+			except = append(except, id)
+		}
+		if job.State == model.JobPending && job.RunAt <= now {
+			limit-- // not one that runs, or waits to be tried again
+		}
+	}
+	return except, limit, nil
 }
 
 func (s *Reader) enqueue(repoID int64, delay time.Duration) error {
@@ -309,7 +322,7 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	if err != nil || doubtful {
 		s.Changed(ask)
 	}
-	if wrote && told.State == model.PullOpen {
+	if wrote {
 		s.askReviews(repo, reviewSettle)
 	}
 }
@@ -641,14 +654,13 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 	if err := s.refold(repo); err != nil {
 		return out, err
 	}
-	if err := s.reviewsAfterList(repo, src.forge); err != nil {
-		return out, err
-	}
 	out.listed = true
 	r.then = max(r.then, 1)
-	out.failed, out.more, err = r.lookup(ctx, listed, asks, began)
+	if out.failed, out.more, err = r.lookup(ctx, listed, asks, began); err != nil {
+		return out, err
+	}
 	out.behind = r.behind
-	return out, err
+	return out, s.reviewsAfterRead(repo, src.forge)
 }
 
 // reading is one read of a repo as it goes.

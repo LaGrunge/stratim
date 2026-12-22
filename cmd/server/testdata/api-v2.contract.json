@@ -3818,6 +3818,9 @@
         "author_avatar": {
           "type": "string"
         },
+        "behind_since": {
+          "type": "string"
+        },
         "bucket": {
           "$ref": "#/definitions/Bucket"
         },

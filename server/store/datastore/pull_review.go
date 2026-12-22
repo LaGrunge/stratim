@@ -99,6 +99,38 @@ ELSE due_at END WHERE repo_id = ?`, due, due, repoID)
 	})
 }
 
+// PullReviewReread is PullReviewAsk of all that were read before at (unix
+// seconds), once for each at: nothing when it was asked for already, or their
+// reviews are not read.
+func (s storage) PullReviewReread(repoID, at, due int64) (bool, error) {
+	asked := false
+	err := retryWrite(func() error {
+		asked = false
+		return s.ofRepo(repoID, "", func(sess *xorm.Session) error {
+			res, err := sess.Exec(`UPDATE pull_review_syncs SET asks = asks + 1, reread_at = ?, due_at = CASE
+WHEN due_at = 0 OR due_at > ? AND error_at = 0 THEN ?
+ELSE due_at END WHERE repo_id = ? AND reread_at < ?`, at, due, due, repoID, at)
+			if err != nil {
+				return lockErr(err)
+			}
+			n, err := res.RowsAffected()
+			asked = n > 0
+			return err
+		})
+	})
+	return asked, err
+}
+
+// PullsEndedUnread gives the pull requests of the repo that are not open whose
+// review changed since it was read, as they were told to after since (unix
+// seconds).
+func (s storage) PullsEndedUnread(repoID, since int64) ([]*model.Pull, error) {
+	rows := []*model.Pull{}
+	err := s.engine.Where("repo_id = ?", repoID).In("state", model.PullClosed, model.PullMerged).
+		And("review_asked_at > ? AND review_asked_at >= review_read_at", since).Asc("number").Find(&rows)
+	return rows, err
+}
+
 // PullReviewSyncSave stores how a read of the reviews of the repo went. Asked
 // for since sync was read, they are due at once, but for a read that failed.
 // Nothing is stored of a repo that is gone or of another repo of the forge now.
@@ -119,6 +151,7 @@ func (s storage) PullReviewSyncSave(repo *model.Repo, sync *model.PullReviewSync
 			if kept.Asks != sync.Asks && sync.ErrorAt == 0 && (row.DueAt == 0 || row.DueAt > now) {
 				row.DueAt = now
 			}
+			row.RereadAt = max(row.RereadAt, kept.RereadAt)
 			_, err = sess.Where("repo_id = ?", repo.ID).AllCols().Omit("repo_id", "asks").Update(&row)
 			return lockErr(err)
 		})

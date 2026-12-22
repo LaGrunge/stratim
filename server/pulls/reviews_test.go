@@ -17,8 +17,10 @@
 package pulls
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -36,7 +38,11 @@ type reviewForge struct {
 	*pagedForge
 	snapshots map[int64]*forge_types.PullSnapshot
 	budget    forge_types.CallBudget
-	err       error // of the snapshots
+	err       error // of the calls
+	// failed are the ones it fails to tell of, by number
+	failed map[int64]error
+	// broken has the calls panic
+	broken bool
 	// read are the numbers of each read of snapshots, merges the reads of what
 	// merges
 	read   [][]int64
@@ -46,22 +52,31 @@ type reviewForge struct {
 	// hooks are the calls for the events of the webhook, hookErr what they give
 	hooks   int
 	hookErr error
+	events  string // of HookEvents
 }
 
-func (f *reviewForge) PullSnapshots(_ context.Context, _ *model.User, _ *model.Repo, numbers []int64) ([]*forge_types.PullSnapshot, forge_types.CallBudget, error) {
+func (f *reviewForge) PullSnapshots(_ context.Context, _ *model.User, _ *model.Repo, numbers []int64) (*forge_types.PullSnapshots, forge_types.CallBudget, error) {
 	f.read = append(f.read, slices.Sorted(slices.Values(numbers)))
 	if f.onRead != nil {
 		f.onRead()
 	}
-	if f.err != nil {
-		return nil, f.budget, f.err
+	if f.broken {
+		panic("a bug") //nolint:forbidigo
 	}
-	var told []*forge_types.PullSnapshot
+	told := new(forge_types.PullSnapshots)
+	if f.err != nil {
+		return told, f.budget, f.err
+	}
 	for _, n := range numbers {
-		if s := f.snapshots[n]; s != nil {
+		switch s := f.snapshots[n]; {
+		case f.failed[n] != nil:
+			told.Fail(n, f.failed[n])
+		case s == nil:
+			told.Missing = append(told.Missing, n)
+		default:
 			of := *s
-			of.BaseRepoID, of.State, of.Partial = f.repoID, model.PullOpen, true
-			told = append(told, &of)
+			of.BaseRepoID, of.State, of.Partial = f.repoID, cmp.Or(s.State, model.PullOpen), true
+			told.Told = append(told.Told, &of)
 		}
 	}
 	return told, f.budget, nil
@@ -75,6 +90,8 @@ func (f *reviewForge) PullMerges(context.Context, *model.User, *model.Repo) ([]f
 	}
 	return told, f.budget, f.err
 }
+
+func (f *reviewForge) HookEvents() string { return cmp.Or(f.events, "reviews") }
 
 func (f *reviewForge) EnsureHookEvents(_ context.Context, _ *model.User, _ *model.Repo, link string) ([]string, error) {
 	f.hooks++
@@ -333,18 +350,187 @@ func TestReviewFailures(t *testing.T) {
 	assert.NotZero(t, fx.pull(t, 1).ReviewOf)
 }
 
-// TestReviewGone: one the forge does not have is asked for by the list.
+// TestReviewGone: one the forge does not have is asked for by the list, and its
+// review, not known, again a little later.
 func TestReviewGone(t *testing.T) {
 	fx, f := newReviewFixture(t)
-	f.told(1, 1000)
+	s := f.told(1, 1000)
+	s.Requested = []forge_types.PullReviewer{{PullUser: user("carl")}}
 	delete(f.snapshots, 1)
 	fx.read(t)
 	fx.after(t, 0)
 	asks, err := fx.store.PullAsks(fx.repo.ID)
 	require.NoError(t, err)
 	require.Len(t, asks, 1)
-	fx.after(t, time.Minute)
+	row := fx.pull(t, 1)
+	assert.Zero(t, row.ReviewOf, "nothing was told of its review")
+	assert.Equal(t, ReviewsUnread, FactsOf(row, true).Reviews)
+	fx.after(t, askRetry/2)
 	assert.Len(t, f.read, 1)
+
+	f.snapshots[1] = s
+	fx.after(t, askRetry/2)
+	assert.Len(t, f.read, 2)
+	row = fx.pull(t, 1)
+	assert.NotZero(t, row.ReviewOf)
+	assert.Len(t, row.Reviewers, 1)
+	assert.Zero(t, row.ReviewFailedAt)
+}
+
+// TestReviewOfOneFails: one pull request the forge fails to tell of holds back
+// neither the reviews of the others nor whether they merge, and is itself asked
+// for less and less often.
+func TestReviewOfOneFails(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	s := f.told(1, 1000)
+	f.told(2, 1000)
+	f.failed = map[int64]error{2: errDown}
+	fx.read(t)
+	start := fx.at
+	sync := fx.after(t, 0)
+	assert.Zero(t, sync.ErrorAt, "the forge tells")
+	for fx.at.Sub(start) < 3*time.Hour {
+		sync = fx.after(t, time.Unix(sync.DueAt, 0).Sub(fx.at))
+	}
+	bad := 0
+	for _, numbers := range f.read {
+		if slices.Contains(numbers, 2) {
+			bad++
+		}
+	}
+	assert.Less(t, bad, 15)
+	assert.Greater(t, bad, 7)
+
+	s.PullMerge = forge_types.PullMerge{Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts}
+	fx.after(t, mergesEvery)
+	assert.NotZero(t, fx.pull(t, 1).ConflictSince)
+	s.Threads = []forge_types.PullThread{{ID: "t1", Total: 1, Comments: []forge_types.PullComment{{Author: user("bert"), At: 600}}}}
+	fx.at = fx.at.Add(time.Second)
+	fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 1})
+	fx.after(t, reviewSettle)
+	assert.Equal(t, 1, fx.pull(t, 1).OpenThreads, "as soon as with no other")
+	assert.Zero(t, fx.pull(t, 2).ReviewOf)
+}
+
+// TestReviewBeforeTheEnd: a pull request that ends right after its last review
+// has that read, once, also when only the list tells that it ended.
+func TestReviewBeforeTheEnd(t *testing.T) {
+	for _, by := range []string{"a webhook", "the list", "the review itself"} {
+		t.Run("told by "+by, func(t *testing.T) {
+			fx, f := newReviewFixture(t)
+			s := f.told(1, 1000)
+			s.Requested = []forge_types.PullReviewer{{PullUser: user("carl")}}
+			fx.read(t)
+			fx.after(t, 0)
+			assert.True(t, fx.pull(t, 1).Reviewers[0].Requested)
+
+			fx.at = fx.at.Add(time.Minute)
+			s.Requested = nil
+			s.Events = []forge_types.PullEvent{{Kind: forge_types.PullEventReview, At: 1050, Actor: user("carl"), State: model.PullReviewApproved}}
+			s.State, s.UpdatedAt, s.MergedAt, s.ClosedAt = model.PullMerged, 1051, 1051, 1051
+			merged := s.PullRequest
+			merged.BaseRepoID = f.repoID
+			switch by {
+			case "a webhook":
+				fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 1})
+				fx.hooked(&merged)
+			case "the list":
+				f.set()
+				f.ended[1] = &merged
+				fx.read(t)
+			default:
+				fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 1})
+			}
+			fx.after(t, reviewSettle)
+			row := fx.pull(t, 1)
+			assert.Equal(t, model.PullMerged, row.State)
+			require.Len(t, row.Reviewers, 1)
+			assert.Equal(t, []any{false, model.PullReviewApproved}, []any{row.Reviewers[0].Requested, row.Reviewers[0].State})
+			assert.Len(t, f.read, 2)
+			fx.after(t, askRetry)
+			fx.after(t, reviewEvery)
+			assert.Len(t, f.read, 2, "once")
+		})
+	}
+}
+
+// TestReviewDoesNotReopen: a review asked for before a webhook told of the end,
+// in the same second, does not open the pull request again.
+func TestReviewDoesNotReopen(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	s := f.told(1, 1000)
+	fx.read(t)
+	f.onRead = func() {
+		closed := s.PullRequest
+		closed.State, closed.ClosedAt, closed.BaseRepoID = model.PullClosed, 1000, f.repoID
+		fx.hooked(&closed)
+	}
+	fx.after(t, 0)
+	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
+}
+
+// TestReviewsMissed: after webhooks of reviews that did not come all that was
+// read before them is read again, once.
+func TestReviewsMissed(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	f.told(1, 1000)
+	fx.read(t)
+	fx.after(t, 0)
+	fx.at = fx.at.Add(time.Hour)
+	fx.ReviewsMissed(fx.repo, fx.at.Add(-time.Minute))
+	fx.after(t, 0)
+	assert.Len(t, f.read, 2)
+	fx.at = fx.at.Add(time.Minute)
+	fx.ReviewsMissed(fx.repo, fx.at.Add(-2*time.Minute))
+	fx.after(t, 0)
+	assert.Len(t, f.read, 2)
+}
+
+// TestReviewPanics: a panic is a failure of the forge: they are due later.
+func TestReviewPanics(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	f.told(1, 1000)
+	f.broken = true
+	fx.read(t)
+	sync := fx.after(t, 0)
+	assert.Contains(t, sync.Error, "a bug")
+	assert.Greater(t, sync.DueAt, fx.at.Unix())
+}
+
+// TestSweepReviews: reads that wait to be tried again leave the others their
+// place.
+func TestSweepReviews(t *testing.T) {
+	fx, _ := newReviewFixture(t)
+	for id := range int64(queued) {
+		_, err := fx.queue(t).Enqueue(ReviewJobKind, fmt.Sprint(1000+id), payload{RepoID: 1000 + id}, time.Hour)
+		require.NoError(t, err)
+	}
+	require.NoError(t, fx.store.PullReviewAsk(fx.repo.ID, fx.at.Unix()))
+	fx.sweepReviews()
+	stored, err := fx.store.JobsOfKind(ReviewJobKind)
+	require.NoError(t, err)
+	assert.Len(t, stored, queued+1)
+}
+
+// TestReviewsAreStale: what changed and was not read for long is told as stale,
+// and all when the forge fails for as long.
+func TestReviewsAreStale(t *testing.T) {
+	now := time.Unix(100_000, 0)
+	old := now.Add(-StaleAfter).Unix()
+	read := &model.PullReviewSync{Asks: 1}
+	fine := model.Pull{State: model.PullOpen, ForgeUpdatedAt: 5, ReviewOf: 5, ReviewReadAt: old, SyncedAt: old}
+	unread := fine
+	unread.ForgeUpdatedAt = 6
+	asked := fine
+	asked.ReviewAskedAt = old
+	lately := unread
+	lately.SyncedAt = old + 1
+	assert.False(t, ReviewsAreStale(read, &fine, now))
+	assert.True(t, ReviewsAreStale(read, &unread, now))
+	assert.True(t, ReviewsAreStale(read, &asked, now))
+	assert.False(t, ReviewsAreStale(read, &lately, now))
+	assert.False(t, ReviewsAreStale(&model.PullReviewSync{}, &unread, now), "of a forge that does not tell them")
+	assert.True(t, ReviewsAreStale(&model.PullReviewSync{Asks: 1, ErrorAt: old}, &fine, now))
 }
 
 // TestManyReviews: more than one read asks for are read in turns.
@@ -367,7 +553,7 @@ func TestManyReviews(t *testing.T) {
 func TestHookEvents(t *testing.T) {
 	fx, f := newReviewFixture(t)
 	fx.UpdateHooks("https://ci.example")
-	f.hookErr = errors.New("no admin")
+	f.hookErr = fmt.Errorf("no admin: %w", forge_types.ErrHookForbidden)
 	s := f.told(1, 1000)
 	s.Threads = []forge_types.PullThread{{ID: "t1", Total: 1, Comments: []forge_types.PullComment{{Author: user("bert"), At: 600}}}}
 	fx.read(t)
@@ -379,13 +565,45 @@ func TestHookEvents(t *testing.T) {
 	assert.Equal(t, 1, f.hooks)
 
 	f.hookErr = nil
-	fx.after(t, hookRetry)
+	fx.after(t, hookEvery)
 	assert.Equal(t, 2, f.hooks)
 	reads := len(f.read)
 	fx.after(t, threadsEvery)
 	assert.Len(t, f.read, reads)
-	fx.after(t, 2*hookRetry)
 	assert.Equal(t, 2, f.hooks)
+
+	f.events = "reviews,more"
+	fx.after(t, mergesEvery)
+	assert.Equal(t, 3, f.hooks, "the server takes other events now")
+	f.hookErr = fmt.Errorf("gone: %w", forge_types.ErrHookNotFound)
+	sync = fx.after(t, hookEvery)
+	assert.Equal(t, 4, f.hooks, "looked at once a day")
+	assert.Empty(t, sync.HookEvents)
+}
+
+// TestHookEventsFail: a failure that passes has the webhook looked at again
+// within minutes; one of the limit of the token is kept for all of its calls.
+func TestHookEventsFail(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	fx.UpdateHooks("https://ci.example")
+	f.hookErr = errDown
+	f.told(1, 1000)
+	fx.read(t)
+	fx.after(t, 0)
+	fx.after(t, mergeSettle)
+	assert.Equal(t, 1, f.hooks)
+	f.hookErr = &forge_types.RateLimitError{Reset: fx.at.Add(40 * time.Minute)}
+	fx.after(t, hookRetry)
+	assert.Equal(t, 2, f.hooks)
+	limit, err := fx.store.PullLimit(fx.repo.UserID)
+	require.NoError(t, err)
+	assert.Equal(t, fx.at.Add(35*time.Minute).Unix(), limit.Until)
+	fx.after(t, 2*hookRetry)
+	assert.Equal(t, 2, f.hooks, "not before the limit is reset")
+	f.hookErr = nil
+	sync := fx.after(t, 40*time.Minute)
+	assert.Equal(t, 3, f.hooks)
+	assert.Equal(t, "reviews", sync.HookEvents)
 }
 
 // TestAutomationLearned: a login found to report for CI in one pull request
@@ -402,6 +620,45 @@ func TestAutomationLearned(t *testing.T) {
 	assert.Equal(t, []string{"carl"}, sync.Automation)
 	fx.after(t, time.Second)
 	assert.Empty(t, fx.pull(t, 1).Reviewers)
+}
+
+// TestAutomationLearnedAtOnce: also in those of the same read, whatever their
+// order.
+func TestAutomationLearnedAtOnce(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	const plain = 10
+	for n := range int64(plain) {
+		f.told(n+1, 1000).Events = []forge_types.PullEvent{{Kind: forge_types.PullEventComment, At: 600, Actor: user("carl"), Body: "plain", Maintainer: true}}
+	}
+	f.told(plain+1, 1000).Events = []forge_types.PullEvent{{Kind: forge_types.PullEventComment, At: 600, Actor: user("carl"), Body: "<!-- ci-report -->\nCI"}}
+	fx.read(t)
+	fx.after(t, 0)
+	require.Len(t, f.read, 1)
+	for n := range int64(plain) {
+		assert.Empty(t, fx.pull(t, n+1).Reviewers)
+	}
+}
+
+// TestBehindThroughBasePush: one that is behind its base stays so through a push
+// to it until it is known not to be.
+func TestBehindThroughBasePush(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	s := f.told(1, 1000)
+	ready := s.PullMerge
+	s.MergeState = model.PullMergeStateBehind
+	fx.read(t)
+	fx.after(t, 0)
+	since := fx.pull(t, 1).BehindSince
+	require.NotZero(t, since)
+	fx.at = fx.at.Add(time.Minute)
+	fx.BasePushed(fx.repo, "main")
+	row := fx.pull(t, 1)
+	assert.Equal(t, []any{model.PullMergeStateUnknown, since}, []any{row.MergeState, row.BehindSince})
+	fx.after(t, mergeSettle)
+	assert.Equal(t, since, fx.pull(t, 1).BehindSince)
+	s.PullMerge = ready
+	fx.after(t, mergesEvery)
+	assert.Zero(t, fx.pull(t, 1).BehindSince)
 }
 
 // TestReviewsOfOtherForges: a forge that does not tell of reviews is asked

@@ -135,10 +135,10 @@ func (o *OpenPulls) Review(repoID, number int64, review forge_types.PullSnapshot
 
 // PullSnapshots tells the reviews of the open pull requests of the repo with
 // the numbers (forge.PullSnapshotter).
-func (o *OpenPulls) PullSnapshots(_ context.Context, _ *model.User, r *model.Repo, numbers []int64) ([]*forge_types.PullSnapshot, forge_types.CallBudget, error) {
+func (o *OpenPulls) PullSnapshots(_ context.Context, _ *model.User, r *model.Repo, numbers []int64) (*forge_types.PullSnapshots, forge_types.CallBudget, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	var told []*forge_types.PullSnapshot
+	told := new(forge_types.PullSnapshots)
 	for _, pr := range o.pulls[r.ID] {
 		number, err := strconv.ParseInt(string(pr.Index), 10, 64)
 		if err != nil || !slices.Contains(numbers, number) {
@@ -146,7 +146,14 @@ func (o *OpenPulls) PullSnapshots(_ context.Context, _ *model.User, r *model.Rep
 		}
 		s := o.snapshot(r.ID, number)
 		s.PullRequest = forge_types.PullRequest{PullRequest: *pr, State: model.PullOpen, BaseRepoID: r.ForgeRemoteID}
-		told = append(told, &s)
+		told.Told = append(told.Told, &s)
+	}
+	for number, ended := range o.ended[r.ID] {
+		if slices.Contains(numbers, number) {
+			s := o.snapshot(r.ID, number)
+			s.PullRequest = *ended
+			told.Told = append(told.Told, &s)
+		}
 	}
 	return told, forge_types.CallBudget{}, nil
 }

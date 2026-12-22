@@ -38,6 +38,24 @@ type PullSnapshot struct {
 	Threads []PullThread
 }
 
+// PullSnapshots are the pull requests asked for by their numbers.
+type PullSnapshots struct {
+	Told []*PullSnapshot
+	// Missing are those the forge answered it does not have.
+	Missing []int64
+	// Failed is why the forge failed to tell of one, by its number. That is of
+	// this one alone: the others are told.
+	Failed map[int64]error
+}
+
+// Fail notes why the forge failed to tell of the one with the number.
+func (s *PullSnapshots) Fail(number int64, err error) {
+	if s.Failed == nil {
+		s.Failed = make(map[int64]error)
+	}
+	s.Failed[number] = err
+}
+
 // PullMerge is whether a pull request merges into its base.
 type PullMerge struct {
 	// Mergeable is unknown while the forge computes it, as it does once asked.
@@ -113,7 +131,7 @@ type PullThread struct {
 	Resolved   bool
 	ResolvedBy string
 	// Total counts its comments; Comments are the first and the last of them,
-	// the oldest first, none that is not published.
+	// the oldest first, none that is not published: the first is who began it.
 	Total    int
 	Comments []PullComment
 }

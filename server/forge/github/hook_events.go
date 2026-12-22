@@ -16,6 +16,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -39,6 +40,13 @@ var hookEvents = []string{
 	"deployment",
 }
 
+// reviewEvents are those of them that only tell the review of a pull request
+// changed.
+var reviewEvents = []string{hookReview, hookReviewComment, hookReviewThread, hookIssueComment}
+
+// HookEvents names the events of hookEvents (forge.HookUpdater).
+func (c *client) HookEvents() string { return strings.Join(hookEvents, ",") }
+
 // hookPath ends the URL of the server's webhook.
 const hookPath = "/api/hook"
 
@@ -53,8 +61,8 @@ func (c *client) EnsureHookEvents(ctx context.Context, u *model.User, r *model.R
 	hook, err := findHook(ctx, client, r, link)
 	switch {
 	case err != nil:
-		return nil, rateLimited(nil, err)
-	case hook == nil || !isServerHook(hook):
+		return nil, forbidden(rateLimited(nil, err))
+	case hook == nil:
 		return nil, forge_types.ErrHookNotFound
 	case slices.Contains(hook.Events, "*"):
 		return nil, nil
@@ -74,9 +82,22 @@ func (c *client) EnsureHookEvents(ctx context.Context, u *model.User, r *model.R
 		return nil, err
 	}
 	if resp, err := client.Do(req, nil); err != nil {
-		return nil, rateLimited(resp, err)
+		return nil, forbidden(rateLimited(resp, err))
 	}
 	return missing, nil
+}
+
+// forbidden is err as types.ErrHookForbidden when GitHub answered that the user
+// may not: it tells who may not read a webhook that there is none.
+func forbidden(err error) error {
+	if errors.Is(err, forge_types.ErrRateLimited) {
+		return err
+	}
+	if e, ok := errors.AsType[*github.ErrorResponse](err); ok && e.Response != nil &&
+		(e.Response.StatusCode == http.StatusForbidden || e.Response.StatusCode == http.StatusNotFound) {
+		return fmt.Errorf("%w: %w", forge_types.ErrHookForbidden, err)
+	}
+	return err
 }
 
 // isServerHook tells whether a webhook to the host of the server is to its

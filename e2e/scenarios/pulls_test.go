@@ -133,7 +133,7 @@ func TestPullReviews(t *testing.T) {
 	require.Less(t, status, 300)
 	eventually(func(c *assert.CollectT, p view.PullView) {
 		assert.Equal(c, []view.PullReviewer{{Login: "bert", State: "approved", ReviewedAt: view.TimeAt(200)}}, p.Reviewers)
-		assert.Equal(c, 1, p.ThreadsOpen)
+		assert.Equal(c, new(1), p.ThreadsOpen)
 	})
 }
 

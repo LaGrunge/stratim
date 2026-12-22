@@ -893,6 +893,78 @@ func (_c *MockPullStore_PullReviewLimitSave_Call) RunAndReturn(run func(limit *m
 	return _c
 }
 
+// PullReviewReread provides a mock function for the type MockPullStore
+func (_mock *MockPullStore) PullReviewReread(repoID int64, at int64, due int64) (bool, error) {
+	ret := _mock.Called(repoID, at, due)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullReviewReread")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64) (bool, error)); ok {
+		return returnFunc(repoID, at, due)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64) bool); ok {
+		r0 = returnFunc(repoID, at, due)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, int64, int64) error); ok {
+		r1 = returnFunc(repoID, at, due)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPullStore_PullReviewReread_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullReviewReread'
+type MockPullStore_PullReviewReread_Call struct {
+	*mock.Call
+}
+
+// PullReviewReread is a helper method to define mock.On call
+//   - repoID int64
+//   - at int64
+//   - due int64
+func (_e *MockPullStore_Expecter) PullReviewReread(repoID any, at any, due any) *MockPullStore_PullReviewReread_Call {
+	return &MockPullStore_PullReviewReread_Call{Call: _e.mock.On("PullReviewReread", repoID, at, due)}
+}
+
+func (_c *MockPullStore_PullReviewReread_Call) Run(run func(repoID int64, at int64, due int64)) *MockPullStore_PullReviewReread_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPullStore_PullReviewReread_Call) Return(b bool, err error) *MockPullStore_PullReviewReread_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockPullStore_PullReviewReread_Call) RunAndReturn(run func(repoID int64, at int64, due int64) (bool, error)) *MockPullStore_PullReviewReread_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullReviewSync provides a mock function for the type MockPullStore
 func (_mock *MockPullStore) PullReviewSync(repoID int64) (*model.PullReviewSync, error) {
 	ret := _mock.Called(repoID)
@@ -1693,6 +1765,74 @@ func (_c *MockPullStore_PullsBasePushed_Call) Return(n int64, err error) *MockPu
 }
 
 func (_c *MockPullStore_PullsBasePushed_Call) RunAndReturn(run func(repo *model.Repo, branch string, at int64) (int64, error)) *MockPullStore_PullsBasePushed_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullsEndedUnread provides a mock function for the type MockPullStore
+func (_mock *MockPullStore) PullsEndedUnread(repoID int64, since int64) ([]*model.Pull, error) {
+	ret := _mock.Called(repoID, since)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullsEndedUnread")
+	}
+
+	var r0 []*model.Pull
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) ([]*model.Pull, error)); ok {
+		return returnFunc(repoID, since)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) []*model.Pull); ok {
+		r0 = returnFunc(repoID, since)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, int64) error); ok {
+		r1 = returnFunc(repoID, since)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPullStore_PullsEndedUnread_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullsEndedUnread'
+type MockPullStore_PullsEndedUnread_Call struct {
+	*mock.Call
+}
+
+// PullsEndedUnread is a helper method to define mock.On call
+//   - repoID int64
+//   - since int64
+func (_e *MockPullStore_Expecter) PullsEndedUnread(repoID any, since any) *MockPullStore_PullsEndedUnread_Call {
+	return &MockPullStore_PullsEndedUnread_Call{Call: _e.mock.On("PullsEndedUnread", repoID, since)}
+}
+
+func (_c *MockPullStore_PullsEndedUnread_Call) Run(run func(repoID int64, since int64)) *MockPullStore_PullsEndedUnread_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPullStore_PullsEndedUnread_Call) Return(pulls []*model.Pull, err error) *MockPullStore_PullsEndedUnread_Call {
+	_c.Call.Return(pulls, err)
+	return _c
+}
+
+func (_c *MockPullStore_PullsEndedUnread_Call) RunAndReturn(run func(repoID int64, since int64) ([]*model.Pull, error)) *MockPullStore_PullsEndedUnread_Call {
 	_c.Call.Return(run)
 	return _c
 }

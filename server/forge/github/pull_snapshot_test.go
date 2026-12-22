@@ -74,8 +74,11 @@ func TestPullSnapshots(t *testing.T) {
 		_, _ = w.Write(recorded)
 	})
 
-	told, budget, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{412, 413, 414})
-	require.NoError(t, err, "one that is not there and a reviewer not told are no errors")
+	answer, budget, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{412, 413, 414})
+	require.NoError(t, err)
+	assert.Empty(t, answer.Failed, "a reviewer not told is no error")
+	assert.Equal(t, []int64{414}, answer.Missing)
+	told := answer.Told
 	assert.Equal(t, forge_types.CallBudget{Limit: 5000, Left: 4321, Reset: time.Date(2026, 12, 20, 17, 0, 0, 0, time.UTC), Calls: 1}, budget)
 	require.Len(t, told, 2)
 
@@ -165,8 +168,9 @@ func TestPullSnapshotsPages(t *testing.T) {
 			fmt.Fprint(w, `{"data":{"repository":{"pullRequest":{"timelineItems":{"pageInfo":{`+more[cursor]+`}}}}}`)
 		}
 	})
-	told, budget, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1})
+	answer, budget, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1})
 	require.NoError(t, err)
+	told := answer.Told
 	require.Len(t, told, 1)
 	assert.EqualValues(t, 4, budget.Calls)
 	require.Len(t, told[0].Threads, 2)
@@ -196,7 +200,7 @@ func TestPullSnapshotsTooHeavy(t *testing.T) {
 	})
 	told, _, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1, 2, 3, 4, 5, 6, 7, 8})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"1", "2", "3", "4", "5", "6", "7", "8"}, numbersOf(told))
+	assert.Equal(t, []string{"1", "2", "3", "4", "5", "6", "7", "8"}, numbersOf(told.Told))
 	assert.Equal(t, 7, asked)
 
 	asked = 0
@@ -206,7 +210,97 @@ func TestPullSnapshotsTooHeavy(t *testing.T) {
 	})
 	_, _, err = down.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1, 2, 3, 4, 5, 6, 7, 8})
 	require.ErrorIs(t, err, errTooHeavy)
-	assert.Equal(t, 4, asked, "GitHub that is down is not asked for each")
+	assert.Equal(t, 5, asked, "GitHub that is down is not asked for each")
+}
+
+// TestPullSnapshotsOneFails: what GitHub fails to tell of one pull request, or
+// gives up on, is a failure of that one, and only what it says is not there is.
+func TestPullSnapshotsOneFails(t *testing.T) {
+	for name, test := range map[string]struct {
+		bad    func(http.ResponseWriter)
+		failed error
+	}{
+		"too heavy by itself": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) }, errTooHeavy},
+		"cut off": {func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"data":{"repository":{"databaseId":77},"pulls":{"p1":null}},"errors":[{"type":"RESOURCE_LIMITS_EXCEEDED","message":"Resource limits for this query exceeded."}]}`)
+		}, errTooHeavy},
+		"with no word why": {func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"data":{"repository":{"databaseId":77},"pulls":{"p1":null}},"errors":[{"message":"Something went wrong"}]}`)
+		}, errTooHeavy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := graphServer(t, func(w http.ResponseWriter, q graphQuery) {
+				if strings.Contains(q.Query, "p1:") {
+					test.bad(w)
+					return
+				}
+				var pulls []string
+				for n := int64(2); n <= 12; n++ {
+					if strings.Contains(q.Query, fmt.Sprintf("p%d:", n)) {
+						pulls = append(pulls, snapshotJSON(n))
+					}
+				}
+				fmt.Fprintf(w, `{"data":{"repository":{"databaseId":77},"pulls":{%s}}}`, strings.Join(pulls, ","))
+			})
+			answer, _, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+			require.NoError(t, err)
+			assert.Len(t, answer.Told, 11, "the others are told, also of the next query")
+			assert.Empty(t, answer.Missing)
+			require.Len(t, answer.Failed, 1)
+			assert.ErrorIs(t, answer.Failed[1], test.failed)
+		})
+	}
+
+	c := graphServer(t, func(w http.ResponseWriter, _ graphQuery) {
+		_, _ = io.WriteString(w, `{"data":{"repository":{"databaseId":77},"pulls":{`+snapshotJSON(1)+`}}}`)
+	})
+	answer, _, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1, 2})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, numbersOf(answer.Told))
+	assert.Empty(t, answer.Missing, "GitHub did not say that it is not there")
+	assert.Contains(t, answer.Failed, int64(2))
+}
+
+// TestPullSnapshotsRestFails: one whose next page is too heavy fails alone.
+func TestPullSnapshotsRestFails(t *testing.T) {
+	c := graphServer(t, func(w http.ResponseWriter, q graphQuery) {
+		if !strings.Contains(q.Query, "p1:") {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"repository":{"databaseId":77},"pulls":{"p1":{"number":1,"state":"OPEN","timelineItems":{"nodes":[]},
+"reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"t1"},"nodes":[]}},`+snapshotJSON(2)+`}}}`)
+	})
+	answer, _, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1, 2})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"2"}, numbersOf(answer.Told))
+	assert.ErrorIs(t, answer.Failed[1], errTooHeavy)
+}
+
+// TestPullSnapshotsLongThread: who began a thread is told of one with more
+// comments than are read at once.
+func TestPullSnapshotsLongThread(t *testing.T) {
+	last := make([]string, threadComments)
+	for i := range last {
+		last[i] = `{"author":{"__typename":"User","login":"late"},"publishedAt":"2026-12-20T10:00:00Z","url":"late"}`
+	}
+	c := graphServer(t, func(w http.ResponseWriter, q graphQuery) {
+		if strings.Contains(q.Query, "nodes(ids:") {
+			assert.Equal(t, map[string]any{"ids": []any{"LONG"}}, q.Variables)
+			_, _ = io.WriteString(w, `{"data":{"nodes":[{"id":"LONG","comments":{"nodes":[{"author":{"__typename":"User","login":"root"},"publishedAt":"2026-12-19T10:00:00Z","url":"first"}]}}]}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"data":{"repository":{"databaseId":77},"pulls":{"p1":{"number":1,"state":"OPEN","timelineItems":{"nodes":[]},
+"reviewThreads":{"nodes":[{"id":"LONG","comments":{"totalCount":51,"nodes":[%s]}},{"id":"SHORT","comments":{"totalCount":1,"nodes":[%s]}}]}}}}}`,
+			strings.Join(last, ","), last[0])
+	})
+	answer, budget, err := c.PullSnapshots(t.Context(), graphUserModel, graphRepoModel, []int64{1})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, budget.Calls)
+	require.Len(t, answer.Told, 1)
+	threads := answer.Told[0].Threads
+	require.Len(t, threads, 2)
+	assert.Equal(t, []any{"root", "first", 51, 51}, []any{threads[0].Comments[0].Author.Login, threads[0].URL, threads[0].Total, len(threads[0].Comments)})
 }
 
 func TestPullSnapshotsErrors(t *testing.T) {
@@ -218,14 +312,14 @@ func TestPullSnapshotsErrors(t *testing.T) {
 	}
 	for name, test := range map[string]struct {
 		answer func(http.ResponseWriter)
-		check  func(*testing.T, []*forge_types.PullSnapshot, error)
+		check  func(*testing.T, *forge_types.PullSnapshots, error)
 	}{
 		"the limit, told with a 200": {
 			func(w http.ResponseWriter) {
 				limited(w)
 				_, _ = io.WriteString(w, `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`)
 			},
-			func(t *testing.T, _ []*forge_types.PullSnapshot, err error) {
+			func(t *testing.T, _ *forge_types.PullSnapshots, err error) {
 				require.ErrorIs(t, err, forge_types.ErrRateLimited)
 				var limit *forge_types.RateLimitError
 				require.ErrorAs(t, err, &limit)
@@ -238,7 +332,7 @@ func TestPullSnapshotsErrors(t *testing.T) {
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = io.WriteString(w, `{"message":"You have exceeded a secondary rate limit","documentation_url":"https://docs.github.com/#secondary-rate-limits"}`)
 			},
-			func(t *testing.T, _ []*forge_types.PullSnapshot, err error) {
+			func(t *testing.T, _ *forge_types.PullSnapshots, err error) {
 				require.ErrorIs(t, err, forge_types.ErrRateLimited)
 			},
 		},
@@ -246,7 +340,7 @@ func TestPullSnapshotsErrors(t *testing.T) {
 			func(w http.ResponseWriter) {
 				_, _ = io.WriteString(w, `{"data":{"repository":null,"pulls":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"no"}]}`)
 			},
-			func(t *testing.T, _ []*forge_types.PullSnapshot, err error) {
+			func(t *testing.T, _ *forge_types.PullSnapshots, err error) {
 				require.ErrorIs(t, err, forge_types.ErrRepoNotFound)
 			},
 		},
@@ -255,14 +349,15 @@ func TestPullSnapshotsErrors(t *testing.T) {
 				_, _ = io.WriteString(w, `{"data":{"repository":{"databaseId":77},"pulls":{`+snapshotJSON(1)+`,"p2":{"number":2,"reviewThreads":null}}},
 "errors":[{"type":"INTERNAL","path":["pulls","p2","reviewThreads"],"message":"something went wrong"}]}`)
 			},
-			func(t *testing.T, told []*forge_types.PullSnapshot, err error) {
-				require.ErrorContains(t, err, "pull request 2")
-				assert.Equal(t, []string{"1"}, numbersOf(told), "what misses a part is not told, the other is")
+			func(t *testing.T, told *forge_types.PullSnapshots, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"1"}, numbersOf(told.Told), "what misses a part is not told, the other is")
+				assert.ErrorContains(t, told.Failed[2], "something went wrong")
 			},
 		},
 		"no data": {
 			func(w http.ResponseWriter) { _, _ = io.WriteString(w, `{}`) },
-			func(t *testing.T, _ []*forge_types.PullSnapshot, err error) { require.Error(t, err) },
+			func(t *testing.T, _ *forge_types.PullSnapshots, err error) { require.Error(t, err) },
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -298,6 +393,34 @@ func TestPullMerges(t *testing.T) {
 	require.ErrorIs(t, err, forge_types.ErrRepoNotFound)
 }
 
+// TestPullMergesOneFails: what GitHub fails to tell of one leaves the others,
+// and a page too heavy is asked for in smaller ones.
+func TestPullMergesOneFails(t *testing.T) {
+	var first []any
+	c := graphServer(t, func(w http.ResponseWriter, q graphQuery) {
+		first = append(first, q.Variables["first"])
+		if len(first) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"repository":{"databaseId":77,"pullRequests":{"nodes":[
+{"number":1,"headRefOid":"a","mergeable":"MERGEABLE","mergeStateStatus":null,"baseRef":{"id":"x"}},null,
+{"number":3,"headRefOid":"c","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","baseRef":{"id":"x"}}]}}},
+"errors":[{"type":"INTERNAL","path":["repository","pullRequests","nodes",0,"mergeStateStatus"],"message":"no"},{"path":["repository","pullRequests","nodes",1],"message":"no"}]}`)
+	})
+	told, _, err := c.PullMerges(t.Context(), graphUserModel, graphRepoModel)
+	require.NoError(t, err)
+	require.Len(t, told, 1)
+	assert.EqualValues(t, 3, told[0].Number)
+	assert.Equal(t, []any{100.0, 50.0}, first)
+
+	c = graphServer(t, func(w http.ResponseWriter, _ graphQuery) {
+		_, _ = io.WriteString(w, `{"data":{"repository":{"databaseId":77,"pullRequests":null}},"errors":[{"type":"INTERNAL","path":["repository","pullRequests"],"message":"no"}]}`)
+	})
+	_, _, err = c.PullMerges(t.Context(), graphUserModel, graphRepoModel)
+	require.Error(t, err, "of all of them")
+}
+
 func TestGraphURL(t *testing.T) {
 	for api, want := range map[string]string{
 		defaultAPI:                           "https://api.github.com/graphql",
@@ -329,7 +452,12 @@ func TestEnsureHookEvents(t *testing.T) {
 		"one of all events":    {hook(server, `"*"`), 0, nil, nil, ""},
 		"none":                 {"", 0, nil, forge_types.ErrHookNotFound, ""},
 		"another of the host":  {hook(link+"/chat", old), 0, nil, forge_types.ErrHookNotFound, ""},
-		"without the right to": {hook(server, old), http.StatusNotFound, nil, errAny, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`},
+		"beside another of the host": {
+			strings.Replace(hook(link+"/chat", old), `"id":2`, `"id":1`, 1) + "," + hook(server, old), http.StatusOK, added, nil,
+			`{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`,
+		},
+		"not now":              {hook(server, old), http.StatusBadGateway, nil, errAny, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`},
+		"without the right to": {hook(server, old), http.StatusNotFound, nil, forge_types.ErrHookForbidden, `{"add_events":["pull_request_review_comment","pull_request_review_thread","issue_comment"]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sent := ""
@@ -353,6 +481,7 @@ func TestEnsureHookEvents(t *testing.T) {
 				require.NoError(t, err)
 			case errors.Is(test.err, errAny):
 				require.Error(t, err)
+				assert.NotErrorIs(t, err, forge_types.ErrHookForbidden)
 			default:
 				require.ErrorIs(t, err, test.err)
 			}

@@ -119,15 +119,13 @@ func shown(was, is *model.Pull) bool {
 			s.HeadStatus = ""
 		}
 		// each push to a base resets whether those into it merge: only a mark of it
-		// is seen, a conflict staying through that (ConflictSince)
-		s.Mergeable = ""
-		if s.MergeState != model.PullMergeStateBehind {
-			s.MergeState = ""
-		}
+		// is seen, which stays through that (ConflictSince, BehindSince)
+		s.Mergeable, s.MergeState = "", ""
 		s.HeadPushedAt, s.MergeResetAt, s.BaseGoneSince = 0, 0, 0
 		s.AuthorBot, s.ReadySince, s.WithdrawnAt, s.Threads = false, 0, 0, 0
 		// that it was read is seen once: before, nothing is told of its review
 		s.ReviewOf, s.ReviewReadAt, s.ReviewAskedAt = min(s.ReviewOf, 1), 0, 0
+		s.ReviewFailedAt, s.ReviewRetryAt = 0, 0
 		s.Reviewers = nil
 		for _, r := range p.Reviewers {
 			s.Reviewers = append(s.Reviewers, model.PullReviewer{
@@ -222,6 +220,10 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 			*at, changed = told, true
 		}
 		if row.State != told.State {
+			if row.Rev != 0 && told.State != model.PullOpen {
+				// its last review may have come right before
+				row.ReviewAskedAt = now.Unix()
+			}
 			row.State, changed = told.State, true
 		}
 		text(&row.Title, told.Title, told.Partial)
@@ -259,13 +261,10 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 }
 
 // unmergeable makes it unknown whether the row merges, as after a push to its
-// head or its base at now: what is told of it from before then says nothing. It
-// tells whether that is new.
-func unmergeable(row *model.Pull, now time.Time) bool {
-	was := *row
+// head or its base at now: what is told of it from before then says nothing.
+func unmergeable(row *model.Pull, now time.Time) {
 	row.Mergeable, row.MergeState = model.PullMergeableUnknown, model.PullMergeStateUnknown
 	row.MergeResetAt = now.Unix()
-	return was.Mergeable != row.Mergeable || was.MergeState != row.MergeState || was.MergeResetAt != row.MergeResetAt
 }
 
 // unlisted is the change of an open row the last list left out: listed or

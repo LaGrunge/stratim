@@ -68,6 +68,9 @@ func TestPullApplyReview(t *testing.T) {
 	apply([]*model.PullThread{}, true)
 	assert.Empty(t, ids())
 
+	apply([]*model.PullThread{{ForgeID: "PRRT_kwDOABCD1M5abcdZ"}, {ForgeID: "PRRT_kwDOABCD1M5abcdz"}}, true)
+	assert.Equal(t, []string{"PRRT_kwDOABCD1M5abcdZ", "PRRT_kwDOABCD1M5abcdz"}, ids(), "ids that differ by case")
+
 	is := apply([]*model.PullThread{{ForgeID: "t1"}}, true)
 	deleted, err := store.PullDelete(repo, is, 0)
 	require.NoError(t, err)
@@ -116,6 +119,51 @@ func TestPullReviewSync(t *testing.T) {
 	require.NoError(t, store.PullReviewAsk(repo.ID, 180))
 	assert.Empty(t, due(299), "the forge failed")
 	assert.Equal(t, []int64{repo.ID}, due(300))
+}
+
+// TestPullReviewReread: all reviews are read again of what was read before then,
+// once for each time, also asked for while they are read.
+func TestPullReviewReread(t *testing.T) {
+	store, repo := newPullStore(t)
+	reread := func(at, due int64) bool {
+		asked, err := store.PullReviewReread(repo.ID, at, due)
+		require.NoError(t, err)
+		return asked
+	}
+	assert.False(t, reread(50, 60), "they are not read")
+	require.NoError(t, store.PullReviewAsk(repo.ID, 100))
+	read, err := store.PullReviewSync(repo.ID)
+	require.NoError(t, err)
+	assert.True(t, reread(110, 120))
+	assert.False(t, reread(110, 130))
+	read.DueAt = 500
+	require.NoError(t, store.PullReviewSyncSave(repo, read, 140))
+	sync, err := store.PullReviewSync(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{110, 140}, []int64{sync.RereadAt, sync.DueAt})
+}
+
+func TestPullsEndedUnread(t *testing.T) {
+	store, repo := newPullStore(t)
+	for number, row := range []model.Pull{
+		{State: model.PullOpen, ReviewAskedAt: 50},
+		{State: model.PullMerged, ReviewAskedAt: 50, ReviewReadAt: 40},
+		{State: model.PullClosed, ReviewAskedAt: 50, ReviewReadAt: 50},
+		{State: model.PullClosed, ReviewAskedAt: 50, ReviewReadAt: 51},
+		{State: model.PullClosed, ReviewAskedAt: 9},
+		{State: model.PullClosed},
+	} {
+		row.Number = int64(number + 1)
+		_, err := savePull(store, repo, &row, 0)
+		require.NoError(t, err)
+	}
+	rows, err := store.PullsEndedUnread(repo.ID, 10)
+	require.NoError(t, err)
+	var numbers []int64
+	for _, row := range rows {
+		numbers = append(numbers, row.Number)
+	}
+	assert.Equal(t, []int64{2, 3}, numbers)
 }
 
 // TestPullReviewLimit: the limit of the calls that tell of reviews and that of

@@ -546,6 +546,14 @@ type PullStore interface {
 	// PullReviewAsk has the reviews of the repo read at due (unix seconds) at
 	// the latest, or, after a read that failed, when they are to be then.
 	PullReviewAsk(repoID, due int64) error
+	// PullReviewReread is PullReviewAsk of all that were read before at (unix
+	// seconds), once for each at: nothing when it was asked for already, or
+	// their reviews are not read.
+	PullReviewReread(repoID, at, due int64) (bool, error)
+	// PullsEndedUnread gives the pull requests of the repo that are not open
+	// whose review changed since it was read, as they were told to after since
+	// (unix seconds).
+	PullsEndedUnread(repoID, since int64) ([]*model.Pull, error)
 	// PullReviewSyncSave stores how a read of the reviews of the repo went.
 	// Asked for since sync was read, they are due at once, but for a read that
 	// failed.

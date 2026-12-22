@@ -43,10 +43,11 @@ type PullReviewer struct {
 // seconds.
 type PullThread struct {
 	ID     int64 `xorm:"pk autoincr 'id'"`
-	RepoID int64 `xorm:"NOT NULL UNIQUE(pull_thread) 'repo_id'"`
-	Number int64 `xorm:"NOT NULL UNIQUE(pull_thread) 'number'"`
-	// ForgeID is the forge's id of it.
-	ForgeID string `xorm:"NOT NULL VARCHAR(190) UNIQUE(pull_thread) 'forge_id'"`
+	RepoID int64 `xorm:"NOT NULL INDEX(pull_thread) 'repo_id'"`
+	Number int64 `xorm:"NOT NULL INDEX(pull_thread) 'number'"`
+	// ForgeID is the forge's id of it. Not to be a key: ids may differ only by
+	// case, which MariaDB compares as equal.
+	ForgeID string `xorm:"NOT NULL VARCHAR(255) 'forge_id'"`
 	// Path and Line are what it is about; Line is 0 for a file, or once the
 	// code is gone.
 	Path string `xorm:"TEXT 'path'"`
@@ -86,15 +87,16 @@ type PullReviewSync struct {
 	// when the reads began to.
 	Error   string `xorm:"TEXT 'error'"`
 	ErrorAt int64  `xorm:"NOT NULL DEFAULT 0 'error_at'"`
-	// HookEvents is the version of the events the webhook of the repo is known
-	// to tell of, 0 for none; HookTriedAt when it was last to be changed, and
-	// was not.
-	HookEvents  int   `xorm:"NOT NULL DEFAULT 0 'hook_events'"`
-	HookTriedAt int64 `xorm:"NOT NULL DEFAULT 0 'hook_tried_at'"`
-	// Automation are the logins of people whose token CI reports with; LearnedAt
-	// is when the last was found: what was read before is read again.
+	// HookEvents names the events the webhook of the repo was last seen to tell
+	// of, as forge.HookUpdater does, empty when it does not tell of all;
+	// HookCheckAt is when to look at it again.
+	HookEvents  string `xorm:"TEXT 'hook_events'"`
+	HookCheckAt int64  `xorm:"NOT NULL DEFAULT 0 'hook_check_at'"`
+	// Automation are the logins of people whose token CI reports with.
 	Automation []string `xorm:"json 'automation'"`
-	LearnedAt  int64    `xorm:"NOT NULL DEFAULT 0 'learned_at'"`
+	// RereadAt: what was read before then is read again, as when one of
+	// Automation was found since, or webhooks were missed.
+	RereadAt int64 `xorm:"NOT NULL DEFAULT 0 'reread_at'"`
 }
 
 // TableName returns the database table name for xorm.

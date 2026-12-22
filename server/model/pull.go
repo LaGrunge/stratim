@@ -67,8 +67,10 @@ type Pull struct {
 	MergeResetAt int64 `xorm:"NOT NULL DEFAULT 0 'merge_reset_at'"`
 	// ConflictSince is when it was first seen to conflict with its base, 0 once
 	// it is known not to: what is unknown leaves it. BaseGoneSince is when its
-	// base was first seen deleted, 0 when it is there.
+	// base was first seen deleted, 0 when it is there. BehindSince is as
+	// ConflictSince, of when it was first seen to need the commits of its base.
 	ConflictSince int64 `xorm:"NOT NULL DEFAULT 0 'conflict_since'"`
+	BehindSince   int64 `xorm:"NOT NULL DEFAULT 0 'behind_since'"`
 	BaseGoneSince int64 `xorm:"NOT NULL DEFAULT 0 'base_gone_since'"`
 	// HeadPipelineID is the newest pipeline of it on its head, 0 for none,
 	// HeadStatus its status and HeadFinishedAt when it finished, else started,
@@ -93,10 +95,14 @@ type Pull struct {
 	OpenThreads int            `xorm:"NOT NULL DEFAULT 0 'open_threads'"`
 	// ReviewOf is the ForgeUpdatedAt its review is of, 0 until it was read.
 	// ReviewReadAt is when the forge was asked for it, ReviewAskedAt when a
-	// webhook last told that it changed, by the server's clock.
+	// webhook last told that it changed, or it ended, by the server's clock.
 	ReviewOf      int64 `xorm:"NOT NULL DEFAULT 0 'review_of'"`
 	ReviewReadAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_read_at'"`
 	ReviewAskedAt int64 `xorm:"NOT NULL DEFAULT 0 'review_asked_at'"`
+	// ReviewFailedAt is since when the forge fails to tell its review, or that it
+	// has it, 0 when it does; it is not asked for before ReviewRetryAt then.
+	ReviewFailedAt int64 `xorm:"NOT NULL DEFAULT 0 'review_failed_at'"`
+	ReviewRetryAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_retry_at'"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
 	// UnlistedAt is, of one open that the last list of the open ones left

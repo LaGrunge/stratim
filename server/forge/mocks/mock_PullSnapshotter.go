@@ -129,24 +129,24 @@ func (_c *MockPullSnapshotter_PullMerges_Call) RunAndReturn(run func(ctx context
 }
 
 // PullSnapshots provides a mock function for the type MockPullSnapshotter
-func (_mock *MockPullSnapshotter) PullSnapshots(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) ([]*types.PullSnapshot, types.CallBudget, error) {
+func (_mock *MockPullSnapshotter) PullSnapshots(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) (*types.PullSnapshots, types.CallBudget, error) {
 	ret := _mock.Called(ctx, u, r, numbers)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PullSnapshots")
 	}
 
-	var r0 []*types.PullSnapshot
+	var r0 *types.PullSnapshots
 	var r1 types.CallBudget
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, []int64) ([]*types.PullSnapshot, types.CallBudget, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, []int64) (*types.PullSnapshots, types.CallBudget, error)); ok {
 		return returnFunc(ctx, u, r, numbers)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, []int64) []*types.PullSnapshot); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, []int64) *types.PullSnapshots); ok {
 		r0 = returnFunc(ctx, u, r, numbers)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*types.PullSnapshot)
+			r0 = ret.Get(0).(*types.PullSnapshots)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, *model.User, *model.Repo, []int64) types.CallBudget); ok {
@@ -204,12 +204,12 @@ func (_c *MockPullSnapshotter_PullSnapshots_Call) Run(run func(ctx context.Conte
 	return _c
 }
 
-func (_c *MockPullSnapshotter_PullSnapshots_Call) Return(pullSnapshots []*types.PullSnapshot, callBudget types.CallBudget, err error) *MockPullSnapshotter_PullSnapshots_Call {
+func (_c *MockPullSnapshotter_PullSnapshots_Call) Return(pullSnapshots *types.PullSnapshots, callBudget types.CallBudget, err error) *MockPullSnapshotter_PullSnapshots_Call {
 	_c.Call.Return(pullSnapshots, callBudget, err)
 	return _c
 }
 
-func (_c *MockPullSnapshotter_PullSnapshots_Call) RunAndReturn(run func(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) ([]*types.PullSnapshot, types.CallBudget, error)) *MockPullSnapshotter_PullSnapshots_Call {
+func (_c *MockPullSnapshotter_PullSnapshots_Call) RunAndReturn(run func(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) (*types.PullSnapshots, types.CallBudget, error)) *MockPullSnapshotter_PullSnapshots_Call {
 	_c.Call.Return(run)
 	return _c
 }

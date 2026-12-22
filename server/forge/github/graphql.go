@@ -36,9 +36,9 @@ import (
 // older ones do not tell without it.
 const mergeInfoPreview = "application/vnd.github.merge-info-preview+json, application/json"
 
-// errTooHeavy is a query GitHub did not answer in the time it allows one: half
-// of it may be answered.
-var errTooHeavy = errors.New("github: the query took too long")
+// errTooHeavy is a query GitHub did not answer whole, in the time or with the
+// resources it allows one: half of it may be answered.
+var errTooHeavy = errors.New("github: the query is too heavy")
 
 // graphRate is what each query asks of the limit of the token. GraphQL has one
 // of its own, in points. Asking is free.
@@ -56,6 +56,26 @@ func (e *graphError) at(field string) bool {
 	return slices.Contains(e.Path, any(field))
 }
 
+// is tells whether the error is of the field itself, not of a part of it.
+func (e *graphError) is(field string) bool {
+	return len(e.Path) > 0 && e.Path[len(e.Path)-1] == any(field)
+}
+
+// node is the place in its list of the node the error is of a part of.
+func (e *graphError) node() (int, bool) {
+	at := slices.Index(e.Path, any("nodes"))
+	if at < 0 || at+1 >= len(e.Path) {
+		return 0, false
+	}
+	i, ok := e.Path[at+1].(float64)
+	return int(i), ok
+}
+
+// tooHeavy tells whether GitHub gave up on the query.
+func (e *graphError) tooHeavy() bool {
+	return e.Type == "RESOURCE_LIMITS_EXCEEDED" || e.Type == "" && strings.Contains(e.Message, "timeout")
+}
+
 func (e *graphError) Error() string { return fmt.Sprintf("github: %s: %s", e.Type, e.Message) }
 
 // graph is one user's client of the GraphQL API.
@@ -63,8 +83,6 @@ type graph struct {
 	client *github.Client
 	url    string
 	budget forge_types.CallBudget
-	// failed are the errors of single parts of what was asked for.
-	failed []error
 }
 
 func (c *client) newGraph(ctx context.Context, token string) (*graph, error) {
@@ -77,7 +95,8 @@ func (c *client) newGraph(ctx context.Context, token string) (*graph, error) {
 }
 
 // query asks the query with the variables and decodes the data of the answer.
-// The errors are those of parts of it: the rest is told.
+// The errors are those of parts of it, each with its path: the rest is told. An
+// answer cut off somewhere, it does not tell where, is errTooHeavy.
 func (g *graph) query(ctx context.Context, query string, variables map[string]any, data any) ([]*graphError, error) {
 	req, err := g.client.NewRequest(ctx, http.MethodPost, g.url, map[string]any{"query": query, "variables": variables})
 	if err != nil {
@@ -110,10 +129,14 @@ func (g *graph) query(ctx context.Context, query string, variables map[string]an
 		if len(answer.Errors) == 0 {
 			return nil, errors.New("github: the answer to a query has no data")
 		}
-		if e := answer.Errors[0]; e.Type == "" && strings.Contains(e.Message, "timeout") {
+		if e := answer.Errors[0]; !e.tooHeavy() {
+			return nil, e
+		}
+	}
+	for _, e := range answer.Errors {
+		if e.tooHeavy() || len(e.Path) == 0 {
 			return nil, fmt.Errorf("%w: %w", errTooHeavy, e)
 		}
-		return nil, answer.Errors[0]
 	}
 	var rate struct {
 		RateLimit *struct {

@@ -39,14 +39,16 @@ type snapshot struct {
 }
 
 // write is the change of the row to the snapshot. It gives the threads to
-// keep in place of those kept, nil when they are the same, and the logins found
-// that CI reports with. False when the snapshot is of before the row.
-func (s *snapshot) write(row *model.Pull) (threads []*model.PullThread, learned []string, ok bool) {
+// keep in place of those kept, nil when they are the same. False when the
+// snapshot is of before the row.
+func (s *snapshot) write(row *model.Pull) (threads []*model.PullThread, ok bool) {
 	told := s.told
-	if told.UpdatedAt < row.ForgeUpdatedAt && s.now.Sub(time.Unix(row.SyncedAt, 0)) < askLag {
-		return nil, nil, false
+	if told.UpdatedAt < row.ForgeUpdatedAt && s.now.Sub(time.Unix(row.SyncedAt, 0)) < askLag || unproven(row, &told.PullRequest) {
+		return nil, false
 	}
+	asked := row.ReviewAskedAt
 	merge(&told.PullRequest, s.now)(row)
+	row.ReviewAskedAt = asked // that it ended asks for no other read than this
 
 	kept := make(map[string]*model.PullThread, len(s.threads))
 	for _, t := range s.threads {
@@ -92,8 +94,7 @@ func (s *snapshot) write(row *model.Pull) (threads []*model.PullThread, learned 
 		threads = append(threads, threadRow(row, t, thread))
 	}
 
-	var a Activity
-	a, learned = Fold(review, s.now)
+	a, _ := Fold(review, s.now)
 	row.AuthorBot = told.AuthorBot
 	row.LastPushAt, row.LastAuthorAt = a.LastPush, a.LastAuthor
 	row.ReadySince, row.WithdrawnAt = a.ReadySince, a.WithdrawnAt
@@ -111,16 +112,32 @@ func (s *snapshot) write(row *model.Pull) (threads []*model.PullThread, learned 
 			row.Reviewers = append(row.Reviewers, model.PullReviewer{Login: r.Login, Avatar: r.Avatar, Team: true, Requested: true})
 		}
 	}
-	mergeable(row, &told.PullMerge, s.began, s.now)
+	if row.State == model.PullOpen {
+		mergeable(row, &told.PullMerge, s.began, s.now)
+	}
 	// one of before the row all the same is taken for it, the forge late for long
 	row.ReviewOf = max(told.UpdatedAt, row.ForgeUpdatedAt)
-	row.ReviewReadAt = s.began.Unix()
+	row.ReviewReadAt, row.ReviewFailedAt, row.ReviewRetryAt = s.began.Unix(), 0, 0
 	if sameThreads(s.threads, threads) {
 		threads = nil
 	} else if threads == nil {
 		threads = []*model.PullThread{}
 	}
-	return threads, learned, true
+	return threads, true
+}
+
+// reporters are the logins the snapshots show CI to report with, besides those
+// known.
+func reporters(told []*forge_types.PullSnapshot, known []string) []string {
+	r := Review{Automation: known}
+	for _, t := range told {
+		for i := range t.Events {
+			if e := &t.Events[i]; e.Kind == forge_types.PullEventComment {
+				r.Events = append(r.Events, Event{Kind: EventComment, Actor: userOf(e.Actor), Body: e.Body})
+			}
+		}
+	}
+	return learnAutomation(r)
 }
 
 // events are those of the timeline, with the push of the head among them: a
@@ -212,9 +229,14 @@ func mergeable(row *model.Pull, told *forge_types.PullMerge, began, now time.Tim
 		} else {
 			row.ConflictSince = cmp.Or(row.ConflictSince, now.Unix())
 		}
+		if told.MergeState == model.PullMergeStateBehind {
+			row.BehindSince = cmp.Or(row.BehindSince, now.Unix())
+		} else {
+			row.BehindSince = 0
+		}
 	}
 	return row.Mergeable != was.Mergeable || row.MergeState != was.MergeState || row.MergeResetAt != was.MergeResetAt ||
-		row.ConflictSince != was.ConflictSince || row.BaseGoneSince != was.BaseGoneSince
+		row.ConflictSince != was.ConflictSince || row.BehindSince != was.BehindSince || row.BaseGoneSince != was.BaseGoneSince
 }
 
 // FactsOf are the facts the row tells of an open pull request: all Classify

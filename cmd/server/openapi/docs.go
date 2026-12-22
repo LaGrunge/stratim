@@ -10105,6 +10105,10 @@ const docTemplate = `{
                     "description": "AuthorAvatar is the URL of the author's picture: the forge's, else\nthat of the head pipeline's author.",
                     "type": "string"
                 },
+                "behind_since": {
+                    "description": "BehindSince is since when it has to have the newest commits of its base to\nbe merged, told as ConflictSince is.",
+                    "type": "string"
+                },
                 "bucket": {
                     "$ref": "#/definitions/Bucket"
                 },
@@ -10155,7 +10159,7 @@ const docTemplate = `{
                     }
                 },
                 "reviews_read_at": {
-                    "description": "ReviewsReadAt is when the forge was last asked for its reviews; empty\nwhen they are not known. A new one alone does not change an ETag.",
+                    "description": "ReviewsReadAt is when the forge last told Reviewers and ThreadsOpen, up to\na day ago when nothing told of a change since; empty when they are not\nknown. Whether it merges is asked apart. A new one alone does not change an\nETag.",
                     "type": "string"
                 },
                 "since": {
@@ -10177,7 +10181,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "threads_open": {
-                    "description": "ThreadsOpen are the threads on its code that are not resolved, the last\nword not the author's.",
+                    "description": "ThreadsOpen are the threads on its code that are not resolved, the last\nword not the author's; absent when they are not known.",
                     "type": "integer"
                 },
                 "title": {
@@ -10403,7 +10407,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; inactive when the repo is not\nactive: its pull requests are not read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago; inactive when the repo is not\nactive: its pull requests are not read.",
                     "type": "string"
                 },
                 "repo": {

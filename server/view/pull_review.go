@@ -28,12 +28,14 @@ type PullReviewView struct {
 	// the author: who requests changes first, then who approved, who only
 	// commented, who has yet to review, and the teams.
 	Reviewers []PullReviewer `json:"reviewers,omitempty"`
-	// ReviewsReadAt is when the forge was last asked for its reviews; empty
-	// when they are not known. A new one alone does not change an ETag.
+	// ReviewsReadAt is when the forge last told Reviewers and ThreadsOpen, up to
+	// a day ago when nothing told of a change since; empty when they are not
+	// known. Whether it merges is asked apart. A new one alone does not change an
+	// ETag.
 	ReviewsReadAt string `json:"reviews_read_at,omitempty"`
 	// ThreadsOpen are the threads on its code that are not resolved, the last
-	// word not the author's.
-	ThreadsOpen int `json:"threads_open"`
+	// word not the author's; absent when they are not known.
+	ThreadsOpen *int `json:"threads_open,omitempty"`
 	// Mergeable is yes or no, unknown while the forge computes whether it merges
 	// into its base without conflicts, as after a push to either.
 	Mergeable string `json:"mergeable,omitempty"`
@@ -44,6 +46,9 @@ type PullReviewView struct {
 	// ConflictSince is since when it conflicts with its base. It is told until it
 	// is known not to: also while Mergeable is unknown.
 	ConflictSince string `json:"conflict_since,omitempty"`
+	// BehindSince is since when it has to have the newest commits of its base to
+	// be merged, told as ConflictSince is.
+	BehindSince string `json:"behind_since,omitempty"`
 }
 
 // PullReviewer is a reviewer of a pull request.
@@ -67,18 +72,16 @@ var reviewerOrder = []model.PullReviewState{
 }
 
 func newPullReviewView(pr *model.Pull) PullReviewView {
-	if pr.ReviewOf == 0 {
-		return PullReviewView{}
-	}
-	v := PullReviewView{
-		ReviewsReadAt: TimeAt(pr.ReviewReadAt), ThreadsOpen: pr.OpenThreads,
-		ConflictSince: TimeAt(pr.ConflictSince),
-	}
-	if pr.State == model.PullOpen {
+	var v PullReviewView
+	known := pr.Mergeable == model.PullMergeableYes || pr.Mergeable == model.PullMergeableNo || pr.MergeResetAt != 0
+	if pr.State == model.PullOpen && (known || pr.ReviewOf != 0) {
 		v.Mergeable, v.MergeState = string(pr.Mergeable), string(pr.MergeState)
-	} else {
-		v.ConflictSince = ""
+		v.ConflictSince, v.BehindSince = TimeAt(pr.ConflictSince), TimeAt(pr.BehindSince)
 	}
+	if pr.ReviewOf == 0 {
+		return v
+	}
+	v.ReviewsReadAt, v.ThreadsOpen = TimeAt(pr.ReviewReadAt), &pr.OpenThreads
 	for _, r := range pr.Reviewers {
 		if !r.Requested && r.State == "" {
 			continue // only has a question
