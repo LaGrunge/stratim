@@ -28,7 +28,8 @@ import (
 // attempt they stand for.
 func createFilterFunc(agentID int64, agentFilter rpc.Filter) FilterFn {
 	return func(task *model.Task) (bool, int) {
-		if !task.MayRun(agentID, agentFilter.Attempts) {
+		// one to skip runs on no agent
+		if task.ShouldRun() && !task.MayRun(agentID, agentFilter.Attempts) {
 			return false, 0
 		}
 

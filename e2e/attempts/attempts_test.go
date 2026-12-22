@@ -221,6 +221,60 @@ func TestAgentKilled(t *testing.T) {
 	assert.Equal(t, []string{"workflow.started 0 ", "workflow.requeued 2 agent_lost", "workflow.started 2 ", "workflow.finished 2 "}, told)
 }
 
+// A workflow loses its third agent too: it fails, its pipeline with it, and
+// the workflows that wait for it are skipped or run by that.
+func TestThirdAgentLost(t *testing.T) {
+	const after = `
+skip_clone: true
+depends_on: [build]
+%s
+steps:
+  - name: %s
+    image: dummy
+    commands:
+      - echo %[2]s
+`
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker/build.yaml", Data: fmt.Appendf(nil, workflowYAML, time.Minute)},
+		{Name: ".woodpecker/deploy.yaml", Data: fmt.Appendf(nil, after, "", "deploy")},
+		{Name: ".woodpecker/notify.yaml", Data: fmt.Appendf(nil, after, "when:\n  - status: failure\n    event: push", "notify")},
+	})
+	kill := startAgentProcess(t, env.GRPCAddr)
+	p, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	workflows := func() map[string]*model.Workflow {
+		tree, err := env.Store.WorkflowGetTree(p)
+		require.NoError(t, err)
+		byName := make(map[string]*model.Workflow, len(tree))
+		for _, w := range tree {
+			byName[w.Name] = w
+		}
+		return byName
+	}
+	for attempt := 1; attempt <= 3; attempt++ {
+		require.Eventually(t, func() bool {
+			build := workflows()["build"]
+			return build.Attempt == attempt && build.Children[1].State == model.StatusRunning
+		}, 30*time.Second, 50*time.Millisecond, "attempt %d runs", attempt)
+		kill()
+		if attempt < 3 {
+			kill = startAgentProcess(t, env.GRPCAddr)
+		}
+	}
+	setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForPipelineStatus(t, env.Store, p.ID, model.StatusFailure, time.Minute)
+	got := workflows()
+	assert.Equal(t, model.StatusFailure, got["build"].State)
+	assert.Equal(t, "the agent was lost 3 times", got["build"].Error)
+	assert.Equal(t, 3, got["build"].Attempt)
+	assert.Equal(t, model.StatusSkipped, got["deploy"].State)
+	assert.Equal(t, 1, got["deploy"].Attempt)
+	assert.Equal(t, model.StatusSuccess, got["notify"].State)
+	attempts, err := env.Store.WorkflowAttempts(p.ID)
+	require.NoError(t, err)
+	assert.Len(t, attempts, 2, "the third is the workflow's own")
+}
+
 // An agent is cut from the network for longer than its lease and comes back,
 // before another has the workflow or while it runs it, of this version or the
 // one before: it is refused, stops, and changes nothing.

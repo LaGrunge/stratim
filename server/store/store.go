@@ -279,8 +279,9 @@ type Store interface {
 	// WorkflowHandOut gives the attempt of a workflow to the agent, its task
 	// too, in one transaction, if no agent has it and the workflow did not end:
 	// it reports whether it did, types.ErrRecordNotExist if its task is not
-	// stored. An attempt has one agent.
-	WorkflowHandOut(workflowID int64, attempt int, agentID int64) (bool, error)
+	// stored. An attempt has one agent. namesAttempt tells that the agent names
+	// the attempt in what it reports.
+	WorkflowHandOut(workflowID int64, attempt int, agentID int64, namesAttempt bool) (bool, error)
 	// WorkflowAttemptEnd ends the attempt of a workflow that is to run again,
 	// in one transaction: it is kept as a WorkflowAttempt, and the workflow, its
 	// steps and its task are at the next attempt, as before they ran, held by

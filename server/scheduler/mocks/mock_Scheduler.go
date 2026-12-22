@@ -821,7 +821,7 @@ func (_c *MockScheduler_Resume_Call) RunAndReturn(run func()) *MockScheduler_Res
 }
 
 // SetAttemptEndedHandler provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) SetAttemptEndedHandler(handler func(workflow *model.Workflow)) {
+func (_mock *MockScheduler) SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow)) {
 	_mock.Called(handler)
 	return
 }

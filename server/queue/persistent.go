@@ -58,7 +58,6 @@ func WithTaskStore(ctx context.Context, q Queue, s store.Store) Queue {
 	if holder, ok := q.(*fifo); ok {
 		holder.Lock()
 		holder.endAttempt = pq.endAttempt
-		holder.runsAgain = func(task *model.Task) bool { return model.RunsAgain(task.Attempt) }
 		holder.Unlock()
 	}
 	stored := make(map[string]struct{}, len(tasks))
@@ -158,7 +157,7 @@ type persistentQueue struct {
 	// orphans is the watch of orphans, waited for by WaitBackground
 	orphans sync.WaitGroup
 	// attemptEnded is set by SetAttemptEndedHandler.
-	attemptEnded atomic.Pointer[func(*model.Workflow)]
+	attemptEnded atomic.Pointer[func(*model.Task, *model.Workflow)]
 }
 
 // BackgroundWaiter is a queue with work in the background: a stopping
@@ -238,8 +237,8 @@ func (q *persistentQueue) PushAtOnce(c context.Context, tasks []*model.Task) err
 
 // Poll retrieves a task head of this queue, and stores the agent it is
 // handed out to with it: the task stays stored until its Done.
-func (q *persistentQueue) Poll(c context.Context, agentID int64, f func(*model.Task) (bool, int)) (*model.Task, error) {
-	task, err := q.Queue.Poll(c, agentID, f)
+func (q *persistentQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error) {
+	task, err := q.Queue.Poll(c, agentID, namesAttempt, f)
 	if task != nil && task.PipelineID != 0 {
 		// Its pipeline canceled (or ended) after the task was stored and
 		// before the cancel evicted it, as when the server stopped in
@@ -266,7 +265,10 @@ func (q *persistentQueue) Poll(c context.Context, agentID int64, f func(*model.T
 		if stop := q.dropStale(c, task); stop {
 			return nil, nil
 		}
-		if !q.handOut(c, task, agentID) {
+		if !task.ShouldRun() {
+			return task, nil // ended by who polled it, no agent has it
+		}
+		if !q.handOut(c, task, agentID, namesAttempt) {
 			return nil, nil
 		}
 	}
@@ -275,11 +277,11 @@ func (q *persistentQueue) Poll(c context.Context, agentID int64, f func(*model.T
 
 // handOut stores the task given to the agent, in one write with its
 // workflow; false if it is not, and the agent gets nothing.
-func (q *persistentQueue) handOut(c context.Context, task *model.Task, agentID int64) bool {
+func (q *persistentQueue) handOut(c context.Context, task *model.Task, agentID int64, namesAttempt bool) bool {
 	logger := log.With().Str("task_id", task.ID).Int("attempt", task.Attempt).Logger()
 	won, err := false, types.ErrRecordNotExist // of a task that is no workflow
 	if workflowID, parseErr := strconv.ParseInt(task.ID, 10, 64); parseErr == nil {
-		won, err = q.store.WorkflowHandOut(workflowID, task.Attempt, agentID)
+		won, err = q.store.WorkflowHandOut(workflowID, task.Attempt, agentID, namesAttempt)
 	}
 	switch {
 	case errors.Is(err, types.ErrRecordNotExist):
@@ -331,13 +333,13 @@ func (q *persistentQueue) endAttempt(task *model.Task) (attemptEnded, error) {
 		return attemptEnded{state: workflow.State}, nil
 	}
 	if handler := q.attemptEnded.Load(); handler != nil {
-		(*handler)(workflow)
+		(*handler)(task, workflow)
 	}
-	return attemptEnded{next: task.NextAttempt(workflow.Attempt)}, nil
+	return attemptEnded{attempt: workflow.Attempt}, nil
 }
 
 // SetAttemptEndedHandler sets what follows the end of an attempt, see Queue.
-func (q *persistentQueue) SetAttemptEndedHandler(handler func(workflow *model.Workflow)) {
+func (q *persistentQueue) SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow)) {
 	q.attemptEnded.Store(&handler)
 }
 

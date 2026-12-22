@@ -18,10 +18,26 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
+
+// What became of a workflow that lost its agent.
+const (
+	lostRunsAgain = "runs_again"
+	lostFailed    = "failed" // too often
+	lostKilled    = "killed" // canceled, or its config lost
+)
+
+// attemptsLost counts the attempts of workflows whose agents were lost.
+var attemptsLost = promauto.NewCounterVec(prometheus.CounterOpts{
+	Namespace: "woodpecker",
+	Name:      "workflow_attempts_lost_total",
+	Help:      "Attempts of workflows that lost their agents, by what became of the workflow.",
+}, []string{"outcome"})
 
 // settleWorkflow ends a workflow whose lease expired before its agent
 // reported it done and that is not run again, as the agent is gone: it ends
@@ -30,7 +46,8 @@ import (
 // fails, unless its pipeline was canceled.
 func (s *RPC) settleWorkflow(task *model.Task) {
 	ctx := context.Background()
-	logger := log.With().Str("workflow_id", task.ID).Int64("pipeline_id", task.PipelineID).Logger()
+	logger := log.With().Str("workflow_id", task.ID).Int64("pipeline_id", task.PipelineID).
+		Int64("agent_id", task.AgentID).Int("attempt", task.Attempt).Logger()
 
 	workflowID, err := strconv.ParseInt(task.ID, 10, 64)
 	if err != nil {
@@ -46,30 +63,35 @@ func (s *RPC) settleWorkflow(task *model.Task) {
 		logger.Error().Err(err).Msg("settle workflow: cannot load its steps")
 		return
 	}
-	end := s.end.KillAndEnd
-	if !model.RunsAgain(workflow.Attempt) {
+	end, outcome := s.end.KillAndEnd, lostKilled
+	if !task.RunsAgain() {
 		p, err := s.store.GetPipeline(workflow.PipelineID)
 		if err != nil {
 			logger.Error().Err(err).Msg("settle workflow: cannot load its pipeline")
 			return
 		}
 		if !p.Status.IsDone() {
-			end = s.end.FailLostAndEnd
+			end, outcome = s.end.FailLostAndEnd, lostFailed
 		}
 	}
 	if err := end(ctx, logger, workflow); err != nil {
 		logger.Error().Err(err).Msg("settle workflow: cannot end it")
+		return
 	}
+	logger.Warn().Str("outcome", outcome).Msg("a workflow lost its agent: it does not run again")
+	attemptsLost.WithLabelValues(outcome).Inc()
 }
 
 // attemptEnded follows the end of an attempt of a workflow whose agent is
 // gone, before it is given to another: the live logs of its steps end, and
 // what changed is told.
-func (s *RPC) attemptEnded(workflow *model.Workflow) {
+func (s *RPC) attemptEnded(lost *model.Task, workflow *model.Workflow) {
 	ctx := context.Background()
 	logger := log.With().Int64("workflow_id", workflow.ID).Int64("pipeline_id", workflow.PipelineID).
 		Int("attempt", workflow.Attempt).Logger()
-	logger.Warn().Str("reason", string(workflow.RequeueReason)).Msg("a workflow runs again")
+	logger.Warn().Int64("agent_id", lost.AgentID).Str("reason", string(workflow.RequeueReason)).
+		Msg("a workflow lost its agent: it runs again")
+	attemptsLost.WithLabelValues(lostRunsAgain).Inc()
 
 	for _, step := range workflow.Children {
 		if s.logger == nil || s.logger.Close(ctx, step.ID) != nil {

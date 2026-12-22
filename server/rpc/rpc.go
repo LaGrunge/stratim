@@ -97,9 +97,7 @@ func (s *RPC) Next(c context.Context, agentFilter rpc.Filter) (*rpc.Workflow, er
 	log.Trace().Msgf("Agent %s[%d] tries to pull task with labels: %v", agent.Name, agent.ID, agentFilter.Labels)
 
 	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func(task *model.Task) error {
-		// a skipped workflow is finalized through the regular Done flow, by the
-		// agent the queue gave it to
-		return s.Done(c, task.ID, task.Attempt, rpc.WorkflowState{})
+		return s.skip(c, task)
 	})
 	if err != nil || rpcWorkflow == nil {
 		return nil, err
@@ -491,7 +489,44 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, attempt int, state r
 	if err != nil {
 		return err
 	}
-	agent, workflow, currentPipeline, repo := held.agent, held.workflow, held.pipeline, held.repo
+	// sanitize agent input: reject states no compatible agent can produce
+	if err := checkAgentReportedDoneState(held.agent.ID, state); err != nil {
+		return err
+	}
+	if err := s.done(c, held, held.holder(attempt), state); err != nil {
+		return err
+	}
+	return s.updateAgentLastWork(held.agent)
+}
+
+// skip ends a workflow that is not to run, as its dependencies ended: no agent
+// has it.
+func (s *RPC) skip(c context.Context, task *model.Task) error {
+	workflowID, err := strconv.ParseInt(task.ID, 10, 64)
+	if err != nil {
+		return err
+	}
+	held := new(leased)
+	if held.workflow, err = s.store.WorkflowLoad(workflowID); err != nil {
+		return err
+	}
+	if held.pipeline, err = s.store.GetPipeline(held.workflow.PipelineID); err != nil {
+		return err
+	}
+	if held.repo, err = s.store.GetRepo(held.pipeline.RepoID); err != nil {
+		return err
+	}
+	holder := queue.Holder{Attempt: task.Attempt}
+	if err := checkHolder(held.workflow, holder); err != nil {
+		return err
+	}
+	return s.done(c, held, holder, rpc.WorkflowState{})
+}
+
+// done ends the workflow with the state, as its holder tells.
+func (s *RPC) done(c context.Context, held *leased, holder queue.Holder, state rpc.WorkflowState) (err error) {
+	workflow, currentPipeline, repo := held.workflow, held.pipeline, held.repo
+	strWorkflowID := strconv.FormatInt(workflow.ID, 10)
 
 	// read after: if its end is written below, no attempt began meanwhile
 	workflow.Children, err = s.store.StepListFromWorkflowFind(workflow)
@@ -510,11 +545,6 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, attempt int, state r
 		return err
 	}
 
-	// sanitize agent input: reject states no compatible agent can produce
-	if err := checkAgentReportedDoneState(agent.ID, state); err != nil {
-		return err
-	}
-
 	logger := log.With().
 		Str("repo_id", fmt.Sprint(repo.ID)).
 		Str("pipeline_id", fmt.Sprint(currentPipeline.ID)).
@@ -530,7 +560,7 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, attempt int, state r
 
 	if workflow, err = pipeline.UpdateWorkflowStatusToDone(s.store, *workflow, state); err != nil {
 		if errors.Is(err, pipeline.ErrWorkflowEnded) {
-			ended, err := s.storedState(strWorkflowID, held.holder(attempt))
+			ended, err := s.storedState(strWorkflowID, holder)
 			if err != nil {
 				// it runs again: the queue holds another attempt, not this one
 				return err
@@ -565,11 +595,7 @@ func (s *RPC) Done(c context.Context, strWorkflowID string, attempt int, state r
 	if err := s.end.Ended(c, logger, repo, currentPipeline, workflow); err != nil {
 		return err
 	}
-	if stepsErr != nil {
-		return stepsErr
-	}
-
-	return s.updateAgentLastWork(agent)
+	return stepsErr
 }
 
 // Log writes a log entry to the database and publishes it to the pubsub.

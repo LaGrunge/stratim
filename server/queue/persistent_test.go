@@ -37,14 +37,14 @@ func TestPersistentQueuePollDropsStaleTask(t *testing.T) {
 
 	store := store_mocks.NewMockStore(t)
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusPending}, nil).Once()
-	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(false, types.ErrRecordNotExist).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1), mock.Anything).Return(false, types.ErrRecordNotExist).Once()
 
 	pq := &persistentQueue{Queue: q, store: store}
 
 	task := genDummyTask()
 	assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
-	got, err := pq.Poll(ctx, 1, filterFnTrue)
+	got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	assert.Nil(t, got, "stale task must not be returned to the agent")
 
@@ -66,7 +66,7 @@ func TestPersistentQueuePollDropsTaskWithMissingWorkflow(t *testing.T) {
 	task := genDummyTask()
 	assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
-	got, err := pq.Poll(ctx, 1, filterFnTrue)
+	got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	assert.Nil(t, got, "task without a workflow must not be returned to the agent")
 
@@ -101,7 +101,7 @@ func TestPersistentQueuePollDropsTerminalWorkflowTask(t *testing.T) {
 			task := genDummyTask()
 			assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
-			got, err := pq.Poll(ctx, 1, filterFnTrue)
+			got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 			assert.NoError(t, err)
 			assert.Nil(t, got, "terminal workflow task must not be returned to the agent")
 
@@ -122,7 +122,7 @@ func TestPersistentQueuePollReturnsLiveTask(t *testing.T) {
 	store.EXPECT().GetPipeline(int64(9)).Return(&model.Pipeline{ID: 9, Status: model.StatusRunning}, nil).Once()
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, PipelineID: 9, State: model.StatusPending}, nil).Once()
 	// stays stored, with its agent, until its Done
-	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(true, nil).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1), mock.Anything).Return(true, nil).Once()
 
 	pq := &persistentQueue{Queue: q, store: store}
 
@@ -130,7 +130,7 @@ func TestPersistentQueuePollReturnsLiveTask(t *testing.T) {
 	task.PipelineID = 9
 	assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
-	got, err := pq.Poll(ctx, 1, filterFnTrue)
+	got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	assert.NotNil(t, got)
 	assert.Equal(t, "1", got.ID)
@@ -163,7 +163,7 @@ func TestPersistentQueueRestoredTaskOfCanceledPipeline(t *testing.T) {
 			}, nil).Once()
 
 			pq := WithTaskStore(ctx, q, store)
-			got, err := pq.Poll(ctx, 1, func(task *model.Task) (bool, int) { return task.ID == "1", 1 })
+			got, err := pq.Poll(ctx, 1, false, func(task *model.Task) (bool, int) { return task.ID == "1", 1 })
 			assert.NoError(t, err)
 			assert.Nil(t, got, "a task of a canceled pipeline must not run")
 
@@ -229,7 +229,7 @@ func TestPersistentQueuePipelineUnknownRetriedLater(t *testing.T) {
 	task.PipelineID, task.Attempt = 9, 1
 	assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
-	got, err := pq.Poll(ctx, 1, filterFnTrue)
+	got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	assert.Nil(t, got, "not handed out while its pipeline is unknown")
 	store.AssertNotCalled(t, "WorkflowHandOut", mock.Anything, mock.Anything, mock.Anything)
@@ -239,10 +239,10 @@ func TestPersistentQueuePipelineUnknownRetriedLater(t *testing.T) {
 
 	store.EXPECT().GetPipeline(int64(9)).Return(&model.Pipeline{ID: 9, Status: model.StatusRunning}, nil).Once()
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, PipelineID: 9, State: model.StatusPending}, nil).Once()
-	store.EXPECT().WorkflowHandOut(int64(1), 1, int64(1)).Return(true, nil).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), 1, int64(1), mock.Anything).Return(true, nil).Once()
 	waitCtx, stopWait := context.WithTimeout(ctx, 5*time.Second)
 	defer stopWait()
-	got, err = pq.Poll(waitCtx, 1, filterFnTrue)
+	got, err = pq.Poll(waitCtx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	if assert.NotNil(t, got) {
 		assert.Equal(t, "1", got.ID)
@@ -256,7 +256,7 @@ func TestPersistentQueueDoneIgnoresAlreadyRemovedBackupTask(t *testing.T) {
 	store := store_mocks.NewMockStore(t)
 	store.EXPECT().GetPipeline(int64(9)).Return(&model.Pipeline{ID: 9, Status: model.StatusRunning}, nil).Once()
 	store.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, PipelineID: 9, State: model.StatusPending}, nil).Once()
-	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(true, nil).Once()
+	store.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1), mock.Anything).Return(true, nil).Once()
 	store.EXPECT().TaskDelete("1").Return(types.ErrRecordNotExist).Once()
 
 	pq := &persistentQueue{Queue: q, store: store}
@@ -265,7 +265,7 @@ func TestPersistentQueueDoneIgnoresAlreadyRemovedBackupTask(t *testing.T) {
 	task.PipelineID = 9
 	assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 
-	got, err := pq.Poll(ctx, 1, filterFnTrue)
+	got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	assert.NotNil(t, got)
 	assert.NoError(t, pq.Done(ctx, task.ID, model.StatusSuccess))

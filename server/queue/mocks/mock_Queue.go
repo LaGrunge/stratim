@@ -569,8 +569,8 @@ func (_c *MockQueue_Pause_Call) RunAndReturn(run func()) *MockQueue_Pause_Call {
 }
 
 // Poll provides a mock function for the type MockQueue
-func (_mock *MockQueue) Poll(c context.Context, agentID int64, f func(*model.Task) (bool, int)) (*model.Task, error) {
-	ret := _mock.Called(c, agentID, f)
+func (_mock *MockQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error) {
+	ret := _mock.Called(c, agentID, namesAttempt, f)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Poll")
@@ -578,18 +578,18 @@ func (_mock *MockQueue) Poll(c context.Context, agentID int64, f func(*model.Tas
 
 	var r0 *model.Task
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, func(*model.Task) (bool, int)) (*model.Task, error)); ok {
-		return returnFunc(c, agentID, f)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool, func(*model.Task) (bool, int)) (*model.Task, error)); ok {
+		return returnFunc(c, agentID, namesAttempt, f)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, func(*model.Task) (bool, int)) *model.Task); ok {
-		r0 = returnFunc(c, agentID, f)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool, func(*model.Task) (bool, int)) *model.Task); ok {
+		r0 = returnFunc(c, agentID, namesAttempt, f)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*model.Task)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, func(*model.Task) (bool, int)) error); ok {
-		r1 = returnFunc(c, agentID, f)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, bool, func(*model.Task) (bool, int)) error); ok {
+		r1 = returnFunc(c, agentID, namesAttempt, f)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -604,12 +604,13 @@ type MockQueue_Poll_Call struct {
 // Poll is a helper method to define mock.On call
 //   - c context.Context
 //   - agentID int64
+//   - namesAttempt bool
 //   - f func(*model.Task) (bool, int)
-func (_e *MockQueue_Expecter) Poll(c any, agentID any, f any) *MockQueue_Poll_Call {
-	return &MockQueue_Poll_Call{Call: _e.mock.On("Poll", c, agentID, f)}
+func (_e *MockQueue_Expecter) Poll(c any, agentID any, namesAttempt any, f any) *MockQueue_Poll_Call {
+	return &MockQueue_Poll_Call{Call: _e.mock.On("Poll", c, agentID, namesAttempt, f)}
 }
 
-func (_c *MockQueue_Poll_Call) Run(run func(c context.Context, agentID int64, f func(*model.Task) (bool, int))) *MockQueue_Poll_Call {
+func (_c *MockQueue_Poll_Call) Run(run func(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int))) *MockQueue_Poll_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -619,14 +620,19 @@ func (_c *MockQueue_Poll_Call) Run(run func(c context.Context, agentID int64, f 
 		if args[1] != nil {
 			arg1 = args[1].(int64)
 		}
-		var arg2 func(*model.Task) (bool, int)
+		var arg2 bool
 		if args[2] != nil {
-			arg2 = args[2].(func(*model.Task) (bool, int))
+			arg2 = args[2].(bool)
+		}
+		var arg3 func(*model.Task) (bool, int)
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Task) (bool, int))
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -637,7 +643,7 @@ func (_c *MockQueue_Poll_Call) Return(task *model.Task, err error) *MockQueue_Po
 	return _c
 }
 
-func (_c *MockQueue_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, f func(*model.Task) (bool, int)) (*model.Task, error)) *MockQueue_Poll_Call {
+func (_c *MockQueue_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error)) *MockQueue_Poll_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -773,6 +779,46 @@ func (_c *MockQueue_PushAtOnce_Call) RunAndReturn(run func(c context.Context, ta
 	return _c
 }
 
+// PutBack provides a mock function for the type MockQueue
+func (_mock *MockQueue) PutBack(id string) {
+	_mock.Called(id)
+	return
+}
+
+// MockQueue_PutBack_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PutBack'
+type MockQueue_PutBack_Call struct {
+	*mock.Call
+}
+
+// PutBack is a helper method to define mock.On call
+//   - id string
+func (_e *MockQueue_Expecter) PutBack(id any) *MockQueue_PutBack_Call {
+	return &MockQueue_PutBack_Call{Call: _e.mock.On("PutBack", id)}
+}
+
+func (_c *MockQueue_PutBack_Call) Run(run func(id string)) *MockQueue_PutBack_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockQueue_PutBack_Call) Return() *MockQueue_PutBack_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockQueue_PutBack_Call) RunAndReturn(run func(id string)) *MockQueue_PutBack_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Resume provides a mock function for the type MockQueue
 func (_mock *MockQueue) Resume() {
 	_mock.Called()
@@ -807,7 +853,7 @@ func (_c *MockQueue_Resume_Call) RunAndReturn(run func()) *MockQueue_Resume_Call
 }
 
 // SetAttemptEndedHandler provides a mock function for the type MockQueue
-func (_mock *MockQueue) SetAttemptEndedHandler(handler func(workflow *model.Workflow)) {
+func (_mock *MockQueue) SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow)) {
 	_mock.Called(handler)
 	return
 }

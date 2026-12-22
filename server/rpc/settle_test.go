@@ -81,7 +81,7 @@ func TestCanceledWorkflowSettledAfterLease(t *testing.T) {
 	rpcInst.scheduler.SetCanceledExpiredHandler(rpcInst.settleWorkflow)
 
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "30", PipelineID: 20}}))
-	task, err := q.Poll(t.Context(), 1, func(*model.Task) (bool, int) { return true, 1 })
+	task, err := q.Poll(t.Context(), 1, false, func(*model.Task) (bool, int) { return true, 1 })
 	require.NoError(t, err)
 	canceling, err := rpcInst.scheduler.CancelWorkflows(t.Context(), []string{task.ID}, false)
 	require.NoError(t, err)
@@ -138,7 +138,7 @@ func TestServerSettlesCanceledWorkflow(t *testing.T) {
 	NewWoodpeckerServer(sched, logs, mockStore, testWorkflowEnd(mockStore, sched, logs), nil)
 
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "30", PipelineID: 20}}))
-	task, err := q.Poll(t.Context(), 1, func(*model.Task) (bool, int) { return true, 1 })
+	task, err := q.Poll(t.Context(), 1, false, func(*model.Task) (bool, int) { return true, 1 })
 	require.NoError(t, err)
 	_, err = sched.CancelWorkflows(t.Context(), []string{task.ID}, false)
 	require.NoError(t, err)
@@ -209,6 +209,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 		mockStore.EXPECT().GetPipeline(int64(20)).RunAndReturn(func(int64) (*model.Pipeline, error) { return killedPipeline(), nil })
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+		mockStore.On("AgentUpdate", mock.Anything).Return(nil).Once()
 		mockStore.On("WorkflowFinish", mock.Anything).Run(func(mock.Arguments) { settled = true }).Return(false, nil).Once()
 		// the agent does not hold it any more
 		mockQueue.On("Done", mock.Anything, "30", model.StatusKilled).Return(queue.ErrNotFound).Once()
@@ -414,7 +415,7 @@ func TestWaitWorkflowHeldLater(t *testing.T) {
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "30"}}))
 	pollCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
-	_, err := q.Poll(pollCtx, 1, func(*model.Task) (bool, int) { return true, 1 })
+	_, err := q.Poll(pollCtx, 1, false, func(*model.Task) (bool, int) { return true, 1 })
 	require.NoError(t, err)
 	time.Sleep(100 * time.Millisecond) // Wait finds it held
 	_, err = q.CancelAtOnce(ctx, []string{"30"}, false)

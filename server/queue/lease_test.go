@@ -49,7 +49,7 @@ func startServerQueue(t *testing.T, s store.Store, extension time.Duration) (con
 func pollOne(ctx context.Context, q Queue, agentID int64, timeout time.Duration) *model.Task {
 	pollCtx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
-	task, _ := q.Poll(pollCtx, agentID, filterFnTrue)
+	task, _ := q.Poll(pollCtx, agentID, false, filterFnTrue)
 	return task
 }
 
@@ -289,7 +289,7 @@ func setWorkflowRunningOn(t *testing.T, s store.Store, id string, agentID int64)
 	if agentID != 0 {
 		// given out with a task, which is not stored after unless it was
 		inserted := s.TaskInsert(&model.Task{ID: id}) == nil
-		_, err := s.WorkflowHandOut(workflowID, 1, agentID)
+		_, err := s.WorkflowHandOut(workflowID, 1, agentID, false)
 		require.NoError(t, err)
 		if inserted {
 			require.NoError(t, s.TaskDelete(id))
@@ -348,6 +348,49 @@ func TestLeaseAdoptsOrphansPastAPage(t *testing.T) {
 	assert.Equal(t, map[string]int64{first.ID: 7, second.ID: 7, orphan.ID: 9}, runningTasks(q.Info(ctx)))
 }
 
+// A task that runs as its dependency failed, its agent lost after a restart,
+// runs again: what its dependency ended with is not forgotten.
+func TestLeaseRestartKeepsDependencyStatus(t *testing.T) {
+	s := newSQLiteStore(t)
+	dep, gate := createDepAndGate(t, s, []string{string(model.StatusKilled)})
+	gate.Data = []byte("{}")
+	ctx1, q1, stop1 := startServerQueue(t, s, 0)
+	require.NoError(t, q1.PushAtOnce(ctx1, []*model.Task{dep, gate}))
+	require.NotNil(t, pollOne(ctx1, q1, 7, 5*time.Second))
+	setWorkflowState(t, s, dep.ID, model.StatusKilled)
+	require.NoError(t, q1.Done(ctx1, dep.ID, model.StatusKilled))
+	got := pollOne(ctx1, q1, 7, 5*time.Second)
+	require.NotNil(t, got)
+	require.True(t, got.ShouldRun())
+	stop1()
+
+	ctx2, q2, _ := startServerQueue(t, s, 200*time.Millisecond)
+	assert.Equal(t, map[string]int64{gate.ID: 7}, runningTasks(q2.Info(ctx2)))
+	got = pollOne(ctx2, q2, 8, 5*time.Second)
+	require.NotNil(t, got)
+	assert.Equal(t, 2, got.Attempt)
+	assert.True(t, got.ShouldRun())
+	assert.Equal(t, map[string]int64{gate.ID: 8}, storedAgents(t, s))
+}
+
+// A workflow deleted with its repo while its last attempt runs leaves the
+// queue once its lease expired.
+func TestLeaseLastAttemptOfDeletedWorkflow(t *testing.T) {
+	s := newSQLiteStore(t)
+	require.NoError(t, s.CreateRepo(&model.Repo{ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r"}))
+	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning}
+	require.NoError(t, s.CreatePipeline(p))
+	task, _ := createDepAndGate(t, s, nil)
+	task.Lost = model.MaxAttemptsLost - 1
+	ctx, q, _ := startServerQueue(t, s, 100*time.Millisecond)
+	q.SetCanceledExpiredHandler(func(*model.Task) {}) // it finds nothing to end
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
+	require.NotNil(t, pollOne(ctx, q, 7, 5*time.Second))
+	require.NoError(t, s.DeletePipeline(p))
+	require.Eventually(t, func() bool { return len(q.Info(ctx).Running) == 0 }, 5*time.Second, 10*time.Millisecond)
+	assert.Empty(t, storedAgents(t, s))
+}
+
 // A task whose agent cannot be stored is not handed out, and is put back at
 // once, not after its lease: the next poll gets it.
 func TestLeasePollPutsBackUnstoredTask(t *testing.T) {
@@ -355,12 +398,12 @@ func TestLeasePollPutsBackUnstoredTask(t *testing.T) {
 	defer cancel(nil)
 	mockStore := store_mocks.NewMockStore(t)
 	mockStore.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusPending}, nil).Twice()
-	mockStore.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(false, errors.New("database is down")).Once()
-	mockStore.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1)).Return(true, nil).Once()
+	mockStore.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1), mock.Anything).Return(false, errors.New("database is down")).Once()
+	mockStore.EXPECT().WorkflowHandOut(int64(1), mock.Anything, int64(1), mock.Anything).Return(true, nil).Once()
 	pq := &persistentQueue{Queue: q, store: mockStore}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{genDummyTask()}))
 
-	got, err := pq.Poll(ctx, 1, filterFnTrue)
+	got, err := pq.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, err)
 	assert.Nil(t, got, "not handed out with its agent not stored")
 

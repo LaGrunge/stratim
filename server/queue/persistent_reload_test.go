@@ -111,7 +111,7 @@ func TestWithTaskStoreRestoresDepStatusAfterReload(t *testing.T) {
 			ctx1, cancel1 := context.WithCancelCause(t.Context())
 			q1 := WithTaskStore(ctx1, NewMemoryQueue(ctx1), s)
 			require.NoError(t, q1.PushAtOnce(ctx1, []*model.Task{dep, gate}))
-			polled, err := q1.Poll(ctx1, 1, filterFnTrue)
+			polled, err := q1.Poll(ctx1, 1, false, filterFnTrue)
 			require.NoError(t, err)
 			require.Equal(t, dep.ID, polled.ID)
 			setWorkflowState(t, s, dep.ID, tt.depState)

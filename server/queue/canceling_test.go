@@ -39,7 +39,7 @@ func TestFifoCanceledRunningTaskStaysUntilDone(t *testing.T) {
 	}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 	waitForProcess()
-	got, err := q.Poll(ctx, 7, filterFnTrue)
+	got, err := q.Poll(ctx, 7, false, filterFnTrue)
 	require.NoError(t, err)
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{dependent}))
 
@@ -56,7 +56,7 @@ func TestFifoCanceledRunningTaskStaysUntilDone(t *testing.T) {
 	assert.Len(t, q.Info(ctx).Running, 1)
 
 	waitForProcess()
-	gotDep, err := q.Poll(ctx, 8, filterFnTrue)
+	gotDep, err := q.Poll(ctx, 8, false, filterFnTrue)
 	require.NoError(t, err)
 	assert.Equal(t, model.StatusKilled, gotDep.DepStatus["canceling-1"], "its dependents see it killed at once")
 	require.NoError(t, q.Done(ctx, gotDep.ID, model.StatusSuccess))
@@ -71,7 +71,7 @@ func canceledTask(t *testing.T, ctx context.Context, q *fifo, task *model.Task) 
 	t.Helper()
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
 	waitForProcess()
-	got, err := q.Poll(ctx, 1, filterFnTrue)
+	got, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	canceling, err := q.CancelAtOnce(ctx, []string{got.ID}, false)
 	require.NoError(t, err)
@@ -203,7 +203,7 @@ func TestFifoWaitKilledWhenGivenUp(t *testing.T) {
 		ctx, _, q := setupTestQueue(t)
 		require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "running"}}))
 		waitForProcess()
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		require.NoError(t, err)
 		assert.NoError(t, q.WaitKilled(ctx, holderOf(ctx, q, got.ID), got.ID), "nothing to wait for")
 	})
@@ -225,7 +225,7 @@ func TestFifoCanceledLeaseCapped(t *testing.T) {
 	running := &model.Task{ID: "not-canceled"}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{running}))
 	waitForProcess()
-	got2, err := q.Poll(ctx, 1, filterFnTrue)
+	got2, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
 	assert.NoError(t, q.Extend(ctx, Holder{AgentID: 1}, got2.ID), "a running task is not capped")
@@ -275,7 +275,7 @@ func TestFifoCanceledTaskExpiry(t *testing.T) {
 
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "canceling-exp"}}))
 	waitForProcess()
-	got, err := q.Poll(ctx, 1, filterFnTrue)
+	got, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.NoError(t, q.ErrorAtOnce(ctx, []string{got.ID}, ErrCancel))
 
@@ -299,7 +299,7 @@ func TestFifoExpiredTaskResubmitted(t *testing.T) {
 
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "expiring"}}))
 	waitForProcess()
-	_, err := q.Poll(ctx, 1, filterFnTrue)
+	_, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	time.Sleep(100 * time.Millisecond)
 	waitForProcess()
@@ -327,7 +327,7 @@ func TestFifoSkippedWaiterIsNoSkip(t *testing.T) {
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{waiter, next, plain, afterPlain}))
 	waitForProcess()
 	for range 2 {
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		require.NoError(t, err)
 		require.NoError(t, q.Done(ctx, got.ID, model.StatusSkipped))
 	}
@@ -335,7 +335,7 @@ func TestFifoSkippedWaiterIsNoSkip(t *testing.T) {
 	waitForProcess()
 
 	for range 2 {
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		require.NoError(t, err)
 		switch got.ID {
 		case "next":
@@ -364,12 +364,11 @@ func endingAttempt(t *testing.T) (q *fifo, settled chan *model.Task, release cha
 		if err := <-release; err != nil {
 			return attemptEnded{}, err
 		}
-		return attemptEnded{next: task.NextAttempt(task.Attempt + 1)}, nil
+		return attemptEnded{attempt: task.Attempt + 1}, nil
 	}
-	q.runsAgain = func(task *model.Task) bool { return model.RunsAgain(task.Attempt) }
 	q.Unlock()
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "1", Attempt: 1}}))
-	got, err := q.Poll(ctx, 1, filterFnTrue)
+	got, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, "1", got.ID)
 	<-ending
@@ -380,17 +379,38 @@ func endingAttempt(t *testing.T) (q *fifo, settled chan *model.Task, release cha
 func TestFifoGoesOnWhileAttemptEnds(t *testing.T) {
 	q, _, release := endingAttempt(t)
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "2", Attempt: 1}}))
-	got, err := q.Poll(t.Context(), 2, filterFnTrue)
+	got, err := q.Poll(t.Context(), 2, false, filterFnTrue)
 	require.NoError(t, err)
 	assert.Equal(t, "2", got.ID)
+	// a poll that left late does not put it back: that is the attempt's end's
+	q.putBack("1")
+	assert.Len(t, q.Info(t.Context()).Running, 2)
+	// moved to the top meanwhile, it stays there
+	var last int64
+	stop, boosted := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(boosted)
+		for {
+			last++
+			_, _ = q.PrioritizeAtOnce(t.Context(), []string{"1"}, last)
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}()
 	release <- nil
 	require.Eventually(t, func() bool {
 		pending := q.Info(t.Context()).Pending
 		return len(pending) == 1 && pending[0].Attempt == 2
 	}, 5*time.Second, 5*time.Millisecond)
+	close(stop)
+	<-boosted
 	next := q.Info(t.Context()).Pending[0]
 	assert.Equal(t, []int64{1}, next.Holders)
 	assert.Zero(t, next.AgentID)
+	assert.Equal(t, last, next.Boost)
 }
 
 // A cancel that comes while the end of an attempt is stored is of the next
@@ -403,7 +423,7 @@ func TestFifoCanceledWhileAttemptEnds(t *testing.T) {
 	release <- nil
 	select {
 	case task := <-settled:
-		assert.Equal(t, 2, task.Attempt)
+		assert.Equal(t, "1", task.ID)
 	case <-time.After(5 * time.Second):
 		t.Fatal("not settled")
 	}
@@ -419,10 +439,12 @@ func TestFifoAttemptsLost(t *testing.T) {
 	q.extension = 50 * time.Millisecond
 	settled := make(chan *model.Task, 10)
 	q.SetCanceledExpiredHandler(func(task *model.Task) { settled <- task })
-	q.runsAgain = func(task *model.Task) bool { return model.RunsAgain(task.Attempt) }
+	q.endAttempt = func(task *model.Task) (attemptEnded, error) {
+		return attemptEnded{attempt: task.Attempt + 1}, nil
+	}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "1", Attempt: 1}}))
 	for attempt := 1; attempt <= 3; attempt++ {
-		got, err := q.Poll(ctx, int64(attempt), filterFnTrue)
+		got, err := q.Poll(ctx, int64(attempt), false, filterFnTrue)
 		require.NoError(t, err)
 		require.Equal(t, attempt, got.Attempt)
 	}

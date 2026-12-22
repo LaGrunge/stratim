@@ -24,7 +24,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-func (s storage) WorkflowHandOut(workflowID int64, attempt int, agentID int64) (won bool, _ error) {
+func (s storage) WorkflowHandOut(workflowID int64, attempt int, agentID int64, namesAttempt bool) (won bool, _ error) {
 	err := retryWrite(func() error {
 		won = false
 		sess := s.engine.NewSession()
@@ -33,9 +33,9 @@ func (s storage) WorkflowHandOut(workflowID int64, attempt int, agentID int64) (
 			return lockErr(err)
 		}
 		// the platform kept with it: the agent may be gone when it ended
-		res, err := sess.Exec(`UPDATE workflows SET agent_id = ?, platform = COALESCE((SELECT platform FROM agents WHERE id = ?), '')
+		res, err := sess.Exec(`UPDATE workflows SET agent_id = ?, names_attempt = ?, platform = COALESCE((SELECT platform FROM agents WHERE id = ?), '')
 WHERE id = ? AND attempt = ? AND agent_id = 0 AND state IN (?, ?, ?)`,
-			agentID, agentID, workflowID, attempt, model.StatusCreated, model.StatusPending, model.StatusRunning)
+			agentID, namesAttempt, agentID, workflowID, attempt, model.StatusCreated, model.StatusPending, model.StatusRunning)
 		if err != nil {
 			return lockErr(err)
 		}
@@ -44,7 +44,7 @@ WHERE id = ? AND attempt = ? AND agent_id = 0 AND state IN (?, ?, ?)`,
 		}
 		affected, err := sess.Table(new(model.Task)).
 			Where("id = ? AND attempt = ? AND agent_id = 0", fmt.Sprint(workflowID), attempt).
-			Update(map[string]any{"agent_id": agentID})
+			Update(map[string]any{"agent_id": agentID, "names_attempt": namesAttempt})
 		if err != nil {
 			return lockErr(err)
 		}
@@ -145,20 +145,21 @@ func (s storage) attemptEnd(sess *xorm.Session, workflow *model.Workflow, reason
 	workflow.Attempt++
 	workflow.RequeueReason = reason
 	workflow.State = model.StatusPending
-	workflow.AgentID, workflow.Platform = 0, ""
+	workflow.AgentID, workflow.NamesAttempt, workflow.Platform = 0, false, ""
 	workflow.Error, workflow.Started, workflow.Finished, workflow.BuiltCommit = "", 0, 0, ""
 	if _, err := sess.ID(workflow.ID).
-		Cols("attempt", "requeue_reason", "state", "agent_id", "platform", "error", "started", "finished", "built_commit").
+		Cols("attempt", "requeue_reason", "state", "agent_id", "names_attempt", "platform", "error", "started", "finished", "built_commit").
 		Update(workflow); err != nil {
 		return err
 	}
 
 	task := new(model.Task)
-	exist, err := sess.Where("id = ?", fmt.Sprint(workflow.ID)).Cols("id", "agent_id", "holders").Get(task)
+	exist, err := sess.Where("id = ?", fmt.Sprint(workflow.ID)).Cols("id", "agent_id", "names_attempt", "holders", "lost").Get(task)
 	if err != nil || !exist {
 		return err
 	}
-	_, err = sess.Where("id = ?", task.ID).Cols("attempt", "agent_id", "holders").Update(task.NextAttempt(workflow.Attempt))
+	_, err = sess.Where("id = ?", task.ID).Cols("attempt", "agent_id", "names_attempt", "holders", "lost").
+		Update(task.NextAttempt(workflow.Attempt, reason))
 	return err
 }
 

@@ -14139,8 +14139,8 @@ func (_c *MockStore_WorkflowGetTree_Call) RunAndReturn(run func(pipeline *model.
 }
 
 // WorkflowHandOut provides a mock function for the type MockStore
-func (_mock *MockStore) WorkflowHandOut(workflowID int64, attempt int, agentID int64) (bool, error) {
-	ret := _mock.Called(workflowID, attempt, agentID)
+func (_mock *MockStore) WorkflowHandOut(workflowID int64, attempt int, agentID int64, namesAttempt bool) (bool, error) {
+	ret := _mock.Called(workflowID, attempt, agentID, namesAttempt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WorkflowHandOut")
@@ -14148,16 +14148,16 @@ func (_mock *MockStore) WorkflowHandOut(workflowID int64, attempt int, agentID i
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int, int64) (bool, error)); ok {
-		return returnFunc(workflowID, attempt, agentID)
+	if returnFunc, ok := ret.Get(0).(func(int64, int, int64, bool) (bool, error)); ok {
+		return returnFunc(workflowID, attempt, agentID, namesAttempt)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int, int64) bool); ok {
-		r0 = returnFunc(workflowID, attempt, agentID)
+	if returnFunc, ok := ret.Get(0).(func(int64, int, int64, bool) bool); ok {
+		r0 = returnFunc(workflowID, attempt, agentID, namesAttempt)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int, int64) error); ok {
-		r1 = returnFunc(workflowID, attempt, agentID)
+	if returnFunc, ok := ret.Get(1).(func(int64, int, int64, bool) error); ok {
+		r1 = returnFunc(workflowID, attempt, agentID, namesAttempt)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -14173,11 +14173,12 @@ type MockStore_WorkflowHandOut_Call struct {
 //   - workflowID int64
 //   - attempt int
 //   - agentID int64
-func (_e *MockStore_Expecter) WorkflowHandOut(workflowID any, attempt any, agentID any) *MockStore_WorkflowHandOut_Call {
-	return &MockStore_WorkflowHandOut_Call{Call: _e.mock.On("WorkflowHandOut", workflowID, attempt, agentID)}
+//   - namesAttempt bool
+func (_e *MockStore_Expecter) WorkflowHandOut(workflowID any, attempt any, agentID any, namesAttempt any) *MockStore_WorkflowHandOut_Call {
+	return &MockStore_WorkflowHandOut_Call{Call: _e.mock.On("WorkflowHandOut", workflowID, attempt, agentID, namesAttempt)}
 }
 
-func (_c *MockStore_WorkflowHandOut_Call) Run(run func(workflowID int64, attempt int, agentID int64)) *MockStore_WorkflowHandOut_Call {
+func (_c *MockStore_WorkflowHandOut_Call) Run(run func(workflowID int64, attempt int, agentID int64, namesAttempt bool)) *MockStore_WorkflowHandOut_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -14191,10 +14192,15 @@ func (_c *MockStore_WorkflowHandOut_Call) Run(run func(workflowID int64, attempt
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -14205,7 +14211,7 @@ func (_c *MockStore_WorkflowHandOut_Call) Return(b bool, err error) *MockStore_W
 	return _c
 }
 
-func (_c *MockStore_WorkflowHandOut_Call) RunAndReturn(run func(workflowID int64, attempt int, agentID int64) (bool, error)) *MockStore_WorkflowHandOut_Call {
+func (_c *MockStore_WorkflowHandOut_Call) RunAndReturn(run func(workflowID int64, attempt int, agentID int64, namesAttempt bool) (bool, error)) *MockStore_WorkflowHandOut_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -22,19 +22,19 @@ type AttemptEnd string //	@name	AttemptEnd
 // AttemptAgentLost is an attempt whose agent stopped extending its lease.
 const AttemptAgentLost AttemptEnd = "agent_lost"
 
-// maxAttemptsLost is how many attempts of a workflow may lose their agents:
+// MaxAttemptsLost is how many attempts of a workflow may lose their agents:
 // one that takes its agent down each time does not run for ever.
-const maxAttemptsLost = 3
+const MaxAttemptsLost = 3
 
-// RunsAgain tells that a workflow that lost the agent of the attempt is
-// given to another one.
-func RunsAgain(attempt int) bool {
-	return attempt < maxAttemptsLost
+// RunsAgain tells that the workflow, once the attempt the task stands for
+// lost its agent, is given to another one.
+func (t *Task) RunsAgain() bool {
+	return t.Lost+1 < MaxAttemptsLost
 }
 
 // MayRun tells that the task may be given to the agent. One that does not
 // name the attempt it reports (namesAttempt) is told apart by who it is, so
-// it never gets a workflow again that it held before.
+// it never gets a workflow again that it held before without naming it.
 func (t *Task) MayRun(agentID int64, namesAttempt bool) bool {
 	return namesAttempt || !slices.Contains(t.Holders, agentID)
 }
@@ -42,13 +42,16 @@ func (t *Task) MayRun(agentID int64, namesAttempt bool) bool {
 // NextAttempt is the task of the attempt after the one it stands for, as
 // WorkflowAttemptEnd stores it: a copy, as the task given out may be read
 // still.
-func (t *Task) NextAttempt(attempt int) *Task {
+func (t *Task) NextAttempt(attempt int, reason AttemptEnd) *Task {
 	next := *t
 	next.Attempt = attempt
-	if t.AgentID != 0 && !slices.Contains(t.Holders, t.AgentID) {
+	if t.AgentID != 0 && !t.NamesAttempt && !slices.Contains(t.Holders, t.AgentID) {
 		next.Holders = append(slices.Clone(t.Holders), t.AgentID)
 	}
-	next.AgentID = 0
+	if reason == AttemptAgentLost {
+		next.Lost++
+	}
+	next.AgentID, next.NamesAttempt = 0, false
 	return &next
 }
 

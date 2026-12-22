@@ -73,14 +73,14 @@ func (p *impl) Pause() {
 	p.q.Pause()
 }
 
-// TODO: markSkipped is a callback helper that is only needed as we use the rpc.Done to mark skipped workflows as done
-// this is a hack for another refactor later.
+// Poll gives the agent its next workflow. One that is not to run no agent
+// gets: markSkipped ends it.
 func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
 	filter := createFilterFunc(agentID, agentFilter)
 
 	for {
 		// poll blocks until a task is available or the context is canceled / worker is kicked
-		task, err := p.q.Poll(c, agentID, filter)
+		task, err := p.q.Poll(c, agentID, agentFilter.Attempts, filter)
 		if err != nil || task == nil {
 			return nil, err
 		}
@@ -92,7 +92,8 @@ func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, ma
 			return workflow, err
 		}
 
-		// task should not run, so let the caller mark it as done
+		// task should not run, so let the caller mark it as done; if that
+		// fails, it comes again
 		if err := markSkipped(task); err != nil {
 			log.Error().Err(err).Msgf("marking workflow task '%s' as done failed", task.ID)
 		}
@@ -219,6 +220,6 @@ func (p *impl) SetCanceledExpiredHandler(handler func(task *model.Task)) {
 	p.q.SetCanceledExpiredHandler(handler)
 }
 
-func (p *impl) SetAttemptEndedHandler(handler func(workflow *model.Workflow)) {
+func (p *impl) SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow)) {
 	p.q.SetAttemptEndedHandler(handler)
 }

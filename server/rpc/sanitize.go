@@ -46,8 +46,8 @@ func (l *leased) holder(attempt int) queue.Holder {
 
 // lease gives what the agent's call about the attempt of the workflow is on,
 // if it is the agent's: rpc.ErrAttemptOver if that attempt is over, or was
-// never its own. An attempt of 0, of an agent that names none, is the one it
-// holds.
+// never its own. An attempt of 0 is the one it holds, of an agent that names
+// none (see model.Workflow.NamesAttempt).
 //
 // It is the one check of all calls, also of those that follow the workflow's
 // end: whether the workflow ended is the caller's to check. What it tells may
@@ -105,7 +105,7 @@ func checkHolder(workflow *model.Workflow, holder queue.Holder) error {
 	case workflow.AgentID != holder.AgentID:
 		return fmt.Errorf("%w: %w: agentId=%d workflowAgentId=%d", rpc.ErrAttemptOver, ErrAgentIllegalWorkflowAgentID,
 			holder.AgentID, workflow.AgentID)
-	case holder.Attempt != 0 && workflow.Attempt != holder.Attempt:
+	case !holder.Named(workflow.Attempt, workflow.NamesAttempt):
 		return fmt.Errorf("%w: attempt=%d workflowAttempt=%d", rpc.ErrAttemptOver, holder.Attempt, workflow.Attempt)
 	}
 	return nil

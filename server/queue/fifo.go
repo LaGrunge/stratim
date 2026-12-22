@@ -54,6 +54,9 @@ type entry struct {
 	// ending is set while the end of its attempt is stored, its lease expired:
 	// it stays running until that is known.
 	ending bool
+	// lost is set once its agent is taken for gone for good: it is settled. An
+	// extension of its lease clears it.
+	lost bool
 }
 
 // runningTask is a task handed out to an agent before the queue was
@@ -80,9 +83,11 @@ func (e *entry) kill() {
 
 type worker struct {
 	agentID int64
-	filter  func(*model.Task) (bool, int)
-	channel chan *model.Task
-	stop    context.CancelCauseFunc
+	// namesAttempt is told by Poll
+	namesAttempt bool
+	filter       func(*model.Task) (bool, int)
+	channel      chan *model.Task
+	stop         context.CancelCauseFunc
 }
 
 type fifo struct {
@@ -108,9 +113,6 @@ type fifo struct {
 	// endAttempt stores the end of the attempt of a task whose lease expired,
 	// see persistentQueue.endAttempt; nil keeps the attempts in memory only.
 	endAttempt func(task *model.Task) (attemptEnded, error)
-	// runsAgain tells whether a task whose lease expired is run again, or
-	// settled as an adopted one is; nil is always.
-	runsAgain func(task *model.Task) bool
 	// background are process and the ends of attempts.
 	background sync.WaitGroup
 	// waits are why the tasks queued wait, by ID, to time their waits.
@@ -162,8 +164,8 @@ func NewMemoryQueue(ctx context.Context) Queue {
 
 // attemptEnded is what became of a task whose attempt ended.
 type attemptEnded struct {
-	// next is the task to queue again, nil if the workflow ended.
-	next *model.Task
+	// attempt is the one to queue it again at, 0 if the workflow ended.
+	attempt int
 	// state is the one the workflow ended with then.
 	state model.StatusValue
 }
@@ -212,18 +214,18 @@ func (q *fifo) restoreRunning(tasks []runningTask) {
 }
 
 // putBack puts a task running back to pending, at the head, as if its
-// lease expired: one handed out to no agent after all. A canceled one, or
-// one not running, is left as it is.
+// lease expired: one handed out to no agent after all. A canceled one, one
+// whose attempt is ending, or one not running, is left as it is.
 func (q *fifo) putBack(id string) {
 	q.Lock()
 	defer q.Unlock()
 	taskEntry, ok := q.running[id]
-	if !ok || taskEntry.canceling {
+	if !ok || taskEntry.canceling || taskEntry.ending {
 		return
 	}
 	// not the task itself, which who polled it may read still
 	task := *taskEntry.item
-	task.AgentID = 0
+	task.AgentID, task.NamesAttempt = 0, false
 	q.requeue(taskEntry, &task)
 }
 
@@ -239,12 +241,12 @@ func (q *fifo) requeue(taskEntry *entry, next *model.Task) {
 }
 
 // Poll retrieves and removes a task head of this queue.
-func (q *fifo) Poll(c context.Context, agentID int64, filter func(*model.Task) (bool, int)) (*model.Task, error) {
+func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter func(*model.Task) (bool, int)) (*model.Task, error) {
 	q.Lock()
 	ctx, stop := context.WithCancelCause(c)
 
 	w := &worker{
-		agentID: agentID,
+		agentID: agentID, namesAttempt: namesAttempt,
 		channel: make(chan *model.Task, 1),
 		filter:  filter,
 		stop:    stop,
@@ -381,6 +383,10 @@ func (q *fifo) finished(ids []string, exitStatus model.StatusValue, err error, e
 			canceling = append(canceling, id)
 		default:
 			taskEntry.error = err
+			if taskEntry.lost {
+				// ended by the server: its agent, there after all, stops
+				taskEntry.error = NewErrExternal(ErrCancel)
+			}
 			close(taskEntry.done)
 			delete(q.running, id)
 		}
@@ -492,6 +498,7 @@ func (q *fifo) extend(holder Holder, taskID string, finalizeDeadline time.Time) 
 	}
 
 	state.deadline = time.Now().Add(q.extension)
+	state.lost = false
 	return nil
 }
 
@@ -599,7 +606,9 @@ func (q *fifo) process() {
 		for pending, worker := q.assignToWorker(); pending != nil && worker != nil; pending, worker = q.assignToWorker() {
 			task, _ := pending.Value.(*model.Task)
 			q.handedOut(task)
-			task.AgentID = worker.agentID
+			if task.ShouldRun() {
+				task.AgentID, task.NamesAttempt = worker.agentID, worker.namesAttempt
+			}
 			delete(q.workers, worker)
 			q.pending.Remove(pending)
 			q.running[task.ID] = &entry{
@@ -832,7 +841,7 @@ func (q *fifo) SetCanceledExpiredHandler(handler func(task *model.Task)) {
 
 // SetAttemptEndedHandler does nothing: without a store the queue knows of no
 // workflow.
-func (q *fifo) SetAttemptEndedHandler(func(*model.Workflow)) {}
+func (q *fifo) SetAttemptEndedHandler(func(*model.Task, *model.Workflow)) {}
 
 // resubmitExpiredPipelines ends the attempts of the running tasks whose
 // lease expired: they go back to pending, for another agent. A canceled one,
@@ -846,25 +855,31 @@ func (q *fifo) resubmitExpiredPipelines() (canceledExpired []*model.Task) {
 		if taskState.ending || !now.After(taskState.deadline) {
 			continue
 		}
-		logger := log.With().Str("task_id", taskID).Int("attempt", taskState.item.Attempt).Logger()
+		logger := log.With().Str("task_id", taskID).Int("attempt", taskState.item.Attempt).
+			Int64("agent_id", taskState.item.AgentID).Logger()
 		switch {
 		case taskState.canceling:
 			logger.Info().Msg("queue: canceled task expired before its agent reported it done")
 			q.giveUp(taskState)
 			canceledExpired = append(canceledExpired, taskState.item)
-		case taskState.adopted || q.runsAgain != nil && !q.runsAgain(taskState.item):
+		case taskState.item.AgentID == 0:
+			// not to run, and not ended by who polled it: no attempt was lost
+			logger.Info().Msg("queue: task to skip expired, tried again")
+			q.requeue(taskState, taskState.item)
+		case taskState.adopted || q.endAttempt != nil && !taskState.item.RunsAgain():
 			// held until settled: its Done then releases the tasks depending
 			// on it with the state its workflow ended with; if that fails, it
 			// expires again
-			logger.Info().Msg("queue: task expired, its agent is gone: not run again")
+			logger.Warn().Msg("queue: task expired, its agent is gone: not run again")
 			taskState.deadline = now.Add(q.extension)
+			taskState.lost = true
 			canceledExpired = append(canceledExpired, taskState.item)
 		case q.endAttempt == nil:
 			logger.Info().Msg("queue: resubmitting expired task")
-			q.requeue(taskState, taskState.item.NextAttempt(taskState.item.Attempt+1))
+			q.requeue(taskState, taskState.item.NextAttempt(taskState.item.Attempt+1, model.AttemptAgentLost))
 		default:
 			// not here: the queue hands out other tasks while the store is slow
-			logger.Info().Msg("queue: ending the attempt of an expired task")
+			logger.Warn().Msg("queue: task expired, its agent is gone: its attempt ends")
 			taskState.ending = true
 			q.background.Go(func() { q.attemptOver(taskState) })
 		}
@@ -892,11 +907,13 @@ func (q *fifo) attemptOver(taskState *entry) {
 		return // released meanwhile, its workflow ended
 	}
 	taskState.ending = false
+	// made with the queue locked: who moves it to the top writes to the task
+	next := task.NextAttempt(ended.attempt, model.AttemptAgentLost)
 	switch {
 	case err != nil:
 		log.Error().Err(err).Str("task_id", task.ID).Msg("queue: cannot end the attempt of an expired task, held on")
 		taskState.deadline = time.Now().Add(q.extension)
-	case ended.next == nil:
+	case ended.attempt == 0:
 		q.Unlock()
 		if err := q.Done(q.ctx, task.ID, ended.state); err != nil && !errors.Is(err, ErrNotFound) {
 			log.Error().Err(err).Str("task_id", task.ID).Msg("queue: cannot release an expired task that ended")
@@ -907,11 +924,11 @@ func (q *fifo) attemptOver(taskState *entry) {
 		q.giveUp(taskState)
 		if handler := q.onCanceledExpired; handler != nil {
 			q.Unlock()
-			handler(ended.next)
+			handler(task)
 			return
 		}
 	default:
-		q.requeue(taskState, ended.next)
+		q.requeue(taskState, next)
 	}
 	q.Unlock()
 }

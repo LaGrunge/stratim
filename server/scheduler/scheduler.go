@@ -93,7 +93,7 @@ type Scheduler interface {
 	// SetAttemptEndedHandler sets what follows the end of an attempt of a
 	// workflow whose agent is gone and that runs again (see
 	// queue.Queue.SetAttemptEndedHandler).
-	SetAttemptEndedHandler(handler func(workflow *model.Workflow))
+	SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow))
 }
 
 // PipelineObserver takes every pipeline snapshot the scheduler publishes,

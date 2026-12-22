@@ -63,7 +63,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		info := q.Info(ctx)
 		assert.Len(t, info.Pending, 1)
 
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, dummyTask, got)
 
@@ -74,7 +74,7 @@ func TestFifoBasicOperations(t *testing.T) {
 
 		// Edge case: verify task can't be polled again while running
 		pollCtx, pollCancel := context.WithTimeout(ctx, 100*time.Millisecond)
-		_, err = q.Poll(pollCtx, 2, filterFnTrue)
+		_, err = q.Poll(pollCtx, 2, false, filterFnTrue)
 		pollCancel()
 		assert.Error(t, err) // Should timeout/cancel, not return the same task
 
@@ -97,7 +97,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task1}))
 
 		waitForProcess()
-		got, _ := q.Poll(ctx, 1, filterFnTrue)
+		got, _ := q.Poll(ctx, 1, false, filterFnTrue)
 
 		assert.NoError(t, q.Error(ctx, got.ID, fmt.Errorf("test error")))
 		waitForProcess()
@@ -124,7 +124,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task1}))
 		waitForProcess()
 
-		got1, err := q.Poll(ctx, 1, filterFnTrue)
+		got1, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 
 		// Start waiting on the task
@@ -152,7 +152,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task2}))
 		waitForProcess()
 
-		got2, err := q.Poll(ctx, 2, filterFnTrue)
+		got2, err := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.NoError(t, err)
 
 		waitCtx, waitCancel := context.WithCancelCause(ctx)
@@ -182,7 +182,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task3}))
 		waitForProcess()
 
-		got3, err := q.Poll(ctx, 3, filterFnTrue)
+		got3, err := q.Poll(ctx, 3, false, filterFnTrue)
 		assert.NoError(t, err)
 
 		// Start multiple waiters
@@ -219,8 +219,8 @@ func TestFifoBasicOperations(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task1, task2, task3}))
 		waitForProcess()
 
-		got1, _ := q.Poll(ctx, 1, filterFnTrue)
-		got2, _ := q.Poll(ctx, 2, filterFnTrue)
+		got1, _ := q.Poll(ctx, 1, false, filterFnTrue)
+		got2, _ := q.Poll(ctx, 2, false, filterFnTrue)
 
 		assert.NoError(t, q.ErrorAtOnce(ctx, []string{got1.ID, got2.ID}, fmt.Errorf("batch error")))
 		waitForProcess()
@@ -228,14 +228,14 @@ func TestFifoBasicOperations(t *testing.T) {
 		assert.Len(t, info.Running, 0)
 		assert.Len(t, info.Pending, 1)
 
-		got3, _ := q.Poll(ctx, 1, filterFnTrue)
+		got3, _ := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, q.Done(ctx, got3.ID, model.StatusSuccess))
 		waitForProcess()
 
 		task4 := &model.Task{ID: "batch-4"}
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task4}))
 		waitForProcess()
-		got4, _ := q.Poll(ctx, 1, filterFnTrue)
+		got4, _ := q.Poll(ctx, 1, false, filterFnTrue)
 
 		err := q.ErrorAtOnce(ctx, []string{got4.ID, "fake-1", "fake-2"}, fmt.Errorf("test"))
 		assert.Error(t, err)
@@ -254,7 +254,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		task5 := &model.Task{ID: "batch-5"}
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task5}))
 		waitForProcess()
-		got5, _ := q.Poll(ctx, 3, filterFnTrue)
+		got5, _ := q.Poll(ctx, 3, false, filterFnTrue)
 		err = q.ErrorAtOnce(ctx, []string{got5.ID}, nil)
 		assert.NoError(t, err)
 		// Should handle nil error gracefully
@@ -298,14 +298,14 @@ func TestFifoBasicOperations(t *testing.T) {
 
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task1, task2}))
 		waitForProcess()
-		got1, _ := q.Poll(ctx, 1, filterFnTrue)
+		got1, _ := q.Poll(ctx, 1, false, filterFnTrue)
 
 		assert.NoError(t, q.ErrorAtOnce(ctx, []string{got1.ID}, ErrCancel))
 
 		waitForProcess()
 		waitForProcess()
 
-		got2, _ := q.Poll(ctx, 2, filterFnTrue)
+		got2, _ := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.Equal(t, model.StatusKilled, got2.DepStatus["cancel-prop-1"])
 
 		// Edge case: verify ErrCancel results in StatusKilled not StatusFailure
@@ -321,7 +321,7 @@ func TestFifoBasicOperations(t *testing.T) {
 
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			_, _ = q.Poll(ctx, 99, filterFnTrue)
+			_, _ = q.Poll(ctx, 99, false, filterFnTrue)
 		})
 
 		q.Pause()
@@ -353,7 +353,7 @@ func TestFifoBasicOperations(t *testing.T) {
 		q.Resume()
 		q.Resume() // Double resume
 		waitForProcess()
-		got, _ := q.Poll(ctx, 99, filterFnTrue)
+		got, _ := q.Poll(ctx, 99, false, filterFnTrue)
 		assert.NoError(t, q.Done(ctx, got.ID, model.StatusSuccess))
 		waitForProcess()
 	})
@@ -383,20 +383,20 @@ func TestFifoDependencies(t *testing.T) {
 		info := q.Info(ctx)
 		assert.Equal(t, 2, info.Stats.WaitingOnDeps)
 
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, task1, got)
 		assert.NoError(t, q.Error(ctx, got.ID, fmt.Errorf("exit code 1")))
 
 		waitForProcess()
-		got, err = q.Poll(ctx, 1, filterFnTrue)
+		got, err = q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, task2, got)
 		assert.False(t, got.ShouldRun())
 		assert.Equal(t, model.StatusFailure, got.DepStatus["dep-basic-1"])
 
 		waitForProcess()
-		got, err = q.Poll(ctx, 1, filterFnTrue)
+		got, err = q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, task3, got)
 		assert.True(t, got.ShouldRun())
@@ -423,8 +423,8 @@ func TestFifoDependencies(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task2, task3, task1}))
 		waitForProcess()
 
-		got1, _ := q.Poll(ctx, 1, filterFnTrue)
-		got2, _ := q.Poll(ctx, 2, filterFnTrue)
+		got1, _ := q.Poll(ctx, 1, false, filterFnTrue)
+		got2, _ := q.Poll(ctx, 2, false, filterFnTrue)
 
 		gotIDs := map[string]bool{got1.ID: true, got2.ID: true}
 		assert.True(t, gotIDs["multi-dep-1"] && gotIDs["multi-dep-2"])
@@ -438,7 +438,7 @@ func TestFifoDependencies(t *testing.T) {
 		}
 
 		waitForProcess()
-		got3, err := q.Poll(ctx, 3, filterFnTrue)
+		got3, err := q.Poll(ctx, 3, false, filterFnTrue)
 		assert.NoError(t, err)
 
 		assert.Contains(t, got3.DepStatus, "multi-dep-1")
@@ -470,16 +470,16 @@ func TestFifoDependencies(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task2, task3, task1}))
 		waitForProcess()
 
-		got, _ := q.Poll(ctx, 1, filterFnTrue)
+		got, _ := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, q.Error(ctx, got.ID, fmt.Errorf("exit code 1")))
 
 		waitForProcess()
-		got, _ = q.Poll(ctx, 2, filterFnTrue)
+		got, _ = q.Poll(ctx, 2, false, filterFnTrue)
 		assert.False(t, got.ShouldRun())
 		assert.NoError(t, q.Done(ctx, got.ID, model.StatusSkipped))
 
 		waitForProcess()
-		got, _ = q.Poll(ctx, 3, filterFnTrue)
+		got, _ = q.Poll(ctx, 3, false, filterFnTrue)
 		assert.Equal(t, model.StatusSkipped, got.DepStatus["trans-2"])
 		assert.False(t, got.ShouldRun())
 
@@ -510,13 +510,13 @@ func TestFifoDependencies(t *testing.T) {
 		info := q.Info(ctx)
 		assert.Equal(t, 2, info.Stats.WaitingOnDeps)
 
-		got1, _ := q.Poll(ctx, 1, filterFnTrue)
+		got1, _ := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, q.Done(ctx, got1.ID, model.StatusSuccess))
 
 		waitForProcess()
 
-		got2, _ := q.Poll(ctx, 2, filterFnTrue)
-		got3, _ := q.Poll(ctx, 3, filterFnTrue)
+		got2, _ := q.Poll(ctx, 2, false, filterFnTrue)
+		got3, _ := q.Poll(ctx, 3, false, filterFnTrue)
 
 		assert.Equal(t, model.StatusSuccess, got2.DepStatus["prop-1"])
 		assert.Equal(t, model.StatusSuccess, got3.DepStatus["prop-1"])
@@ -543,16 +543,16 @@ func TestFifoDependencies(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{task4, task5, task6}))
 		waitForProcess()
 
-		got4, _ := q.Poll(ctx, 4, filterFnTrue)
+		got4, _ := q.Poll(ctx, 4, false, filterFnTrue)
 		assert.NoError(t, q.Error(ctx, got4.ID, fmt.Errorf("failed")))
 
 		waitForProcess()
 
-		got5, _ := q.Poll(ctx, 5, filterFnTrue)
+		got5, _ := q.Poll(ctx, 5, false, filterFnTrue)
 		assert.Equal(t, model.StatusFailure, got5.DepStatus["prop-4"])
 		assert.False(t, got5.ShouldRun())
 
-		got6, _ := q.Poll(ctx, 6, filterFnTrue)
+		got6, _ := q.Poll(ctx, 6, false, filterFnTrue)
 		assert.Equal(t, model.StatusFailure, got6.DepStatus["prop-4"])
 		assert.True(t, got6.ShouldRun())
 
@@ -585,7 +585,7 @@ func TestFifoDependencies(t *testing.T) {
 
 		// Verify they never become available for polling
 		pollCtx, pollCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-		_, err := q.Poll(pollCtx, 99, filterFnTrue)
+		_, err := q.Poll(pollCtx, 99, false, filterFnTrue)
 		pollCancel()
 		assert.Error(t, err) // Should timeout
 
@@ -615,7 +615,7 @@ func TestFifoDependencies(t *testing.T) {
 		assert.Len(t, info.Pending, 1)
 
 		// Task will be available for polling even though dependency doesn't exist
-		got, err := q.Poll(ctx, 99, filterFnTrue)
+		got, err := q.Poll(ctx, 99, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "orphan-1", got.ID)
 
@@ -656,13 +656,13 @@ func TestFifoDependencies(t *testing.T) {
 			"dependent should start waiting once parent is added")
 
 		// Complete parent first
-		gotParent, _ := q.Poll(ctx, 1, filterFnTrue)
+		gotParent, _ := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.Equal(t, "late-dep-parent", gotParent.ID, "parent should be polled first")
 		assert.NoError(t, q.Done(ctx, gotParent.ID, model.StatusSuccess))
 		waitForProcess()
 
 		// Now child should be unblocked with parent's status
-		gotChild, _ := q.Poll(ctx, 2, filterFnTrue)
+		gotChild, _ := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.Equal(t, "late-dep-child", gotChild.ID)
 		assert.Equal(t, model.StatusSuccess, gotChild.DepStatus["late-dep-parent"])
 
@@ -967,7 +967,7 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{taskB, taskA}))
 		waitForProcess()
 
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "200", got.ID) // earliest instantiated (lowest Created) runs first
 
@@ -978,7 +978,7 @@ func TestFifoConcurrency(t *testing.T) {
 
 		// taskB cannot be polled while taskA holds the only slot.
 		pollCtx, pollCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-		_, err = q.Poll(pollCtx, 2, filterFnTrue)
+		_, err = q.Poll(pollCtx, 2, false, filterFnTrue)
 		pollCancel()
 		assert.Error(t, err)
 
@@ -986,7 +986,7 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.NoError(t, q.Done(ctx, got.ID, model.StatusSuccess))
 		waitForProcess()
 
-		got2, err := q.Poll(ctx, 2, filterFnTrue)
+		got2, err := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "100", got2.ID)
 		assert.NoError(t, q.Done(ctx, got2.ID, model.StatusSuccess))
@@ -1018,25 +1018,25 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.Equal(t, 1, info.Stats.WaitingOnDeps) // taskA waiting on dep
 
 		// only the dependency is runnable; taskB is held back behind taskA.
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "50", got.ID)
 
 		pollCtx, pollCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-		_, err = q.Poll(pollCtx, 2, filterFnTrue)
+		_, err = q.Poll(pollCtx, 2, false, filterFnTrue)
 		pollCancel()
 		assert.Error(t, err, "taskB must not overtake the earlier taskA")
 
 		assert.NoError(t, q.Done(ctx, got.ID, model.StatusSuccess))
 		waitForProcess()
 
-		gotA, err := q.Poll(ctx, 1, filterFnTrue)
+		gotA, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "200", gotA.ID)
 		assert.NoError(t, q.Done(ctx, gotA.ID, model.StatusSuccess))
 		waitForProcess()
 
-		gotB, err := q.Poll(ctx, 2, filterFnTrue)
+		gotB, err := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "100", gotB.ID)
 		assert.NoError(t, q.Done(ctx, gotB.ID, model.StatusSuccess))
@@ -1051,9 +1051,9 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{t1, t2, t3}))
 		waitForProcess()
 
-		g1, err := q.Poll(ctx, 1, filterFnTrue)
+		g1, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
-		g2, err := q.Poll(ctx, 2, filterFnTrue)
+		g2, err := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.ElementsMatch(t, []string{"300", "400"}, []string{g1.ID, g2.ID})
 
@@ -1063,13 +1063,13 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.Len(t, info.Pending, 1) // third deferred until a slot frees
 
 		pollCtx, pollCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-		_, err = q.Poll(pollCtx, 3, filterFnTrue)
+		_, err = q.Poll(pollCtx, 3, false, filterFnTrue)
 		pollCancel()
 		assert.Error(t, err)
 
 		assert.NoError(t, q.Done(ctx, g1.ID, model.StatusSuccess))
 		waitForProcess()
-		g3, err := q.Poll(ctx, 3, filterFnTrue)
+		g3, err := q.Poll(ctx, 3, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "500", g3.ID)
 		assert.NoError(t, q.Done(ctx, g2.ID, model.StatusSuccess))
@@ -1102,13 +1102,13 @@ func TestFifoConcurrency(t *testing.T) {
 		waitForProcess()
 
 		// test must be runnable even though deploy has a lower ID.
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "200", got.ID, "the dependency must not be starved by the dependent")
 		assert.NoError(t, q.Done(ctx, got.ID, model.StatusSuccess))
 		waitForProcess()
 
-		gotDeploy, err := q.Poll(ctx, 1, filterFnTrue)
+		gotDeploy, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.Equal(t, "100", gotDeploy.ID)
 		assert.NoError(t, q.Done(ctx, gotDeploy.ID, model.StatusSuccess))
@@ -1122,9 +1122,9 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{t1, t2}))
 		waitForProcess()
 
-		g1, err := q.Poll(ctx, 1, filterFnTrue)
+		g1, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
-		g2, err := q.Poll(ctx, 2, filterFnTrue)
+		g2, err := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.ElementsMatch(t, []string{"600", "700"}, []string{g1.ID, g2.ID})
 
@@ -1140,9 +1140,9 @@ func TestFifoConcurrency(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{t1, t2}))
 		waitForProcess()
 
-		g1, err := q.Poll(ctx, 1, filterFnTrue)
+		g1, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
-		g2, err := q.Poll(ctx, 2, filterFnTrue)
+		g2, err := q.Poll(ctx, 2, false, filterFnTrue)
 		assert.NoError(t, err)
 		assert.ElementsMatch(t, []string{"800", "900"}, []string{g1.ID, g2.ID})
 
@@ -1186,7 +1186,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{dummyTask}))
 
 		waitForProcess()
-		got, err := q.Poll(ctx, 1, filterFnTrue)
+		got, err := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.NoError(t, err)
 
 		errCh := make(chan error, 1)
@@ -1206,7 +1206,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		assert.Len(t, info.Pending, 1)
 
 		// Edge case: verify task was resubmitted to front of queue
-		got2, _ := q.Poll(ctx, 1, filterFnTrue)
+		got2, _ := q.Poll(ctx, 1, false, filterFnTrue)
 		assert.Equal(t, got.ID, got2.ID) // Same task resubmitted
 
 		assert.NoError(t, q.Done(ctx, got2.ID, model.StatusSuccess))
@@ -1224,7 +1224,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{dummyTask}))
 
 		waitForProcess()
-		got, _ := q.Poll(ctx, 5, filterFnTrue)
+		got, _ := q.Poll(ctx, 5, false, filterFnTrue)
 
 		assert.NoError(t, q.Extend(ctx, Holder{AgentID: 5}, got.ID))
 		assert.ErrorIs(t, q.Extend(ctx, Holder{AgentID: 999}, got.ID), ErrAgentMissMatch)
@@ -1262,7 +1262,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{dummyTask}))
 
 		waitForProcess()
-		got, _ := q.Poll(ctx, 1, filterFnTrue)
+		got, _ := q.Poll(ctx, 1, false, filterFnTrue)
 
 		var wg sync.WaitGroup
 		wg.Go(func() {
@@ -1280,7 +1280,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		dummyTask2 := &model.Task{ID: "wait-2"}
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{dummyTask2}))
 		waitForProcess()
-		got2, _ := q.Poll(ctx, 1, filterFnTrue)
+		got2, _ := q.Poll(ctx, 1, false, filterFnTrue)
 
 		waitCtx, waitCancel := context.WithCancelCause(ctx)
 		errCh := make(chan error, 1)
@@ -1304,7 +1304,7 @@ func TestFifoLeaseManagement(t *testing.T) {
 		dummyTask3 := &model.Task{ID: "wait-3"}
 		assert.NoError(t, q.PushAtOnce(ctx, []*model.Task{dummyTask3}))
 		waitForProcess()
-		got3, _ := q.Poll(ctx, 1, filterFnTrue)
+		got3, _ := q.Poll(ctx, 1, false, filterFnTrue)
 
 		var wg2 sync.WaitGroup
 		wg2.Add(3)
@@ -1334,7 +1334,7 @@ func TestFifoWorkerManagement(t *testing.T) {
 		pollCtx, pollCancel := context.WithCancelCause(ctx)
 		errCh := make(chan error, 1)
 		go func() {
-			_, err := q.Poll(pollCtx, 1, filterFnTrue)
+			_, err := q.Poll(pollCtx, 1, false, filterFnTrue)
 			errCh <- err
 		}()
 
@@ -1357,7 +1357,7 @@ func TestFifoWorkerManagement(t *testing.T) {
 		pollResults := make(chan error, 5)
 		for range 5 {
 			go func() {
-				_, err := q.Poll(ctx, 42, filterFnTrue)
+				_, err := q.Poll(ctx, 42, false, filterFnTrue)
 				pollResults <- err
 			}()
 		}
@@ -1402,7 +1402,7 @@ func TestFifoWorkerManagement(t *testing.T) {
 		// Start workers for agent 1
 		for range 3 {
 			go func() {
-				_, err := q.Poll(ctx, 1, filterFnTrue)
+				_, err := q.Poll(ctx, 1, false, filterFnTrue)
 				pollResults <- struct {
 					agentID int64
 					err     error
@@ -1413,7 +1413,7 @@ func TestFifoWorkerManagement(t *testing.T) {
 		// Start workers for agent 2
 		for range 3 {
 			go func() {
-				_, err := q.Poll(ctx, 2, filterFnTrue)
+				_, err := q.Poll(ctx, 2, false, filterFnTrue)
 				pollResults <- struct {
 					agentID int64
 					err     error
@@ -1486,11 +1486,11 @@ func TestFifoLabelBasedScoring(t *testing.T) {
 
 	results := make(chan *model.Task, 2)
 	go func() {
-		task, _ := q.Poll(ctx, 1, filter123)
+		task, _ := q.Poll(ctx, 1, false, filter123)
 		results <- task
 	}()
 	go func() {
-		task, _ := q.Poll(ctx, 2, filter456)
+		task, _ := q.Poll(ctx, 2, false, filter456)
 		results <- task
 	}()
 
@@ -1517,14 +1517,14 @@ func TestFifoLabelBasedScoring(t *testing.T) {
 	waitForProcess()
 
 	pollCtx, pollCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-	_, err := q.Poll(pollCtx, 99, filterRejectAll)
+	_, err := q.Poll(pollCtx, 99, false, filterRejectAll)
 	pollCancel()
 	assert.Error(t, err) // Should timeout as filter rejects task
 
 	// Clean up remaining tasks
-	task3, _ := q.Poll(ctx, 1, filterFnTrue)
+	task3, _ := q.Poll(ctx, 1, false, filterFnTrue)
 	assert.NoError(t, q.Done(ctx, task3.ID, model.StatusSuccess))
-	task4Got, _ := q.Poll(ctx, 99, filterFnTrue)
+	task4Got, _ := q.Poll(ctx, 99, false, filterFnTrue)
 	assert.NoError(t, q.Done(ctx, task4Got.ID, model.StatusSuccess))
 	waitForProcess()
 }

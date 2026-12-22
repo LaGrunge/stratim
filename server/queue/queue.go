@@ -116,8 +116,15 @@ type Holder struct {
 
 // holds tells that the task was given to the holder, and is not given to
 // another since.
+// Named tells that it names the attempt, of an agent that names its attempts
+// or not: 0 is only of one that does not, and holds a workflow once.
+func (h Holder) Named(attempt int, namesAttempt bool) bool {
+	return h.Attempt == attempt || h.Attempt == 0 && !namesAttempt
+}
+
+// holds tells that the task is given to it.
 func (h Holder) holds(task *model.Task) bool {
-	return task.AgentID == h.AgentID && (h.Attempt == 0 || task.Attempt == h.Attempt)
+	return task.AgentID == h.AgentID && h.Named(task.Attempt, task.NamesAttempt)
 }
 
 // Queue defines a task queue for scheduling tasks among
@@ -129,8 +136,11 @@ type Queue interface {
 	// Poll retrieves and removes a task head of this queue. The filter is
 	// applied to each candidate: returning false skips the task, the int is a
 	// match score (higher is better). The named scheduler.FilterFn wraps this
-	// signature for callers.
-	Poll(c context.Context, agentID int64, f func(*model.Task) (bool, int)) (*model.Task, error)
+	// signature for callers. namesAttempt tells that the agent names the
+	// attempt in what it reports (see model.Workflow.NamesAttempt). A task not
+	// to run (see model.Task.ShouldRun) is given to no agent: the caller ends
+	// it, and if it does not, it is given again once its lease expired.
+	Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error)
 
 	// Extend extends the deadline for a task its holder runs still:
 	// ErrAgentMissMatch if it does not.
@@ -177,7 +187,7 @@ type Queue interface {
 	// SetCanceledExpiredHandler sets what settles a running task whose
 	// lease expired before its Done or Error that is not run again: one
 	// canceled, one adopted without its config (see WithTaskStore), or one
-	// that lost its agents too often (see model.RunsAgain). Its agent is gone.
+	// that lost its agents too often (see model.Task.RunsAgain). Its agent is gone.
 	SetCanceledExpiredHandler(handler func(task *model.Task))
 
 	// Wait waits until the task is complete.
@@ -186,9 +196,9 @@ type Queue interface {
 	Wait(c context.Context, holder Holder, id string) error
 
 	// SetAttemptEndedHandler sets what follows the end of an attempt of a
-	// workflow whose agent is gone and that runs again, given as it is stored
+	// workflow whose agent is gone and that runs again: given its task and as it is stored
 	// then: called before it may be given to another agent.
-	SetAttemptEndedHandler(handler func(workflow *model.Workflow))
+	SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow))
 
 	// Info returns internal queue information.
 	Info(c context.Context) InfoT

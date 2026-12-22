@@ -159,7 +159,8 @@ type PipelineEvent struct {
 	// Pull is the number of the pull request of pr.updated.
 	Pull int64 `json:"pull,omitempty"`
 	// Attempt is which run of the step it is, on a step event, or of the
-	// workflow, from 2 on: left out for the first.
+	// workflow, from 2 on: left out for the first. The two are counted apart,
+	// and may differ: a step event is of its workflow by WorkflowID.
 	Attempt int `json:"attempt,omitempty"`
 
 	// Status is the status of what the event is about after it: of a pull

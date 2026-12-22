@@ -32,7 +32,7 @@ func attemptServers(t *testing.T) [2]*storage {
 	t.Helper()
 	return statsServers(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.Task), new(model.Agent),
 		new(model.WorkflowAttempt), new(model.LogEntry), new(model.LogEntryRetried),
-		new(model.StepCause), new(model.StepTests), new(model.TestResult))
+		new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.ForgeStatus))
 }
 
 // attemptGiven creates a workflow with steps, given to agent 7 and running,
@@ -52,7 +52,7 @@ func attemptGiven(t *testing.T, s *storage, steps int) *model.Workflow {
 	}
 	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{workflow}))
 	require.NoError(t, s.TaskInsert(&model.Task{ID: fmt.Sprint(workflow.ID), PipelineID: pipeline.ID}))
-	won, err := s.WorkflowHandOut(workflow.ID, 1, 7)
+	won, err := s.WorkflowHandOut(workflow.ID, 1, 7, false)
 	require.NoError(t, err)
 	require.True(t, won)
 	workflow = attemptStored(t, s, workflow.ID)
@@ -193,7 +193,7 @@ func TestAttemptOverWritesNothing(t *testing.T) {
 	old := attemptGiven(t, s, 2)
 	_, err := s.WorkflowAttemptEnd(old.ID, 1, model.AttemptAgentLost)
 	require.NoError(t, err)
-	won, err := s.WorkflowHandOut(old.ID, 2, 8)
+	won, err := s.WorkflowHandOut(old.ID, 2, 8, false)
 	require.NoError(t, err)
 	require.True(t, won)
 	want := attemptStored(t, s, old.ID)
@@ -223,7 +223,7 @@ func TestAttemptOverWritesNothing(t *testing.T) {
 		"StepTestsSave": func() (bool, error) {
 			return s.StepTestsSave(t.Context(), old.Children[1].ID, 1, []*model.StepTests{{Framework: "go", Failed: 1}}, nil)
 		},
-		"WorkflowHandOut": func() (bool, error) { return s.WorkflowHandOut(old.ID, 1, 9) },
+		"WorkflowHandOut": func() (bool, error) { return s.WorkflowHandOut(old.ID, 1, 9, false) },
 	} {
 		won, err := write()
 		assert.NoError(t, err, name)
@@ -248,14 +248,14 @@ func TestWorkflowHandOut(t *testing.T) {
 	require.NoError(t, s.AgentCreate(&model.Agent{Name: "a", Token: "a", Platform: "linux/arm64"}))
 	workflow := &model.Workflow{PipelineID: 1, PID: 1, State: model.StatusPending}
 	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{workflow}))
-	_, err := s.WorkflowHandOut(workflow.ID, 1, 1)
+	_, err := s.WorkflowHandOut(workflow.ID, 1, 1, false)
 	require.ErrorIs(t, err, types.ErrRecordNotExist, "its task is gone")
 	assert.Zero(t, attemptStored(t, s, workflow.ID).AgentID, "both or none")
 
 	require.NoError(t, s.TaskInsert(&model.Task{ID: fmt.Sprint(workflow.ID)}))
 	var won [2]bool
-	atOnce(func() { won[0], _ = servers[0].WorkflowHandOut(workflow.ID, 1, 1) },
-		func() { won[1], _ = servers[1].WorkflowHandOut(workflow.ID, 1, 2) })
+	atOnce(func() { won[0], _ = servers[0].WorkflowHandOut(workflow.ID, 1, 1, false) },
+		func() { won[1], _ = servers[1].WorkflowHandOut(workflow.ID, 1, 2, false) })
 	assert.NotEqual(t, won[0], won[1], "to one of them")
 	stored, task := attemptStored(t, s, workflow.ID), attemptTask(t, s, workflow.ID)
 	assert.Equal(t, stored.AgentID, task.AgentID)
@@ -352,6 +352,32 @@ func TestWorkflowAttemptEndWaitsForReport(t *testing.T) {
 	require.Len(t, attempts, 1)
 	assert.Equal(t, model.StatusSuccess, attempts[0].Steps[0].State)
 	assert.Equal(t, model.StatusPending, attemptStored(t, servers[0], workflow.ID).Children[0].State)
+}
+
+// Deleted while its attempt ends, a workflow leaves nothing of the attempt.
+func TestDeleteLeavesNoAttempt(t *testing.T) {
+	servers := attemptServers(t)
+	workflow := attemptGiven(t, servers[0], 1)
+	// without steps, which both would wait for
+	_, err := servers[0].engine.ID(workflow.Children[0].ID).Delete(new(model.Step))
+	require.NoError(t, err)
+	end := servers[0].engine.NewSession()
+	defer end.Close()
+	require.NoError(t, end.Begin())
+	require.NoError(t, servers[0].attemptEnd(end, workflow, model.AttemptAgentLost, 200))
+
+	deleted := make(chan error, 1)
+	go func() {
+		sess := servers[1].engine.NewSession()
+		defer sess.Close()
+		deleted <- retryWrite(func() error { return lockErr(servers[1].workflowsDelete(sess, workflow.PipelineID)) })
+	}()
+	time.Sleep(300 * time.Millisecond)
+	require.NoError(t, end.Commit())
+	require.NoError(t, <-deleted)
+	left, err := servers[0].WorkflowAttempts(workflow.PipelineID)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }
 
 // Each attempt of a step has its log: none adds to, or hides, that of another.

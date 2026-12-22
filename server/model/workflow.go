@@ -52,6 +52,9 @@ type Workflow struct {
 	// another agent, changes nothing. Only WorkflowAttemptEnd raises it, and
 	// only WorkflowHandOut sets AgentID: a write of a Workflow does neither.
 	Attempt int `json:"attempt" xorm:"NOT NULL DEFAULT 1 'attempt'"`
+	// NamesAttempt tells that the agent it is given to names the attempt in
+	// what it reports: a report that names none is not its. Set with AgentID.
+	NamesAttempt bool `json:"-" xorm:"NOT NULL DEFAULT false 'names_attempt'"`
 	// RequeueReason is why the attempt before ended, "" for a first one.
 	RequeueReason AttemptEnd `json:"requeue_reason,omitempty" xorm:"varchar(32) NOT NULL DEFAULT '' 'requeue_reason'"`
 

@@ -348,7 +348,7 @@ func TestPipelineV2Agent(t *testing.T) {
 		workflows, err := env.store.WorkflowGetTree(p)
 		require.NoError(t, err)
 		require.NoError(t, env.store.TaskInsert(&model.Task{ID: strconv.FormatInt(workflows[0].ID, 10)}))
-		won, err := env.store.WorkflowHandOut(workflows[0].ID, workflows[0].Attempt, agent.ID)
+		won, err := env.store.WorkflowHandOut(workflows[0].ID, workflows[0].Attempt, agent.ID, false)
 		require.NoError(t, err)
 		require.True(t, won)
 		sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", p.ID))

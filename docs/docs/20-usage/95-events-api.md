@@ -61,7 +61,7 @@ Every event is one line of JSON of at most 512 bytes; a `step.explained` with it
 | `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids  |
 | `step`, `step_id`         | the step, on step events                                                                                   |
 | `pull`                    | the number of the pull request, on `pr.updated` and on the events of a pipeline of one                     |
-| `attempt`                 | on workflow and step events, which run of it this is, from `2` on; left out for the first                  |
+| `attempt`                 | on workflow and step events, which run of it this is, from `2` on; left out for the first: see below       |
 | `status`                  | the status of what the event is about after it                                                             |
 | `exit_code`               | on the end of a step that started                                                                          |
 | `ignored`                 | `true` on a failed step whose failure is ignored (`failure: ignore`)                                       |
@@ -95,7 +95,7 @@ A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed 
 
 A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
 
-An agent that is lost, as when its machine died, stops extending the lease of its workflow. After a minute the workflow goes back to the queue, for another agent to run it from its start: `workflow.requeued` tells it, with the `attempt` that is to come. All its steps are pending again; their states before no longer count, and their `step.started`, `step.finished` and `step.failed` come again, with the `attempt`. A workflow whose agents were lost three times fails.
+An agent that is lost, as when its machine died, stops extending the lease of its workflow. After a minute the workflow goes back to the queue, for another agent to run it from its start: `workflow.requeued` tells it, with the `attempt` that is to come. All its steps are pending again; their states before no longer count, and their `step.started`, `step.finished` and `step.failed` come again. A step event tells the `attempt` of the step, a count of its own: it may differ from that of its workflow, so match a step event to its workflow by `workflow_id` and by the order of the events, not by equal attempts. A workflow whose agents were lost three times fails.
 
 The severities, from the least: `debug` (progress nobody waits for), `info` (progress worth a look), `notice` (what one watching a pipeline waits for), `warning` (a human is needed, or a human stopped it), `error` (a failure).
 

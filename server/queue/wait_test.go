@@ -74,7 +74,7 @@ func TestQueueWaitByReason(t *testing.T) {
 	require.Eventually(t, func() bool { return q.Info(ctx).Stats.WaitingOnDeps == 1 }, 5*time.Second, 10*time.Millisecond)
 
 	clock.advance(10 * time.Second)
-	got, err := q.Poll(ctx, 1, filterFnTrue)
+	got, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, first, got)
 
@@ -83,7 +83,7 @@ func TestQueueWaitByReason(t *testing.T) {
 	require.Eventually(t, func() bool { return q.Info(ctx).Stats.Pending == 1 }, 5*time.Second, 10*time.Millisecond)
 
 	clock.advance(3 * time.Second)
-	got, err = q.Poll(ctx, 1, filterFnTrue)
+	got, err = q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, second, got)
 
@@ -125,7 +125,7 @@ func TestQueueWaitPausedAndForgotten(t *testing.T) {
 	require.NoError(t, q.ErrorAtOnce(ctx, []string{gone.ID}, ErrCancel))
 	clock.advance(7 * time.Second)
 	q.Resume()
-	got, err := q.Poll(ctx, 1, filterFnTrue)
+	got, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, task, got)
 
@@ -153,7 +153,7 @@ func TestQueueWaitForConcurrency(t *testing.T) {
 	first := &model.Task{ID: "group-1", PipelineID: 1, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
 	second := &model.Task{ID: "group-2", PipelineID: 2, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{first, second}))
-	got, err := q.Poll(ctx, 1, filterFnTrue)
+	got, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, first, got)
 	// a tick saw the second held back by the group
@@ -167,7 +167,7 @@ func TestQueueWaitForConcurrency(t *testing.T) {
 
 	clock.advance(6 * time.Second)
 	require.NoError(t, q.Done(ctx, first.ID, model.StatusSuccess))
-	got, err = q.Poll(ctx, 1, filterFnTrue)
+	got, err = q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, second, got)
 
@@ -181,7 +181,7 @@ func TestQueueWaitAgainWhenPutBack(t *testing.T) {
 	q, clock := newWaitQueue(t)
 	task := &model.Task{ID: "put-back"}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
-	_, err := q.Poll(ctx, 1, filterFnTrue)
+	_, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	before := queueWaitTotals()
 
@@ -193,7 +193,7 @@ func TestQueueWaitAgainWhenPutBack(t *testing.T) {
 		return q.waits[task.ID] != nil
 	}, 5*time.Second, 10*time.Millisecond)
 	clock.advance(4 * time.Second)
-	_, err = q.Poll(ctx, 1, filterFnTrue)
+	_, err = q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 
 	after := queueWaitTotals()

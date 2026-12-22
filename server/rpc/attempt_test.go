@@ -338,8 +338,17 @@ func TestAttemptsOfOneAgent(t *testing.T) {
 	assert.Equal(t, 2, got.Attempt)
 	assert.ErrorIs(t, r.Extend(r.agents[0], r.workflow, 1), rpc.ErrAttemptOver)
 	assert.ErrorIs(t, r.Done(r.agents[0], r.workflow, 1, rpc.WorkflowState{Finished: 200}), rpc.ErrAttemptOver)
+	refused := func() {
+		// named by nobody: of the attempt it held before it named them
+		ctx := r.agents[0]
+		assert.ErrorIs(t, r.Extend(ctx, r.workflow, 0), rpc.ErrAttemptOver)
+		assert.ErrorIs(t, r.Update(ctx, r.workflow, 0, rpc.StepState{StepUUID: "compile", Started: 101}), rpc.ErrAttemptOver)
+		assert.ErrorIs(t, r.Done(ctx, r.workflow, 0, rpc.WorkflowState{Finished: 200}), rpc.ErrAttemptOver)
+	}
+	refused()
 	require.NoError(t, r.Extend(r.agents[0], r.workflow, 2))
 	r.start(t, 0, 2)
+	refused()
 	r.finish(t, 0, 2)
 	assert.Equal(t, model.StatusSuccess, r.stored(t).State)
 }
@@ -356,7 +365,7 @@ func TestWaitTellsAttemptOver(t *testing.T) {
 				r := newAttemptRig(t)
 				// given out by a server that is gone, not held by this one
 				require.NoError(t, r.store.TaskInsert(&model.Task{ID: r.workflow}))
-				won, err := r.store.WorkflowHandOut(r.id, 1, 1)
+				won, err := r.store.WorkflowHandOut(r.id, 1, 1, false)
 				require.NoError(t, err)
 				require.True(t, won)
 				told := make(chan error, 1)
@@ -393,10 +402,16 @@ func TestAttemptsLostEndTheWorkflow(t *testing.T) {
 		require.Equal(t, attempt, got.Attempt)
 		r.start(t, attempt%2, attempt)
 	}
+	stopped := make(chan bool, 1)
+	go func() {
+		canceled, err := r.Wait(r.agents[1], r.workflow, 3)
+		assert.NoError(t, err)
+		stopped <- canceled
+	}()
 	require.Eventually(t, func() bool { return r.stored(t).State.IsDone() }, 10*time.Second, 20*time.Millisecond)
 	got := r.stored(t)
 	assert.Equal(t, model.StatusFailure, got.State)
-	assert.Equal(t, "the agent was lost at each of 3 attempts", got.Error)
+	assert.Equal(t, "the agent was lost 3 times", got.Error)
 	assert.Equal(t, model.StatusKilled, got.Children[0].State)
 	assert.Equal(t, model.StatusCanceled, got.Children[1].State)
 	require.Eventually(t, func() bool {
@@ -404,4 +419,51 @@ func TestAttemptsLostEndTheWorkflow(t *testing.T) {
 		return err == nil && p.Status == model.StatusFailure
 	}, 5*time.Second, 20*time.Millisecond)
 	assert.Nil(t, r.next(0, true, 300*time.Millisecond), "not run again")
+	select {
+	case canceled := <-stopped:
+		assert.True(t, canceled, "its last agent, there after all, stops")
+	case <-time.After(5 * time.Second):
+		t.Fatal("its last agent is not told")
+	}
+}
+
+// A workflow that is not to run is ended by the server, for no agent: that
+// the store is away meanwhile is no agent lost.
+func TestSkippedWorkflowLosesNoAttempt(t *testing.T) {
+	r := newAttemptRig(t)
+	require.NoError(t, r.queue.PushAtOnce(t.Context(), []*model.Task{{
+		ID: r.workflow, PipelineID: r.pipeline.ID, Labels: map[string]string{"repo": "o/r"}, Dependencies: []string{"999"},
+		RunOn: []string{string(model.StatusSuccess)}, DepStatus: map[string]model.StatusValue{"999": model.StatusFailure},
+	}}))
+	r.queue.Pause()
+	polled := make(chan *rpc.Workflow, 1)
+	go func() { polled <- r.next(0, true, 10*rigLease) }()
+	require.Eventually(t, func() bool { return r.queue.Info(t.Context()).Stats.Workers == 1 }, 5*time.Second, 5*time.Millisecond)
+	r.store.down.Store(true)
+	r.queue.Resume()
+	time.Sleep(3 * rigLease)
+	assert.Zero(t, r.store.endsFailed.Load(), "no attempt ends")
+	r.store.down.Store(false)
+	require.Eventually(t, func() bool { return r.stored(t).State == model.StatusSkipped }, 5*rigLease, 10*time.Millisecond)
+	got := r.stored(t)
+	assert.Equal(t, 1, got.Attempt)
+	assert.Zero(t, got.AgentID)
+	assert.Nil(t, <-polled)
+	assert.Empty(t, r.queue.Info(t.Context()).Running)
+}
+
+// A canceled workflow stops at its cancel, however often it was lost: it is
+// killed, it did not fail.
+func TestCanceledWorkflowThatLostItsAgentsIsKilled(t *testing.T) {
+	r := newAttemptRig(t)
+	r.push(t)
+	for attempt := 1; attempt <= 3; attempt++ {
+		require.NotNil(t, r.next(attempt%2, true, 10*time.Second), attempt)
+	}
+	r.pipeline.Status, r.pipeline.Finished = model.StatusKilled, time.Now().Unix()
+	require.NoError(t, r.store.UpdatePipeline(r.pipeline))
+	_, err := r.queue.CancelAtOnce(t.Context(), []string{r.workflow}, false)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return r.stored(t).State == model.StatusKilled }, 10*time.Second, 20*time.Millisecond)
+	assert.Empty(t, r.stored(t).Error)
 }

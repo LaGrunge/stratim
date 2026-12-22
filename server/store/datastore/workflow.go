@@ -157,11 +157,12 @@ func (s storage) workflowsDelete(sess *xorm.Session, pipelineID int64) error {
 	if err := stepTestsDelete(sess, "pipeline_id", pipelineID); err != nil {
 		return err
 	}
-	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.WorkflowAttempt)); err != nil {
+	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.Workflow)); err != nil {
 		return err
 	}
-
-	_, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.Workflow))
+	// after them: an attempt that ends meanwhile is kept before its workflow
+	// is deleted, or finds none
+	_, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.WorkflowAttempt))
 	return err
 }
 
@@ -201,7 +202,7 @@ func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	return retryWrite(func() error {
 		// these have their own writers: a copy read before must not clear them
 		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().
-			Omit("superseded_by", "built_commit", "attempt", "requeue_reason", "agent_id", "platform").Update(workflow))
+			Omit("superseded_by", "built_commit", "attempt", "requeue_reason", "agent_id", "names_attempt", "platform").Update(workflow))
 	})
 }
 

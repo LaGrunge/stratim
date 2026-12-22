@@ -104,6 +104,8 @@ func (q *persistentQueue) runningTask(task *model.Task) (runningTask, bool) {
 		q.deleteTask(task.ID)
 		return restored, false
 	}
+	// it may run again, by what it depended on
+	restoreDepStatus(q.store, task)
 	restored.canceledAt = q.pipelineEndedAt(task.PipelineID)
 	return restored, true
 }
@@ -170,12 +172,13 @@ func (q *persistentQueue) adopt(ctx context.Context, holder *fifo, workflow *mod
 		agentID = model.IDNotSet
 	}
 	task := &model.Task{
-		ID:         id,
-		PID:        workflow.PID,
-		Name:       workflow.Name,
-		PipelineID: workflow.PipelineID,
-		AgentID:    agentID,
-		Attempt:    workflow.Attempt,
+		ID:           id,
+		PID:          workflow.PID,
+		Name:         workflow.Name,
+		PipelineID:   workflow.PipelineID,
+		AgentID:      agentID,
+		Attempt:      workflow.Attempt,
+		NamesAttempt: workflow.NamesAttempt,
 	}
 	if pipeline, err := q.store.GetPipeline(workflow.PipelineID); err == nil {
 		task.RepoID = pipeline.RepoID
@@ -244,6 +247,10 @@ func (q *persistentQueue) settled(task *model.Task) {
 		return
 	}
 	workflow, err := q.store.WorkflowLoad(workflowID)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		// deleted with its repo: nothing is left to end
+		workflow, err = &model.Workflow{State: model.StatusKilled}, nil
+	}
 	if err != nil {
 		log.Error().Err(err).Str("task_id", task.ID).Msg("cannot load a settled workflow")
 		return

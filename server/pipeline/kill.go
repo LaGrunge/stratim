@@ -66,14 +66,13 @@ func KillWorkflow(store store.Store, workflow *model.Workflow) (bool, error) {
 	return endWorkflow(store, workflow, model.StatusKilled, "")
 }
 
-// errAgentsLost is the error of a workflow that lost its agent at each of
-// its attempts.
-const errAgentsLost = "the agent was lost at each of %d attempts"
+// errAgentsLost is the error of a workflow that lost its agents too often.
+const errAgentsLost = "the agent was lost %d times"
 
 // failLost ends a workflow that lost its agents too often to run again, as
 // KillWorkflow does, but failed, with an error that says so.
 func failLost(store store.Store, workflow *model.Workflow) (bool, error) {
-	return endWorkflow(store, workflow, model.StatusFailure, fmt.Sprintf(errAgentsLost, workflow.Attempt))
+	return endWorkflow(store, workflow, model.StatusFailure, fmt.Sprintf(errAgentsLost, model.MaxAttemptsLost))
 }
 
 func endWorkflow(store store.Store, workflow *model.Workflow, state model.StatusValue, reason string) (bool, error) {
