@@ -338,7 +338,13 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
       "state": "open",
       "synced_at": "2026-12-01T10:05:40Z",
       "reviewers": [
-        { "login": "anna", "team": false, "requested": false, "state": "approved", "reviewed_at": "2026-12-01T09:40:00Z" },
+        {
+          "login": "anna",
+          "team": false,
+          "requested": false,
+          "state": "approved",
+          "reviewed_at": "2026-12-01T09:40:00Z"
+        },
         { "login": "owner/storage", "team": true, "requested": true }
       ],
       "reviews_read_at": "2026-12-01T10:02:14Z",

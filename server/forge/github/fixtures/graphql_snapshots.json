@@ -348,10 +348,7 @@
   "errors": [
     {
       "type": "NOT_FOUND",
-      "path": [
-        "pulls",
-        "p414"
-      ],
+      "path": ["pulls", "p414"],
       "locations": [
         {
           "line": 1,
@@ -362,14 +359,7 @@
     },
     {
       "type": "FORBIDDEN",
-      "path": [
-        "pulls",
-        "p412",
-        "reviewRequests",
-        "nodes",
-        3,
-        "requestedReviewer"
-      ],
+      "path": ["pulls", "p412", "reviewRequests", "nodes", 3, "requestedReviewer"],
       "message": "Resource not accessible"
     }
   ]
