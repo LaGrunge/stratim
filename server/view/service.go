@@ -105,6 +105,10 @@ type PipelineQuery struct {
 	// HeadBranch selects the work on a branch: the pushes to it and the
 	// pull requests from it.
 	HeadBranch string
+	// BranchContains selects the work on the branches with this in their
+	// name, whatever its case: the pull requests from them and the other
+	// pipelines of them. Not with HeadBranch.
+	BranchContains string
 	// Cron selects the pipelines the cron with the name made.
 	Cron string
 	// Cursor is the NextCursor of the page before; "" for the first page.
@@ -115,6 +119,10 @@ type PipelineQuery struct {
 
 // MaxRepos is how many repos a page of pipelines is of at most.
 const MaxRepos = 20
+
+// maxBranchLen is how long the name of a branch is at most: that of a ref on
+// the forges, and of its column.
+const maxBranchLen = 255
 
 // repos are the repos asked for, each once, in the order given.
 func (q PipelineQuery) repos() []string {
@@ -251,7 +259,10 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 	q.Commit = strings.ToLower(q.Commit)
 	find := &model.PipelineQuery{
 		Branch: q.Branch, HeadBranch: q.HeadBranch, Commit: q.Commit, PullRequest: q.PullRequest, Author: q.Author, Limit: q.Limit,
-		Cron: q.Cron,
+		Cron: q.Cron, BranchContains: q.BranchContains,
+	}
+	if len(q.BranchContains) > maxBranchLen {
+		return nil, InvalidError("branch_contains: want %d bytes at most", maxBranchLen)
 	}
 	if q.Commit != "" && !commitPattern.MatchString(q.Commit) {
 		return nil, InvalidError("commit: want a sha or its start, 4 to 64 hex digits")

@@ -91,7 +91,7 @@ func TestPipelinesV2At10kPipelines(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, query := range []string{
-		"", "&branch=branch-7", "&pull_request=70", "&commit=" + fmt.Sprintf("%040x", 4321),
+		"", "&branch=branch-7", "&branch_contains=ANCH-7", "&branch_contains=nosuch", "&pull_request=70", "&commit=" + fmt.Sprintf("%040x", 4321),
 		"&status=failure", "&branch=branch-0&status=failure", "&cursor=" + strconv.FormatInt(big.ID, 10),
 	} {
 		took := medianTiming(t, env, token.Token, fmt.Sprintf("/api/v2/pipelines?repo=%d%s", repo.ID, query))

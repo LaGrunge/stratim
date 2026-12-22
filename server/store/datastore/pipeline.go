@@ -15,6 +15,10 @@
 package datastore
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"xorm.io/builder"
@@ -101,13 +105,17 @@ func (s storage) PipelineCheckoutUpdate(p *model.Pipeline) error {
 // id of a row is in each of them too, so that newest first is an ordered
 // read of the index; on Postgres it is not, and the rows the index finds
 // are sorted by id.
-// HeadBranch has two, see pipelinesOfHeadBranch. Author is an exact match of
+// HeadBranch has two, see pipelinesOfHeadBranch, and so has BranchContains,
+// see pipelinesOfBranchesWith. Author is an exact match of
 // the login, as cased as the collation of the database tells: MariaDB and
 // MySQL ignore case, Postgres and sqlite do not.
 func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
 	cond := s.pipelineCond(repoID, q)
 	if q.HeadBranch != "" {
 		return s.pipelinesOfHeadBranch(cond, q.HeadBranch, q.Limit)
+	}
+	if q.BranchContains != "" {
+		return s.pipelinesOfBranchesWith(repoID, q, cond)
 	}
 	pipelines := make([]*model.Pipeline, 0, q.Limit)
 	sess := s.engine.Where(cond)
@@ -120,8 +128,8 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 }
 
 // PipelineGroups count the pipelines a query selects by pull request and
-// commit, each with the id of its newest; HeadBranch, Limit and Oldest do
-// not apply. One read of the index of (repo_id, pull_request).
+// commit, each with the id of its newest; HeadBranch, BranchContains, Limit
+// and Oldest do not apply. One read of the index of (repo_id, pull_request).
 func (s storage) PipelineGroups(repoID int64, q *model.PipelineQuery) ([]*model.PipelineGroup, error) {
 	commit := s.engine.Dialect().Quoter().Quote("commit")
 	groups := make([]*model.PipelineGroup, 0)
@@ -206,6 +214,129 @@ func (s storage) pipelinesOfHeadBranch(cond builder.Cond, branch string, limit i
 		}
 	}
 	return pipelines, nil
+}
+
+// pipelinesOfBranchesWith are the pipelines cond selects of the work on the
+// branches with q.BranchContains in their name, newest first: the pull
+// requests from them, and the pipelines of them that are not of a pull
+// request.
+func (s storage) pipelinesOfBranchesWith(repoID int64, q *model.PipelineQuery, cond builder.Cond) ([]*model.Pipeline, error) {
+	isPull := func(event model.WebhookEvent) bool { return slices.Contains(pullEvents, event) }
+	isOther := func(event model.WebhookEvent) bool { return !isPull(event) }
+	var prs, others []int64
+	var err error
+	if len(q.Events) == 0 || slices.ContainsFunc(q.Events, isPull) {
+		if prs, err = s.pipelineIDsByName(repoID, q, "source_branch", cond); err != nil {
+			return nil, err
+		}
+	}
+	if len(q.Events) == 0 || slices.ContainsFunc(q.Events, isOther) {
+		if others, err = s.pipelineIDsByName(repoID, q, "branch", cond.And(builder.NotIn("event", pullEvents))); err != nil {
+			return nil, err
+		}
+	}
+	ids := newestIDs(q.Limit, prs, others)
+	pipelines := make([]*model.Pipeline, 0, len(ids))
+	if len(ids) == 0 {
+		return pipelines, nil
+	}
+	return pipelines, s.engine.In("id", ids).Desc("id").Find(&pipelines)
+}
+
+const (
+	// How many names of branches at most the pipelines are read by.
+	maxNames = 500
+	// How many of them one query reads by.
+	namesAtOnce = 50
+)
+
+// pipelineIDsByName are the ids of the newest pipelines cond selects with
+// q.BranchContains in the column, branch or source_branch, q.Limit at most.
+//
+// No index finds a part of a name, and the rows are wide. So the names are
+// looked for in the index of (repo_id, column) alone, which is all that is
+// read when there is none. Then the pipelines are read by name, those with
+// the newest ones first, each an ordered read of the index that ends at the
+// limit, until the names left have older pipelines only. Where maxNames did
+// not fill the page, what cond selects is rare, and an index of it is read.
+func (s storage) pipelineIDsByName(repoID int64, q *model.PipelineQuery, column string, cond builder.Cond) ([]int64, error) {
+	like := builder.Expr("LOWER("+column+") LIKE ? ESCAPE '!'", "%"+likeEscaper.Replace(strings.ToLower(q.BranchContains))+"%")
+	named := builder.Eq{"repo_id": repoID}.And(like)
+	if q.Before > 0 {
+		named = named.And(builder.Lt{"id": q.Before})
+	}
+	var names []branchName
+	// one more, to tell whether there are others
+	err := s.engine.Table(new(model.Pipeline)).Select(column + " AS name, MAX(id) AS newest").
+		Where(named).GroupBy(column).OrderBy("newest DESC").Limit(maxNames + 1).Find(&names)
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []int64
+	for at := 0; at < min(len(names), maxNames); at += namesAtOnce {
+		if len(ids) == q.Limit && ids[len(ids)-1] > names[at].Newest {
+			return ids, nil
+		}
+		found, err := s.pipelineIDsOfNames(column, names[at:min(at+namesAtOnce, len(names), maxNames)], cond, q.Limit)
+		if err != nil {
+			return nil, err
+		}
+		ids = newestIDs(q.Limit, ids, found)
+	}
+	if len(names) <= maxNames {
+		return ids, nil
+	}
+
+	rest := cond.And(like, builder.Lte{"id": names[maxNames].Newest})
+	if len(ids) == q.Limit {
+		rest = rest.And(builder.Gt{"id": ids[len(ids)-1]})
+	}
+	var found []int64
+	// not by the bare id: MariaDB would read the wide rows from the newest on
+	// to the first ones, rather than the index of what is rare
+	err = s.engine.Table(new(model.Pipeline)).Cols("id").Where(rest).OrderBy("id + 0 DESC").Limit(q.Limit).Find(&found)
+	return newestIDs(q.Limit, ids, found), err
+}
+
+// branchName is a name of a branch with the id of its newest pipeline.
+type branchName struct {
+	Name   string `xorm:"name"`
+	Newest int64  `xorm:"newest"`
+}
+
+// pipelineIDsOfNames are the ids of the pipelines cond selects of each name
+// in the column, the newest of each, limit at most of each.
+func (s storage) pipelineIDsOfNames(column string, names []branchName, cond builder.Cond, limit int) ([]int64, error) {
+	var (
+		query strings.Builder
+		args  []any
+	)
+	for i, name := range names {
+		// from its newest on, should the plan be to read the rows by id
+		where, whereArgs, err := builder.ToSQL(cond.And(builder.Eq{column: name.Name}, builder.Lte{"id": name.Newest}))
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			query.WriteString(" UNION ALL ")
+		}
+		fmt.Fprintf(&query, "SELECT id FROM (SELECT id FROM pipelines WHERE %s ORDER BY id DESC LIMIT %d) AS n%d", where, limit, i)
+		args = append(args, whereArgs...)
+	}
+	var ids []int64
+	return ids, s.engine.SQL(query.String(), args...).Find(&ids)
+}
+
+// likeEscaper escapes a text for a LIKE with ESCAPE '!'.
+var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
+// newestIDs are the highest of the ids, each once, limit at most.
+func newestIDs(limit int, lists ...[]int64) []int64 {
+	ids := slices.Concat(lists...)
+	slices.SortFunc(ids, func(a, b int64) int { return cmp.Compare(b, a) })
+	ids = slices.Compact(ids)
+	return ids[:min(len(ids), limit)]
 }
 
 func (s storage) GetPipelineList(repo *model.Repo, p *model.ListOptionsWithAll, f *model.PipelineFilter) ([]*model.Pipeline, error) {

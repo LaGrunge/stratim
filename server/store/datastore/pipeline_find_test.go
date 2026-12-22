@@ -16,6 +16,9 @@ package datastore
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -322,4 +325,124 @@ func TestPipelineGroups(t *testing.T) {
 		"7/bbb": {PullRequest: "7", Commit: "bbb", Newest: b.ID, Count: 1},
 		"8/ccc": {PullRequest: "8", Commit: "ccc", Newest: c.ID, Count: 1},
 	}, got)
+}
+
+// TestPipelineFindBranchContains: a part of a name finds the pushes to the
+// branches with it and the pull requests from them, not those into them.
+func TestPipelineFindBranchContains(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	create := func(repoID int64, p model.Pipeline) int64 {
+		p.RepoID = repoID
+		p.Number, p.Status = 0, model.StatusSuccess
+		require.NoError(t, store.CreatePipeline(&p))
+		return p.ID
+	}
+	repo := &model.Repo{UserID: 1, FullName: "octocat/hello", Owner: "octocat", Name: "hello", ForgeRemoteID: "1"}
+	other := &model.Repo{UserID: 1, FullName: "octocat/other", Owner: "octocat", Name: "other", ForgeRemoteID: "2"}
+	require.NoError(t, store.CreateRepo(repo))
+	require.NoError(t, store.CreateRepo(other))
+	push := create(repo.ID, model.Pipeline{Event: model.EventPush, Branch: "fix/Join-Order"})
+	main := create(repo.ID, model.Pipeline{Event: model.EventPush, Branch: "main"})
+	pr := create(repo.ID, model.Pipeline{Event: model.EventPull, Branch: "main", Ref: "refs/pull/7/head", Refspec: "fix/Join-Order:main"})
+	fork := create(repo.ID, model.Pipeline{Event: model.EventPull, Branch: "main", Ref: "refs/pull/8/head", Refspec: "join_2:main", FromFork: true})
+	gitlab := create(repo.ID, model.Pipeline{Event: model.EventPullClosed, Branch: "join-g", Ref: "refs/merge-requests/3/head", Refspec: "join-g:main"})
+	odd := create(repo.ID, model.Pipeline{Event: model.EventManual, Branch: "100%!done"})
+	create(other.ID, model.Pipeline{Event: model.EventPush, Branch: "join"})
+
+	ids := func(q model.PipelineQuery) []int64 {
+		if q.Limit == 0 {
+			q.Limit = 50
+		}
+		got, err := store.PipelineFind(repo.ID, &q)
+		require.NoError(t, err)
+		out := make([]int64, 0, len(got))
+		for _, p := range got {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []int64{gitlab, fork, pr, push}, ids(model.PipelineQuery{BranchContains: "JOIN"}), "whatever the case, each once")
+	assert.Equal(t, []int64{main}, ids(model.PipelineQuery{BranchContains: "mai"}), "not the pull requests into it")
+	assert.Equal(t, []int64{gitlab, fork}, ids(model.PipelineQuery{BranchContains: "join", Limit: 2}))
+	assert.Equal(t, []int64{pr, push}, ids(model.PipelineQuery{BranchContains: "join", Before: fork, Limit: 2}), "the next page")
+	assert.Equal(t, []int64{pr}, ids(model.PipelineQuery{BranchContains: "order", Events: []model.WebhookEvent{model.EventPull}}))
+	assert.Equal(t, []int64{push}, ids(model.PipelineQuery{BranchContains: "order", Events: []model.WebhookEvent{model.EventPush}}))
+	assert.Equal(t, []int64{pr}, ids(model.PipelineQuery{BranchContains: "order", Branch: "main"}), "with the exact branch")
+	assert.Equal(t, []int64{fork}, ids(model.PipelineQuery{BranchContains: "n_2"}), "no wildcard")
+	assert.Equal(t, []int64{odd}, ids(model.PipelineQuery{BranchContains: "%!"}))
+	assert.Empty(t, ids(model.PipelineQuery{BranchContains: "nosuch"}))
+}
+
+// TestPipelineFindBranchContainsMany: of more names than the pipelines are
+// read by, with filters that leave out most or all of them, every page is
+// what a look at each pipeline tells.
+func TestPipelineFindBranchContainsMany(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+
+	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same data each run
+	all := make([]*model.Pipeline, 0, 3*maxNames)
+	for i := range 3 * maxNames {
+		p := &model.Pipeline{
+			RepoID: 1, Number: int64(i + 1), Branch: "main", Event: model.EventPush, Status: model.StatusSuccess,
+			Author: fmt.Sprintf("dev%d", rnd.IntN(200)),
+		}
+		name := fmt.Sprintf("%s/%d", []string{"Feat", "fix"}[rnd.IntN(2)], max(0, i-rnd.IntN(400)))
+		switch rnd.IntN(5) {
+		case 0:
+			p.Event, p.SourceBranch = model.EventPull, name
+		case 1: // to main
+		default:
+			p.Branch = name
+		}
+		if rnd.IntN(40) == 0 {
+			p.Status = model.StatusKilled
+		}
+		all = append(all, p)
+	}
+	for part := range slices.Chunk(all, 100) {
+		_, err := store.engine.Insert(part)
+		require.NoError(t, err)
+	}
+	all = all[:0]
+	require.NoError(t, store.engine.Desc("id").Find(&all))
+
+	for _, q := range []model.PipelineQuery{
+		{BranchContains: "f"},
+		{BranchContains: "feat"},
+		{BranchContains: "/1"},
+		{BranchContains: "main"},
+		{BranchContains: "feat", Statuses: []model.StatusValue{model.StatusKilled}},
+		{BranchContains: "f", Statuses: []model.StatusValue{model.StatusKilled, model.StatusBlocked}},
+		{BranchContains: "f", Statuses: []model.StatusValue{model.StatusBlocked}},
+		{BranchContains: "f", Author: "dev7"},
+		{BranchContains: "f", Events: []model.WebhookEvent{model.EventPush}},
+	} {
+		var want, got []int64
+		for _, p := range all {
+			name := p.Branch
+			if p.Event == model.EventPull {
+				name = p.SourceBranch
+			}
+			if strings.Contains(strings.ToLower(name), q.BranchContains) &&
+				(len(q.Statuses) == 0 || slices.Contains(q.Statuses, p.Status)) &&
+				(len(q.Events) == 0 || slices.Contains(q.Events, p.Event)) && (q.Author == "" || q.Author == p.Author) {
+				want = append(want, p.ID)
+			}
+		}
+		for q.Limit = 41; ; {
+			page, err := store.PipelineFind(1, &q)
+			require.NoError(t, err)
+			for _, p := range page {
+				got = append(got, p.ID)
+				q.Before = p.ID
+			}
+			if len(page) < q.Limit {
+				break
+			}
+		}
+		assert.Equal(t, want, got, "%+v", q)
+	}
 }

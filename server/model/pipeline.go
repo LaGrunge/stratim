@@ -265,12 +265,17 @@ type PipelineQuery struct {
 	Branch string
 	// HeadBranch selects the pipelines of the work on a branch: the pushes
 	// to it and the pull requests from it, not those into it.
-	HeadBranch  string
-	Commit      string
-	PullRequest string
-	Statuses    []StatusValue
-	Events      []WebhookEvent
-	Author      string
+	HeadBranch string
+	// BranchContains selects the pipelines of the work on the branches with
+	// this in their name, whatever its case: the pull requests from them,
+	// those of forks too, and the other pipelines of them. It is not used
+	// with HeadBranch.
+	BranchContains string
+	Commit         string
+	PullRequest    string
+	Statuses       []StatusValue
+	Events         []WebhookEvent
+	Author         string
 	// PullRequests selects the pipelines of one of the pull requests, by
 	// number; Commits those of one of the whole shas; Cron those the cron
 	// with the name made.
