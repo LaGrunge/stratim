@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -215,6 +216,42 @@ func BenchmarkFlakes(b *testing.B) {
 			b.ReportMetric(float64(took[len(took)*95/100].Microseconds())/1000, "p95-ms")
 			b.ReportMetric(float64(took[len(took)/2].Microseconds())/1000, "p50-ms")
 			b.ReportMetric(float64(size), "bytes")
+		})
+	}
+}
+
+// BenchmarkFlakesOneCode keeps run after run of a workflow of 35 steps, four of
+// which flake, on one code, as a branch nobody pushes to makes them each night: last-ms is how long
+// the last hundred took, each.
+func BenchmarkFlakesOneCode(b *testing.B) {
+	for _, runs := range []int64{1000, 5000} {
+		b.Run(fmt.Sprint(runs), func(b *testing.B) {
+			s, closer := newTestStore(b, statsTables...)
+			defer closer()
+			repo := &model.Repo{UserID: 1, ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r", IsActive: true}
+			require.NoError(b, s.CreateRepo(repo))
+			random := rand.New(rand.NewPCG(3, 3))
+			var last time.Duration
+			b.ResetTimer()
+			for id := int64(1); id <= runs; id++ {
+				var steps strings.Builder
+				for i := range 35 {
+					end := "+"
+					if i%10 == 0 && random.IntN(20) == 0 {
+						end = "-"
+					}
+					fmt.Fprintf(&steps, "s%d%s ", i, end)
+				}
+				run := flakeRunOf(repo.ID, id, "build", "c", steps.String())
+				setFlakeDay(run, statsTestDay+id/10*model.DaySeconds, false)
+				start := time.Now()
+				_, err := s.FlakesAdd(b.Context(), run)
+				require.NoError(b, err)
+				if id > runs-100 {
+					last += time.Since(start)
+				}
+			}
+			b.ReportMetric(float64(last.Microseconds())/100/1000, "last-ms")
 		})
 	}
 }

@@ -50,8 +50,9 @@ const (
 // FlakeWorkflow is a run of a workflow that ended, whose steps are kept: its
 // row is written with those of its steps, in one transaction, so that it is
 // kept once. It outlives its pipeline, as what it tells of the other runs
-// does. No old rows are deleted, on purpose: they are smaller than those of
-// the steps themselves.
+// does. No old rows are deleted, on purpose, though the tables of the flakes
+// take about as much as those of the steps, so twice as much in all: 9 million
+// steps a year some 2.7 GB, indexes and all.
 type FlakeWorkflow struct {
 	WorkflowID int64 `xorm:"pk 'workflow_id'"`
 	RepoID     int64 `xorm:"INDEX(flake_workflows_day) INDEX(flake_workflows_code) 'repo_id'"`
@@ -111,7 +112,7 @@ type FlakeStep struct {
 	Known      bool  `xorm:"INDEX(flake_steps_day) 'known'"`
 	Failed     bool  `xorm:"'failed'"`
 	WorkflowID int64 `xorm:"INDEX 'workflow_id'"`
-	RepoID     int64 `xorm:"INDEX 'repo_id'"`
+	RepoID     int64 `xorm:"'repo_id'"`
 	Finished   int64 `xorm:"INDEX(flake_steps_finished) 'finished'"`
 	DurationS  int64 `xorm:"'duration_s'"`
 
@@ -167,7 +168,7 @@ type FlakeDay struct {
 	SeriesID int64 `xorm:"pk 'series_id'"`
 	Day      int64 `xorm:"pk 'day'"`
 	Manual   bool  `xorm:"pk 'manual'"`
-	RepoID   int64 `xorm:"INDEX 'repo_id'"`
+	RepoID   int64 `xorm:"'repo_id'"`
 	// Runs failed or passed on code that is known: Flakes and Real of them
 	// failed. UnknownRuns are those on other code, UnknownFailures of them
 	// failed.

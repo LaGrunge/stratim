@@ -15,8 +15,11 @@
 package datastore
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -181,15 +184,23 @@ func (s storage) deleteRepo(sess *xorm.Session, repo *model.Repo) error {
 		}
 	}
 
-	return deleteRepoRow(sess, repo.ID)
+	return s.deleteRepoRow(sess, repo.ID)
 }
 
-// deleteRepoRow deletes a repo and its statistics, both or none. The repo
-// goes first: its row is what a count of its pipelines locks, and none is
-// counted once it is gone.
-func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
+// countedBatch are the most rows of what is counted of a repo that one
+// statement deletes: the writes of the other repos go between.
+const countedBatch = 1000
+
+// deleteRepoRow deletes a repo and what is counted of it. Most of that goes
+// before, a batch at a time, each on its own unless sess is in a transaction.
+// Then the repo goes with the rest, both or none: its row is what a count of
+// its pipelines locks, and none is counted once it is gone.
+func (s storage) deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
+	if err := deleteCounted(sess, repoID); err != nil {
+		return err
+	}
 	if !sess.IsInTx() {
-		if err := sess.Begin(); err != nil {
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return err
 		}
 		defer func() {
@@ -203,15 +214,80 @@ func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
 		return err
 	}
-	for _, counted := range []any{
-		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep),
-		new(model.FlakeFailure), new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft),
-	} {
-		if _, err := sess.Where("repo_id = ?", repoID).Delete(counted); err != nil {
+	return deleteCounted(sess, repoID)
+}
+
+// deleteCounted deletes the statistics and the flakes of a repo, countedBatch
+// rows at a time, each found by an index: a scan would lock the rows of the
+// other repos.
+func deleteCounted(sess *xorm.Session, repoID int64) error {
+	// the runs of a step are found by it, and it goes last
+	for {
+		var series []int64
+		if err := sess.Table("flake_series").Where("repo_id = ?", repoID).Cols("id").Limit(1).Find(&series); err != nil {
+			return err
+		}
+		if len(series) == 0 {
+			break
+		}
+		if err := deleteBatches[int64](sess, "flake_steps", "step_id", builder.Eq{"series_id": series[0]}); err != nil {
+			return err
+		}
+		if _, err := sess.In("series_id", series).Delete(new(model.FlakeDay)); err != nil {
+			return err
+		}
+		if _, err := sess.In("id", series).Delete(new(model.FlakeSeries)); err != nil {
 			return err
 		}
 	}
-	return nil
+	repo := builder.Eq{"repo_id": repoID}
+	for _, table := range []struct{ name, key string }{{"flake_failures", "step_id"}, {"flake_workflows", "workflow_id"}, {"flake_left", "day"}} {
+		if err := deleteBatches[int64](sess, table.name, table.key, repo); err != nil {
+			return err
+		}
+	}
+	// their primary keys begin with the repo and this column
+	return errors.Join(
+		deleteEach[int64](sess, "stats_pipelines", "day", repo, deleteOf[int64]("pipeline_id")),
+		deleteEach[string](sess, "stats_days", "scope", repo, deleteOf[int64]("day")),
+		deleteEach[string](sess, "flake_repo_days", "name_hash", repo, deleteOf[int64]("day")),
+		deleteEach[string](sess, "flake_codes", "name_hash", repo, deleteOf[string]("code")),
+	)
+}
+
+// deleteOf is deleteBatches by the column key.
+func deleteOf[K cmp.Ordered](key string) func(*xorm.Session, string, builder.Eq) error {
+	return func(sess *xorm.Session, table string, of builder.Eq) error { return deleteBatches[K](sess, table, key, of) }
+}
+
+// deleteEach has the rows of each value of a column deleted apart.
+func deleteEach[V any](sess *xorm.Session, table, column string, of builder.Eq, del func(*xorm.Session, string, builder.Eq) error) error {
+	for {
+		var value []V
+		if err := sess.Table(table).Where(of).Select(column).Limit(1).Find(&value); err != nil || len(value) == 0 {
+			return err
+		}
+		with := builder.Eq{column: value[0]}
+		maps.Copy(with, of)
+		if err := del(sess, table, with); err != nil {
+			return err
+		}
+	}
+}
+
+// deleteBatches deletes the rows, those of at most countedBatch values of the
+// column key at a time.
+func deleteBatches[K cmp.Ordered](sess *xorm.Session, table, key string, of builder.Eq) error {
+	for {
+		var keys []K
+		if err := sess.Table(table).Where(of).Select(key).Limit(countedBatch).Find(&keys); err != nil || len(keys) == 0 {
+			return err
+		}
+		slices.Sort(keys)
+		if _, err := sess.Table(table).Where(of).In(key, slices.Compact(keys)).Delete(); err != nil {
+			return err
+		}
+	}
 }
 
 // RepoList list all repos where permissions for specific user are stored

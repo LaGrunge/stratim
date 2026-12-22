@@ -189,16 +189,27 @@ func judgeFlakes(sess *xorm.Session, w *model.FlakeWorkflow) ([]*model.FlakeFail
 	finished := make(map[int64]int64)
 	var failures []*model.FlakeFailure
 	for batch := range slices.Chunk(ids, flakesBatch) {
+		if err := sess.In("workflow_id", batch).Find(&failures); err != nil {
+			return nil, err
+		}
+	}
+	if len(failures) == 0 {
+		return nil, nil
+	}
+	failing := make(map[int64]bool)
+	for _, f := range failures {
+		failing[f.SeriesID] = true
+	}
+	seriesIDs := slices.Sorted(maps.Keys(failing))
+	// of the steps that never failed on it there is nothing to tell
+	for batch := range slices.Chunk(ids, flakesBatch) {
 		var steps []*model.FlakeStep
-		if err := sess.In("workflow_id", batch).Cols("step_id", "series_id", "workflow_id", "failed", "finished").Find(&steps); err != nil {
+		if err := sess.In("workflow_id", batch).In("series_id", seriesIDs).Cols("step_id", "series_id", "workflow_id", "failed", "finished").Find(&steps); err != nil {
 			return nil, err
 		}
 		for _, step := range steps {
 			results[step.WorkflowID] = append(results[step.WorkflowID], model.JudgedResult[int64]{Of: step.SeriesID, ID: step.StepID, Failed: step.Failed})
 			finished[step.StepID] = step.Finished
-		}
-		if err := sess.In("workflow_id", batch).Find(&failures); err != nil {
-			return nil, err
 		}
 	}
 	runs := make([]model.JudgedRun[int64], 0, len(workflows))
