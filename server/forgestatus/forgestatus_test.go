@@ -1071,3 +1071,17 @@ func TestAuthRefusalNotRecorded(t *testing.T) {
 	assert.Equal(t, []model.StatusValue{model.StatusSuccess}, up.Taken(100))
 	assert.Equal(t, "success", st.recorded(100))
 }
+
+// A workflow restarted in another pipeline has its status from there: this
+// pipeline sends none for it, not even one it was still trying to send.
+func TestSupersededNotSent(t *testing.T) {
+	s, st, ff := newTestSender(t, fastPolicy)
+	st.set(1, model.StatusRunning, model.StatusFailure, model.StatusSuccess)
+	st.mu.Lock()
+	st.workflows[1][0].SupersededBy = 2
+	st.mu.Unlock()
+	s.Pipeline(1)
+	idle(t, s)
+	assert.Empty(t, ff.Taken(100))
+	assert.Equal(t, []model.StatusValue{model.StatusSuccess}, ff.Taken(101))
+}

@@ -65,7 +65,15 @@ func (s storage) PipelineStart(pipeline *model.Pipeline) (bool, error) {
 }
 
 func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
-	return s.conditionalUpdate(pipeline.ID, "status", unfinished, pipeline, "status", "finished")
+	cols := []string{"status", "finished"}
+	if len(pipeline.ReusedWorkflows) > 0 {
+		cols = append(cols, "reused_workflows")
+	}
+	return s.conditionalUpdate(pipeline.ID, "status", unfinished, pipeline, cols...)
+}
+
+func (s storage) PipelineReusedUpdate(pipeline *model.Pipeline) (bool, error) {
+	return s.conditionalUpdate(pipeline.ID, "status", unfinished, pipeline, "reused_workflows")
 }
 
 func (s storage) PipelineCancel(pipeline *model.Pipeline) (bool, error) {

@@ -21,7 +21,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
-import { actionError, canCancel, restartOffer, type Action } from '../../lib/model/actions';
+import { actionError, canCancel, restartableWorkflows, restartOffer, type Action } from '../../lib/model/actions';
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
 import {
   ago,
@@ -112,7 +112,7 @@ export const Header = memo(function Header({
   const [busy, setBusy] = useState<Action | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [confirming, setConfirming] = useState(false);
-  const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length);
+  const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length, restartableWorkflows(p));
   const cancelable = canCancel(p.status);
   const links = forgeLinks(p);
   const primary = links[0];
@@ -186,7 +186,11 @@ export const Header = memo(function Header({
             aria-busy={busy === 'restart'}
             data-testid="restart"
             title={
-              offer === 'failed' ? 'Restart the failed workflows as a new pipeline' : 'Run it again as a new pipeline'
+              offer !== 'failed'
+                ? 'Run it again as a new pipeline'
+                : cancelable
+                  ? 'Restart the failed workflows now as a new pipeline; the others run on'
+                  : 'Restart the failed workflows as a new pipeline'
             }
           >
             <Icon name="restart" />

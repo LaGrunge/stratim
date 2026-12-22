@@ -31,6 +31,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // ranWorkflow is a workflow that is part of the outcome of a pipeline,
@@ -42,16 +43,29 @@ type ranWorkflow struct {
 	AxisID         int
 	State          model.StatusValue
 	PipelineNumber int64
+	// Live: it has not ended, and its pipeline was not canceled: it runs on
+	// there.
+	Live bool
+	// AwaitsRerun and SupersededBy are those of the reused workflow and of the
+	// workflow.
+	AwaitsRerun  bool
+	SupersededBy int64
 }
 
 func (w ranWorkflow) key() string {
 	return workflowKey(w.Name, w.Environ)
 }
 
+// outcome is what the workflow counts as, see model.ReusedWorkflow.Outcome.
+func (w ranWorkflow) outcome() model.StatusValue {
+	return (&model.ReusedWorkflow{State: w.State, AwaitsRerun: w.AwaitsRerun}).Outcome()
+}
+
 // effectiveWorkflows returns the workflows that make up the outcome of a
 // pipeline: its own workflows and, for a partial restart, the ones it took
-// over, which were recorded when it was created. No other pipeline is read,
-// so deleting an earlier pipeline of a restart chain changes nothing.
+// over, which were recorded when it was created. Of those only the ones that
+// did not pass are read again, so deleting an earlier pipeline of a restart
+// chain changes nothing once it ended.
 func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWorkflow, error) {
 	workflows, err := _store.WorkflowList(pipeline)
 	if err != nil {
@@ -64,14 +78,38 @@ func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWork
 		w := ranWorkflow{
 			ID: wf.ID, Name: wf.Name, Environ: wf.Environ, AxisID: wf.AxisID,
 			State: wf.State, PipelineNumber: pipeline.Number,
+			Live:         wf.Running() && !canceled(pipeline),
+			SupersededBy: wf.SupersededBy,
 		}
 		covered[w.key()] = struct{}{}
 		effective = append(effective, w)
 	}
-	for _, r := range pipeline.ReusedWorkflows {
+	taken, err := refreshReused(_store, pipeline.ReusedWorkflows)
+	if err != nil {
+		return nil, err
+	}
+	// a workflow that did not pass may have been restarted since
+	var notPassed []int64
+	for _, r := range taken.workflows {
+		if _, ok := taken.supersededBy[r.WorkflowID]; !ok && r.State != model.StatusSuccess && r.WorkflowID != 0 {
+			notPassed = append(notPassed, r.WorkflowID)
+		}
+	}
+	if len(notPassed) > 0 {
+		rows, err := _store.WorkflowsByID(notPassed...)
+		if err != nil {
+			return nil, err
+		}
+		for id, row := range rows {
+			taken.supersededBy[id] = row.SupersededBy
+		}
+	}
+	for _, r := range taken.workflows {
 		w := ranWorkflow{
 			ID: r.WorkflowID, Name: r.Name, Environ: r.Environ, AxisID: r.AxisID,
 			State: r.State, PipelineNumber: r.PipelineNumber,
+			Live: taken.live[r.WorkflowID], AwaitsRerun: r.AwaitsRerun,
+			SupersededBy: taken.supersededBy[r.WorkflowID],
 		}
 		if _, ok := covered[w.key()]; ok {
 			continue
@@ -80,6 +118,91 @@ func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWork
 		effective = append(effective, w)
 	}
 	return effective, nil
+}
+
+// canceled reports whether the pipeline was canceled: its workflows not ended
+// are being stopped.
+func canceled(pipeline *model.Pipeline) bool {
+	return pipeline.CancelInfo != nil || pipeline.Status == model.StatusKilled || pipeline.Status == model.StatusCanceled
+}
+
+// takenOver are the workflows a pipeline took over, as they are now.
+type takenOver struct {
+	workflows []*model.ReusedWorkflow
+	changed   bool  // a state is not the one recorded
+	running   bool  // one has not ended
+	finished  int64 // the latest end of those read
+	// live, by workflow id, are the ones that run on in their pipeline, and
+	// supersededBy which pipeline restarted it: of those that had not ended
+	// when recorded only.
+	live         map[int64]bool
+	supersededBy map[int64]int64
+}
+
+// refreshReused reads the workflows recorded as not ended again; the others
+// stay as recorded. One that is gone, its pipeline deleted, counts as killed,
+// and one skipped by the cancel of its pipeline as canceled: neither passed.
+func refreshReused(_store store.Store, reused []*model.ReusedWorkflow) (takenOver, error) {
+	t := takenOver{workflows: reused, live: make(map[int64]bool), supersededBy: make(map[int64]int64)}
+	var ids []int64
+	for _, r := range reused {
+		if !r.State.IsDone() {
+			ids = append(ids, r.WorkflowID)
+		}
+	}
+	if len(ids) == 0 {
+		return t, nil
+	}
+	rows, err := _store.WorkflowsByID(ids...)
+	if err != nil {
+		return t, err
+	}
+	pipelines := make(map[int64]bool) // whether each was canceled
+	ownerCanceled := func(id int64) (bool, error) {
+		if was, ok := pipelines[id]; ok {
+			return was, nil
+		}
+		p, err := _store.GetPipeline(id)
+		if errors.Is(err, types.ErrRecordNotExist) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		pipelines[id] = canceled(p)
+		return pipelines[id], nil
+	}
+
+	t.workflows = slices.Clone(reused)
+	for i, r := range reused {
+		if r.State.IsDone() {
+			continue
+		}
+		now := *r
+		if row := rows[r.WorkflowID]; row == nil {
+			now.State = model.StatusKilled
+		} else {
+			now.State = row.State
+			t.finished = max(t.finished, row.Finished)
+			t.supersededBy[row.ID] = row.SupersededBy
+			if row.Running() || row.State == model.StatusSkipped {
+				was, err := ownerCanceled(row.PipelineID)
+				if err != nil {
+					return t, err
+				}
+				t.live[row.ID] = row.Running() && !was
+				if was && row.State == model.StatusSkipped {
+					now.State = model.StatusCanceled
+				}
+			}
+		}
+		t.running = t.running || !now.State.IsDone()
+		if now.State != r.State {
+			t.changed = true
+			t.workflows[i] = &now
+		}
+	}
+	return t, nil
 }
 
 // workflowKey identifies a workflow, or one variant of a matrix workflow,
@@ -105,20 +228,27 @@ type restartPlan struct {
 	// depStatus holds per rerun workflow name the state of its dependencies
 	// that are not run again, keyed by their workflow ID, see pipelineTasks.
 	depStatus map[string]map[string]model.StatusValue
+	// awaiting are the names of the reused workflows that await a rerun of
+	// their own, see model.ReusedWorkflow.AwaitsRerun.
+	awaiting []string
 }
 
 // planRestart decides which items of the parsed config a partial restart runs
 // again, given the effective workflows of the pipeline it restarts:
 //   - the workflows that did not pass: failed, errored, timed out or killed
 //     ones, and skipped ones, as canceling a pipeline skips all workflows that
-//     did not start yet; and the ones not ended yet, as those of a canceled
-//     pipeline still running their finalizers. Matrix variants are matched
-//     one by one.
+//     did not start yet; and the ones of a canceled pipeline still running
+//     their finalizers. Matrix variants are matched one by one.
 //   - the workflows that did not exist when the pipeline ran, as they never
 //     passed.
 //   - every workflow depending on a rerun one, directly or transitively, in
 //     the dependency graph of the parsed config. All of its variants are
 //     rerun, as depends_on refers to a workflow by name.
+//
+// But a workflow that runs on in its pipeline (live) is taken over, never run
+// twice; and one that depends on a live one, directly or transitively, cannot
+// run yet: it is taken over too, awaiting its rerun if it depends on one that
+// runs again or did not pass.
 //
 // The other items are reused. Workflows of the old pipeline that are not in
 // the parsed config any more are neither rerun nor reused.
@@ -144,14 +274,22 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 		rerun:     make(map[string]struct{}),
 		depStatus: make(map[string]map[string]model.StatusValue),
 	}
-	rerunNames := make(map[string]struct{})
+	// affected are the items to run again, live ones included if they depend on
+	// one; names has their names, for their dependents
+	affected, names := make(map[string]struct{}), make(map[string]struct{})
+	// held are the names of the workflows not to be waited for in the new
+	// pipeline: live, or awaiting
+	held := make(map[string]struct{})
 	for _, item := range items {
 		key := workflowKey(item.Workflow.Name, item.Workflow.Environ)
 		wf, existed := oldByKey[key]
-		if !existed || wf.State.IsFailure() || wf.State == model.StatusSkipped ||
-			wf.State == model.StatusPending || wf.State == model.StatusRunning {
-			plan.rerun[key] = struct{}{}
-			rerunNames[item.Workflow.Name] = struct{}{}
+		if wf.Live {
+			held[item.Workflow.Name] = struct{}{}
+			continue
+		}
+		if !existed || wf.State != model.StatusSuccess {
+			affected[key] = struct{}{}
+			names[item.Workflow.Name] = struct{}{}
 		}
 	}
 
@@ -160,17 +298,37 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 		changed = false
 		for _, item := range items {
 			key := workflowKey(item.Workflow.Name, item.Workflow.Environ)
-			if _, ok := plan.rerun[key]; ok {
+			if _, ok := affected[key]; ok || !dependsOnAny(item, names) {
 				continue
 			}
-			for _, dep := range item.DependsOn {
-				if _, ok := rerunNames[dep.Name]; ok {
-					plan.rerun[key] = struct{}{}
-					rerunNames[item.Workflow.Name] = struct{}{}
-					changed = true
-					break
-				}
+			affected[key] = struct{}{}
+			names[item.Workflow.Name] = struct{}{}
+			changed = true
+		}
+	}
+
+	awaiting := make(map[string]struct{})
+	for changed := true; changed; {
+		changed = false
+		for _, item := range items {
+			key := workflowKey(item.Workflow.Name, item.Workflow.Environ)
+			if _, ok := affected[key]; !ok {
+				continue
 			}
+			if _, ok := awaiting[key]; ok {
+				continue
+			}
+			if oldByKey[key].Live || dependsOnAny(item, held) {
+				awaiting[key] = struct{}{}
+				held[item.Workflow.Name] = struct{}{}
+				plan.awaiting = append(plan.awaiting, item.Workflow.Name)
+				changed = true
+			}
+		}
+	}
+	for key := range affected {
+		if _, ok := awaiting[key]; !ok {
+			plan.rerun[key] = struct{}{}
 		}
 	}
 
@@ -180,10 +338,15 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 		if _, ok := plan.rerun[key]; ok {
 			continue
 		}
-		wf := oldByKey[key]
+		wf, existed := oldByKey[key]
+		if !existed { // new in the config, it could not run yet
+			wf = ranWorkflow{Name: item.Workflow.Name, Environ: item.Workflow.Environ, State: model.StatusSkipped}
+		}
+		_, awaits := awaiting[key]
 		plan.reused = append(plan.reused, &model.ReusedWorkflow{
-			Name:    wf.Name,
-			Environ: wf.Environ,
+			Name:        wf.Name,
+			Environ:     wf.Environ,
+			AwaitsRerun: awaits,
 			// the position in this config's matrix, like the forge status
 			// of the variant in this pipeline
 			AxisID:         item.Workflow.AxisID,
@@ -209,6 +372,31 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 	}
 
 	return plan, nil
+}
+
+// awaitingWarning tells the workflows that await a rerun of their own; nil
+// for none.
+func (p *restartPlan) awaitingWarning() *pipeline_errors.PipelineError {
+	if len(p.awaiting) == 0 {
+		return nil
+	}
+	return &pipeline_errors.PipelineError{
+		Type:      pipeline_errors.PipelineErrorTypeGeneric,
+		IsWarning: true,
+		Message: fmt.Sprintf("not run again yet, as they wait for workflows still running in the pipeline restarted: %s. Restart the failed workflows once more when this pipeline ended",
+			strings.Join(slices.Compact(slices.Sorted(slices.Values(p.awaiting))), ", ")),
+	}
+}
+
+// dependsOnAny reports whether the item depends on a workflow with one of the
+// names.
+func dependsOnAny(item *builder.Item, names map[string]struct{}) bool {
+	for _, dep := range item.DependsOn {
+		if _, ok := names[dep.Name]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // filter keeps the items that run again. The queue only links the tasks of
@@ -298,6 +486,9 @@ func planPartialRestart(ctx context.Context, forge forge.Forge, store store.Stor
 			Msg("the workflows of the config depend on CI_PIPELINE_REUSED_WORKFLOWS, which may not match the workflows that run")
 	}
 	pipeline.ReusedWorkflows = plan.reused
+	if w := plan.awaitingWarning(); w != nil {
+		pipeline.Errors = append(pipeline.Errors, w)
+	}
 	return plan.filter(items), plan.depStatus, parseErr, nil
 }
 

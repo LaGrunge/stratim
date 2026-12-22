@@ -123,6 +123,9 @@ func (e WorkflowEnd) Ended(c context.Context, logger zerolog.Logger, repo *model
 		}()
 	}
 
+	// the restarts that took the workflow over may only wait for it
+	e.endTakers(c, logger, repo, currentPipeline.Number)
+
 	if err := e.Publisher.PublishPipelineEvent(c, repo, currentPipeline); err != nil {
 		return err
 	}
@@ -137,13 +140,38 @@ func (e WorkflowEnd) Ended(c context.Context, logger zerolog.Logger, repo *model
 }
 
 // finishPipeline writes the end of currentPipeline, its Workflows loaded,
-// if none of them runs any more: its status by theirs, finished at the
-// latest of their ends (or finished). It returns the pipeline as stored,
-// whether this wrote its end, and the error of writing it.
+// if none of them runs any more, nor any workflow it took over from another
+// pipeline: its status by theirs, finished at the latest of their ends (or
+// finished). It returns the pipeline as stored, whether this wrote its end,
+// and the error of writing it.
+//
+// The workflows taken over are read from their own rows, whose ends are
+// written before this is called for either pipeline: of two ending at once,
+// the later reader sees both ended.
 func (e WorkflowEnd) finishPipeline(logger zerolog.Logger, currentPipeline *model.Pipeline, finished int64) (*model.Pipeline, bool, error) {
 	if model.IsThereRunningStage(currentPipeline.Workflows) {
 		return currentPipeline, false, nil
 	}
+	taken, err := refreshReused(e.Store, currentPipeline.ReusedWorkflows)
+	if err != nil {
+		logger.Error().Err(err).Msg("cannot read the workflows a pipeline took over")
+		return currentPipeline, false, err
+	}
+	if taken.changed {
+		current := *currentPipeline
+		current.ReusedWorkflows = taken.workflows
+		currentPipeline = &current
+	}
+	if taken.running {
+		if taken.changed {
+			if _, err := e.Store.PipelineReusedUpdate(currentPipeline); err != nil {
+				// read again at the next end
+				logger.Error().Err(err).Msg("cannot update the workflows a pipeline took over")
+			}
+		}
+		return currentPipeline, false, nil
+	}
+	finished = max(finished, taken.finished)
 	for _, w := range currentPipeline.Workflows {
 		finished = max(finished, w.Finished)
 	}
@@ -153,6 +181,9 @@ func (e WorkflowEnd) finishPipeline(logger zerolog.Logger, currentPipeline *mode
 
 	ended := *currentPipeline
 	ended.Status = PipelineStatus(currentPipeline.Workflows)
+	for _, r := range currentPipeline.ReusedWorkflows {
+		ended.Status = MergeStatusValues(ended.Status, r.Outcome())
+	}
 	ended.Finished = finished
 	// only status and finish, and only if not ended already: a pipeline a
 	// cancel killed stays killed
@@ -194,6 +225,25 @@ func (e WorkflowEnd) EndPipeline(c context.Context, logger zerolog.Logger, repo 
 		e.Metrics.PipelineEnded(repo, ended)
 	}
 	return e.Publisher.PublishPipelineEvent(c, repo, ended)
+}
+
+// endTakers follows the end of workflows of the pipeline with the number in
+// the restarts that took them over: the ones that only waited for them end.
+// An error is logged: the sweep of pipelines left unended ends them then.
+func (e WorkflowEnd) endTakers(c context.Context, logger zerolog.Logger, repo *model.Repo, number int64) {
+	active, err := e.Store.GetActivePipelineList(repo)
+	if err != nil {
+		logger.Error().Err(err).Msg("cannot list the restarts that took over a workflow")
+		return
+	}
+	for _, p := range active {
+		if !p.PartialRestart || !takesOverFrom(p, number) {
+			continue
+		}
+		if err := e.EndPipeline(c, logger, repo, p); err != nil {
+			logger.Error().Err(err).Int64("pipeline_id", p.ID).Msg("cannot end a restart that took over a workflow")
+		}
+	}
 }
 
 // KillAndEnd kills a running workflow no agent stops any more (see

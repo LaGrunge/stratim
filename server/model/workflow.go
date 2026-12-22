@@ -33,8 +33,12 @@ type Workflow struct {
 	// StatusNote is a short note on the workflow its forge shows with the
 	// status, if it shows any (forge.Capabilities): a forge that took a
 	// status is sent it again when its note changes.
-	StatusNote string  `json:"status_note,omitempty" xorm:"TEXT 'status_note'"`
-	Children   []*Step `json:"children,omitempty"    xorm:"-"`
+	StatusNote string `json:"status_note,omitempty" xorm:"TEXT 'status_note'"`
+	// SupersededBy is the number of the pipeline that restarted this workflow,
+	// 0 if none did: its status is that pipeline's to tell the forge from then
+	// on. It has its own writer, WorkflowsSupersede.
+	SupersededBy int64   `json:"superseded_by,omitempty" xorm:"NOT NULL DEFAULT 0 'superseded_by'"`
+	Children     []*Step `json:"children,omitempty"      xorm:"-"`
 }
 
 // TableName return database table name for xorm.

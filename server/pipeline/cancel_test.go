@@ -92,6 +92,7 @@ func TestCancelKillsAtOnceButCanceling(t *testing.T) {
 	cancelInfo := &model.CancelInfo{CanceledByUser: "octocat"}
 
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().GetActivePipelineList(mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{canceling, pendingWorkflow, polled, orphan}, nil)
 	claimed := s.EXPECT().PipelineCancel(mock.MatchedBy(func(p *model.Pipeline) bool {
 		return p.Status == model.StatusKilled && p.Finished != 0 && p.CancelInfo == cancelInfo
@@ -128,6 +129,7 @@ func TestCancelLosingTheClaim(t *testing.T) {
 	for _, info := range []*model.CancelInfo{{SupersededBy: 2}, {CanceledByUser: "octocat"}, {CanceledByStep: "build"}} {
 		running := &model.Pipeline{ID: 1, Status: model.StatusRunning}
 		s := store_mocks.NewMockStore(t)
+		s.EXPECT().GetActivePipelineList(mock.Anything).Return(nil, nil).Maybe()
 		s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{{ID: 2, State: model.StatusRunning}}, nil).Once()
 		s.EXPECT().PipelineCancel(mock.Anything).Return(false, nil).Once()
 		// no scheduler: an unexpected call fails
@@ -144,6 +146,7 @@ func TestCancelPendingPipeline(t *testing.T) {
 	workflow := &model.Workflow{ID: 2, State: model.StatusPending}
 
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().GetActivePipelineList(mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{workflow}, nil).Twice()
 	s.EXPECT().WorkflowSkip(mock.Anything).Return(true, nil).Once()
 	s.EXPECT().PipelineCancel(mock.MatchedBy(func(p *model.Pipeline) bool {
@@ -167,6 +170,7 @@ func TestCancelEndedAtTheClaim(t *testing.T) {
 	workflow := &model.Workflow{ID: 2, State: model.StatusPending}
 
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().GetActivePipelineList(mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{workflow}, nil).Twice()
 	s.EXPECT().WorkflowSkip(mock.Anything).Return(true, nil).Once()
 	var claimed time.Time
@@ -206,6 +210,7 @@ func TestCancelPendingPipelinePolled(t *testing.T) {
 	}}
 
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().GetActivePipelineList(mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{polled}, nil).Twice()
 	claimed := s.EXPECT().PipelineCancel(mock.MatchedBy(func(p *model.Pipeline) bool {
 		return p.Status == model.StatusCanceled
@@ -244,6 +249,7 @@ func TestCancelStopsFinalizers(t *testing.T) {
 	done := &model.Workflow{ID: 5, PipelineID: 1, State: model.StatusKilled}
 
 	s := store_mocks.NewMockStore(t)
+	s.EXPECT().GetActivePipelineList(mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{finalizing, orphan, done}, nil)
 	expectKillAndEnd(s, 3, killed)
 	s.EXPECT().StepFinish(stepIs(4, model.StatusKilled), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()

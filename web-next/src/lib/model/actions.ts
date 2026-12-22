@@ -15,7 +15,7 @@
 // The header's actions on a pipeline: which ones it offers, and what their
 // failures say.
 import { HttpError } from '../api/client';
-import type { Status } from '../api/types';
+import type { PipelineSummary, Status } from '../api/types';
 import { kindOf } from './pipeline';
 
 export type Action = 'restart' | 'cancel';
@@ -29,15 +29,35 @@ export function canCancel(status: Status): boolean {
 }
 
 /**
- * The restart a finished pipeline offers: of the failed steps when some
- * failed or were killed, else of all; none before it has ended. One that did
- * not run (no workflow) has nothing failed to restart: all of it runs.
+ * The restart a pipeline offers: of the failed workflows when something
+ * failed or was killed, else of all. One that did not run (no workflow) has
+ * nothing failed to restart: all of it runs. Before it has ended, only one
+ * that runs and has a workflow that failed offers it: that one restarts at
+ * once, the others run on.
  */
-export function restartOffer(status: Status, failedOrKilled: number, workflows = 1): 'failed' | 'all' | undefined {
+export function restartOffer(
+  status: Status,
+  failedOrKilled: number,
+  workflows = 1,
+  failedWorkflows = 0,
+): 'failed' | 'all' | undefined {
+  if (status === 'running' && failedWorkflows > 0) return 'failed';
   if (canCancel(status) || status === 'created') return undefined;
   if (workflows === 0) return 'all';
   const k = kindOf(status);
   return failedOrKilled > 0 || k === 'fail' || k === 'killed' ? 'failed' : 'all';
+}
+
+/**
+ * How many workflows failed and can restart while the pipeline runs: none of
+ * a deployment, whose status on the forge is one for all of them, and none
+ * that were restarted already.
+ */
+export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workflows'>): number {
+  if (p.trigger === 'deployment') return 0;
+  return p.workflows.filter(
+    (w) => !w.superseded_by && (w.status === 'failure' || w.status === 'error' || w.status === 'timeout'),
+  ).length;
 }
 
 /** One line about a failed action, for the note under the header. */

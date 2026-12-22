@@ -40,7 +40,7 @@ func TestCanRestartFailed(t *testing.T) {
 		{"no workflows", StatusError, nil, false},
 		{"still running", StatusFailure, []StatusValue{StatusFailure, StatusRunning}, false},
 		{"pending", StatusPending, []StatusValue{StatusFailure}, false},
-		{"running", StatusRunning, []StatusValue{StatusFailure}, false},
+		{"running, a failure", StatusRunning, []StatusValue{StatusFailure, StatusRunning}, true},
 		{"blocked", StatusBlocked, []StatusValue{StatusBlocked}, false},
 	}
 	for _, tt := range tests {

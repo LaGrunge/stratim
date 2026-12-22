@@ -152,6 +152,7 @@ type (
 		PipelineNumber int64             `json:"pipeline_number"`
 		WorkflowID     int64             `json:"workflow_id"`
 		State          string            `json:"state"`
+		AwaitsRerun    bool              `json:"awaits_rerun,omitempty"`
 	}
 
 	// Workflow represents a workflow in the pipeline.

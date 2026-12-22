@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -118,7 +119,7 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 			return "", err
 		}
 		env.Target(sum.ID, 0)
-		env.status(ctx, &o, &sum.PipelineView, sum.Workflows, true, "")
+		env.status(ctx, &o, &sum.PipelineView, sum, true, "")
 		return o.text(), nil
 	}
 	q, desc, err := env.query(a)
@@ -156,8 +157,8 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 			short(head), desc, short(p.Commit), waitCall)
 	}
 	env.Target(p.ID, 0)
-	p, workflows, note := env.withWorkflows(p)
-	env.status(ctx, &o, p, workflows, true, waitCall)
+	p, sum, note := env.withWorkflows(p)
+	env.status(ctx, &o, p, sum, true, waitCall)
 	if note != "" {
 		o.linef("%s", note)
 	}
@@ -214,7 +215,7 @@ func noRepo(d Defaults) error {
 // a page does not tell, if some may not have ended: it runs, or was canceled.
 // Both are of one read, so that they agree. The note tells when they cannot be
 // read, or no answer would tell a workflow still stopping from one ended.
-func (env *Env) withWorkflows(p *view.PipelineView) (_ *view.PipelineView, workflows []view.WorkflowView, note string) {
+func (env *Env) withWorkflows(p *view.PipelineView) (_ *view.PipelineView, sum *view.PipelineSummary, note string) {
 	status := model.StatusValue(p.Status)
 	if status != model.StatusRunning && !view.Canceled(status) {
 		return p, nil, ""
@@ -224,22 +225,33 @@ func (env *Env) withWorkflows(p *view.PipelineView) (_ *view.PipelineView, workf
 		log.Warn().Err(err).Int64("pipeline", p.ID).Msg("mcp: cannot read the workflows of a pipeline")
 		return p, nil, fmt.Sprintf("its workflows could not be read, some may not have ended: ci_status pipeline=%d", p.ID)
 	}
-	return &sum.PipelineView, sum.Workflows, ""
+	return &sum.PipelineView, sum, ""
 }
 
-// status tells a pipeline, the agents of the workflows given that have not
-// ended, its failed steps and, with cause, the first
+// status tells a pipeline, of its summary (nil when not read) the agents of
+// the workflows that have not ended and what it shares with other pipelines,
+// its failed steps and, with cause, the first
 // cause of the first of them; of one that runs, waitCall is the call that
 // waits for it, if not ci_wait of its id.
-func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, workflows []view.WorkflowView, cause bool, waitCall string) {
+func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *view.PipelineSummary, cause bool, waitCall string) {
 	var first *firstCause
 	if cause && len(p.FailedSteps) > 0 {
 		first = env.findFirstCause(ctx, &p.FailedSteps[0])
 	}
 	o.linef("%s", header(p, env.Now))
 	o.linef("%s · %s · %s", p.Repo, counts(p), p.URL)
-	for _, line := range agentLines(workflows, env.Now) {
-		o.linef("%s", line)
+	if sum == nil && p.Status == string(model.StatusFailure) && len(p.FailedSteps) == 0 {
+		// what failed may be a workflow it took over
+		if read, err := env.Backend.Pipeline(p.ID); err != nil {
+			log.Warn().Err(err).Int64("pipeline", p.ID).Msg("mcp: cannot read the workflows of a pipeline")
+		} else {
+			sum = read
+		}
+	}
+	if sum != nil {
+		for _, line := range slices.Concat(agentLines(sum.Workflows, env.Now), restartLines(sum)) {
+			o.linef("%s", line)
+		}
 	}
 	if p.Error != "" {
 		// the server's text, which may quote the config: told as data
@@ -1016,7 +1028,7 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 var restartTool = &Tool{
 	Name:        "ci_restart",
 	Title:       "Restart a pipeline",
-	Description: "Restart a pipeline as a new one; by default only its failed workflows. Only when the user asks, or for an infrastructure failure.",
+	Description: "Restart a pipeline as a new one; by default only its failed workflows, at once even while others run: those run on, once. Only when the user asks, or for an infrastructure failure.",
 	Props: []Prop{
 		propPipeline,
 		{Name: "failed_only", Type: "boolean", Desc: "only failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},

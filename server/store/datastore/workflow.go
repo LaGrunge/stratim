@@ -192,6 +192,25 @@ func (s storage) WorkflowByStep(step *model.Step) (*model.Workflow, error) {
 
 func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Update(workflow))
+		// superseded_by has its own writer: a copy read before must not clear it
+		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Omit("superseded_by").Update(workflow))
+	})
+}
+
+func (s storage) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
+	byID := make(map[int64]*model.Workflow, len(ids))
+	if len(ids) == 0 {
+		return byID, nil
+	}
+	return byID, s.engine.In("id", ids).Find(&byID)
+}
+
+func (s storage) WorkflowsSupersede(ids []int64, by int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return retryWrite(func() error {
+		_, err := s.engine.In("id", ids).Cols("superseded_by").Update(&model.Workflow{SupersededBy: by})
+		return lockErr(err)
 	})
 }

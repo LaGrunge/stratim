@@ -48,4 +48,21 @@ func (e ErrBadRequest) Is(target error) bool {
 	return ok
 }
 
+// ErrConflict is a request the state of the pipeline does not allow now.
+type ErrConflict struct {
+	Msg string
+}
+
+func (e ErrConflict) Error() string {
+	return e.Msg
+}
+
+func (e ErrConflict) Is(target error) bool {
+	_, ok := target.(ErrConflict)
+	if !ok {
+		_, ok = target.(*ErrConflict)
+	}
+	return ok
+}
+
 var ErrFiltered = errors.New("ignoring hook: 'when' filters filtered out all steps")

@@ -38,6 +38,12 @@ func old(id int64, name string, state model.StatusValue, environ map[string]stri
 	return ranWorkflow{ID: id, Name: name, State: state, Environ: environ, PipelineNumber: 1}
 }
 
+func live(id int64, name string, state model.StatusValue) ranWorkflow {
+	w := old(id, name, state, nil)
+	w.Live = true
+	return w
+}
+
 func item(name string, environ map[string]string, deps ...string) *builder.Item {
 	var dependsOn constraint.DependsOn
 	for _, dep := range deps {
@@ -86,6 +92,8 @@ func TestPlanRestart(t *testing.T) {
 		items  []*builder.Item
 		rerun  []string
 		reused []string
+		// awaiting are those of reused that await their rerun
+		awaiting []string
 	}{
 		{
 			name: "the failed workflow and its dependents",
@@ -122,6 +130,36 @@ func TestPlanRestart(t *testing.T) {
 			items:  []*builder.Item{item("a", nil), item("b", nil), item("c", nil)},
 			rerun:  []string{"a", "b"},
 			reused: []string{"c"},
+		},
+		{
+			name:   "a live workflow is taken over, not run twice",
+			old:    []ranWorkflow{old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning), live(3, "c", model.StatusPending)},
+			items:  []*builder.Item{item("a", nil), item("b", nil), item("c", nil, "b")},
+			rerun:  []string{"a"},
+			reused: []string{"b", "c"},
+		},
+		{
+			name: "a dependent of a failed and a live workflow awaits its rerun, and so do its own",
+			old: []ranWorkflow{
+				old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning),
+				live(3, "c", model.StatusPending), old(4, "d", model.StatusSkipped, nil), old(5, "e", model.StatusSkipped, nil),
+			},
+			items: []*builder.Item{
+				item("a", nil), item("b", nil), item("c", nil, "a", "b"), item("d", nil, "c"), item("e", nil, "a"),
+			},
+			rerun:    []string{"a", "e"},
+			reused:   []string{"b", "c", "d"},
+			awaiting: []string{"c", "d"},
+		},
+		{
+			name: "one new in the config that depends on a live workflow awaits its rerun",
+			old:  []ranWorkflow{old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning)},
+			items: []*builder.Item{
+				item("a", nil), item("b", nil), item("new", nil, "b"),
+			},
+			rerun:    []string{"a"},
+			reused:   []string{"b", "new"},
+			awaiting: []string{"new"},
 		},
 		{
 			name: "a dependent only in the new config is rerun and not reused",
@@ -208,6 +246,14 @@ func TestPlanRestart(t *testing.T) {
 			}
 			assert.ElementsMatch(t, wantRerun, itemNames(plan.filter(tt.items)), "rerun")
 			assert.ElementsMatch(t, wantReused, reusedNames(plan), "reused")
+			var awaiting []string
+			for _, r := range plan.reused {
+				if r.AwaitsRerun {
+					awaiting = append(awaiting, r.Name)
+				}
+			}
+			assert.ElementsMatch(t, tt.awaiting, awaiting, "awaiting")
+			assert.Equal(t, len(tt.awaiting) > 0, plan.awaitingWarning() != nil, "warned of")
 		})
 	}
 }

@@ -111,6 +111,7 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	// The tree was read before the agents were told: the steps and
 	// workflows below are written only if still as read (an agent may have
 	// started or ended them meanwhile), and only their state and end.
+	skipped := false
 	for _, workflow := range workflows {
 		agentStops := slices.Contains(canceling, fmt.Sprint(workflow.ID))
 		// the steps that did not start of a pending workflow, and of one its
@@ -129,6 +130,7 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 			if _, _, err = UpdateWorkflowToStatusSkipped(store, *workflow); err != nil {
 				log.Error().Err(err).Msgf("cannot update workflow with id %d state", workflow.ID)
 			}
+			skipped = true
 		case workflow.State == model.StatusRunning:
 			// no agent holds it any more
 			if err := end.KillAndEnd(ctx, log.Logger, workflow); err != nil {
@@ -138,6 +140,10 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	}
 
 	updatePipelineStatus(&killed)
+	if skipped {
+		// no end of theirs is followed: tell the restarts that took them over
+		end.endTakers(ctx, log.Logger, repo, killed.Number)
+	}
 
 	return publishCanceled(ctx, store, repo, &killed)
 }
@@ -228,6 +234,11 @@ func cancelPreviousPipelines(
 			continue
 		}
 
+		// it runs workflows this restart took over
+		if takesOverFrom(pipeline, active.Number) {
+			continue
+		}
+
 		cancel := pipelineNeedsCancel(active)
 
 		if !cancel {
@@ -253,6 +264,14 @@ func cancelPreviousPipelines(
 	}
 
 	return nil
+}
+
+// takesOverFrom reports whether the pipeline, a restart, took over a workflow
+// not ended of the pipeline with the number.
+func takesOverFrom(pipeline *model.Pipeline, number int64) bool {
+	return slices.ContainsFunc(pipeline.ReusedWorkflows, func(r *model.ReusedWorkflow) bool {
+		return r.PipelineNumber == number && !r.State.IsDone()
+	})
 }
 
 // pipelineCancelable reports whether a pipeline can still be canceled: it is

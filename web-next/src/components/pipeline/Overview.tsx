@@ -201,6 +201,7 @@ const WorkflowRow = memo(function WorkflowRow({
         {w.name}
       </span>
       {w.stopping && <span className="tag">stopping</span>}
+      {w.superseded_by && <span className="tag">restarted in #{w.superseded_by}</span>}
       <span className="st" aria-hidden="true">
         {w.steps.map((s) => {
           const k = stepKind(s);

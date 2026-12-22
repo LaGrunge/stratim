@@ -502,6 +502,13 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 	requested := false
 	for _, w := range l.marked(todo) {
 		seen[w.ID] = true
+		if w.SupersededBy != 0 {
+			// restarted in another pipeline, which tells its status: this one
+			// would land over it
+			delete(p.failing, w.ID)
+			s.done(w.ID, taken)
+			continue
+		}
 		value := model.ForgeStatusValue(l.pipeline.Event, w.State, l.pipeline.Status, w.StatusNote)
 		if s.sentValue(w.ID) == value {
 			s.done(w.ID, taken)

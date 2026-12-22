@@ -408,3 +408,63 @@ func TestPipelinesLeftUnended(t *testing.T) {
 	require.Len(t, pipelines, 1, "a batch at most")
 	assert.Equal(t, unended.ID, pipelines[0].ID, "by ID")
 }
+
+// What a pipeline took over is written with its end, or before it while it
+// runs, and never after.
+func TestPipelineReused(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning, Branch: "main"}
+	require.NoError(t, store.CreatePipeline(p))
+	state := func() model.StatusValue {
+		got, err := store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "main", got.Branch)
+		return got.ReusedWorkflows[0].State
+	}
+	write := func(state model.StatusValue, update func(*model.Pipeline) (bool, error)) bool {
+		c := *p
+		c.Branch, c.Status = "stale", model.StatusSuccess
+		c.ReusedWorkflows = []*model.ReusedWorkflow{{Name: "slow", State: state}}
+		won, err := update(&c)
+		require.NoError(t, err)
+		return won
+	}
+	assert.True(t, write(model.StatusRunning, store.PipelineReusedUpdate))
+	assert.Equal(t, model.StatusRunning, state())
+	assert.True(t, write(model.StatusSuccess, store.PipelineFinish))
+	assert.Equal(t, model.StatusSuccess, state())
+	assert.False(t, write(model.StatusFailure, store.PipelineReusedUpdate))
+	assert.Equal(t, model.StatusSuccess, state())
+}
+
+// superseded_by is written by its own writer only, and takes a workflow out
+// of the statuses to send again.
+func TestWorkflowsSupersede(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
+	defer closer()
+	createTestRepo(t, store)
+	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning}
+	require.NoError(t, store.CreatePipeline(p))
+	workflows := []*model.Workflow{
+		{PipelineID: p.ID, PID: 1, Name: "a", State: model.StatusFailure}, {PipelineID: p.ID, PID: 2, Name: "b", State: model.StatusRunning},
+	}
+	require.NoError(t, store.WorkflowsCreate(workflows))
+	a, b := workflows[0], workflows[1]
+
+	require.NoError(t, store.WorkflowsSupersede([]int64{a.ID}, 7))
+	require.NoError(t, store.WorkflowsSupersede(nil, 9))
+	a.Error = "written by a copy read before"
+	require.NoError(t, store.WorkflowUpdate(a))
+	byID, err := store.WorkflowsByID(a.ID, b.ID, 999)
+	require.NoError(t, err)
+	require.Len(t, byID, 2)
+	assert.Equal(t, int64(7), byID[a.ID].SupersededBy)
+	assert.Equal(t, a.Error, byID[a.ID].Error)
+	assert.Zero(t, byID[b.ID].SupersededBy)
+	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
+
+	require.NoError(t, store.WorkflowsSupersede([]int64{a.ID}, 0))
+	assert.Equal(t, []int64{b.ID, a.ID}, candidateIDs(t, store, 0, 0, 10))
+}

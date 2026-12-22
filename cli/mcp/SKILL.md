@@ -43,7 +43,7 @@ relative, log text after `|`.
    **A test step failed:** `ci_tests pipeline=N` names the tests that failed or were flaky, with their step
    and log line, in one call; then `ci_log step=S around=line:L`.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
-   the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`.
+   the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once: do not wait for the others to end, they run on and count in the new pipeline.
    **Cancel** (`ci_cancel`) only when the user asks.
 6. **Several unrelated steps failing:** `ci_health` tells whether the CI server itself is in trouble.
 
