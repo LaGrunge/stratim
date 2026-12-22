@@ -23,6 +23,42 @@ const panel = (page: Page) => page.getByTestId('step-panel');
 const mode = (page: Page, m: string) => page.request.post('/__fixture/flakes?mode=' + m);
 const params = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams);
 
+/** The last day of the report, as the fixture tells it. */
+const today = async (page: Page) => {
+  const { to } = (await (await page.request.get('/api/v2/flakes')).json()) as { to: string };
+  return new Date(to).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+};
+/** The contrast of the text of an element with what is behind it. */
+const contrast = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const chain: Element[] = [];
+      for (let e: Element | null = el; e; e = e.parentElement) chain.unshift(e);
+      const draw = (color: string, alpha = 1) => {
+        pen.globalAlpha = alpha;
+        pen.fillStyle = color;
+        pen.fillRect(0, 0, 1, 1);
+      };
+      const light = () => {
+        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      chain.forEach((e) => draw(getComputedStyle(e).backgroundColor));
+      const under = light();
+      draw(
+        getComputedStyle(el).color,
+        chain.reduce((a, e) => a * Number(getComputedStyle(e).opacity), 1),
+      );
+      const text = light();
+      return (Math.max(under, text) + 0.05) / (Math.min(under, text) + 0.05);
+    });
+
 test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset');
 });
@@ -150,7 +186,10 @@ test('j, k and m; the keys go over the days of the map', async ({ page }) => {
   await expect(page.getByTestId('heat-map')).toBeVisible();
   await page.keyboard.press('j');
   await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('[data-testid=heat-map] [role=status]')).toHaveText(/22: 1 flake/);
+  // today, of the server
+  await expect(page.locator('[data-testid=heat-map] [role=status]')).toHaveText(
+    new RegExp(` ${await today(page)}: 1 flake`),
+  );
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('failures')).toContainText('Failures of the pipelines of');
   await expect(panel(page).locator('[data-outcome]')).toHaveCount(1);
@@ -242,9 +281,130 @@ test('a step that is not there', async ({ page }) => {
   await expect(panel(page)).toHaveCount(0);
 });
 
+test('other days on the map: the day the keys chose is dropped, or stays where it is', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/flakes?view=map&days=84');
+  await row(page, 1).focus();
+  await page.keyboard.press('ArrowRight'); // the first of the 84 days
+  await page.locator('[data-filter=last]').click();
+  await page.getByRole('menuitemradio', { name: /28 days/ }).click();
+  await expect(page.locator('[data-cell^="1."]')).toHaveCount(28);
+  await row(page, 1).focus();
+  await expect(page.locator('[data-testid=heat-map] [role=status]')).toHaveText('');
+  await page.keyboard.press('ArrowLeft');
+  const at = await page.locator('[data-testid=heat-map] [role=status]').textContent();
+  await page.locator('[data-filter=last]').click();
+  await page.getByRole('menuitemradio', { name: /84 days/ }).click();
+  await expect(page.locator('[data-cell^="1."]')).toHaveCount(84);
+  await row(page, 1).focus();
+  await expect(page.locator('[data-testid=heat-map] [role=status]')).toHaveText(at!);
+  expect(errors).toEqual([]);
+});
+
+test('a step opened reads the step, not the report again', async ({ page }) => {
+  await page.goto('/flakes');
+  await page.getByTestId('ranking').waitFor();
+  const read: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/v2/') && read.push(new URL(r.url()).pathname));
+  await row(page, 1).click();
+  await expect(panel(page)).toContainText('Last 60 runs');
+  expect(read).toEqual(['/api/v2/flakes/steps/1']);
+});
+
+test('the failures follow the step: other numbers, another list from its first page', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/flakes?days=84&step=1&tab=failures');
+  const failures = panel(page).locator('[data-outcome]');
+  await panel(page).getByRole('button', { name: 'Older failures' }).click();
+  await expect(failures).toHaveCount(22);
+  // the same numbers: the pages are not read again
+  const read: string[] = [];
+  page.on('request', (r) => r.url().includes('/failures') && read.push(new URL(r.url()).search));
+  const again = page.waitForResponse((r) => /steps\/1\?/.test(r.url()));
+  await page.clock.runFor(61_000);
+  await again;
+  expect(read).toEqual([]);
+  // others, but the list cannot be read: the old one stands, and says so
+  await page.route(/\/failures/, (r) => r.fulfill({ status: 500, body: '{}' }));
+  await mode(page, 'month');
+  await expect(async () => {
+    await page.clock.runFor(30_000);
+    await expect(page.getByTestId('failures').getByTestId('report-stale')).toBeVisible({ timeout: 200 });
+  }).toPass();
+  await expect(failures).toHaveCount(22);
+  await page.unroute(/\/failures/);
+  read.length = 0;
+  await page.getByTestId('failures').getByRole('button', { name: 'Try again' }).click();
+  await expect(failures).toHaveCount(10);
+  await expect(page.getByTestId('report-stale')).toHaveCount(0);
+  expect(read).toHaveLength(1);
+  expect(read[0]).not.toContain('cursor');
+});
+
+test('the brief follows the step', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/flakes?days=84&step=1&tab=brief');
+  const brief = page.getByTestId('brief');
+  await expect(brief).toBeVisible();
+  const before = await brief.textContent();
+  await page.route(/\/brief/, (r) => r.fulfill({ status: 500, body: '{}' }));
+  await mode(page, 'month');
+  await expect(async () => {
+    await page.clock.runFor(30_000);
+    await expect(panel(page).getByTestId('report-stale')).toBeVisible({ timeout: 200 });
+  }).toPass();
+  await expect(brief).toHaveText(before!, { useInnerText: false });
+  await page.unroute(/\/brief/);
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(panel(page).getByTestId('report-stale')).toHaveCount(0);
+  expect(await brief.textContent()).not.toBe(before);
+});
+
+test('a log with no lines is not said to have been empty', async ({ page }) => {
+  await page.goto('/flakes?step=12&tab=failures');
+  await panel(page).getByRole('button', { name: 'Excerpt' }).first().click();
+  await expect(panel(page)).toContainText('they were deleted, or the step wrote none');
+});
+
+test('the arrows scroll the brief that has the focus; j still goes over the steps', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await page.goto('/flakes?step=1&tab=brief');
+  const brief = page.getByTestId('brief');
+  await brief.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(brief).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(brief).not.toBeFocused();
+  await expect(page.locator('[data-row]:focus')).toHaveCount(1);
+});
+
+test('another repository closes the step', async ({ page }) => {
+  await page.goto('/flakes?step=1&tab=failures&day=2026-12-10');
+  await expect(panel(page)).toBeVisible();
+  await page.locator('[data-filter=repo]').click();
+  await page.getByRole('menuitemcheckbox', { name: COL }).click();
+  await expect.poll(() => params(page)).toEqual({ repo: COL });
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test('a filter hides nothing silently: an empty page offers what it leaves out', async ({ page }) => {
+  await mode(page, 'quiet');
+  await page.goto('/flakes?workflow=web');
+  const empty = page.getByTestId('flakes-empty');
+  await expect(empty).toContainText('Only the workflow web is looked at. Pipelines started by hand are left out.');
+  await empty.getByRole('button', { name: 'All workflows' }).click();
+  await empty.getByRole('button', { name: 'With manual runs' }).click();
+  await expect.poll(() => params(page)).toEqual({ manual: 'true' });
+});
+
 for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])
-  test(`${theme}: nothing is wider than its place, at any width`, async ({ page }) => {
+  test(`${theme}: the dates of the map can be read; nothing is wider than its place`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
+    await page.goto('/flakes?view=map');
+    await page.getByTestId('heat-map').waitFor();
+    for (const text of ['.ds .we', '.ds i:not(.we)'])
+      expect(await contrast(page, '.hm ' + text), text).toBeGreaterThanOrEqual(4.5);
     for (const width of [1920, 1440, 1180])
       for (const search of ['', '?view=map', '?step=1', '?view=map&step=1&tab=failures']) {
         await page.setViewportSize({ width, height: 900 });

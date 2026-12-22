@@ -20,13 +20,16 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { q, type StepDays } from '../../lib/api/client';
 import type { FlakeFailure } from '../../lib/api/generated';
 import { useCopy } from '../../lib/clipboard';
-import { useMore, withModifier } from '../../lib/focus';
+import { ownArrows, useMore, withModifier } from '../../lib/focus';
 import { count, dayName } from '../../lib/format';
 import {
   briefLines,
   failuresOf,
   failuresSaid,
+  failuresStamp,
+  noFailure,
   percent,
+  rangeSaid,
   readStep,
   runKind,
   runSaid,
@@ -34,6 +37,7 @@ import {
   type Step,
   type StepReport,
 } from '../../lib/model/flakes';
+import { daysSaid } from '../../lib/model/weeks';
 import { STEP_TABS, type StepTab } from '../../lib/model/flakesQuery';
 import { Glyph, Icon } from '../glyphs';
 import { ReadError, Stale } from '../Report';
@@ -74,6 +78,7 @@ export function StepPanel({ id, days, tab, day, known, grab, onTab, onClose }: S
   };
   const s = r?.step;
   const head = s ?? known;
+  const gap = r && rangeSaid(r);
   return (
     <section
       className="panel fp"
@@ -109,10 +114,11 @@ export function StepPanel({ id, days, tab, day, known, grab, onTab, onClose }: S
       <Tabs tab={tab} failures={s && failuresOf(s)} onTab={onTab} />
       <div className="tp" role="tabpanel" id="step-tabpanel" aria-labelledby={'step-tab-' + tab}>
         {tab === 'brief' ? (
-          <Brief id={id} days={days} />
+          <Brief id={id} days={days} stamp={r && failuresStamp(r)} />
         ) : r ? (
           <div className="pb" key={tab}>
             {error && <Stale at={dataUpdatedAt} error={error} busy={isFetching} onRetry={again} />}
+            {gap && <p className="fk-n">{gap}</p>}
             {tab === 'failures' ? (
               <Failures r={r} days={days} day={day} onDay={() => onTab('failures')} />
             ) : (
@@ -172,7 +178,7 @@ function Tabs({ tab, failures, onTab }: { tab: StepTab; failures?: number; onTab
 
 function Overview({ r, onTab }: { r: StepReport; onTab: (tab: StepTab) => void }) {
   const { step: s, first, recent, latest } = r;
-  const n = r.dates.length;
+  const days = daysSaid(r);
   const failures = failuresOf(s);
   return (
     <>
@@ -180,8 +186,7 @@ function Overview({ r, onTab }: { r: StepReport; onTab: (tab: StepTab) => void }
         {recent.length === 1 ? 'The last run' : `Last ${recent.length} runs`}
         {first && (
           <span>
-            first flake in {n} days: {when(first.failed_at)[0]},{' '}
-            <span className="mono">{first.commit?.slice(0, 7)}</span>
+            first flake in {days}: {when(first.failed_at)[0]}, <span className="mono">{first.commit?.slice(0, 7)}</span>
           </span>
         )}
       </h3>
@@ -190,7 +195,7 @@ function Overview({ r, onTab }: { r: StepReport; onTab: (tab: StepTab) => void }
         <Causes r={r} />
       ) : (
         <p className="fk-n">
-          No flake of it was seen in {n} days.
+          No flake of it was seen in {days}.
           {s.unknownRuns > 0 && ` The code of ${count(s.unknownRuns, 'run')} is not known: no flake is told in those.`}
         </p>
       )}
@@ -275,9 +280,24 @@ function Causes({ r }: { r: StepReport }) {
 }
 
 function Failures({ r, days, day, onDay }: { r: StepReport; days: StepDays; day?: string; onDay: () => void }) {
-  const { data, error, isPending, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage, refetch } =
-    useInfiniteQuery(q.flakeFailures(r.step.id, days, day));
-  const items = data?.pages.flatMap((p) => p.items ?? []) ?? [];
+  const {
+    data,
+    error,
+    isPending,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    hasNextPage,
+    fetchNextPage,
+    refetch,
+    dataUpdatedAt,
+  } = useInfiniteQuery(q.flakeFailures(r.step.id, days, day, failuresStamp(r)));
+  // once the step tells of others, those read before stand until the new are in
+  const of = [r.step.id, days.days, days.manual, day].join();
+  const last = useRef<{ of: string; items: FlakeFailure[]; at: number }>(undefined);
+  if (data) last.current = { of, items: data.pages.flatMap((p) => p.items ?? []), at: dataUpdatedAt };
+  const kept = last.current?.of === of ? last.current : undefined;
+  const items = kept?.items ?? [];
   const list = useRef<HTMLDivElement>(null);
   // the next page: once drawn, the focus goes on to its first failure
   const from = useRef<number>(undefined);
@@ -303,28 +323,31 @@ function Failures({ r, days, day, onDay }: { r: StepReport; days: StepDays; day?
             </button>
           </>
         ) : (
-          `${failuresSaid(r.step)} in ${r.dates.length} days, the newest first.`
+          `${failuresSaid(r.step)} in ${daysSaid(r)}, the newest first.`
         )}{' '}
         A number opens the log of the step. Times are UTC.
       </p>
+      {error && !isFetchNextPageError && kept && (
+        <Stale at={kept.at} error={error} busy={isFetching} onRetry={() => void refetch()} />
+      )}
       {items.map((f) => (
         <Failure key={f.failed?.step_id} f={f} cause />
       ))}
-      {isPending && (
+      {isPending && !kept && (
         <p className="fk-n" role="status">
           Reading the failures…
         </p>
       )}
-      {error && !isFetching && (
+      {error && !isFetching && (isFetchNextPageError || !kept) && (
         <p className="rp-old" role="alert">
-          {items.length ? 'More' : 'The'} failures could not be read: {error.message}.{' '}
-          <button type="button" onClick={() => (items.length ? next() : void refetch())}>
+          {isFetchNextPageError ? 'More' : 'The'} failures could not be read: {error.message}.{' '}
+          <button type="button" onClick={() => (isFetchNextPageError ? next() : void refetch())}>
             Try again
           </button>
         </p>
       )}
       {data && !items.length && (
-        <p className="fk-n">{day ? 'It did not fail on that day.' : 'It did not fail in these days.'}</p>
+        <p className="fk-n">{day ? noFailure(r, day) : `It did not fail in ${daysSaid(r)}.`}</p>
       )}
       {hasNextPage && !error && (
         <button
@@ -387,8 +410,14 @@ function Failure({ f, cause = false }: { f: FlakeFailure; cause?: boolean }) {
   );
 }
 
-function Brief({ id, days }: { id: number; days: StepDays }) {
-  const { data, error, isFetching, refetch } = useQuery(q.flakyBrief(id, days));
+function Brief({ id, days, stamp }: { id: number; days: StepDays; stamp?: string }) {
+  const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery(q.flakyBrief(id, days));
+  // it tells the numbers of the step: read again as they change
+  const of = useRef(stamp);
+  useEffect(() => {
+    if (of.current !== undefined && of.current !== stamp) void refetch();
+    of.current = stamp;
+  }, [stamp, refetch]);
   const { copy, state } = useCopy();
   const copied = state('brief');
   const text = data?.text;
@@ -404,6 +433,7 @@ function Brief({ id, days }: { id: number; days: StepDays }) {
     );
   return (
     <div className="bf">
+      {error && <Stale at={dataUpdatedAt} error={error} busy={isFetching} onRetry={() => void refetch()} />}
       <div className="bfh">
         <span>
           Markdown with links to the logs, for a coding agent to look for the cause. It quotes text of the build.
@@ -416,7 +446,7 @@ function Brief({ id, days }: { id: number; days: StepDays }) {
           {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Could not copy' : ''}
         </span>
       </div>
-      <pre className="mono" tabIndex={0} aria-label="The brief" data-testid="brief">
+      <pre className="mono" onKeyDown={ownArrows} tabIndex={0} aria-label="The brief" data-testid="brief">
         {briefLines(text).map((l, i) => (
           <span key={i} className={l.look}>
             {l.text + '\n'}

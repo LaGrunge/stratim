@@ -33,8 +33,8 @@ export interface DayChartProps {
   dates: readonly string[];
   /** the first day counted in full: those before are not drawn */
   counted: number;
-  /** why a day before it is not, when that is not all */
-  gap?: (d: number) => string;
+  /** why a day after it has no numbers either; not told of one that has */
+  gap?: (d: number) => string | undefined;
   whole: Series;
   /** the part of the whole at the top of each bar */
   hatched?: Series;
@@ -127,9 +127,9 @@ export function DayChart(p: DayChartProps) {
           x={tip.x}
           y={tip.y}
           head={dayTitle(p.dates[tip.d]!)}
-          lines={tip.d < p.counted ? undefined : linesOf(p, tip.d)}
+          lines={gapOf(p, tip.d) ? undefined : linesOf(p, tip.d)}
         >
-          {tip.d < p.counted && gapOf(p, tip.d)}
+          {capital(gapOf(p, tip.d))}
         </Tip>
       )}
       <span className="vh" role="status">
@@ -140,20 +140,22 @@ export function DayChart(p: DayChartProps) {
   );
 }
 
-/** Why a day before `counted` has no numbers. */
-const gapOf = (p: DayChartProps, d: number) => p.gap?.(d) ?? 'not counted in full';
+/** Why a day has no numbers, if it has none. */
+const gapOf = (p: Pick<DayChartProps, 'counted' | 'gap'>, d: number) =>
+  d < p.counted ? 'not counted in full' : p.gap?.(d);
+const capital = (s: string | undefined) => s && s[0]!.toUpperCase() + s.slice(1);
 
 const dayWords = (p: DayChartProps, d: number) =>
   `${dayTitle(p.dates[d]!)}: ` +
-  (d < p.counted
-    ? gapOf(p, d)
-    : linesOf(p, d)
-        .map(([name, v]) => `${name} ${v}`)
-        .join(', '));
+  (gapOf(p, d) ??
+    linesOf(p, d)
+      .map(([name, v]) => `${name} ${v}`)
+      .join(', '));
 
 const Bars = memo(function Bars({
   dates,
   counted,
+  gap: gapFor,
   whole,
   hatched,
   part,
@@ -166,7 +168,12 @@ const Bars = memo(function Bars({
   const n = dates.length;
   const { left: LEFT, top: TOP, plot: PLOT, bar: BAR } = axis ? TALL : LOW;
   const H = TOP + PLOT + BOTTOM;
-  const weeks = useMemo(() => weeksOf(part?.values ?? whole.values, counted), [part?.values, whole.values, counted]);
+  const weeks = useMemo(
+    () =>
+      weeksOf(part?.values ?? whole.values, counted).map((k) => (gapFor?.(k.first) ? { ...k, days: 0, sum: 0 } : k)),
+    [part?.values, whole.values, counted, gapFor],
+  );
+  const without = (d: number) => gapOf({ counted, gap: gapFor }, d) !== undefined;
   // more weeks stand closer, and under each only its first day
   const many = weeks.length > 4;
   const gap = many ? 12 : 22;
@@ -238,14 +245,14 @@ const Bars = memo(function Bars({
           x: left(d) + inset,
           w,
           foot,
-          whole: d >= counted ? px(whole.values[d] ?? 0) : 0,
+          whole: !without(d) ? px(whole.values[d] ?? 0) : 0,
           now: d >= last ? 'now' : 'past',
           hatch: `url(#${hatch})`,
         };
         return (
           <g key={date} className={'dy' + (d === on ? ' on' : '')} data-d={d}>
             <rect className="hit" x={left(d)} y={TOP} width={slot} height={PLOT} />
-            {d < counted ? (
+            {without(d) ? (
               <rect className="none" x={at.x} y={foot - 3} width={w} height={3} rx={1} />
             ) : part ? (
               <Parted {...at} part={px(part.values[d] ?? 0)} hatched={part.hatched} />
@@ -307,28 +314,31 @@ function Parted({ x, w, foot, whole, part, hatched, now, hatch }: BarProps & { p
 const DayTable = memo(function DayTable(p: DayChartProps) {
   const heads = linesOf(p, 0).map(([name]) => name);
   return (
-    <table className="vh">
-      <caption>{p.whole.name} by day</caption>
-      <thead>
-        <tr>
-          <th>Day</th>
-          {heads.map((h) => (
-            <th key={h}>{h}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {p.dates.map((date, d) => (
-          <tr key={date}>
-            <th>{dayName(date)}</th>
-            {d < p.counted ? (
-              <td colSpan={heads.length}>{gapOf(p, d)}</td>
-            ) : (
-              linesOf(p, d).map(([name, v]) => <td key={name}>{v}</td>)
-            )}
+    // hidden by a box around it: the caption is outside of the box of its table
+    <div className="vh">
+      <table>
+        <caption>{p.whole.name} by day</caption>
+        <thead>
+          <tr>
+            <th>Day</th>
+            {heads.map((h) => (
+              <th key={h}>{h}</th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {p.dates.map((date, d) => (
+            <tr key={date}>
+              <th>{dayName(date)}</th>
+              {gapOf(p, d) ? (
+                <td colSpan={heads.length}>{gapOf(p, d)}</td>
+              ) : (
+                linesOf(p, d).map(([name, v]) => <td key={name}>{v}</td>)
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 });

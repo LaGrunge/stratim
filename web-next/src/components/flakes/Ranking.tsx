@@ -19,9 +19,9 @@ import { count, dayName } from '../../lib/format';
 import { cellOf, lost, percent, type Step } from '../../lib/model/flakes';
 import { WEEK } from '../../lib/model/weeks';
 import { shortAge } from '../../lib/time';
-import { useTip } from './useTip';
 import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
+import { CellTips } from './CellTips';
 import { Meter } from './parts';
 
 export interface StepsProps {
@@ -45,9 +45,8 @@ export function Ranking({
   onSort,
 }: StepsProps & { byLost: boolean; onSort: (byLost: boolean) => void }) {
   const most = Math.max(...steps.map((s) => (s.runs ? s.flakes / s.runs : 0)));
-  const { tip, handlers } = useTip(steps, dates, counted);
   return (
-    <div className="card rk" data-testid="ranking" {...handlers}>
+    <CellTips steps={steps} dates={dates} counted={counted} className="card rk" data-testid="ranking">
       <div className="r h">
         <span>Step</span>
         <Sort name="Flakes" on={!byLost} onClick={() => onSort(false)} />
@@ -91,8 +90,7 @@ export function Ranking({
           </button>
         );
       })}
-      {tip}
-    </div>
+    </CellTips>
   );
 }
 

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useState, type PointerEvent, type ReactNode } from 'react';
+import { useState, type HTMLAttributes, type ReactNode } from 'react';
 import { cellOf, type Step } from '../../lib/model/flakes';
 import { dayTitle } from '../charts/DayChart';
 import { Tip } from '../charts/Tip';
@@ -25,24 +25,42 @@ export function cellAt(target: EventTarget): { id: number; d: number } | undefin
   return { id: id!, d: d! };
 }
 
-/** What the day under the pointer tells, for the days drawn of each step. */
-export function useTip(steps: readonly Step[], dates: readonly string[], counted: number) {
+/**
+ * A box of days drawn by step (data-cell), with what the one under the pointer
+ * tells. The state is here, so that a move draws the hint alone: a map has
+ * thousands of days.
+ */
+export function CellTips({
+  steps,
+  dates,
+  counted,
+  children,
+  ...box
+}: { steps: readonly Step[]; dates: readonly string[]; counted: number; children: ReactNode } & Pick<
+  HTMLAttributes<HTMLDivElement>,
+  'className' | 'onClick' | 'onKeyDown' | 'onFocus' | 'onBlur'
+> & { 'data-testid': string }) {
   const [at, setAt] = useState<{ id: number; d: number; x: number; y: number }>();
   const s = at && steps.find((s) => s.id === at.id);
-  const tip: ReactNode = s && at.d < dates.length && (
-    <Tip x={at.x} y={at.y} head={dayTitle(dates[at.d]!)}>
-      {cellOf(s, at.d, counted).words}
-    </Tip>
-  );
-  return {
-    tip,
-    setAt,
-    handlers: {
-      onPointerMove: (e: PointerEvent) => {
+  return (
+    <div
+      {...box}
+      onKeyDown={(e) => {
+        setAt(undefined);
+        box.onKeyDown?.(e);
+      }}
+      onPointerMove={(e) => {
         const cell = cellAt(e.target);
         setAt(cell && { ...cell, x: e.clientX, y: e.clientY });
-      },
-      onPointerLeave: () => setAt(undefined),
-    },
-  };
+      }}
+      onPointerLeave={() => setAt(undefined)}
+    >
+      {children}
+      {s && at.d < dates.length && (
+        <Tip x={at.x} y={at.y} head={dayTitle(dates[at.d]!)}>
+          {cellOf(s, at.d, counted).words}
+        </Tip>
+      )}
+    </div>
+  );
 }

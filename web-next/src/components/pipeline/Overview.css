@@ -176,15 +176,6 @@
   .rows .row.sel + .row {
     border-top-color: transparent;
   }
-  .lnk {
-    color: var(--run-ink);
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--run) 45%, transparent);
-    text-underline-offset: 3px;
-  }
-  .lnk:hover {
-    text-decoration-color: currentColor;
-  }
   .det .row .v .lnk {
     color: var(--ink);
   }

@@ -32,7 +32,8 @@ import { STR_REPO, STR_REPO_ID } from './history.ts';
  * How far the days are counted: all, 28 days and no more to come, 3 or 10
  * days so far, or none yet. Then what there is: no workflow at all, none
  * whose code is known, no code that ran twice, or no flake though some did;
- * the code of the first two weeks not known; a server that does not answer.
+ * the code of the first two weeks, of the last or of the one before it not
+ * known; a hundred steps; a server that does not answer.
  */
 export type FlakesMode =
   | 'whole'
@@ -45,6 +46,9 @@ export type FlakesMode =
   | 'once'
   | 'quiet'
   | 'part'
+  | 'late'
+  | 'middle'
+  | 'many'
   | 'error';
 
 const DAY_MS = 86_400_000;
@@ -263,6 +267,18 @@ const PULLS: Record<number, number[]> = {
   [STR]: [43, 42, 44, 45, 38, 36],
 };
 
+/** The steps there are: with many, copies of the first ones up to a hundred of them that flake. */
+const stepsOf = (mode: FlakesMode): Series[] =>
+  mode === 'many' ? Array.from({ length: 100 }, (_, i) => ({ ...SERIES[i % 12]!, id: i + 1 })) : SERIES;
+
+/** Whether the code of the runs of a day is known. */
+function knownAt(ago: number, mode: FlakesMode): boolean {
+  if (mode === 'part') return ago < MONTH / 2;
+  if (mode === 'late') return ago >= 7;
+  if (mode === 'middle') return ago < 7 || ago >= 14;
+  return mode !== 'unknown';
+}
+
 /** The same numbers each time (Park and Miller). */
 const random = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
 
@@ -329,8 +345,7 @@ function runsOf(s: Series, mode: FlakesMode, now: number): Run[] {
     const span = ago ? DAY_MS : now - from;
     of.forEach(({ x }, i) => {
       const flake = x.outcome === 'flake';
-      const unknown =
-        mode === 'unknown' || (mode === 'part' && ago >= MONTH / 2) ? x.outcome !== 'passed' && 'unknown' : false;
+      const unknown = !knownAt(ago, mode) && x.outcome !== 'passed' && 'unknown';
       const outcome = unknown || (flake && (mode === 'once' || mode === 'quiet') ? 'passed' : x.outcome!);
       const pull = PULLS[s.repo]![(ago + s.id * 2 + i) % PULLS[s.repo]!.length];
       runs.push({
@@ -412,7 +427,7 @@ function windowOf(n: number, mode: FlakesMode, now: number, manual: boolean) {
     of: (s: Series) =>
       mode === 'empty' ? [] : runsOf(s, mode, now).filter((r) => r.ago < Math.min(n, back) && (manual || !r.manual)),
     /** of the runs that passed too, whether the code is known */
-    known: (r: Run) => mode !== 'unknown' && !(mode === 'part' && r.ago >= MONTH / 2),
+    known: (r: Run) => knownAt(r.ago, mode),
   };
 }
 
@@ -459,7 +474,7 @@ export function flakesReport(
   now: number,
 ): FlakesReport {
   const w = windowOf(n, mode, now, manual);
-  const inScope = SERIES.filter((s) => repos.has(repoName(s.repo)));
+  const inScope = stepsOf(mode).filter((s) => repos.has(repoName(s.repo)));
   const series = inScope.filter((s) => !workflow || s.workflow === workflow);
   const all = series.map((s) => ({ s, runs: w.of(s) }));
   const steps = all.map(({ s, runs }) => stepOf(s, runs, n, w.known));
@@ -470,7 +485,7 @@ export function flakesReport(
   // as many pipelines as there are runs of a step, of which each repo has one
   const ran = mode === 'empty' ? 0 : scope;
   const reach = Math.min(n, w.back);
-  const knownDays = mode === 'unknown' ? 0 : mode === 'part' ? Math.min(reach, MONTH / 2) : reach;
+  const knownDays = Array.from({ length: reach }, (_, ago) => knownAt(ago, mode)).filter(Boolean).length;
   const rows = steps.filter((s) => s.flakes).sort((a, b) => b.flakes! - a.flakes! || a.runs! - b.runs!);
   const never = steps
     .filter((s) => !s.flakes && (s.real || s.unknown_failures))
@@ -501,7 +516,7 @@ export function flakesReport(
           pipelines_hit: null,
         };
       const of = flakes.filter((f) => f.ago <= ago && f.ago > ago - 7);
-      const known = ago < knownDays;
+      const known = knownAt(ago, mode);
       return {
         from,
         flakes: of.length,
@@ -537,7 +552,7 @@ export function flakyStep(
   mode: FlakesMode,
   now: number,
 ): FlakyStepReport | undefined {
-  const s = SERIES.find((s) => s.id === id);
+  const s = stepsOf(mode).find((s) => s.id === id);
   if (!s) return undefined;
   const w = windowOf(n, mode, now, manual);
   const runs = w.of(s);
@@ -573,7 +588,7 @@ export function flakyStep(
 }
 
 export function flakeFailures(id: number, u: URL, mode: FlakesMode, now: number): FlakeFailurePage | undefined {
-  const s = SERIES.find((s) => s.id === id);
+  const s = stepsOf(mode).find((s) => s.id === id);
   if (!s) return undefined;
   const w = windowOf(Number(u.searchParams.get('days') ?? MONTH), mode, now, u.searchParams.get('manual') === 'true');
   const day = u.searchParams.get('day');
@@ -610,17 +625,18 @@ function linesOf(r: Run): { n: number; text: string }[] {
   ].map((text, i) => ({ n: r.line - 3 + i, text }));
 }
 
-/** GET /api/v2/steps/{id}/log of a failure of these; of one of docs/link-check it is gone. */
+/** GET /api/v2/steps/{id}/log of a failure of these; of one of docs/link-check it is gone, of one of smoke empty. */
 export function flakeLog(step: number, now: number): LogWindow | undefined {
   const s = SERIES.find((s) => s.id === Math.floor((step - FIRST_STEP) / 10_000));
   const r = s && s.id !== 11 ? runsOf(s, 'whole', now).find((r) => r.step === step) : undefined;
   if (!r || r.deleted || r.outcome === 'passed') return undefined;
+  const empty = s!.id === 12;
   return {
     step_id: step,
     step_status: 'failure',
-    lines: linesOf(r),
-    around: r.cause === -1 ? undefined : r.line,
-    eof: r.cause === -1,
+    lines: empty ? [] : linesOf(r),
+    around: empty || r.cause === -1 ? undefined : r.line,
+    eof: empty || r.cause === -1,
     untrusted: true,
   };
 }

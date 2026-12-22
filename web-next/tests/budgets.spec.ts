@@ -567,6 +567,29 @@ test.describe('flakes', () => {
   });
 });
 
+test('flakes: the pointer over a map of 100 steps and 84 days draws the hint only', async ({ page }) => {
+  await page.request.post('/__fixture/flakes?mode=many');
+  await page.goto('/flakes?days=84&view=map');
+  await expect(page.locator('[data-cell]')).toHaveCount(8400);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const script = async () =>
+    (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ScriptDuration')!.value * 1000;
+  const before = await script();
+  await page.evaluate(async () => {
+    const cells = [...document.querySelectorAll('[data-cell]')].slice(0, 1000);
+    for (let i = 0; i < 50; i++) {
+      const cell = cells[(i * 37) % cells.length]!;
+      cell.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 200 + i, clientY: 300 }));
+      await new Promise((f) => requestAnimationFrame(() => setTimeout(f)));
+    }
+  });
+  const ms = (await script()) - before;
+  report('flakes-map-50-hovers', ms, 100);
+  expect(ms).toBeLessThan(100);
+  await page.request.post('/__fixture/reset');
+});
+
 test.describe('keyboard', () => {
   const open = async (page: Page) => {
     await page.goto(`${P4518}?step=${BIG_STEP}`);

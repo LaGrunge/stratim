@@ -17,6 +17,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
 import type { FlakeFailure } from '../../lib/api/generated';
+import { ownArrows } from '../../lib/focus';
 import { linesOf, type Line } from '../../lib/model/flakes';
 
 export function Excerpt({ f, kept = [] }: { f: FlakeFailure; kept?: readonly Line[] }) {
@@ -37,13 +38,20 @@ export function Excerpt({ f, kept = [] }: { f: FlakeFailure; kept?: readonly Lin
     );
   }
   const lines = kept.length ? kept : linesOf(data?.lines);
-  if (!lines.length) return <Said>The log of this step is empty.</Said>;
+  if (!lines.length) return <Said>The log has no lines: they were deleted, or the step wrote none.</Said>;
   // a window around no cause is the end of the log
   const at = read ? data?.around : f.cause?.line;
   return (
     <>
       {!at && <Said>No cause was found in the log; it ends with:</Said>}
-      <div className="xl mono" tabIndex={0} role="group" aria-label="Lines of the log" data-testid="excerpt">
+      <div
+        className="xl mono"
+        onKeyDown={ownArrows}
+        tabIndex={0}
+        role="group"
+        aria-label="Lines of the log"
+        data-testid="excerpt"
+      >
         {lines.map((l) => (
           <div key={l.n} className={l.n === at ? 'hit' : undefined}>
             <i>{l.n}</i>

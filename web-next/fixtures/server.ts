@@ -55,6 +55,7 @@ import {
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { headList, pullDetail, pullList, setCrowd } from './pulls.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
+import { isDay } from '../src/lib/format.ts';
 import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -807,6 +808,9 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const now = Date.now();
     if (m[1]) {
       const id = Number(m[1]);
+      const day = u.searchParams.get('day');
+      if (day !== null && !isDay(day))
+        return send(req, res, 400, { error: { code: 'invalid_request', message: 'day: want a day as 2006-01-02' } });
       const found =
         m[2] === 'failures'
           ? flakeFailures(id, u, flakesMode, now)

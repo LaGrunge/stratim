@@ -332,6 +332,13 @@ test('Left and Right go over the days', async ({ page }) => {
   await expect(page.locator('.dc-tip')).toHaveCount(0);
 });
 
+test('a day not counted is told as such at the pointer', async ({ page }) => {
+  await page.request.post('/__fixture/stats?mode=days');
+  await page.goto('/stats');
+  await page.getByTestId('day-chart').locator('[data-d="2"]').hover();
+  await expect(page.locator('.dc-tip')).toContainText('Not counted in full');
+});
+
 test('nothing counted, nothing ran, and a read that failed and is tried again', async ({ page }) => {
   await mode(page, 'none');
   await page.goto('/stats');

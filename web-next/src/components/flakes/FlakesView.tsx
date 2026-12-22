@@ -15,7 +15,7 @@
 // The flakes as drawn: the last week, the steps ranked or by days, and beside
 // them the last flakes or the step that is open. What is chosen comes from
 // the URL (FlakesPage).
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { focusRow } from '../../lib/focus';
 import { count } from '../../lib/format';
@@ -50,8 +50,10 @@ export interface FlakesViewProps {
 
 export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
   const { view, step: open, sort } = search;
-  const steps = listed(f.steps, search.q, sort === 'lost');
-  const none = nothing(f);
+  const steps = useMemo(() => listed(f.steps, search.q, sort === 'lost'), [f.steps, search.q, sort]);
+  const none = nothing(f, search);
+  // the server lists a hundred at most: what is not listed is not looked at
+  const cut = f.stepsTotal > f.steps.length;
   const map = view === 'map';
   // a step opened here takes the focus, and gives it back to its row
   const [grab, setGrab] = useState(false);
@@ -82,20 +84,20 @@ export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
         <div className="fk-m">
           {(!none || none.kind === 'none') && <Week f={f} />}
           {none ? (
-            <Empty none={none} real={f.total.real} repo={search.repo} />
+            <Empty none={none} real={f.total.real} search={search} onSearch={onSearch} />
           ) : (
             <>
               <div className="sec-h">
                 <h2>
                   Flaky steps{' '}
                   <span className="c">
-                    {steps.length < f.steps.length ? `${steps.length} of ${f.stepsTotal}` : f.stepsTotal}
+                    {steps.length < f.steps.length ? `${steps.length} of ${f.steps.length}` : f.stepsTotal}
                   </span>
                 </h2>
                 <How of="steps" />
                 <span className="hint">
-                  {f.stepsTotal > f.steps.length
-                    ? `the ${f.steps.length} with the most flakes`
+                  {cut
+                    ? `the ${f.steps.length} with the most flakes of ${f.stepsTotal}`
                     : sort === 'lost'
                       ? 'the most agent time lost first'
                       : 'the most flakes first'}
@@ -112,7 +114,10 @@ export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
               </div>
               {!steps.length ? (
                 <div className="card rp-e" data-testid="no-match">
-                  <h2>No flaky step has “{search.q}” in its name</h2>
+                  <h2>
+                    {cut ? `None of the ${f.steps.length} steps listed` : 'No flaky step'} has “{search.q}” in its name
+                  </h2>
+                  {cut && <p>There are {f.stepsTotal} in all: a repository or a workflow chosen above lists fewer.</p>}
                   <button type="button" className="btn sm mv" onClick={() => onSearch({ q: undefined })}>
                     Show all {f.steps.length}
                   </button>
@@ -150,7 +155,12 @@ export function FlakesView({ f, search, now, onSearch }: FlakesViewProps) {
   );
 }
 
-function Empty({ none, real, repo }: { none: Nothing; real: number; repo?: string[] }) {
+function Empty({
+  none,
+  real,
+  search: { repo, workflow, manual },
+  onSearch,
+}: { none: Nothing; real: number } & Pick<FlakesViewProps, 'search' | 'onSearch'>) {
   return (
     <section
       className={'card rp-e' + (none.kind === 'none' ? ' under' : '')}
@@ -165,6 +175,16 @@ function Empty({ none, real, repo }: { none: Nothing; real: number; repo?: strin
         <Icon name="pipes" size={14} />
         Failed pipelines
       </Link>
+      {workflow && (
+        <button type="button" className="btn sm" onClick={() => onSearch({ workflow: undefined })}>
+          All workflows
+        </button>
+      )}
+      {!manual && (
+        <button type="button" className="btn sm" onClick={() => onSearch({ manual: true })}>
+          With manual runs
+        </button>
+      )}
     </section>
   );
 }

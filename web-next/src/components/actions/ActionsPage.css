@@ -341,7 +341,7 @@
   }
 
   /* the right column */
-  .side-h .r:hover {
+  .act .side-h .r:hover {
     color: var(--ink);
   }
   .side-empty {

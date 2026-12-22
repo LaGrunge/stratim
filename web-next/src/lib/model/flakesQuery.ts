@@ -14,6 +14,7 @@
 
 // What is asked for on Flakes: its address. Apart from flakes.ts, as the
 // first screen of any page loads this.
+import { isDay } from '../format';
 import { firstOf } from '../search';
 import { MAX_TEXT } from './pipelines';
 import { parseRepos } from './repos';
@@ -68,6 +69,6 @@ export function validateFlakesSearch(raw: Record<string, unknown>): FlakesSearch
   const tab = firstOf(raw.tab);
   if (tab === 'failures' || tab === 'brief') s.tab = tab;
   const day = textOf(raw.day);
-  if (day && s.tab === 'failures' && /^\d{4}-\d\d-\d\d$/.test(day)) s.day = day;
+  if (day && s.tab === 'failures' && isDay(day)) s.day = day;
   return s;
 }

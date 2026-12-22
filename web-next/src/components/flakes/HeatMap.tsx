@@ -15,7 +15,7 @@
 // The flaky steps by days: a number in a cell says what its color does. A
 // step is one button: Left and Right choose a day of it, Enter opens the
 // failures of that day, or the step when none is chosen.
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { withModifier } from '../../lib/focus';
 import { dayName, weekday } from '../../lib/format';
 import { cellOf, percent, type Cell, type Step } from '../../lib/model/flakes';
@@ -23,32 +23,53 @@ import { WEEK } from '../../lib/model/weeks';
 import { dayTitle } from '../charts/DayChart';
 import { Glyph } from '../glyphs';
 import { StepName, stepSaid, type StepsProps } from './Ranking';
-import { cellAt, useTip } from './useTip';
+import { cellAt, CellTips } from './CellTips';
 
 export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps) {
-  const { tip, setAt, handlers } = useTip(steps, dates, counted);
-  // the day the keys are on; it stays while they go over the steps
-  const [day, setDay] = useState<number>();
+  // the day the keys are on, by its date: other days may be drawn; it stays while they go over the steps
+  const [date, setDate] = useState<string>();
   const [on, setOn] = useState<number>();
   const n = dates.length;
-  const weeks = Array.from({ length: n / WEEK }, (_, i) => i * WEEK);
+  const at = date === undefined ? -1 : dates.indexOf(date);
+  const day = at < 0 ? undefined : at;
+  const weeks = useMemo(() => Array.from({ length: n / WEEK }, (_, i) => i * WEEK), [n]);
+  const looks = useMemo(
+    () => new Set(steps.flatMap((s) => dates.map((_, d) => cellOf(s, d, counted).look))),
+    [steps, dates, counted],
+  );
+  // of the box, not of each row: a row is drawn again only when it changes
+  const rowOf = (e: { target: EventTarget }) => {
+    const id = (e.target as Element).closest<HTMLElement>('[data-row]')?.dataset.row;
+    return id === undefined ? undefined : Number(id);
+  };
   const key = (e: KeyboardEvent) => {
     const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!by || withModifier(e)) return;
+    if (!by || withModifier(e) || rowOf(e) === undefined) return;
     e.preventDefault();
-    setAt(undefined);
-    setDay((d) => (d === undefined ? (by < 0 ? n - 1 : 0) : d + by < 0 || d + by >= n ? undefined : d + by));
+    // past an end no day is chosen
+    setDate(day === undefined ? dates.at(by < 0 ? -1 : 0) : dates[day + by]);
   };
-  const click = (e: MouseEvent, s: Step) => {
+  const click = (e: MouseEvent) => {
+    const id = rowOf(e);
+    if (id === undefined) return;
     // detail 0: a key, not a click
     const d = e.detail ? cellAt(e.target)?.d : day;
-    if (d !== undefined) onOpen(s.id, dates[d]);
-    else onOpen(s.id === open ? undefined : s.id);
+    if (d !== undefined) onOpen(id, dates[d]);
+    else onOpen(id === open ? undefined : id);
   };
   const focused = steps.find((s) => s.id === on);
-  const looks = new Set(steps.flatMap((s) => dates.map((_, d) => cellOf(s, d, counted).look)));
   return (
-    <div className={'card hm' + (weeks.length > 4 ? ' many' : '')} data-testid="heat-map" {...handlers}>
+    <CellTips
+      steps={steps}
+      dates={dates}
+      counted={counted}
+      className={'card hm' + (weeks.length > 4 ? ' many' : '')}
+      data-testid="heat-map"
+      onKeyDown={key}
+      onClick={click}
+      onFocus={(e) => setOn(rowOf(e))}
+      onBlur={() => setOn(undefined)}
+    >
       <div className="hr hh" aria-hidden="true">
         <span />
         <div className="ws">
@@ -79,53 +100,73 @@ export function HeatMap({ steps, dates, counted, open, now, onOpen }: StepsProps
         <span className="num">Flakes</span>
       </div>
       {steps.map((s) => (
-        <button
+        <Row
           key={s.id}
-          type="button"
-          className={'hr' + (s.id === open ? ' on' : '')}
-          aria-expanded={s.id === open}
-          aria-label={`${stepSaid(s, now)}. Left and Right go over the days`}
-          data-row={s.id}
-          onKeyDown={key}
-          onClick={(e) => click(e, s)}
-          onFocus={() => setOn(s.id)}
-          onBlur={() => setOn(undefined)}
-        >
-          <StepName s={s} />
-          <span className="ws" aria-hidden="true">
-            {weeks.map((first) => (
-              <span key={first} className="wc">
-                {dates.slice(first, first + WEEK).map((date, i) => {
-                  const d = first + i;
-                  const cell = cellOf(s, d, counted);
-                  return (
-                    <i
-                      key={date}
-                      className={'c-' + cell.look + (s.id === on && d === day ? ' at' : '')}
-                      data-cell={`${s.id}.${d}`}
-                    >
-                      {cell.flakes > 0 && <b>{cell.flakes}</b>}
-                      {cell.real > 0 && <Glyph kind="fail" size={8} />}
-                    </i>
-                  );
-                })}
-              </span>
-            ))}
-          </span>
-          <span className="tot">
-            <b>{s.flakes}</b>
-            <small>{percent(s.flakes, s.runs)}</small>
-          </span>
-        </button>
+          s={s}
+          dates={dates}
+          weeks={weeks}
+          counted={counted}
+          open={s.id === open}
+          at={s.id === on ? day : undefined}
+          label={`${stepSaid(s, now)}. Left and Right go over the days`}
+        />
       ))}
       <Legend looks={looks} />
       <span className="vh" role="status">
         {focused && day !== undefined && `${dayTitle(dates[day]!)}: ${cellOf(focused, day, counted).words}`}
       </span>
-      {tip}
-    </div>
+    </CellTips>
   );
 }
+
+const Row = memo(function Row({
+  s,
+  dates,
+  weeks,
+  counted,
+  open,
+  at,
+  label,
+}: Pick<StepsProps, 'dates' | 'counted'> & {
+  s: Step;
+  weeks: readonly number[];
+  open: boolean;
+  /** the day the keys are on */
+  at?: number;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={'hr' + (open ? ' on' : '')}
+      aria-expanded={open}
+      aria-label={label}
+      data-row={s.id}
+    >
+      <StepName s={s} />
+      <span className="ws" aria-hidden="true">
+        {weeks.map((first) => (
+          <span key={first} className="wc">
+            {dates.slice(first, first + WEEK).map((date, i) => {
+              const d = first + i;
+              const cell = cellOf(s, d, counted);
+              return (
+                <i key={date} className={'c-' + cell.look + (d === at ? ' at' : '')} data-cell={`${s.id}.${d}`}>
+                  {cell.flakes > 0 && <b>{cell.flakes}</b>}
+                  {cell.real > 0 && <Glyph kind="fail" size={8} />}
+                </i>
+              );
+            })}
+          </span>
+        ))}
+      </span>
+      <span className="tot">
+        <b>{s.flakes}</b>
+        <small>{percent(s.flakes, s.runs)}</small>
+      </span>
+    </button>
+  );
+});
 
 const LOOKS: [Cell['look'], string][] = [
   ['ran', 'ran, no flakes'],

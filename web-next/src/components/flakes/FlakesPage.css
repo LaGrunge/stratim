@@ -113,14 +113,6 @@
     color: var(--ink);
     font-weight: 600;
   }
-  .fk .lnk {
-    color: var(--run-ink);
-    font-weight: 500;
-    cursor: pointer;
-  }
-  .fk .lnk:hover {
-    text-decoration: underline;
-  }
   .fk .num {
     text-align: right;
     white-space: nowrap;
@@ -507,6 +499,7 @@
     padding: 14px 20px;
   }
   .fk .hr {
+    contain: content; /* a day drawn again is not the whole map painted again */
     display: grid;
     grid-template-columns: var(--name) minmax(0, 1fr) var(--tot);
     column-gap: 14px;
@@ -556,10 +549,11 @@
   }
   .fk .ds i {
     font: 450 12.5px/18px var(--mono);
+    color: var(--ink2);
     text-align: center;
   }
   .fk .ds .we {
-    opacity: 0.8;
+    color: var(--ink3);
   }
   .fk .wc i {
     height: 38px;

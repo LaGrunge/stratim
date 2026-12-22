@@ -22,17 +22,14 @@ import { FlakesPage } from '../components/flakes/FlakesPage';
 // The steps that failed and passed on the same code; the filters, the view and the step opened in the URL.
 export const Route = createFileRoute('/flakes')({
   validateSearch: validateFlakesSearch,
+  loaderDeps: ({ search: { repo, days = DEFAULT_DAYS, workflow, manual } }) => ({ repo, days, workflow, manual }),
   // asked for beside the page's code, not waited for, as Stats does
-  loaderDeps: ({ search: { repo, days = DEFAULT_DAYS, workflow, manual, step } }) => ({
-    repo,
-    days,
-    workflow,
-    manual,
-    step,
-  }),
-  loader: ({ context: { queryClient }, deps: { step, repo, days, workflow, manual } }) => {
+  loader: ({ context: { queryClient }, deps: { repo, days, workflow, manual }, location }) => {
     void openReport(queryClient, q.flakes({ repo: repo ?? askedRepos(), days, workflow, manual }));
+    const { step } = validateFlakesSearch(location.search);
     if (step) void queryClient.prefetchQuery(q.flakyStep(step, { days, manual }));
   },
+  // a step opened, or a view, is of the same report
+  shouldReload: ({ cause }) => cause !== 'stay',
   component: FlakesPage,
 });

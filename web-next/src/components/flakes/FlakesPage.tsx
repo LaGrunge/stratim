@@ -97,7 +97,11 @@ export function FlakesPage() {
       </header>
       <div className="filter-bar" role="toolbar" aria-label="Filters">
         <Period days={days} onChange={(d) => onSearch({ days: d, day: undefined })} />
-        <Repos value={search.repo} shown={scope ?? []} onChange={(repo) => onSearch({ repo, workflow: undefined })} />
+        <Repos
+          value={search.repo}
+          shown={scope ?? []}
+          onChange={(repo) => onSearch({ repo, workflow: undefined, step: undefined, tab: undefined, day: undefined })}
+        />
         <Pick
           label="Workflow"
           value={workflow}

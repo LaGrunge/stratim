@@ -40,7 +40,8 @@ describe('validateFlakesSearch', () => {
   it('drops what the server would refuse', () => {
     for (const days of ['7', '30', '91', 'x']) expect(validateFlakesSearch({ days })).toEqual({});
     for (const step of ['0', '-1', '1.5', 'x', '1e99']) expect(validateFlakesSearch({ step })).toEqual({});
-    expect(validateFlakesSearch({ step: 1, tab: 'failures', day: 'today' })).toEqual({ step: 1, tab: 'failures' });
+    for (const day of ['today', '2026-02-30', '2026-13-01'])
+      expect(validateFlakesSearch({ step: 1, tab: 'failures', day })).toEqual({ step: 1, tab: 'failures' });
   });
 
   it('a tab is of a step that is open, a day of its failures', () => {

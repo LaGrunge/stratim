@@ -87,15 +87,7 @@
   }
   .pulls .note .lnk {
     margin-left: auto;
-  }
-  .pulls .lnk {
-    color: var(--run-ink);
     white-space: nowrap;
-    cursor: pointer;
-  }
-  .pulls .lnk:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
 
   .pulls .tbl {

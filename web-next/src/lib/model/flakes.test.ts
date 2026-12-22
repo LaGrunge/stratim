@@ -18,6 +18,9 @@ import { REPO } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
 import type { FlakesReport, FlakesWeek } from '../api/generated';
 import {
+  dayGap,
+  failuresStamp,
+  noFailure,
   briefLines,
   cellOf,
   chance,
@@ -33,7 +36,6 @@ import {
   readFlakes,
   readStep,
   runSaid,
-  toldFrom,
   weekFact,
   when,
 } from './flakes';
@@ -93,6 +95,15 @@ describe('lead', () => {
       before: 'the code of the week before is not known',
     });
   });
+  it('weeks of which not the same share is known are told, not compared', () => {
+    const week = (flakes: number, known: number) => ({ flakes, pipelines: 100, pipelines_known: known });
+    expect(lead(weekOf(week(11, 100), week(4, 40)))).toMatchObject({
+      before: '4 the week before, when less of the code was known',
+    });
+    expect(lead(weekOf(week(11, 100), week(4, 40))).change).toBeUndefined();
+    expect(lead(weekOf(week(4, 40), week(11, 100))).before).toContain('when more of the code was known');
+    expect(lead(weekOf(week(4, 95), week(8, 100))).change?.text).toBe('−50%');
+  });
 });
 
 describe('the facts of the week', () => {
@@ -103,6 +114,10 @@ describe('the facts of the week', () => {
   it('the forecast is out of the pipelines whose code is known', () => {
     expect(said({ pipelines: 90, pipelines_known: 40, pipelines_hit: 8 })).toBe('1 in 5 pipelines hits a flake');
     expect(said({ pipelines: 9, pipelines_known: 9, pipelines_hit: 8 })).toBe('8 of 9 pipelines hit a flake');
+    // one in a whole number only where that is near
+    expect(said({ pipelines: 50, pipelines_known: 50, pipelines_hit: 33 })).toBe('33 of 50 pipelines hit a flake');
+    expect(said({ pipelines: 50, pipelines_known: 50, pipelines_hit: 21 })).toBe('21 of 50 pipelines hit a flake');
+    expect(said({ pipelines: 50, pipelines_known: 50, pipelines_hit: 20 })).toBe('1 in 3 pipelines hits a flake');
     expect(said({ pipelines: 9, pipelines_known: 1, pipelines_hit: 0 })).toBe('none of 1 pipeline hit a flake');
   });
   it('tells what is not counted, not known and not there apart', () => {
@@ -116,14 +131,32 @@ describe('the facts of the week', () => {
     expect(weekFact(f, 'pulls_hit')).toEqual({ value: '2', rest: undefined });
     expect(weekFact({ week: {}, before: {} }, 'lost_s').value).toBe('–');
   });
+  it('nothing lost on code not known is not nothing', () => {
+    const none = { lost_s: 0, pulls_hit: 0, pipelines: 9, pipelines_known: 0 };
+    const some = { lost_s: 60, pulls_hit: 1, pipelines: 9, pipelines_known: 9 };
+    for (const key of ['lost_s', 'pulls_hit'] as const) {
+      expect(weekFact({ week: none, before: some }, key)).toEqual({
+        value: '–',
+        rest: 'the code that ran is not known',
+      });
+      expect(weekFact({ week: some, before: none }, key).rest).toBeUndefined();
+    }
+  });
 });
 
-describe('toldFrom', () => {
-  it('leaves out the weeks not counted, and those whose code is not known', () => {
-    expect(toldFrom(read())).toBe(0);
-    expect(toldFrom(read('days'))).toBe(25);
-    expect(toldFrom(read('part'))).toBe(14);
-    expect(toldFrom(read('unknown'))).toBe(28);
+describe('dayGap', () => {
+  /** The days of no numbers, as runs of the reason: c not counted, u not known. */
+  const gaps = (mode: FlakesMode) => {
+    const f = read(mode);
+    return f.dates.map((_, d) => ({ n: '.', 'not counted in full': 'c' })[dayGap(f, d) ?? 'n'] ?? 'u').join('');
+  };
+  it('tells the days not counted, and each week whose code is not known, wherever it is', () => {
+    expect(gaps('whole')).toBe('.'.repeat(28));
+    expect(gaps('days')).toBe('c'.repeat(25) + '...');
+    expect(gaps('part')).toBe('u'.repeat(14) + '.'.repeat(14));
+    expect(gaps('late')).toBe('.'.repeat(21) + 'u'.repeat(7));
+    expect(gaps('middle')).toBe('.'.repeat(14) + 'u'.repeat(7) + '.'.repeat(7));
+    expect(gaps('unknown')).toBe('u'.repeat(28));
   });
 });
 
@@ -170,6 +203,34 @@ describe('nothing', () => {
   it('says when some of the days are still to come, and when some of the code is not known', () => {
     const f = { ...read('quiet'), counting: true, counted: 21, workflowRunsKnown: 1000 };
     expect(nothing(f)?.text).toMatch(/of 1008 workflow runs is not known.*still being counted/);
+  });
+  it('says what the filters leave out', () => {
+    for (const mode of ['none', 'empty', 'unknown', 'once', 'quiet'] as const) {
+      expect(nothing(read(mode))?.text).toContain('Pipelines started by hand are left out.');
+      const t = nothing(read(mode), { manual: true, workflow: 'web' })?.text;
+      expect(t).not.toContain('by hand');
+      expect(t).toContain('Only the workflow web is looked at.');
+    }
+    expect(nothing(read('empty'), { workflow: 'web' })?.title).toBe('No run of web ended in these 28 days');
+  });
+});
+
+describe('noFailure', () => {
+  const r = readStep(flakyStep(1, 28, false, 'days', NOW)!);
+  it('that a step did not fail is told only of a day that is counted', () => {
+    expect(noFailure(r, '2026-12-22')).toBe('It did not fail on that day.');
+    expect(noFailure(r, '2026-12-19')).toBe(
+      'Dec 19 is not counted in full yet, so whether the step failed then is not known.',
+    );
+    expect(noFailure(r, '2026-10-01')).toBe('Oct 1 is not one of these 28 days: its failures are not told here.');
+  });
+});
+
+describe('failuresStamp', () => {
+  it('changes with what the list of failures would tell', () => {
+    const stamp = (mode: FlakesMode, days = 84) => failuresStamp(readStep(flakyStep(1, days, false, mode, NOW)!));
+    expect(stamp('whole')).toBe(stamp('whole'));
+    expect(stamp('month')).not.toBe(stamp('whole'));
   });
 });
 

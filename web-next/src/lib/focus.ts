@@ -45,6 +45,11 @@ export function focusRow(key: string | undefined): void {
 export const withModifier = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }) =>
   e.altKey || e.ctrlKey || e.metaKey;
 
+/** For what scrolls by itself: Up and Down are its own, not the list's. */
+export function ownArrows(e: KeyboardEvent<HTMLElement>): void {
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
+}
+
 /** The arrow keys of an anchor with an open menu: from its button into the menu, and over its items. */
 export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;

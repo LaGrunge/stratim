@@ -42,7 +42,7 @@ import type {
   StatsReport,
   StatsSteps,
 } from './generated';
-import { sawCount, statsHold, statsLeft } from './statsHold';
+import { flakesAre, statsAre } from './statsHold';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -157,11 +157,6 @@ export interface FlakesQuery extends StatsQuery {
 /** The days a flaky step is told of. */
 export type StepDays = Pick<FlakesQuery, 'days' | 'manual'>;
 
-/** How often the flakes are read again: a workflow that ends may add one; and while days are still counted. */
-const FLAKES_MS = 60_000;
-const FLAKES_COUNTING_MS = 15_000;
-const flakesEvery = ({ state }: { state: { data?: { counting?: boolean } } }) =>
-  state.data?.counting ? FLAKES_COUNTING_MS : FLAKES_MS;
 /** The lines of a log told around its cause. */
 const AROUND_CAUSE = 12;
 
@@ -443,9 +438,9 @@ export const q = {
   stats: (query: StatsQuery) =>
     queryOptions({
       queryKey: keys.stats(query),
-      queryFn: async ({ signal }): Promise<StatsReport> => sawCount(await api.stats(query, signal)),
-      staleTime: statsHold,
-      refetchInterval: statsLeft,
+      queryFn: async ({ signal }): Promise<StatsReport> => statsAre.saw(await api.stats(query, signal)),
+      staleTime: statsAre.hold,
+      refetchInterval: statsAre.left,
       // a tab in the background does not read: once it is back, if it is time
       refetchOnWindowFocus: true,
       // another period or other repositories: the page stands as it was until they are in
@@ -454,18 +449,19 @@ export const q = {
   statsSteps: (repo: number, workflow: string, days: number) =>
     queryOptions({
       queryKey: keys.statsSteps(repo, workflow, days),
-      queryFn: async ({ signal }): Promise<StatsSteps> => sawCount(await api.statsSteps(repo, workflow, days, signal)),
-      staleTime: statsHold,
-      refetchInterval: statsLeft,
+      queryFn: async ({ signal }): Promise<StatsSteps> =>
+        statsAre.saw(await api.statsSteps(repo, workflow, days, signal)),
+      staleTime: statsAre.hold,
+      refetchInterval: statsAre.left,
       // a tab in the background does not read: once it is back, if it is time
       refetchOnWindowFocus: true,
     }),
   flakes: (query: FlakesQuery) =>
     queryOptions({
       queryKey: keys.flakes(query),
-      queryFn: ({ signal }) => api.flakes(query, signal),
-      staleTime: FLAKES_COUNTING_MS,
-      refetchInterval: flakesEvery,
+      queryFn: async ({ signal }): Promise<FlakesReport> => flakesAre.saw(await api.flakes(query, signal)),
+      staleTime: flakesAre.hold,
+      refetchInterval: flakesAre.left,
       refetchOnWindowFocus: true,
       // another filter: the page stands as it was until its answer is in
       placeholderData: keepPreviousData,
@@ -473,26 +469,31 @@ export const q = {
   flakyStep: (id: number, days: StepDays) =>
     queryOptions({
       queryKey: keys.flakyStep(id, days),
-      queryFn: ({ signal }) => api.flakyStep(id, days, signal),
-      staleTime: FLAKES_COUNTING_MS,
-      refetchInterval: flakesEvery,
+      queryFn: async ({ signal }): Promise<FlakyStepReport> => flakesAre.saw(await api.flakyStep(id, days, signal)),
+      staleTime: flakesAre.hold,
+      refetchInterval: flakesAre.left,
       refetchOnWindowFocus: true,
     }),
-  /** The failures of a step, the newest first, a page at a time. */
-  flakeFailures: (id: number, days: StepDays, day?: string) =>
+  /**
+   * The failures of a step, the newest first, a page at a time. The pages are
+   * of one list: once the step tells of others (its stamp), the first page is
+   * read anew; by themselves they are not read again.
+   */
+  flakeFailures: (id: number, days: StepDays, day: string | undefined, stamp: string) =>
     infiniteQueryOptions({
-      queryKey: keys.flakeFailures(id, days, day),
+      queryKey: [...keys.flakeFailures(id, days, day), stamp],
       queryFn: ({ signal, pageParam }) =>
         api.flakeFailures(id, { ...days, day, cursor: pageParam || undefined }, signal),
       initialPageParam: '',
       getNextPageParam: (last: FlakeFailurePage) => last.next_cursor || undefined,
-      staleTime: FLAKES_MS,
+      staleTime: Infinity,
     }),
   flakyBrief: (id: number, days: StepDays) =>
     queryOptions({
       queryKey: keys.flakyBrief(id, days),
       queryFn: ({ signal }) => api.flakyBrief(id, days, signal),
-      staleTime: FLAKES_MS,
+      // of the step as it is now: read when it is opened, and as the step changes
+      staleTime: 0,
     }),
   /** The lines around the first cause of a step that ended; the end of its log when there is none. */
   logAround: (stepId: number) =>

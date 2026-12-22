@@ -19,9 +19,9 @@ import { describe, expect, it } from 'vitest';
 import { flakeFailures, flakesReport, flakyBrief, flakyStep, type FlakesMode } from '../../../fixtures/flakes';
 import { REPO } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
-import { keys } from '../../lib/api/client';
+import { keys, q } from '../../lib/api/client';
 import type { FlakesReport, FlakyStepReport } from '../../lib/api/generated';
-import { readFlakes } from '../../lib/model/flakes';
+import { failuresStamp, readFlakes, readStep } from '../../lib/model/flakes';
 import type { FlakesSearch } from '../../lib/model/flakesQuery';
 import { FlakesView } from './FlakesView';
 
@@ -41,7 +41,7 @@ function draw(
     const { step: id } = search;
     qc.setQueryData(keys.flakyStep(id, DAYS), step);
     qc.setQueryData(keys.flakyBrief(id, DAYS), flakyBrief(id, 28, false, 'whole', NOW, 'http://ci')!);
-    qc.setQueryData(keys.flakeFailures(id, DAYS, search.day), {
+    qc.setQueryData(q.flakeFailures(id, DAYS, search.day, failuresStamp(readStep(step))).queryKey, {
       pages: [flakeFailures(id, new URL('http://x/?' + (search.day ? 'day=' + search.day : '')), 'whole', NOW)!],
       pageParams: [''],
     });
@@ -93,10 +93,20 @@ describe('FlakesView', () => {
     expect(part).toContain('<td colSpan="1">the code that ran is not known</td>');
   });
 
+  it.each(['late', 'middle'] as const)('%s: a week whose code is not known is not drawn as zeros', (mode) => {
+    const h = draw(report(mode));
+    expect(h.match(/<td colSpan="1">the code that ran is not known<\/td>/g)).toHaveLength(7);
+    expect(text(h).includes('Agent time lost – the code that ran is not known')).toBe(mode === 'late');
+  });
+
   it('a list cut by the server says so', () => {
     const r = report();
     const t = text(draw({ ...r, steps_total: 240 }));
-    expect(t).toMatch(/Flaky steps 240.*the 12 with the most flakes/);
+    expect(t).toMatch(/Flaky steps 240.*the 12 with the most flakes of 240/);
+    // a name is looked for in what is listed only
+    const no = text(draw({ ...r, steps_total: 240 }, { q: 'nope' }));
+    expect(no).toContain('None of the 12 steps listed has “nope” in its name');
+    expect(no).toContain('There are 240 in all');
   });
 
   it('a name that no step has can be undone', () => {
@@ -150,7 +160,7 @@ describe('the panel of a step', () => {
   it('every failure, and only those of a day', () => {
     const all = draw(report(), { step: 1, tab: 'failures' });
     expect(all.match(/data-outcome="/g)).toHaveLength(10);
-    expect(text(all)).toContain('9 flakes and 1 real failure in 28 days');
+    expect(text(all)).toContain('9 flakes and 1 real failure in these 28 days');
     expect(text(all)).toContain('has not passed on this code');
     const day = draw(report(), { step: 1, tab: 'failures', day: '2026-12-10' });
     expect(day.match(/data-outcome="/g)).toHaveLength(2);
@@ -159,8 +169,19 @@ describe('the panel of a step', () => {
 
   it('a step that never flaked is told as such', () => {
     const t = text(draw(report(), { step: 14 }));
-    expect(t).toContain('No flake of it was seen in 28 days.');
+    expect(t).toContain('No flake of it was seen in these 28 days.');
     expect(t).not.toContain('Why it flakes');
+  });
+
+  it('while the days are being counted, only those counted are told of', () => {
+    const step = (id: number) => flakyStep(id, 28, false, 'days', NOW);
+    for (const search of [{ step: 1 }, { step: 14 }, { step: 1, tab: 'failures' }] as const) {
+      const t = text(draw(report('days'), search, step(search.step)));
+      const panel = t.slice(t.indexOf('Brief for an agent'));
+      expect(panel).toContain('in the 3 days counted so far');
+      expect(panel).toContain('are still being counted');
+      expect(panel).not.toMatch(/in (these )?28 days/);
+    }
   });
 
   it('the brief is shown as it is copied', () => {

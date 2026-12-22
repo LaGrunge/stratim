@@ -14,13 +14,14 @@
 
 // The last week in one card: its flakes against the week before, all weeks by
 // day, and three facts of the week.
-import type { ReactNode } from 'react';
-import { chance, lead, toldFrom, weekFact, type Fact, type Flakes } from '../../lib/model/flakes';
+import { useCallback, type ReactNode } from 'react';
+import { chance, dayGap, lead, weekFact, type Fact, type Flakes } from '../../lib/model/flakes';
 import { DayChart } from '../charts/DayChart';
 import { How } from './How';
 
 export function Week({ f }: { f: Flakes }) {
   const l = lead(f);
+  const gap = useCallback((d: number) => dayGap(f, d), [f]);
   return (
     <section className="card wk" aria-label="The last week" data-testid="week">
       <div className="ld">
@@ -42,8 +43,8 @@ export function Week({ f }: { f: Flakes }) {
       </div>
       <DayChart
         dates={f.dates}
-        counted={toldFrom(f)}
-        gap={(d) => (d < f.counted ? 'not counted in full' : 'the code that ran is not known')}
+        counted={f.counted}
+        gap={gap}
         whole={{ name: 'Flakes', values: f.days }}
         format={String}
       />

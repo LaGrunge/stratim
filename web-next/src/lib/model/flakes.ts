@@ -260,12 +260,16 @@ export function cellOf(s: Step, d: number, counted: number): Cell {
 /** Pipelines ran, and of none the code is known: no flakes there tells nothing. */
 const untold = (w: FlakesWeek) => !!w.pipelines && w.pipelines_known === 0;
 
-/** The day from which flakes can be told: what is before is not counted, or on code not known. */
-export function toldFrom(f: Pick<Flakes, 'counted' | 'weeks'>): number {
-  let w = Math.floor(f.counted / WEEK);
-  while (w < f.weeks.length && untold(f.weeks[w]!)) w++;
-  return Math.max(f.counted, w * WEEK);
-}
+const NOT_KNOWN = 'the code that ran is not known';
+
+/** Why no flakes are told of a day, if none are: said of its week, as only that is known. */
+export const dayGap = (f: Pick<Flakes, 'counted' | 'weeks'>, d: number): string | undefined =>
+  d < f.counted ? 'not counted in full' : untold(f.weeks[Math.floor(d / WEEK)] ?? {}) ? NOT_KNOWN : undefined;
+
+/** The share of the pipelines of a week whose code is known. */
+const knownShare = (w: FlakesWeek) => (w.pipelines ? (w.pipelines_known ?? 0) / w.pipelines : 1);
+/** The shares of two weeks this far apart: more flakes may be more known, so they are not compared. */
+const SHARES_APART = 0.1;
 
 export interface Lead {
   value: string;
@@ -287,11 +291,18 @@ export function lead(f: Flakes): Lead {
       before: 'a week is compared once it is counted in full',
     };
   }
-  if (untold(f.week)) return { value: '–', title: 'flakes in 7 days', before: 'the code that ran is not known' };
+  if (untold(f.week)) return { value: '–', title: 'flakes in 7 days', before: NOT_KNOWN };
   const title = `${n === 1 ? 'flake' : 'flakes'} in 7 days`;
   const was = f.before.flakes ?? undefined;
   if (was === undefined) return { value: String(n), title, before: 'the week before is not counted in full' };
   if (untold(f.before)) return { value: String(n), title, before: 'the code of the week before is not known' };
+  const apart = knownShare(f.week) - knownShare(f.before);
+  if (Math.abs(apart) > SHARES_APART)
+    return {
+      value: String(n),
+      title,
+      before: `${was} the week before, when ${apart > 0 ? 'less' : 'more'} of the code was known`,
+    };
   const change = was && was !== n ? Math.round(((n - was) / was) * 100) : 0;
   return {
     value: String(n),
@@ -319,9 +330,9 @@ export function chance({ week }: Pick<Flakes, 'week'>): Fact {
   if (!all) return { value: '–', rest: 'no pipeline ran' };
   if (!known) return { value: '–', rest: 'the code of no pipeline is known' };
   if (!hit) return { value: 'none', rest: `of ${count(known, 'pipeline')}`, more: 'hit a flake' };
-  const n = Math.round(known / hit);
-  return n >= 2
-    ? { value: `1 in ${n}`, rest: 'pipelines', more: 'hits a flake' }
+  // under that a whole number is far off: 33 of 50 is no 1 in 2
+  return known / hit >= 2.5
+    ? { value: `1 in ${Math.round(known / hit)}`, rest: 'pipelines', more: 'hits a flake' }
     : { value: `${hit} of ${known}`, rest: 'pipelines', more: 'hit a flake' };
 }
 
@@ -329,8 +340,9 @@ export function chance({ week }: Pick<Flakes, 'week'>): Fact {
 export function weekFact(f: Pick<Flakes, 'week' | 'before'>, key: 'lost_s' | 'pulls_hit'): Fact {
   const [now, was] = [f.week[key], f.before[key]];
   if (typeof now !== 'number') return NOT_COUNTED;
+  if (untold(f.week)) return { value: '–', rest: NOT_KNOWN };
   const say = key === 'lost_s' ? lost : String;
-  return { value: say(now), rest: typeof was === 'number' ? `${say(was)} before` : undefined };
+  return { value: say(now), rest: typeof was === 'number' && !untold(f.before) ? `${say(was)} before` : undefined };
 }
 
 /** The share of the workflow runs whose code is known under which it is said on top. */
@@ -347,18 +359,23 @@ export function reachSaid(f: Flakes): string {
 const unknownSaid = (f: Flakes) =>
   `The code of ${f.workflowRuns - f.workflowRunsKnown} of ${count(f.workflowRuns, 'workflow run')} is not known: no flake is told in those.`;
 
+/** Up to where the days are counted, if not all of them are. */
+export function rangeSaid(r: Range): string | undefined {
+  if (!r.counted) return undefined;
+  const back = r.historyFrom ? `, back to ${dayName(r.historyFrom)},` : '';
+  return (
+    (r.since ? `Every workflow since ${dayName(r.since)} is counted. ` : 'No day is counted in full yet. ') +
+    (r.counting
+      ? `The days before${back} are still being counted: there may be more flakes than are shown.`
+      : 'The days before are not counted.')
+  );
+}
+
 /** What is not counted, or cannot be told, said once on top of the page; nothing when little is. */
 export function gapSaid(f: Flakes): string | undefined {
   const words: string[] = [];
-  if (f.counted > 0) {
-    const back = f.historyFrom ? `, back to ${dayName(f.historyFrom)},` : '';
-    words.push(
-      f.since ? `Every workflow since ${dayName(f.since)} is counted.` : 'No day is counted in full yet.',
-      f.counting
-        ? `The days before${back} are still being counted: there may be more flakes than are shown.`
-        : 'The days before are not counted.',
-    );
-  }
+  const range = rangeSaid(f);
+  if (range) words.push(range);
   if (f.workflowRuns && f.workflowRunsKnown < MOSTLY * f.workflowRuns) words.push(unknownSaid(f));
   return words.join(' ') || undefined;
 }
@@ -370,22 +387,27 @@ export interface Nothing {
 }
 
 /** Why no step is listed: each reason is another thing to do. */
-export function nothing(f: Flakes): Nothing | undefined {
+export function nothing(f: Flakes, asked: { workflow?: string; manual?: boolean } = {}): Nothing | undefined {
   if (f.steps.length) return undefined;
   const days = daysSaid(f);
-  const more = f.counting ? ' Older days are still being counted.' : '';
+  // what the filters leave out may be where the flakes are
+  const left =
+    (asked.workflow ? ` Only the workflow ${asked.workflow} is looked at.` : '') +
+    (asked.manual ? '' : ' Pipelines started by hand are left out.');
+  const more = (f.counting ? ' Older days are still being counted.' : '') + left;
   if (f.counting && f.counted >= f.dates.length)
     return {
       kind: 'counting',
       title: 'The last weeks are being counted',
       text:
         (f.historyFrom ? `Flakes go back to ${dayName(f.historyFrom)}. ` : '') +
-        'The workflows that ended before are counted now, the newest first. No flake was found so far; the first ones appear here by themselves.',
+        'The workflows that ended before are counted now, the newest first. No flake was found so far; the first ones appear here by themselves.' +
+        left,
     };
   if (!f.workflowRuns)
     return {
       kind: 'idle',
-      title: `No workflow ended in ${days}`,
+      title: asked.workflow ? `No run of ${asked.workflow} ended in ${days}` : `No workflow ended in ${days}`,
       text: 'A step is looked at once its workflow has ended.' + more,
     };
   if (!f.workflowRunsKnown)
@@ -410,6 +432,19 @@ export function nothing(f: Flakes): Nothing | undefined {
     text: `A flake shows only when the same code runs more than once. Of ${count(f.commits, 'commit')}, ${f.commitsRerun} did, and no step both failed and passed on one of them.${rest}${more}`,
   };
 }
+
+/** Why the list of the failures of a step on a day is empty. */
+export function noFailure(r: Range, day: string): string {
+  const d = r.dates.indexOf(day);
+  if (d < 0) return `${dayName(day)} is not one of ${daysSaid({ ...r, counted: 0 })}: its failures are not told here.`;
+  if (d < r.counted)
+    return `${dayName(day)} is not counted in full${r.counting ? ' yet' : ''}, so whether the step failed then is not known.`;
+  return 'It did not fail on that day.';
+}
+
+/** Changes with the failures of a step: what was read of them before is of another list. */
+export const failuresStamp = ({ dates, since, step: s }: StepReport): string =>
+  [dates[0], dates.at(-1), since, s.flakes, s.real, s.unknownFailures, s.lastAt].join();
 
 const KIND = { passed: 'ok', flake: 'flaky', real: 'fail' } as const;
 export type RunKind = (typeof KIND)[keyof typeof KIND] | 'unknown';

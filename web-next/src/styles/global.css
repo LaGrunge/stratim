@@ -546,6 +546,17 @@ body {
     font: 400 13px/20px var(--sans);
     color: var(--ink3);
   }
+  /* a link, or a button like one, in words */
+  .lnk {
+    color: var(--run-ink);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--run) 45%, transparent);
+    text-underline-offset: 3px;
+  }
+  .lnk:hover {
+    text-decoration-color: currentColor;
+  }
   .card {
     background: var(--s1);
     border: 1px solid var(--line);
