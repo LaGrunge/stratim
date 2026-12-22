@@ -1,0 +1,4 @@
+pipeline 48240 #1211 killed · PR 81 main · 1a2b3c4 · ran 3m48s, ended 1m ago
+lagrunge/stratim · steps 14: 14 ok · https://ci.example/repos/3/pipeline/1203
+stopping: build on agent stratim-amd64-1 (604), 1m12s since the cancel
+stopping: mtr on agent #611, 1m12s since the cancel

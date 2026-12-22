@@ -67,9 +67,10 @@ export type Step = Req<Omit<G.StepView, 'cause' | 'status'>, 'id' | 'name' | 'wo
   attempts?: number;
 };
 
-export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status'>, 'id' | 'name'> & {
+export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status' | 'agent'>, 'id' | 'name'> & {
   status: Status;
   steps: Step[];
+  agent?: Req<G.AgentView, 'id'>;
 };
 
 type PipelineRequired = 'id' | 'repo_id' | 'repo' | 'number' | 'trigger' | 'commit' | 'url';

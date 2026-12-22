@@ -6795,6 +6795,18 @@ const docTemplate = `{
                 }
             }
         },
+        "AgentView": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name is told to those who may push to the repo (a bot token needs the\nrestart scope as well); left out for an agent that is gone, as one the\nautoscaler removed.",
+                    "type": "string"
+                }
+            }
+        },
         "BotToken": {
             "type": "object",
             "properties": {
@@ -10427,6 +10439,14 @@ const docTemplate = `{
         "WorkflowView": {
             "type": "object",
             "properties": {
+                "agent": {
+                    "description": "Agent is the agent that runs it or ran it, once one took it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AgentView"
+                        }
+                    ]
+                },
                 "error": {
                     "type": "string"
                 },
@@ -10454,6 +10474,13 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/StepView"
                     }
+                },
+                "stopping": {
+                    "description": "Stopping: its pipeline was canceled and it has not ended yet: its agent\nstops its steps and runs its finalizers. Its status is still running, or\npending when its agent did not start it yet. StoppingSince is when the\npipeline was canceled.",
+                    "type": "boolean"
+                },
+                "stopping_since": {
+                    "type": "string"
                 }
             }
         },

@@ -18,6 +18,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { Cause, PipelineSummary, Step, Workflow } from '../../lib/api/types';
 import {
+  agentNote,
   clock,
   lastPassed,
   spanSeconds,
@@ -196,7 +197,10 @@ const WorkflowRow = memo(function WorkflowRow({
       data-testid={'workflow-' + w.id}
     >
       <Glyph kind={kind} size={16} />
-      <span className="nm">{w.name}</span>
+      <span className="nm" title={agentNote(w) || undefined}>
+        {w.name}
+      </span>
+      {w.stopping && <span className="tag">stopping</span>}
       <span className="st" aria-hidden="true">
         {w.steps.map((s) => {
           const k = stepKind(s);

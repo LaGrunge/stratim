@@ -74,6 +74,8 @@ type Service struct {
 
 	// the waits for one pipeline share their reads of it
 	loads singleflight.Group
+	// agents are the names of the agents asked for lately
+	agents agentNames
 	// commits are when the commits waited for were first asked for
 	commits commitAsks
 }
@@ -295,8 +297,9 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
-// workflows, their steps and the causes of the failed ones; and the
-// pipeline before it, for the ETA of one that runs, once in a while.
+// workflows, their steps and the causes of the failed ones; and, once in a
+// while, the names of its agents and the pipeline before it, for the ETA of
+// one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
 	p, err := a.Store().GetPipeline(id)
@@ -315,6 +318,11 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
+	if a.CanPush(repo) {
+		// a name is by default the name of the agent's machine: not for all
+		// who may read the repo
+		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
+	}
 	return newSummary(repo, p, in, eventID), nil
 }
 

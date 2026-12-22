@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -116,7 +118,7 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 			return "", err
 		}
 		env.Target(sum.ID, 0)
-		env.status(ctx, &o, &sum.PipelineView, true, "")
+		env.status(ctx, &o, &sum.PipelineView, sum.Workflows, true, "")
 		return o.text(), nil
 	}
 	q, desc, err := env.query(a)
@@ -154,7 +156,11 @@ func callStatus(ctx context.Context, env *Env, args json.RawMessage) (string, er
 			short(head), desc, short(p.Commit), waitCall)
 	}
 	env.Target(p.ID, 0)
-	env.status(ctx, &o, p, true, waitCall)
+	p, workflows, note := env.withWorkflows(p)
+	env.status(ctx, &o, p, workflows, true, waitCall)
+	if note != "" {
+		o.linef("%s", note)
+	}
 	if len(page.Items) > 1 && running(p) {
 		before := &page.Items[1]
 		if model.StatusValue(before.Status).IsFailure() {
@@ -204,16 +210,37 @@ func noRepo(d Defaults) error {
 	return view.InvalidError("repo: give owner/name (woodpecker-cli mcp finds it from git)")
 }
 
-// status tells a pipeline, its failed steps and, with cause, the first
+// withWorkflows is a pipeline of a page read again with its workflows, which
+// a page does not tell, if some may not have ended: it runs, or was canceled.
+// Both are of one read, so that they agree. The note tells when they cannot be
+// read, or no answer would tell a workflow still stopping from one ended.
+func (env *Env) withWorkflows(p *view.PipelineView) (_ *view.PipelineView, workflows []view.WorkflowView, note string) {
+	status := model.StatusValue(p.Status)
+	if status != model.StatusRunning && !view.Canceled(status) {
+		return p, nil, ""
+	}
+	sum, err := env.Backend.Pipeline(p.ID)
+	if err != nil {
+		log.Warn().Err(err).Int64("pipeline", p.ID).Msg("mcp: cannot read the workflows of a pipeline")
+		return p, nil, fmt.Sprintf("its workflows could not be read, some may not have ended: ci_status pipeline=%d", p.ID)
+	}
+	return &sum.PipelineView, sum.Workflows, ""
+}
+
+// status tells a pipeline, the agents of the workflows given that have not
+// ended, its failed steps and, with cause, the first
 // cause of the first of them; of one that runs, waitCall is the call that
 // waits for it, if not ci_wait of its id.
-func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, cause bool, waitCall string) {
+func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, workflows []view.WorkflowView, cause bool, waitCall string) {
 	var first *firstCause
 	if cause && len(p.FailedSteps) > 0 {
 		first = env.findFirstCause(ctx, &p.FailedSteps[0])
 	}
 	o.linef("%s", header(p, env.Now))
 	o.linef("%s · %s · %s", p.Repo, counts(p), p.URL)
+	for _, line := range agentLines(workflows, env.Now) {
+		o.linef("%s", line)
+	}
 	if p.Error != "" {
 		// the server's text, which may quote the config: told as data
 		o.linef("pipeline error (%s):", DataNote)
@@ -509,7 +536,7 @@ func callWait(ctx context.Context, env *Env, args json.RawMessage) (string, erro
 	line := waitLine(r, until, window)
 	env.wait = pipelineAnswer(int64(a.Pipeline), until.String(), line, r, r.Reason == view.WaitStopping)
 	o.linef("%s", line)
-	env.status(ctx, &o, &r.Pipeline, r.Done, "")
+	env.status(ctx, &o, &r.Pipeline, nil, r.Done, "")
 	return o.text(), nil
 }
 
@@ -566,7 +593,7 @@ func (env *Env) waitCommit(ctx context.Context, a waitArgs, until events.Until, 
 		}
 	}
 	env.Target(focus.Pipeline.ID, 0)
-	env.status(ctx, &o, &focus.Pipeline, r.Done, fmt.Sprintf("%s commit=%s", verdict.WaitTool, r.Commit))
+	env.status(ctx, &o, &focus.Pipeline, nil, r.Done, fmt.Sprintf("%s commit=%s", verdict.WaitTool, r.Commit))
 	return o.text(), nil
 }
 

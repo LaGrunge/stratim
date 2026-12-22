@@ -403,6 +403,77 @@ func (_c *MockStore_AgentListForOrg_Call) RunAndReturn(run func(orgID int64, opt
 	return _c
 }
 
+// AgentNames provides a mock function for the type MockStore
+func (_mock *MockStore) AgentNames(ids ...int64) (map[int64]string, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(ids)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for AgentNames")
+	}
+
+	var r0 map[int64]string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]string, error)); ok {
+		return returnFunc(ids...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]string); ok {
+		r0 = returnFunc(ids...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(ids...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_AgentNames_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AgentNames'
+type MockStore_AgentNames_Call struct {
+	*mock.Call
+}
+
+// AgentNames is a helper method to define mock.On call
+//   - ids ...int64
+func (_e *MockStore_Expecter) AgentNames(ids ...any) *MockStore_AgentNames_Call {
+	return &MockStore_AgentNames_Call{Call: _e.mock.On("AgentNames",
+		append([]any{}, ids...)...)}
+}
+
+func (_c *MockStore_AgentNames_Call) Run(run func(ids ...int64)) *MockStore_AgentNames_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_AgentNames_Call) Return(int64ToString map[int64]string, err error) *MockStore_AgentNames_Call {
+	_c.Call.Return(int64ToString, err)
+	return _c
+}
+
+func (_c *MockStore_AgentNames_Call) RunAndReturn(run func(ids ...int64) (map[int64]string, error)) *MockStore_AgentNames_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // AgentUpdate provides a mock function for the type MockStore
 func (_mock *MockStore) AgentUpdate(agent *model.Agent) error {
 	ret := _mock.Called(agent)

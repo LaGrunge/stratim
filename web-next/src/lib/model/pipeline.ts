@@ -402,6 +402,13 @@ export function workflowKind(w: Workflow): Kind {
   return kindOf(w.status) === 'run' ? 'run' : 'pend';
 }
 
+/** Where a workflow runs or ran, and whether its agent is still stopping it: '' when no agent took it. */
+export function agentNote(w: Pick<Workflow, 'agent' | 'stopping'>): string {
+  const agent = w.agent && (w.agent.name || `#${w.agent.id}`);
+  if (w.stopping) return agent ? `Canceled: agent ${agent} is stopping it` : 'Canceled: waiting for it to stop';
+  return agent ? `Agent ${agent}` : '';
+}
+
 /**
  * The tree's cursor moved by delta rows, kept as a row key so that it stays
  * on its row when rows above it come or go. An unknown key starts at the top.

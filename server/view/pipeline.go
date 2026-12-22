@@ -182,14 +182,31 @@ type WorkflowView struct {
 	ID int64 `json:"id"`
 	// PID is the workflow's number in its pipeline, as the links of the
 	// commit statuses carry it (?workflow=).
-	PID        int        `json:"pid"`
-	Name       string     `json:"name"`
-	Status     string     `json:"status"`
-	StartedAt  string     `json:"started_at,omitempty"`
-	FinishedAt string     `json:"finished_at,omitempty"`
-	Error      string     `json:"error,omitempty"`
-	Steps      []StepView `json:"steps"`
+	PID        int    `json:"pid"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	Error      string `json:"error,omitempty"`
+	// Agent is the agent that runs it or ran it, once one took it.
+	Agent *AgentView `json:"agent,omitempty"`
+	// Stopping: its pipeline was canceled and it has not ended yet: its agent
+	// stops its steps and runs its finalizers. Its status is still running, or
+	// pending when its agent did not start it yet. StoppingSince is when the
+	// pipeline was canceled.
+	Stopping      bool       `json:"stopping,omitempty"`
+	StoppingSince string     `json:"stopping_since,omitempty"`
+	Steps         []StepView `json:"steps"`
 } //	@name	WorkflowView
+
+// AgentView is the agent of a workflow.
+type AgentView struct {
+	ID int64 `json:"id"`
+	// Name is told to those who may push to the repo (a bot token needs the
+	// restart scope as well); left out for an agent that is gone, as one the
+	// autoscaler removed.
+	Name string `json:"name,omitempty"`
+} //	@name	AgentView
 
 // PipelineSummary is a pipeline with its workflows and their steps, as it
 // was after the event EventID: the events after it, from /api/v2/events
@@ -271,6 +288,9 @@ type pipelineInputs struct {
 	now     time.Time
 	// causes are those of its failed steps: noCauses for none.
 	causes Causes
+	// agents are the names of the agents of its workflows, by id: none for a
+	// user not to be told them.
+	agents map[int64]string
 }
 
 // newPipelineView is the view of a pipeline with its workflows and their
@@ -359,12 +379,30 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 			ID: w.ID, PID: w.PID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
 			Error: cut(w.Error), Steps: make([]StepView, 0, len(w.Children)),
 		}
+		if w.AgentID > 0 {
+			wv.Agent = &AgentView{ID: w.AgentID, Name: in.agents[w.AgentID]}
+		}
+		if stopping(p, w) {
+			wv.Stopping, wv.StoppingSince = true, TimeAt(p.Finished)
+		}
 		for _, s := range w.Children {
 			wv.Steps = append(wv.Steps, newStepView(w, s, in.causes))
 		}
 		sum.Workflows = append(sum.Workflows, wv)
 	}
 	return sum
+}
+
+// stopping tells a workflow not ended of a pipeline canceled: the pipeline
+// ends at the cancel, the workflow once its agent stopped it.
+func stopping(p *model.Pipeline, w *model.Workflow) bool {
+	return Canceled(p.Status) && w.Running()
+}
+
+// Canceled tells the status of a pipeline canceled, whose workflows may not
+// have ended yet.
+func Canceled(status model.StatusValue) bool {
+	return status == model.StatusKilled || status == model.StatusCanceled
 }
 
 // pipelineErrors are the errors of a pipeline as a summary tells them,

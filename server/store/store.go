@@ -228,6 +228,9 @@ type Store interface {
 	// Agent
 	AgentCreate(*model.Agent) error
 	AgentFind(int64) (*model.Agent, error)
+	// AgentNames gives the names of the agents, by id; none for one that is
+	// gone.
+	AgentNames(ids ...int64) (map[int64]string, error)
 	AgentFindByToken(string) (*model.Agent, error)
 	AgentList(p *model.ListOptionsWithAll) ([]*model.Agent, error)
 	AgentUpdate(*model.Agent) error

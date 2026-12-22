@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Cause } from '../api/types';
 import {
+  agentNote,
   attention,
   clock,
   confidenceRank,
@@ -82,6 +83,16 @@ describe('workflowCounts', () => {
     ]);
     expect(workflowCounts(w)).toEqual({ done: 2, total: 3 });
     expect(workflowCounts(workflow(1, []))).toEqual({ done: 0, total: 0 });
+  });
+});
+
+describe('agentNote', () => {
+  it('tells the agent, by its id once it is gone, and that it is stopping', () => {
+    expect(agentNote({})).toBe('');
+    expect(agentNote({ agent: { id: 4, name: 'amd64-1' } })).toBe('Agent amd64-1');
+    expect(agentNote({ agent: { id: 4 } })).toBe('Agent #4');
+    expect(agentNote({ agent: { id: 4 }, stopping: true })).toBe('Canceled: agent #4 is stopping it');
+    expect(agentNote({ stopping: true })).toBe('Canceled: waiting for it to stop');
   });
 });
 

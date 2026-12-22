@@ -14,7 +14,7 @@
 
 // Applying events to a pipeline summary: pure, so it is tested without a
 // browser (apply.test.ts).
-import type { PipelineEvent, PipelineSummary, Step } from '../api/types';
+import type { PipelineEvent, PipelineSummary, Step, Workflow } from '../api/types';
 
 export interface Applied {
   summary: PipelineSummary;
@@ -46,12 +46,20 @@ export function applyEvents(p: PipelineSummary, evs: readonly PipelineEvent[]): 
   return { summary: next, stale: false };
 }
 
+const unended = (w: Workflow) => w.status === 'running' || w.status === 'pending';
+
 function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | undefined {
   if (REREAD.has(ev.type)) return undefined;
   const out: PipelineSummary = { ...p, event_id: ev.id };
   if (ev.type.startsWith('pipeline.')) {
     out.status = ev.status;
-    if (ev.type === 'pipeline.finished') out.finished_at = ev.ts;
+    if (ev.type === 'pipeline.finished') {
+      out.finished_at = ev.ts;
+      // canceled: the workflows not ended are being stopped by their agents
+      if ((ev.status === 'killed' || ev.status === 'canceled') && p.workflows.some(unended)) {
+        out.workflows = p.workflows.map((w) => (unended(w) ? { ...w, stopping: true, stopping_since: ev.ts } : w));
+      }
+    }
     return out;
   }
   const wi = p.workflows.findIndex((w) => w.id === ev.workflow_id);
@@ -59,9 +67,15 @@ function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | un
   const wf = p.workflows[wi]!;
   let nwf = wf;
   if (ev.type.startsWith('workflow.')) {
+    // the event does not tell which agent took it
+    if (ev.type === 'workflow.started' && !wf.agent) return undefined;
     nwf = { ...wf, status: ev.status };
     if (ev.type === 'workflow.started') nwf.started_at ??= ev.ts;
-    if (ev.type === 'workflow.finished') nwf.finished_at = ev.ts;
+    if (ev.type === 'workflow.finished') {
+      nwf.finished_at = ev.ts;
+      delete nwf.stopping;
+      delete nwf.stopping_since;
+    }
   } else if (ev.type.startsWith('step.')) {
     const si = wf.steps.findIndex((s) => s.id === ev.step_id);
     if (si < 0) return undefined;

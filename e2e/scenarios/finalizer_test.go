@@ -30,6 +30,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // finalizers are the on_finish steps the scenarios below end with: one that
@@ -182,6 +183,13 @@ steps:
 	assert.Equal(t, model.StatusRunning, workflows[0].State)
 	tasks := env.Queue.Info(t.Context()).Running
 	require.Len(t, tasks, 1, "its agent still holds the workflow")
+	var stopping view.PipelineSummary
+	env.GetV2(t, fmt.Sprintf("pipelines/%d", created.ID), &stopping)
+	require.Len(t, stopping.Workflows, 1)
+	assert.True(t, stopping.Workflows[0].Stopping, "the API tells it is stopping")
+	assert.Equal(t, view.TimeAt(killed.Finished), stopping.Workflows[0].StoppingSince)
+	require.NotNil(t, stopping.Workflows[0].Agent)
+	assert.Equal(t, agent.AgentID, stopping.Workflows[0].Agent.ID)
 
 	finished := setup.WaitForPipeline(t, env.Store, created.ID)
 	assert.Equal(t, model.StatusSuccess,

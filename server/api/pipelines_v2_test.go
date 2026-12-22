@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -327,6 +328,31 @@ func TestPipelineV2Summary(t *testing.T) {
 	resp = env.fetch(t, "/api/v2/pipelines?repo=me/mine", "If-None-Match", strings.TrimPrefix(pageTag, "W/")) // compared weakly
 	resp.Body.Close()
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
+}
+
+// A workflow tells its agent: the name, by default that of its machine, only
+// to those who may push, the id to all who may read.
+func TestPipelineV2Agent(t *testing.T) {
+	env := newEventsV2Env(t)
+	agent := &model.Agent{Name: "amd64-1", Token: "agent-token"}
+	require.NoError(t, env.store.AgentCreate(agent))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+	for _, tc := range []struct {
+		repo *model.Repo
+		want view.AgentView
+	}{
+		{env.mine, view.AgentView{ID: agent.ID, Name: "amd64-1"}},
+		{env.open, view.AgentView{ID: agent.ID}},
+	} {
+		p := env.seed(t, tc.repo)[2]
+		workflows, err := env.store.WorkflowGetTree(p)
+		require.NoError(t, err)
+		workflows[0].AgentID = agent.ID
+		require.NoError(t, env.store.WorkflowUpdate(workflows[0]))
+		sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", p.ID))
+		require.NotNil(t, sum.Workflows[0].Agent)
+		assert.Equal(t, tc.want, *sum.Workflows[0].Agent, tc.repo.FullName)
+	}
 }
 
 // The summary tells the pids of workflows and steps as stored, not their

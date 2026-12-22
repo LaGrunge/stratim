@@ -55,6 +55,10 @@ type fakeBackend struct {
 	report     *sli.Report
 	// tests are the tests of each pipeline
 	tests map[int64]*view.TestsPage
+	// workflows are the workflows of each pipeline
+	workflows map[int64][]view.WorkflowView
+	// pipelineErr, if set, fails the read of one pipeline
+	pipelineErr error
 
 	queries []view.PipelineQuery
 }
@@ -158,12 +162,15 @@ func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error
 }
 
 func (b *fakeBackend) Pipeline(id int64) (*view.PipelineSummary, error) {
+	if b.pipelineErr != nil {
+		return nil, b.pipelineErr
+	}
 	b.mu.Lock()
 	pipelines := b.pipelines
 	b.mu.Unlock()
 	for _, p := range pipelines {
 		if p.ID == id {
-			return &view.PipelineSummary{PipelineView: p}, nil
+			return &view.PipelineSummary{PipelineView: p, Workflows: b.workflows[id]}, nil
 		}
 	}
 	return nil, view.ErrNotFound
