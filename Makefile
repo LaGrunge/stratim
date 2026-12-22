@@ -225,9 +225,12 @@ test-lib: ## Test lib code
 # coverage file.
 E2E_TIMEOUT ?= 300s
 E2E_COVERAGE_FILE ?= e2e-coverage.out
+# More flags of go test, as -run or -skip. The shell takes them from the
+# environment: make would expand the $ of a regular expression.
+E2E_FLAGS ?=
 
 test-e2e: ## Test by running yaml config and compare expected result
-	go test -race -cover -coverpkg=./... -coverprofile $(E2E_COVERAGE_FILE) -timeout $(E2E_TIMEOUT) -tags 'test $(TAGS)' ./e2e/...
+	go test -race -cover -coverpkg=./... -coverprofile $(E2E_COVERAGE_FILE) -timeout $(E2E_TIMEOUT) -tags 'test $(TAGS)' $$E2E_FLAGS ./e2e/...
 
 test-extensions: ## Test the server extensions
 	go test -race -cover -coverprofile extensions-coverage.out -timeout 60s -tags 'test $(TAGS)' ./cmd/secrets-aws/...

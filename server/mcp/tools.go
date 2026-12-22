@@ -315,15 +315,15 @@ type firstCause struct {
 }
 
 // findFirstCause looks for the first cause of the step in its log for
-// CauseBudget at most; one not found then is the one found before, if the
-// server found one.
+// CauseBudget at most; of one not found then, or of a log not read through
+// then, it is the one found before, if the server found one: it had longer.
 func (env *Env) findFirstCause(ctx context.Context, step *view.StepView) *firstCause {
 	ctx, cancel := context.WithTimeout(ctx, CauseBudget)
 	defer cancel()
 	f := &firstCause{stepID: step.ID}
 	r, err := env.Backend.Explain(ctx, step.ID)
 	switch {
-	case err != nil && step.Cause != nil:
+	case step.Cause != nil && (err != nil || !r.Whole):
 		f.stored = step.Cause
 	case err != nil:
 		f.none = fmt.Sprintf("not found now (%s)", strings.SplitN(ErrorText(err), ":", 2)[0])
@@ -819,6 +819,7 @@ func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error
 		for _, st := range page.Steps {
 			o.linef("step %d %s · %s", st.StepID, st.Framework, testCounts(view.TestCounts{
 				Total: st.Total, Passed: st.Passed, Failed: st.Failed, Flaky: st.Flaky, Skipped: st.Skipped, Disabled: st.Disabled,
+				PassedUnlisted: st.PassedUnlisted,
 			}))
 		}
 	}
@@ -851,9 +852,19 @@ func callTests(_ context.Context, env *Env, args json.RawMessage) (string, error
 	return o.text(), nil
 }
 
-// testCounts tells the counts of tests, those that are none left out.
+// testCounts tells the counts of tests, those that are none left out. Of a
+// log that does not list all that passed there is no total to tell.
 func testCounts(t view.TestCounts) string {
 	parts := []string{fmt.Sprintf("%d tests", t.Total), fmt.Sprintf("%d passed", t.Passed)}
+	if t.PassedUnlisted {
+		parts = parts[:0]
+		if t.Passed > 0 {
+			parts = append(parts, fmt.Sprintf("%d listed as passed", t.Passed))
+		}
+		if t.Failed == 0 {
+			parts = append(parts, "none failed")
+		}
+	}
 	for _, c := range []struct {
 		n    int
 		name string
@@ -861,6 +872,9 @@ func testCounts(t view.TestCounts) string {
 		if c.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.name))
 		}
+	}
+	if t.PassedUnlisted {
+		parts = append(parts, "the log does not list the tests that passed or were skipped")
 	}
 	return strings.Join(parts, " · ")
 }

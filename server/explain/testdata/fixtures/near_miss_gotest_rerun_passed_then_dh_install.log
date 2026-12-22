@@ -1,0 +1,16 @@
+# want: dh_install
+# exit: 1
+# state: failure
+---
+=== RUN   TestA
+    a_test.go:3: want 1, got 2
+--- FAIL: TestA (0.00s)
+FAIL
+FAIL	example.com/ci/a	0.1s
+=== RUN   TestA
+--- PASS: TestA (0.00s)
+PASS
+ok  	example.com/ci/a	0.1s
++ dh_install
+dh_install: warning: Cannot find (any matches for) "usr/lib/a.so" (tried in ., debian/tmp)
+dh_install: error: missing files, aborting

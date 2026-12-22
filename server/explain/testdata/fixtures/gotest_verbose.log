@@ -1,0 +1,68 @@
+# want: gotest
+# exit: 1
+# state: failure
+---
++ go test -v ./plain
+=== RUN   TestPass
+--- PASS: TestPass (0.02s)
+=== RUN   TestSkip
+    a_test.go:4: needs docker
+--- SKIP: TestSkip (0.00s)
+=== RUN   TestFail
+    a_test.go:5: setting up
+    a_test.go:5: want 3, got 4
+    a_test.go:5: second
+        line two
+--- FAIL: TestFail (0.00s)
+=== RUN   TestTable
+=== RUN   TestTable/one
+=== RUN   TestTable/one/deep
+    a_test.go:8: bad one
+=== RUN   TestTable/two_words
+=== RUN   TestTable/two_words/deep
+    a_test.go:8: bad two words
+=== RUN   TestTable/a/b
+=== RUN   TestTable/a/b/deep
+    a_test.go:8: bad a/b
+=== RUN   TestTable/ok
+=== RUN   TestTable/ok/deep
+=== NAME  TestTable/ok
+    a_test.go:9: inner skip
+--- FAIL: TestTable (0.00s)
+    --- FAIL: TestTable/one (0.00s)
+        --- FAIL: TestTable/one/deep (0.00s)
+    --- FAIL: TestTable/two_words (0.00s)
+        --- FAIL: TestTable/two_words/deep (0.00s)
+    --- FAIL: TestTable/a/b (0.00s)
+        --- FAIL: TestTable/a/b/deep (0.00s)
+    --- SKIP: TestTable/ok (0.00s)
+        --- PASS: TestTable/ok/deep (0.00s)
+=== RUN   TestParallel
+=== RUN   TestParallel/0
+=== PAUSE TestParallel/0
+=== RUN   TestParallel/1
+=== PAUSE TestParallel/1
+=== RUN   TestParallel/2
+=== PAUSE TestParallel/2
+=== CONT  TestParallel/0
+=== CONT  TestParallel/2
+=== CONT  TestParallel/1
+    a_test.go:12: par bad
+--- FAIL: TestParallel (0.00s)
+    --- PASS: TestParallel/0 (0.01s)
+    --- FAIL: TestParallel/1 (0.01s)
+    --- PASS: TestParallel/2 (0.01s)
+=== RUN   TestNoNewline
+no newline out{"level":"info","message":"x"}    a_test.go:13: glued
+--- FAIL: TestNoNewline (0.00s)
+=== RUN   TestNoNewlinePass
+tail--- PASS: TestNoNewlinePass (0.00s)
+=== RUN   Example
+--- FAIL: Example (0.00s)
+got:
+a
+want:
+b
+FAIL
+FAIL	example.com/ci/plain	0.028s
+FAIL

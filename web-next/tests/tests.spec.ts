@@ -59,6 +59,55 @@ test('the failed test of a step, its output and history, and its line in the log
   await expect(page).toHaveURL(new RegExp(`L=${CAUSE}`));
 });
 
+/** debian12-amd64 and ubuntu26.04-amd64 › cmapi-build of #4509: of go test without -v */
+const P4509 = '/r/mariadb-corporation/mariadb-columnstore-engine/p/4509';
+const GO_STEP = 9109000 + 4 * 36 + 5;
+const GO_PASSED_STEP = 9109000 + 2 * 36 + 5;
+
+test('the failed subtests of go test, their package, and that the tests that passed are not listed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto(`${P4509}?step=${GO_STEP}`);
+  await page.getByRole('tab', { name: /Tests/ }).click();
+  await expect(page.locator('.tt-sum')).toContainText('2 failed');
+  await expect(page.locator('.tt-sum')).not.toContainText('tests');
+  await expect(page.locator('.tt-foot')).toHaveText('tests that passed are not listed');
+
+  const rows = page.locator('.tt-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).locator('.tt-suite')).toHaveText(
+    'go.woodpecker-ci.org/woodpecker/v3/server/store/datastore.',
+  );
+  await expect(rows.nth(1).locator('.tt-name')).toHaveText(/datastore\.TestPipelineCheckoutBaseline\/v1\.2_a\.b$/);
+  // a long name wraps: it is read whole, and stays in the row
+  const name = await rows
+    .nth(0)
+    .locator('.tt-name')
+    .evaluate((e) => [e.scrollWidth, e.clientWidth]);
+  expect(name[0]).toBeLessThanOrEqual(name[1]!);
+
+  await rows.nth(0).locator('.tt-head').click();
+  await expect(rows.nth(0).locator('.tt-line.at')).toContainText('--- FAIL: TestPipelineCheckoutBaseline/a_push');
+  await expect(rows.nth(0).locator('.tt-lines')).toContainText('Received unexpected error');
+  await expect(rows.nth(0).locator('.tt-dot.k-unknown')).not.toHaveCount(0);
+  await expect(rows.nth(0).locator('.tt-dot.k-ok')).toHaveCount(0);
+  // what a row opens to is under it, the numbers of the lines beside them
+  const box = async (at: string) => (await rows.nth(0).locator(at).first().boundingBox())!;
+  const [head, lines, number] = [await box('.tt-head'), await box('.tt-lines'), await box('.tt-ln')];
+  expect(lines.y).toBeGreaterThanOrEqual(head.y + head.height);
+  expect(number.x).toBeGreaterThanOrEqual(lines.x);
+});
+
+test('a step of go test where none failed tells no number of tests', async ({ page }) => {
+  await page.goto(`${P4509}?step=${GO_PASSED_STEP}`);
+  const tab = page.getByRole('tab', { name: /Tests/ });
+  await tab.click();
+  await expect(tab).toHaveText('Tests');
+  await expect(page.locator('.tt-sum')).toContainText('none failed');
+  await expect(page.locator('.tt-calm')).toContainText('No test failed. The log does not list the tests that passed.');
+});
+
 test('a step whose log told no tests has no Tests tab', async ({ page }) => {
   // the step's clone: no MTR log
   await page.goto(`${P4518}?step=${9118000 + 36 + 1}`);

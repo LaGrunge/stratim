@@ -1,0 +1,59 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gotest",
+      "title": "go test: scenarios.TestPipelinesV2At10kPipelines failed: pipelines_v2_scale_test.go:105: \"50.1ms\" is not less than or equal to \"50ms\": a page\u0026branch_contains=b…",
+      "line": 12,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 12,
+          "text": "--- FAIL: TestPipelinesV2At10kPipelines (42.42s)"
+        },
+        {
+          "n": 22,
+          "text": "    pipelines_v2_scale_test.go:105:"
+        },
+        {
+          "n": 23,
+          "text": "            \tError Trace:\t/src/e2e/scenarios/pipelines_v2_scale_test.go:105"
+        },
+        {
+          "n": 24,
+          "text": "            \tError:      \t\"50.1ms\" is not less than or equal to \"50ms\""
+        },
+        {
+          "n": 25,
+          "text": "            \tTest:       \tTestPipelinesV2At10kPipelines"
+        },
+        {
+          "n": 26,
+          "text": "            \tMessages:   \ta page\u0026branch_contains=branch\u0026status=failure,error"
+        },
+        {
+          "n": 27,
+          "text": "    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1\u0026branch_contains=branch\u0026status=success\u0026event=cron: median 1.8ms, 1.7ms to 2.2ms"
+        },
+        {
+          "n": 28,
+          "text": "    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1\u0026pull_request=70: median 5.8ms, 5.6ms to 9.1ms"
+        },
+        {
+          "n": 29,
+          "text": "    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1\u0026commit=00000000000000000000000000000000000010e1: median 2.2ms, 2ms to 3ms"
+        },
+        {
+          "n": 30,
+          "text": "    pipelines_v2_scale_test.go:104: /api/v2/pipelines?repo=1\u0026status=failure: median 5.9ms, 5.5ms to 9.8ms"
+        }
+      ]
+    }
+  ],
+  "line_count": 49,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

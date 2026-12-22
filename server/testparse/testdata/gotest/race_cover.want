@@ -1,0 +1,8 @@
+unlisted: false
+3 failed runs 1, 0 ms: example.com/ci/race.TestRace
+	DATA RACE: example.com/ci/race.TestRace.func1 (r_test.go:3)
+41 passed runs 1, 0 ms: example.com/ci/race.TestCalm
+46 failed runs 1, 0 ms: example.com/ci/racemain
+	DATA RACE: example.com/ci/racemain.TestMain.func1 (a_test.go:4)
+82 passed runs 1, 0 ms: example.com/ci/racemain.TestA
+88 passed runs 1, 0 ms: example.com/ci/okpkg.TestA

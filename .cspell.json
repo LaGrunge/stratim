@@ -9,6 +9,13 @@
     "node"
   ],
   "words": [
+    "cmapi",
+    "gopanic",
+    "gotest",
+    "mariadbd",
+    "testmain",
+    "subtest",
+    "subtests",
     "blobtest",
     "presign",
     "Truef",

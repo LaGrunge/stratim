@@ -16,6 +16,8 @@ package testresults
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +105,44 @@ func TestRead(t *testing.T) {
 	assert.Len(t, results, 2)
 }
 
+// The tests of go test: what is not listed is told, also of a step that
+// succeeded, its failure lost in a pipe.
+func TestReadGoTest(t *testing.T) {
+	s, step := setup(t, model.StatusSuccess, "go test ./... | tee log\n"+
+		"--- FAIL: TestOpen (0.16s)\n"+
+		"    --- FAIL: TestOpen/empty (0.00s)\n"+
+		"        store_test.go:43: want 1, got 2\n"+
+		"FAIL\nFAIL\texample.com/ci/store\t54.039s\nok  \texample.com/ci/queue\t(cached)\nFAIL\n")
+	h := &reader{store: s, logs: s, now: time.Now}
+	require.NoError(t, h.handle(t.Context(), job(t, step)))
+	found, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	assert.Equal(t, "gotest", found[0].Framework)
+	assert.Equal(t, 1, found[0].Total)
+	assert.True(t, found[0].PassedUnlisted)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, "example.com/ci/store.TestOpen/empty", results[0].Name)
+	assert.Equal(t, "store_test.go:43: want 1, got 2", results[0].Message)
+	assert.Equal(t, 3, results[0].Line)
+}
+
+// The durations of a step are kept up to what a row holds; all are counted.
+func TestKeptDurationsBounded(t *testing.T) {
+	rep := &testparse.Report{Framework: "gotest"}
+	name := strings.Repeat("n", 240)
+	for i := range 30_000 {
+		rep.Results = append(rep.Results, testparse.Result{Name: fmt.Sprintf("%s%d", name, i), Status: testparse.Passed, Runs: 1, DurationMS: 1})
+	}
+	tests, _, err := kept([]*testparse.Report{rep}, &model.Pipeline{}, &model.Step{}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 30_000, tests[0].Passed)
+	assert.LessOrEqual(t, len(tests[0].Durations), maxDurationsBytes)
+	assert.Greater(t, len(tests[0].Durations), maxDurationsBytes/2)
+}
+
 // A log without tests keeps nothing.
 func TestReadNoTests(t *testing.T) {
 	s, step := setup(t, model.StatusSuccess, "go build ./...\nok\n")
@@ -160,10 +200,66 @@ func TestKept(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, tests, 1)
 	assert.JSONEq(t, `{"main.a":10}`, string(tests[0].Durations))
+	assert.Equal(t, model.TestNameHash("main.a"), tests[0].PassedNames)
 	require.Len(t, results, 1)
 	assert.Equal(t, model.TestFlaky, results[0].Status)
 
 	_, _, err = kept([]*testparse.Report{{Framework: "x", Results: []testparse.Result{{Name: "a", Status: "timeout"}}}},
 		&model.Pipeline{}, &model.Step{}, 0)
 	assert.True(t, jobs.IsPermanent(err), "a status not kept is a bug of a parser: %v", err)
+}
+
+// The names that passed have the tests the subtests are of, once.
+func TestKeptPassedNames(t *testing.T) {
+	passed := func(name string) testparse.Result { return testparse.Result{Name: name, Status: testparse.Passed} }
+	tests, _, err := kept([]*testparse.Report{{Framework: "gotest", Results: []testparse.Result{
+		passed("ci/a.TestA/x/1"), passed("ci/a.TestA/x/2"), {Name: "ci/a.TestA/y", Status: testparse.Failed},
+	}}, {Framework: "gotest"}}, &model.Pipeline{}, &model.Step{}, 0)
+	require.NoError(t, err)
+	var want []byte
+	for _, name := range []string{"ci/a.TestA/x/1", "ci/a.TestA", "ci/a.TestA/x", "ci/a.TestA/x/2"} {
+		want = append(want, model.TestNameHash(name)...)
+	}
+	assert.Equal(t, want, tests[0].PassedNames)
+	assert.NotNil(t, tests[1].PassedNames, "none passed: known, not null")
+}
+
+// The names kept are bounded, whatever the names are, and tell that they
+// were cut; the history of a test they do not have is unknown.
+func TestPassedNamesBounded(t *testing.T) {
+	p := newPassedNames(testparse.GoTest)
+	p.add("ci/a.TestA" + strings.Repeat("/", 100_000))
+	assert.Len(t, p.hashes, 2*8, "the test and its one group: empty names are none")
+	assert.False(t, p.cut)
+
+	p = newPassedNames(testparse.GoTest)
+	p.add("ci/a.TestA" + strings.Repeat("/x", 100_000))
+	assert.Len(t, p.hashes, (1+maxGroups)*8)
+	assert.True(t, p.cut)
+
+	p = newPassedNames(testparse.GoTest)
+	for i := range 1_000_000 {
+		p.add(fmt.Sprintf("ci/a.TestA/%d/x", i))
+	}
+	assert.Len(t, p.hashes, maxPassedNamesBytes)
+	assert.LessOrEqual(t, cap(p.hashes), 2*maxPassedNamesBytes)
+	assert.Len(t, p.seen, maxPassedNamesBytes/8)
+	assert.True(t, p.cut)
+
+	s, step := setup(t, model.StatusSuccess, "")
+	require.NoError(t, s.StepTestsSave(t.Context(), step.ID, []*model.StepTests{{
+		PipelineID: step.PipelineID, RepoID: 1, Framework: testparse.GoTest, PassedNames: p.hashes, PassedNamesCut: p.cut,
+	}}, nil))
+	saved, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, saved, 1)
+	assert.True(t, saved[0].PassedNamesCut)
+	for name, status := range map[string]model.TestStatus{"ci/a.TestA/0/x": model.TestPassed, "ci/a.TestA/999999/x": model.TestUnknown} {
+		runs, err := s.TestHistory(model.TestHistoryKey{
+			RepoID: 1, StepID: step.ID, StepName: saved[0].StepName, Workflow: saved[0].Workflow, Framework: testparse.GoTest, Name: name,
+		}, 10)
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		assert.Equal(t, status, runs[0].Status, name)
+	}
 }
