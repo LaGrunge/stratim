@@ -140,3 +140,33 @@ func TestSilentAgentIsNoCapacity(t *testing.T) {
 		require.Len(t, h.provider.deployed, 2)
 	})
 }
+
+// A server away for longer than AgentInactivityTimeout costs no machine: only
+// an agent that stays silent once it is back goes.
+func TestServerAwayKeepsMachines(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, testConfig(2, 2), dockerAMD64)
+	now := time.Now()
+	h.autoscaler.SetClock(func() time.Time { return now })
+	back := h.addConnectedAgent(t, "pool-e2e-agent-back", dockerAMD64)
+	gone := h.addConnectedAgent(t, "pool-e2e-agent-gone", dockerAMD64)
+	h.reconcile(t)
+
+	h.woodpecker.listErr = errors.New("the server is away")
+	require.Error(t, h.autoscaler.Reconcile(t.Context()))
+	h.woodpecker.listErr = nil
+	for _, agent := range []*woodpecker.Agent{back, gone} {
+		agent.LastContact = now.Add(-2 * time.Hour).Unix()
+		h.woodpecker.put(agent)
+	}
+	h.reconcile(t)
+	require.Contains(t, h.provider.deployed, back.Name)
+	require.Contains(t, h.provider.deployed, gone.Name)
+
+	now = now.Add(121 * time.Second)
+	back.LastContact = now.Unix()
+	h.woodpecker.put(back)
+	h.reconcile(t)
+	require.Contains(t, h.provider.deployed, back.Name)
+	require.NotContains(t, h.provider.deployed, gone.Name)
+}
