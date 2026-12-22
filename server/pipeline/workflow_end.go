@@ -71,6 +71,15 @@ func (e WorkflowEnd) endedWhole(logger zerolog.Logger, pipelineID int64) {
 	}
 }
 
+// endsWithError has the jobs of a pipeline queued that ends now with an error
+// of its own, not by the end of a workflow. Without a WorkflowEnd in ctx it is
+// left to what looks for the pipelines missed.
+func endsWithError(ctx context.Context, pipelineID int64) {
+	if end, ok := WorkflowEndFromContext(ctx); ok {
+		end.endedWhole(log.Logger, pipelineID)
+	}
+}
+
 // WorkflowStatuses reports statuses to the forge.
 type WorkflowStatuses interface {
 	// Pipeline marks every workflow of the pipeline.

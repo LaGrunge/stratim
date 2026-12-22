@@ -78,3 +78,17 @@ func TestStatsDayOf(t *testing.T) {
 	assert.Equal(t, int64(DaySeconds), StatsDayOf(2*DaySeconds-1))
 	assert.Equal(t, int64(2*DaySeconds), StatsDayOf(2*DaySeconds))
 }
+
+// Whole seconds a bucket does not tell apart are a second off at most.
+func TestHistogramSeconds(t *testing.T) {
+	for seconds := int64(0); seconds <= 100; seconds++ {
+		h := Histogram{}
+		h.Observe(seconds)
+		told, ok := h.Quantile(0.5)
+		assert.True(t, ok)
+		assert.InDelta(t, seconds, told, 1)
+		if seconds <= 50 {
+			assert.Equal(t, seconds, told)
+		}
+	}
+}

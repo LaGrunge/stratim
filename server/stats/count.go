@@ -34,13 +34,6 @@ const (
 	maxNumber = 50
 )
 
-// endedWhole tells that the pipeline ended and none of its own workflows runs
-// any more: a cancel ends it before its agents stop. The workflows it took
-// over from another pipeline are that one's.
-func endedWhole(p *model.Pipeline) bool {
-	return p.Status.IsDone() && !model.IsThereRunningStage(p.Workflows)
-}
-
 // count is what a pipeline that ended whole, its workflows with their steps
 // loaded, adds to the statistics: its row, and rows of its day.
 //
@@ -64,8 +57,9 @@ func count(repo *model.Repo, p *model.Pipeline, archOf func(*model.Workflow) str
 			continue
 		}
 		ran = true
+		arch := cut(archOf(w), maxArch)
 		row.AgentS += max(w.Finished-w.Started, 0)
-		days.add(&model.StatsDay{Scope: model.StatsWorkflows, Workflow: w.Name, Arch: cut(archOf(w), maxArch)},
+		days.add(&model.StatsDay{Scope: model.StatsWorkflows, Workflow: w.Name, Arch: arch},
 			took(w.State, w.Started, w.Finished))
 		for _, s := range w.Children {
 			// a service, or a step detached, lasts as long as the others
@@ -73,7 +67,8 @@ func count(repo *model.Repo, p *model.Pipeline, archOf func(*model.Workflow) str
 				s.Type == model.StepTypeService || s.StallAfter == model.StallNever {
 				continue
 			}
-			days.add(&model.StatsDay{Scope: model.StatsSteps(w.Name), Workflow: w.Name, Step: s.Name}, took(s.State, s.Started, s.Finished))
+			days.add(&model.StatsDay{Scope: model.StatsSteps(w.Name), Workflow: w.Name, Step: s.Name, Arch: arch},
+				took(s.State, s.Started, s.Finished))
 		}
 	}
 
@@ -81,7 +76,7 @@ func count(repo *model.Repo, p *model.Pipeline, archOf func(*model.Workflow) str
 	// restart gives none
 	if p.Parent == 0 && !row.Superseded && hasOutcome(p.Status) {
 		if ran && (p.Event == model.EventPush || p.Event == model.EventPull) {
-			row.VerdictS = max(p.Finished-max(p.Created, p.Reviewed), 0)
+			row.VerdictS = lasted(max(p.Created, p.Reviewed), p.Finished)
 		}
 		if p.Event == model.EventPush && repo.Branch != "" && p.Branch == repo.Branch {
 			row.Trunk, row.Red = true, p.Status != model.StatusSuccess
@@ -100,11 +95,20 @@ const noDuration = model.StatsNoVerdict
 // took is the run of a workflow or step that ended in the state: one stopped
 // before its end does not tell how long it takes.
 func took(state model.StatusValue, started, finished int64) run {
-	r := run{seconds: max(finished-started, 0), lasted: noDuration} // the clocks of a server and an agent
+	r := run{seconds: max(finished-started, 0), lasted: noDuration}
 	if state == model.StatusSuccess || state == model.StatusFailure {
-		r.lasted = r.seconds
+		r.lasted = lasted(started, finished)
 	}
 	return r
+}
+
+// lasted is how long it took from one to the other; noDuration when that one
+// is before: they are of the clocks of a server and an agent.
+func lasted(from, to int64) int64 {
+	if to < from {
+		return noDuration
+	}
+	return to - from
 }
 
 func timed(started, finished int64) bool { return started > 0 && finished > 0 }

@@ -197,6 +197,9 @@ type Store interface {
 	ServerConfigGet(string) (string, error)
 	ServerConfigSet(string, string) error
 	ServerConfigDelete(string) error
+	// BackfillGet is how far the backfill named is, its zero before it began.
+	BackfillGet(key string) (model.Backfill, error)
+	BackfillSet(key string, progress model.Backfill) error
 
 	// Cron
 	CronCreate(*model.Cron) error
@@ -455,10 +458,13 @@ type StatsStore interface {
 	// to the days in one transaction: false if it was counted already or its
 	// repo is gone.
 	StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*model.StatsDay) (bool, error)
-	// StatsUncounted lists the ids, the newest first, of at most limit
-	// pipelines created since with an id below beforeID that ended whole
-	// before endedBefore and are not counted.
-	StatsUncounted(since, beforeID, endedBefore int64, limit int) ([]int64, error)
+	// StatsUncounted lists at most limit pipelines created since (unix
+	// seconds) with an id below beforeID, the newest first, that ended whole
+	// before endedBefore and are not counted: their ids and times created.
+	StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// StatsMissed lists as StatsUncounted does those that ended whole from
+	// endedFrom, up to but not at endedBefore, the last to end first.
+	StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error)
 	// StatsPulls are the pull requests of the repos whose pipelines of the
 	// days from, up to but not to, took most, that first: at most limit.
 	StatsPulls(repoIDs []int64, from, to int64, limit int) ([]*model.StatsPull, error)

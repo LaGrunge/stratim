@@ -15,6 +15,8 @@
 
 package model
 
+import "slices"
+
 // Workflow represents a workflow in the pipeline.
 type Workflow struct {
 	ID         int64             `json:"id"                   xorm:"pk autoincr 'id'"`
@@ -54,6 +56,12 @@ func (p *Workflow) Running() bool {
 // Failing returns true if the process state is failed, timed out, killed or error.
 func (p *Workflow) Failing() bool {
 	return p.State.IsFailure()
+}
+
+// StepsLeft tells that the workflow ended and a step of it, all loaded, did
+// not: what its agent told of its steps is still being written.
+func (p *Workflow) StepsLeft() bool {
+	return !p.Running() && slices.ContainsFunc(p.Children, func(s *Step) bool { return s.Running() })
 }
 
 // IsThereRunningStage determine if it contains workflows running or pending to run.

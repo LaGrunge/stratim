@@ -31,7 +31,8 @@ func StatsDayOf(unix int64) int64 { return unix - unix%DaySeconds }
 // StatsPipeline is a pipeline that ended whole, counted in the statistics:
 // its row is written with what it adds to the StatsDay rows, in one
 // transaction, so that it is counted once. It outlives its pipeline: the time
-// was spent.
+// was spent. No old rows are deleted, on purpose: 10 repos with 100 pipelines a
+// day each write some 336 MB a year, days and all.
 type StatsPipeline struct {
 	RepoID int64 `xorm:"pk 'repo_id'"`
 	// Day is the UTC day it was created, unix seconds.
@@ -73,6 +74,13 @@ func (StatsPipeline) TableName() string {
 	return "stats_pipelines"
 }
 
+const (
+	// StatsHistory names the Backfill that counts the pipelines of the
+	// StatsHistoryDays before the first start.
+	StatsHistory     = "stats-history"
+	StatsHistoryDays = 28
+)
+
 // StatsPull sums the pipelines of a pull request.
 type StatsPull struct {
 	RepoID      int64  `xorm:"'repo_id'"`
@@ -89,7 +97,7 @@ type StatsPull struct {
 }
 
 // StatsDay sums what ran in a repo on a day: the pipelines of an event, a
-// workflow on an architecture, or a step of a workflow, by its scope.
+// workflow, or a step of one, on an architecture, by its scope.
 type StatsDay struct {
 	RepoID int64 `xorm:"pk 'repo_id'"`
 	// Scope is StatsEvents for a row of an event, StatsWorkflows of a
@@ -155,8 +163,8 @@ func statsHash(names ...string) string {
 }
 
 // Histogram counts durations by buckets histogramStep apart, so that those
-// of days can be summed: a quantile of it is within 1 % of the exact one.
-// Whole seconds are exact up to about a minute. It is the count of each
+// of days can be summed: a quantile of it is within 1 % of the exact one, or
+// within a second. It is the count of each
 // bucket, up to the last one with any.
 type Histogram []int64
 

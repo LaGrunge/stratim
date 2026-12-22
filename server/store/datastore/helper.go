@@ -66,16 +66,8 @@ const (
 	mysqlErrRecordChanged = 1020
 )
 
-// isErrDatabaseLocked reports whether err is a transient SQLite lock error
-// (SQLITE_BUSY "database is locked" or SQLITE_LOCKED "database table is locked").
-func isErrDatabaseLocked(err error) bool {
-	if err == nil {
-		return false
-	}
-	errMsg := err.Error()
-	return strings.Contains(errMsg, "database is locked") ||
-		strings.Contains(errMsg, "database table is locked")
-}
+// isErrDatabaseLocked reports whether err is a transient SQLite lock error.
+func isErrDatabaseLocked(err error) bool { return types.IsDatabaseLocked(err) }
 
 // wrapGet return error if err not nil or if requested entry do not exist.
 // A failed query reports exist as false too; it is an error, not a missing

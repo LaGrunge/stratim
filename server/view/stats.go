@@ -26,7 +26,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/stats"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -269,12 +268,12 @@ func statsWindow(a *Access, days int, now time.Time) (statsDays, error) {
 	case days < minStatsDays || days > MaxStatsDays || days%weekDays != 0:
 		return statsDays{}, InvalidError("days: want %d to %d, whole weeks", minStatsDays, MaxStatsDays)
 	}
-	since, err := stats.CountedSince(a.Store())
+	history, err := a.Store().BackfillGet(model.StatsHistory)
 	if err != nil {
 		return statsDays{}, err
 	}
 	today := model.StatsDayOf(now.Unix())
-	return statsDays{from: today - int64(days)*model.DaySeconds, to: today, n: days, since: since}, nil
+	return statsDays{from: today - int64(days)*model.DaySeconds, to: today, n: days, since: history.Whole}, nil
 }
 
 func (w statsDays) index(day int64) int { return int((day - w.from) / model.DaySeconds) }
@@ -577,7 +576,7 @@ func statsRepos(repos []*model.Repo, read *statsRead, window statsDays) []StatsR
 		v.Verdict.P90S = quantile(of.weeks[0], percentile90)
 		v.Verdict.WeekRuns = of.weeks[0].Count()
 		if longest := v.Verdict.MaxS; longest != nil && v.Verdict.WeekRuns > 0 {
-			// that is exact, these are within 1 %; read apart, one may have
+			// that is exact, these are of buckets; read apart, one may have
 			// a pipeline the other has not
 			*v.Verdict.P50S, *v.Verdict.P90S = min(*v.Verdict.P50S, *longest), min(*v.Verdict.P90S, *longest)
 		}

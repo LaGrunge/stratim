@@ -181,14 +181,32 @@ func (s storage) deleteRepo(sess *xorm.Session, repo *model.Repo) error {
 		}
 	}
 
-	if err := wrapDelete(sess.ID(repo.ID).Delete(new(model.Repo))); err != nil {
+	return deleteRepoRow(sess, repo.ID)
+}
+
+// deleteRepoRow deletes a repo and its statistics, both or none. The repo
+// goes first: its row is what a count of its pipelines locks, and none is
+// counted once it is gone.
+func deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
+	if !sess.IsInTx() {
+		if err := sess.Begin(); err != nil {
+			return err
+		}
+		defer func() {
+			if err == nil {
+				err = sess.Commit()
+			} else {
+				_ = sess.Rollback()
+			}
+		}()
+	}
+	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
 		return err
 	}
-	// once the repo is gone, none is counted any more
-	if _, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.StatsPipeline)); err != nil {
+	if _, err := sess.Where("repo_id = ?", repoID).Delete(new(model.StatsPipeline)); err != nil {
 		return err
 	}
-	_, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.StatsDay))
+	_, err = sess.Where("repo_id = ?", repoID).Delete(new(model.StatsDay))
 	return err
 }
 

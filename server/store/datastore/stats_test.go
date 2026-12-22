@@ -172,16 +172,16 @@ func TestStatsAddConcurrent(t *testing.T) {
 	assert.Equal(t, int64(pipelines*(pipelines+1)), took)
 }
 
-// statsSeed makes pipelines of every kind over the last 30 days, today's
-// among them.
-func statsSeed(t *testing.T, s *storage) {
+// statsSeed makes pipelines of every kind over the last days, today's among
+// them, all created hours ago and ended since, but for those that run.
+func statsSeed(t *testing.T, s *storage, days int64) {
 	t.Helper()
 	random := rand.New(rand.NewPCG(7, 7))
 	agents := []*model.Agent{{Name: "amd", Platform: "linux/amd64"}, {Name: "arm", Platform: "linux/arm64/v8"}, {Name: "gone", Platform: "linux/arm64"}}
 	for _, a := range agents {
 		require.NoError(t, s.AgentCreate(a))
 	}
-	today := model.StatsDayOf(time.Now().Unix())
+	today, hoursAgo := model.StatsDayOf(time.Now().Unix()), time.Now().Add(-3*time.Hour).Unix()
 	var steps int64
 
 	// put stores a pipeline and its workflows as they are, created then
@@ -236,9 +236,12 @@ func statsSeed(t *testing.T, s *storage) {
 
 	for _, name := range []string{"one", "two"} {
 		repo := newStatsRepo(t, s, name)
-		for d := int64(-30); d <= 0; d++ {
+		for d := -days; d <= 0; d++ {
 			day := today + d*model.DaySeconds
 			for i, created := range []int64{day, day + 1, day + model.DaySeconds/2, day + model.DaySeconds - 1} {
+				if created > hoursAgo {
+					continue
+				}
 				p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Ref: fmt.Sprintf("refs/pull/%d/head", 1+random.IntN(9)), Author: "me", Title: "a title"}
 				p.PullRequest = model.PullRequestOf(p.Event, p.Ref)
 				if random.IntN(2) == 0 {
@@ -250,7 +253,7 @@ func statsSeed(t *testing.T, s *storage) {
 					workflow("matrix", model.StatusSuccess, created+9), workflow("matrix", model.StatusSuccess, created+9),
 				}
 				p.Status = outcome
-				switch kind := (int(d+30)*4 + i) % 11; kind {
+				switch kind := (int(d+days)*4 + i) % 11; kind {
 				case 0: // superseded: part of it stopped, part never ran
 					ws[2].State, ws[3] = model.StatusKilled, workflow("matrix", model.StatusSkipped, 0)
 					p.Status, p.CancelInfo = model.StatusKilled, &model.CancelInfo{SupersededBy: 99}
@@ -294,6 +297,13 @@ func statsSeed(t *testing.T, s *storage) {
 		}
 	}
 	require.NoError(t, s.AgentDelete(agents[2]))
+	// approved after days, its config does not parse
+	for _, name := range []string{"one", "two"} {
+		repo, err := s.GetRepoName("o/" + name)
+		require.NoError(t, err)
+		put(&model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main", Status: model.StatusError, Started: hoursAgo, Finished: hoursAgo, Reviewed: hoursAgo},
+			today-min(days, 10)*model.DaySeconds)
+	}
 }
 
 // statsOf are the sums of the statistics by what they are of.
@@ -312,13 +322,13 @@ func (s statsOf) at(format string, args ...any) *statsSum {
 	return s[key]
 }
 
-// statsRaw sums the raw rows of the pipelines created since, in a way of its
-// own, to be compared with what was counted.
-func statsRaw(t *testing.T, s *storage, since int64) statsOf {
+// statsRaw sums the raw rows of the pipelines with the column since, in a way
+// of its own, to be compared with what was counted.
+func statsRaw(t *testing.T, s *storage, column string, since int64) statsOf {
 	t.Helper()
 	raw := make(statsOf)
 	var pipelines []*model.Pipeline
-	require.NoError(t, s.engine.Where("created >= ?", since).Find(&pipelines))
+	require.NoError(t, s.engine.Where(column+" >= ?", since).Find(&pipelines))
 	var repos []*model.Repo
 	require.NoError(t, s.engine.Find(&repos))
 	branch := make(map[int64]string)
@@ -370,7 +380,7 @@ func statsRaw(t *testing.T, s *storage, since int64) statsOf {
 			add(raw.at("workflow %d %s %s %s", p.RepoID, day, w.Name, arch), w.State, w.Finished-w.Started)
 			for _, st := range steps {
 				if st.PPID == w.PID && st.Name != "db" && st.Started > 0 {
-					add(raw.at("step %d %s %s %s", p.RepoID, day, w.Name, st.Name), st.State, st.Finished-st.Started)
+					add(raw.at("step %d %s %s %s %s", p.RepoID, day, w.Name, st.Name, arch), st.State, st.Finished-st.Started)
 				}
 			}
 		}
@@ -417,7 +427,7 @@ func statsCounted(t *testing.T, s *storage) statsOf {
 		case model.StatsEvents:
 			key = fmt.Sprintf("event %d %s %s", d.RepoID, date(d.Day), d.Event)
 		default:
-			key = fmt.Sprintf("step %d %s %s %s", d.RepoID, date(d.Day), d.Workflow, d.Step)
+			key = fmt.Sprintf("step %d %s %s %s %s", d.RepoID, date(d.Day), d.Workflow, d.Step, d.Arch)
 		}
 		sum := counted.at("%s", key)
 		assert.Zero(t, sum.runs, "one row of a key")
@@ -440,84 +450,172 @@ func statsCounted(t *testing.T, s *storage) statsOf {
 	return counted
 }
 
-// The history counted by two servers, while each pipeline is queued as if it
-// ended just now, sums as the raw rows do; so it does counted again, and with
-// pipelines deleted since.
-func TestStatsHistoryAsRaw(t *testing.T) {
-	servers := statsServers(t)
-	s := servers[0]
-	statsSeed(t, s)
-	since := model.StatsDayOf(time.Now().Unix()) - stats.HistoryDays*model.DaySeconds
-	raw := statsRaw(t, s, since)
-	require.Greater(t, len(raw), 300)
-
+// statsRunners run the jobs of the statistics on the servers, until the test
+// ends; none is queued.
+func statsRunners(t *testing.T, servers ...*storage) []*jobs.Runner {
+	t.Helper()
 	ctx, stop := context.WithCancelCause(t.Context())
 	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer stop(nil)
-	var runners [2]*jobs.Runner
-	for i, server := range servers {
+	t.Cleanup(func() {
+		stop(nil)
+		wg.Wait()
+	})
+	runners := make([]*jobs.Runner, 0, len(servers))
+	for _, server := range servers {
 		r, err := jobs.New(server, jobs.Options{Poll: 20 * time.Millisecond})
 		require.NoError(t, err)
 		require.NoError(t, stats.Register(r, server))
-		runners[i] = r
+		runners = append(runners, r)
 		wg.Go(func() { r.Run(ctx) })
-		wg.Go(func() { stats.Run(ctx, r, server) })
 	}
-	var ids []int64
-	require.NoError(t, s.engine.Table("pipelines").Cols("id").Where("created >= ?", since).Find(&ids))
-	queue := func() {
-		var live sync.WaitGroup
-		for i, r := range runners {
-			live.Go(func() {
-				for n := range ids {
-					id := ids[n]
-					if i == 1 { // the other way round
-						id = ids[len(ids)-1-n]
-					}
-					assert.NoError(t, stats.Enqueue(r, id))
-				}
-			})
-		}
-		live.Wait()
-	}
-	// settled: only the pipelines that did not end whole wait
-	settled := func() {
-		t.Helper()
-		require.Eventually(t, func() bool {
-			since, err := stats.CountedSince(s)
-			if err != nil || since == 0 {
-				return false
-			}
-			n, err := s.engine.Where("kind <> ? OR attempts = 0", stats.KindPipeline).Count(new(model.Job))
-			return err == nil && n == 0
-		}, 60*time.Second, 50*time.Millisecond)
-		failed, err := s.engine.Where("state = ? OR failures > 0", model.JobFailed).Count(new(model.Job))
+	return runners
+}
+
+// statsSettled waits until no job is left but those of pipelines that did not
+// end whole, each run once at least; none failed.
+func statsSettled(t *testing.T, s *storage) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		n, err := s.engine.Where("kind <> ? OR attempts = 0", stats.KindPipeline).Count(new(model.Job))
+		return err == nil && n == 0
+	}, 60*time.Second, 20*time.Millisecond)
+	failed, err := s.engine.Where("state = ? OR failures > 0", model.JobFailed).Count(new(model.Job))
+	require.NoError(t, err)
+	assert.Zero(t, failed, "no job failed")
+}
+
+// The history alone, with no job of a pipeline, sums as the raw rows of its
+// days do; begun anew, it counts none again, though the pipelines deleted
+// since took their time.
+func TestStatsHistoryAlone(t *testing.T) {
+	s := statsServers(t)[0]
+	statsSeed(t, s, 30)
+	since := model.StatsDayOf(time.Now().Unix()) - model.StatsHistoryDays*model.DaySeconds
+	raw := statsRaw(t, s, "created", since)
+	require.Greater(t, len(raw), 300)
+	runner := statsRunners(t, s)[0]
+	for range 2 {
+		_, err := runner.Enqueue(stats.KindHistory, "history", struct{}{}, 0)
 		require.NoError(t, err)
-		assert.Zero(t, failed, "no job failed")
-	}
-	queue()
-	settled()
-	counted, err := stats.CountedSince(s)
-	require.NoError(t, err)
-	assert.Equal(t, since, counted)
-	assert.Equal(t, raw, statsCounted(t, s))
+		statsSettled(t, s)
+		history, err := s.BackfillGet(model.StatsHistory)
+		require.NoError(t, err)
+		assert.True(t, history.Done)
+		assert.Equal(t, since, history.Whole)
+		assert.Equal(t, raw, statsCounted(t, s))
 
-	// queued again, the history started anew: nothing is counted twice
-	require.NoError(t, s.ServerConfigDelete("stats-history"))
-	_, err = runners[0].Enqueue(stats.KindHistory, "history", struct{}{}, 0)
-	require.NoError(t, err)
-	queue()
-	settled()
-	assert.Equal(t, raw, statsCounted(t, s))
-
-	// the time of a pipeline deleted was spent
-	for _, id := range ids[:20] {
-		require.NoError(t, s.DeletePipeline(&model.Pipeline{ID: id}))
+		require.NoError(t, s.ServerConfigDelete(model.StatsHistory))
+		var ids []int64
+		require.NoError(t, s.engine.Table("pipelines").Cols("id").Desc("id").Limit(20).Find(&ids))
+		for _, id := range ids {
+			require.NoError(t, s.DeletePipeline(&model.Pipeline{ID: id}))
+		}
 	}
-	queue()
-	settled()
+}
+
+// The hourly job alone counts those that ended in the last days, whenever they
+// were created.
+func TestStatsMissedAlone(t *testing.T) {
+	s := statsServers(t)[0]
+	statsSeed(t, s, 6)
+	raw := statsRaw(t, s, "finished", time.Now().Add(-3*24*time.Hour).Unix())
+	day := time.Now().UTC().AddDate(0, 0, -6).Format(time.DateOnly)
+	require.Contains(t, raw, fmt.Sprintf("event 1 %s push", day), "one created before those days")
+	_, err := statsRunners(t, s)[0].Enqueue(stats.KindMissed, "missed", struct{}{}, 0)
+	require.NoError(t, err)
+	statsSettled(t, s)
 	assert.Equal(t, raw, statsCounted(t, s))
+}
+
+// The history counted by two servers, while each pipeline is queued as if it
+// ended just now, counts each once.
+func TestStatsHistoryAmongLive(t *testing.T) {
+	servers := statsServers(t)
+	s := servers[0]
+	statsSeed(t, s, 14)
+	runners := statsRunners(t, servers[:]...)
+	var ids []int64
+	require.NoError(t, s.engine.Table("pipelines").Cols("id").Find(&ids))
+	var live sync.WaitGroup
+	for i, r := range runners {
+		live.Go(func() {
+			// due as the first of the others are
+			_, err := r.Enqueue(stats.KindHistory, "history", struct{}{}, 2*time.Second)
+			assert.NoError(t, err)
+			for n := range ids {
+				id := ids[n]
+				if i == 1 { // the other way round
+					id = ids[len(ids)-1-n]
+				}
+				assert.NoError(t, stats.Enqueue(r, id))
+			}
+		})
+	}
+	live.Wait()
+	statsSettled(t, s)
+	assert.Equal(t, statsRaw(t, s, "created", 0), statsCounted(t, s))
+}
+
+// A repo is deleted with its statistics, or not at all.
+func TestStatsDeletedWithRepo(t *testing.T) {
+	s := statsServers(t)[0]
+	repo := newStatsRepo(t, s, "r")
+	_, err := s.StatsAdd(t.Context(), &model.StatsPipeline{RepoID: repo.ID, Day: statsTestDay, PipelineID: 1}, []*model.StatsDay{statsDay(repo.ID, "w", 1)})
+	require.NoError(t, err)
+	rename := func(from, to string) {
+		_, err := s.engine.Exec("ALTER TABLE " + from + " RENAME TO " + to)
+		require.NoError(t, err)
+	}
+	rename("stats_days", "stats_days_away")
+	require.Error(t, s.DeleteRepo(repo))
+	rename("stats_days_away", "stats_days")
+	_, err = s.GetRepo(repo.ID)
+	require.NoError(t, err)
+	n, err := s.engine.Count(new(model.StatsPipeline))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
+
+	require.NoError(t, s.DeleteRepo(repo))
+	for _, table := range []any{new(model.Repo), new(model.StatsPipeline), new(model.StatsDay)} {
+		n, err := s.engine.Count(table)
+		require.NoError(t, err)
+		assert.Zero(t, n, "%T", table)
+	}
+}
+
+// More rows than one statement takes, of many scopes, are added to those
+// stored each.
+func TestStatsAddMany(t *testing.T) {
+	s := statsServers(t)[0]
+	repo := newStatsRepo(t, s, "r")
+	const scopes, steps = 7, 40
+	for id := range int64(2) {
+		var days []*model.StatsDay
+		for w := range scopes {
+			for step := range steps + int(id) { // one more the second time
+				d := statsDay(repo.ID, fmt.Sprint("w", w), 5)
+				d.Scope, d.Step = model.StatsSteps(d.Workflow), fmt.Sprint("s", step)
+				d.SetKey()
+				days = append(days, d)
+			}
+		}
+		added, err := s.StatsAdd(t.Context(), &model.StatsPipeline{RepoID: repo.ID, Day: statsTestDay, PipelineID: id + 1}, days)
+		require.NoError(t, err)
+		require.True(t, added)
+	}
+	for w := range scopes {
+		rows, err := s.StatsDays([]int64{repo.ID}, model.StatsSteps(fmt.Sprint("w", w)), statsTestDay, statsTestDay+1)
+		require.NoError(t, err)
+		require.Len(t, rows, steps+1)
+		for _, d := range rows {
+			want := int64(2)
+			if d.Step == fmt.Sprint("s", steps) {
+				want = 1
+			}
+			assert.Equal(t, want, d.Runs, d.Step)
+			assert.Equal(t, 5*want, d.AgentS, d.Step)
+		}
+	}
 }
 
 // What is read of the pipelines counted: only of the repos and days asked.
@@ -581,24 +679,49 @@ func TestStatsUncounted(t *testing.T) {
 	put(model.StatusRunning, 0, model.StatusRunning)
 	put(model.StatusKilled, 100, model.StatusRunning)
 	put(model.StatusDeclined, 100, model.StatusSuccess)
-	put(model.StatusSuccess, 200, model.StatusSuccess)
+	second := put(model.StatusSuccess, 200, model.StatusSuccess)
 	last := put(model.StatusKilled, 100, model.StatusKilled)
 
-	ids, err := s.StatsUncounted(1, math.MaxInt64, 200, 10)
-	require.NoError(t, err)
-	assert.Equal(t, []int64{last, first}, ids, "ended whole, before; the newest first")
-	ids, err = s.StatsUncounted(1, last, 200, 10)
-	require.NoError(t, err)
-	assert.Equal(t, []int64{first}, ids)
-	ids, err = s.StatsUncounted(time.Now().Unix()+100, math.MaxInt64, 200, 10)
-	require.NoError(t, err)
-	assert.Empty(t, ids, "created since")
+	uncounted := func(since, beforeID, endedBefore int64, limit int) []int64 {
+		t.Helper()
+		pipelines, err := s.StatsUncounted(t.Context(), since, beforeID, endedBefore, limit)
+		require.NoError(t, err)
+		return idsOf(pipelines)
+	}
+	assert.Equal(t, []int64{last, first}, uncounted(1, math.MaxInt64, 200, 10), "ended whole, before; the newest first")
+	assert.Equal(t, []int64{last}, uncounted(1, math.MaxInt64, 200, 1))
+	assert.Equal(t, []int64{first}, uncounted(1, last, 200, 10))
+	assert.Empty(t, uncounted(time.Now().Unix()+100, math.MaxInt64, 200, 10), "created since")
+
+	missed := func(from, before int64) []int64 {
+		t.Helper()
+		pipelines, err := s.StatsMissed(t.Context(), from, before, 10)
+		require.NoError(t, err)
+		return idsOf(pipelines)
+	}
+	assert.Equal(t, []int64{second, last, first}, missed(100, 201), "the last to end first")
+	assert.Equal(t, []int64{second}, missed(101, 201))
+	assert.Equal(t, []int64{last, first}, missed(0, 200))
 
 	p, err := s.GetPipeline(first)
 	require.NoError(t, err)
 	_, err = s.StatsAdd(t.Context(), &model.StatsPipeline{RepoID: repo.ID, Day: model.StatsDayOf(p.Created), PipelineID: first}, nil)
 	require.NoError(t, err)
-	ids, err = s.StatsUncounted(1, math.MaxInt64, 200, 10)
-	require.NoError(t, err)
-	assert.Equal(t, []int64{last}, ids, "one counted is not told again")
+	assert.Equal(t, []int64{last}, uncounted(1, math.MaxInt64, 200, 10), "one counted is not told again")
+	assert.Equal(t, []int64{last}, missed(0, 200))
+
+	ctx, stop := context.WithCancelCause(t.Context())
+	stop(nil)
+	_, err = s.StatsUncounted(ctx, 1, math.MaxInt64, 200, 10)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = s.StatsMissed(ctx, 1, 200, 10)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func idsOf(pipelines []*model.Pipeline) []int64 {
+	ids := make([]int64, 0, len(pipelines))
+	for _, p := range pipelines {
+		ids = append(ids, p.ID)
+	}
+	return ids
 }

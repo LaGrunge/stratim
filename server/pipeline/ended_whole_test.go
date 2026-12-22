@@ -105,3 +105,34 @@ func TestEndedWholeCancel(t *testing.T) {
 	cancel(model.StatusRunning)
 	assert.Empty(t, told.take(), "told when its agent stopped it")
 }
+
+// A pipeline that ends with an error of its own is told of too, before that is
+// written; without a WorkflowEnd it ends all the same.
+func TestEndedWholeWithError(t *testing.T) {
+	p := newSharedPipelines(t)
+	told := &recordedJobs{}
+	ctx := InjectWorkflowEnd(t.Context(), WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}, Jobs: told})
+	scheduler := scheduler_mocks.NewMockScheduler(t)
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
+	withScheduler(t, scheduler)
+	for name, end := range map[string]func(ctx context.Context, pl *model.Pipeline) error{
+		"a config that does not parse": func(ctx context.Context, pl *model.Pipeline) error {
+			return updatePipelineWithErr(ctx, p.store, pl, p.repo, errors.New("no yaml"))
+		},
+		"a restart that fails": func(ctx context.Context, pl *model.Pipeline) error {
+			return failRestartedPipeline(ctx, p.store, pl, p.repo, errors.New("no queue"))
+		},
+	} {
+		for _, ctx := range []context.Context{ctx, t.Context()} {
+			pl := &model.Pipeline{RepoID: p.repo.ID, Status: model.StatusPending}
+			require.NoError(t, p.store.CreatePipeline(pl))
+			require.NoError(t, end(ctx, pl), name)
+			assert.Equal(t, model.StatusError, p.get(t, pl).Status, name)
+			if _, ok := WorkflowEndFromContext(ctx); ok {
+				assert.Equal(t, []int64{pl.ID}, told.take(), name)
+			}
+			assert.Empty(t, told.take(), name)
+		}
+	}
+}

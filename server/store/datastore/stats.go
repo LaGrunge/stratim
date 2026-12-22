@@ -16,8 +16,10 @@ package datastore
 
 import (
 	"context"
+	"slices"
 
 	"xorm.io/builder"
+	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -53,41 +55,8 @@ func (s storage) StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*m
 			return lockErr(err)
 		}
 
-		scopes := make(map[string][]*model.StatsDay)
-		for _, d := range days {
-			scopes[d.Scope] = append(scopes[d.Scope], d)
-		}
-		for scope, add := range scopes {
-			var stored []*model.StatsDay
-			if err := sess.Where("repo_id = ? AND scope = ? AND day = ?", p.RepoID, scope, p.Day).Find(&stored); err != nil {
-				return lockErr(err)
-			}
-			byKey := make(map[string]*model.StatsDay, len(stored))
-			for _, d := range stored {
-				byKey[d.KeyHash] = d
-			}
-			rows := make([]*model.StatsDay, 0, len(add))
-			keys := make([]string, 0, len(add))
-			for _, d := range add {
-				row := *d
-				if was := byKey[d.KeyHash]; was != nil {
-					row.Add(was)
-				}
-				rows, keys = append(rows, &row), append(keys, d.KeyHash)
-			}
-			// replaced whole: an upsert is written otherwise by each store
-			for from := 0; from < len(rows); from += statsBatch {
-				to := min(from+statsBatch, len(rows))
-				if len(stored) > 0 {
-					if _, err := sess.Where("repo_id = ? AND scope = ? AND day = ?", p.RepoID, scope, p.Day).
-						In("key_hash", keys[from:to]).Delete(new(model.StatsDay)); err != nil {
-						return lockErr(err)
-					}
-				}
-				if _, err := sess.Insert(rows[from:to]); err != nil {
-					return lockErr(err)
-				}
-			}
+		if err := addDays(sess, p, days); err != nil {
+			return lockErr(err)
 		}
 		if err := sess.Commit(); err != nil {
 			return lockErr(err)
@@ -98,19 +67,95 @@ func (s storage) StatsAdd(ctx context.Context, p *model.StatsPipeline, days []*m
 	return added, err
 }
 
-// StatsUncounted lists the ids, the newest first, of at most limit pipelines
-// created since (unix seconds) with an id below beforeID that ended whole
-// before endedBefore and are not counted.
-func (s storage) StatsUncounted(since, beforeID, endedBefore int64, limit int) ([]int64, error) {
-	var ids []int64
-	return ids, s.engine.Table("pipelines").Cols("id").
-		Where("created >= ? AND id < ? AND finished > 0 AND finished < ?", since, beforeID, endedBefore).
+// addDays adds the days, all of the repo and the day of p, to those stored.
+func addDays(sess *xorm.Session, p *model.StatsPipeline, days []*model.StatsDay) error {
+	if len(days) == 0 {
+		return nil
+	}
+	type key struct{ scope, hash string }
+	var scopes []string
+	for _, d := range days {
+		if !slices.Contains(scopes, d.Scope) {
+			scopes = append(scopes, d.Scope)
+		}
+	}
+	var stored []*model.StatsDay
+	if err := sess.Where("repo_id = ? AND day = ?", p.RepoID, p.Day).In("scope", scopes).Find(&stored); err != nil {
+		return err
+	}
+	was := make(map[key]*model.StatsDay, len(stored))
+	for _, d := range stored {
+		was[key{d.Scope, d.KeyHash}] = d
+	}
+	rows := make([]*model.StatsDay, 0, len(days))
+	var replaced []*model.StatsDay
+	for _, d := range days {
+		row := *d
+		if old := was[key{d.Scope, d.KeyHash}]; old != nil {
+			row.Add(old)
+			replaced = append(replaced, old)
+		}
+		rows = append(rows, &row)
+	}
+	// replaced whole: an upsert is written otherwise by each store
+	for batch := range slices.Chunk(replaced, statsBatch) {
+		hashes := make(map[string][]string)
+		for _, d := range batch {
+			hashes[d.Scope] = append(hashes[d.Scope], d.KeyHash)
+		}
+		keys := builder.NewCond()
+		for scope, of := range hashes {
+			keys = keys.Or(builder.Eq{"repo_id": p.RepoID, "day": p.Day, "scope": scope, "key_hash": of})
+		}
+		if _, err := sess.Where(keys).Delete(new(model.StatsDay)); err != nil {
+			return err
+		}
+	}
+	for batch := range slices.Chunk(rows, statsBatch) {
+		if _, err := sess.Insert(batch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// statsOldest are the first pipelines created since a time among which the one
+// with the lowest id is looked for: ids and times are not quite in one order.
+const statsOldest = 1000
+
+// StatsUncounted lists at most limit pipelines created since (unix seconds)
+// with an id below beforeID, the newest first, that ended whole before
+// endedBefore and are not counted: their ids and times created.
+func (s storage) StatsUncounted(ctx context.Context, since, beforeID, endedBefore int64, limit int) ([]*model.Pipeline, error) {
+	// the primary key is read down to that id, not through all older ones
+	var oldest int64
+	if _, err := s.engine.Context(ctx).SQL("SELECT COALESCE(MIN(o.id), 0) FROM (SELECT id FROM pipelines WHERE created >= ?"+
+		" ORDER BY created LIMIT ?) o", since, statsOldest).Get(&oldest); err != nil {
+		return nil, err
+	}
+	return s.statsLeft(s.engine.Context(ctx).
+		Where("id >= ? AND id < ? AND created >= ? AND finished > 0 AND finished < ?", oldest, beforeID, since, endedBefore).
+		Desc("id"), limit)
+}
+
+// StatsMissed lists as StatsUncounted does those that ended whole from
+// endedFrom, up to but not at endedBefore, the last to end first.
+func (s storage) StatsMissed(ctx context.Context, endedFrom, endedBefore int64, limit int) ([]*model.Pipeline, error) {
+	return s.statsLeft(s.engine.Context(ctx).
+		Where("finished >= ? AND finished < ?", max(endedFrom, 1), endedBefore).
+		Desc("finished", "id"), limit)
+}
+
+// statsLeft lists those of the pipelines that ended whole and are not counted.
+func (s storage) statsLeft(of *xorm.Session, limit int) ([]*model.Pipeline, error) {
+	pipelines := make([]*model.Pipeline, 0, limit)
+	return pipelines, of.Cols("id", "created").
 		In("status", model.StatsStatuses).
 		And("NOT EXISTS (SELECT 1 FROM workflows w WHERE w.pipeline_id = pipelines.id AND w.state IN (?, ?))",
 			model.StatusPending, model.StatusRunning).
 		And("NOT EXISTS (SELECT 1 FROM stats_pipelines s WHERE s.repo_id = pipelines.repo_id" +
 			" AND s.day = pipelines.created - pipelines.created % 86400 AND s.pipeline_id = pipelines.id)").
-		Desc("id").Limit(limit).Find(&ids)
+		Limit(limit).Find(&pipelines)
 }
 
 // StatsPulls are the pull requests of the repos whose pipelines of the days
@@ -171,14 +216,16 @@ func (s storage) StatsSlowest(repoIDs []int64, from, to int64) ([]*model.StatsPi
 	if len(repoIDs) == 0 {
 		return rows, nil
 	}
-	days := builder.In("repo_id", repoIDs).And(builder.Gte{"day": from}, builder.Lt{"day": to}, builder.Gte{"verdict_s": 0})
-	longest, args, err := builder.ToSQL(days)
+	of, args, err := builder.ToSQL(builder.In("repo_id", repoIDs).
+		And(builder.Gte{"day": from}, builder.Lt{"day": to}, builder.Gte{"verdict_s": 0}))
 	if err != nil {
 		return nil, err
 	}
-	return rows, s.engine.Where(days).
-		And("(repo_id, verdict_s) IN (SELECT repo_id, MAX(verdict_s) FROM stats_pipelines WHERE "+longest+" GROUP BY repo_id)", args...).
-		Cols("repo_id", "number", "verdict_s").Asc("pipeline_id").Find(&rows)
+	// read once: joined with the longest of each, a planner that takes the
+	// table for a small one reads it anew for each row
+	return rows, s.engine.SQL("SELECT repo_id, number, verdict_s FROM (SELECT repo_id, number, verdict_s, pipeline_id,"+
+		" RANK() OVER (PARTITION BY repo_id ORDER BY verdict_s DESC) AS place FROM stats_pipelines WHERE "+of+") ranked"+
+		" WHERE place = 1 ORDER BY pipeline_id", args...).Find(&rows)
 }
 
 // StatsDays are the rows of the scope of the repos of the days from, up to
