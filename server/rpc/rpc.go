@@ -341,8 +341,12 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the jobs of the step's end")
 		}
 	}
-	if err := pipeline.UpdateStepStatus(c, s.store, s.end, step, state); err != nil {
-		log.Error().Err(err).Msg("rpc.update: cannot update step")
+	updateErr := pipeline.UpdateStepStatus(c, s.store, s.end, step, state)
+	if updateErr != nil {
+		log.Error().Err(updateErr).Msg("rpc.update: cannot update step")
+	}
+	if step.Type == model.StepTypeClone && state.Exited {
+		s.storeBuiltCommit(workflow, state.BuiltCommit, updateErr == nil)
 	}
 
 	if metric.FailurePipelineStepInfoCount != nil &&
@@ -378,6 +382,24 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, state rpc.StepStat
 	return s.scheduler.PublishWorkflowEvent(c, repo, &changed, func() ([]*model.Workflow, error) {
 		return s.store.WorkflowGetTree(currentPipeline)
 	})
+}
+
+// storeBuiltCommit stores the commit a clone step of the workflow reported to
+// have left; the last one of several stands. Taken tells that the step's end
+// was: a workflow that ran again, its clone ended before, on another commit
+// has steps of both, and its commit is not known any more.
+func (s *RPC) storeBuiltCommit(workflow *model.Workflow, commit string, taken bool) {
+	if !model.IsFullCommit(commit) || (!taken && commit != workflow.BuiltCommit) {
+		commit = ""
+	}
+	if commit == workflow.BuiltCommit {
+		return
+	}
+	if err := s.store.WorkflowBuiltCommit(workflow.ID, commit); err != nil {
+		log.Error().Err(err).Int64("workflow", workflow.ID).Msg("rpc.update: cannot store the commit the workflow builds")
+		return
+	}
+	workflow.BuiltCommit = commit
 }
 
 // Init signals the workflow is initialized.

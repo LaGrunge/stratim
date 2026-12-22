@@ -247,7 +247,8 @@ type Store interface {
 	WorkflowsReplace(*model.Pipeline, []*model.Workflow) error
 	WorkflowLoad(int64) (*model.Workflow, error)
 	WorkflowByStep(*model.Step) (*model.Workflow, error)
-	// WorkflowUpdate writes a workflow whole but for superseded_by.
+	// WorkflowUpdate writes a workflow whole but for superseded_by and
+	// built_commit.
 	WorkflowUpdate(*model.Workflow) error
 	// WorkflowsByID are the workflows with the ids that exist, by id, without
 	// their steps.
@@ -259,6 +260,9 @@ type Store interface {
 	// WorkflowsSupersedeUndo gives the workflows by restarted what they had
 	// before it.
 	WorkflowsSupersedeUndo(was map[int64]int64, by int64) error
+	// WorkflowBuiltCommit writes the commit the workflow builds, "" for one
+	// not known.
+	WorkflowBuiltCommit(id int64, commit string) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never

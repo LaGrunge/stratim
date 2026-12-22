@@ -1,0 +1,66 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package docker
+
+import (
+	"archive/tar"
+	"context"
+	"io"
+	"path"
+	"time"
+
+	"github.com/moby/moby/client"
+	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/common"
+	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+)
+
+// builtCommitTimeout bounds the reading of the commit a clone left.
+const builtCommitTimeout = 5 * time.Second
+
+// builtCommit is the commit a clone step that ended left checked out in the
+// workspace, read out of its stopped container; "" if it can not be told.
+func (e *docker) builtCommit(ctx context.Context, step *backend_types.Step) string {
+	workspace := step.Environment["CI_WORKSPACE"]
+	if workspace == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, builtCommitTimeout)
+	defer cancel()
+	return common.HeadCommit(func(name string) (string, bool) {
+		content, err := e.readFile(ctx, toContainerName(step), path.Join(workspace, ".git", name))
+		if err != nil {
+			log.Debug().Err(err).Str("stepUUID", step.UUID).Msgf("cannot read %s of the clone", name)
+		}
+		return content, err == nil
+	})
+}
+
+// readFile reads the start of a regular file of a container.
+func (e *docker) readFile(ctx context.Context, containerName, name string) (string, error) {
+	res, err := e.client.CopyFromContainer(ctx, containerName, client.CopyFromContainerOptions{SourcePath: name})
+	if err != nil {
+		return "", err
+	}
+	defer res.Content.Close()
+	archive := tar.NewReader(res.Content)
+	if _, err := archive.Next(); err != nil {
+		return "", err
+	}
+	// what is not a regular file has no content in the archive
+	content, err := io.ReadAll(io.LimitReader(archive, common.MaxGitFile))
+	return string(content), err
+}

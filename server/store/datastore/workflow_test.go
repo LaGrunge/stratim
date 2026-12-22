@@ -16,6 +16,7 @@
 package datastore
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -122,4 +123,31 @@ func TestWorkflowUpdate(t *testing.T) {
 	workflowGet, err = store.WorkflowLoad(1)
 	assert.NoError(t, err)
 	assert.Equal(t, model.StatusValue("success"), workflowGet.State)
+}
+
+func TestWorkflowBuiltCommit(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.Pipeline), new(model.Workflow))
+	defer closer()
+
+	wf := &model.Workflow{PipelineID: 1, PID: 1, Name: "build", State: model.StatusRunning}
+	other := &model.Workflow{PipelineID: 1, PID: 2, Name: "test"}
+	assert.NoError(t, store.WorkflowsCreate([]*model.Workflow{wf, other}))
+	stored := func(id int64) string {
+		got, err := store.WorkflowLoad(id)
+		assert.NoError(t, err)
+		return got.BuiltCommit
+	}
+	assert.Empty(t, stored(wf.ID))
+
+	commit := strings.Repeat("a", 64)
+	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, commit))
+	assert.Equal(t, commit, stored(wf.ID))
+	assert.Empty(t, stored(other.ID))
+
+	// a copy read before does not clear it
+	assert.NoError(t, store.WorkflowUpdate(wf))
+	assert.Equal(t, commit, stored(wf.ID))
+
+	assert.NoError(t, store.WorkflowBuiltCommit(wf.ID, ""))
+	assert.Empty(t, stored(wf.ID))
 }

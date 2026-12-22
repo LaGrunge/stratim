@@ -195,8 +195,14 @@ func (s storage) WorkflowByStep(step *model.Step) (*model.Workflow, error) {
 
 func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	return retryWrite(func() error {
-		// superseded_by has its own writer: a copy read before must not clear it
-		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Omit("superseded_by").Update(workflow))
+		// these have their own writers: a copy read before must not clear them
+		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().Omit("superseded_by", "built_commit").Update(workflow))
+	})
+}
+
+func (s storage) WorkflowBuiltCommit(id int64, commit string) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(id).Cols("built_commit").Update(&model.Workflow{BuiltCommit: commit}))
 	})
 }
 

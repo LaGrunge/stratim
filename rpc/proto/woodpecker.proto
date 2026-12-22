@@ -51,6 +51,7 @@ message StepState {
   bool   canceled = 7;
   bool   skipped = 8;
   bool   timed_out = 9; // ended by its own or its workflow's timeout
+  string built_commit = 10; // the commit a clone step left checked out; empty if not known, or from an older agent
 }
 
 message WorkflowState {

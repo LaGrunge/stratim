@@ -37,8 +37,15 @@ type Workflow struct {
 	// SupersededBy is the number of the pipeline that restarted this workflow,
 	// 0 if none did: its status is that pipeline's to tell the forge from then
 	// on. It has its own writer, WorkflowsSupersede.
-	SupersededBy int64   `json:"superseded_by,omitempty" xorm:"NOT NULL DEFAULT 0 'superseded_by'"`
-	Children     []*Step `json:"children,omitempty"      xorm:"-"`
+	SupersededBy int64 `json:"superseded_by,omitempty" xorm:"NOT NULL DEFAULT 0 'superseded_by'"`
+	// BuiltCommit is the commit the workflow's clone left checked out, as its
+	// agent read it: for a pull request maybe a merge commit, which the
+	// pipeline's Commit is not. "" is not known (no clone yet or none at all,
+	// a backend that can not tell, a row or an agent from before it), never
+	// the same as another's: see SameCode. It has its own writer,
+	// WorkflowBuiltCommit.
+	BuiltCommit string  `json:"-"                  xorm:"varchar(64) NOT NULL DEFAULT '' 'built_commit'"`
+	Children    []*Step `json:"children,omitempty" xorm:"-"`
 }
 
 // TableName return database table name for xorm.

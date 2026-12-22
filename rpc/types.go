@@ -39,6 +39,9 @@ type (
 		// timeout; with Canceled, the workflow's timeout stopped it. A
 		// skipped step never timed out.
 		TimedOut bool `json:"timed_out"`
+		// BuiltCommit is the commit a clone step that passed left checked out,
+		// "" if it is not known, as from an older agent.
+		BuiltCommit string `json:"built_commit,omitempty"`
 	}
 
 	// WorkflowState defines the workflow state.

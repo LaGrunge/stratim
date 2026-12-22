@@ -27,6 +27,9 @@ type State struct {
 	// Container is oom killed, true or false
 	// TODO (6024): well known errors as string enum into ./errors.go
 	OOMKilled bool `json:"oom_killed"`
+	// BuiltCommit is the commit a clone step that passed left checked out in
+	// the workspace, "" if the backend can not tell it.
+	BuiltCommit string `json:"built_commit,omitempty"`
 	// Container error
 	Error error
 }
