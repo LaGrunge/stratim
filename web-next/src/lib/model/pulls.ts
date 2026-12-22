@@ -15,7 +15,16 @@
 // Open pull requests as Actions v0 and the PR page show them: the buckets of
 // CI (the server decides them; this orders and names them), the short ages,
 // and the matrix of checks × commits with a verdict per check.
-import { BUCKETS, type Bucket, type PullCommit, type PullDetail, type PullView, type WorkflowCell } from '../api/types';
+import {
+  BUCKETS,
+  type Bucket,
+  type Cause,
+  type PullCommit,
+  type PullDetail,
+  type PullView,
+  type Step,
+  type WorkflowCell,
+} from '../api/types';
 import { kindOf, type Kind } from './pipeline';
 
 /** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
@@ -97,6 +106,24 @@ export function nextMove(p: PullView): NextMove {
     default:
       return { t: 'text', label: p.bucket };
   }
+}
+
+export interface CauseGroup {
+  /** none: not found (yet) */
+  cause: Cause | undefined;
+  steps: Step[];
+}
+
+/** The failed steps by their cause, those with the same one together, the causes found first. */
+export function causeGroups(failed: readonly Step[]): CauseGroup[] {
+  const groups = new Map<string, CauseGroup>();
+  for (const s of failed) {
+    const k = s.cause?.title ?? `${s.workflow} › ${s.name}`;
+    const g = groups.get(k);
+    if (g) g.steps.push(s);
+    else groups.set(k, { cause: s.cause, steps: [s] });
+  }
+  return [...groups.values()].sort((a, b) => Number(!!b.cause) - Number(!!a.cause));
 }
 
 // ---------- the matrix of the PR page ----------

@@ -150,7 +150,8 @@ export function FilterBar({ search, scope, counts, href, firstRef, onChange }: F
   );
 }
 
-function Trigger({
+/** The button of a filter: its name and what it is set to. */
+export function Trigger({
   label,
   icon,
   glyph,

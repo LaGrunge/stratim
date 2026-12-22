@@ -53,12 +53,24 @@ causes, so the page has to call explain), `ROOT_PATH` (with `--static`: serve a 
 at `{ROOT_PATH}/`, replacing `/BASE_PATH` as the Go server does). `POST /__fixture/reset`
 starts the live pipeline again; `POST /__fixture/create?repo=` adds a pipeline (created, then
 started a second later); `POST /__fixture/deny?on=1` makes restart and cancel answer 403 (no
-push access) until a reset.
+push access) until a reset; `POST /__fixture/pulls?crowd=190` opens as many more pull requests
+(200 in all) until a reset.
 
 The tab holds one event stream: at `notice` for the lists (a pipeline event patches its row,
 then that pipeline alone is read again by `repo` + `number`, batched, at most once a second), and
 reopened with `focus_pipeline` when a pipeline page opens, from the older of its cursor and the
 summary's, so that the page gets its pipeline's events at debug. Going back to the list keeps it.
+
+## Pull requests
+
+`/pulls`: the open pull requests of everybody in the repositories in scope, from one answer of
+`GET /api/v2/pulls`; the tabs, the search, the menus, the counts and the order are told in the
+browser (`src/lib/model/pullList.ts`) and live in the URL:
+`?state=failing|stopped|norun|approve|running|passed&q=&repo=a/b&author=&into=&sort=updated|opened`
+(no `sort`: the server's order). `e` or the arrow of a row opens its details, which read
+`GET /api/v2/pulls/{owner}/{name}/{number}` once. Other keys: `j`/`k`, `Enter` the pull request, `c`
+its first cause, `f` the search, `Esc` clears the filters. The event stream has the list read again,
+as on Actions and Main.
 
 ## The pipeline page
 

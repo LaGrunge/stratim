@@ -102,8 +102,9 @@ export function typing(e: KeyboardEvent): boolean {
 
 /**
  * Single-key shortcuts of a page, by KeyboardEvent.key ('r', 'C' is Shift C):
- * not while typing in a field, nor with Ctrl, Alt or Meta. The handlers are
- * read at the key press, so they may change every render.
+ * not while typing in a field, nor with Ctrl, Alt or Meta; Enter on a focused
+ * button or link is that control's own. The handlers are read at the key
+ * press, so they may change every render.
  */
 export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on = true): void {
   const ref = useRef(map);
@@ -112,6 +113,7 @@ export function useShortcuts(map: Record<string, (e: KeyboardEvent) => void>, on
     if (!on) return;
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e)) return;
+      if (e.key === 'Enter' && (e.target as Element | null)?.closest?.('a, button')) return;
       const fn = ref.current[e.key];
       if (!fn) return;
       e.preventDefault();

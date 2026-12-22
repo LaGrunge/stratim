@@ -25,7 +25,8 @@
 // POST /__fixture/reset starts again; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
-// access) until a reset. whoami tells a CSRF token, as for a session cookie:
+// access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
+// pull requests (200 in all) until a reset. whoami tells a CSRF token, as for a session cookie:
 // a POST without it is refused (403).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -49,7 +50,7 @@ import {
   SHAPES,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
-import { headList, pullDetail, pullList } from './pulls.ts';
+import { headList, pullDetail, pullList, setCrowd } from './pulls.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TICK = Number(process.env.LIVE_TICK_MS ?? 400);
@@ -79,6 +80,7 @@ function init() {
   pipelines.clear();
   restarts.clear();
   deny = false;
+  setCrowd(0);
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
   for (const l of LIGHTS) pipelines.set(l.id, buildLight(l, now));
   pipelines.set(ERRORED_ID, buildErrored(now));
@@ -883,6 +885,11 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/deny' && req.method === 'POST') {
     deny = u.searchParams.get('on') !== '0';
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/pulls' && req.method === 'POST') {
+    setCrowd(Number(u.searchParams.get('crowd') ?? 190));
     res.writeHead(204).end();
     return;
   }

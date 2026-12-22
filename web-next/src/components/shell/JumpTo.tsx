@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
-import { NAV } from './Shell';
+import { BUILT, NAV, type BuiltPath } from './Shell';
 import { useScope } from '../../lib/scope';
 import { repoTag } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
@@ -44,11 +44,11 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
     const all: Entry[] = NAV.map((n) => ({
       key: n.to,
       label: n.label,
-      hint: n.to === '/pipelines' ? 'screen' : 'screen · later step',
+      hint: BUILT.has(n.to) ? 'screen' : 'screen · later step',
       icon: n.icon,
       go: () =>
-        n.to === '/pipelines'
-          ? void navigate({ to: '/pipelines' })
+        BUILT.has(n.to)
+          ? void navigate({ to: n.to as BuiltPath })
           : void navigate({ to: '/$section', params: { section: n.to.slice(1) } }),
     }));
     for (const r of scope)

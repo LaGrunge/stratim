@@ -408,6 +408,83 @@ test.describe('pipelines list', () => {
   });
 });
 
+test.describe('200 pull requests', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post('/__fixture/pulls?crowd=190');
+  });
+
+  test('one request before content', async ({ page }) => {
+    await page.goto('/pulls');
+    const content = await markAt(page, 'pulls:content');
+    const commit = await markAt(page, 'pulls:commit');
+    const api = await page.evaluate(
+      (at) =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.includes('/api/') && e.startTime < at)
+          .map((e) => new URL(e.name).pathname + new URL(e.name).search),
+      commit,
+    );
+    report('pulls-content-painted', content, 1500);
+    report('pulls-requests-before-content', api.length, 2, '');
+    console.log('  requests:', api.join(', '));
+    expect(api).toContain('/api/v2/pulls');
+    expect(api.length).toBeLessThanOrEqual(2);
+    expect(content).toBeLessThan(1500);
+    await expect(page.locator('[data-tab="all"] .c')).toHaveText('200');
+  });
+
+  test('the list scrolls at 60 fps, no long tasks', async ({ page }) => {
+    await page.goto('/pulls');
+    await markAt(page, 'pulls:content');
+    await page.locator('.rail nav .n.mine').waitFor();
+    await page.waitForTimeout(500);
+    const list = page.getByTestId('pulls-scroll');
+    await list.hover();
+    let maxTop = 0;
+    const r = await frames(page, async () => {
+      for (let i = 0; i < 60; i++) {
+        await page.mouse.wheel(0, i < 30 ? 120 : -120);
+        await page.waitForTimeout(16);
+        if (i === 29) maxTop = await list.evaluate((el) => el.scrollTop);
+      }
+      await page.waitForTimeout(200);
+    });
+    report('pulls-scroll-fps', r.fps, 60, 'fps', 55);
+    report('pulls-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
+    report('pulls-scroll-long-tasks', r.longTasks, 0, '');
+    console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'scrolled to', maxTop);
+    expect(maxTop).toBeGreaterThan(1000);
+    expect(r.fps).toBeGreaterThanOrEqual(55);
+    expect(r.p95).toBeLessThanOrEqual(20);
+    expect(r.longTasks).toBe(0);
+  });
+
+  test('a tab filters them ≤ 100 ms', async ({ page }) => {
+    await page.goto('/pulls');
+    await markAt(page, 'pulls:content');
+    await page.locator('.rail nav .n.mine').waitFor();
+    await page.waitForTimeout(500);
+    const took = await page.evaluate(
+      () =>
+        new Promise<number>((done) => {
+          const tab = document.querySelector<HTMLElement>('[data-tab="stopped"]')!;
+          const start = performance.now();
+          const look = () => {
+            const rows = document.querySelectorAll('.pulls .it');
+            const other = document.querySelector('.pulls .it .rw > .g:not(.g-killed)');
+            if (rows.length && !other) setTimeout(() => done(performance.now() - start), 0);
+            else requestAnimationFrame(look);
+          };
+          tab.click();
+          requestAnimationFrame(look);
+        }),
+    );
+    report('pulls-filter', took, 100, 'ms', GATE_AT_4X);
+    expect(took).toBeLessThanOrEqual(100);
+  });
+});
+
 test.describe('keyboard', () => {
   const open = async (page: Page) => {
     await page.goto(`${P4518}?step=${BIG_STEP}`);

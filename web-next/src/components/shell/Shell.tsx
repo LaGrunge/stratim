@@ -48,7 +48,8 @@ export const NAV: NavItem[] = [
 ];
 
 /** The screens built so far, by their own routes; the others through /$section. */
-const BUILT = new Set(['/', '/main', '/pipelines']);
+export const BUILT: ReadonlySet<string> = new Set(['/', '/pulls', '/main', '/pipelines']);
+export type BuiltPath = '/' | '/pulls' | '/main' | '/pipelines';
 
 /** A link to a screen. */
 export function NavLink({
@@ -70,7 +71,7 @@ export function NavLink({
   const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick, title };
   if (BUILT.has(item.to))
     return (
-      <Link to={item.to as '/' | '/main' | '/pipelines'} {...common}>
+      <Link to={item.to as BuiltPath} {...common}>
         {children}
       </Link>
     );
@@ -148,6 +149,11 @@ export function Shell({ children }: { children: ReactNode }) {
               {n.to === '/' && counts.moves > 0 && (
                 <span className="n mine" title="Moves that are yours: fix CI, rerun CI">
                   {counts.moves}
+                </span>
+              )}
+              {n.to === '/pulls' && counts.open > 0 && (
+                <span className="n" title="Open pull requests, everybody's">
+                  {counts.open}
                 </span>
               )}
               {n.to === '/main' && counts.red > 0 && (
