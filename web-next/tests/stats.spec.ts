@@ -1,0 +1,132 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Stats against the fixture server: the answer and its days, a workflow
+// opened, the cuts and the menus in the URL, the keyboard, a history that is
+// still counted, and that no event of a pipeline has the numbers read again.
+import { test, expect, type Page } from '@playwright/test';
+
+const COL = 'mariadb-corporation/mariadb-columnstore-engine';
+const ROW = '2/rocky9-arm64';
+
+const row = (page: Page, key: string) => page.locator(`[data-row="${key}"]`);
+const mode = (page: Page, m: string) => page.request.post('/__fixture/stats?mode=' + m);
+/** The reads of the statistics so far. */
+const reads = (page: Page) =>
+  page.evaluate(
+    () => performance.getEntriesByType('resource').filter((e) => /\/api\/v2\/stats(\?|$)/.test(e.name)).length,
+  );
+
+test.beforeEach(async ({ page }) => {
+  await page.request.post('/__fixture/reset');
+});
+
+test('the rail leads to it; a week, what it is made of, and the steps of a workflow', async ({ page }) => {
+  await page.goto('/pipelines');
+  await page.locator('.rail nav').getByRole('link', { name: 'Stats' }).click();
+  await expect(page).toHaveURL(/\/stats$/);
+  await expect(page.getByTestId('answer')).toHaveText(/^of agent time in 7 days/);
+  await expect(page.locator('g.dy')).toHaveCount(28);
+  const steps = page.waitForRequest((r) => r.url().includes('/api/v2/stats/steps'));
+  await row(page, ROW).click();
+  expect(new URL((await steps).url()).searchParams.get('workflow')).toBe('rocky9-arm64');
+  await expect(page.getByTestId('steps')).toContainText('mtr: columnstore/devregression');
+  await expect(page).toHaveURL(/open=2\/rocky9-arm64/);
+  await expect(page.locator('.lg')).toContainText('rocky9-arm64');
+  await page.getByRole('button', { name: /shorter steps/ }).click();
+  await expect(page.getByTestId('steps')).toContainText('publish-logs');
+  await page.getByRole('button', { name: 'Show everything' }).click();
+  await expect(page.getByTestId('steps')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/stats$/);
+});
+
+test('the cuts, the period and the repositories live in the URL', async ({ page }) => {
+  await page.goto('/stats');
+  await page.getByRole('radio', { name: 'Superseded' }).click();
+  await page.getByRole('radio', { name: 'Event' }).click();
+  await expect(row(page, 'pull_request')).toBeVisible();
+  await expect(row(page, 'cron')).toHaveCount(0);
+  await page.locator('[data-filter=last]').click();
+  await page.getByRole('menuitemradio', { name: /84 days/ }).click();
+  await expect(page.locator('g.dy')).toHaveCount(84);
+  await page.locator('[data-filter=repo]').click();
+  await page.getByRole('menuitemcheckbox', { name: COL }).click();
+  await expect(page.locator('[data-filter=repo]')).toContainText('col');
+  await expect(page.locator('[data-measure=verdict] .ml')).toHaveCount(1);
+  const u = new URL(page.url());
+  expect(Object.fromEntries(u.searchParams)).toEqual({ days: '84', repo: COL, by: 'event', mode: 'superseded' });
+  await page.reload();
+  await expect(page.locator('g.dy')).toHaveCount(84);
+  await expect(row(page, 'pull_request')).toBeVisible();
+});
+
+test('j and k move over the rows, Enter opens and closes one', async ({ page }) => {
+  await page.goto('/stats');
+  await page.getByTestId('where').waitFor();
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await expect(page.locator('[data-row]').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('steps')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('steps')).toHaveCount(0);
+});
+
+test('a hint opens and closes; a measure opens its table; a day tells its numbers', async ({ page }) => {
+  await page.goto('/stats');
+  await page.locator('[data-how=verdict]').click();
+  await expect(page.getByRole('note')).toContainText('restarts are not counted');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('note')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Details of Push → verdict' }).click();
+  await expect(page.locator('[data-measure=verdict] table a').first()).toHaveAttribute('href', /\/p\/\d+$/);
+  await page.locator('g.dy').nth(26).hover();
+  await expect(page.locator('.st-tip')).toContainText(/Agent time[\d.]+[hm]/);
+});
+
+test('events of pipelines do not have it read again', async ({ page }) => {
+  await page.goto('/stats');
+  await expect(page.getByTestId('live')).toHaveClass(/\blive live\b/);
+  await page.request.post('/__fixture/create?repo=LaGrunge/stratim');
+  await page.waitForTimeout(3500);
+  expect(await reads(page)).toBe(1);
+});
+
+test('a history still being counted: no whole week is made of a part', async ({ page }) => {
+  await mode(page, 'days');
+  await page.goto('/stats');
+  await expect(page.getByTestId('answer')).toHaveText('of agent time in the 3 days counted so far');
+  await expect(page.getByTestId('stats-gap')).toContainText('still being counted');
+  await expect(page.locator('main')).not.toContainText(/slower|faster|than the week before/);
+  // and the page follows the count by itself
+  await mode(page, 'whole');
+  await expect(page.getByTestId('answer')).toContainText('the week before', { timeout: 25_000 });
+  await expect(page.getByTestId('stats-gap')).toHaveCount(0);
+});
+
+test('nothing counted, nothing ran, and a read that failed and is tried again', async ({ page }) => {
+  await mode(page, 'none');
+  await page.goto('/stats');
+  await expect(page.getByTestId('stats-counting')).toBeVisible();
+  await mode(page, 'empty');
+  await page.goto('/stats?days=14');
+  await expect(page.getByTestId('stats-empty')).toContainText('these 14 days');
+  await mode(page, 'error');
+  await page.goto('/stats?days=56');
+  await expect(page.getByTestId('stats-error')).toContainText('the store does not answer');
+  await mode(page, 'whole');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('g.dy')).toHaveCount(56);
+});

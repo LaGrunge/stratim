@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // A typed client of API v2 and the TanStack Query keys and options built on it.
-import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
+import { stillCounting } from '../model/statsQuery';
 import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
@@ -34,6 +35,7 @@ import type {
   RestartRequest,
   Whoami,
 } from './types';
+import type { StatsReport, StatsSteps } from './generated';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -133,6 +135,12 @@ export interface PullsQuery {
   author?: string;
 }
 
+/** The query of GET /api/v2/stats: no repo is the server's default, the user's own. */
+export interface StatsQuery {
+  repo: readonly string[];
+  days: number;
+}
+
 /** Pipelines a page of the list asks for. */
 export const LIST_PAGE = 40;
 
@@ -141,6 +149,16 @@ const WARMING_MS = 1000;
 
 /** How often a restart is read again while a workflow it took over runs. */
 const TAKEN_OVER_MS = 10_000;
+
+/**
+ * The statistics are of whole days up to yesterday: read again once an hour,
+ * for the new day and what ended late, and sooner only while the server still
+ * counts the days from before it began to.
+ */
+const STATS_MS = 3600_000;
+const STATS_COUNTING_MS = 15_000;
+const statsHold = (q: { state: { data?: StatsReport | StatsSteps } }) =>
+  stillCounting(q.state.data) ? STATS_COUNTING_MS : STATS_MS;
 
 const awaitsOthers = (p?: PipelineSummary) =>
   !!p?.reused?.some((r) => r.status === 'running' || r.status === 'pending');
@@ -190,6 +208,11 @@ export const api = {
     get<PullDetail>(`api/v2/pulls/${repo.split('/').map(encodeURIComponent).join('/')}/${number}`, signal),
   /** The default branches and the crons of the repositories, with their last runs. */
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
+  /** What the pipelines of the repositories took, by whole days up to yesterday. */
+  stats: (query: StatsQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
+  /** The same of the steps of a workflow; repo is an id or a full name. */
+  statsSteps: (repo: number, workflow: string, days: number, signal?: AbortSignal) =>
+    get<StatsSteps>('api/v2/stats/steps' + qs({ repo, workflow, days }), signal),
   /** 201: the new pipeline's summary. */
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
@@ -264,6 +287,8 @@ export const keys = {
   pull: (repo: string, number: number) => ['pull', repo, number] as const,
   allHeads: ['heads'] as const,
   heads: (repo: readonly string[]) => ['heads', repo] as const,
+  stats: (query: StatsQuery) => ['stats', query] as const,
+  statsSteps: (repo: number, workflow: string, days: number) => ['stats-steps', repo, workflow, days] as const,
 };
 
 /**
@@ -374,6 +399,22 @@ export const q = {
       queryKey: keys.heads(repo),
       queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
       staleTime: 60_000,
+    }),
+  stats: (query: StatsQuery) =>
+    queryOptions({
+      queryKey: keys.stats(query),
+      queryFn: ({ signal }) => api.stats(query, signal),
+      staleTime: statsHold,
+      refetchInterval: statsHold,
+      // another period or other repositories: the page stands as it was until they are in
+      placeholderData: keepPreviousData,
+    }),
+  statsSteps: (repo: number, workflow: string, days: number) =>
+    queryOptions({
+      queryKey: keys.statsSteps(repo, workflow, days),
+      queryFn: ({ signal }) => api.statsSteps(repo, workflow, days, signal),
+      staleTime: statsHold,
+      refetchInterval: statsHold,
     }),
   /** A page of the log: final once the step ended; a running step's last page still grows. */
   logPage: (stepId: number, page: number, running = false) =>

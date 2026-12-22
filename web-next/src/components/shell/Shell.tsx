@@ -48,7 +48,7 @@ export const NAV: NavItem[] = [
 ];
 
 /** The screens built so far, by their own routes; the others through /$section. */
-const BUILT = new Set(['/', '/main', '/pipelines']);
+const BUILT = new Set(['/', '/main', '/pipelines', '/stats']);
 
 /** A link to a screen. */
 export function NavLink({
@@ -70,7 +70,7 @@ export function NavLink({
   const common = { className: cls, 'aria-current': on ? ('page' as const) : undefined, onClick, title };
   if (BUILT.has(item.to))
     return (
-      <Link to={item.to as '/' | '/main' | '/pipelines'} {...common}>
+      <Link to={item.to as '/' | '/main' | '/pipelines' | '/stats'} {...common}>
         {children}
       </Link>
     );

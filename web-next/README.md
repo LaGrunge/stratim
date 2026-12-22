@@ -60,6 +60,18 @@ then that pipeline alone is read again by `repo` + `number`, batched, at most on
 reopened with `focus_pipeline` when a pipeline page opens, from the older of its cursor and the
 summary's, so that the page gets its pipeline's events at debug. Going back to the list keeps it.
 
+## Stats
+
+`/stats?days=14|28|56|84&repo=a/b,c/d&by=event|arch&mode=superseded&open=KEY` (none: 28 days, the
+repositories in scope, by workflow, all agent time, no row open): what the pipelines took, from one
+answer of `GET /api/v2/stats`; a workflow opened reads `GET /api/v2/stats/steps`. The numbers are of
+whole UTC days up to yesterday, so no event has them read again: once an hour, and every 15 seconds
+while the server still counts the days from before it began to (`counted_since`). A day or a week
+that is not counted in full is said so, and never compared. All that knows the shape of the answers
+is `readStats` and `readSteps` (`src/lib/model/stats.ts`); what each measure counts is told by the
+hints of `src/components/stats/How.tsx`, which must say what `server/stats` does. Keys: `j`/`k`,
+`Enter`. The fixtures' counts: `POST /__fixture/stats?mode=days|week|none|empty|error` until a reset.
+
 ## The pipeline page
 
 `/r/{owner}/{repo}/p/{number}`, three levels of disclosure: the overview (header, step bar, the
