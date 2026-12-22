@@ -158,8 +158,26 @@ func (s storage) PullsBasePushed(repo *model.Repo, branch string, at int64) (int
 	err := retryWrite(func() error {
 		n = 0
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) (err error) {
+			// a database may find Main for main
+			var into []struct {
+				ID      int64  `xorm:"'id'"`
+				BaseRef string `xorm:"'base_ref'"`
+			}
+			if err := sess.Table("pulls").Cols("id", "base_ref").
+				Where("repo_id = ? AND state = ? AND base_ref = ?", repo.ID, model.PullOpen, branch).Find(&into); err != nil {
+				return lockErr(err)
+			}
+			ids := make([]int64, 0, len(into))
+			for _, p := range into {
+				if p.BaseRef == branch {
+					ids = append(ids, p.ID)
+				}
+			}
+			if len(ids) == 0 {
+				return nil
+			}
 			// those unknown too: what the forge tells of them may be of before
-			n, err = sess.Table("pulls").Where("repo_id = ? AND state = ? AND base_ref = ?", repo.ID, model.PullOpen, branch).
+			n, err = sess.Table("pulls").In("id", ids).And("state = ?", model.PullOpen).
 				Incr("rev").
 				Update(map[string]any{"mergeable": model.PullMergeableUnknown, "merge_state": model.PullMergeStateUnknown, "merge_reset_at": at})
 			return lockErr(err)

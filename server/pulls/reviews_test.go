@@ -47,8 +47,9 @@ type reviewForge struct {
 	// merges
 	read   [][]int64
 	merges int
-	// onRead is called before snapshots are told
-	onRead func()
+	// onRead is called before snapshots are told, onMerges once what merges is
+	onRead   func()
+	onMerges func()
 	// hooks are the calls for the events of the webhook, hookErr what they give
 	hooks   int
 	hookErr error
@@ -87,6 +88,9 @@ func (f *reviewForge) PullMerges(context.Context, *model.User, *model.Repo) ([]f
 	var told []forge_types.PullMergeOf
 	for n, s := range f.snapshots {
 		told = append(told, forge_types.PullMergeOf{Number: n, HeadSHA: s.HeadSHA, PullMerge: s.PullMerge})
+	}
+	if f.onMerges != nil {
+		f.onMerges()
 	}
 	return told, f.budget, f.err
 }
@@ -289,6 +293,35 @@ func TestMergeableRightAfterPush(t *testing.T) {
 	assert.True(t, mergeable(row, &gone, at.Add(time.Minute), at.Add(time.Minute)))
 	assert.EqualValues(t, 1060, row.BaseGoneSince)
 	assert.False(t, mergeable(row, &gone, at.Add(time.Hour), at.Add(time.Hour)))
+}
+
+// TestMergeOfBeforeBasePush: what the forge was asked before a push to the base
+// and told long after it does not tell whether one merges; asked since, it does.
+func TestMergeOfBeforeBasePush(t *testing.T) {
+	merge := func(row *model.Pull) []any { return []any{row.Mergeable, row.MergeState} }
+	unknown := []any{model.PullMergeableUnknown, model.PullMergeStateUnknown}
+	fx, f := newReviewFixture(t)
+	s := f.told(1, 1000)
+	fx.read(t)
+	push := func() {
+		fx.at = fx.at.Add(time.Second)
+		fx.BasePushed(fx.repo, "main")
+		fx.at = fx.at.Add(2 * mergeSettle)
+	}
+	var seen []any
+	f.onRead = push
+	f.onMerges = func() { seen = merge(fx.pull(t, 1)) }
+	fx.after(t, 0)
+	assert.Equal(t, unknown, seen, "after the snapshot")
+	assert.Equal(t, []any{model.PullMergeableYes, model.PullMergeStateReady}, merge(fx.pull(t, 1)), "asked since")
+
+	s.PullMerge = forge_types.PullMerge{Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts}
+	f.onRead, f.onMerges = nil, push
+	fx.after(t, mergesEvery)
+	assert.Equal(t, unknown, merge(fx.pull(t, 1)), "after the read of all that merge")
+	f.onMerges = nil
+	fx.after(t, askRetry)
+	assert.Equal(t, []any{model.PullMergeableNo, model.PullMergeStateConflicts}, merge(fx.pull(t, 1)))
 }
 
 // TestReviewLimits: reads that only make sure stop well before the limit of the

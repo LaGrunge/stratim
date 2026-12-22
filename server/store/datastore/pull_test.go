@@ -704,6 +704,7 @@ func TestPullsBasePushed(t *testing.T) {
 			{State: model.PullOpen, BaseRef: "next", Mergeable: model.PullMergeableYes},
 			{State: model.PullMerged, BaseRef: "main", Mergeable: model.PullMergeableYes},
 			{State: model.PullOpen, BaseRef: "main"},
+			{State: model.PullOpen, BaseRef: "Main", Mergeable: model.PullMergeableYes},
 		} {
 			row.Number = int64(number + 1)
 			_, err := savePull(store, r, &row, 0)
@@ -714,7 +715,7 @@ func TestPullsBasePushed(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, n)
 	revs := func(r *model.Repo) (revs []int64, known []bool) {
-		for number := range int64(4) {
+		for number := range int64(5) {
 			row, err := store.PullFind(r.ID, number+1)
 			require.NoError(t, err)
 			revs, known = append(revs, row.Rev), append(known, row.Mergeable != model.PullMergeableUnknown || row.MergeState != model.PullMergeStateUnknown)
@@ -722,13 +723,13 @@ func TestPullsBasePushed(t *testing.T) {
 		return revs, known
 	}
 	got, known := revs(repo)
-	assert.Equal(t, []int64{2, 1, 1, 2}, got)
-	assert.Equal(t, []bool{false, true, true, false}, known)
+	assert.Equal(t, []int64{2, 1, 1, 2, 1}, got)
+	assert.Equal(t, []bool{false, true, true, false, true}, known)
 	row, err := store.PullFind(repo.ID, 4)
 	require.NoError(t, err)
 	assert.EqualValues(t, 77, row.MergeResetAt, "unknown before, and since then again")
 	got, _ = revs(other)
-	assert.Equal(t, []int64{1, 1, 1, 1}, got)
+	assert.Equal(t, []int64{1, 1, 1, 1, 1}, got)
 }
 
 // TestPullDeleteAfterCI: a pull request the forge does not tell of any more is
