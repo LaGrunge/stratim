@@ -143,7 +143,7 @@ func TestBackfillStopsWithTheStore(t *testing.T) {
 			s := &fakeStore{created: []int64{noon, noon, noon}}
 			broken := true
 			b, done := newBackfill(s, func(id int64) error {
-				if id == 2 && broken {
+				if id == 1 && broken {
 					return fail(s, stop)
 				}
 				return nil
@@ -154,7 +154,7 @@ func TestBackfillStopsWithTheStore(t *testing.T) {
 
 			broken, s.away = false, nil
 			require.NoError(t, b.run(context.WithoutCancel(ctx), jobs.Job{}))
-			assert.Contains(t, *done, int64(2))
+			assert.Contains(t, *done, int64(1), "the last of its batch")
 		})
 	}
 }
