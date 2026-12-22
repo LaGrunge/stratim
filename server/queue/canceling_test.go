@@ -379,12 +379,12 @@ func endingAttempt(t *testing.T) (q *fifo, settled chan *model.Task, release cha
 func TestFifoGoesOnWhileAttemptEnds(t *testing.T) {
 	q, _, release := endingAttempt(t)
 	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{{ID: "2", Attempt: 1}}))
+	// a poll that left late does not put it back: that is the attempt's end's
+	q.putBack(q.Info(t.Context()).Running[0])
+	assert.Len(t, q.Info(t.Context()).Running, 1)
 	got, err := q.Poll(t.Context(), 2, false, filterFnTrue)
 	require.NoError(t, err)
 	assert.Equal(t, "2", got.ID)
-	// a poll that left late does not put it back: that is the attempt's end's
-	q.putBack("1")
-	assert.Len(t, q.Info(t.Context()).Running, 2)
 	// moved to the top meanwhile, it stays there
 	var last int64
 	stop, boosted := make(chan struct{}), make(chan struct{})
@@ -430,6 +430,26 @@ func TestFifoCanceledWhileAttemptEnds(t *testing.T) {
 	info := q.Info(t.Context())
 	assert.Empty(t, info.Running)
 	assert.Empty(t, info.Pending)
+}
+
+// A poll that hung since an attempt before does not take the task from the
+// agent of the one that runs now.
+func TestFifoPutBackOfEarlierAttempt(t *testing.T) {
+	ctx, _, q := setupTestQueue(t)
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{{ID: "1", Attempt: 1}}))
+	first, err := q.Poll(ctx, 1, false, filterFnTrue)
+	require.NoError(t, err)
+	q.Lock()
+	q.running["1"].deadline = time.Time{}
+	q.Unlock()
+	second, err := q.Poll(ctx, 2, false, filterFnTrue)
+	require.NoError(t, err)
+	require.Equal(t, 2, second.Attempt)
+
+	q.putBack(first)
+	assert.Equal(t, []*model.Task{second}, q.Info(ctx).Running)
+	q.putBack(second)
+	assert.Empty(t, q.Info(ctx).Running)
 }
 
 // A workflow that lost its agents too often is settled, not run again, and

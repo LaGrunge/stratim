@@ -259,7 +259,11 @@ func (q *persistentQueue) settled(task *model.Task) {
 		return
 	}
 	q.deleteTask(task.ID)
-	if err := q.Queue.Done(context.Background(), task.ID, workflow.State); err != nil && !errors.Is(err, ErrNotFound) {
+	holder, ok := q.leaseHolder()
+	if !ok {
+		return
+	}
+	if err := holder.release(task.ID, workflow.State); err != nil && !errors.Is(err, ErrNotFound) {
 		log.Error().Err(err).Str("task_id", task.ID).Msg("cannot release a settled workflow from the queue")
 	}
 }

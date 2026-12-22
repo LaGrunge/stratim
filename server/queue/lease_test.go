@@ -391,6 +391,43 @@ func TestLeaseLastAttemptOfDeletedWorkflow(t *testing.T) {
 	assert.Empty(t, storedAgents(t, s))
 }
 
+// An agent that comes back while its last attempt is settled is told to stop,
+// and the workflow's dependents get the state it was settled with.
+func TestLeaseExtendedWhileSettled(t *testing.T) {
+	s := newSQLiteStore(t)
+	require.NoError(t, s.CreateRepo(&model.Repo{ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r"}))
+	require.NoError(t, s.CreatePipeline(&model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning}))
+	task, gate := createDepAndGate(t, s, []string{string(model.StatusFailure)})
+	task.Lost = model.MaxAttemptsLost - 1
+	ctx, q, _ := startServerQueue(t, s, 500*time.Millisecond)
+	settling, release := make(chan struct{}), make(chan struct{})
+	q.SetCanceledExpiredHandler(func(lost *model.Task) {
+		settling <- struct{}{}
+		<-release
+		setWorkflowState(t, s, lost.ID, model.StatusFailure)
+	})
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task, gate}))
+	got := pollOne(ctx, q, 7, 5*time.Second)
+	require.NotNil(t, got)
+	holder := holderOf(ctx, q, got.ID)
+	waited := make(chan error, 1)
+	go func() { waited <- q.Wait(ctx, holder, got.ID) }()
+
+	<-settling
+	require.NoError(t, q.Extend(ctx, holder, got.ID))
+	close(release)
+	select {
+	case err := <-waited:
+		require.ErrorIs(t, err, ErrCancel)
+	case <-time.After(5 * time.Second):
+		t.Fatal("not told")
+	}
+	next := pollOne(ctx, q, 8, 5*time.Second)
+	require.NotNil(t, next)
+	assert.Equal(t, gate.ID, next.ID)
+	assert.Equal(t, model.StatusFailure, next.DepStatus[got.ID])
+}
+
 // A task whose agent cannot be stored is not handed out, and is put back at
 // once, not after its lease: the next poll gets it.
 func TestLeasePollPutsBackUnstoredTask(t *testing.T) {

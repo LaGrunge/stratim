@@ -248,7 +248,7 @@ func (q *persistentQueue) Poll(c context.Context, agentID int64, namesAttempt bo
 		case lookupErr != nil:
 			// Cannot tell: not handed out this time, but put back for a later
 			// poll; the agent polls on.
-			q.putBack(task.ID)
+			q.putBack(task)
 			log.Error().Err(lookupErr).Msgf("pull queue item: %s: cannot load pipeline %d, retried later", task.ID, task.PipelineID)
 			return nil, nil
 		case ended:
@@ -298,7 +298,7 @@ func (q *persistentQueue) handOut(c context.Context, task *model.Task, agentID i
 		// again while its agent runs it. It is put back at once, for a
 		// later poll; if the queue cannot, its lease expires and does.
 		logger.Error().Err(err).Msg("pull queue item: cannot store its agent, retried later")
-		q.putBack(task.ID)
+		q.putBack(task)
 	case !won && !q.dropStale(c, task):
 		// stored as given out already, the answer to an earlier write lost: its
 		// lease expires, and the end of its attempt tells what is stored
@@ -308,9 +308,9 @@ func (q *persistentQueue) handOut(c context.Context, task *model.Task, agentID i
 }
 
 // putBack puts back a task polled that its agent does not get.
-func (q *persistentQueue) putBack(id string) {
+func (q *persistentQueue) putBack(polled *model.Task) {
 	if holder, ok := q.Queue.(*fifo); ok {
-		holder.putBack(id)
+		holder.putBack(polled)
 	}
 }
 

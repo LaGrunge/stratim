@@ -54,9 +54,6 @@ type entry struct {
 	// ending is set while the end of its attempt is stored, its lease expired:
 	// it stays running until that is known.
 	ending bool
-	// lost is set once its agent is taken for gone for good: it is settled. An
-	// extension of its lease clears it.
-	lost bool
 }
 
 // runningTask is a task handed out to an agent before the queue was
@@ -213,20 +210,40 @@ func (q *fifo) restoreRunning(tasks []runningTask) {
 	q.dirty = true
 }
 
-// putBack puts a task running back to pending, at the head, as if its
+// putBack puts the task polled back to pending, at the head, as if its
 // lease expired: one handed out to no agent after all. A canceled one, one
-// whose attempt is ending, or one not running, is left as it is.
-func (q *fifo) putBack(id string) {
+// whose attempt is ending, or one not running, a later attempt maybe in its
+// place, is left as it is.
+func (q *fifo) putBack(polled *model.Task) {
 	q.Lock()
 	defer q.Unlock()
-	taskEntry, ok := q.running[id]
-	if !ok || taskEntry.canceling || taskEntry.ending {
+	taskEntry, ok := q.running[polled.ID]
+	if !ok || taskEntry.item != polled || taskEntry.canceling || taskEntry.ending {
 		return
 	}
 	// not the task itself, which who polled it may read still
-	task := *taskEntry.item
+	task := *polled
 	task.AgentID, task.NamesAttempt = 0, false
 	q.requeue(taskEntry, &task)
+}
+
+// release takes a task the server settled, with the state its workflow ended
+// with, from the queue: the tasks depending on it get the state, and its
+// agent, if it is there after all, is told to stop.
+func (q *fifo) release(id string, state model.StatusValue) error {
+	q.Lock()
+	taskEntry, ok := q.running[id]
+	if !ok || taskEntry.canceling {
+		q.Unlock()
+		return q.Done(q.ctx, id, state) // told canceled already
+	}
+	defer q.Unlock()
+	taskEntry.error = NewErrExternal(ErrCancel)
+	close(taskEntry.done)
+	delete(q.running, id)
+	q.dirty = true
+	q.updateDepStatusInQueue(id, depStatus(taskEntry.item, state))
+	return nil
 }
 
 // requeue puts next, the task of the entry to run again, at the head of the
@@ -263,7 +280,7 @@ func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter 
 			select {
 			case t := <-w.channel:
 				// given to it as it left: it never had it
-				q.putBack(t.ID)
+				q.putBack(t)
 			default:
 			}
 			return nil, ctx.Err()
@@ -383,10 +400,6 @@ func (q *fifo) finished(ids []string, exitStatus model.StatusValue, err error, e
 			canceling = append(canceling, id)
 		default:
 			taskEntry.error = err
-			if taskEntry.lost {
-				// ended by the server: its agent, there after all, stops
-				taskEntry.error = NewErrExternal(ErrCancel)
-			}
 			close(taskEntry.done)
 			delete(q.running, id)
 		}
@@ -498,7 +511,6 @@ func (q *fifo) extend(holder Holder, taskID string, finalizeDeadline time.Time) 
 	}
 
 	state.deadline = time.Now().Add(q.extension)
-	state.lost = false
 	return nil
 }
 
@@ -872,7 +884,6 @@ func (q *fifo) resubmitExpiredPipelines() (canceledExpired []*model.Task) {
 			// expires again
 			logger.Warn().Msg("queue: task expired, its agent is gone: not run again")
 			taskState.deadline = now.Add(q.extension)
-			taskState.lost = true
 			canceledExpired = append(canceledExpired, taskState.item)
 		case q.endAttempt == nil:
 			logger.Info().Msg("queue: resubmitting expired task")

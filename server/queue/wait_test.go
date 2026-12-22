@@ -186,7 +186,7 @@ func TestQueueWaitAgainWhenPutBack(t *testing.T) {
 	before := queueWaitTotals()
 
 	// handed to no agent after all: queued again, and waits again
-	q.putBack(task.ID)
+	q.putBack(task)
 	require.Eventually(t, func() bool {
 		q.Lock()
 		defer q.Unlock()
