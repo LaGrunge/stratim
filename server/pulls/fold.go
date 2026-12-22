@@ -89,7 +89,11 @@ type Comment struct {
 // Thread is a thread of such comments.
 type Thread struct {
 	Resolved bool
-	Comments []Comment
+	// ResolvedBy resolved it, at ResolvedAt; 0 when that is not known. The
+	// author resolving it answers who wrote in it.
+	ResolvedBy string
+	ResolvedAt int64
+	Comments   []Comment
 }
 
 // last is the last comment of a person, false without one.
@@ -262,11 +266,14 @@ func (ps participants) of(login string) *participant {
 	return ps[key]
 }
 
-// thread takes in a thread, and tells when the author last wrote in it. That
-// answers who wrote before; what others wrote since waits, unless the thread
+// thread takes in a thread, and tells when the author last wrote in it, or
+// resolved it. That answers who wrote before; what others wrote since waits, unless the thread
 // is resolved.
 func (ps participants) thread(t Thread, author string, now int64) (answered int64) {
 	comments := slices.Clone(t.Comments)
+	if t.Resolved && t.ResolvedAt != 0 && sameLogin(t.ResolvedBy, author) {
+		comments = append(comments, Comment{Author: User{Login: author}, At: t.ResolvedAt})
+	}
 	slices.SortStableFunc(comments, func(a, b Comment) int { return cmp.Compare(a.At, b.At) })
 	var spoke, waiting []Comment
 	for _, c := range comments {

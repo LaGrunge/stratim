@@ -22,8 +22,11 @@ type HookDelivery struct {
 	ID string
 	// GUID is the delivery's: the same in every attempt of it, sent with
 	// each.
-	GUID        string
-	Event       string
+	GUID  string
+	Event string
+	// Review tells it only told that the review of a pull request changed: what
+	// it is now is read of the forge, no need to have it delivered again.
+	Review      bool
 	DeliveredAt time.Time
 	// StatusCode is what the server answered, 0 if it did not.
 	StatusCode int

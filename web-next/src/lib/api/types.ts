@@ -249,12 +249,17 @@ export type Bucket = G.Bucket;
 /** G.WorkflowChip: a workflow of a PR's head pipeline, a check chip. */
 export type PullCheck = Req<Omit<G.WorkflowChip, 'status'>, 'name'> & { status: Status };
 
+/** G.PullReviewer: who was asked for a review or gave one; state is their verdict, none before it. */
+export type PullReviewer = Req<G.PullReviewer, 'login' | 'team' | 'requested'>;
+
 /** G.PullView: an open pull request with the pipeline of its head commit. */
 export type PullView = Req<
-  Omit<G.PullView, 'bucket' | 'head' | 'workflows'>,
+  Omit<G.PullView, 'bucket' | 'head' | 'workflows' | 'reviewers'>,
   'repo' | 'repo_id' | 'number' | 'title' | 'draft' | 'head_sha' | 'attempt'
 > & {
   bucket: Bucket | (string & {});
+  /** the worst verdict first; none told while reviews_read_at is not */
+  reviewers?: PullReviewer[];
   /** the newest pipeline of the PR on its head commit; none when the head has no run */
   head?: Pipeline | null;
   /** of head, worst first, max 12 */

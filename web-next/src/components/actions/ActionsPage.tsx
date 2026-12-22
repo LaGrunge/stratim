@@ -229,7 +229,10 @@ function Errors({ list }: { list: PullList | undefined }) {
   const reading = of('warming');
   const stale = of('stale');
   const inactive = of('inactive');
-  const down = errors.filter((e) => !['warming', 'stale', 'inactive'].includes(e.code)).map((e) => e.repo);
+  // no reviews are shown here
+  const down = errors
+    .filter((e) => !['warming', 'stale', 'inactive', 'reviews_stale'].includes(e.code))
+    .map((e) => e.repo);
   if (errors.length === 0) return null;
   return (
     <>

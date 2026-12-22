@@ -385,3 +385,23 @@ func TestResolvedThreadIsClosedWithoutAnswer(t *testing.T) {
 	assert.Zero(t, a.OpenThreads)
 	assert.Zero(t, a.Reviewers[0].UnansweredSince)
 }
+
+// TestAuthorResolves: an author who resolves a thread answers who wrote in it,
+// whoever else resolving it does not.
+func TestAuthorResolves(t *testing.T) {
+	t.Parallel()
+	r := Review{
+		Author: "author", Opened: now - 9*hour,
+		Events:  []Event{{Kind: EventReview, At: now - 3*hour, Actor: reviewer, State: model.PullReviewCommented}},
+		Threads: []Thread{{Resolved: true, ResolvedBy: "Author", ResolvedAt: now - hour, Comments: []Comment{{Author: reviewer, At: now - 3*hour}}}},
+	}
+	a, _ := fold(r)
+	assert.EqualValues(t, now-hour, a.Reviewers[0].AnsweredAt)
+	assert.EqualValues(t, now-hour, a.LastAuthor)
+	assert.Zero(t, a.OpenThreads)
+
+	r.Threads[0].ResolvedBy = "r1"
+	a, _ = fold(r)
+	assert.Zero(t, a.Reviewers[0].AnsweredAt)
+	assert.EqualValues(t, now-9*hour, a.LastAuthor)
+}

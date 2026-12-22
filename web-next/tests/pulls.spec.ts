@@ -457,9 +457,11 @@ test.describe('nothing to list', () => {
       l.errors = [
         { repo: COL, code: 'forge_unavailable' },
         { repo: 'LaGrunge/stratim', code: 'stale' },
+        { repo: 'LaGrunge/fork', code: 'reviews_stale' },
       ];
     });
     await open(page);
+    await expect(page.getByTestId('pulls-reviews-stale')).toContainText('The reviews of fork are as last read.');
     await expect(page.getByTestId('pulls-stale')).toContainText('stratim is as last read. GitHub has not answered');
     const down = page.getByTestId('pulls-down');
     await expect(down).toContainText('mariadb-columnstore-engine is not listed. The forge does not');
@@ -554,7 +556,7 @@ test('narrow screens: nothing is cut off, the author is a picture', async ({ pag
   const last = (await page.locator('[data-filter="into"]').boundingBox())!;
   expect(last.x + last.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
   await expect(rows(page).first().locator('.au .nm')).toBeHidden();
-  await expect(rows(page).first().locator('.au .av')).toBeVisible();
+  await expect(rows(page).first().locator('.au > .av')).toBeVisible();
 });
 
 test('the built styles keep the beat of a running glyph, and stop it when motion is reduced', async ({ page }) => {
@@ -564,6 +566,48 @@ test('the built styles keep the beat of a running glyph, and stop it when motion
   expect(await name()).toBe('beat');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await name()).toBe('none');
+});
+
+test('the marks of the forge: a conflict, the open threads and the reviewers, inside their cells at every width', async ({
+  page,
+}) => {
+  await answer(page, (list) => {
+    Object.assign(list.items[0]!, {
+      title: 'A title that is much longer than any row of the table '.repeat(4),
+      draft: true,
+      author: 'a-login-longer-than-its-column',
+      target_branch: 'release/a-long-name-of-a-branch-to-merge-into',
+      threads_open: 128,
+      conflict_since: '2026-12-01T09:00:00Z',
+      reviewers: ['anna', 'denis', 'carl', 'roman'].map((login, i) => ({
+        login,
+        team: false,
+        requested: i > 1,
+        state: ['changes_requested', 'approved'][i],
+      })),
+    });
+  });
+  for (const width of [1180, 1360, 1440, 1700, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page);
+    const row = rows(page).first();
+    await expect(row.locator('.bm')).toHaveText('conflict');
+    await expect(row.locator('.th')).toHaveText('128');
+    await expect(row.locator('.r1.fail')).toHaveAttribute('title', 'anna: requests changes');
+    await expect(row.locator('.r1.ok')).toHaveAttribute('title', 'denis: approved');
+    await expect(row.locator('.rr')).toHaveText('+2');
+    const outside = await page.locator('.pulls .rw').evaluateAll((all) =>
+      all.flatMap((rw) =>
+        [...rw.children].flatMap((cell) => {
+          const edge = cell.getBoundingClientRect().right + 0.5;
+          return [...cell.querySelectorAll('.bm, .th, .r1, .rr, .opt')]
+            .filter((mark) => mark.getBoundingClientRect().right > edge)
+            .map((mark) => mark.className);
+        }),
+      ),
+    );
+    expect(outside, `at ${width}`).toEqual([]);
+  }
 });
 
 test('a pull request that is merged leaves the list by its event, the list not read again', async ({ page }) => {

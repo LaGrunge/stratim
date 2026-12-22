@@ -388,6 +388,101 @@ func TestPullsV2PermissionTaken(t *testing.T) {
 	}
 }
 
+// TestPullsV2Reviews: the reviews of a pull request are told in the list and on
+// its page to who may read its repo only; when they were read alone is no
+// change, and nothing is told of those not read yet.
+func TestPullsV2Reviews(t *testing.T) {
+	env := newEventsV2Env(t)
+	now := time.Now().Unix()
+	reviewed := model.Pull{
+		Number: 3, State: model.PullOpen, Title: "Kept", ReviewOf: 5, ReviewReadAt: now - 60, OpenThreads: 2,
+		Mergeable: model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown, ConflictSince: 50,
+		Reviewers: []model.PullReviewer{
+			{Login: "o/team", Team: true, Requested: true},
+			{Login: "asked", Requested: true},
+			{Login: "asks", UnansweredSince: 4},
+			{Login: "approver", State: model.PullReviewApproved, StateAt: 60},
+			{Login: "objector", State: model.PullReviewChangesRequested, StateAt: 70, Requested: true},
+		},
+	}
+	env.keepPull(t, reviewed, now)
+	env.keepPull(t, model.Pull{Number: 4, State: model.PullOpen, Title: "Not read", BaseRef: "main"}, now)
+	// as of a forge that never tells whether one merges: a push makes that no news
+	reset, err := env.store.PullsBasePushed(env.mine, "main", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, reset)
+	env.withBoard(t)
+
+	pull := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3").Pull
+	assert.Equal(t, []view.PullReviewer{
+		{Login: "objector", State: "changes_requested", ReviewedAt: view.TimeAt(70), Requested: true},
+		{Login: "approver", State: "approved", ReviewedAt: view.TimeAt(60)},
+		{Login: "asked", Requested: true},
+		{Login: "o/team", Team: true, Requested: true},
+	}, pull.Reviewers)
+	require.NotNil(t, pull.ThreadsOpen)
+	assert.Equal(t, 2, *pull.ThreadsOpen)
+	assert.Equal(t, []string{"unknown", "unknown", view.TimeAt(50), view.TimeAt(now - 60)},
+		[]string{pull.Mergeable, pull.MergeState, pull.ConflictSince, pull.ReviewsReadAt})
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+	require.Len(t, list.Items, 2)
+	for _, p := range list.Items {
+		if p.Number == 4 {
+			assert.Zero(t, p.PullReviewView)
+		} else {
+			assert.Equal(t, pull.PullReviewView, p.PullReviewView)
+		}
+	}
+
+	raw := fetchJSON[struct {
+		Items []map[string]any `json:"items"`
+	}](t, env, "/api/v2/pulls")
+	for _, p := range raw.Items {
+		_, told := p["threads_open"]
+		assert.Equal(t, p["number"] == 3.0, told, "what is not known is not told to be none")
+		for _, field := range []string{"mergeable", "merge_state"} {
+			_, told := p[field]
+			assert.Equal(t, p["number"] == 3.0, told, field)
+		}
+	}
+
+	env.perm(t, env.mine, false)
+	assert.Empty(t, fetchJSON[view.PullList](t, env, "/api/v2/pulls").Items)
+	resp := env.fetch(t, "/api/v2/pulls/me/mine/3")
+	resp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
+// TestPullsV2ReviewsStale: a repo whose reviews the forge fails to tell for long
+// is told so, its pull requests still listed; whether one merges is told though
+// its reviews are not known.
+func TestPullsV2ReviewsStale(t *testing.T) {
+	env := newEventsV2Env(t)
+	now := time.Now().Unix()
+	env.keepPull(t, model.Pull{
+		Number: 3, State: model.PullOpen, Title: "Kept", ConflictSince: 50, BehindSince: 60,
+		Mergeable: model.PullMergeableNo, MergeState: model.PullMergeStateConflicts, SyncedAt: now,
+	}, now)
+	sync := &model.PullReviewSync{RepoID: env.mine.ID, Asks: 1, DueAt: now + 60, MergesAt: now, Error: "no", ErrorAt: now - 60}
+	require.NoError(t, env.store.PullReviewSyncSave(env.mine, sync, now))
+	env.withBoard(t)
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+	assert.Empty(t, list.Errors)
+	require.Len(t, list.Items, 1)
+	assert.Equal(t, view.PullReviewView{
+		Mergeable: "no", MergeState: "conflicts", ConflictSince: view.TimeAt(50), BehindSince: view.TimeAt(60),
+	}, list.Items[0].PullReviewView)
+
+	sync.ErrorAt = now - int64(pulls.StaleAfter/time.Second)
+	require.NoError(t, env.store.PullReviewSyncSave(env.mine, sync, now))
+	env.views.Board.Changed(env.mine.ID)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+		assert.Equal(c, []view.RepoError{{Repo: "me/mine", Code: "reviews_stale"}}, list.Errors)
+		assert.Len(c, list.Items, 1)
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
 func TestPullsV2OfTheUsersRepos(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.seedPulls(t)
