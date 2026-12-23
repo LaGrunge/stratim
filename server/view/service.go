@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -140,8 +141,9 @@ var (
 // Pipelines is a page of the pipelines of the repos the user may read.
 // Its reads are six at most for one repo: the repo, the user's permission,
 // the pipelines, their workflows, their steps and the causes of their
-// failed steps; each more repo adds three: the repo, the permission and its
-// pipelines. Pipeline ids grow across repos, so the page and its cursor are
+// failed steps; two more for pipelines with a workflow that did not pass; each
+// more repo adds four: the repo, the permission, its pipelines and the restarts
+// of them. Pipeline ids grow across repos, so the page and its cursor are
 // newest first across them.
 func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	find, err := q.find()
@@ -190,8 +192,11 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	}
 	in := pipelineInputs{now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
 	for _, p := range pipelines {
-		repo := repos[p.RepoID]
 		p.Workflows = trees[p.ID]
+	}
+	in.restarts = restartsOf(a.Store(), pipelines...)
+	for _, p := range pipelines {
+		repo := repos[p.RepoID]
 		in.links = linksOf[p.RepoID]
 		// the ETA of a page is what is known without a read
 		in.typical, _ = s.Durations.Cached(repo, p)
@@ -308,9 +313,9 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
-// workflows, their steps and the causes of the failed ones; one more for a
-// restart that took over a workflow that did not pass; and, once in a while, the names of its agents and the pipeline before it, for the ETA of
-// one that runs.
+// workflows, their steps and the causes of the failed ones; two more for one
+// with a workflow that did not pass; and, once in a while, the names of its
+// agents and the pipeline before it, for the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
 	p, err := a.Store().GetPipeline(id)
@@ -328,7 +333,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID = min(eventID, upTo)
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
-	in.restarted = restartedOf(a.Store(), p)
+	in.restarts = restartsOf(a.Store(), p)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
 	if a.CanPush(repo) {
 		// a name is by default the name of the agent's machine: not for all
@@ -338,32 +343,16 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	return newSummary(repo, p, in, eventID), nil
 }
 
-// restartedOf tells which pipelines restarted the workflows the pipeline took
-// over that did not pass, by the id of the workflow. A view that cannot read
-// them is told without them.
-func restartedOf(r interface {
-	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
-}, p *model.Pipeline,
-) map[int64]int64 {
-	var ids []int64
-	for _, w := range p.ReusedWorkflows {
-		if w != nil && w.WorkflowID != 0 && w.State.IsDone() && w.State != model.StatusSuccess {
-			ids = append(ids, w.WorkflowID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	workflows, err := r.WorkflowsByID(ids...)
+// restartsOf tells how the workflows of the pipelines, given with them, stand
+// that did not pass, by the id of the pipeline: of those that did not pass. A
+// view that cannot read them is told without them.
+func restartsOf(st restarts.Store, pipelines ...*model.Pipeline) map[int64]restarts.State {
+	states, err := restarts.Read(st, slices.DeleteFunc(slices.Clone(pipelines), func(p *model.Pipeline) bool { return p.Status == model.StatusSuccess })...)
 	if err != nil {
 		log.Warn().Err(err).Msg("view: cannot read which workflows were restarted")
 		return nil
 	}
-	by := make(map[int64]int64, len(workflows))
-	for id, w := range workflows {
-		by[id] = w.SupersededBy
-	}
-	return by
+	return states
 }
 
 // StepCauses reads the causes found of failed steps.

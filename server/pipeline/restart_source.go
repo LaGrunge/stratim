@@ -35,6 +35,8 @@ type restartSource struct {
 	laterRuns map[string][]*model.Workflow
 	// later are the restarts of the pipeline asked for, the oldest first.
 	later []*model.Pipeline
+	// unplaced is a restart not ended that may be one of them.
+	unplaced *model.Pipeline
 }
 
 // findRestartSource finds what a restart of the failed workflows of the
@@ -64,8 +66,15 @@ func findRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pip
 			restartedIn = append(restartedIn, wf.SupersededBy)
 		}
 	}
-	if source.later, err = restarts.Later(_store, pipeline, restartedIn); err != nil {
+	later, unplaced, err := restarts.Later(_store, pipeline, restartedIn)
+	if err != nil {
 		return nil, fmt.Errorf("failure to get the restarts of pipeline %s#%d: %w", repo.FullName, pipeline.Number, err)
+	}
+	source.later = later
+	for _, p := range unplaced {
+		if !p.Status.IsDone() {
+			source.unplaced = p
+		}
 	}
 	if newest := restarts.Newest(source.later); newest != nil && (!newest.Status.IsDone() || newest.Status.IsFailure()) {
 		source.pipeline = newest
@@ -162,6 +171,11 @@ func claimRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pi
 		if err != nil {
 			releaseAll()
 			return nil, nil, err
+		}
+		if p := source.unplaced; p != nil {
+			releaseAll()
+			return nil, nil, &ErrConflict{Msg: fmt.Sprintf("pipeline %d #%d runs and may be a restart of this one, but those between them were deleted: "+
+				"wait for it or cancel it, so that nothing runs twice", p.ID, p.Number)}
 		}
 		// read once all are claimed: no other restart is made of them from then on
 		again := false

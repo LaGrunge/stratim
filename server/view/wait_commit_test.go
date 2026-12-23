@@ -58,6 +58,7 @@ func TestDecideCommit(t *testing.T) {
 	ended := func(id int64, s model.StatusValue, o events.Outcome) commitState {
 		return commitState{id: id, status: s, outcome: o}
 	}
+	superseded := func(st commitState) commitState { st.superseded = true; return st }
 	end := events.Outcome{Done: true, Met: true, Reason: events.ReasonPipelineFinished}
 	endNotMet := events.Outcome{Done: true, Reason: events.ReasonPipelineFinished}
 	stepFailed := events.Outcome{Done: true, Met: true, Reason: events.ReasonStepFailed}
@@ -82,6 +83,9 @@ func TestDecideCommit(t *testing.T) {
 		{"failed: one succeeded, one runs", failed, []commitState{ended(1, model.StatusSuccess, endNotMet), running(2)}, events.Outcome{}, "", 0},
 		{"failed never", failed, []commitState{ended(1, model.StatusSuccess, endNotMet), ended(2, model.StatusSuccess, endNotMet)}, endNotMet, model.StatusSuccess, 0},
 		{"failed at the end of both", failed, []commitState{ended(1, model.StatusSuccess, endNotMet), ended(2, model.StatusFailure, stepFailed)}, stepFailed, model.StatusFailure, 2},
+		{"red, gone on with in one that passed", finished, []commitState{superseded(ended(1, model.StatusFailure, end)), ended(2, model.StatusSuccess, end)}, end, model.StatusSuccess, 0},
+		{"red, gone on with in one that runs", failed, []commitState{superseded(ended(1, model.StatusFailure, stepFailed)), running(2)}, events.Outcome{}, "", 0},
+		{"gone on with in one not of the commit's newest", finished, []commitState{superseded(ended(1, model.StatusFailure, end))}, end, model.StatusFailure, 0},
 		{"no such step in either", step, []commitState{{id: 1, status: model.StatusRunning, outcome: noStep}, {id: 2, status: model.StatusRunning, outcome: noStep}}, noStep, "", 0},
 		{"no such step in one, the other runs", step, []commitState{{id: 1, status: model.StatusRunning, outcome: noStep}, running(2)}, events.Outcome{}, "", 0},
 	} {

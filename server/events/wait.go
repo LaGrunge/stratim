@@ -30,7 +30,8 @@ const (
 	// UntilFinished waits for the pipeline to end.
 	UntilFinished UntilKind = "finished"
 	// UntilFailed waits for the first failure of a step, a workflow or the
-	// pipeline whose failure is not ignored.
+	// pipeline whose failure is not ignored: of a workflow it took over too,
+	// and not of one another pipeline runs again.
 	UntilFailed UntilKind = "failed"
 	// UntilStep waits for a step to end.
 	UntilStep UntilKind = "step"
@@ -100,14 +101,24 @@ func (u Until) Types() []Type {
 //
 // Of UntilStalled it is a step.stalled.
 //
-// Of UntilFailed it is a failure that is not ignored. Of UntilStep it is the
+// Of UntilFailed it is a failure that is not ignored, of a workflow it took over
+// too, which has another pipeline. Of UntilStep it is the
 // end of a step of the name or of a workflow with one, which ends the steps
 // of it that were skipped; any end of a step or workflow while the steps of
 // the pipeline are not known yet.
 func (u Until) Watch(p *model.Pipeline) func(*Event) bool {
 	switch u.Kind {
 	case UntilFailed:
+		takenOver := make(map[int64]bool)
+		for _, r := range p.ReusedWorkflows {
+			if r != nil && !r.AwaitsRerun && !r.State.IsDone() {
+				takenOver[r.WorkflowID] = true
+			}
+		}
 		return func(e *Event) bool {
+			if e.PipelineID != p.ID {
+				return e.Type == WorkflowFinished && takenOver[e.WorkflowID] && summary.Failed(model.StatusValue(e.Status))
+			}
 			switch e.Type {
 			case StepFailed:
 				return !e.Ignored
@@ -199,6 +210,10 @@ type Signals struct {
 	// watchdog of the steps now, or by the step.stalled the waiter was woken
 	// by, though the step may have resumed since.
 	Stalled bool
+	// Restarted are the workflows that did not pass, its own and those it took
+	// over, that another pipeline runs again, by id: while the pipeline runs,
+	// their failures are not waited for.
+	Restarted map[int64]int64
 }
 
 // Check tells the condition in the pipeline, with its workflows and their
@@ -206,7 +221,7 @@ type Signals struct {
 func (u Until) Check(p *model.Pipeline, s Signals) Outcome {
 	switch u.Kind {
 	case UntilFailed:
-		return checkFailed(p)
+		return checkFailed(p, s.Restarted)
 	case UntilStep:
 		return u.checkStep(p)
 	case UntilStalled:
@@ -225,14 +240,20 @@ func (u Until) Check(p *model.Pipeline, s Signals) Outcome {
 	}
 }
 
-func checkFailed(p *model.Pipeline) Outcome {
+func checkFailed(p *model.Pipeline, restarted map[int64]int64) Outcome {
+	counts := func(workflowID int64) bool { return p.Status.IsDone() || restarted[workflowID] == 0 }
 	for _, w := range p.Workflows {
-		if slices.ContainsFunc(w.Children, summary.StepFailed) {
+		if counts(w.ID) && slices.ContainsFunc(w.Children, summary.StepFailed) {
 			return Outcome{Done: true, Met: true, Reason: ReasonStepFailed}
 		}
 	}
 	for _, w := range p.Workflows {
-		if summary.Failed(w.State) {
+		if counts(w.ID) && summary.Failed(w.State) {
+			return Outcome{Done: true, Met: true, Reason: ReasonWorkflowFailed}
+		}
+	}
+	for _, r := range p.ReusedWorkflows {
+		if r != nil && !r.AwaitsRerun && counts(r.WorkflowID) && summary.Failed(r.State) {
 			return Outcome{Done: true, Met: true, Reason: ReasonWorkflowFailed}
 		}
 	}

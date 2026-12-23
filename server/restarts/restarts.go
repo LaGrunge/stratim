@@ -18,6 +18,7 @@
 package restarts
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -25,53 +26,100 @@ import (
 )
 
 // maxSameCommit is how many pipelines of the commits, the newest, restarts are
-// looked for in.
+// looked for in. One older is as good as unknown.
 const maxSameCommit = 2000
 
 // Store is what the restarts are read from.
 type Store interface {
 	PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error)
 	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
+	WorkflowList(p *model.Pipeline) ([]*model.Workflow, error)
 }
 
 // Later are the restarts of failed workflows that go back to the pipeline, the
-// oldest first: made out of it, or of one of them, one deleted since too.
-// RestartedIn are the numbers of those that ran a workflow of it again.
-func Later(s Store, p *model.Pipeline, restartedIn []int64) ([]*model.Pipeline, error) {
+// oldest first: made out of it, or of one of them. RestartedIn are the numbers
+// of those that ran a workflow of it again, none of one never restarted.
+//
+// Unplaced are restarts that may go back to it too: what they were made out of
+// is not known, as it was deleted, and neither is all that restarted it.
+func Later(s Store, p *model.Pipeline, restartedIn []int64) (later, unplaced []*model.Pipeline, _ error) {
+	if len(restartedIn) == 0 {
+		return nil, nil, nil
+	}
 	same, err := s.PipelineFind(p.RepoID, &model.PipelineQuery{
 		Commits: []string{p.Commit}, Events: []model.WebhookEvent{p.Event}, After: p.ID, Limit: maxSameCommit,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slices.Reverse(same)
-	return descendants(p, restartedIn, same), nil
+	return descendants(s, p, restartedIn, same)
 }
 
-// descendants are Later of the pipelines of the commit and event of p made
-// after it, the oldest first.
-func descendants(p *model.Pipeline, restartedIn []int64, same []*model.Pipeline) []*model.Pipeline {
-	exists := make(map[int64]bool, len(same))
-	for _, c := range same {
+// descendants are Later of the pipelines made after p, the oldest first. One is
+// told to go back to p only by what is written: its parent, a workflow it took
+// over, or one it ran again.
+func descendants(s Store, p *model.Pipeline, restartedIn []int64, made []*model.Pipeline) (later, unplaced []*model.Pipeline, _ error) {
+	exists := map[int64]bool{p.Number: true}
+	var left []*model.Pipeline
+	for _, c := range made {
 		exists[c.Number] = true
+		if c.PartialRestart && sameRun(p, c) {
+			left = append(left, c)
+		}
 	}
+	// of are the numbers of the chain, those of deleted ones too
 	of := map[int64]bool{p.Number: true}
 	for _, number := range restartedIn {
 		of[number] = true
 	}
-	var later []*model.Pipeline
-	for _, c := range same {
-		if !c.PartialRestart {
-			continue
+	isOf := func(c *model.Pipeline) bool {
+		return of[c.Number] || of[c.Parent] || slices.ContainsFunc(c.ReusedWorkflows, func(r *model.ReusedWorkflow) bool {
+			return r != nil && of[r.PipelineNumber]
+		})
+	}
+	read := 0 // how many of later the workflows were read of
+	for {
+		rest := left[:0:0]
+		for _, c := range left {
+			if isOf(c) {
+				of[c.Number] = true
+				later = append(later, c)
+			} else {
+				rest = append(rest, c)
+			}
 		}
-		// one deleted between them was a restart too, as far as is known
-		deleted := c.Parent > p.Number && !exists[c.Parent]
-		if of[c.Number] || of[c.Parent] || deleted {
-			of[c.Number] = true
-			later = append(later, c)
+		left = slices.DeleteFunc(rest, func(c *model.Pipeline) bool { return exists[c.Parent] || c.Parent < p.Number })
+		if len(left) == 0 || read == len(later) {
+			break
+		}
+		// one made out of one deleted: which were, the workflows of the others tell
+		for ; read < len(later); read++ {
+			workflows, err := s.WorkflowList(later[read])
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, w := range workflows {
+				if w.SupersededBy != 0 {
+					of[w.SupersededBy] = true
+				}
+			}
 		}
 	}
-	return later
+	slices.SortFunc(later, func(a, b *model.Pipeline) int { return cmp.Compare(a.ID, b.ID) })
+	for number := range of {
+		if !exists[number] {
+			return later, left, nil
+		}
+	}
+	return later, nil, nil // all that restarted it are known
+}
+
+// sameRun tells whether the pipelines run the same for the same: a restart does
+// for what it was made out of.
+func sameRun(a, b *model.Pipeline) bool {
+	return a.Commit == b.Commit && a.Event == b.Event && a.Ref == b.Ref && a.Branch == b.Branch && a.PullRequest == b.PullRequest &&
+		a.Cron == b.Cron && a.DeployTo == b.DeployTo && a.DeployTask == b.DeployTask
 }
 
 // Newest is the newest of the restarts that counts, nil if none does.
@@ -97,7 +145,8 @@ type State struct {
 }
 
 // Read tells how the pipelines stand, given with their workflows, by id. Its
-// reads are one, and one more for each repo of a pipeline restarted.
+// reads are one, and one more for each repo of a pipeline restarted; more only
+// for restarts made out of a deleted one.
 func Read(s Store, pipelines ...*model.Pipeline) (map[int64]State, error) {
 	var ids []int64
 	for _, p := range pipelines {
@@ -143,14 +192,13 @@ func Read(s Store, pipelines ...*model.Pipeline) (map[int64]State, error) {
 		}
 		slices.Reverse(found)
 		for _, p := range ps {
-			var same []*model.Pipeline
-			for _, c := range found {
-				if c.ID > p.ID && c.Commit == p.Commit && c.Event == p.Event {
-					same = append(same, c)
-				}
+			made := slices.DeleteFunc(slices.Clone(found), func(c *model.Pipeline) bool { return c.ID <= p.ID })
+			later, _, err := descendants(s, p, restartedIn(p, rows), made)
+			if err != nil {
+				return nil, err
 			}
 			st := states[p.ID]
-			st.settle(p, rows, descendants(p, restartedIn(p, rows), same))
+			st.settle(p, rows, later)
 			states[p.ID] = st
 		}
 	}

@@ -17,8 +17,10 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -317,20 +319,78 @@ func TestFindRestartSource(t *testing.T) {
 		p := newSharedPipelines(t)
 		third, run := next(p, p.restarted, p.rerun, model.StatusFailure)
 		newest, _ := next(p, third, run, model.StatusRunning)
-		require.NoError(t, p.store.DeletePipeline(p.get(t, p.restarted)))
-		assert.Equal(t, newest.ID, find(p, p.original).pipeline.ID)
 		require.NoError(t, p.store.DeletePipeline(third))
-		assert.Equal(t, newest.ID, find(p, p.original).pipeline.ID)
-		require.NoError(t, p.store.DeletePipeline(newest))
-		assert.Equal(t, p.original.ID, find(p, p.original).pipeline.ID)
+		assert.Equal(t, newest.ID, find(p, p.original).pipeline.ID, "the one before the deleted tells of it")
+
+		// with nothing left that tells, it is not taken, nor run beside it
+		require.NoError(t, p.store.DeletePipeline(p.get(t, p.restarted)))
+		source := find(p, p.original)
+		assert.Equal(t, p.original.ID, source.pipeline.ID)
+		require.NotNil(t, source.unplaced)
+		assert.Equal(t, newest.ID, source.unplaced.ID)
+		_, _, err := claimRestartSource(p.store, p.repo, p.get(t, p.original))
+		require.ErrorIs(t, err, &ErrConflict{})
+		require.ErrorContains(t, err, "may be a restart of this one")
+		newest.Status = model.StatusFailure
+		require.NoError(t, p.store.UpdatePipeline(newest))
+		assert.Nil(t, find(p, p.original).unplaced, "it ended")
 	})
+
+	// two pipelines of one commit and event, both restarted, the restart of the
+	// second deleted and its own restart left
+	for name, differ := range map[string]func(a, b *model.Pipeline){
+		"another deployment": func(a, b *model.Pipeline) {
+			a.Event, a.DeployTo = model.EventDeploy, "staging"
+			b.Event, b.DeployTo = model.EventDeploy, "production"
+		},
+		"another manual run": func(a, b *model.Pipeline) {
+			a.Event, a.AdditionalVariables = model.EventManual, map[string]string{"SUITE": "short"}
+			b.Event, b.AdditionalVariables = model.EventManual, map[string]string{"SUITE": "long"}
+		},
+	} {
+		for _, restarted := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, restarted %t", name, restarted), func(t *testing.T) {
+				p := newSharedPipelines(t)
+				first, other := p.get(t, p.original), &model.Pipeline{Status: model.StatusFailure, RepoID: p.repo.ID}
+				differ(first, other)
+				require.NoError(t, p.store.UpdatePipeline(first))
+				of := p.get(t, p.restarted)
+				of.Event, of.DeployTo, of.AdditionalVariables = first.Event, first.DeployTo, first.AdditionalVariables
+				require.NoError(t, p.store.UpdatePipeline(of))
+				if !restarted {
+					_, err := p.store.WorkflowsSupersede(map[int64]int64{flaky(p).ID: of.Number}, 0)
+					require.NoError(t, err)
+					require.NoError(t, p.store.DeletePipeline(of))
+				}
+				require.NoError(t, p.store.CreatePipeline(other))
+				run := &model.Workflow{Name: "flaky", State: model.StatusFailure, PipelineID: other.ID, PID: 1}
+				require.NoError(t, p.store.WorkflowsCreate([]*model.Workflow{run}))
+				gone, run := next(p, other, run, model.StatusFailure)
+				left, _ := next(p, gone, run, model.StatusRunning)
+				for _, pl := range []*model.Pipeline{gone, left} {
+					pl.Event, pl.DeployTo, pl.AdditionalVariables = other.Event, other.DeployTo, other.AdditionalVariables
+					require.NoError(t, p.store.UpdatePipeline(pl))
+				}
+				require.NoError(t, p.store.DeletePipeline(gone))
+
+				source := find(p, first)
+				if restarted {
+					assert.Equal(t, of.ID, source.pipeline.ID)
+				} else {
+					assert.Equal(t, first.ID, source.pipeline.ID)
+				}
+				assert.Nil(t, source.unplaced)
+			})
+		}
+	}
 
 	t.Run("not of another run of the commit", func(t *testing.T) {
 		p := newSharedPipelines(t)
 		whole := &model.Pipeline{Status: model.StatusFailure, RepoID: p.repo.ID, Parent: p.original.Number}
 		require.NoError(t, p.store.CreatePipeline(whole))
-		other := &model.Pipeline{Status: model.StatusRunning, RepoID: p.repo.ID, PartialRestart: true, Parent: whole.Number}
-		require.NoError(t, p.store.CreatePipeline(other))
+		run := &model.Workflow{Name: "flaky", State: model.StatusFailure, PipelineID: whole.ID, PID: 1}
+		require.NoError(t, p.store.WorkflowsCreate([]*model.Workflow{run}))
+		other, _ := next(p, whole, run, model.StatusRunning)
 		assert.Equal(t, p.restarted.ID, find(p, p.original).pipeline.ID)
 		assert.Equal(t, other.ID, find(p, whole).pipeline.ID)
 	})
@@ -344,6 +404,7 @@ func TestFindRestartSourceOfMany(t *testing.T) {
 	repo := &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}
 	require.NoError(t, s.CreateRepo(repo))
 	var first, last *model.Pipeline
+	var failed []*model.Workflow
 	for range 4 {
 		p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusKilled}
 		if last != nil {
@@ -356,10 +417,13 @@ func TestFindRestartSourceOfMany(t *testing.T) {
 			rows[i] = &model.Workflow{PipelineID: p.ID, PID: i + 1, Name: "w", Environ: map[string]string{"N": strconv.Itoa(i)}, State: model.StatusKilled}
 		}
 		require.NoError(t, s.WorkflowsCreate(rows))
-		if first == nil {
-			first = p
+		was := make(map[int64]int64)
+		for _, w := range failed {
+			was[w.ID] = 0
 		}
-		last = p
+		_, err := s.WorkflowsSupersede(was, p.Number)
+		require.NoError(t, err)
+		first, last, failed = cmp.Or(first, p), p, rows
 	}
 	best := time.Hour
 	for range 5 {

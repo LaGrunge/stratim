@@ -1,0 +1,154 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package restarts
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+// rows are a store of the pipelines of one commit, oldest first, and of their
+// workflows.
+type rows struct {
+	pipelines []*model.Pipeline
+	finds     int
+}
+
+func (r *rows) PipelineFind(_ int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
+	r.finds++
+	var found []*model.Pipeline
+	for i := len(r.pipelines) - 1; i >= 0; i-- {
+		if r.pipelines[i].ID > q.After {
+			found = append(found, r.pipelines[i])
+		}
+	}
+	return found, nil
+}
+
+func (r *rows) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
+	byID := make(map[int64]*model.Workflow)
+	for _, p := range r.pipelines {
+		for _, w := range p.Workflows {
+			for _, id := range ids {
+				if w.ID == id {
+					byID[id] = w
+				}
+			}
+		}
+	}
+	return byID, nil
+}
+
+func (r *rows) WorkflowList(p *model.Pipeline) ([]*model.Workflow, error) { return p.Workflows, nil }
+
+func wf(id int64, state model.StatusValue, supersededBy int64) *model.Workflow {
+	return &model.Workflow{ID: id, Name: string(rune('a' + id%10)), State: state, SupersededBy: supersededBy}
+}
+
+func taken(from int64, w *model.Workflow) *model.ReusedWorkflow {
+	return &model.ReusedWorkflow{Name: w.Name, WorkflowID: w.ID, PipelineNumber: from, State: w.State}
+}
+
+// chain is #1, whose a failed and was restarted in #2, and whose b failed since
+// and was restarted, with the red a of #2, in #3.
+func chain() (*rows, *model.Pipeline, *model.Pipeline, *model.Pipeline) {
+	a, b := wf(10, model.StatusFailure, 2), wf(11, model.StatusFailure, 3)
+	first := &model.Pipeline{ID: 101, Number: 1, Status: model.StatusFailure, Workflows: []*model.Workflow{a, b, wf(12, model.StatusSuccess, 0)}}
+	second := &model.Pipeline{
+		ID: 102, Number: 2, Parent: 1, PartialRestart: true, Status: model.StatusFailure,
+		Workflows: []*model.Workflow{wf(20, model.StatusFailure, 3)}, ReusedWorkflows: []*model.ReusedWorkflow{taken(1, b)},
+	}
+	third := &model.Pipeline{
+		ID: 103, Number: 3, Parent: 2, PartialRestart: true, Status: model.StatusRunning,
+		Workflows: []*model.Workflow{wf(30, model.StatusRunning, 0), wf(31, model.StatusRunning, 0)},
+	}
+	return &rows{pipelines: []*model.Pipeline{first, second, third}}, first, second, third
+}
+
+func TestRead(t *testing.T) {
+	r, first, second, third := chain()
+	states, err := Read(r, first, second, third)
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.finds)
+	assert.Equal(t, map[int64]int64{10: 2, 11: 3}, states[101].In)
+	assert.Equal(t, map[int64]int64{20: 3, 11: 3}, states[102].In)
+	assert.Equal(t, []*model.Pipeline{third, third, nil}, []*model.Pipeline{states[101].By, states[102].By, states[103].By}, "the end of the chain")
+
+	first.Status = model.StatusRunning
+	states, err = Read(r, first)
+	require.NoError(t, err)
+	assert.Nil(t, states[101].By, "it runs on")
+
+	// canceled, the third counts no more: b waits to be restarted
+	first.Status = model.StatusFailure
+	third.Status, third.CancelInfo = model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}
+	states, err = Read(r, first, second)
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{10: 2}, states[101].In)
+	assert.Nil(t, states[101].By)
+	assert.Empty(t, states[102].In)
+
+	third.CancelInfo = &model.CancelInfo{CanceledByStep: "lint"}
+	states, err = Read(r, second)
+	require.NoError(t, err)
+	assert.Equal(t, third, states[102].By, "it ended red by itself")
+
+	// one that failed and nobody restarted
+	r, first, second, _ = chain()
+	first.Workflows[1].SupersededBy = 0
+	states, err = Read(r, first, second)
+	require.NoError(t, err)
+	assert.Nil(t, states[101].By)
+	assert.Nil(t, states[102].By)
+
+	// one with nothing failed reads nothing
+	r = &rows{}
+	states, err = Read(r, &model.Pipeline{ID: 1, Status: model.StatusSuccess, Workflows: []*model.Workflow{wf(1, model.StatusSuccess, 0)}})
+	require.NoError(t, err)
+	assert.Empty(t, states)
+	assert.Zero(t, r.finds)
+}
+
+// The state of a workflow taken over is that of its row.
+func TestReadTakenOver(t *testing.T) {
+	r, first, second, _ := chain()
+	second.Status, second.ReusedWorkflows[0].State = model.StatusRunning, model.StatusRunning
+	first.Workflows[1].SupersededBy = 0
+	states, err := Read(r, second)
+	require.NoError(t, err)
+	assert.Equal(t, model.StatusFailure, states[102].Reused[0].State)
+	assert.Equal(t, model.StatusRunning, second.ReusedWorkflows[0].State, "not changed")
+}
+
+func TestRestartCounts(t *testing.T) {
+	for _, tt := range []struct {
+		p    model.Pipeline
+		want bool
+	}{
+		{model.Pipeline{Status: model.StatusRunning}, true},
+		{model.Pipeline{Status: model.StatusError}, true},
+		{model.Pipeline{Status: model.StatusError, Errors: []*errors.PipelineError{{IsWarning: true}}}, true},
+		{model.Pipeline{Status: model.StatusError, Errors: []*errors.PipelineError{{Message: "no config"}}}, false},
+		{model.Pipeline{Status: model.StatusKilled, CancelInfo: &model.CancelInfo{SupersededBy: 4}}, false},
+		{model.Pipeline{Status: model.StatusKilled, CancelInfo: &model.CancelInfo{CanceledByStep: "lint"}}, true},
+	} {
+		assert.Equal(t, tt.want, tt.p.RestartCounts(), "%+v", tt.p)
+	}
+}

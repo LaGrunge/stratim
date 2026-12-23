@@ -25,6 +25,7 @@ import (
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -74,6 +75,12 @@ type PipelineView struct {
 	// AuthorAvatar is the URL of the author's picture, as the forge told it.
 	AuthorAvatar string `json:"author_avatar,omitempty"`
 	Status       string `json:"status"`
+	// SupersededBy is the number of the pipeline to go on with, and
+	// SupersededByID its id: once this one ended, and restarts of failed
+	// workflows ran each again that did not pass, the newest of them. The
+	// status stays as it is. The pull requests do not tell it.
+	SupersededBy   int64 `json:"superseded_by,omitempty"`
+	SupersededByID int64 `json:"superseded_by_id,omitempty"`
 	// CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each
 	// left out until it is so.
 	CreatedAt  string `json:"created_at,omitempty"`
@@ -322,9 +329,9 @@ type pipelineInputs struct {
 	// agents are the names of the agents of its workflows, by id: none for a
 	// user not to be told them.
 	agents map[int64]string
-	// restarted are the numbers of the pipelines that restarted the workflows
-	// it took over, by the id of the workflow: see restartedOf.
-	restarted map[int64]int64
+	// restarts is how its workflows that did not pass stand, by its id: see
+	// restartsOf.
+	restarts map[int64]restarts.State
 }
 
 // newPipelineView is the view of a pipeline with its workflows and their
@@ -342,6 +349,9 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		URL: pipelineURL(l, repo, p.Number),
 	}
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
+	if by := in.restarts[p.ID].By; by != nil {
+		v.SupersededBy, v.SupersededByID = by.Number, by.ID
+	}
 	if left, known := summary.ETA(p, in.typical, in.now); known {
 		seconds := int64((left + time.Second - 1) / time.Second)
 		v.ETAS = &seconds
@@ -408,10 +418,11 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		Workflows:    make([]WorkflowView, 0, len(p.Workflows)),
 	}
 	sum.Errors, sum.ErrorsTotal = pipelineErrors(p.Errors)
+	restarted := in.restarts[p.ID]
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
 			ID: w.ID, PID: w.PID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
-			Error: cut(w.Error), SupersededBy: w.SupersededBy, Steps: make([]StepView, 0, len(w.Children)),
+			Error: cut(w.Error), SupersededBy: restarted.In[w.ID], Steps: make([]StepView, 0, len(w.Children)),
 		}
 		if w.AgentID > 0 {
 			wv.Agent = &AgentView{ID: w.AgentID, Name: in.agents[w.AgentID]}
@@ -430,7 +441,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		}
 		sum.Reused = append(sum.Reused, ReusedView{
 			WorkflowID: r.WorkflowID, Name: r.Name, PipelineNumber: r.PipelineNumber,
-			Status: string(r.State), AwaitsRerun: r.AwaitsRerun, SupersededBy: in.restarted[r.WorkflowID],
+			Status: string(r.State), AwaitsRerun: r.AwaitsRerun, SupersededBy: restarted.In[r.WorkflowID],
 		})
 	}
 	return sum

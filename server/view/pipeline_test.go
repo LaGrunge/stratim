@@ -293,38 +293,43 @@ func TestCausesOf(t *testing.T) {
 	assert.Nil(t, causesOf(&causeReader{err: errors.New("database is down")}, trees, []int64{1}), "told without them")
 }
 
-// workflowRows are the workflows WorkflowsByID gives.
-type workflowRows struct {
-	rows  map[int64]*model.Workflow
-	err   error
-	asked []int64
+// restartRows are what the restarts are read from.
+type restartRows struct {
+	rows      map[int64]*model.Workflow
+	pipelines []*model.Pipeline
+	err       error
 }
 
-func (r *workflowRows) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
-	r.asked = append(r.asked, ids...)
+func (r *restartRows) WorkflowsByID(...int64) (map[int64]*model.Workflow, error) {
 	return r.rows, r.err
 }
 
-// TestReusedRestarted: a workflow taken over that did not pass tells which
-// pipeline restarted it; for the others nothing is read.
-func TestReusedRestarted(t *testing.T) {
-	p := &model.Pipeline{ReusedWorkflows: []*model.ReusedWorkflow{
-		{WorkflowID: 1, Name: "passed", State: model.StatusSuccess},
-		{WorkflowID: 2, Name: "runs", State: model.StatusRunning},
-		{Name: "new", State: model.StatusSkipped, AwaitsRerun: true},
-	}}
-	r := &workflowRows{rows: map[int64]*model.Workflow{3: {ID: 3, SupersededBy: 14}}}
-	assert.Empty(t, restartedOf(r, p))
-	assert.Empty(t, r.asked)
+func (r *restartRows) WorkflowList(*model.Pipeline) ([]*model.Workflow, error) { return nil, r.err }
 
-	p.ReusedWorkflows = append(p.ReusedWorkflows, &model.ReusedWorkflow{WorkflowID: 3, Name: "failed", State: model.StatusFailure})
-	restarted := restartedOf(r, p)
-	assert.Equal(t, []int64{3}, r.asked)
-	sum := newSummary(&model.Repo{}, p, pipelineInputs{restarted: restarted}, 0)
-	require.Len(t, sum.Reused, 4)
-	assert.Zero(t, sum.Reused[2].SupersededBy)
-	assert.Equal(t, int64(14), sum.Reused[3].SupersededBy)
+func (r *restartRows) PipelineFind(int64, *model.PipelineQuery) ([]*model.Pipeline, error) {
+	return r.pipelines, r.err
+}
+
+// TestRestartsTold: a view tells which pipeline runs a workflow again, its own
+// or taken over, and which one to go on with once the pipeline ended.
+func TestRestartsTold(t *testing.T) {
+	p := &model.Pipeline{
+		ID: 112, Number: 12, Status: model.StatusFailure,
+		Workflows: []*model.Workflow{{ID: 1, State: model.StatusSuccess}, {ID: 2, State: model.StatusFailure}},
+		ReusedWorkflows: []*model.ReusedWorkflow{
+			{WorkflowID: 3, State: model.StatusFailure}, {WorkflowID: 4, State: model.StatusSuccess},
+		},
+	}
+	r := &restartRows{
+		rows:      map[int64]*model.Workflow{2: {ID: 2, SupersededBy: 14}, 3: {ID: 3, SupersededBy: 14}},
+		pipelines: []*model.Pipeline{{ID: 114, Number: 14, Parent: 12, PartialRestart: true, Status: model.StatusRunning}},
+	}
+	sum := newSummary(&model.Repo{}, p, pipelineInputs{restarts: restartsOf(r, p)}, 0)
+	assert.Equal(t, []int64{0, 14}, []int64{sum.Workflows[0].SupersededBy, sum.Workflows[1].SupersededBy})
+	assert.Equal(t, []int64{14, 0}, []int64{sum.Reused[0].SupersededBy, sum.Reused[1].SupersededBy})
+	assert.Equal(t, []int64{14, 114}, []int64{sum.SupersededBy, sum.SupersededByID})
+	assert.Equal(t, "failure", sum.Status)
 
 	r.err = errors.New("the store is away")
-	assert.Empty(t, restartedOf(r, p), "told without them")
+	assert.Empty(t, restartsOf(r, p), "told without them")
 }

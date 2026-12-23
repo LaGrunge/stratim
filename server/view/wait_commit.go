@@ -82,7 +82,7 @@ type CommitWaitResult struct {
 	Commit string `json:"commit"`
 	// Status is, once every pipeline ended, the status that matters most of
 	// theirs (error, failure, timeout, killed, canceled, declined, success,
-	// skipped).
+	// skipped), but for those superseded_by another.
 	Status string `json:"status,omitempty"`
 	// MetBy is the id of the pipeline that met a condition other than
 	// finished.
@@ -115,16 +115,23 @@ type commitState struct {
 	id      int64
 	status  model.StatusValue
 	outcome events.Outcome
+	// superseded: restarts ran all of it again that did not pass, and tell
+	// how that went.
+	superseded bool
 }
 
 // decideCommit is the outcome of a wait for the pipelines of a commit in
 // the states given, oldest first: of until=finished done once every one
 // ended; else done once one met the condition, or every one can no longer.
 // Status is the status that matters most once every one ended; metBy the
-// pipeline that met a condition other than finished.
+// pipeline that met a condition other than finished. One superseded counts for
+// neither, unless all are.
 func decideCommit(until events.Until, states []commitState) (outcome events.Outcome, status model.StatusValue, metBy int64) {
 	if len(states) == 0 {
 		return events.Outcome{}, "", 0
+	}
+	if count := slices.DeleteFunc(slices.Clone(states), func(st commitState) bool { return st.superseded }); len(count) > 0 {
+		states = count // superseded ones ended
 	}
 	ended, done := true, true
 	rank := events.StatusRank("")
@@ -171,7 +178,7 @@ func (r *CommitWaitResult) Decide(until events.Until) {
 	states := make([]commitState, 0, len(r.Pipelines))
 	for _, p := range r.Pipelines {
 		states = append(states, commitState{
-			id: p.Pipeline.ID, status: model.StatusValue(p.Pipeline.Status),
+			id: p.Pipeline.ID, status: model.StatusValue(p.Pipeline.Status), superseded: p.Pipeline.SupersededBy != 0,
 			outcome: events.Outcome{Done: p.Done, Met: p.Met, Reason: p.Reason, StepStatus: model.StatusValue(p.StepStatus)},
 		})
 	}
@@ -422,7 +429,7 @@ func (cw *commitWaiter) states(snapshots []*model.Pipeline, trigger *events.Reco
 		if trigger != nil && trigger.Event.PipelineID == p.ID {
 			own = trigger
 		}
-		states[i] = commitState{id: p.ID, status: p.Status, outcome: cw.waiters[i].check(p, own)}
+		states[i] = commitState{id: p.ID, status: p.Status, outcome: cw.waiters[i].check(p, own), superseded: cw.waiters[i].restarted[p.ID].By != nil}
 	}
 	return states
 }
