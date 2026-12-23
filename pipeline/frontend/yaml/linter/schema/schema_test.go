@@ -83,6 +83,15 @@ func TestSchema(t *testing.T) {
 			testFile: ".woodpecker/test-on-finish.yaml",
 		},
 		{
+			name:     "Outputs",
+			testFile: ".woodpecker/test-outputs.yaml",
+		},
+		{
+			name:     "Outputs invalid",
+			testFile: ".woodpecker/test-outputs-invalid.yaml",
+			fail:     true,
+		},
+		{
 			name:     "Labels",
 			testFile: ".woodpecker/test-labels.yaml",
 		},

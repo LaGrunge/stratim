@@ -103,7 +103,8 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		}
 	}
 
-	environment["CI_WORKSPACE"] = path.Join(workspaceBase, c.workspacePath)
+	workspaceDir := path.Join(workspaceBase, c.workspacePath)
+	environment["CI_WORKSPACE"] = workspaceDir
 
 	// a finalizer is never detached
 	if stepType == backend_types.StepTypeService || container.Detached && !isFinalizer(container, stepType) {
@@ -175,6 +176,11 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		runOn = nil
 	}
 
+	outputs, err := stepOutputs(container, workspaceBase, workspaceDir)
+	if err != nil {
+		return nil, err
+	}
+
 	failure := container.Failure
 	if container.Failure == "" {
 		failure = string(metadata.FailureFail)
@@ -217,7 +223,34 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		Ports:          ports,
 		BackendOptions: container.BackendOptions,
 		WorkflowLabels: workflow.Labels,
+		Outputs:        outputs,
 	}, nil
+}
+
+// stepOutputs are the outputs of a step whose workspace is at base, with the
+// workflow's working directory dir in it.
+func stepOutputs(container *yaml_types.Container, base, dir string) ([]*backend_types.Output, error) {
+	if len(container.Outputs) == 0 {
+		return nil, nil
+	}
+	base = path.Clean(base)
+	below := strings.TrimPrefix(strings.TrimPrefix(dir, strings.TrimSuffix(base, "/")), "/")
+	var outputs []*backend_types.Output
+	for _, o := range container.Outputs {
+		if err := o.Check(); err != nil {
+			return nil, fmt.Errorf("step %q: %w", container.Name, err)
+		}
+		globs, fromBase, err := o.Resolve(base, dir)
+		if err != nil {
+			return nil, fmt.Errorf("step %q: %w", container.Name, err)
+		}
+		when := o.When
+		if when == yaml_types.OutputAlways {
+			when = ""
+		}
+		outputs = append(outputs, &backend_types.Output{Name: o.Name, Paths: globs, Dir: below, FromBase: fromBase, When: when, Keep: time.Duration(o.Keep)})
+	}
+	return outputs, nil
 }
 
 // isFinalizer reports whether container is a finalizer: on_finish is for

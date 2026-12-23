@@ -328,6 +328,30 @@ func TestLintErrors(t *testing.T) {
 			want: "Cannot depend on `logs`: an `on_finish` step runs after all other steps",
 		},
 		{
+			from: "{steps: { build: { image: golang } }, services: [ { name: database, image: mysql, outputs: { logs: a/log } } ] }",
+			want: "`outputs` is only allowed on steps",
+		},
+		{
+			from: "steps: { build: { image: golang, detach: true, outputs: { logs: a/log } } }",
+			want: "A detached step cannot have `outputs`: it is stopped with the workflow",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { Logs: a/log } } }",
+			want: "the name of an output has lowercase letters, digits, `.`, `_` and `-` only, 64 at most, and starts with a letter or a digit, not \"Logs\"",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { logs: { path: a/log, when: never } } } }",
+			want: "`when` of output \"logs\" is always, success or failure, not \"never\"",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { logs: [ '!a/log' ] } } }",
+			want: "output \"logs\" has no path",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { logs: 'core.*' } } }",
+			want: "Path `core.*` looks at every file of the workspace: start it with a directory",
+		},
+		{
 			from: "{priority: 11, steps: { build: { image: golang } } }",
 			want: "`priority` must be from -10 to 10, not 11",
 		},
