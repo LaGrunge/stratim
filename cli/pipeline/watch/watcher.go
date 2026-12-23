@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,6 +84,10 @@ const checkSlack = 30 * time.Second
 // summary.
 const defaultSummaryInterval = 5 * time.Second
 
+// defaultFailedInterval is how often a watch for a failure reads the pipeline,
+// beside its events.
+const defaultFailedInterval = 30 * time.Second
+
 // Options tell how to watch.
 type Options struct {
 	// ExitOn is ExitOnFinished, ExitOnFailed or ExitOnStalled.
@@ -108,6 +113,10 @@ type Options struct {
 	// SummaryInterval is the least time between two checks of the state
 	// for the summary; 0 is 5 seconds.
 	SummaryInterval time.Duration
+	// FailedInterval is how often a watch for a failure reads the state: a
+	// workflow a restart took over fails in the pipeline it runs in, whose
+	// events are not followed. 0 is 30 seconds.
+	FailedInterval time.Duration
 	// MaxAttempts, MaxBackoff, IdleTimeout and Jitter tell how to
 	// reconnect, as in woodpecker.EventsFollowOptions; MaxAttempts and the
 	// backoff bound the retries of a check of the state too.
@@ -205,6 +214,9 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	if opt.SummaryInterval <= 0 {
 		opt.SummaryInterval = defaultSummaryInterval
 	}
+	if opt.FailedInterval <= 0 {
+		opt.FailedInterval = defaultFailedInterval
+	}
 	if opt.Out == nil {
 		opt.Out = io.Discard
 	}
@@ -215,6 +227,7 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	defer cancel()
 
 	w := &watcher{client: client, target: target, opt: opt, served: opt.served, checks: make(chan checkResult, 1), status: target.Status}
+	w.tellNext = func() { w.superseded(ctx) }
 	w.header()
 	w.blockedNote()
 	code, err := w.run(ctx)
@@ -231,6 +244,9 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 }
 
 type watcher struct {
+	// tellNext tells, as the pipeline ended, the one to go on with, if there is.
+	tellNext func()
+
 	client woodpecker.Client
 	target Target
 	// endStatus is the status the pipeline ended with, seen while the cause
@@ -267,6 +283,8 @@ type watcher struct {
 	recheck, recheckNow bool
 	// throttled fires for a check put off for SummaryInterval.
 	throttled <-chan time.Time
+	// again fires for the next check of a watch for a failure.
+	again <-chan time.Time
 	// retry fires for a check to try again; checkFailures are the ones
 	// that failed in a row.
 	retry         <-chan time.Time
@@ -347,6 +365,9 @@ func (w *watcher) run(ctx context.Context) (int, error) {
 			return w.finishFailed(nil), nil
 		case <-w.throttled:
 			w.throttled = nil
+			w.wantCheck(runCtx, true)
+		case <-w.again:
+			w.again = nil
 			w.wantCheck(runCtx, true)
 		case <-w.retry:
 			w.retry = nil
@@ -515,6 +536,9 @@ func (w *watcher) checked(ctx context.Context, res checkResult) (int, bool, erro
 		if w.recheck {
 			w.wantCheck(ctx, !w.recheckNow)
 		}
+		if w.opt.ExitOn == ExitOnFailed && w.again == nil {
+			w.again = time.After(w.opt.FailedInterval)
+		}
 		return 0, false, nil
 	}
 	if w.failed != nil {
@@ -611,12 +635,31 @@ func (w *watcher) endMet(status, summary string, met bool) int {
 // verdict alone, as package verdict words it for ci_wait too.
 func (w *watcher) verdict(line string, code int, status, summary string) int {
 	w.line(w.now(), "done", "", status, fmt.Sprintf("exit %d: %s", code, summary))
+	if code != ExitSuccess && strings.HasPrefix(line, verdict.End+" ") {
+		w.tellNext()
+	}
 	w.errMu.Lock()
 	fmt.Fprintln(w.opt.Out, line)
 	w.decidedOut = true
 	w.errMu.Unlock()
 	w.decided = true
 	return code
+}
+
+// supersededTimeout is how long the end of a watch looks for the restart to go
+// on with.
+const supersededTimeout = 5 * time.Second
+
+// superseded tells the pipeline to go on with, if this one ended and restarts
+// ran again all of it that did not pass: read now, as no event tells it.
+func (w *watcher) superseded(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, supersededTimeout)
+	defer cancel()
+	res, err := w.client.PipelineWaitContext(ctx, w.target.PipelineID, woodpecker.PipelineWaitOptions{Until: ExitOnFinished, TimeoutS: checkTimeoutS})
+	if err != nil || res.Pipeline.SupersededBy == 0 {
+		return // it is only a hint
+	}
+	w.line(w.now(), "next", "", "", fmt.Sprintf("all that did not pass was restarted, go on with pipeline %d #%d", res.Pipeline.SupersededByID, res.Pipeline.SupersededBy))
 }
 
 // undecided is the verdict of a watch that could not run to its end, by its

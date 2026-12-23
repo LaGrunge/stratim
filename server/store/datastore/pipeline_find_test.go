@@ -93,6 +93,11 @@ func TestPipelineFind(t *testing.T) {
 	assert.Equal(t, []int64{push2.ID}, ids(model.PipelineQuery{HeadBranch: "dev", Limit: 1}), "the newest of both, limited")
 	assert.Equal(t, []int64{pr7.ID}, ids(model.PipelineQuery{HeadBranch: "dev", Before: push2.ID}), "after the cursor")
 	assert.Equal(t, []int64{pr7.ID}, ids(model.PipelineQuery{HeadBranch: "dev", Statuses: []model.StatusValue{model.StatusFailure}}), "with the other filters")
+
+	restart := create(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "aaaa1111", PartialRestart: true, ChangedFiles: []string{"a"}})
+	bare, err := store.PipelineFind(repo.ID, &model.PipelineQuery{Commits: []string{"aaaa1111"}, Events: []model.WebhookEvent{model.EventPush}, Limit: 5, Bare: true})
+	require.NoError(t, err)
+	assert.Equal(t, []*model.Pipeline{{ID: restart.ID, Number: restart.Number, PartialRestart: true}, {ID: push1.ID, Number: push1.Number}}, bare)
 }
 
 // TestPipelineFindByEventAuthorNumber: the events, the author and the

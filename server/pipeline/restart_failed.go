@@ -292,6 +292,12 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 		wf, existed := oldByKey[key]
 		if wf.Live {
 			held[item.Workflow.Name] = struct{}{}
+			if wf.AwaitsRerun {
+				// since an earlier restart: it will be skipped where it is, or
+				// runs on what failed there
+				affected[key] = struct{}{}
+				names[item.Workflow.Name] = struct{}{}
+			}
 			continue
 		}
 		if !existed || wf.State != model.StatusSuccess || wf.AwaitsRerun {

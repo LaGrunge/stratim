@@ -94,6 +94,8 @@ var allBeans = []any{
 	new(model.PullThread),
 	new(model.PullReviewSync),
 	new(model.MainBreak),
+	new(model.PullPerson),
+	new(model.PullHistorySync),
 	new(model.StepTests),
 	new(model.TestResult),
 	new(model.StatsPipeline),

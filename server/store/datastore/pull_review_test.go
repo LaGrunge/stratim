@@ -166,14 +166,38 @@ func TestPullsEndedUnread(t *testing.T) {
 	assert.Equal(t, []int64{2, 3}, numbers)
 }
 
-// TestPullReviewLimit: the limit of the calls that tell of reviews and that of
-// the others do not touch each other.
-func TestPullReviewLimit(t *testing.T) {
+// TestPullLimits: what the forge told of the limits is kept whichever answer comes
+// last, and those of the two kinds of calls do not touch each other.
+func TestPullLimits(t *testing.T) {
 	store, _ := newPullStore(t)
-	require.NoError(t, store.PullReviewLimitSave(&model.PullLimit{UserID: 1, ReviewUntil: 50, ReviewLimit: 5000, ReviewLeft: 3, ReviewReset: 60}))
+	is := func(want model.PullLimit) {
+		t.Helper()
+		limit, err := store.PullLimit(1)
+		require.NoError(t, err)
+		want.UserID = 1
+		assert.Equal(t, &want, limit)
+	}
+	budget := func(until, left, reset int64) {
+		t.Helper()
+		require.NoError(t, store.PullReviewBudget(1, until, model.PullBudget{Limit: 5000, Left: left, Reset: reset}))
+	}
+	require.NoError(t, store.PullReviewLimited(1, 50))
+	require.NoError(t, store.PullReviewLimited(1, 40))
+	is(model.PullLimit{ReviewUntil: 50})
 	require.NoError(t, store.PullLimitSave(1, 70))
-	require.NoError(t, store.PullReviewLimitSave(&model.PullLimit{UserID: 1, ReviewLimit: 5000, ReviewLeft: 2, ReviewReset: 60, Until: 5}))
-	limit, err := store.PullLimit(1)
+	budget(0, 30, 600)
+	is(model.PullLimit{Until: 70, ReviewUntil: 50, ReviewLimit: 5000, ReviewLeft: 30, ReviewReset: 600}) // refused since that was asked
+	budget(50, 40, 601)
+	is(model.PullLimit{Until: 70, ReviewLimit: 5000, ReviewLeft: 30, ReviewReset: 601}) // an answer of before
+	budget(0, 20, 599)
+	is(model.PullLimit{Until: 70, ReviewLimit: 5000, ReviewLeft: 20, ReviewReset: 601})
+	budget(0, 4900, 4200)
+	budget(0, 1, 600)
+	is(model.PullLimit{Until: 70, ReviewLimit: 5000, ReviewLeft: 4900, ReviewReset: 4200})
+	require.NoError(t, store.PullListBudget(1, model.PullBudget{Limit: 60, Left: 5, Reset: 900}))
+	is(model.PullLimit{Until: 70, ReviewLimit: 5000, ReviewLeft: 4900, ReviewReset: 4200, ListLimit: 60, ListLeft: 5, ListReset: 900})
+	require.NoError(t, store.PullListBudget(2, model.PullBudget{Limit: 60, Left: 5, Reset: 900}))
+	other, err := store.PullLimit(2)
 	require.NoError(t, err)
-	assert.Equal(t, &model.PullLimit{UserID: 1, Until: 70, ReviewLimit: 5000, ReviewLeft: 2, ReviewReset: 60}, limit)
+	assert.Equal(t, &model.PullLimit{UserID: 2, ListLimit: 60, ListLeft: 5, ListReset: 900}, other)
 }

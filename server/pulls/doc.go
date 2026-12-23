@@ -27,6 +27,9 @@
 // together, so the repos of an owner share a pace, and none is read while the
 // forge takes no more. While it does not answer, one read at a time asks it.
 //
+// Of a forge that lists them, those that ended in the last HistoryFor are read
+// too, with their reviews, behind the open ones.
+//
 // Fold makes the review of a pull request, its timeline and threads as the
 // forge has them, into an Activity. Classify makes the facts about it and the
 // time into a Verdict. Both are pure: no store, no forge, no clock.

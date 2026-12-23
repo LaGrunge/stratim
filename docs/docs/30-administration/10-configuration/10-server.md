@@ -464,6 +464,17 @@ woodpecker_pipeline_total_count 1025
 # HELP woodpecker_pending_steps Total number of pending pipeline steps.
 # TYPE woodpecker_pending_steps gauge
 woodpecker_pending_steps 0
+# HELP woodpecker_pull_histories_behind Active repos whose pull requests that ended lately are not all known, with who took part in them.
+# TYPE woodpecker_pull_histories_behind gauge
+woodpecker_pull_histories_behind 0
+# HELP woodpecker_pull_history_overdue_seconds How long the read of the pull requests that ended is overdue, of the repo that waits the longest for its turn.
+# TYPE woodpecker_pull_history_overdue_seconds gauge
+woodpecker_pull_history_overdue_seconds 0
+# HELP woodpecker_pull_history_reads_total Reads of the pull requests of a repo that ended from its forge, by what was read, list or reviews, and outcome: ok, waiting (for the limit of the forge's calls), limited or failed.
+# TYPE woodpecker_pull_history_reads_total counter
+woodpecker_pull_history_reads_total{of="list",outcome="ok"} 14
+woodpecker_pull_history_reads_total{of="reviews",outcome="ok"} 103
+woodpecker_pull_history_reads_total{of="reviews",outcome="waiting"} 2
 # HELP woodpecker_pull_orphans Open pull requests of active repos nobody will ever move, by why: no_author, bot_author, no_main_owner, no_reviewer or parked.
 # TYPE woodpecker_pull_orphans gauge
 woodpecker_pull_orphans{reason="bot_author"} 1

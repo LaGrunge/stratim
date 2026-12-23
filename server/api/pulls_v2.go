@@ -115,6 +115,35 @@ func PullV2(views *view.Service) gin.HandlerFunc {
 	}
 }
 
+// PeopleV2 lists who takes part in the pull requests of repos.
+//
+//	@Summary		List who takes part in the pull requests
+//	@Description	Who worked on a pull request of the repos given, or of the user's repos (20 at most), as its author,
+//	@Description	was asked for a review or gave one in the last 90 days, by login, each once; no bots and no teams. Not told is how
+//	@Description	much or when. A repo whose pull requests were not all read yet is told in errors: history_reading
+//	@Description	while those that ended are. With If-None-Match and the ETag of a list that did not change, 304:
+//	@Description	since alone does not change it.
+//	@Router			/v2/people [get]
+//	@Produce		json
+//	@Success		200	{object}	view.PeopleList
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pull requests
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
+func PeopleV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		list, err := views.People(v2Access(c), queryList(c, "repo"))
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		writeTagged(c, list, list.ETag())
+	}
+}
+
 // HeadsV2 lists the default branches and crons of repos with their runs.
 //
 //	@Summary		List the default branches and crons with their last runs

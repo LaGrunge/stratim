@@ -77,7 +77,7 @@ export function Overview({
           />
         ))}
         {(p.reused ?? []).filter(notPassed).map((r) => (
-          <ReusedRow key={`${r.workflow_id}-${r.name}`} r={r} repo={p.repo} />
+          <ReusedRow key={`${r.workflow_id}-${r.name}-${r.variant}`} r={r} repo={p.repo} />
         ))}
       </div>
     </section>
@@ -158,9 +158,18 @@ function ReusedRow({ r, repo }: { r: Reused; repo: string }) {
   const inner = (
     <>
       <Glyph kind={kindOf(r.status)} size={16} />
-      <span className="nm">{r.name}</span>
+      <span className="nm" title={r.variant}>
+        {r.name}
+        {r.variant && <span className="var"> {r.variant}</span>}
+      </span>
       <span className="tag">
-        {r.awaits_rerun ? 'awaits another restart' : r.pipeline_number ? `in #${r.pipeline_number}` : r.status}
+        {r.superseded_by
+          ? `restarted in #${r.superseded_by}`
+          : r.awaits_rerun
+            ? 'awaits another restart'
+            : r.pipeline_number
+              ? `in #${r.pipeline_number}`
+              : r.status}
       </span>
     </>
   );
@@ -238,8 +247,9 @@ const WorkflowRow = memo(function WorkflowRow({
       data-testid={'workflow-' + w.id}
     >
       <Glyph kind={kind} size={16} />
-      <span className="nm" title={agentNote(w) || undefined}>
+      <span className="nm" title={[w.variant, agentNote(w)].filter(Boolean).join(' · ') || undefined}>
         {w.name}
+        {w.variant && <span className="var"> {w.variant}</span>}
       </span>
       {w.stopping && <span className="tag">stopping</span>}
       {w.superseded_by && <span className="tag">restarted in #{w.superseded_by}</span>}

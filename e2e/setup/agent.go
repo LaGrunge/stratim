@@ -86,6 +86,8 @@ type agentConfig struct {
 
 	// hold keeps the steps from ending until it is closed. See WithHold.
 	hold <-chan struct{}
+	// heldSteps keeps the steps with the names from ending. See WithHeldSteps.
+	heldSteps map[string]<-chan struct{}
 
 	// namesNoAttempt is an agent of the version before. See NamingNoAttempt.
 	namesNoAttempt bool
@@ -176,15 +178,31 @@ func WithHold(hold <-chan struct{}) AgentOption {
 	return func(c *agentConfig) { c.hold = hold }
 }
 
-// heldBackend is a backend whose steps do not end until hold is closed.
+// WithHeldSteps is WithHold of the steps with the names, each until its own
+// channel is closed; the others end as they do.
+func WithHeldSteps(steps map[string]<-chan struct{}) AgentOption {
+	return func(c *agentConfig) { c.heldSteps = steps }
+}
+
+// heldBackend is a backend whose steps do not end until hold is closed, or
+// what steps has for their name.
 type heldBackend struct {
 	backend_types.Backend
-	hold <-chan struct{}
+	hold  <-chan struct{}
+	steps map[string]<-chan struct{}
 }
 
 func (b *heldBackend) WaitStep(ctx context.Context, step *backend_types.Step, taskUUID string) (*backend_types.State, error) {
+	hold := b.hold
+	if hold == nil {
+		held, ok := b.steps[step.Name]
+		if !ok {
+			return b.Backend.WaitStep(ctx, step, taskUUID)
+		}
+		hold = held
+	}
 	select {
-	case <-b.hold:
+	case <-hold:
 	case <-ctx.Done():
 	}
 	return b.Backend.WaitStep(ctx, step, taskUUID)
@@ -262,8 +280,8 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	grpcCtx := metadata.NewOutgoingContext(agentCtx, metadata.Pairs("hostname", cfg.hostname))
 
 	backend := dummy.New()
-	if cfg.hold != nil {
-		backend = &heldBackend{Backend: backend, hold: cfg.hold}
+	if cfg.hold != nil || cfg.heldSteps != nil {
+		backend = &heldBackend{Backend: backend, hold: cfg.hold, steps: cfg.heldSteps}
 	}
 	if !backend.IsAvailable(agentCtx) {
 		t.Fatalf("StartAgent(%s): dummy backend is not available", cfg.hostname)

@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -191,6 +193,59 @@ func TestWaitCommitV2PipelineAppears(t *testing.T) {
 	assert.Equal(t, "failure", r.Status)
 	require.Len(t, r.Pipelines, 1)
 	assert.Equal(t, p.ID, r.Pipelines[0].Pipeline.ID)
+}
+
+// restartAfterFind makes a restart, once, right after the pipelines were listed.
+type restartAfterFind struct {
+	store.Store
+	once    *sync.Once
+	restart func()
+}
+
+func (s restartAfterFind) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
+	found, err := s.Store.PipelineFind(repoID, q)
+	s.once.Do(s.restart)
+	return found, err
+}
+
+// A red pipeline restarted between the list of the pipelines and the read of
+// it: the wait goes on with the restart, which runs, though the others passed.
+func TestWaitCommitV2RestartedWhileRead(t *testing.T) {
+	env := newEventsV2Env(t)
+	red := env.commitRunning(t, env.mine, 1, sha, model.EventPush)
+	env.finish(t, red, model.StatusFailure)
+	green := env.commitRunning(t, env.mine, 2, sha, model.EventPull)
+	env.finish(t, green, model.StatusSuccess)
+	var restarted *model.Pipeline
+	once := new(sync.Once)
+	env.wrap = func(s store.Store) store.Store {
+		return restartAfterFind{Store: s, once: once, restart: func() {
+			// not told yet, as a restart is once its workflows are superseded
+			restarted = &model.Pipeline{
+				RepoID: env.mine.ID, Branch: "main", Event: model.EventPush, Commit: sha, Status: model.StatusRunning, Parent: 1, PartialRestart: true,
+			}
+			assert.NoError(t, s.CreatePipeline(restarted))
+			assert.NoError(t, s.WorkflowsCreate([]*model.Workflow{{PipelineID: restarted.ID, PID: 1, Name: "build", State: model.StatusRunning}}))
+			workflows, err := s.WorkflowList(red)
+			if assert.NoError(t, err) && assert.Len(t, workflows, 1) {
+				won, err := s.WorkflowsSupersede(map[int64]int64{workflows[0].ID: 0}, restarted.Number)
+				assert.NoError(t, err)
+				assert.True(t, won)
+			}
+		}}
+	}
+	r := commitResult(t, env.waitCommit(t, "repo=me/mine&timeout_s=1&commit="+sha)) //nolint:bodyclose // commitResult closes it
+	assert.False(t, r.Done)
+	assert.Equal(t, view.WaitTimeout, r.Reason)
+	assert.Empty(t, r.Status)
+	require.Len(t, r.Pipelines, 3)
+	assert.Equal(t, restarted.ID, r.Pipelines[0].Pipeline.SupersededByID)
+	assert.Equal(t, restarted.ID, r.Pipelines[2].Pipeline.ID)
+
+	env.finish(t, restarted, model.StatusFailure)
+	r = commitResult(t, env.waitCommit(t, "repo=me/mine&timeout_s=5&commit="+sha)) //nolint:bodyclose // commitResult closes it
+	assert.True(t, r.Done)
+	assert.Equal(t, "failure", r.Status)
 }
 
 // A commit with no pipeline is not done until NoPipelineAfter after it was

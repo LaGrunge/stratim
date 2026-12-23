@@ -70,8 +70,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 36px;
-    padding: 0 4px 0 12px;
+    min-height: 36px;
+    padding: 3px 4px 3px 12px;
     border-radius: 8px;
     border: 1px solid var(--fail-l);
     background: var(--fail-t);
@@ -80,6 +80,28 @@
   }
   .ppl .confirm > span {
     margin-right: 4px;
+  }
+  .ppl .confirm .note {
+    display: block;
+    max-width: 44ch;
+    font-size: 12px;
+    font-weight: 450;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* in a narrow window the question takes a line of its own */
+  @media (width < 700px) {
+    .ppl .head:has(.confirm) {
+      flex-wrap: wrap;
+    }
+    .ppl .confirm {
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+    .ppl .confirm > span {
+      flex: 1;
+      min-width: 0;
+    }
   }
   .ppl .confirm .btn.sm {
     height: 28px;

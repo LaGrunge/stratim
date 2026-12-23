@@ -19,6 +19,8 @@ import "go.woodpecker-ci.org/woodpecker/v3/server/model"
 // PullRequest is a pull request, open or not.
 type PullRequest struct {
 	model.PullRequest
+	// AuthorBot tells the author is a bot; false may be not told.
+	AuthorBot bool
 	// State is how it is; empty when the forge tells none the server knows.
 	State model.PullState
 	// ClosedAt and MergedAt are when it ended, unix seconds, 0 when not told.

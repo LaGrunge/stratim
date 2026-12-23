@@ -190,13 +190,47 @@ func TestUntilCheck(t *testing.T) {
 	}
 }
 
+// TestUntilFailedOfRestarts: of a pipeline that shares workflows with others, a
+// failure of one it took over counts, one that another pipeline runs again does
+// not, while it runs.
+func TestUntilFailedOfRestarts(t *testing.T) {
+	until := Until{Kind: UntilFailed}
+	p := pl(model.StatusRunning, 0, -1, wf(1, "build", model.StatusFailure, 0, 1, st(11, "test", model.StatusFailure)), wf(2, "slow", model.StatusRunning, 0, -1))
+	p.ID = 7
+	assert.Equal(t, ReasonStepFailed, until.Check(p, Signals{}).Reason)
+	restarted := Signals{Restarted: map[int64]int64{1: 9}}
+	assert.Equal(t, Outcome{}, until.Check(p, restarted))
+
+	p.ReusedWorkflows = []*model.ReusedWorkflow{
+		{WorkflowID: 5, State: model.StatusRunning}, {WorkflowID: 6, State: model.StatusRunning, AwaitsRerun: true},
+	}
+	assert.Equal(t, Outcome{}, until.Check(p, restarted))
+	relevant := until.Watch(p)
+	ended := func(pipelineID, workflowID int64, status model.StatusValue) *Event {
+		return &Event{Type: WorkflowFinished, PipelineID: pipelineID, WorkflowID: workflowID, Status: string(status)}
+	}
+	assert.True(t, relevant(ended(3, 5, model.StatusFailure)), "taken over from 3")
+	assert.False(t, relevant(ended(3, 5, model.StatusSuccess)))
+	assert.False(t, relevant(ended(3, 4, model.StatusFailure)), "not taken over")
+	assert.False(t, relevant(ended(3, 6, model.StatusFailure)), "awaits its rerun")
+	assert.False(t, relevant(&Event{Type: PipelineFinished, PipelineID: 3}))
+	assert.True(t, relevant(&Event{Type: PipelineFinished, PipelineID: 7}))
+
+	p.ReusedWorkflows[0].State = model.StatusFailure
+	assert.Equal(t, Outcome{Done: true, Met: true, Reason: ReasonWorkflowFailed}, until.Check(p, restarted))
+	restarted.Restarted[5] = 9
+	assert.Equal(t, Outcome{}, until.Check(p, restarted))
+	p.Status = model.StatusFailure
+	assert.True(t, until.Check(p, restarted).Met, "it ended red all the same")
+}
+
 func TestUntilWatch(t *testing.T) {
 	p := pl(model.StatusRunning, 0, -1,
 		wf(1, "build", model.StatusRunning, 0, -1, st(11, "test", model.StatusRunning), st(12, "lint", model.StatusRunning)),
 		wf(2, "deploy", model.StatusPending, -1, -1, st(21, "push", model.StatusPending)),
 	)
 	ev := func(ty Type, workflowID, stepID int64, status model.StatusValue, ignored bool) *Event {
-		return &Event{Type: ty, WorkflowID: workflowID, StepID: stepID, Status: string(status), Ignored: ignored}
+		return &Event{Type: ty, PipelineID: p.ID, WorkflowID: workflowID, StepID: stepID, Status: string(status), Ignored: ignored}
 	}
 	finished := ev(PipelineFinished, 0, 0, model.StatusSuccess, false)
 	stepOK := ev(StepFinished, 1, 11, model.StatusSuccess, false)
