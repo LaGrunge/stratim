@@ -321,6 +321,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
 			bots.Handle(v2, http.MethodGet, "/repos", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.ReposV2(views))
+			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings", read(session.BotAuditSet),
+				session.MustUser(), api.RepoSettingsV2(views))
+			// settings are changed by people, never with a bot token
+			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)
+			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
+			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
 			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),

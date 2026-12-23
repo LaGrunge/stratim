@@ -40,6 +40,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 type ctxKey struct{}
@@ -665,6 +666,16 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 		stalls.Output(step.ID, s.clock())
 	}
 
+	err = server.Config.Services.LogStore.LogAppend(c, step, logEntries)
+	if errors.Is(err, types.ErrInsertDuplicateDetected) {
+		err = nil // sent again: they are there
+	}
+	if transient.Is(err) {
+		// the agent sends the lines again, which drops the ones written already
+		return logNotStoredError{fmt.Errorf("store log entries: %w", err)}
+	}
+
+	// once they are stored, or never will be: those sent again are not shown twice.
 	// make sure writes to pubsub are non blocking (https://github.com/woodpecker-ci/woodpecker/blob/c919f32e0b6432a95e1a6d3d0ad662f591adf73f/server/logging/log.go#L9)
 	go func() {
 		// write line to listening web clients
@@ -673,14 +684,9 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 		}
 	}()
 
-	if err = server.Config.Services.LogStore.LogAppend(c, step, logEntries); err != nil {
-		log.Error().Err(err).Msg("could not store log entries")
-		// the store away for a while: the agent sends the lines again,
-		// which drops the ones written already
-		if transient.Is(err) {
-			return fmt.Errorf("store log entries: %w", err)
-		}
-		return nil
+	if err != nil {
+		// the agent says in the log that they are missing
+		return logNotStoredError{fmt.Errorf("store log entries: %w", err)}
 	}
 	s.logsStored(rpcLogEntries)
 

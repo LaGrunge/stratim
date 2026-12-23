@@ -245,8 +245,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	if err != nil {
 		return err
 	}
-	if c.Bool("log-seal") && !c.IsSet("blob-store") && !c.IsSet("blob-store-file-path") {
-		// the default one may be a directory that goes with the container
+	if c.Bool("log-seal") && !blobStoreConfigured(c) {
 		return errors.New("STRATIM_LOG_SEAL moves the logs to the blob store: set WOODPECKER_BLOB_STORE or WOODPECKER_BLOB_STORE_FILE_PATH")
 	}
 	logs := chunked.New(server.Config.Services.LogStore, s, blobs)

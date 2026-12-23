@@ -5827,6 +5827,132 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/orgs/{org_id}/settings": {
+            "get": {
+                "description": "The settings that hold for the repos of the organization that set none themselves, as those of a repo are\ntold. For its members.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Settings of an organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the organization",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "As those of a repo are changed, for all repos of the organization that do not set them themselves. For\nadmins of the organization, not with a bot token.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Change the settings of an organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the organization",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the settings to change",
+                        "name": "settings",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SettingsPatch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/people": {
             "get": {
                 "description": "Who worked on a pull request of the repos given, or of the user's repos (20 at most), as its author,\nwas asked for a review or gave one in the last 90 days, by login, each once; no bots and no teams. Not told is how\nmuch or when. A repo whose pull requests were not all read yet is told in errors: history_reading\nwhile those that ended are. With If-None-Match and the ETag of a list that did not change, 304:\nsince alone does not change it.",
@@ -6618,6 +6744,132 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/settings": {
+            "get": {
+                "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default\nwhen none sets it), what the repo sets itself and what it inherits. Whoever may read the repo may read them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Settings of a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, not with\na bot token. A setting there is not, or a value it cannot have, is refused, and nothing is changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Change the settings of a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the settings to change",
+                        "name": "settings",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SettingsPatch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -10945,6 +11197,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/PullUnanswered"
                     }
                 },
+                "unreviewed": {
+                    "description": "Unreviewed: it is in approved_behind, approved_merge or approved_blocked\nthough nobody approved it: its repo requires no review, and nobody was\nasked for one.",
+                    "type": "boolean"
+                },
                 "updated_at": {
                     "type": "string"
                 },
@@ -11673,6 +11929,80 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "string"
+                }
+            }
+        },
+        "SettingValue": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "From is the level that sets it: repo, org, or default when none does. More\nmay come.",
+                    "type": "string"
+                },
+                "from_id": {
+                    "description": "FromID and FromName are the repo or the organization that sets it, absent of\nthe default.",
+                    "type": "integer"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "inherited": {
+                    "description": "Inherited is what holds when this level does not set it.",
+                    "type": "string"
+                },
+                "own": {
+                    "description": "Own is what this level sets itself, absent when it inherits.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is what holds.",
+                    "type": "string"
+                }
+            }
+        },
+        "SettingsPatch": {
+            "type": "object",
+            "properties": {
+                "review_before_merge": {
+                    "description": "ReviewBeforeMerge is required, not_required or null.",
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
+        "SettingsValues": {
+            "type": "object",
+            "properties": {
+                "review_before_merge": {
+                    "description": "ReviewBeforeMerge is required, or not_required: then a pull request nobody\nwas asked to review waits for its author to merge it, not for a reviewer.\nOne somebody was asked to review waits for them all the same. More values may\ncome.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/SettingValue"
+                        }
+                    ]
+                }
+            }
+        },
+        "SettingsView": {
+            "type": "object",
+            "properties": {
+                "can_change": {
+                    "description": "CanChange tells whether who asks may change them, as their permission was\nlast told by the forge.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "description": "ID is that of the repo or the organization, Name its name.",
+                    "type": "integer"
+                },
+                "level": {
+                    "description": "Level is repo or org.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "settings": {
+                    "$ref": "#/definitions/SettingsValues"
                 }
             }
         },

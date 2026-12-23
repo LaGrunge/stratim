@@ -227,6 +227,20 @@ func (a *Access) CanPush(repo *model.Repo) bool {
 	return perm.EffectivePerm(a.user, repo, stored).Push
 }
 
+// CanAdmin tells whether the principal is an admin of the repo, from the stored
+// permission of its user. A bot token never is.
+func (a *Access) CanAdmin(repo *model.Repo) bool {
+	if a.bot != nil || a.user == nil {
+		return false
+	}
+	stored, err := a.storedPerm(repo)
+	if err != nil {
+		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
+		return false
+	}
+	return perm.EffectivePerm(a.user, repo, stored).Admin
+}
+
 // CachedAllowed tells whether the user may read the repo by what was looked
 // up and is still trusted, without a look up: false when nothing is.
 func (a *Access) CachedAllowed(repoID int64) bool {

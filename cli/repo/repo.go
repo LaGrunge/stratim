@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/cli/repo/cron"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/repo/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/repo/secret"
+	"go.woodpecker-ci.org/woodpecker/v3/cli/settings"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -43,6 +44,7 @@ var Command = &cli.Command{
 		repoRemoveCmd,
 		repoRepairCmd,
 		secret.Command,
+		settings.RepoCommand(),
 		repoShowCmd,
 		repoSyncCmd,
 		repoUpdateCmd,

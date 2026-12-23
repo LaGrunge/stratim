@@ -30,9 +30,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
@@ -46,6 +50,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // newTestRPC creates an RPC instance with common test infrastructure.
@@ -1005,17 +1010,21 @@ func TestRPCLog(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	// The log store away for a while: the agent is told, to send the lines
-	// again; another error of the log store is not its to fix.
+	// The log store does not take the lines: the agent is told, and whether to
+	// send them again. They are shown live once it does not.
 	t.Run("log store errors", func(t *testing.T) {
 		for _, tc := range []struct {
-			name      string
-			err       error
-			transient bool
+			name        string
+			err         error
+			code        codes.Code
+			full, shown bool
 		}{
-			{"transient", mysql.ErrInvalidConn, true},
-			{"disk full", &os.PathError{Op: "write", Path: "1.json", Err: syscall.ENOSPC}, true},
-			{"other", errors.New("not a log"), false},
+			{"stored", nil, codes.OK, false, true},
+			{"stored before", fmt.Errorf("a: %w", types.ErrInsertDuplicateDetected), codes.OK, false, true},
+			{"away", mysql.ErrInvalidConn, codes.Unavailable, false, false},
+			{"disk full", &os.PathError{Op: "write", Path: "1.json", Err: syscall.ENOSPC}, codes.Unavailable, true, false},
+			{"broken disk", &os.PathError{Op: "write", Path: "1.json", Err: syscall.EIO}, codes.Internal, false, true},
+			{"read-only disk", &os.PathError{Op: "open", Path: "1.json", Err: syscall.EROFS}, codes.Internal, false, true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				mockStore := store_mocks.NewMockStore(t)
@@ -1025,7 +1034,8 @@ func TestRPCLog(t *testing.T) {
 				server.Config.Services.LogStore = mockLogStore
 				t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
 
-				mockStore.On("StepByUUID", "step-uuid-123").Return(defaultStep(model.StatusRunning), nil)
+				step := defaultStep(model.StatusRunning)
+				mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 				mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
 				mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 				mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
@@ -1034,13 +1044,26 @@ func TestRPCLog(t *testing.T) {
 				mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(tc.err)
 
 				rpcInst := newTestRPC(t, mockStore, nil)
+				require.NoError(t, rpcInst.logger.Open(t.Context(), step.ID))
+				shown := make(logging.LogChan, 10)
 				ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-				err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{{StepUUID: "step-uuid-123", Line: 0, Data: []byte("x")}})
-				if tc.transient {
-					assert.True(t, transient.Is(err), "got %v", err)
-				} else {
-					assert.NoError(t, err)
+				tail, stop := context.WithCancelCause(ctx)
+				defer stop(nil)
+				go func() { _ = rpcInst.logger.Tail(tail, step.ID, shown) }()
+				for range 3 { // sent again
+					_, err := answerStoreErrors(ctx, nil, &grpc.UnaryServerInfo{}, func(ctx context.Context, _ any) (any, error) {
+						return nil, rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{{StepUUID: "step-uuid-123", Line: 0, Data: []byte("x")}})
+					})
+					assert.Equal(t, tc.code, status.Code(err))
+					is, full := proto.IsLogNotStored(err)
+					assert.Equal(t, tc.code != codes.OK, is)
+					assert.Equal(t, tc.full, full)
 				}
+				if tc.shown {
+					assert.Eventually(t, func() bool { return len(shown) == 1 }, time.Second, time.Millisecond)
+				}
+				time.Sleep(20 * time.Millisecond)
+				assert.Len(t, shown, map[bool]int{true: 1}[tc.shown])
 			})
 		}
 	})

@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -41,9 +42,17 @@ func (env *outputEnv) seal(o *model.LogObject, last int) bool {
 	env.t.Helper()
 	o.Week, o.Failed, o.Size, o.RawSize, o.LineCount, o.LastLine, o.LastTime = 202652, true, 10, 100, last+1, last, 7
 	o.Catalog = []byte{0, 0xff, byte(last)}
-	sealed, err := env.LogObjectSeal(env.t.Context(), o)
+	sealed, err := env.LogObjectSeal(env.t.Context(), o, env.sealedNow(o.Attempt))
 	require.NoError(env.t, err)
 	return sealed
+}
+
+// sealedNow is the ID of the object the log is read from, 0 of none.
+func (env *outputEnv) sealedNow(attempt int) int64 {
+	if now := env.logOf(attempt); now != nil {
+		return now.ID
+	}
+	return 0
 }
 
 func (env *outputEnv) logState(o *model.LogObject) model.LogObjectState {
@@ -96,10 +105,18 @@ func TestLogObjectIsFoundOnceSealed(t *testing.T) {
 	require.False(t, env.seal(same, 12), "it has nothing that is new")
 	tail := env.logObject("logs/tail", 1)
 	tail.LastLine, tail.LineCount = 20, 8
-	sealed, err := env.LogObjectSeal(t.Context(), tail)
+	sealed, err := env.LogObjectSeal(t.Context(), tail, second.ID)
 	require.NoError(t, err)
 	require.False(t, sealed, "it does not have all the lines there were")
 	assert.Equal(t, second.ID, env.logOf(1).ID)
+	for i, from := range []int64{0, first.ID, second.ID + 100} {
+		unknown := env.logObject(fmt.Sprint("logs/unknown", i), 1)
+		unknown.LastLine, unknown.LineCount = 50, 51
+		sealed, err := env.LogObjectSeal(t.Context(), unknown, from)
+		require.NoError(t, err)
+		require.False(t, sealed, "it was read when the log was in another one")
+		assert.Equal(t, model.LogObjectDead, env.logState(unknown))
+	}
 
 	other := env.logObject("logs/d", 2)
 	require.True(t, env.seal(other, 0))
@@ -134,7 +151,7 @@ func TestLogObjectCatalogLargerThanABlob(t *testing.T) {
 	for i := range o.Catalog {
 		o.Catalog[i] = byte(i * i >> 3)
 	}
-	sealed, err := env.LogObjectSeal(t.Context(), o)
+	sealed, err := env.LogObjectSeal(t.Context(), o, 0)
 	require.NoError(t, err)
 	require.True(t, sealed)
 	assert.Equal(t, o.Catalog, env.logOf(1).Catalog)
@@ -188,13 +205,24 @@ func TestLogObjectsSealedAtOnce(t *testing.T) {
 		for i := range 8 {
 			group.Go(func() error {
 				server := s[i%2]
-				o := &model.LogObject{StepID: step.ID, Attempt: 1, PipelineID: 1, Key: fmt.Sprint("logs/", round, i)}
-				if err := server.LogObjectCreate(t.Context(), o); err != nil {
-					return err
+				for try := 0; ; try++ {
+					before, err := server.LogObjectFind(t.Context(), step.ID, 1, false)
+					if err != nil || before != nil && before.LastLine >= round*10+i {
+						return err
+					}
+					from := int64(0)
+					if before != nil {
+						from = before.ID
+					}
+					o := &model.LogObject{StepID: step.ID, Attempt: 1, PipelineID: 1, Key: fmt.Sprint("logs/", round, i, "-", try)}
+					if err := server.LogObjectCreate(t.Context(), o); err != nil {
+						return err
+					}
+					o.LastLine, o.LineCount = round*10+i, round*10+i+1
+					if sealed, err := server.LogObjectSeal(t.Context(), o, from); err != nil || sealed {
+						return err
+					}
 				}
-				o.LastLine, o.LineCount = round*10+i, round*10+i+1
-				_, err := server.LogObjectSeal(t.Context(), o)
-				return err
 			})
 		}
 		require.NoError(t, group.Wait())
@@ -237,16 +265,26 @@ func TestLogErase(t *testing.T) {
 		require.NoError(t, err)
 		return line
 	}
+	kept := func(attempt int) service_log.Kept {
+		kept, err := env.LogKept(t.Context(), &model.Step{ID: env.step.ID, Attempt: attempt})
+		require.NoError(t, err)
+		return kept
+	}
 	for attempt := 2; attempt >= 1; attempt-- {
 		step := &model.Step{ID: env.step.ID, Attempt: attempt}
-		erased, err := env.LogErase(t.Context(), step, last)
+		assert.Equal(t, service_log.Kept{First: 0, Last: last + 3, Count: last + 2}, kept(attempt))
+		// a line that was missing came since
+		erased, err := env.LogErase(t.Context(), step, service_log.Kept{First: 0, Last: last + 3, Count: last + 1})
+		require.NoError(t, err)
+		assert.False(t, erased)
+		assert.Equal(t, last+2, kept(attempt).Count, "none is erased")
+
+		erased, err = env.LogErase(t.Context(), step, service_log.Kept{First: 0, Last: last, Count: last + 1})
 		require.NoError(t, err)
 		assert.False(t, erased, "a line is after those")
-		entries, err := env.LogFind(t.Context(), step)
-		require.NoError(t, err)
-		require.Len(t, entries, 1)
-		assert.Equal(t, last+3, entries[0].Line)
-		erased, err = env.LogErase(t.Context(), step, last+3)
+		assert.Equal(t, service_log.Kept{First: last + 3, Last: last + 3, Count: 1}, kept(attempt))
+		require.NoError(t, env.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: step.ID, Line: last + 7}}))
+		erased, err = env.LogErase(t.Context(), step, service_log.Kept{First: last + 3, Last: last + 7, Count: 2})
 		require.NoError(t, err)
 		assert.True(t, erased)
 		assert.Equal(t, -1, lastLine(attempt))
@@ -254,9 +292,27 @@ func TestLogErase(t *testing.T) {
 			assert.Equal(t, last+3, lastLine(1), "the log of the other attempt stays")
 		}
 	}
-	erased, err := env.LogErase(t.Context(), env.step, 5)
+	none := service_log.Kept{First: -1, Last: -1}
+	assert.Equal(t, none, kept(1))
+	erased, err := env.LogErase(t.Context(), env.step, none)
 	require.NoError(t, err)
 	assert.True(t, erased, "there is none")
+}
+
+func TestLogSteps(t *testing.T) {
+	env := newOutputEnv(t)
+	steps, err := env.LogSteps(t.Context(), 0, 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, steps)
+	assert.Equal(t, env.step.PipelineID, steps[0].PipelineID)
+	next, err := env.LogSteps(t.Context(), steps[0].ID, 1)
+	require.NoError(t, err)
+	if len(steps) > 1 {
+		require.Len(t, next, 1)
+		assert.Equal(t, steps[1].ID, next[0].ID)
+	} else {
+		assert.Empty(t, next)
+	}
 }
 
 func TestLogObjectsSwept(t *testing.T) {
@@ -265,8 +321,18 @@ func TestLogObjectsSwept(t *testing.T) {
 	require.True(t, env.seal(sealed, 5))
 	_, err := env.engine.ID(fresh.ID).Cols("created").Update(&model.LogObject{Created: 2000})
 	require.NoError(t, err)
-	require.NoError(t, env.LogObjectsAbandon(t.Context(), 2000))
-	assert.Equal(t, model.LogObjectSealed, env.logState(sealed))
+	pending, err := env.LogObjectsPending(t.Context(), 2000, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, old.ID, pending[0].ID)
+	pending, err = env.LogObjectsPending(t.Context(), 3000, old.ID, 10)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, fresh.ID, pending[0].ID)
+	require.NoError(t, env.LogObjectDrop(t.Context(), sealed.ID))
+	assert.Equal(t, model.LogObjectSealed, env.logState(sealed), "only one that is pending")
+	require.NoError(t, env.LogObjectDrop(t.Context(), old.ID))
+	assert.Equal(t, model.LogObjectDead, env.logState(old))
 	assert.Equal(t, model.LogObjectPending, env.logState(fresh))
 
 	require.NoError(t, env.LogObjectsDelete(t.Context(), env.step.ID, 1))

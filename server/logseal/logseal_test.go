@@ -51,11 +51,11 @@ type hookedStore struct {
 	sealing, sealed func()
 }
 
-func (s *hookedStore) LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error) {
+func (s *hookedStore) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error) {
 	if s.sealing != nil {
 		s.sealing()
 	}
-	ok, err := s.Store.LogObjectSeal(ctx, object)
+	ok, err := s.Store.LogObjectSeal(ctx, object, from)
 	if err == nil && s.sealed != nil {
 		s.sealed()
 	}
@@ -274,8 +274,8 @@ func TestLinesWhileSealed(t *testing.T) {
 				e.db.sealing = nil
 				e.add(100, 5)
 			}
-			err := e.run(0)
-			require.True(t, jobs.IsNotYet(err), "%v", err)
+			require.NoError(t, e.run(0))
+			assert.Equal(t, 1, e.count(outcomeLater), "the lines have a job of their own")
 			assert.Equal(t, 99, e.object().LastLine)
 			want := text(lines(e.step, 0, 105))
 			assert.Equal(t, want, e.text(e.logs))
@@ -303,8 +303,8 @@ func TestSealedTwiceAtOnce(t *testing.T) {
 					faster = e.object()
 					e.add(3000+late, 7)
 				}
-				err := e.run(0)
-				require.True(t, jobs.IsNotYet(err), "%v", err)
+				require.NoError(t, e.run(0))
+				assert.Equal(t, 1, e.count(outcomeLater))
 				assert.Equal(t, faster, e.object())
 				want := text(lines(e.step, 0, 3007+late))
 				assert.Equal(t, want, e.text(e.logs))
@@ -411,9 +411,20 @@ func TestStays(t *testing.T) {
 				return blob.Written{Size: 10}, err
 			}
 		}, outcome: outcomeRetry, err: true},
-		"a byte differs":            {set: broken(func(b []byte) []byte { b[len(b)/3] ^= 1; return b }), outcome: outcomeRetry, err: true},
-		"a byte differs once more":  {set: broken(func(b []byte) []byte { b[len(b)/3] ^= 1; return b }), failures: maxMismatches - 1, outcome: outcomeMismatch},
-		"the end is missing":        {set: broken(func(b []byte) []byte { return b[:len(b)-1] }), failures: maxMismatches - 1, outcome: outcomeMismatch},
+		"a byte differs":                {set: broken(func(b []byte) []byte { b[len(b)/3] ^= 1; return b }), outcome: outcomeRetry, err: true},
+		"a byte differs, others failed": {set: broken(func(b []byte) []byte { b[len(b)/3] ^= 1; return b }), failures: maxMismatches, outcome: outcomeRetry, err: true},
+		"a byte differs once more": {set: func(e *env) {
+			broken(func(b []byte) []byte { b[len(b)/3] ^= 1; return b })(e)
+			for i := range maxMismatches - 1 {
+				require.Error(e.t, e.run(i))
+			}
+		}, outcome: outcomeMismatch},
+		"the end is missing": {set: broken(func(b []byte) []byte { return b[:len(b)-1] }), outcome: outcomeRetry, err: true},
+		"the last try fails": {set: func(e *env) {
+			e.blobs.put = func(context.Context, string, io.Reader) (blob.Written, error) {
+				return blob.Written{}, blob.ErrTemporary
+			}
+		}, failures: sealAttempts - 1, outcome: outcomeGivenUp, err: true},
 		"a record that is broken":   {set: func(e *env) { e.raw("{\"line\":x}\n") }, outcome: outcomeUnreadable},
 		"a record that is too long": {set: func(e *env) { e.raw(`{"line":5000,"data":"` + strings.Repeat("A", 2<<20) + "\"}\n") }, outcome: outcomeUnreadable},
 		"lines out of order":        {set: func(e *env) { e.raw("{\"line\":7}\n{\"line\":9000}\n") }, outcome: outcomeUnreadable},
@@ -431,10 +442,11 @@ func TestStays(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, bytes.Equal(before, after))
 
-			// what it wrote is gone in a day
-			e.now = e.now.Add(pendingFor + time.Minute)
+			// what it wrote is gone with the next sweep, and its row later
 			require.NoError(t, e.Sweep(t.Context()))
 			assert.Empty(t, e.keys())
+			e.now = e.now.Add(writtenFor + time.Minute)
+			require.NoError(t, e.Sweep(t.Context()))
 			dead, err := e.db.LogObjectsDead(t.Context(), 0, 10)
 			require.NoError(t, err)
 			assert.Empty(t, dead)
@@ -485,6 +497,7 @@ func TestSweepKeepsRows(t *testing.T) {
 
 	other := &model.LogObject{StepID: e.step.ID, Attempt: 1, Key: "logs/other", StoreID: "other", Created: 1}
 	require.NoError(t, e.db.LogObjectCreate(t.Context(), other))
+	require.NoError(t, e.db.LogObjectDrop(t.Context(), other.ID))
 	require.NoError(t, e.Sweep(t.Context()))
 	dead, err = e.db.LogObjectsDead(t.Context(), 0, 10)
 	require.NoError(t, err)
@@ -563,10 +576,7 @@ func TestReadWhileSealed(t *testing.T) {
 			until(func() bool { return read(0) })
 			until(func() bool { return read(first - 100) })
 			for range 2 {
-				until(func() bool {
-					err := e.run(0)
-					return err == nil || assert.True(t, jobs.IsNotYet(err), "%v", err)
-				})
+				until(func() bool { return assert.NoError(t, e.run(0)) })
 			}
 			for i := range rounds {
 				e.add(first+i*10, 10)

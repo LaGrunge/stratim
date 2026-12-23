@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/rs/zerolog/log"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -173,9 +172,10 @@ func (s storage) logStream(ctx context.Context, step *model.Step, from int, fn f
 
 // LogAppend stores the entries a part at a time, each whole or not at all. It
 // stops at a part that fails, so that no lines are missing before others: the
-// entries are sent again then. A part it has already is no reason to stop.
+// entries are sent again then. A part it has already is no reason to stop:
+// types.ErrInsertDuplicateDetected tells that all the others are stored.
 func (s storage) LogAppend(ctx context.Context, step *model.Step, logEntries []*model.LogEntry) error {
-	var errs error
+	var duplicate error
 
 	// TODO: adapted from slices.Chunk(); switch to it in Go 1.23+
 	for i := 0; i < len(logEntries); i += pgBatchSize {
@@ -187,15 +187,14 @@ func (s storage) LogAppend(ctx context.Context, step *model.Step, logEntries []*
 			rows = retriedEntries(chunk, step.Attempt)
 		}
 		if err := wrapInsert(s.engine.Context(ctx).Insert(rows)); err != nil {
-			log.Error().Err(err).Msg("could not store log entries to db")
-			errs = errors.Join(errs, err)
 			if !errors.Is(err, types.ErrInsertDuplicateDetected) {
-				break
+				return err
 			}
+			duplicate = err
 		}
 	}
 
-	return errs
+	return duplicate
 }
 
 func retriedEntries(entries []*model.LogEntry, attempt int) []*model.LogEntryRetried {

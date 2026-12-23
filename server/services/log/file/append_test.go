@@ -15,6 +15,7 @@
 package file
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -75,6 +76,29 @@ func TestLogAppendOnFullDisk(t *testing.T) {
 		require.NoError(t, l.LogAppend(t.Context(), step, entriesOf(3, 10)))
 		requireLines(t, l, 13)
 	}
+}
+
+// cutFile is a file whose end is cut off after its size was read.
+type cutFile struct{ *bytes.Reader }
+
+// A reader that saw a part of an append that was cut off then takes the end of
+// the file for the end of the log.
+func TestReadOfACutFile(t *testing.T) {
+	log := []byte("{\"line\":0}\n{\"line\":1}\n")
+	size := int64(len(log)) + 2*tailChunk
+	file := cutFile{bytes.NewReader(log)}
+	last, err := lastLine(file, size)
+	require.NoError(t, err)
+	assert.Equal(t, 1, last)
+	last, err = lastLine(file, int64(len(log))+5)
+	require.NoError(t, err)
+	assert.Equal(t, 1, last)
+	_, _, ok, err := recordAfter(file, size, size-1)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	off, err := firstRecordOf(file, size, 1)
+	require.NoError(t, err)
+	assert.EqualValues(t, 11, off)
 }
 
 // A server that was killed within an append leaves a part of a record: what

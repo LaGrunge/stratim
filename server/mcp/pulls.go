@@ -115,6 +115,9 @@ func (env *Env) pullLine(o *out, p *view.PullView, named bool) {
 	case p.MoverRole != "":
 		b.WriteString(" · move of " + p.MoverRole)
 	}
+	if p.Unreviewed {
+		b.WriteString(" · nobody reviewed it, none is required here")
+	}
 	if p.WaitingSince != "" {
 		b.WriteString(" · for " + lasts(p.WaitingSince, env.Now))
 	}

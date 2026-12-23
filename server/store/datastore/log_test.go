@@ -419,7 +419,8 @@ func TestLogAppendStopsAtAPartThatFails(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, pgBatchSize-1, last)
 
-		_ = store.LogAppend(t.Context(), step, entries) // it has the first part
+		// it has the first part
+		require.ErrorIs(t, store.LogAppend(t.Context(), step, entries), types.ErrInsertDuplicateDetected)
 		got, err := store.LogFind(t.Context(), step)
 		require.NoError(t, err)
 		require.Len(t, got, len(entries))

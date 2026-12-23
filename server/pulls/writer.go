@@ -48,19 +48,19 @@ type Writer struct {
 }
 
 // settle is the last step of every write of a pull request of the repo: what it
-// waits for, as follows from the whole row, its CI too, and from who is to repair
-// the default branch for it to pass. As the change of Apply it may be called again.
-func (w *Writer) settle(repo *model.Repo) func(row *model.Pull, mainOwner string) bool {
+// waits for, as follows from the whole row, its CI too, and from what is around it.
+// As the change of Apply it may be called again.
+func (w *Writer) settle(repo *model.Repo) func(*model.Pull, model.PullAround) bool {
 	// not in the transaction: it may read the store
 	tells, err := tellReviews(w.forgeOf, repo)
-	return func(row *model.Pull, mainOwner string) bool {
-		changed := row.MainOwner != mainOwner
+	return func(row *model.Pull, around model.PullAround) bool {
+		changed := row.MainOwner != around.MainOwner
 		if changed {
-			row.MainOwner, row.MainOwnerAt = mainOwner, w.now().Unix()
+			row.MainOwner, row.MainOwnerAt = around.MainOwner, w.now().Unix()
 		}
 		// a forge that is not known just now tells what it did before
 		tells := tells || err != nil && row.Reviews != model.PullReviewsUnsupported
-		turn := turnOf(row, tells, w.now())
+		turn := turnOf(row, around.Settings, tells, w.now())
 		changed = changed || !turn.Equal(&row.PullTurn)
 		row.PullTurn = turn
 		return changed

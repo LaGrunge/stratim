@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
@@ -188,9 +189,9 @@ func (s *WoodpeckerServer) Log(c context.Context, req *proto.LogRequest) (*proto
 }
 
 // writeLogBatch writes the entries of req, received then, with write, step
-// by step (and attempt), in order: all of them, returning the first error. The agent sends
-// the whole batch again on an error: the lines written already are dropped
-// then.
+// by step (and attempt), in order: all of them, returning the first error, one that
+// may pass rather than another. The agent sends the whole batch again on such an
+// error: the lines written already are dropped then.
 //
 // When an entry was taken is told on the agent's clock; it is moved to the
 // server's by the time from it to the request sent, on the same clock, so
@@ -205,7 +206,7 @@ func writeLogBatch(req *proto.LogRequest, received time.Time, write func(stepUUI
 		if len(entries) == 0 {
 			return
 		}
-		if err := write(stepUUID, entries); err != nil && firstErr == nil {
+		if err := write(stepUUID, entries); err != nil && (firstErr == nil || transient.Is(err) && !transient.Is(firstErr)) {
 			firstErr = err
 		}
 	}
