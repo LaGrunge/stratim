@@ -1,0 +1,230 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@layer components {
+  /* the threads: from who waits to who can move it */
+  .team :is(.mh, .map) {
+    display: grid;
+    grid-template-columns: clamp(270px, 27%, 400px) minmax(0, 1fr) clamp(344px, 35%, 500px);
+  }
+  .team .mh {
+    padding: 6px 0 8px;
+  }
+  .team :is(.mh, .own, .wl) h2 {
+    padding: 0 4px;
+    font: 650 15px/20px var(--sans);
+  }
+  .team .mh h2:first-child {
+    text-align: right;
+  }
+  .team .mh h2:last-child {
+    grid-column: 3;
+  }
+  .team :is(.mh, .own, .wl) h2 span {
+    margin-left: 4px;
+    font: 400 13px/20px var(--sans);
+    color: var(--ink3);
+  }
+  /* a card and half the space to the next on each side: 50px (Waits.tsx) */
+  .team .map .c {
+    display: contents;
+  }
+  .team .map .nd {
+    grid-column: 1;
+    margin: 3px 0;
+  }
+  .team .map .r .nd {
+    grid-column: 3;
+  }
+  .team .map .th {
+    grid-area: 1 / 2 / -1;
+    position: relative;
+    min-width: 0;
+  }
+  .team .th > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .team .map path {
+    fill: none;
+    stroke: color-mix(in srgb, var(--ink3) 60%, transparent);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+  .team .map path.long {
+    stroke: var(--gold);
+    stroke-width: 2;
+  }
+  :root:is([data-theme='porcelain'], [data-theme='linen']) .team .map path.long {
+    stroke: var(--gold-ink);
+  }
+  .team .map.hot path {
+    opacity: 0.14;
+  }
+  .team .map.hot path.mine {
+    opacity: 1;
+    stroke-width: 2.5;
+  }
+  .team .map.hot path.mine:not(.long) {
+    stroke: var(--accent);
+  }
+  .team .map .lb {
+    position: absolute;
+    left: 12px;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    padding: 0 6px;
+    background: var(--bg);
+    font-size: 13px;
+    color: var(--ink2);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .team .map .lb.e {
+    left: auto;
+    right: 12px;
+  }
+  .team .nd {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    min-width: 0;
+    padding: 0 12px;
+    background: var(--s1);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: var(--card-shadow);
+    text-align: left;
+  }
+  .team button.nd {
+    cursor: pointer;
+  }
+  .team button.nd:hover {
+    border-color: var(--line2);
+  }
+  .team .nd.near {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+  .team .nd.sel {
+    border-color: var(--sel-line);
+    background: var(--sel-bg);
+  }
+  .team .nd .w {
+    flex: none;
+    font-size: 13px;
+    color: var(--ink3);
+    white-space: nowrap;
+  }
+  .team .nd .who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .team .nd.l .who {
+    margin-left: auto;
+  }
+  .team .mvs {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-width: 168px;
+    margin-left: auto;
+  }
+  .team .mv {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 20px;
+    font: 600 13px/18px var(--sans);
+    color: var(--c-ink);
+    white-space: nowrap;
+  }
+  .team .mv:is(.i2, .i3) {
+    font-weight: 400;
+    color: var(--ink2);
+  }
+  .team .mv .age {
+    font-size: 13px;
+    line-height: 16px;
+  }
+  .team .own {
+    margin-top: 20px;
+  }
+  .team .own h2 {
+    padding-bottom: 8px;
+  }
+  .team .own .gr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+    gap: 6px 12px;
+  }
+
+  /* a person opens under the map, not in it: no thread moves */
+  .team .dock {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    max-height: 46%;
+    margin: 0 -24px;
+    border-top: 1px solid var(--line2);
+    background: var(--bar);
+  }
+  .team .dock .in {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .team .dock .dt {
+    padding: 0 8px;
+    border-radius: 0;
+  }
+  .team .cur {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 24px;
+  }
+  .team .cur .btn {
+    margin-left: auto;
+  }
+  @media (width < 1360px) {
+    .team .mvs {
+      min-width: 150px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .team .dock {
+      animation-name: rise;
+      animation-duration: 140ms;
+      animation-timing-function: ease-out;
+    }
+    .team .map path {
+      transition: opacity 120ms ease-out;
+    }
+  }
+}
