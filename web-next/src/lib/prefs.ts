@@ -101,6 +101,15 @@ export function setRail(r: Rail) {
 }
 export const useRail = () => useSyncExternalStore(rail.subscribe, rail.get);
 
+/** Where the time goes (Stats) as a map; the list unless the viewer chose it. */
+const statsMap = store(load('stratim.stats') === 'map');
+export function setStatsMap(on: boolean) {
+  save('stratim.stats', on ? 'map' : 'list');
+  statsMap.set(on);
+}
+export const getStatsMap = statsMap.get;
+export const useStatsMap = () => useSyncExternalStore(statsMap.subscribe, statsMap.get, statsMap.get);
+
 function remove(key: string) {
   try {
     localStorage.removeItem(key);
