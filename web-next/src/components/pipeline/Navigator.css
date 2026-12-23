@@ -203,6 +203,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .ppl .tn .var {
+    color: var(--ink3);
+    font-weight: 450;
+  }
   .ppl .tn .cnt {
     color: var(--ink3);
     font-size: 13px;

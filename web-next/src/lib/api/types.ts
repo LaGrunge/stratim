@@ -92,6 +92,7 @@ export type PipelineSummary = Pipeline & {
   errors?: PipelineErrorView[];
   errors_total?: number;
   reused?: Reused[];
+  waited_for_by?: Required<G.WaiterView>[];
 };
 
 /** G.ReusedView: a workflow a restart took over from the pipeline it runs or ran in. */

@@ -138,6 +138,45 @@ func TestPullMainOwner(t *testing.T) {
 	assert.Zero(t, n)
 }
 
+// TestPullFailedStepsOfRestart: a restart failed what the workflows it took over
+// failed too, but for one that awaits its rerun.
+func TestPullFailedStepsOfRestart(t *testing.T) {
+	store, repo := newPullStore(t)
+	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
+	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
+	pipeline := func(reused ...*model.ReusedWorkflow) *model.Pipeline {
+		p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Status: model.StatusFailure, PartialRestart: len(reused) > 0, ReusedWorkflows: reused}
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	failing := func(p *model.Pipeline, pid int, name string) *model.Workflow {
+		w := &model.Workflow{PipelineID: p.ID, PID: pid, Name: name, State: model.StatusFailure, Children: []*model.Step{{
+			UUID: fmt.Sprintf("%d-%d", p.ID, pid), PipelineID: p.ID, PID: pid + 1, PPID: pid, Name: "run", State: model.StatusFailure, Failure: model.FailureFail,
+		}}}
+		require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+		return w
+	}
+	key := func(name string) string { return (&model.FailedStep{Workflow: name, Step: "run"}).Key() }
+	first := pipeline()
+	failing(first, 1, "again")
+	taken := failing(first, 3, "taken")
+	waiting := failing(first, 5, "waiting")
+	restart := pipeline(&model.ReusedWorkflow{WorkflowID: taken.ID}, &model.ReusedWorkflow{WorkflowID: waiting.ID, AwaitsRerun: true})
+
+	// all of its own passed
+	failed, err := store.PullFailedSteps(restart.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.FailedSteps{restart.ID: {key("taken"): true}}, failed)
+
+	failing(restart, 1, "own")
+	failed, err = store.PullFailedSteps(first.ID, restart.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.FailedSteps{
+		first.ID:   {key("again"): true, key("taken"): true, key("waiting"): true},
+		restart.ID: {key("taken"): true, key("own"): true},
+	}, failed)
+}
+
 // TestPullMainGreenAt: the last green run is looked for in the last
 // MainGreenRuns: with none there, the branch is broken since the oldest of them,
 // at least.
@@ -235,11 +274,15 @@ func TestPullMainPlan(t *testing.T) {
 		require.Len(t, plan, 1, query.sql)
 		table := plan[0]["table"]
 		read = append(read, table)
-		assert.Contains(t, keys[table], plan[0]["key"], "%s: %v", query.sql, plan[0])
+		of := keys[table]
+		if strings.Contains(query.sql, "reused_workflows") {
+			of = []string{"PRIMARY"} // which of them are restarts, by their ids
+		}
+		assert.Contains(t, of, plan[0]["key"], "%s: %v", query.sql, plan[0])
 		assert.NotEqual(t, "index", plan[0]["type"], "%s: %v", query.sql, plan[0])
 		assert.NotContains(t, plan[0]["Extra"], "filesort", query.sql)
 	}
-	assert.Equal(t, []string{"pipelines", "steps", "workflows", "pipelines"}, read)
+	assert.Equal(t, []string{"pipelines", "pipelines", "steps", "workflows", "pipelines"}, read)
 }
 
 // TestPullMainJudgeOf: only the runs of the pushes to the default branch by its

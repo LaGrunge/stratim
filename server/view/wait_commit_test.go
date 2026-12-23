@@ -58,6 +58,7 @@ func TestDecideCommit(t *testing.T) {
 	ended := func(id int64, s model.StatusValue, o events.Outcome) commitState {
 		return commitState{id: id, status: s, outcome: o}
 	}
+	restartedIn := func(by int64, st commitState) commitState { st.by = by; return st }
 	end := events.Outcome{Done: true, Met: true, Reason: events.ReasonPipelineFinished}
 	endNotMet := events.Outcome{Done: true, Reason: events.ReasonPipelineFinished}
 	stepFailed := events.Outcome{Done: true, Met: true, Reason: events.ReasonStepFailed}
@@ -82,6 +83,10 @@ func TestDecideCommit(t *testing.T) {
 		{"failed: one succeeded, one runs", failed, []commitState{ended(1, model.StatusSuccess, endNotMet), running(2)}, events.Outcome{}, "", 0},
 		{"failed never", failed, []commitState{ended(1, model.StatusSuccess, endNotMet), ended(2, model.StatusSuccess, endNotMet)}, endNotMet, model.StatusSuccess, 0},
 		{"failed at the end of both", failed, []commitState{ended(1, model.StatusSuccess, endNotMet), ended(2, model.StatusFailure, stepFailed)}, stepFailed, model.StatusFailure, 2},
+		{"red, gone on with in one that passed", finished, []commitState{restartedIn(2, ended(1, model.StatusFailure, end)), ended(2, model.StatusSuccess, end)}, end, model.StatusSuccess, 0},
+		{"red, gone on with in one that runs", failed, []commitState{restartedIn(2, ended(1, model.StatusFailure, stepFailed)), running(2)}, events.Outcome{}, "", 0},
+		{"red, gone on with in one not listed", finished, []commitState{restartedIn(3, ended(1, model.StatusFailure, end)), ended(2, model.StatusSuccess, end)}, events.Outcome{}, "", 0},
+		{"failed, gone on with in one not listed", failed, []commitState{restartedIn(3, ended(1, model.StatusFailure, stepFailed))}, events.Outcome{}, "", 0},
 		{"no such step in either", step, []commitState{{id: 1, status: model.StatusRunning, outcome: noStep}, {id: 2, status: model.StatusRunning, outcome: noStep}}, noStep, "", 0},
 		{"no such step in one, the other runs", step, []commitState{{id: 1, status: model.StatusRunning, outcome: noStep}, running(2)}, events.Outcome{}, "", 0},
 	} {
@@ -112,6 +117,14 @@ func TestCommitWaitResultDecide(t *testing.T) {
 	assert.True(t, r.Met)
 	assert.Equal(t, events.ReasonPipelineFinished, r.Reason)
 	assert.Equal(t, "failure", r.Status)
+
+	r.Pipelines[1].Pipeline.SupersededBy, r.Pipelines[1].Pipeline.SupersededByID = 3, 103
+	r.Decide(events.Until{Kind: events.UntilFinished})
+	assert.False(t, r.Done, "the restart is not among them")
+	r.Pipelines = append(r.Pipelines, WaitResult{Done: true, Met: true, Reason: events.ReasonPipelineFinished, Pipeline: PipelineView{ID: 103, Number: 3, Status: "success"}})
+	r.Decide(events.Until{Kind: events.UntilFinished})
+	assert.True(t, r.Done)
+	assert.Equal(t, "success", r.Status)
 }
 
 // TestCommitAsks: the first ask of a commit is kept, the oldest forgotten
