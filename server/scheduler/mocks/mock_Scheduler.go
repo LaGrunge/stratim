@@ -832,16 +832,16 @@ type MockScheduler_SetAttemptEndedHandler_Call struct {
 }
 
 // SetAttemptEndedHandler is a helper method to define mock.On call
-//   - handler func(workflow *model.Workflow)
+//   - handler func(lost *model.Task, workflow *model.Workflow)
 func (_e *MockScheduler_Expecter) SetAttemptEndedHandler(handler any) *MockScheduler_SetAttemptEndedHandler_Call {
 	return &MockScheduler_SetAttemptEndedHandler_Call{Call: _e.mock.On("SetAttemptEndedHandler", handler)}
 }
 
-func (_c *MockScheduler_SetAttemptEndedHandler_Call) Run(run func(handler func(workflow *model.Workflow))) *MockScheduler_SetAttemptEndedHandler_Call {
+func (_c *MockScheduler_SetAttemptEndedHandler_Call) Run(run func(handler func(lost *model.Task, workflow *model.Workflow))) *MockScheduler_SetAttemptEndedHandler_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 func(workflow *model.Workflow)
+		var arg0 func(lost *model.Task, workflow *model.Workflow)
 		if args[0] != nil {
-			arg0 = args[0].(func(workflow *model.Workflow))
+			arg0 = args[0].(func(lost *model.Task, workflow *model.Workflow))
 		}
 		run(
 			arg0,
@@ -855,7 +855,7 @@ func (_c *MockScheduler_SetAttemptEndedHandler_Call) Return() *MockScheduler_Set
 	return _c
 }
 
-func (_c *MockScheduler_SetAttemptEndedHandler_Call) RunAndReturn(run func(handler func(workflow *model.Workflow))) *MockScheduler_SetAttemptEndedHandler_Call {
+func (_c *MockScheduler_SetAttemptEndedHandler_Call) RunAndReturn(run func(handler func(lost *model.Task, workflow *model.Workflow))) *MockScheduler_SetAttemptEndedHandler_Call {
 	_c.Run(run)
 	return _c
 }

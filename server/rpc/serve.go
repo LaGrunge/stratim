@@ -29,6 +29,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -50,6 +51,9 @@ type ServeConfig struct {
 	// StepJobs queues the background jobs of the steps that end; none if
 	// nil.
 	StepJobs StepJobs
+	// Outputs keeps the outputs of the steps; agents are told that the server
+	// has no such service if nil.
+	Outputs *outputs.Service
 }
 
 // errServerShutdown is the cancel cause of long-polling RPCs that got
@@ -82,8 +86,13 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 	)
 
 	proto.RegisterWoodpeckerServer(grpcServer, NewWoodpeckerServer(
-		cfg.Scheduler, cfg.Logger, cfg.Store, cfg.WorkflowEnd, cfg.StepJobs,
+		cfg.Scheduler, cfg.Logger, cfg.Store, cfg.WorkflowEnd, cfg.StepJobs, cfg.Outputs,
 	))
+	if cfg.Outputs != nil {
+		proto.RegisterStratimOutputsServer(grpcServer, &OutputsServer{
+			peer: &RPC{store: cfg.Store}, outputs: cfg.Outputs, stopping: grpcCtx, idle: putIdle,
+		})
+	}
 	proto.RegisterWoodpeckerAuthServer(grpcServer, NewWoodpeckerAuthServer(
 		jwtManager, cfg.AgentToken, cfg.Store,
 	))

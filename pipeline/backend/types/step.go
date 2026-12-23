@@ -59,6 +59,20 @@ type Step struct {
 	// of an earlier stage skipped). Empty, OnSuccess and OnFailure decide,
 	// which the compiler sets too for agents from before RunOn.
 	RunOn []string `json:"run_on,omitempty"`
+	// Outputs are the files of the step to keep once it ended.
+	Outputs []*Output `json:"outputs,omitempty"`
+}
+
+// Output are files of a step to keep, under a name.
+type Output struct {
+	Name string `json:"name"`
+	// Paths are patterns of the files.
+	Paths []string `json:"paths"`
+	// When is the outcome of the step they are kept after: success, failure,
+	// or any if empty.
+	When string `json:"when,omitempty"`
+	// Keep is for how long they are kept, the server's default if 0.
+	Keep time.Duration `json:"keep,omitempty"`
 }
 
 // StepType identifies the type of step.

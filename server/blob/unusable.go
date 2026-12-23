@@ -49,3 +49,6 @@ func (u unusable) SignPut(context.Context, string, SignPutOptions) (SignedURL, e
 }
 
 func (u unusable) Sweep(context.Context, time.Duration) (int, error) { return 0, u.err }
+
+// Free implements Free: there is no room in it.
+func (u unusable) Free() (int64, error) { return 0, u.err }

@@ -25,6 +25,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -39,9 +40,10 @@ type WoodpeckerServer struct {
 
 // NewWoodpeckerServer creates a WoodpeckerServer; end follows the end of
 // the workflows its agents report done, or it settles; stepJobs queues the
-// background jobs of the steps that end, none if nil.
+// background jobs of the steps that end, none if nil; kept keeps the
+// outputs of the steps, none are if nil.
 func NewWoodpeckerServer(scheduler scheduler.Scheduler, logger logging.Log, store store.Store, end pipeline.WorkflowEnd,
-	stepJobs StepJobs,
+	stepJobs StepJobs, kept *outputs.Service,
 ) proto.WoodpeckerServer {
 	s := &WoodpeckerServer{peer: RPC{
 		store:     store,
@@ -49,6 +51,7 @@ func NewWoodpeckerServer(scheduler scheduler.Scheduler, logger logging.Log, stor
 		logger:    logger,
 		end:       end,
 		stepJobs:  stepJobs,
+		outputs:   kept,
 	}}
 	if scheduler != nil {
 		scheduler.SetCanceledExpiredHandler(s.peer.settleWorkflow)

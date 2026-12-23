@@ -140,6 +140,9 @@ func (s storage) attemptEnd(sess *xorm.Session, workflow *model.Workflow, reason
 	if err := s.stepsReset(sess, steps, reason); err != nil {
 		return err
 	}
+	if err := s.outputsAttemptOver(sess, steps, now); err != nil {
+		return err
+	}
 	workflow.Children = steps
 
 	workflow.Attempt++

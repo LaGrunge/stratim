@@ -183,6 +183,8 @@ type Store interface {
 	// Tasks
 	// TaskList TODO: paginate & opt filter
 	TaskList() ([]*model.Task, error)
+	// TaskGet gives a stored task: types.ErrRecordNotExist if it is not.
+	TaskGet(id string) (*model.Task, error)
 	TaskInsert(*model.Task) error
 	TaskDelete(string) error
 	// TaskSetBoost sets the boost of the stored tasks of ids, those with a
@@ -392,6 +394,8 @@ type Store interface {
 	WebhookDeliveriesPurge(before int64, limit int) (int64, error)
 
 	JobStore
+
+	OutputStore
 
 	PullStore
 
@@ -690,4 +694,69 @@ type StatsStore interface {
 	// StatsDays are the rows of the scope of the repos of the days from, up
 	// to but not to.
 	StatsDays(repoIDs []int64, scope string, from, to int64) ([]*model.StatsDay, error)
+}
+
+// OutputStore keeps the outputs of steps, the sets of their files and the
+// blobs those are in. Times are unix seconds.
+type OutputStore interface {
+	// OutputsDeclare keeps the outputs steps declare, all of them or none. Of
+	// those it has, one that failed as model.OutputAgentTooOld is pending again
+	// if it is declared so, and one pending is failed if it is declared failed.
+	// Those of an attempt that is not the step's current one are left out.
+	OutputsDeclare(outputs []*model.StepOutput) error
+	// OutputsOfStep are the outputs of all attempts of the step, OutputsOfPipeline
+	// those of its steps: by step, attempt and name.
+	OutputsOfStep(stepID int64) ([]*model.StepOutput, error)
+	OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error)
+	// OutputsPublish tells what became of outputs of the attempt of the step,
+	// all of them or none; the blobs of their files, written before, are ready
+	// from then on. It gives the SHA-256 of the files none of the blobs in scope
+	// has: then nothing is kept. An output already told so is left as it is. It
+	// gives types.ErrRecordNotExist for a step or an output there is none of,
+	// types.ErrOutputSettled for one told otherwise, types.ErrStepAttemptOver if
+	// the step is at another attempt.
+	OutputsPublish(ctx context.Context, scope model.BlobScope, stepID int64, attempt int, results []*model.OutputResult, now int64) (missing []string, err error)
+	// OutputsPending are at most limit outputs not told of, with ids above
+	// afterID, by id. One whose step is gone has no StepState.
+	OutputsPending(afterID int64, limit int) ([]*model.PendingOutput, error)
+	// OutputsFail has outputs not told of failed for the reason.
+	OutputsFail(ids []int64, reason string, now int64) error
+	// OutputsForget deletes outputs not told of.
+	OutputsForget(ids []int64) error
+	// FileSetFiles are at most limit files of the set with ids above afterID,
+	// by id, which is by path; FileSetFile is the one at the path.
+	FileSetFiles(setID, afterID int64, limit int) ([]*model.StoredFile, error)
+	FileSetFile(setID int64, path string) (*model.StoredFile, error)
+	// FileSetsExpire deletes at most limit files of a set that expired by now,
+	// or the set once it has none, and marks the blobs dead no other file is
+	// in. It tells whether there was a set.
+	FileSetsExpire(ctx context.Context, now int64, limit int) (bool, error)
+
+	// BlobsFind are the blobs in scope with one of the SHA-256: those ready
+	// first, then those stored, then those pending; the latter two of those
+	// created since.
+	BlobsFind(scope model.BlobScope, sums []string, since int64) ([]*model.Blob, error)
+	BlobGet(id int64) (*model.Blob, error)
+	// BlobsCreate gives a run of a step, all blobs have the same, more to write:
+	// types.ErrBlobLimit, and none, if that is more than the limit, and
+	// types.ErrStepAttemptOver if the step is at another attempt.
+	BlobsCreate(blobs []*model.Blob, limit model.BlobLimit) error
+	// BlobsStored tells that pending blobs are in the store of blobs. It gives
+	// those that were pending until then.
+	BlobsStored(ids []int64) ([]int64, error)
+	// BlobsAbandon marks at most limit blobs dead that nothing came to refer to:
+	// those created before then, and those pending whose workflow ended before
+	// endedBefore, or is gone, or whose step is at a later attempt. It tells how
+	// many.
+	BlobsAbandon(before, endedBefore int64, limit int) (int64, error)
+	// BlobsDead are at most limit dead blobs of a store of blobs, BlobDeleted tells that the object
+	// of one was deleted. BlobsDeleted are at most limit of these created before
+	// then, BlobForget deletes the row of one.
+	BlobsDead(storeID string, limit int) ([]*model.Blob, error)
+	BlobDeleted(id int64) error
+	BlobsDeleted(storeID string, before int64, limit int) ([]*model.Blob, error)
+	BlobForget(id int64) error
+	// BlobsSize is what the blobs of the store take, those deleted not, and how
+	// much of it is pending.
+	BlobsSize(ctx context.Context, storeID string) (total, pending int64, err error)
 }

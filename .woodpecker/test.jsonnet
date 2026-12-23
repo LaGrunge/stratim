@@ -4,8 +4,8 @@ local s = import 'stratim.libsonnet';
 
 local paths = ci.config(std.thisFile) + ci.paths.go;
 local onChange = [{ path: paths }];  // any event the workflow runs on
-// what the blob store is made of
-local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'go.*'] }];
+// what the blob store is made of, and what writes by its links
+local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'server/outputs/**', 'go.*'] }];
 local onPullRequest = [s.when.pull_request() + { path: paths }];
 local waitForMariadb = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep 1; done'";
 local waitForS3 = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/s3/7070) 2>/dev/null; do sleep 1; done'";
@@ -153,7 +153,7 @@ local afterVendor = { depends_on: ['vendor'] };
     // the 64 MiB a container has as /dev/shm
     'test-blob-s3': goStep([
       waitForS3,
-      'go test -race -timeout 120s -tags test ./server/blob/...',
+      'go test -race -timeout 120s -tags test ./server/blob/... ./server/outputs/...',
     ], afterVendor {
       environment: {
         STRATIM_TEST_S3_ENDPOINT: 'http://s3:7070',

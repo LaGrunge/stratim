@@ -779,46 +779,6 @@ func (_c *MockQueue_PushAtOnce_Call) RunAndReturn(run func(c context.Context, ta
 	return _c
 }
 
-// PutBack provides a mock function for the type MockQueue
-func (_mock *MockQueue) PutBack(id string) {
-	_mock.Called(id)
-	return
-}
-
-// MockQueue_PutBack_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PutBack'
-type MockQueue_PutBack_Call struct {
-	*mock.Call
-}
-
-// PutBack is a helper method to define mock.On call
-//   - id string
-func (_e *MockQueue_Expecter) PutBack(id any) *MockQueue_PutBack_Call {
-	return &MockQueue_PutBack_Call{Call: _e.mock.On("PutBack", id)}
-}
-
-func (_c *MockQueue_PutBack_Call) Run(run func(id string)) *MockQueue_PutBack_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockQueue_PutBack_Call) Return() *MockQueue_PutBack_Call {
-	_c.Call.Return()
-	return _c
-}
-
-func (_c *MockQueue_PutBack_Call) RunAndReturn(run func(id string)) *MockQueue_PutBack_Call {
-	_c.Run(run)
-	return _c
-}
-
 // Resume provides a mock function for the type MockQueue
 func (_mock *MockQueue) Resume() {
 	_mock.Called()
@@ -864,16 +824,16 @@ type MockQueue_SetAttemptEndedHandler_Call struct {
 }
 
 // SetAttemptEndedHandler is a helper method to define mock.On call
-//   - handler func(workflow *model.Workflow)
+//   - handler func(lost *model.Task, workflow *model.Workflow)
 func (_e *MockQueue_Expecter) SetAttemptEndedHandler(handler any) *MockQueue_SetAttemptEndedHandler_Call {
 	return &MockQueue_SetAttemptEndedHandler_Call{Call: _e.mock.On("SetAttemptEndedHandler", handler)}
 }
 
-func (_c *MockQueue_SetAttemptEndedHandler_Call) Run(run func(handler func(workflow *model.Workflow))) *MockQueue_SetAttemptEndedHandler_Call {
+func (_c *MockQueue_SetAttemptEndedHandler_Call) Run(run func(handler func(lost *model.Task, workflow *model.Workflow))) *MockQueue_SetAttemptEndedHandler_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 func(workflow *model.Workflow)
+		var arg0 func(lost *model.Task, workflow *model.Workflow)
 		if args[0] != nil {
-			arg0 = args[0].(func(workflow *model.Workflow))
+			arg0 = args[0].(func(lost *model.Task, workflow *model.Workflow))
 		}
 		run(
 			arg0,
@@ -887,7 +847,7 @@ func (_c *MockQueue_SetAttemptEndedHandler_Call) Return() *MockQueue_SetAttemptE
 	return _c
 }
 
-func (_c *MockQueue_SetAttemptEndedHandler_Call) RunAndReturn(run func(handler func(workflow *model.Workflow))) *MockQueue_SetAttemptEndedHandler_Call {
+func (_c *MockQueue_SetAttemptEndedHandler_Call) RunAndReturn(run func(handler func(lost *model.Task, workflow *model.Workflow))) *MockQueue_SetAttemptEndedHandler_Call {
 	_c.Run(run)
 	return _c
 }

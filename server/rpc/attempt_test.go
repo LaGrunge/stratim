@@ -145,7 +145,7 @@ func newAttemptRig(t *testing.T) *attemptRig {
 
 	sched := scheduler.NewScheduler(ctx, s, q, memory.New())
 	logs := logging.New()
-	srv, ok := NewWoodpeckerServer(sched, logs, s, testWorkflowEnd(s, sched, logs), nil).(*WoodpeckerServer)
+	srv, ok := NewWoodpeckerServer(sched, logs, s, testWorkflowEnd(s, sched, logs), nil, nil).(*WoodpeckerServer)
 	require.True(t, ok)
 	srv.peer.killedCheckInterval = 50 * time.Millisecond
 	rig := &attemptRig{RPC: &srv.peer, store: s, queue: q, workflow: fmt.Sprint(workflow.ID), id: workflow.ID, pipeline: p}

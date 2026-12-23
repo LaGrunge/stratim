@@ -1,0 +1,152 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+option go_package = "go.woodpecker-ci.org/woodpecker/v3/rpc/proto";
+package proto;
+
+// StratimOutputs keeps the files steps leave. A server without it answers
+// UNIMPLEMENTED. An agent that uses it tells so with "outputs" in the metadata
+// "capabilities" of every call.
+//
+// UNAVAILABLE is tried again after a while, nothing else is as it was. What to
+// do instead the reason of the google.rpc.ErrorInfo in the details tells, of
+// the domain "stratim", whatever the message:
+//   OUTPUTS_BLOB_GONE (NOT_FOUND): ask Upload for another blob.
+//   OUTPUTS_OVER (FAILED_PRECONDITION): stop, no more is taken of the step from
+//   this agent: also as another agent has the workflow now, or it is run again.
+//   OUTPUTS_SETTLED (ALREADY_EXISTS): stop, another thing was told of an output.
+// Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
+// what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
+// too slowly, and PERMISSION_DENIED a repo that is not the agent's.
+service StratimOutputs {
+  // Limits tells what may be kept, before any file is read.
+  rpc Limits  (OutputLimitsRequest)  returns (OutputLimitsResponse) {}
+  // Upload tells which contents are to be written and where: at most
+  // max_contents. Asked again for one that is not written, as after its
+  // link expired, it gives a new link to the same blob, or, after hours, to
+  // another.
+  rpc Upload  (OutputUploadRequest)  returns (OutputUploadResponse) {}
+  // Put writes a content through the server: the first message tells which,
+  // those after it have its bytes. An agent has max_puts at a time. It waits up
+  // to a minute for its turn, then it is UNAVAILABLE, and may take as long as
+  // 512 KiB a second do.
+  rpc Put     (stream OutputPutRequest) returns (OutputPutResponse) {}
+  // Publish tells what became of the outputs of a step, all of them or none.
+  // Told again the same, it is well.
+  rpc Publish (OutputPublishRequest) returns (OutputPublishResponse) {}
+}
+
+// OutputStep is the step a call is about, of a workflow the agent has or had.
+message OutputStep {
+  string workflow_id = 1;
+  string step_uuid   = 2;
+  // attempt is which run of the workflow the agent has, 0 if it was not told.
+  int32  attempt     = 3;
+}
+
+message OutputLimitsRequest {}
+
+message OutputLimitsResponse {
+  // refused tells why nothing is kept now; empty if it is.
+  string refused         = 1;
+  int64  max_step_bytes  = 2;
+  int64  max_file_bytes  = 3;
+  int32  max_files       = 4;
+  int32  max_path_bytes  = 5;
+  // max_paths_bytes is for the paths of all files of a step.
+  int32  max_paths_bytes = 6;
+  // read_timeout_ms is how long the files of a step may take to be read.
+  int64  read_timeout_ms = 7;
+  // max_puts are the Puts of an agent at a time: more wait for these.
+  int32  max_puts        = 8;
+  // max_contents are the contents one Upload asks for.
+  int32  max_contents    = 9;
+}
+
+message OutputContent {
+  bytes sha256 = 1;
+  int64 size   = 2;
+}
+
+message OutputUploadRequest {
+  OutputStep             step     = 1;
+  repeated OutputContent contents = 2;
+}
+
+message OutputUpload {
+  // have: the server has the content.
+  bool   have    = 1;
+  // blob_id is what Put is given, if there is no link.
+  int64  blob_id = 2;
+  OutputLink link = 3;
+}
+
+// OutputLink is the request that writes a content, with these headers. An
+// answer 412 tells that it is written already.
+message OutputLink {
+  string              method     = 1;
+  string              url        = 2;
+  map<string, string> header     = 3;
+  // expires is when it stops to work, in unix seconds.
+  int64               expires    = 4;
+}
+
+message OutputUploadResponse {
+  // uploads are in the order of the contents asked for.
+  repeated OutputUpload uploads = 1;
+}
+
+message OutputPutRequest {
+  message Start {
+    OutputStep step    = 1;
+    int64      blob_id = 2;
+  }
+  oneof part {
+    Start start = 1;
+    bytes data  = 2;
+  }
+}
+
+message OutputPutResponse {}
+
+message OutputFile {
+  // path is relative, with slashes.
+  string path   = 1;
+  bytes  sha256 = 2;
+  int64  size   = 3;
+  int32  mode   = 4;
+}
+
+message OutputResult {
+  string name = 1;
+  // state is kept, empty, skipped or failed.
+  string state = 2;
+  // reason tells why it failed.
+  string reason = 3;
+  // files are those of one kept.
+  repeated OutputFile files = 4;
+}
+
+message OutputPublishRequest {
+  OutputStep            step    = 1;
+  repeated OutputResult outputs = 2;
+}
+
+message OutputPublishResponse {
+  // missing are the SHA-256 of contents that were not written: nothing was
+  // told, they are to be asked for again.
+  repeated bytes missing = 1;
+}

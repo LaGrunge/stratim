@@ -105,6 +105,10 @@ var allBeans = []any{
 	new(model.FlakeDay),
 	new(model.FlakeRepoDay),
 	new(model.FlakeCode),
+	new(model.Blob),
+	new(model.FileSet),
+	new(model.FileEntry),
+	new(model.StepOutput),
 	new(model.WorkflowAttempt),
 	new(model.LogEntryRetried),
 }

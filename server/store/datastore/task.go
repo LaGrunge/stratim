@@ -23,6 +23,11 @@ func (s storage) TaskList() ([]*model.Task, error) {
 	return tasks, s.engine.Find(&tasks)
 }
 
+func (s storage) TaskGet(id string) (*model.Task, error) {
+	task := new(model.Task)
+	return task, wrapGet(s.engine.Where("id = ?", id).Get(task))
+}
+
 func (s storage) TaskInsert(task *model.Task) error {
 	// only Insert set auto created ID back to object
 	return wrapInsert(s.engine.Insert(task))

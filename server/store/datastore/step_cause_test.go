@@ -27,7 +27,7 @@ import (
 
 func TestStepCauses(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step),
-		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult))
+		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput))
 	defer closer()
 
 	_, err := store.engine.Insert(
@@ -89,7 +89,7 @@ func TestStepCauses(t *testing.T) {
 }
 
 func TestStepCauseTitleFits(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.Workflow))
+	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.StepOutput), new(model.Workflow))
 	defer closer()
 
 	step := &model.Step{ID: 5, PipelineID: 1, UUID: "s5", Name: "test"}
@@ -106,7 +106,7 @@ func TestStepCauseTitleFits(t *testing.T) {
 }
 
 func TestStepCauseSaveEndsWithItsContext(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.Workflow))
+	store, closer := newTestStore(t, new(model.Step), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.StepOutput), new(model.Workflow))
 	defer closer()
 
 	ctx, cancel := context.WithCancelCause(t.Context())
