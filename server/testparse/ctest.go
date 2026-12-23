@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // CTest is the framework of ctest.
@@ -51,7 +52,7 @@ var ctestTotals = regexp.MustCompile(`^\s*\d+% tests passed, (\d+) tests? failed
 var ctestNext = regexp.MustCompile(`^test \d+$`)
 
 const (
-	// maxCTestDigits are the most digits of the number of a test.
+	// The most digits of the number of a test.
 	maxCTestDigits = 6
 	decimal        = 10
 )
@@ -428,7 +429,7 @@ func seconds(s string) int64 {
 	if err != nil {
 		return 0
 	}
-	return int64(math.Round(f * 1000))
+	return time.Duration(math.Round(f * float64(time.Second))).Milliseconds()
 }
 
 // stampLen is the length of the time a line starts with, 0 if it starts with
