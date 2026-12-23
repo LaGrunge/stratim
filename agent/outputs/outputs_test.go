@@ -17,21 +17,22 @@
 package outputs
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
+	std_log "log"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/cenkalti/backoff/v7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -67,6 +68,13 @@ type fakeServer struct {
 	sums      map[string]int64
 	published []*proto.OutputPublishRequest
 	lines     []string
+	// between is done once the files were taken.
+	between func(step *backend_types.Step)
+	// noFiles is a backend that cannot take the files of steps.
+	noFiles bool
+	flushed int
+	// stop has the agent stop.
+	stop func()
 }
 
 func (f *fakeServer) called(what string) int {
@@ -185,9 +193,6 @@ func (f *fakeServer) Publish(_ context.Context, req *proto.OutputPublishRequest)
 	return resp, nil
 }
 
-// noFiles is a backend that cannot take the files of steps.
-type noFiles struct{ backend_types.Backend }
-
 // run keeps the outputs of a step that left the files, as a workflow does.
 func (f *fakeServer) run(succeeded bool, files []dummy.File, outputs []*backend_types.Output, change ...func(*Keeper)) *Workflow {
 	t := f.t
@@ -209,7 +214,10 @@ func (f *fakeServer) run(succeeded bool, files []dummy.File, outputs []*backend_
 	backend := dummy.New()
 	require.NoError(t, backend.SetupWorkflow(t.Context(), config, "run"))
 	require.NoError(t, backend.StartStep(t.Context(), step, "run"))
-	keeper := New(t.Context(), conn, backend, snapshot.NewDisk(t.TempDir(), 1<<30))
+	ctx, stop := context.WithCancelCause(t.Context())
+	f.stop = func() { stop(nil) }
+	t.Cleanup(f.stop)
+	keeper := New(ctx, conn, backend.Name(), snapshot.NewDisk(t.TempDir(), 1<<30))
 	keeper.endWait = 20 * time.Second
 	for _, c := range change {
 		c(keeper)
@@ -222,9 +230,18 @@ func (f *fakeServer) run(succeeded bool, files []dummy.File, outputs []*backend_
 			defer f.mu.Unlock()
 			f.lines = append(f.lines, line)
 		},
+		Flush: func(context.Context) { f.flushed = len(f.lines) },
 	})
-	w.Keep(t.Context(), step, succeeded)
-	w.End(t.Context(), config)
+	reads, ok := backend.(snapshot.Backend)
+	require.True(t, ok)
+	if f.noFiles {
+		reads = nil
+	}
+	w.Keep(ctx, step, reads, succeeded)
+	if f.between != nil {
+		f.between(step)
+	}
+	w.End(ctx, config)
 	return w
 }
 
@@ -283,11 +300,17 @@ func TestKeep(t *testing.T) {
 				{Path: "logs/link", Link: true},
 			}, []*backend_types.Output{out("logs", "logs"), out("big", "big"), out("many", "many/*"), out("none", "none/*"), out("links", "logs/link"), onFailure})
 			assert.Equal(t, map[string]string{
-				"logs": "kept", "big": "kept", "many": "kept", "none": "empty", "on failure": "skipped",
+				"logs": "kept: symbolic links are not followed: 1, as logs/link", "big": "kept", "many": "kept", "none": "empty", "on failure": "skipped",
 				"links": "empty: symbolic links are not followed: 1, as logs/link",
 			}, f.told())
 			assert.Len(t, f.blobs, 13, "the same content once")
 			assert.Equal(t, 1, f.calls["publish"])
+			for _, o := range f.published[0].GetOutputs() {
+				for _, file := range o.GetFiles() {
+					assert.EqualValues(t, 0o644, file.GetMode(), file.GetPath())
+				}
+			}
+			assert.Equal(t, len(f.lines), f.flushed, "before the workflow ends")
 			log := f.log()
 			assert.Contains(t, log, "outputs: logs: kept 3 files, 6 B (read in ")
 			assert.Contains(t, log, "; symbolic links are not followed: 1, as logs/link)")
@@ -336,7 +359,14 @@ func TestKeepTriesAgain(t *testing.T) {
 	}{
 		"upload while the server is away": {func(f *fakeServer) { f.upload = once(status.Error(codes.Unavailable, "away")) }, map[string]int{"upload": 2, "put": 2}, "kept"},
 		"put while the server is away":    {func(f *fakeServer) { f.put = once(status.Error(codes.Unavailable, "away")) }, map[string]int{"put": 3, "upload": 1}, "kept"},
-		"put of a blob gone":              {func(f *fakeServer) { f.put = once(proto.OutputsStatus(proto.OutputsBlobGone, "gone")) }, map[string]int{"put": 3, "upload": 2}, "kept"},
+		"upload fails in the server":      {func(f *fakeServer) { f.upload = once(status.Error(codes.Internal, "database")) }, map[string]int{"upload": 2, "put": 2}, "kept"},
+		"put fails in the server":         {func(f *fakeServer) { f.put = once(status.Error(codes.Internal, "database")) }, map[string]int{"put": 3}, "kept"},
+		"put always fails in the server": {
+			func(f *fakeServer) { f.put = func(int) error { return status.Error(codes.Internal, "database\n") } },
+			map[string]int{"put": 8, "publish": 1},
+			"failed: logs/a could not be sent: database?",
+		},
+		"put of a blob gone": {func(f *fakeServer) { f.put = once(proto.OutputsStatus(proto.OutputsBlobGone, "gone")) }, map[string]int{"put": 3, "upload": 2}, "kept"},
 		"put too slow": {
 			func(f *fakeServer) { f.put = once(status.Error(codes.DeadlineExceeded, "too slow")) },
 			map[string]int{"put": 2, "publish": 1},
@@ -453,7 +483,9 @@ func TestKeepNothing(t *testing.T) {
 	assert.Equal(t, map[string]string{"logs": "failed: the server keeps none", "more": "failed: the server keeps none"}, f.told())
 
 	f = &fakeServer{t: t}
-	f.run(true, twoFiles, outputs, func(k *Keeper) { k.backend = noFiles{k.backend} })
+	f.noFiles = true
+	f.run(true, twoFiles, outputs)
+	assert.Zero(t, f.calls["limits"], "nothing to ask")
 	assert.Equal(t, "failed: the dummy backend cannot keep the files of steps yet", f.told()["logs"])
 	assert.Contains(t, f.log(), "outputs: logs: not kept: the dummy backend cannot keep the files of steps yet")
 
@@ -516,20 +548,148 @@ func TestAbandon(t *testing.T) {
 	w.keeper.Wait()
 	assert.Empty(t, f.published)
 	assert.True(t, w.steps[0].done)
+	assert.False(t, w.keeper.Sending())
 	before := len(w.steps)
-	w.Keep(t.Context(), w.steps[0].Step, true)
+	w.Keep(t.Context(), w.steps[0].Step, nil, true)
 	assert.Len(t, w.steps, before)
 }
 
 // TestKeepSendsWhatWasTaken: the next step may change the files.
 func TestKeepSendsWhatWasTaken(t *testing.T) {
 	t.Parallel()
-	f := &fakeServer{t: t}
-	f.run(true, []dummy.File{{Path: "a", Size: 5 << 20}}, []*backend_types.Output{out("a", "a")})
-	require.Len(t, f.blobs, 1)
-	for _, content := range f.blobs {
-		assert.Len(t, content, 5<<20)
-		assert.False(t, bytes.Equal(content[:100], content[100:200]))
+	changed := make(chan struct{})
+	f := &fakeServer{t: t, upload: func(int) error {
+		<-changed
+		return nil
+	}}
+	f.between = func(step *backend_types.Step) {
+		step.Environment[dummy.EnvKeyStepFiles] = `[{"path": "logs/a", "content": "changed"}]`
+		close(changed)
 	}
-	assert.True(t, slices.Contains([]string{"kept"}, f.told()["a"]))
+	f.run(true, twoFiles, []*backend_types.Output{out("logs", "logs")})
+	assert.Equal(t, "kept", f.told()["logs"])
+	var contents []string
+	for _, content := range f.blobs {
+		contents = append(contents, string(content))
+	}
+	assert.ElementsMatch(t, []string{"aaa", "bbb"}, contents)
+}
+
+// TestStoreAway: a store that links are of and that does not answer is given up
+// in time, at once if it is not trusted, with the reason told.
+func TestStoreAway(t *testing.T) {
+	t.Parallel()
+	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
+	untrusted.Config.ErrorLog = std_log.New(io.Discard, "", 0)
+	t.Cleanup(untrusted.Close)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	for link, want := range map[string]string{
+		untrusted.URL: "certificate signed by unknown authority",
+		gone.URL:      "connection refused",
+	} {
+		f := &fakeServer{t: t, expires: time.Hour, link: link}
+		w := f.run(true, twoFiles, []*backend_types.Output{out("logs", "logs")}, func(k *Keeper) { k.stores.wait = 2 * time.Second })
+		assert.Contains(t, f.told()["logs"], "failed: logs/")
+		assert.Contains(t, f.told()["logs"], want)
+		assert.Contains(t, f.log(), want)
+		assert.NotContains(t, f.log(), "signature")
+		assert.Len(t, w.keeper.stores.failing, 1)
+	}
+}
+
+func TestStores(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, err := &stores{wait: time.Minute}, errors.New("away")
+		final := func() bool { return errors.Is(s.failed("a", time.Now(), err), backoff.ErrPermanent) }
+		assert.False(t, final())
+		time.Sleep(59 * time.Second)
+		assert.False(t, final())
+		assert.NotErrorIs(t, s.failed("b", time.Now(), err), backoff.ErrPermanent, "another")
+		time.Sleep(time.Second)
+		assert.True(t, final())
+		s.answered("a")
+		assert.False(t, final())
+		time.Sleep(time.Hour)
+		assert.False(t, final(), "nobody asked it since")
+	})
+}
+
+// TestAgentStops: the server and the log are told that the files are not kept.
+func TestAgentStops(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{}, 2)
+	f := &fakeServer{t: t}
+	f.put = func(int) error {
+		started <- struct{}{}
+		return status.Error(codes.Unavailable, "away")
+	}
+	f.between = func(*backend_types.Step) {
+		<-started
+		f.stop()
+	}
+	never := out("never", "logs")
+	never.When = "failure"
+	w := f.run(true, twoFiles, []*backend_types.Output{out("logs", "logs"), never})
+	assert.Equal(t, map[string]string{"logs": "failed: the agent stopped before the files were sent", "never": "skipped"}, f.told())
+	assert.Equal(t, "outputs: logs: not kept: the agent stopped before the files were sent", f.log())
+	assert.Equal(t, 1, f.flushed)
+	assert.Zero(t, w.keeper.disk.Used())
+
+	// nor are those of a step that ends after
+	w.Keep(w.keeper.ctx, w.steps[0].Step, nil, true)
+	w.keeper.Wait()
+	assert.Contains(t, f.told()["logs"], "failed: ")
+}
+
+// TestLost: of a step that ran and could not be ended it is told so.
+func TestLost(t *testing.T) {
+	t.Parallel()
+	f := &fakeServer{t: t}
+	w := f.run(true, nil, nil)
+	success := out("good", "logs")
+	success.When = "success"
+	step := &backend_types.Step{UUID: "build", Outputs: []*backend_types.Output{out("logs", "logs"), success}}
+	w = w.keeper.Workflow(Config{Workflow: &rpc.Workflow{ID: "7", Attempt: 2}, StepUUID: func(s *backend_types.Step) string { return s.UUID }, Line: w.line})
+	w.Lost(step, errors.New("no daemon\xff"))
+	w.End(t.Context(), &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{step}}}})
+	assert.Equal(t, map[string]string{"logs": "failed: the step could not be ended: no daemon?", "good": "skipped"}, f.told())
+	assert.Equal(t, "outputs: logs: not kept: the step could not be ended: no daemon?", f.log())
+}
+
+// TestTooLate: files that cannot be sent for long are let go of.
+func TestTooLate(t *testing.T) {
+	t.Parallel()
+	f := &fakeServer{t: t, put: func(int) error { return status.Error(codes.Unavailable, "away") }}
+	w := f.run(true, twoFiles, []*backend_types.Output{out("logs", "logs")}, func(k *Keeper) {
+		k.endWait, k.lateFor = 50*time.Millisecond, 300*time.Millisecond
+	})
+	assert.Positive(t, w.keeper.disk.Used())
+	assert.True(t, w.keeper.Sending())
+	w.keeper.Wait()
+	assert.ErrorIs(t, context.Cause(w.ctx), errLate)
+	assert.Zero(t, w.keeper.disk.Used())
+	assert.Empty(t, f.published)
+}
+
+// slowFiles takes the files of a step until it is told to stop.
+type slowFiles struct{ snapshot.Backend }
+
+func (slowFiles) Snapshot(ctx context.Context, _ *backend_types.Step, _ string, _ snapshot.Request) (snapshot.Snapshot, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// TestAbandonReading: the taking of files ends with the attempt.
+func TestAbandonReading(t *testing.T) {
+	t.Parallel()
+	f := &fakeServer{t: t}
+	w := f.run(true, nil, nil)
+	w = w.keeper.Workflow(Config{Workflow: &rpc.Workflow{ID: "7"}, StepUUID: func(s *backend_types.Step) string { return s.UUID }, Line: w.line})
+	before := len(f.published)
+	time.AfterFunc(50*time.Millisecond, func() { w.Abandon(errors.New("another has it")) })
+	w.Keep(t.Context(), &backend_types.Step{Outputs: []*backend_types.Output{out("logs", "logs")}}, slowFiles{}, true)
+	w.keeper.Wait()
+	assert.Len(t, f.published, before)
 }

@@ -886,8 +886,11 @@ func (*Empty) Descriptor() ([]byte, []int) {
 }
 
 type ReportHealthRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	// sending tells that the agent has files of steps still to send, maybe of
+	// workflows that ended: it is at work.
+	Sending       bool `protobuf:"varint,2,opt,name=sending,proto3" json:"sending,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -927,6 +930,13 @@ func (x *ReportHealthRequest) GetStatus() string {
 		return x.Status
 	}
 	return ""
+}
+
+func (x *ReportHealthRequest) GetSending() bool {
+	if x != nil {
+		return x.Sending
+	}
+	return false
 }
 
 type AgentInfo struct {
@@ -1416,9 +1426,10 @@ const file_woodpecker_proto_rawDesc = "" +
 	"logEntries\x18\x01 \x03(\v2\x0f.proto.LogEntryR\n" +
 	"logEntries\x12\x12\n" +
 	"\x04sent\x18\x02 \x01(\x03R\x04sent\"\a\n" +
-	"\x05Empty\"-\n" +
+	"\x05Empty\"G\n" +
 	"\x13ReportHealthRequest\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status\"\x80\x02\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\x18\n" +
+	"\asending\x18\x02 \x01(\bR\asending\"\x80\x02\n" +
 	"\tAgentInfo\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x1a\n" +
 	"\bcapacity\x18\x02 \x01(\x05R\bcapacity\x12\x18\n" +

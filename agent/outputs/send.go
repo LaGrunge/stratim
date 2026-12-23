@@ -17,12 +17,15 @@ package outputs
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
@@ -68,7 +71,10 @@ func (w *Workflow) sendStep(s *step) {
 	var results []*snapshot.Result
 	if s.taken != nil {
 		var err error
-		if results, err = s.taken.Read(w.ctx); err != nil {
+		if results, err = s.taken.Read(w.ctx); err != nil && w.ctx.Err() != nil {
+			w.givenUp(s)
+			return
+		} else if err != nil {
 			w.allFailed(s, s.wanted, err)
 			results = nil
 		}
@@ -89,7 +95,7 @@ func (w *Workflow) sendStep(s *step) {
 		if err = w.upload(s, missing); err != nil {
 			break
 		}
-		if missing, err = w.publish(s, results, all); err != nil || len(missing) == 0 {
+		if missing, err = w.publish(w.ctx, s, results, all); err != nil || len(missing) == 0 {
 			break
 		}
 	}
@@ -101,16 +107,35 @@ func (w *Workflow) sendStep(s *step) {
 		for _, c := range all {
 			c.lost = cmp.Or(c.lost, message(err))
 		}
-		if _, again := w.publish(s, results, all); again == nil {
+		if _, again := w.publish(w.ctx, s, results, all); again == nil {
 			err = nil
 		}
 	}
 	if err != nil && w.ctx.Err() != nil {
-		log.Warn().Err(context.Cause(w.ctx)).Str("step", s.ref.GetStepUuid()).Msg("outputs: given up")
+		w.givenUp(s)
 		return
 	}
 	for _, r := range results {
 		w.tell(s, r, all, time.Since(began), err)
+	}
+}
+
+// givenUp ends the sending of a step before the server was told of it: if the
+// agent stops it still is, but not if another agent has the workflow.
+func (w *Workflow) givenUp(s *step) {
+	if !w.stopped() {
+		log.Warn().Err(context.Cause(w.ctx)).Str("workflow_id", w.id).Str("step", s.Name).Msg("outputs: given up")
+		return
+	}
+	for _, o := range s.wanted {
+		if !slices.ContainsFunc(s.told, func(r *proto.OutputResult) bool { return r.GetName() == o.Name }) {
+			w.failed(s, o.Name, errStopped.Error())
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), stopWait)
+	defer cancel()
+	if _, err := w.publish(ctx, s, nil, nil); err != nil {
+		log.Warn().Err(err).Str("workflow_id", w.id).Str("step", s.Name).Msg("outputs: the server was not told that they are not kept")
 	}
 }
 
@@ -124,7 +149,7 @@ func (w *Workflow) tell(s *step, r *snapshot.Result, all contents, sending time.
 	}
 	switch {
 	case reason != "":
-		w.logf(s, "%s: not kept: %s", name, reason)
+		w.notKept(s, name, reason)
 	case len(r.Files) == 0 && left != "":
 		w.logf(s, "%s: nothing kept: %s", name, left)
 	case len(r.Files) == 0:
@@ -159,7 +184,7 @@ func leftText(r *snapshot.Result) string {
 		left = append(left, fmt.Sprintf("symbolic links are not followed: %d, as %s", r.Links, r.FirstLink))
 	}
 	if r.Others > 0 {
-		left = append(left, fmt.Sprintf("left out as no plain files or for their names: %d", r.Others))
+		left = append(left, fmt.Sprintf("left out as no plain files or for their names: %d, as %s", r.Others, r.FirstOther))
 	}
 	return strings.Join(left, "; ")
 }
@@ -174,9 +199,9 @@ func seconds(d time.Duration) string {
 // message is an error for the user.
 func message(err error) string {
 	if st, ok := status.FromError(err); ok {
-		return st.Message()
+		return snapshot.Text(st.Message())
 	}
-	return err.Error()
+	return snapshot.Text(err.Error())
 }
 
 // lostOf tells why an output cannot be kept, "" if it can.
@@ -194,24 +219,25 @@ func lostOf(r *snapshot.Result, all contents) string {
 
 // publish tells what became of all outputs of a step. It gives the contents the
 // server does not have.
-func (w *Workflow) publish(s *step, results []*snapshot.Result, all contents) (contents, error) {
+func (w *Workflow) publish(ctx context.Context, s *step, results []*snapshot.Result, all contents) (contents, error) {
 	req := &proto.OutputPublishRequest{Step: s.ref, Outputs: append([]*proto.OutputResult(nil), s.told...)}
 	for _, r := range results {
-		result := &proto.OutputResult{Name: r.Output.Name, State: stateKept, Reason: lostOf(r, all)}
+		result := &proto.OutputResult{Name: r.Output.Name, State: proto.OutputKept, Reason: lostOf(r, all)}
 		switch {
 		case result.GetReason() != "":
-			result.State = stateFailed
+			result.State = proto.OutputFailed
 		case len(r.Files) == 0:
-			result.State = stateEmpty
+			result.State = proto.OutputEmpty
 			result.Reason = leftText(r)
 		default:
+			result.Reason = leftText(r)
 			for _, f := range r.Files {
 				result.Files = append(result.Files, &proto.OutputFile{Path: f.Path, Sha256: f.SHA256, Size: f.Size, Mode: int32(f.Mode)}) //nolint:gosec // permission bits
 			}
 		}
 		req.Outputs = append(req.Outputs, result)
 	}
-	resp, err := call(w.ctx, "publish", func(ctx context.Context) (*proto.OutputPublishResponse, error) {
+	resp, err := call(ctx, "publish", func(ctx context.Context) (*proto.OutputPublishResponse, error) {
 		return w.keeper.api.Publish(ctx, req)
 	})
 	missing := make(contents)
@@ -225,6 +251,7 @@ func (w *Workflow) publish(s *step, results []*snapshot.Result, all contents) (c
 
 // call makes a call until the server answered it.
 func call[T any](ctx context.Context, name string, do func(context.Context) (T, error)) (T, error) {
+	var broken tries
 	return retry(ctx, name, func() (T, error) {
 		ctx, cancel := context.WithTimeout(ctx, callTime)
 		defer cancel()
@@ -233,9 +260,25 @@ func call[T any](ctx context.Context, name string, do func(context.Context) (T, 
 		case codes.OK, codes.Unavailable, codes.Unauthenticated, codes.DeadlineExceeded, codes.Aborted:
 			return res, err
 		default:
-			return res, backoff.Permanent(err)
+			return res, broken.again(err)
 		}
 	})
+}
+
+// tries counts the answers of a server that something in it failed, as its
+// database: it may work a while later.
+type tries int
+
+const internalTries = 3
+
+// again gives the error as one that ends the tries if it is no such, or there
+// were enough.
+func (t *tries) again(err error) error {
+	if status.Code(err) == codes.Internal && int(*t) < internalTries {
+		*t++
+		return err
+	}
+	return backoff.Permanent(err)
 }
 
 // retry does what may work a while later until it does, or ctx is done.
@@ -255,8 +298,9 @@ func retry[T any](ctx context.Context, name string, do func() (T, error)) (T, er
 // upload sends the contents the server does not have. Those it cannot send are
 // lost, others are sent on; an error is of all.
 func (w *Workflow) upload(s *step, all contents) error {
-	limits, group := make(chan struct{}, 2*linksAtOnce), new(errgroup.Group)
-	defer group.Wait() //nolint:errcheck
+	group := new(errgroup.Group)
+	group.SetLimit(2 * linksAtOnce) //nolint:mnd // some are asked for while others are sent
+	defer group.Wait()              //nolint:errcheck
 	most := int(max(w.keeper.known().GetMaxContents(), 1))
 	var some []*content
 	send := func() error {
@@ -269,11 +313,7 @@ func (w *Workflow) upload(s *step, all contents) error {
 			case err != nil:
 				c.lost = message(err)
 			case !uploads[i].GetHave():
-				limits <- struct{}{}
-				group.Go(func() error {
-					defer func() { <-limits }()
-					return w.sendContent(s, c, uploads[i])
-				})
+				group.Go(func() error { return w.sendContent(s, c, uploads[i]) })
 			}
 		}
 		some = some[:0:0]
@@ -362,6 +402,7 @@ func (w *Workflow) sendContent(s *step, c *content, to *proto.OutputUpload) erro
 
 // put sends a content through the server.
 func (w *Workflow) put(s *step, file *snapshot.File, blobID int64) error {
+	var broken tries
 	_, err := retry(w.ctx, "put", func() (struct{}, error) {
 		turns := w.keeper.putTurns()
 		select {
@@ -375,7 +416,7 @@ func (w *Workflow) put(s *step, file *snapshot.File, blobID int64) error {
 		case codes.OK, codes.Unavailable, codes.Unauthenticated:
 			return struct{}{}, err
 		default:
-			return struct{}{}, backoff.Permanent(err)
+			return struct{}{}, broken.again(err)
 		}
 	})
 	return err
@@ -449,23 +490,68 @@ func (w *Workflow) putLinkOnce(file *snapshot.File, link *proto.OutputLink) erro
 	for name, value := range link.GetHeader() {
 		req.Header.Set(name, value)
 	}
+	began := time.Now()
 	resp, err := w.keeper.http.Do(req)
 	if err != nil {
 		// without the link: who has it may write
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err
 		}
-		return fmt.Errorf("the store does not answer: %w", err)
+		if w.ctx.Err() != nil {
+			return err
+		}
+		return w.keeper.stores.failed(req.URL.Host, began, fmt.Errorf("the store does not answer: %w", err))
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10)) //nolint:mnd
 	switch {
-	case resp.StatusCode < http.StatusMultipleChoices, resp.StatusCode == http.StatusPreconditionFailed:
-		return nil
 	case resp.StatusCode >= http.StatusInternalServerError, resp.StatusCode == http.StatusRequestTimeout,
 		resp.StatusCode == http.StatusConflict, resp.StatusCode == http.StatusTooManyRequests:
-		return fmt.Errorf("the store answered %s", resp.Status)
+		return w.keeper.stores.failed(req.URL.Host, began, fmt.Errorf("the store answered %s", resp.Status))
+	}
+	w.keeper.stores.answered(req.URL.Host)
+	if resp.StatusCode < http.StatusMultipleChoices || resp.StatusCode == http.StatusPreconditionFailed {
+		return nil
 	}
 	log.Warn().Int("status", resp.StatusCode).Bytes("answer", answer).Msg("outputs: the store refused a file")
 	return backoff.Permanent(fmt.Errorf("%w: %s", errAgain, resp.Status))
+}
+
+// stores tells for how long those that links are of failed, by their host.
+type stores struct {
+	wait time.Duration
+
+	mu      sync.Mutex
+	failing map[string]*failing
+}
+
+// failing is a store since it failed first and last without working between.
+type failing struct{ first, last time.Time }
+
+func (s *stores) answered(host string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.failing, host)
+}
+
+// failed gives the error of a try as one that ends them if the store failed for
+// too long, or as long as nobody changes a setting.
+func (s *stores) failed(host string, began time.Time, err error) error {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.failing[host]
+	if f == nil || began.Sub(f.last) > s.wait { // nobody asked it for long
+		if s.failing == nil {
+			s.failing = make(map[string]*failing)
+		}
+		f = &failing{first: now}
+		s.failing[host] = f
+		log.Warn().Err(err).Str("host", host).Msg("outputs: files cannot be sent to the blob store by links")
+	}
+	f.last = now
+	if _, untrusted := errors.AsType[*tls.CertificateVerificationError](err); untrusted || now.Sub(f.first) >= s.wait {
+		return backoff.Permanent(err)
+	}
+	return err
 }

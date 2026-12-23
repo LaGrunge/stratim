@@ -34,7 +34,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
-	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
@@ -80,48 +79,6 @@ func (s *RPC) declareOutputs(c context.Context, w *rpc.Workflow) {
 	}
 	if err != nil {
 		log.Error().Err(err).Str("workflow", w.ID).Msg("cannot keep which outputs its steps declare")
-	}
-}
-
-// logOutputsNotKept writes to the log of a step that ended why its outputs are
-// not kept, for an agent of a version that does not tell. The step ends the same
-// if that fails.
-func (s *RPC) logOutputsNotKept(c context.Context, step *model.Step) {
-	md, _ := metadata.FromIncomingContext(c)
-	if s.outputs == nil || slices.Contains(md.Get(rpc.CapabilitiesHeader), rpc.CapabilityOutputs) {
-		return
-	}
-	rows, err := s.store.OutputsOfStep(step.ID)
-	if err != nil {
-		log.Error().Err(err).Int64("step", step.ID).Msg("cannot tell which outputs of the step are not kept")
-		return
-	}
-	var lines []*model.LogEntry
-	for _, o := range rows {
-		if o.Attempt == step.Attempt && o.State == model.OutputFailed && o.Reason == model.OutputAgentTooOld {
-			lines = append(lines, &model.LogEntry{
-				StepID: step.ID, Time: max(step.Finished-step.Started, 0), Type: model.LogEntryStdout, Attempt: step.Attempt,
-				Data: fmt.Appendf(nil, "outputs: %s: not kept: %s", o.Name, o.Reason),
-			})
-		}
-	}
-	if len(lines) == 0 {
-		return
-	}
-	logs := server.Config.Services.LogStore
-	last, err := logs.LogLastLine(c, step)
-	if err == nil {
-		for i, line := range lines {
-			line.Line = last + 1 + i
-		}
-		err = logs.LogAppend(c, step, lines)
-	}
-	if err != nil {
-		log.Error().Err(err).Int64("step", step.ID).Msg("cannot write to the log which outputs are not kept")
-		return
-	}
-	if err := s.logger.Write(c, step.ID, lines); err != nil {
-		log.Debug().Err(err).Int64("step", step.ID).Msg("nobody follows the log of the step")
 	}
 }
 

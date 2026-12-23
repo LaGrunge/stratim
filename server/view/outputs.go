@@ -40,7 +40,7 @@ type OutputSummary struct {
 	// file was found of, skipped for one not kept of a step that ended so,
 	// failed, or expired.
 	State string `json:"state"`
-	// Reason tells why it failed.
+	// Reason tells why it failed, or what was left out of it.
 	Reason string `json:"reason,omitempty"`
 	Count  int    `json:"file_count"`
 	Size   int64  `json:"size"`

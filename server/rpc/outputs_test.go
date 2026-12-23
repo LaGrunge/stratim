@@ -43,10 +43,8 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
-	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
@@ -90,7 +88,7 @@ func newOutputsEnv(t *testing.T, kept bool, change ...func(*outputs.Options)) *o
 	blobs, err := file.New(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { blobs.Close() })
-	conf := ServeConfig{Listener: bufconn.Listen(1 << 20), Store: env.store, Scheduler: sched, Logger: logging.New(), JWTSecret: "secret"}
+	conf := ServeConfig{Listener: bufconn.Listen(1 << 20), Store: env.store, Scheduler: sched, JWTSecret: "secret"}
 	if kept {
 		opts := outputs.Options{MaxStep: 1 << 30, MaxFile: 1 << 30, MaxFiles: 10, Keep: time.Hour, ReadTimeout: time.Minute}
 		for _, change := range change {
@@ -246,45 +244,6 @@ func TestOutputsOfAnAgent(t *testing.T) {
 	_, err = client.Upload(ctx, &proto.OutputUploadRequest{Step: env.asked()})
 	assert.Equal(t, codes.FailedPrecondition, status.Code(err), "all are told of")
 	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err))
-}
-
-// TestOutputsOfAnOldAgent: the log of a step tells once that the agent keeps
-// none, after what the step wrote.
-func TestOutputsOfAnOldAgent(t *testing.T) {
-	logStore := server.Config.Services.LogStore
-	t.Cleanup(func() { server.Config.Services.LogStore = logStore })
-	for name, tt := range map[string]struct {
-		kept         bool
-		capabilities []string
-		want         []string
-	}{
-		"old":              {true, nil, []string{"outputs: logs: not kept: " + model.OutputAgentTooOld}},
-		"new":              {true, []string{rpc.CapabilityOutputs}, nil},
-		"none kept at all": {false, nil, nil},
-	} {
-		env := newOutputsEnv(t, tt.kept)
-		server.Config.Services.LogStore = env.store
-		require.NoError(t, env.store.LogAppend(t.Context(), env.step, []*model.LogEntry{{StepID: env.step.ID, Line: 4, Data: []byte("built")}}))
-		env.next(env.mine, tt.capabilities...)
-		s := &RPC{store: env.store, logger: logging.New()}
-		if tt.kept {
-			s.outputs = new(outputs.Service)
-		}
-		md := metadata.MD{}
-		md.Append(rpc.CapabilitiesHeader, tt.capabilities...)
-		step, err := env.store.StepByUUID(env.step.UUID)
-		require.NoError(t, err)
-		s.logOutputsNotKept(metadata.NewIncomingContext(t.Context(), md), step)
-
-		lines, err := env.store.LogFind(t.Context(), step)
-		require.NoError(t, err)
-		var got []string
-		for _, line := range lines[1:] {
-			got = append(got, string(line.Data))
-		}
-		assert.Equal(t, tt.want, got, name)
-		assert.Equal(t, 4+len(tt.want), lines[len(lines)-1].Line, name)
-	}
 }
 
 func TestOutputsOfWhom(t *testing.T) {

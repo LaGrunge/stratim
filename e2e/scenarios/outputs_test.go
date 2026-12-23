@@ -117,8 +117,7 @@ steps:
     image: dummy
     on_finish: true
     environment:
-      SLEEP: '1s' # those of the step before are there by then
-      STEP_FILES: '[{"path": "logs/a b.log", "content": "log of a"}]'
+      STEP_FILES: '[{"path": "logs/a b.log", "content": "cleaned"}]'
     commands:
       - echo cleaning up
     outputs:
@@ -152,16 +151,29 @@ steps:
 
 	cleanup := setup.WaitForStep(t, env.Store, finished, "cleanup")
 	assert.Equal(t, model.OutputKept, keptOutputs(t, env, cleanup, time.Second)["last"].State)
-	assert.Contains(t, loggedOutputs(t, env, cleanup, "outputs: last: "), "kept 1 file, 8 B (read in ")
-	page, err := env.Blobs.List(t.Context(), "outputs/", "", 100)
-	require.NoError(t, err)
-	assert.Len(t, page.Objects, 1, "the same content once")
+	assert.Contains(t, loggedOutputs(t, env, cleanup, "outputs: last: "), "kept 1 file, 7 B (read in ")
 
 	steps, err := env.Store.StepList(finished.ID)
 	require.NoError(t, err)
 	never := steps[slices.IndexFunc(steps, func(s *model.Step) bool { return s.Name == "never" })]
 	assert.Equal(t, model.StatusSkipped, never.State)
 	assert.Equal(t, model.OutputSkipped, keptOutputs(t, env, never, time.Second)["none"].State)
+
+	// another pipeline with the same files has them sent no more
+	stored := func() int {
+		page, err := env.Blobs.List(t.Context(), "outputs/", "", 100)
+		require.NoError(t, err)
+		return len(page.Objects)
+	}
+	assert.Equal(t, 2, stored(), "the same content once")
+	created, err = pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	finished = setup.WaitForPipeline(t, env.Store, created.ID)
+	setup.WaitForWorkflowsDone(t, env.Store, finished)
+	step = setup.WaitForStep(t, env.Store, finished, "test")
+	assert.Equal(t, model.OutputKept, keptOutputs(t, env, step, time.Second)["logs"].State)
+	assert.Contains(t, loggedOutputs(t, env, step, "outputs: logs: "), "sent 0 B in ")
+	assert.Equal(t, 2, stored())
 }
 
 const canceledOutputs = `
@@ -197,7 +209,8 @@ func TestOutputsOfCanceled(t *testing.T) {
 	loggedOutputs(t, env, step, "outputs: logs: kept 1 file, 10 B")
 }
 
-// TestOutputsOfAnOldAgent: the step is as it was, and tells why it has none.
+// TestOutputsOfAnOldAgent: the step is as it was, and its output tells why it is
+// not kept.
 func TestOutputsOfAnOldAgent(t *testing.T) {
 	env, created := startOutputs(t, strings.Replace(canceledOutputs, "60s", "10ms", 1), setup.KeepingNoOutputs())
 	finished := setup.WaitForPipeline(t, env.Store, created.ID)
@@ -206,8 +219,6 @@ func TestOutputsOfAnOldAgent(t *testing.T) {
 	output := keptOutputs(t, env, step, time.Second)["logs"]
 	assert.Equal(t, model.OutputFailed, output.State)
 	assert.Equal(t, model.OutputAgentTooOld, output.Reason)
-	log := loggedOutputs(t, env, step, "outputs: logs: not kept: "+model.OutputAgentTooOld)
-	assert.Equal(t, 1, strings.Count(log, "outputs:"))
 }
 
 // TestOutputsWhileServerRestarts: a server that restarts while the files are

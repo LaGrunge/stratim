@@ -107,7 +107,7 @@ var flags = []cli.Flag{
 	&cli.IntFlag{
 		Sources: cli.EnvVars("STRATIM_OUTPUTS_MAX_DISK_MIB"),
 		Name:    "outputs-max-disk-mib",
-		Usage:   "how many MiB of files not sent yet the agent keeps on disk; an output there is no room for is not kept, and the log of its step says so",
+		Usage:   "how many MiB of files not sent yet the agent keeps on disk, 0 for none, a quarter of the disk at most if not set; an output there is no room for is not kept, and the log of its step says so",
 		Value:   20 << 10, //nolint:mnd // 20 GiB
 	},
 	&cli.StringFlag{

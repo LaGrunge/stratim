@@ -145,6 +145,9 @@ message Empty {
 
 message ReportHealthRequest {
   string status = 1;
+  // sending tells that the agent has files of steps still to send, maybe of
+  // workflows that ended: it is at work.
+  bool sending = 2;
 }
 
 message AgentInfo {

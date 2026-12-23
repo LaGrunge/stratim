@@ -116,17 +116,6 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		}
 	}
 
-	outputsMaxBytes, err := diskMaxBytes("STRATIM_OUTPUTS_MAX_DISK_MIB", c.Int("outputs-max-disk-mib"))
-	if err != nil {
-		return err
-	}
-	outputsDisk := snapshot.NewDisk(c.String("outputs-dir"), outputsMaxBytes)
-	if outputsMaxBytes > 0 {
-		if err := outputsDisk.Check(); err != nil {
-			return fmt.Errorf("cannot write to STRATIM_OUTPUTS_DIR: %w", err)
-		}
-	}
-
 	grpcClientCtx, grpcClientCtxCancel := context.WithCancelCause(context.Background())
 	defer grpcClientCtxCancel(nil)
 
@@ -155,8 +144,11 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		}
 	}
 
+	// the last lines are sent when the agent stops too
+	logCtx, stopLogs := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer stopLogs(nil)
 	client := agent_rpc.NewGrpcClient(
-		ctx, agentConn.MainConn,
+		logCtx, agentConn.MainConn,
 		agent_rpc.SetConnectionRetryTimeout(c.Duration("retry-timeout")),
 		agent_rpc.SetLogEntryBufferSize(c.Int("log-entry-stream-buffer-size")),
 		agent_rpc.SetLogSpool(c.String("log-spool-dir"), spoolMaxBytes),
@@ -203,6 +195,12 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		return err
 	}
 	log.Debug().Msgf("loaded %s backend engine", backendEngine.Name())
+
+	outputsDisk, err := newOutputsDisk(c, backendEngine)
+	if err != nil {
+		return err
+	}
+	keeper := outputs.New(agentCtx, agentConn.MainConn, backendEngine.Name(), outputsDisk)
 
 	customLabels := make(map[string]string)
 	if err := stringSliceAddToMap(c.StringSlice("labels"), customLabels); err != nil {
@@ -270,7 +268,7 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 
 	serviceWaitingGroup.Go(func() error {
 		for {
-			err := client.ReportHealth(grpcCtx)
+			err := client.ReportHealth(grpcCtx, keeper.Sending())
 			if err == nil {
 				noteContact()
 			}
@@ -291,8 +289,6 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 			}
 		}
 	})
-
-	keeper := outputs.New(agentCtx, agentConn.MainConn, backendEngine, outputsDisk)
 
 	// https://go.dev/blog/go1.22 fixed scope for goroutines in loops
 	for i := range maxWorkflows {
@@ -332,7 +328,8 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 				}
 
 				if singleWorkflow {
-					keeper.Wait() // nothing else is sent once the agent ended
+					keeper.Wait()     // nothing else is sent once the agent ended
+					flushLogs(client) //nolint:contextcheck // for a time of its own
 					log.Info().Msg("shutdown single workflow runner")
 					ctxCancel(nil)
 					return nil
@@ -349,7 +346,47 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		Bool("single workflow", singleWorkflow).
 		Msg("starting Woodpecker agent")
 
-	return serviceWaitingGroup.Wait()
+	err = serviceWaitingGroup.Wait()
+	keeper.Wait() // the server is told what is not kept
+	return err
+}
+
+// flushLogs sends the last lines of the logs, for a few seconds at most.
+func flushLogs(client rpc.Peer) {
+	if client, ok := client.(agent.LogFlusher); ok {
+		ctx, cancel := agent.GetShutdownContext()
+		defer cancel()
+		client.FlushLogs(ctx)
+	}
+}
+
+// newOutputsDisk makes what the files of steps wait on to be sent. That it
+// cannot be written to ends the agent only if the setting names the directory:
+// else it keeps no files.
+func newOutputsDisk(c *cli.Command, engine types.Backend) (*snapshot.Disk, error) {
+	maxBytes, err := diskMaxBytes("STRATIM_OUTPUTS_MAX_DISK_MIB", c.Int("outputs-max-disk-mib"))
+	if err != nil {
+		return nil, err
+	}
+	if maxBytes == 0 {
+		return snapshot.NoDisk(errors.New("this agent keeps no files, by its settings")), nil
+	}
+	dir := c.String("outputs-dir")
+	disk := snapshot.NewDefaultDisk(dir, maxBytes)
+	if c.IsSet("outputs-max-disk-mib") {
+		disk = snapshot.NewDisk(dir, maxBytes)
+	}
+	if _, reads := engine.(snapshot.Backend); !reads {
+		return disk, nil
+	}
+	if err := disk.Check(); err != nil && dir != "" {
+		return nil, fmt.Errorf("cannot write to STRATIM_OUTPUTS_DIR: %w", err)
+	} else if err != nil {
+		log.Warn().Err(err).Msg("outputs: none are kept, as the temporary directory cannot be written to: set STRATIM_OUTPUTS_DIR")
+		return snapshot.NoDisk(errors.New("the agent has no directory for them it can write to: see STRATIM_OUTPUTS_DIR")), nil
+	}
+	disk.Log(log.Logger)
+	return disk, nil
 }
 
 func runWithRetry(backendEngines []types.Backend) func(ctx context.Context, c *cli.Command) error {

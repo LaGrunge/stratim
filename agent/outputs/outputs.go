@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -47,6 +48,13 @@ const (
 	logFor = 4 * time.Minute
 	// LimitsWait is how long a step waits for the server to tell the limits.
 	limitsWait = 10 * time.Second
+	// StopWait is how long an agent that stops takes to tell the server that the
+	// files are not kept, flushWait how long the last lines of the logs may take.
+	stopWait  = 5 * time.Second
+	flushWait = 3 * time.Second
+	// StoreWait is for how long a store that links are of may not answer until
+	// files for it are given up.
+	storeWait = 10 * time.Minute
 	// LinksAtOnce are the files an agent sends by links at a time.
 	linksAtOnce = 8
 )
@@ -61,30 +69,37 @@ var defaultLimits = proto.OutputLimitsResponse{
 type Keeper struct {
 	ctx     context.Context //nolint:containedctx // the agent's: what is not sent when it ends is dropped
 	api     proto.StratimOutputsClient
-	backend backend_types.Backend
+	backend string
 	disk    *snapshot.Disk
 	http    *http.Client
 	links   chan struct{}
+	stores  stores
 	endWait time.Duration
+	lateFor time.Duration
 
 	mu sync.Mutex
 	// limits are those the server told last.
 	limits *proto.OutputLimitsResponse
 	puts   chan struct{}
-	// sending are the steps whose files are not sent yet.
+	// sending are the steps whose files are not sent yet, left how many.
 	sending sync.WaitGroup
+	left    atomic.Int64
 }
 
-// New makes the keeper of an agent that runs until ctx is done.
-func New(ctx context.Context, conn grpc.ClientConnInterface, backend backend_types.Backend, disk *snapshot.Disk) *Keeper {
+// New makes the keeper of an agent that runs until ctx is done, with the backend
+// of the name.
+func New(ctx context.Context, conn grpc.ClientConnInterface, backend string, disk *snapshot.Disk) *Keeper {
 	return &Keeper{
 		ctx: ctx, api: proto.NewStratimOutputsClient(conn), backend: backend, disk: disk, http: linkClient(),
-		links: make(chan struct{}, linksAtOnce), endWait: endWait,
+		links: make(chan struct{}, linksAtOnce), stores: stores{wait: storeWait}, endWait: endWait, lateFor: lateFor,
 	}
 }
 
 // Wait waits until all files are sent or given up, or the agent ends.
 func (k *Keeper) Wait() { k.sending.Wait() }
+
+// Sending tells whether files are still to be sent.
+func (k *Keeper) Sending() bool { return k.left.Load() > 0 }
 
 // errTooOld is a server without outputs.
 var errTooOld = errors.New("the server is of a version that keeps no outputs")
@@ -131,8 +146,12 @@ type Workflow struct {
 	uuid func(*backend_types.Step) string
 	run  string
 	line func(step *backend_types.Step, line string)
+	// flush sends the lines.
+	flush func(ctx context.Context)
 
 	mu sync.Mutex
+	// wrote tells that there are lines to flush.
+	wrote bool
 	// steps are those whose files are taken.
 	steps []*step
 	// ended is when the workflow did.
@@ -150,13 +169,15 @@ type Config struct {
 	StepUUID func(*backend_types.Step) string
 	// Line adds a line to the log of a step.
 	Line func(step *backend_types.Step, line string)
+	// Flush sends the lines to the server, as long as ctx lasts.
+	Flush func(ctx context.Context)
 }
 
 // Workflow makes what keeps the outputs of a workflow. End is to be called.
 func (k *Keeper) Workflow(c Config) *Workflow {
 	w := &Workflow{
 		keeper: k, id: c.Workflow.ID, attempt: int32(c.Workflow.Attempt), //nolint:gosec // attempts are few
-		uuid: c.StepUUID, run: c.TaskUUID, line: c.Line,
+		uuid: c.StepUUID, run: c.TaskUUID, line: c.Line, flush: c.Flush,
 	}
 	w.ctx, w.cancel = context.WithCancelCause(k.ctx)
 	return w
@@ -182,20 +203,21 @@ func (w *Workflow) step(s *backend_types.Step) *step {
 	return &step{Step: s, ref: &proto.OutputStep{WorkflowId: w.id, StepUuid: w.uuid(s), Attempt: w.attempt}}
 }
 
-// The states of an output, as the server knows them.
-const (
-	stateKept    = "kept"
-	stateEmpty   = "empty"
-	stateSkipped = "skipped"
-	stateFailed  = "failed"
+var (
+	// ErrStopped is why nothing is sent any more: the agent stops.
+	errStopped = errors.New("the agent stopped before the files were sent")
+	errLate    = errors.New("too late to send files")
 )
 
-// Keep implements runtime.OutputKeeper: it returns once the files are taken, and
-// sends them after.
-func (w *Workflow) Keep(ctx context.Context, of *backend_types.Step, succeeded bool) {
-	if ctx.Err() != nil || w.ctx.Err() != nil {
-		return // the agent stops, or another has the workflow
-	}
+// stopped tells whether the agent stops, and no other has the workflow.
+func (w *Workflow) stopped() bool {
+	cause := context.Cause(w.ctx)
+	return errors.Is(cause, errStopped) || w.keeper.ctx.Err() != nil && errors.Is(cause, context.Cause(w.keeper.ctx))
+}
+
+// add makes the step whose outputs are to be told of, those left out that are
+// not kept after how it ended.
+func (w *Workflow) add(of *backend_types.Step, succeeded bool) *step {
 	s := w.step(of)
 	w.mu.Lock()
 	w.steps = append(w.steps, s)
@@ -209,23 +231,50 @@ func (w *Workflow) Keep(ctx context.Context, of *backend_types.Step, succeeded b
 		if o.When == "" || o.When == outcome {
 			s.wanted = append(s.wanted, o)
 		} else {
-			s.told = append(s.told, &proto.OutputResult{Name: o.Name, State: stateSkipped})
+			s.told = append(s.told, &proto.OutputResult{Name: o.Name, State: proto.OutputSkipped})
 		}
 	}
+	return s
+}
+
+// Keep implements runtime.OutputKeeper: it returns once the files are taken, and
+// sends them after.
+func (w *Workflow) Keep(ctx context.Context, of *backend_types.Step, files snapshot.Backend, succeeded bool) {
+	if w.ctx.Err() != nil && !w.stopped() {
+		return // another has the workflow
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(w.ctx, func() { cancel(context.Cause(w.ctx)) })() //nolint:contextcheck // the workflow's own
+	s := w.add(of, succeeded)
 	if len(s.wanted) > 0 {
-		if err := w.take(ctx, s); errors.Is(err, errTooOld) {
+		err := w.take(ctx, s, files)
+		if err != nil && ctx.Err() != nil {
+			err = fmt.Errorf("the files were not taken in time: %w", context.Cause(ctx))
+		}
+		if err != nil {
 			w.allFailed(s, s.wanted, err)
+		}
+		if errors.Is(err, errTooOld) {
 			w.finish(s)
 			return
-		} else if err != nil {
-			w.allFailed(s, s.wanted, err)
 		}
 	}
 	w.send(s) //nolint:contextcheck // its files are sent on once the step is over
 }
 
+// Lost implements runtime.OutputKeeper.
+func (w *Workflow) Lost(of *backend_types.Step, err error) {
+	s := w.add(of, false)
+	w.allFailed(s, s.wanted, fmt.Errorf("the step could not be ended: %w", err))
+	w.send(s)
+}
+
 // take takes the files of a step that was stopped.
-func (w *Workflow) take(ctx context.Context, s *step) error {
+func (w *Workflow) take(ctx context.Context, s *step, files snapshot.Backend) error {
+	if files == nil {
+		return fmt.Errorf("the %s backend cannot keep the files of steps yet", w.keeper.backend)
+	}
 	began := time.Now()
 	limits, err := w.keeper.ask(ctx)
 	if err != nil {
@@ -233,10 +282,6 @@ func (w *Workflow) take(ctx context.Context, s *step) error {
 	}
 	if limits.GetRefused() != "" {
 		return errors.New(limits.GetRefused())
-	}
-	files, ok := w.keeper.backend.(snapshot.Backend)
-	if !ok {
-		return fmt.Errorf("the %s backend cannot keep the files of steps yet", w.keeper.backend.Name())
 	}
 	s.taken, err = files.Snapshot(ctx, s.Step, w.run, snapshot.Request{
 		Outputs: s.wanted, Disk: w.keeper.disk,
@@ -253,12 +298,18 @@ func (w *Workflow) take(ctx context.Context, s *step) error {
 // allFailed has the outputs not kept for one reason.
 func (w *Workflow) allFailed(s *step, outputs []*backend_types.Output, err error) {
 	for _, o := range outputs {
-		w.failed(s, o.Name, err.Error())
+		w.failed(s, o.Name, message(err))
 	}
 }
 
 func (w *Workflow) failed(s *step, name, reason string) {
-	s.told = append(s.told, &proto.OutputResult{Name: name, State: stateFailed, Reason: reason})
+	s.told = append(s.told, &proto.OutputResult{Name: name, State: proto.OutputFailed, Reason: reason})
+	w.notKept(s, name, reason)
+}
+
+// notKept tells the log of the step and that of the agent.
+func (w *Workflow) notKept(s *step, name, reason string) {
+	log.Warn().Str("workflow_id", w.id).Str("step", s.Name).Str("output", name).Str("reason", reason).Msg("outputs: not kept")
 	w.logf(s, "%s: not kept: %s", name, reason)
 }
 
@@ -273,6 +324,7 @@ func (w *Workflow) logf(s *step, format string, args ...any) {
 func (w *Workflow) write(s *step, text string) {
 	if w.ended.IsZero() || time.Since(w.ended) < logFor {
 		w.line(s.Step, "outputs: "+text)
+		w.wrote = true
 	}
 }
 
@@ -292,17 +344,31 @@ func (w *Workflow) finish(s *step) {
 // send sends what was taken of a step, beside the steps after it.
 func (w *Workflow) send(s *step) {
 	w.keeper.sending.Add(1)
+	w.keeper.left.Add(1)
 	w.sending.Go(func() {
 		defer w.keeper.sending.Done()
+		defer w.keeper.left.Add(-1)
 		defer w.finish(s)
 		w.sendStep(s)
 	})
 }
 
 // End tells of the outputs of the steps that did not run, and waits for the
-// files to be sent, for a minute or until ctx is done. What is left then is
-// sent on, and the logs of its steps say so.
+// files to be sent, for a minute. What is left then is sent on, and the logs of
+// its steps say so. If ctx is done the agent stops, and nothing more is sent.
 func (w *Workflow) End(ctx context.Context, config *backend_types.Config) {
+	w.end(ctx, config)
+	w.mu.Lock()
+	wrote := w.wrote
+	w.mu.Unlock()
+	if wrote && w.flush != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushWait)
+		defer cancel()
+		w.flush(ctx)
+	}
+}
+
+func (w *Workflow) end(ctx context.Context, config *backend_types.Config) {
 	w.mu.Lock()
 	ran := slices.Clone(w.steps)
 	w.mu.Unlock()
@@ -313,7 +379,7 @@ func (w *Workflow) End(ctx context.Context, config *backend_types.Config) {
 			}
 			s := w.step(of)
 			for _, o := range of.Outputs {
-				s.told = append(s.told, &proto.OutputResult{Name: o.Name, State: stateSkipped})
+				s.told = append(s.told, &proto.OutputResult{Name: o.Name, State: proto.OutputSkipped})
 			}
 			w.send(s) //nolint:contextcheck // on the workflow's own
 		}
@@ -332,6 +398,9 @@ func (w *Workflow) End(ctx context.Context, config *backend_types.Config) {
 		return
 	case <-timer.C:
 	case <-ctx.Done():
+		w.cancel(errStopped)
+		<-sent // each only tells the server, for stopWait at most
+		return
 	}
 
 	w.mu.Lock()
@@ -344,7 +413,7 @@ func (w *Workflow) End(ctx context.Context, config *backend_types.Config) {
 		}
 	}
 	w.ended = time.Now()
-	late := time.AfterFunc(lateFor, func() { w.cancel(errors.New("too late to send files")) })
+	late := time.AfterFunc(w.keeper.lateFor, func() { w.cancel(errLate) })
 	context.AfterFunc(w.ctx, func() { late.Stop() }) //nolint:contextcheck // the workflow's own
 	go func() {
 		<-sent

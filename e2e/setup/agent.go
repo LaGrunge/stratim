@@ -313,7 +313,7 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	}
 	var keeper *outputs.Keeper
 	if !cfg.noOutputs {
-		keeper = outputs.New(agentCtx, agentConn.MainConn, backend, snapshot.NewDisk(t.TempDir(), math.MaxInt64/2)) //nolint:mnd
+		keeper = outputs.New(agentCtx, agentConn.MainConn, backend.Name(), snapshot.NewDisk(t.TempDir(), math.MaxInt64/2)) //nolint:mnd
 	}
 	for i := range cfg.capacity {
 		go func(slot int) {
