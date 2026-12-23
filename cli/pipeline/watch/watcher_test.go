@@ -298,7 +298,7 @@ func TestWatchReset(t *testing.T) {
 	assert.Equal(t, ExitStopped, got.code)
 	golden(t, "reset", got.out)
 	_, _, waitQueries := srv.got()
-	assert.Len(t, waitQueries, 2, "the state read again after the reset")
+	assert.Len(t, waitQueries, 3, "the state read again after the reset, and at the end for the restart to go on with")
 }
 
 func TestWatchFinishedAlready(t *testing.T) {
@@ -447,6 +447,30 @@ func TestWatchWorkflowFailed(t *testing.T) {
 	require.NoError(t, got.err)
 	assert.Equal(t, ExitFailed, got.code)
 	golden(t, "workflow-failed", got.out)
+}
+
+// A workflow a restart took over fails in another pipeline: no event of the
+// stream tells it, the state does.
+func TestWatchTakenOverFailed(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{
+		streams: []string{"hold.sse"},
+		waits: []waitAnswer{{status: http.StatusNoContent}, {status: http.StatusNoContent}, {status: http.StatusOK, body: `{"v":1,"done":true,"met":true,` +
+			`"reason":"workflow_failed","until":"failed","pipeline":{"id":812,"number":345,"status":"running"},"summary":"#345 running"}`}},
+	}, Options{ExitOn: ExitOnFailed, FailedInterval: time.Millisecond, Timeout: time.Minute})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitFailed, got.code)
+	assert.Equal(t, "MET failed", lastLine(got.out))
+}
+
+// A pipeline that ended red, all of which restarts ran again, names the one to
+// go on with, before the verdict.
+func TestWatchSuperseded(t *testing.T) {
+	got, _ := runWatch(t.Context(), t, &fakeServer{hold: true, streams: []string{"hold.sse"}, waits: []waitAnswer{{status: http.StatusOK, body: `{"v":1,"done":true,` +
+		`"met":true,"reason":"pipeline_finished","until":"finished","pipeline":{"id":812,"number":345,"status":"failure","superseded_by":347,"superseded_by_id":990},"summary":"#345 failure"}`}}}, Options{})
+	require.NoError(t, got.err)
+	assert.Equal(t, ExitFailed, got.code)
+	assert.Equal(t, "END failure", lastLine(got.out))
+	assert.Contains(t, got.out, "go on with pipeline 990 #347\nEND failure")
 }
 
 func TestWatchFailedAlreadyStatuses(t *testing.T) {

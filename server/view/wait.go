@@ -25,6 +25,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -107,14 +108,17 @@ type waiter struct {
 	repo   *model.Repo
 	id     int64
 	until  events.Until
-	// readAt is when the read of the pipeline loaded last started
-	readAt time.Time
+	// readAt is when the read of the pipeline loaded last started, and
+	// restarted how its workflows that did not pass stood then
+	readAt    time.Time
+	restarted map[int64]restarts.State
 }
 
 // read is a read of a pipeline, and when it started.
 type read struct {
-	pipeline *model.Pipeline
-	at       time.Time
+	pipeline  *model.Pipeline
+	restarted map[int64]restarts.State
+	at        time.Time
 }
 
 // Wait waits until a condition of a pipeline the user may read is met, or
@@ -136,6 +140,10 @@ func (s *Service) Wait(ctx context.Context, a *Access, id int64, o WaitOptions) 
 
 	// subscribed before the pipeline is read, no change after it is missed
 	filter := events.Filter{PipelineID: id, MinSeverity: events.Debug, Types: o.Until.Types()}
+	if o.Until.Kind == events.UntilFailed && len(pipeline.ReusedWorkflows) > 0 {
+		// a workflow it took over fails in its own pipeline
+		filter.PipelineID, filter.RepoIDs = 0, []int64{pipeline.RepoID}
+	}
 	sub, start := s.Hub.Subscribe(filter, events.Cursor{})
 	defer func() { sub.Close() }()
 	// seen is the newest event id the wait has seen: the reads it shares
@@ -217,7 +225,7 @@ func (a *Access) waitTimeout(timeout time.Duration) time.Duration {
 // check tells the condition in the pipeline read after the event given, if
 // any, with what the pipeline does not show of itself.
 func (w *waiter) check(p *model.Pipeline, trigger *events.Record) events.Outcome {
-	var signals events.Signals
+	signals := events.Signals{Restarted: w.restarted[p.ID].In}
 	if w.until.Kind == events.UntilStalled {
 		signals.Stalled = trigger != nil && trigger.Event.Type == events.StepStalled ||
 			w.s.Stalls != nil && w.s.Stalls.Stalled(w.id)
@@ -247,7 +255,11 @@ func (w *waiter) load(seen int64) (*model.Pipeline, error) {
 			return nil, err
 		}
 		pipeline.Workflows = trees[pipeline.ID]
-		return read{pipeline: pipeline, at: at}, nil
+		restarted := restartsOf(store, pipeline)
+		if st, ok := restarted[pipeline.ID]; ok {
+			pipeline.ReusedWorkflows = st.Reused
+		}
+		return read{pipeline: pipeline, restarted: restarted, at: at}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -256,7 +268,7 @@ func (w *waiter) load(seen int64) (*model.Pipeline, error) {
 	if !ok {
 		return nil, fmt.Errorf("a load of pipeline %d gave %T", w.id, v)
 	}
-	w.readAt = r.at
+	w.readAt, w.restarted = r.at, r.restarted
 	return r.pipeline, nil
 }
 
@@ -296,7 +308,7 @@ func (w *waiter) result(p *model.Pipeline, outcome events.Outcome, typical time.
 		Reason:     outcome.Reason,
 		Until:      w.until.String(),
 		StepStatus: string(outcome.StepStatus),
-		Pipeline:   newPipelineView(w.repo, p, pipelineInputs{links: l, typical: typical, now: now, causes: noCauses}),
+		Pipeline:   newPipelineView(w.repo, p, pipelineInputs{links: l, typical: typical, now: now, causes: noCauses, restarts: w.restarted}),
 		Summary:    summary.Line(p, typical, now),
 		ReadAt:     w.readAt,
 	}

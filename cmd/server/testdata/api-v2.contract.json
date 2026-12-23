@@ -3995,6 +3995,12 @@
         "steps_total": {
           "type": "integer"
         },
+        "superseded_by": {
+          "type": "integer"
+        },
+        "superseded_by_id": {
+          "type": "integer"
+        },
         "target_branch": {
           "type": "string"
         },
@@ -4006,6 +4012,12 @@
         },
         "url": {
           "type": "string"
+        },
+        "waited_for_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaiterView"
+          }
         },
         "warnings": {
           "type": "integer"
@@ -4097,6 +4109,12 @@
           "type": "integer"
         },
         "steps_total": {
+          "type": "integer"
+        },
+        "superseded_by": {
+          "type": "integer"
+        },
+        "superseded_by_id": {
           "type": "integer"
         },
         "target_branch": {
@@ -4478,6 +4496,12 @@
           "type": "integer"
         },
         "status": {
+          "type": "string"
+        },
+        "superseded_by": {
+          "type": "integer"
+        },
+        "variant": {
           "type": "string"
         },
         "workflow_id": {
@@ -5336,6 +5360,23 @@
         }
       }
     },
+    "WaiterView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "Whoami": {
       "type": "object",
       "properties": {
@@ -5451,6 +5492,9 @@
         },
         "superseded_by": {
           "type": "integer"
+        },
+        "variant": {
+          "type": "string"
         }
       }
     },
