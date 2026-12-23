@@ -257,7 +257,7 @@ function Over({ dates, week: k, last, format, x, foot, brief }: CaptionProps & {
   return (
     <g>
       <text className="w" x={x} y="14">
-        {k.days ? <tspan>{format(k.sum)}</tspan> : 'not counted'}
+        {k.days ? <tspan>{format(k.sum)}</tspan> : brief ? '–' : 'not counted'}
         {words && ' ' + words}
       </text>
       <text x={x} y={foot}>

@@ -100,24 +100,34 @@ test('at 320 px the times of the answer are whole: they go on in the next line',
     return [all.length > 2, ...all.filter((e) => e.getBoundingClientRect().right > right).map((e) => e.textContent)];
   });
   expect(cut).toEqual([true]);
-  // nor is a word of the chart over another or out of the card
-  const over = await page.locator('.ans').evaluate((ans) => {
-    const card = ans.getBoundingClientRect();
-    const all = [...ans.querySelectorAll('svg text, .dc-lg > span')].map(
-      (t) => [t.textContent, t.getBoundingClientRect()] as const,
-    );
-    return all.flatMap(([text, a], i) => [
-      ...(a.right > card.right ? [`${text} sticks out`] : []),
-      ...all
-        .slice(i + 1)
-        .filter(([, b]) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5)
-        .filter(([, b]) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2)
-        .map(([other]) => `${text} is over ${other}`),
-    ]);
-  });
-  expect(over).toEqual([]);
   await expect(page.locator('.ans')).toContainText('was 6m 51s');
 });
+
+for (const width of [320, 360, 390])
+  test(`no two words of the chart lie over each other, and none leaves the card: ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    // weeks counted whole, in part, and not at all
+    for (const mode of ['whole', 'week', 'days']) {
+      await page.request.post('/__fixture/stats?mode=' + mode);
+      await page.goto('/stats');
+      await expect(page.locator('.ans svg text').first()).toBeVisible();
+      const over = await page.locator('.ans').evaluate((ans) => {
+        const card = ans.getBoundingClientRect();
+        const all = [...ans.querySelectorAll('svg text, .dc-lg > span')].map(
+          (t) => [t.textContent, t.getBoundingClientRect()] as const,
+        );
+        return all.flatMap(([text, a], i) => [
+          ...(a.right > card.right ? [`${text} sticks out`] : []),
+          ...all
+            .slice(i + 1)
+            .filter(([, b]) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5)
+            .filter(([, b]) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2)
+            .map(([other]) => `${text} is over ${other}`),
+        ]);
+      });
+      expect(over, mode).toEqual([]);
+    }
+  });
 
 for (const [width, height] of [
   [320, 640],

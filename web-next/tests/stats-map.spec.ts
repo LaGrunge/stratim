@@ -644,12 +644,7 @@ for (const [set, [n, of]] of Object.entries(SETS))
   });
 
 test('a name goes on in the next line after - _ : and / alone; a longer word is cut', async ({ page }) => {
-  const NAMES = [
-    'cpimportandexport',
-    'mtr:columnstore/extraordinarily',
-    'under_scored_suites',
-    'windows-2025-packages',
-  ];
+  const NAMES = ['recommendations', 'mtr:columnstore/extraordinarily', 'under_scored_suites', 'windows-2025-packages'];
   await made(
     page,
     40,
