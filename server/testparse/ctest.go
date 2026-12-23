@@ -17,6 +17,7 @@ package testparse
 import (
 	"bytes"
 	"cmp"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -49,8 +50,11 @@ var ctestTotals = regexp.MustCompile(`^\s*\d+% tests passed, (\d+) tests? failed
 // ctestNext is what -V prints before a test starts.
 var ctestNext = regexp.MustCompile(`^test \d+$`)
 
-// maxCTestDigits are the most digits of the number of a test.
-const maxCTestDigits = 6
+const (
+	// maxCTestDigits are the most digits of the number of a test.
+	maxCTestDigits = 6
+	decimal        = 10
+)
 
 // testSet are tests and their runs, by key.
 type testSet struct {
@@ -107,7 +111,8 @@ func (s *testSet) report(framework string, unlisted bool) *Report {
 // line of its output, else it prints the output of one, if at all, after its
 // result. The programs of a log without numbers may write at once.
 type cppTests struct {
-	gtests, ctests testSet
+	// inner are the tests of GoogleTest, outer those of ctest
+	inner, outer testSet
 	// output is that of no number, numbered by the number of the test
 	output   *cppOutput
 	numbered map[int]*cppOutput
@@ -166,7 +171,7 @@ func (p *cppTests) Line(n int, text []byte) {
 func ctestNumber(text []byte) (number int, rest []byte, ok bool) {
 	i := 0
 	for i < len(text) && i <= maxCTestDigits && text[i] >= '0' && text[i] <= '9' {
-		number = number*10 + int(text[i]-'0')
+		number = number*decimal + int(text[i]-'0')
 		i++
 	}
 	if i == 0 || i > maxCTestDigits || i == len(text) || text[i] != ':' {
@@ -228,9 +233,9 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 	if p.failedList {
 		if m := ctestListed.FindSubmatch(text); m != nil {
 			name := string(m[2])
-			if p.ctests.runs[gtestCase{name: name}] == nil {
+			if p.outer.runs[gtestCase{name: name}] == nil {
 				p.listed = true
-				p.ctests.add(gtestCase{name: name}, &Result{Name: name, Status: Failed, Runs: 1, Line: n, Message: clip(string(m[3]))})
+				p.outer.add(gtestCase{name: name}, &Result{Name: name, Status: Failed, Runs: 1, Line: n, Message: clip(string(m[3]))})
 			}
 			return true
 		}
@@ -240,7 +245,7 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		if m := ctestTotals.FindSubmatch(text); m != nil {
 			p.endOutput()
 			p.ctest = false
-			p.ctests.claimed += count64(string(m[2])) - count64(string(m[1]))
+			p.outer.claimed += count64(string(m[2])) - count64(string(m[1]))
 			return true
 		}
 	}
@@ -276,7 +281,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 		res.Status, res.DurationMS = Passed, seconds(m[3])
 	case how == "Skipped":
 		res.Status, res.Runs = Skipped, 0
-		p.ctests.passed++ // as the totals count it
+		p.outer.passed++ // as the totals count it
 	case how == "Not Run (Disabled)":
 		res.Status, res.Runs = Disabled, 0
 	default:
@@ -295,7 +300,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	o.reason = how
 	if res.Status == Passed {
 		o.reason = ""
-		p.ctests.passed++
+		p.outer.passed++
 		if len(p.passedAt) < MaxResults {
 			p.passedAt[name] = n
 			if start != nil {
@@ -356,7 +361,7 @@ func (p *cppTests) keepCTest(o *cppOutput, res *Result) {
 		res.Message = note.text
 	}
 	res.Message = clip(res.Message)
-	p.ctests.add(gtestCase{name: res.Name}, res)
+	p.outer.add(gtestCase{name: res.Name}, res)
 }
 
 func more(n int) string {
@@ -396,7 +401,7 @@ func (p *cppTests) end() {
 
 func (p *cppTests) Report() *Report {
 	p.end()
-	return p.ctests.report(CTest, p.listed || p.ctests.claimed > p.ctests.passed)
+	return p.outer.report(CTest, p.listed || p.outer.claimed > p.outer.passed)
 }
 
 func sortedKeys[V any](m map[int]V) []int {
@@ -423,7 +428,7 @@ func seconds(s string) int64 {
 	if err != nil {
 		return 0
 	}
-	return int64(f*1000 + 0.5)
+	return int64(math.Round(f * 1000))
 }
 
 // stampLen is the length of the time a line starts with, 0 if it starts with
@@ -432,7 +437,7 @@ func stampLen(text []byte) int {
 	if len(text) < len("10:00:00 ") || (text[0] != '[' && !isDigit(text[0]) && (text[0] < 'A' || text[0] > 'S')) {
 		return 0
 	}
-	i := bytes.IndexByte(text[:min(len(text), len("[2026-12-24T10:0"))], ':') - 2
+	i := bytes.IndexByte(text[:min(len(text), len("[2026-12-24T10:0"))], ':') - len("10")
 	if i < 0 || len(text) < i+len("10:00:00 ") {
 		return 0
 	}

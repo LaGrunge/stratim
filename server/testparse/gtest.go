@@ -318,7 +318,7 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		}
 	case gtestPassed:
 		count, _, _ := strings.Cut(rest, " ")
-		p.gtests.claimed += count64(count)
+		p.inner.claimed += count64(count)
 	case gtestSuite:
 		if _, suite, ok := strings.Cut(rest, " from "); ok && !strings.HasSuffix(rest, " total)") {
 			o.suite, _, _ = strings.Cut(suite, ",")
@@ -354,9 +354,9 @@ func (o *cppOutput) find(text string) int {
 func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, start bool) bool {
 	res := &Result{Name: rest, Status: status, Runs: 1, Line: n}
 	timed := false
-	if i := strings.LastIndex(rest, " ("); i >= 0 {
-		if ms, ok := strings.CutSuffix(rest[i+2:], " ms)"); ok {
-			res.Name, res.DurationMS, timed = rest[:i], count64(ms), true
+	if name, took, ok := strings.CutLast(rest, " ("); ok {
+		if ms, ok := strings.CutSuffix(took, " ms)"); ok {
+			res.Name, res.DurationMS, timed = name, count64(ms), true
 		}
 	}
 	note := o.notes[o.suite]
@@ -380,7 +380,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		if !strings.Contains(res.Name, ".") || res.Name[0] == ' ' {
 			return !timed && o.used // the head of a list
 		}
-		if !timed && (!isGTestName(res.Name) || p.gtests.runs[gtestCase{o.program, res.Name}] != nil) {
+		if !timed && (!isGTestName(res.Name) || p.inner.runs[gtestCase{o.program, res.Name}] != nil) {
 			return true // listed again
 		}
 		delete(o.notes, o.suite)
@@ -447,9 +447,9 @@ func (p *cppTests) keepGTest(o *cppOutput, res *Result) {
 		o.skipped = cppNote{text: res.Message, line: res.MessageLine}
 	}
 	if res.Status == Passed {
-		p.gtests.passed++
+		p.inner.passed++
 	}
-	p.gtests.add(gtestCase{o.program, res.Name}, res)
+	p.inner.add(gtestCase{o.program, res.Name}, res)
 }
 
 // gtestReport is the parser of GoogleTest: the lines are read by that of
@@ -462,7 +462,7 @@ func (gtestReport) Line(int, []byte) {}
 // have, one that failed is not made good by another.
 func (r gtestReport) Report() *Report {
 	r.end()
-	p := &r.gtests
+	p := &r.inner
 	merged := testSet{truncated: p.truncated}
 	rank := []Status{Disabled, Skipped, Passed, Flaky, Failed}
 	for _, t := range p.order {
