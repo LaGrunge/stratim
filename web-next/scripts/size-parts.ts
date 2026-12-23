@@ -37,10 +37,11 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.pull._number': { name: 'a pull request', js: 9.2, css: 1.5 },
   main: { name: 'Main', js: 8.25, css: 0.95 },
   pipelines: { name: 'Pipelines', js: 22.1, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 40.3, css: 4.7 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 44.9, css: 4.9 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 19.3, css: 4.3 },
   _section: { name: 'a screen to come', js: 0.3 },
+  Files: { name: 'the files of a pipeline', js: 3.95, css: 1.55 },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.45, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
@@ -55,7 +56,8 @@ export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   ActionsPhone: { name: 'Actions', css: 0.7 },
   PullsPhone: { name: 'Pull requests', css: 1.25 },
   MainPhone: { name: 'Main', css: 0.6 },
-  PipelinePhone: { name: 'a pipeline', css: 0.35 },
+  PipelinePhone: { name: 'a pipeline', css: 0.5 },
+  FilesPhone: { name: 'the files of a pipeline', css: 0.9 },
   PullPhone: { name: 'a pull request', css: 0.2 },
   StatsPhone: { name: 'Stats', css: 0.2 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
@@ -99,12 +101,18 @@ const imports = (code: string, form: RegExp) => [...code.matchAll(form)].map((m)
 const STATIC = /\b(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g;
 const DYNAMIC = /\bimport\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g;
 
-/** The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]), numbers of the list m.f. */
+/**
+ * The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]),
+ * numbers of the list m.f. Of a chunk that others import from too it takes a
+ * part: import(`./x.js`).then(e=>e.t),…
+ */
 function cssWith(file: string, code: Readonly<Record<string, string>>): string[] {
   const css = new Set<string>();
   for (const from of Object.values(code)) {
     const list = JSON.parse(/\bm\.f\s*=\s*(\[[^\]]*\])/.exec(from)?.[1] ?? '[]') as string[];
-    for (const m of from.matchAll(/\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g))
+    for (const m of from.matchAll(
+      /\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)(?:\.then\(\w+=>\w+\.\w+\))?\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g,
+    ))
       if (m[1] === file)
         for (const n of m[2]!.split(',')) if (n && list[+n]?.endsWith('.css')) css.add(list[+n]!.replace(/^.*\//, ''));
   }
@@ -142,6 +150,11 @@ export function partsOf(
     return all;
   };
   const shared = load(entry);
+  /** What is there before a part: of every page, and of the part that loads it and that it imports from. */
+  const before = (file: string) => {
+    const on = imports(code[file]!, STATIC).filter((f) => lazy.has(f) && imports(code[f]!, DYNAMIC).includes(file));
+    return new Set([...shared, ...on.flatMap((f) => [...load(f)])]);
+  };
   const parts = [entry, ...[...lazy].filter((f) => !shared.has(f)).sort()].map((file) => {
     const budget = budgets[chunkOf(file)];
     if (!budget) throw new Error(`${file} has no budget: give it one in BUDGETS of scripts/size-parts.ts`);
@@ -150,7 +163,7 @@ export function partsOf(
       throw new Error(
         `${file} has ${css.length ? 'CSS but no budget' : 'a budget but no CSS'}: see BUDGETS of scripts/size-parts.ts`,
       );
-    return { chunk: chunkOf(file), budget, js: [...(file === entry ? shared : load(file, shared))], css };
+    return { chunk: chunkOf(file), budget, js: [...(file === entry ? shared : load(file, before(file)))], css };
   });
   const counted = new Set(parts.flatMap((p) => [...p.js, ...p.css]));
   const missed = [...files, ...sheets].filter((f) => !counted.has(f));

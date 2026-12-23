@@ -54,4 +54,41 @@
   .ppl .open.wide {
     grid-template-rows: minmax(0, 1fr);
   }
+  .ppl .chip.tests-entry {
+    height: 44px;
+  }
+  /* the counts go on out of the window: the files come right after what failed */
+  .ppl .chip.on {
+    order: -2;
+  }
+  .ppl .chip.files-entry {
+    order: -1;
+    margin-left: 0;
+  }
+  /* the core: its name over its buttons */
+  .ppl .of-rest {
+    min-height: 44px;
+  }
+  @media (width < 700px) {
+    .ppl .of-core .r {
+      flex-wrap: wrap;
+    }
+    .ppl .of-core .t {
+      flex: 1 0 calc(100% - 28px);
+    }
+    .ppl .of-core .d {
+      display: block;
+      margin: 0;
+    }
+    .ppl .of-core .r .btn {
+      flex: 1;
+    }
+    .ppl .of-core .r + .r {
+      border-top: 1px solid var(--gold-l);
+      padding-top: 10px;
+    }
+    .ppl .pc:has(.of-core) {
+      flex-wrap: wrap;
+    }
+  }
 }

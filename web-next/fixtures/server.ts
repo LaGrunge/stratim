@@ -60,6 +60,7 @@ import {
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { endPull, headList, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
+import { outputFile, outputPage, outputsPage } from './outputs.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import { isDay } from '../src/lib/format.ts';
 import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
@@ -85,6 +86,8 @@ const CSRF = 'fixture-csrf-token';
 let deny = false;
 /** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
 let statsMode: StatsMode = 'whole';
+/** The outputs cannot be read: POST /__fixture/outputs?fail=1. */
+let outputsFail = false;
 /** What the flakes tell (FlakesMode): POST /__fixture/flakes?mode=, whole until then. */
 let flakesMode: FlakesMode = 'whole';
 /** The time they are told at: that of the reset, so that the runs of today stay where they are. */
@@ -101,6 +104,7 @@ function init() {
   setCrowd(0);
   reopenPulls();
   statsMode = 'whole';
+  outputsFail = false;
   flakesMode = 'whole';
   flakesNow = Date.now();
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
@@ -914,6 +918,29 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       more: results.length > limit,
     });
   }
+  if ((m = /^\/api\/v2\/pipelines\/(\d+)\/outputs$/.exec(path))) {
+    const p = pipelines.get(Number(m[1]));
+    if (!p) return notFound(req, res);
+    if (outputsFail) return send(req, res, 500, { error: { code: 'internal', message: 'the fixture fails' } });
+    return send(req, res, 200, outputsPage(p, Date.now()));
+  }
+  if ((m = /^\/api\/v2\/steps\/(\d+)\/outputs\/([^/]+)(?:\/files\/(.+))?$/.exec(path))) {
+    const id = Number(m[1]);
+    const p = pipelines.get(Math.floor(id / 1000));
+    if (!p || outputsFail) return notFound(req, res);
+    if (!m[3]) {
+      const page = outputPage(p, id, m[2]!, u, Date.now());
+      return page ? send(req, res, 200, page) : notFound(req, res);
+    }
+    const file = outputFile(p, id, m[2]!, m[3].split('/').map(decodeURIComponent).join('/'), u, Date.now());
+    if (!file) return notFound(req, res);
+    const name = encodeURIComponent(file.path.slice(file.path.lastIndexOf('/') + 1));
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename*=UTF-8''${name}`,
+    });
+    return void res.end('of the fixture');
+  }
   if ((m = /^\/api\/v2\/steps\/(\d+)\/tests(\/history)?$/.exec(path))) {
     const step = stepById(Number(m[1]));
     if (!step) return notFound(req, res);
@@ -1042,6 +1069,11 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/flakes' && req.method === 'POST') {
     flakesMode = (u.searchParams.get('mode') ?? 'whole') as FlakesMode;
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/outputs' && req.method === 'POST') {
+    outputsFail = u.searchParams.get('fail') === '1';
     res.writeHead(204).end();
     return;
   }

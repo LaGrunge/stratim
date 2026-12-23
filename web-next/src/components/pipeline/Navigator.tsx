@@ -30,6 +30,7 @@ import {
   type TreeRow,
   moveCursor,
 } from '../../lib/model/pipeline';
+import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model/outputs';
 import { clock, spanSeconds } from '../../lib/model/words';
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
@@ -47,6 +48,7 @@ export function typing(e: KeyboardEvent): boolean {
 export function Navigator({
   p,
   groups,
+  outputs,
   selected,
   onOpen,
   onClose,
@@ -54,6 +56,7 @@ export function Navigator({
 }: {
   p: PipelineSummary;
   groups: AttentionGroup[];
+  outputs?: PipelineOutputs;
   selected: number;
   onOpen: (s: Step) => void;
   onClose: () => void;
@@ -217,6 +220,7 @@ export function Navigator({
                 y={it.start}
                 onOpen={onOpen}
                 now={r.step.status === 'running' ? now : 0}
+                files={totals(outputs?.steps.get(r.step.id)?.now.filter((o) => isKept(o, now)) ?? []).files}
               />
             );
           })}
@@ -324,6 +328,7 @@ const StepNode = memo(function StepNode({
   y,
   onOpen,
   now,
+  files,
 }: {
   step: Step;
   cur: boolean;
@@ -331,6 +336,8 @@ const StepNode = memo(function StepNode({
   y: number;
   onOpen: (s: Step) => void;
   now: number;
+  /** how many it left */
+  files: number;
 }) {
   const k = stepKind(step);
   const bad = k === 'fail' || k === 'killed';
@@ -347,6 +354,11 @@ const StepNode = memo(function StepNode({
     >
       <Glyph kind={k} size={12} />
       <span className="nm">{step.name}</span>
+      {files > 0 && (
+        <span className="of-mark" title={`${filesText(files)} kept`}>
+          <Icon name="file" size={13} />
+        </span>
+      )}
       <span className="d">{clock(secs)}</span>
     </div>
   );

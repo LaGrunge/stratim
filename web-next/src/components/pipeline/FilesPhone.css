@@ -1,0 +1,204 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The files of a step and of a pipeline in a narrow window. */
+@layer phone {
+  /* the page goes with the files: under its head there is no room for them */
+  .ppl:has(.of) {
+    overflow-y: auto;
+    margin: 0 -16px;
+    padding: 0 16px 24px;
+  }
+  .ppl:has(.of) > * {
+    flex: none;
+  }
+  .ppl:has(.of) .open {
+    grid-template-rows: 320px auto;
+    overflow: visible;
+  }
+  .ppl:has(.of) .open.wide {
+    grid-template-rows: auto;
+  }
+  .ppl .of-page,
+  .ppl .panel .of {
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+  }
+  .ppl .of-bar .x {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -8px;
+  }
+  .ppl :is(.of-bar, .of-top) :is(.grep, .seg) {
+    height: 44px;
+  }
+  .ppl :is(.of-bar, .of-top) .seg {
+    padding: 0;
+    gap: 0;
+  }
+  .ppl :is(.of-bar, .of-top) .seg button {
+    justify-content: center;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background-clip: padding-box;
+    white-space: nowrap;
+  }
+  .ppl .of :is(.of-d button, .of-fr) {
+    min-height: 48px;
+  }
+  .ppl .of .of-early {
+    min-height: 48px;
+  }
+
+  @media (width < 700px) {
+    .ppl .of-h {
+      flex-wrap: wrap;
+      gap: 0;
+      padding: 0;
+    }
+    .ppl .of .of-tg {
+      flex: 1 0 100%;
+      display: grid;
+      grid-template-columns: 16px minmax(0, 1fr);
+      gap: 0 8px;
+      padding: 12px 16px 8px 12px;
+    }
+    .ppl .of .of-tg .chev {
+      grid-row: 1;
+      padding-top: 2px;
+    }
+    .ppl .of .of-tg .t {
+      display: block;
+    }
+    .ppl .of .of-tg .m {
+      grid-area: 2 / 2;
+      display: flex;
+      justify-content: start;
+      gap: 10px;
+    }
+    .ppl .of-acts {
+      flex: 1 0 100%;
+      min-width: 0;
+      padding: 2px 16px 12px 36px;
+    }
+    .ppl .of-acts .btn {
+      flex: 1;
+    }
+    /* a phone has no use for the commands of many files */
+    .ppl :is(.of-acts.many, .of-get) {
+      display: none;
+    }
+    .ppl .of-tg:has(+ .many) {
+      padding-bottom: 14px;
+    }
+    .ppl .of-o.no .of-h {
+      flex-wrap: nowrap;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px 16px 12px 36px;
+    }
+    .ppl .of-o.no .s b {
+      display: block;
+    }
+    .ppl .of-left {
+      padding: 0 16px 12px 36px;
+      margin-top: 0;
+    }
+    .ppl .of-more,
+    .ppl .of-f .of-more {
+      padding: 4px 16px 16px;
+    }
+    .ppl .of-cmd {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 10px 12px;
+    }
+    .ppl .of-cmd pre {
+      font-size: 13px;
+    }
+
+    .ppl .of-files {
+      padding: 0;
+    }
+    .ppl .of-bar {
+      padding: 4px 16px 10px;
+    }
+    .ppl :is(.of-bar, .of-top) .grep {
+      flex: 1 0 100%;
+      width: auto;
+    }
+    .ppl :is(.of-bar, .of-top) .seg,
+    .ppl :is(.of-bar, .of-top) .seg button {
+      flex: 1;
+    }
+    .ppl .of-files ul {
+      border-width: 1px 0 0;
+      border-radius: 0;
+    }
+    .ppl .of :is(.of-d button, .of-fr) {
+      padding-inline: calc(16px + var(--d) * 14px) 6px;
+    }
+    .ppl .of .of-d button {
+      padding-right: 16px;
+      flex-wrap: wrap;
+      gap: 0 10px;
+    }
+    .ppl .of-fr .cp {
+      display: none;
+    }
+    .ppl .of-files .sz {
+      width: auto;
+      margin: 0 2px 0 8px;
+    }
+    .ppl .of-all {
+      padding-left: calc(8px + var(--d) * 14px);
+    }
+    .ppl .of-none,
+    .ppl .of-files .of-none {
+      padding: 18px 16px;
+    }
+    .ppl .of-early {
+      padding: 0 16px 0 12px;
+    }
+
+    .ppl .of-top h2 {
+      flex: 1;
+    }
+    .ppl .of-top .bk {
+      order: 1;
+      margin: 0;
+    }
+    .ppl .of-top .grep {
+      order: 2;
+    }
+    .ppl .of-top .seg {
+      order: 3;
+      flex: 1 0 100%;
+    }
+    .ppl .of-top .seg button {
+      padding: 0 4px;
+    }
+    .ppl .of-w {
+      flex-wrap: wrap;
+      padding: 10px 16px;
+    }
+    .ppl .of-w b {
+      flex: 1 0 100%;
+    }
+  }
+}

@@ -1,0 +1,373 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The Files tab of a step and the list of all files of a pipeline (Files.tsx). */
+@layer components {
+  .ppl .of {
+    container-type: inline-size;
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+    scrollbar-width: thin;
+  }
+  .ppl .of :is(.mono, .s, .of-left) {
+    overflow-wrap: anywhere;
+  }
+  .ppl .of-o {
+    border-bottom: 1px solid var(--line);
+  }
+  .ppl .of-h {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-right: 16px;
+    min-height: 64px;
+  }
+  .ppl .of-tg {
+    flex: 1;
+    min-width: 0;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0 10px 20px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ppl .of :is(.of-tg, .of-fn, .of-d button, .of-early, .of-w):focus-visible {
+    outline-offset: -2px;
+  }
+  .ppl .of-h:has(.of-tg:hover),
+  .ppl .of-fr:hover,
+  .ppl .of-d button:hover,
+  .ppl .of-w:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  .ppl .of-h .chev {
+    width: 16px;
+    flex: none;
+    color: var(--ink3);
+  }
+  .ppl .of-h .t {
+    flex: 1;
+    min-width: 0;
+  }
+  .ppl .of-h .a {
+    display: block;
+    font-weight: 650;
+  }
+  .ppl .of-h .s {
+    display: block;
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .ppl .of-h .m {
+    display: grid;
+    grid-template-columns: 62px 124px;
+    gap: 12px;
+    text-align: right;
+    color: var(--ink2);
+    font-size: 13.5px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .ppl .of-h .m b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .ppl .of-h .m > span {
+    text-align: left;
+  }
+  .ppl .of-acts {
+    display: flex;
+    gap: 8px;
+    flex: none;
+    min-width: 232px;
+    justify-content: flex-end;
+  }
+  .ppl .of-acts .btn.on {
+    background: var(--s3);
+  }
+
+  /* no files to give: why */
+  .ppl .of-o.no .of-h {
+    padding: 10px 16px 10px 48px;
+  }
+  .ppl .of-o.no .a {
+    color: var(--ink2);
+  }
+  .ppl .of-o.no .s b {
+    font-weight: 600;
+    color: var(--ink);
+    margin-right: 8px;
+  }
+  .ppl .of-o.no .s b.bad {
+    color: var(--fail-ink);
+  }
+  .ppl .of-left {
+    padding: 0 20px 12px 48px;
+    margin-top: -4px;
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+
+  .ppl .of-more {
+    padding: 2px 16px 16px 48px;
+  }
+  .ppl .of-more dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 16px;
+    margin-top: 12px;
+    font-size: 13.5px;
+  }
+  .ppl .of-more dt {
+    color: var(--ink3);
+  }
+  .ppl .of-more dd {
+    color: var(--ink2);
+  }
+  .ppl .of-cmd {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: start;
+    padding: 10px 10px 10px 14px;
+    background: var(--inset);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .ppl .of-cmd pre {
+    margin: 6px 0;
+    font: 450 13.5px/20px var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ppl .of-cmd p {
+    grid-column: 1 / -1;
+    color: var(--ink3);
+    font-size: 13px;
+  }
+
+  .ppl .of-files {
+    padding: 0 16px 14px 48px;
+  }
+  .ppl .of-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0 10px;
+    flex-wrap: wrap;
+  }
+  .ppl :is(.of-bar, .of-top) .grep {
+    width: 290px;
+    flex: none;
+  }
+  .ppl .of-bar .x {
+    color: var(--ink3);
+    cursor: pointer;
+  }
+  .ppl .of-bar .cnt {
+    font-size: 13.5px;
+  }
+  .ppl .of-files ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .ppl .of-files li + li {
+    border-top: 1px solid var(--line);
+  }
+  .ppl .of-d button,
+  .ppl .of-fr {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 8px 0 calc(12px + var(--d) * 22px);
+    text-align: left;
+  }
+  .ppl .of-d button {
+    gap: 10px;
+    padding-block: 6px;
+    padding-right: 88px;
+    cursor: pointer;
+  }
+  .ppl :is(.of-d, .of-fn) .ic {
+    color: var(--ink3);
+    flex: none;
+  }
+  .ppl .of-d .mono {
+    flex: 1;
+    min-width: 0;
+    font-weight: 550;
+  }
+  .ppl .of-d .n {
+    color: var(--ink3);
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .ppl .of-files .sz {
+    width: 72px;
+    text-align: right;
+    color: var(--ink2);
+    font-size: 13.5px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .ppl .of-fr .sz {
+    margin-right: 8px;
+  }
+  .ppl .of-fn {
+    flex: 1;
+    min-width: 0;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ppl .of-fn .mono {
+    min-width: 0;
+  }
+  .ppl .of-f .of-more {
+    padding: 4px 12px 14px calc(36px + var(--d) * 22px);
+  }
+  .ppl .of-all {
+    padding: 4px 8px 4px calc(12px + var(--d) * 22px);
+  }
+  .ppl .of-none {
+    padding: 18px 20px 18px 48px;
+    color: var(--ink2);
+  }
+  .ppl .of-files .of-none {
+    padding: 18px 4px;
+  }
+  .ppl .of-early {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 14px 20px;
+    color: var(--ink2);
+    cursor: pointer;
+  }
+
+  /* ---- of the whole pipeline ---- */
+  .ppl .of-page {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin: 0 -24px;
+    padding: 0 24px 24px;
+  }
+  .ppl .of-page .of-none {
+    padding: 18px 4px;
+  }
+  .ppl .of-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 0 6px;
+    flex-wrap: wrap;
+  }
+  .ppl .of-top h2 {
+    font: 650 17px/24px var(--sans);
+    margin-right: 6px;
+  }
+  .ppl .of-top .seg .on .i3 {
+    color: var(--ink2);
+  }
+  .ppl .of-top .bk {
+    margin-left: auto;
+  }
+  .ppl .of-g h3 {
+    font: 650 15px/20px var(--sans);
+    padding: 16px 4px 8px;
+    overflow-wrap: anywhere;
+  }
+  .ppl .of-g h3 span {
+    font: 500 13px/20px var(--sans);
+    color: var(--ink3);
+    margin-left: 6px;
+  }
+  .ppl .of-g .of {
+    overflow: hidden;
+  }
+  .ppl .of-g .of > :last-child {
+    border-bottom: 0;
+  }
+  .ppl .of-st {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .ppl .of-st :is(.i2, .i3) {
+    font-weight: 400;
+  }
+  .ppl .of-w {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 48px;
+    padding: 8px 16px 8px 20px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink2);
+  }
+  .ppl .of-w b {
+    color: var(--ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .ppl .of-w .to {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  /* a panel beside the steps: size and term go to the line of the name, the path gets the whole width */
+  @container (width < 960px) {
+    .ppl .of-tg {
+      display: grid;
+      grid-template-columns: 16px auto minmax(0, 1fr);
+      gap: 0 12px;
+      align-content: center;
+    }
+    .ppl .of-tg .chev {
+      grid-row: 1 / 3;
+    }
+    .ppl .of-tg .t {
+      display: contents;
+    }
+    .ppl .of-tg .m {
+      grid-area: 1 / 3;
+      grid-template-columns: auto auto;
+      justify-content: start;
+      align-items: baseline;
+    }
+    .ppl .of-tg .s {
+      grid-area: 2 / 2 / 3 / 4;
+    }
+  }
+}
