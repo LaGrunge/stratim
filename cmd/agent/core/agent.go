@@ -24,6 +24,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,10 +36,12 @@ import (
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/agent"
+	"go.woodpecker-ci.org/woodpecker/v3/agent/outputs"
 	agent_rpc "go.woodpecker-ci.org/woodpecker/v3/agent/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/logger"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
@@ -104,7 +107,7 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 
 	agentConfig := readAgentConfig(agentConfigPath)
 
-	spoolMaxBytes, err := logSpoolMaxBytes(c.Int("log-spool-max-size"))
+	spoolMaxBytes, err := diskMaxBytes("WOODPECKER_LOG_SPOOL_MAX_SIZE", c.Int("log-spool-max-size"))
 	if err != nil {
 		return err
 	}
@@ -142,8 +145,11 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		}
 	}
 
+	// the last lines are sent when the agent stops too
+	logCtx, stopLogs := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer stopLogs(nil)
 	client := agent_rpc.NewGrpcClient(
-		ctx, agentConn.MainConn,
+		logCtx, agentConn.MainConn,
 		agent_rpc.SetConnectionRetryTimeout(c.Duration("retry-timeout")),
 		agent_rpc.SetLogEntryBufferSize(c.Int("log-entry-stream-buffer-size")),
 		agent_rpc.SetLogSpool(c.String("log-spool-dir"), spoolMaxBytes),
@@ -191,6 +197,12 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	}
 	log.Debug().Msgf("loaded %s backend engine", backendEngine.Name())
 
+	outputsDisk, err := newOutputsDisk(c, backendEngine)
+	if err != nil {
+		return err
+	}
+	keeper := outputs.New(agentCtx, agentConn.MainConn, backendEngine.Name(), outputsDisk)
+
 	customLabels := make(map[string]string)
 	if err := stringSliceAddToMap(c.StringSlice("labels"), customLabels); err != nil {
 		return err
@@ -210,11 +222,21 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		return err
 	}
 
+	var runners sync.WaitGroup
+	wound := make(chan struct{})
+
 	serviceWaitingGroup.Go(func() error {
 		// we close grpc client context once unregister was handled
 		defer grpcClientCtxCancel(nil)
 		// we wait till agent context is done
 		<-agentCtx.Done()
+		// and till the server was told all: it takes nothing of an agent it
+		// does not know
+		select {
+		case <-wound:
+		case <-time.After(windUpTime):
+			log.Warn().Msg("the agent is still busy stopping: it unregisters now")
+		}
 		// Remove stateless agents from server
 		if !agentConfigPersisted.Load() {
 			if client.IsConnected() {
@@ -256,38 +278,19 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	log.Debug().Msgf("agent registered with ID %d", agentConfig.AgentID)
 
 	serviceWaitingGroup.Go(func() error {
-		for {
-			err := client.ReportHealth(grpcCtx)
-			if err == nil {
-				noteContact()
-			}
-			if err != nil {
-				log.Err(err).Msg("failed to report health")
-				// Check if the error is due to context cancellation
-				if grpcCtx.Err() != nil || agentCtx.Err() != nil {
-					log.Debug().Msg("terminating health reporting due to context cancellation")
-					return nil
-				}
-			}
-
-			select {
-			case <-agentCtx.Done():
-				log.Debug().Msg("terminating health reporting")
-				return nil
-			case <-time.After(reportHealthInterval):
-			}
-		}
+		reportHealth(agentCtx, grpcCtx, client, keeper.Sending)
+		return nil
 	})
 
 	// https://go.dev/blog/go1.22 fixed scope for goroutines in loops
 	for i := range maxWorkflows {
-		serviceWaitingGroup.Go(func() error {
-			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine)
+		runners.Go(func() {
+			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine).WithOutputs(keeper)
 			log.Debug().Msgf("created new runner %d", i)
 
 			for {
 				if agentCtx.Err() != nil {
-					return nil
+					return
 				}
 
 				log.Debug().Msg("polling new workflow")
@@ -295,35 +298,42 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 					if errors.Is(err, agent_rpc.ErrConnectionLost) {
 						log.Error().Err(err).Msg("connection to server lost, shutting down agent")
 						ctxCancel(err)
-						return nil
+						return
 					}
 					if singleWorkflow {
 						log.Error().Err(err).Msg("runner done with error")
 						ctxCancel(nil)
-						return nil
+						return
 					}
 					log.Error().Err(err).Msg("runner error, retrying...")
 					// Check if context is canceled
 					if agentCtx.Err() != nil {
-						return nil
+						return
 					}
 					// Wait a bit before retrying to avoid hammering the server
 					select {
 					case <-agentCtx.Done():
-						return nil
+						return
 					case <-time.After(time.Second * 5):
 						// Continue to next iteration
 					}
 				}
 
 				if singleWorkflow {
+					keeper.Wait() // nothing else is sent once the agent ended
 					log.Info().Msg("shutdown single workflow runner")
 					ctxCancel(nil)
-					return nil
+					return
 				}
 			}
 		})
 	}
+
+	go func() {
+		defer close(wound)
+		<-agentCtx.Done()
+		windUp(&runners, keeper, client) //nolint:contextcheck // for a time of its own
+	}()
 
 	log.Info().
 		Str("version", version.String()).
@@ -333,7 +343,86 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		Bool("single workflow", singleWorkflow).
 		Msg("starting Woodpecker agent")
 
-	return serviceWaitingGroup.Wait()
+	err = serviceWaitingGroup.Wait()
+	<-wound
+	return err
+}
+
+// windUpTime is how long an agent that stops stays registered for its server
+// to be told all: less than the ten seconds many give a container to stop.
+const windUpTime = 8 * time.Second
+
+type waiter interface{ Wait() }
+
+// windUp waits, when the agent stops, until the runners ended and the server was
+// told of the files that are not kept, and has the last lines of the logs sent.
+func windUp(runners, keeper waiter, client rpc.Peer) {
+	runners.Wait() // first: they give the keeper files
+	keeper.Wait()
+	flushLogs(client)
+}
+
+// reportHealth tells the server every while that the agent is there, and whether
+// it is sending files, until agentCtx is done. The calls are made with grpcCtx.
+func reportHealth(agentCtx, grpcCtx context.Context, client rpc.Peer, sending func() bool) {
+	for {
+		err := client.ReportHealth(grpcCtx, sending())
+		if err == nil {
+			noteContact()
+		} else {
+			log.Err(err).Msg("failed to report health")
+			// Check if the error is due to context cancellation
+			if grpcCtx.Err() != nil || agentCtx.Err() != nil {
+				log.Debug().Msg("terminating health reporting due to context cancellation")
+				return
+			}
+		}
+
+		select {
+		case <-agentCtx.Done():
+			log.Debug().Msg("terminating health reporting")
+			return
+		case <-time.After(reportHealthInterval):
+		}
+	}
+}
+
+// flushLogs sends the last lines of the logs, for a few seconds at most.
+func flushLogs(client rpc.Peer) {
+	if client, ok := client.(agent.LogFlusher); ok {
+		ctx, cancel := agent.GetShutdownContext()
+		defer cancel()
+		client.FlushLogs(ctx)
+	}
+}
+
+// newOutputsDisk makes what the files of steps wait on to be sent. That it
+// cannot be written to ends the agent only if the setting names the directory:
+// else it keeps no files.
+func newOutputsDisk(c *cli.Command, engine types.Backend) (*snapshot.Disk, error) {
+	maxBytes, err := diskMaxBytes("STRATIM_OUTPUTS_MAX_DISK_MIB", c.Int("outputs-max-disk-mib"))
+	if err != nil {
+		return nil, err
+	}
+	if maxBytes == 0 {
+		return snapshot.NoDisk(errors.New("this agent keeps no files, by its settings")), nil
+	}
+	dir := c.String("outputs-dir")
+	disk := snapshot.NewDefaultDisk(dir, maxBytes)
+	if c.IsSet("outputs-max-disk-mib") {
+		disk = snapshot.NewDisk(dir, maxBytes)
+	}
+	if _, reads := engine.(snapshot.Backend); !reads {
+		return disk, nil
+	}
+	if err := disk.Check(); err != nil && dir != "" {
+		return nil, fmt.Errorf("cannot write to STRATIM_OUTPUTS_DIR: %w", err)
+	} else if err != nil {
+		log.Warn().Err(err).Msg("outputs: none are kept, as the temporary directory cannot be written to: set STRATIM_OUTPUTS_DIR")
+		return snapshot.NoDisk(errors.New("the agent has no directory for them it can write to: see STRATIM_OUTPUTS_DIR")), nil
+	}
+	disk.Log(log.Logger)
+	return disk, nil
 }
 
 func runWithRetry(backendEngines []types.Backend) func(ctx context.Context, c *cli.Command) error {
@@ -368,14 +457,14 @@ func runWithRetry(backendEngines []types.Backend) func(ctx context.Context, c *c
 	}
 }
 
-// maxLogSpoolMiB is the most WOODPECKER_LOG_SPOOL_MAX_SIZE takes: 1 TiB.
-const maxLogSpoolMiB = 1 << 20
+// maxDiskMiB is the most a setting of the disk takes: 1 TiB.
+const maxDiskMiB = 1 << 20
 
-// logSpoolMaxBytes is how many bytes the log spool keeps on disk, of mib
-// MiB: zero keeps none (only the few MiB in memory).
-func logSpoolMaxBytes(mib int) (int64, error) {
-	if mib < 0 || mib > maxLogSpoolMiB {
-		return 0, fmt.Errorf("WOODPECKER_LOG_SPOOL_MAX_SIZE must be between 0 and %d MiB, got %d", maxLogSpoolMiB, mib)
+// diskMaxBytes is how many bytes may be kept on disk by the setting, which has
+// mib MiB: zero keeps none.
+func diskMaxBytes(setting string, mib int) (int64, error) {
+	if mib < 0 || mib > maxDiskMiB {
+		return 0, fmt.Errorf("%s must be between 0 and %d MiB, got %d", setting, maxDiskMiB, mib)
 	}
 	return int64(mib) << 20, nil //nolint:mnd // MiB
 }
@@ -408,5 +497,6 @@ func grpcDialConfig(c *cli.Command, agentConfig AgentConfig, skipInsecure bool) 
 		KeepaliveTime:    c.Duration("keepalive-time"),
 		KeepaliveTimeout: c.Duration("keepalive-timeout"),
 		AuthRefreshEvery: authInterceptorRefreshInterval,
+		Capabilities:     []string{rpc.CapabilityOutputs},
 	}
 }

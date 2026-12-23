@@ -1,0 +1,12 @@
+steps:
+  - name: build
+    image: golang
+    commands: make
+    outputs:
+      packages:
+        path: ['build/packages/*.{deb,rpm}', '!build/packages/*-dbg*']
+        when: success
+        keep: 60d
+      logs: build/logs
+      cores: { path: cores/core.*, when: failure, keep: 12h }
+      more: [a/b, '!a/b/**/*.tmp']

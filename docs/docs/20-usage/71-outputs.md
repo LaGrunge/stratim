@@ -1,0 +1,110 @@
+# Outputs
+
+The outputs of a step are the files it leaves that the server keeps once the step ended: the packages it built, the logs of its tests, the core of a crash. A step names them, each under a name:
+
+```yaml
+steps:
+  - name: test
+    image: debian:stable-slim
+    commands:
+      - ./run-tests.sh
+    outputs:
+      # a file or a directory with all in it
+      logs: test-logs
+      # several, with globs
+      reports:
+        - reports/**/*.xml
+        - '!reports/tmp'
+      # with more settings
+      packages:
+        path: build/*.{deb,rpm}
+        when: success
+        keep: 30d
+```
+
+No image and no plugin is needed, and no credentials of a store: the agent takes the files. They are read over the [API](./95-events-api.md#outputs-of-steps).
+
+## Settings
+
+| Setting | What it is                                                                                                                                   |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`  | a path or a list of them                                                                                                                     |
+| `when`  | the outcome of the step the files are kept after: `always` (the default), `success` or `failure`, which a timeout and a cancel are as well   |
+| `keep`  | for how long they are kept, in days or hours, as `14d` or `12h`, from `1h` to `365d`; the server has a default, 14 days if not set otherwise |
+
+A name has lowercase letters, digits, `.`, `_` and `-`, 64 at most. A step has 50 outputs at most.
+
+A failed step keeps its files as well, unless `when` tells otherwise. So does a step a cancel stopped, and one with [`on_finish`](./20-workflow-syntax.md#on_finish). A step that did not run has none. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have outputs.
+
+## Paths
+
+- They are relative to the working directory of the workflow, the one the repository is cloned to. The [`directory`](./20-workflow-syntax.md#directory) of the step does not change that.
+- `*` is any part of a name, `**` any directories, `?` a letter, `[ab]` one of them and `{a,b}` one or the other. A name with one of these letters is written with brackets: `[*]`.
+- A path after a `!` is left out. Quote it, as YAML has a meaning for `!`. A file whose own name starts with one is `./!name`.
+- A path may leave the working directory, as `../pkg/*.rpm`, but not the [workspace](./20-workflow-syntax.md#workspace), which the steps of a workflow share. Files outside it are not there any more once the step ended: copy them to the workspace in the step.
+- If a path of an output leaves the working directory, all files of that output have their paths from the base of the workspace, as `src/github.com/octocat/hello/build/a.deb`.
+- Start a glob with a directory. `**/*.log` looks at every file of the workspace, `.git` too, while the next step waits; the linter warns of it.
+
+Only plain files are kept, with their permissions. Left out are:
+
+- symbolic links, which are not followed, also in place of a directory a path starts with
+- pipes, sockets and devices
+- files whose path has a control character, as a line break, or a `\`, is no valid UTF-8, or is longer than 1000 bytes
+
+The other files of the output are kept. The log of the step and the `reason` of the output in the API tell how many were left out, and name the first.
+
+## What becomes of them
+
+The files are copied when the step ended, before the next step starts, and sent while it runs. So the next steps may change or delete them. The time of the step does not count the copying.
+
+The last lines of the log of the step tell what became of its outputs:
+
+```text
+outputs: logs: kept 12 files, 3.4 MiB (read in 200ms, sent 1.1 MiB in 700ms)
+outputs: packages: nothing matched build/*.{deb,rpm}
+```
+
+Nothing is told there of an output that `when` leaves out, nor of files whose sending ended more than four minutes after the workflow did. The API always tells: an output is `kept`, `empty`, `skipped` or `failed`, that with a `reason`.
+
+**The result of a step never changes for its outputs.** If none of the files are there, if they are too large, or if they cannot be sent, the log and the API tell so, and the step has the state it ended with.
+
+The end of a workflow waits for its files for a minute. If they take longer the workflow ends, and the agent sends the rest beside the next one, for an hour at most. What is not sent when the agent stops is not kept, nor is what a blob store that does not answer agents for ten minutes was to have. The output is `failed` then, and tells why.
+
+A restart makes a new pipeline, whose steps have outputs of their own. If only the failed workflows run again, the outputs of the others stay in the pipeline they ran in.
+
+## Limits
+
+The administrator of the server sets how much is kept. If not set otherwise a step may keep 5 GiB in 2000 files, and copying them may take two minutes. A content that is in several files or outputs counts once. An output over a limit is not kept as a whole; the other outputs of the step are. Put a directory of many small files into an archive: it is faster, too.
+
+A file with the same content is stored once, whichever step it is of, and is not sent again.
+
+:::warning
+Files are kept as they are: unlike in logs, [secrets](./40-secrets.md) are not masked in them. Do not keep files with credentials, as `.env` or the configuration of a client. Who may read a repository may read its outputs.
+:::
+
+## Cores of crashes
+
+A core is written where the kernel of the host of the agent is set to write it, `/proc/sys/kernel/core_pattern`. If that is a plain name, as `core.%p`, it is in the directory the program ran in:
+
+```yaml
+steps:
+  - name: test
+    image: debian:stable-slim
+    commands:
+      - ulimit -c unlimited
+      - cd build && ./unit-tests
+    outputs:
+      cores:
+        path: build/core.*
+        when: failure
+```
+
+## Backends
+
+| Backend    | Outputs                                                             |
+| ---------- | ------------------------------------------------------------------- |
+| Docker     | kept                                                                |
+| Local      | kept, from the working directory only: a path that leaves it is not |
+| Kubernetes | not kept yet; the log of the step tells so                          |
+
+An agent of an older version keeps none: the outputs are `failed` in the API, with that as the `reason`. `woodpecker-cli exec` leaves the files where they are.

@@ -22,6 +22,19 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// The states of an output an agent tells of in a Publish.
+const (
+	// OutputKept has files.
+	OutputKept = "kept"
+	// OutputEmpty had none.
+	OutputEmpty = "empty"
+	// OutputSkipped is of a step that ended so that it is not kept, or did not
+	// run.
+	OutputSkipped = "skipped"
+	// OutputFailed could not be kept.
+	OutputFailed = "failed"
+)
+
 // OutputsReason tells an agent what to do after a call of StratimOutputs that
 // failed; the message is for people. It is the reason of the ErrorInfo in the
 // details of the status.

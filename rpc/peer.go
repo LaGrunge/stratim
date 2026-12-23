@@ -329,10 +329,13 @@ type Peer interface {
 	//   - Display accurate agent status in UI
 	//   - Trigger alerts for infrastructure issues
 	//
+	// sending tells that files of steps are still to be sent, maybe of workflows
+	// that ended: the agent counts as at work.
+	//
 	// Returns:
 	//   - nil on success
 	//   - error if communication fails
-	ReportHealth(c context.Context) error
+	ReportHealth(c context.Context, sending bool) error
 
 	// IsConnected returns true if the gRPC connection to the server is in Ready state.
 	//

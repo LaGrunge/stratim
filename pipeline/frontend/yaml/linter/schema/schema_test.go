@@ -83,6 +83,40 @@ func TestSchema(t *testing.T) {
 			testFile: ".woodpecker/test-on-finish.yaml",
 		},
 		{
+			name:     "Outputs",
+			testFile: ".woodpecker/test-outputs.yaml",
+		},
+		{
+			name:     "Outputs invalid name",
+			testFile: ".woodpecker/test-outputs-invalid-name.yaml",
+			fail:     true,
+		},
+		{
+			name:     "Outputs invalid setting",
+			testFile: ".woodpecker/test-outputs-invalid-setting.yaml",
+			fail:     true,
+		},
+		{
+			name:     "Outputs invalid keep",
+			testFile: ".woodpecker/test-outputs-invalid-keep.yaml",
+			fail:     true,
+		},
+		{
+			name:     "Outputs invalid keep-short",
+			testFile: ".woodpecker/test-outputs-invalid-keep-short.yaml",
+			fail:     true,
+		},
+		{
+			name:     "Outputs invalid keep-long",
+			testFile: ".woodpecker/test-outputs-invalid-keep-long.yaml",
+			fail:     true,
+		},
+		{
+			name:     "Outputs invalid when",
+			testFile: ".woodpecker/test-outputs-invalid-when.yaml",
+			fail:     true,
+		},
+		{
 			name:     "Labels",
 			testFile: ".woodpecker/test-labels.yaml",
 		},

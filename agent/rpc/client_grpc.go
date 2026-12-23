@@ -489,6 +489,9 @@ func (c *client) EnqueueLog(logEntry *rpc.LogEntry) {
 	}
 }
 
+// FlushLogs sends the log entries queued so far, as long as ctx lasts.
+func (c *client) FlushLogs(ctx context.Context) { c.flushLogs(ctx) }
+
 // flushLogs sends the log entries queued so far, waiting at most
 // maxLogFlushWait for processLogs to take the flush, and flushWait for them
 // to be sent.
@@ -660,8 +663,8 @@ func (c *client) UnregisterAgent(ctx context.Context) error {
 	return err
 }
 
-func (c *client) ReportHealth(ctx context.Context) error {
-	req := &proto.ReportHealthRequest{Status: "I am alive!"}
+func (c *client) ReportHealth(ctx context.Context, sending bool) error {
+	req := &proto.ReportHealthRequest{Status: "I am alive!", Sending: sending}
 
 	_, err := retryRPC(ctx, c, "report_health", func() (*proto.Empty, error) {
 		if !c.IsConnected() {

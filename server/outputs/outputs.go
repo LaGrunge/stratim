@@ -598,6 +598,11 @@ func (s *Service) Publish(ctx context.Context, step Step, results []*model.Outpu
 	if errors.Is(err, types.ErrStepAttemptOver) {
 		return nil, fmt.Errorf("%w: %w", ErrOver, err)
 	}
+	if err == nil && len(missing) == 0 {
+		for _, r := range results {
+			s.metrics.published.WithLabelValues(string(r.State)).Inc()
+		}
+	}
 	return missing, err
 }
 

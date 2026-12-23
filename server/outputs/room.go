@@ -25,6 +25,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 // room is what the blobs take, as this server knows it: as last counted, with
@@ -239,7 +240,7 @@ func (s *Service) refuse(reason string, err error) error {
 
 // metrics are those of the Service.
 type metrics struct {
-	refused *prometheus.CounterVec
+	refused, published *prometheus.CounterVec
 }
 
 func newMetrics() metrics {
@@ -248,7 +249,14 @@ func newMetrics() metrics {
 		Name:      "outputs_refused_total",
 		Help: "How often files of steps were not to be kept, by what there was no room in: total, the limit of all outputs, " +
 			"disk, the free space it has to have, or store, which does not work.",
-	}, []string{"reason"})}
+	}, []string{"reason"}), published: prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "woodpecker",
+		Name:      "outputs_published_total",
+		Help:      "What agents told of outputs of steps, by state: kept, empty, skipped or failed. One told again, as the answer was lost, counts again.",
+	}, []string{"state"})}
+	for _, state := range []model.OutputState{model.OutputKept, model.OutputEmpty, model.OutputSkipped, model.OutputFailed} {
+		m.published.WithLabelValues(string(state))
+	}
 	for _, reason := range []string{refusedTotal, refusedDisk, refusedStore} {
 		m.refused.WithLabelValues(reason)
 	}
@@ -265,7 +273,7 @@ func (s *Service) collectors() []prometheus.Collector {
 		})
 	}
 	return []prometheus.Collector{
-		s.metrics.refused,
+		s.metrics.refused, s.metrics.published,
 		gauge("outputs_bytes", "What the files of steps take in the blob store, with those announced.", func() int64 { return s.room.used }),
 		gauge("outputs_pending_bytes", "What of outputs_bytes was announced and is not known to be written.", func() int64 { return s.room.pending }),
 		gauge("outputs_limit_bytes", "What the files of steps may take in all, 0 for no limit.", func() int64 { return s.opts.MaxTotal }),

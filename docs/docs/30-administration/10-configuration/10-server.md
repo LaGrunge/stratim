@@ -241,7 +241,7 @@ ProxyPassReverse /api/v2/ http://127.0.0.1:8000/api/v2/
 
 ### Large files over gRPC
 
-With a blob store without links, as `file`, agents send the outputs of steps through the gRPC port, each file in one request of up to [`STRATIM_OUTPUTS_MAX_FILE_MIB`](#outputs_max_file_mib). It takes as long as the connection of the agent needs: the server allows a minute and what 512 KiB a second need, 6 hours at most. A proxy before the port must not end it sooner, nor limit its size.
+With a blob store without links, as `file`, agents send the outputs of steps through the gRPC port, each file in one request of up to [`STRATIM_OUTPUTS_MAX_FILE_MIB`](#outputs_max_file_mib). It takes as long as the connection of the agent needs: the server allows a minute and what 512 KiB a second need, 6 hours at most. A proxy before the port must not end it sooner, nor limit its size. Files sent at once take memory if the store is `s3` without links: six of 1 GiB took about 450 MiB, of the server and the agents together.
 
 Traefik ends a request whose body takes more than 60 seconds. Turn that off for the entrypoint of the gRPC router, in the static configuration:
 
@@ -1520,7 +1520,7 @@ How long the outputs of a step are kept: the files it leaves, which the server k
 
 With another blob store, as after a change from `file` to `s3`, the files kept before are not there: they are answered with 404, unless you copy the objects with it, and new ones are written anew. The object `store-id` tells the server which store it has. The server deletes only from the store it has: files of the old one that expire are deleted if it is set again, else what is left in it is yours to delete.
 
-Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pending_bytes`, `woodpecker_outputs_limit_bytes` and `woodpecker_outputs_refused_total`, by `reason`: `total`, `disk` or `store`.
+Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pending_bytes`, `woodpecker_outputs_limit_bytes`, `woodpecker_outputs_refused_total`, by `reason`: `total`, `disk` or `store`, and `woodpecker_outputs_published_total`, what agents told of the outputs of steps, by `state`: `kept`, `empty`, `skipped` or `failed`. The log of an agent has a warning with the reason of each that failed.
 
 ---
 

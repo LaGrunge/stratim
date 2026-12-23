@@ -537,16 +537,16 @@ func (_c *MockPeer_RegisterAgent_Call) RunAndReturn(run func(ctx context.Context
 }
 
 // ReportHealth provides a mock function for the type MockPeer
-func (_mock *MockPeer) ReportHealth(c context.Context) error {
-	ret := _mock.Called(c)
+func (_mock *MockPeer) ReportHealth(c context.Context, sending bool) error {
+	ret := _mock.Called(c, sending)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ReportHealth")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) error); ok {
-		r0 = returnFunc(c)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, bool) error); ok {
+		r0 = returnFunc(c, sending)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -560,18 +560,24 @@ type MockPeer_ReportHealth_Call struct {
 
 // ReportHealth is a helper method to define mock.On call
 //   - c context.Context
-func (_e *MockPeer_Expecter) ReportHealth(c any) *MockPeer_ReportHealth_Call {
-	return &MockPeer_ReportHealth_Call{Call: _e.mock.On("ReportHealth", c)}
+//   - sending bool
+func (_e *MockPeer_Expecter) ReportHealth(c any, sending any) *MockPeer_ReportHealth_Call {
+	return &MockPeer_ReportHealth_Call{Call: _e.mock.On("ReportHealth", c, sending)}
 }
 
-func (_c *MockPeer_ReportHealth_Call) Run(run func(c context.Context)) *MockPeer_ReportHealth_Call {
+func (_c *MockPeer_ReportHealth_Call) Run(run func(c context.Context, sending bool)) *MockPeer_ReportHealth_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -582,7 +588,7 @@ func (_c *MockPeer_ReportHealth_Call) Return(err error) *MockPeer_ReportHealth_C
 	return _c
 }
 
-func (_c *MockPeer_ReportHealth_Call) RunAndReturn(run func(c context.Context) error) *MockPeer_ReportHealth_Call {
+func (_c *MockPeer_ReportHealth_Call) RunAndReturn(run func(c context.Context, sending bool) error) *MockPeer_ReportHealth_Call {
 	_c.Call.Return(run)
 	return _c
 }

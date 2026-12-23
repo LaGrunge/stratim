@@ -32,6 +32,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/cache"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
@@ -115,6 +116,9 @@ type ServerEnv struct {
 	Pulls   *pulls.Reader
 	heads   atomic.Pointer[pulls.HeadObserver]
 	Board   *view.Board
+
+	// Blobs has the files of the outputs.
+	Blobs blob.Store
 
 	stopStatuses context.CancelCauseFunc
 	// stopQueue and stopGRPC stop the server's queue and its gRPC service,
@@ -255,6 +259,10 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)
 	server.Config.Services.Statuses.Resend(statusCtx)
 
+	blobs := newBlobs(ctx, t)
+	server.Config.Services.Blobs = blobs
+	server.Config.Services.Outputs = newOutputs(t, memStore, blobs) //nolint:contextcheck
+
 	server.Config.Server.AgentToken = TestAgentToken
 	server.Config.Server.Host = "http://localhost"
 	server.Config.Server.JWTSecret = TestJWTSecret
@@ -300,6 +308,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		Explain:    explainer,
 		LogWindows: server.Config.Services.LogWindows,
 		Stalls:     stalls,
+		Blobs:      blobs,
 
 		WorkflowEnd: end,
 		OpenPulls:   openPulls,
@@ -445,6 +454,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	require.NoError(t, err, "create queue")
 	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, envPulls{&env}, env.Events, env.Durations, env.Stalls)
 	server.Config.Services.Scheduler = sched
+	server.Config.Services.Outputs = newOutputs(t, env.Store, env.Blobs)
 	env.WorkflowEnd.Publisher = sched
 	env.Queue = restarted
 	env.stopQueue = stopQueue
@@ -593,6 +603,7 @@ func startGRPCServer(ctx context.Context, t *testing.T, s store.Store, end pipel
 			KeepaliveMinTime: shortTimeout,
 			WorkflowEnd:      end,
 			StepJobs:         steps,
+			Outputs:          server.Config.Services.Outputs,
 		})
 	}()
 

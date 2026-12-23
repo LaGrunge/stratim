@@ -408,3 +408,12 @@ func TestDefaultDisk(t *testing.T) {
 		assert.Equal(t, name != "room", strings.Contains(out.String(), `"warn"`), name)
 	}
 }
+
+// TestExclamationMark: a name may start with one.
+func TestExclamationMark(t *testing.T) {
+	t.Parallel()
+	got := take(t, testDisk(t), wide, outputsOf(`a=\!note/x`, `b=\!note`, `c=\!*/*`), visits(text("!note/x", "1"), text("note/x", "2")))
+	for _, r := range got {
+		assert.Equal(t, []string{"!note/x"}, paths(r), r.Output.Name)
+	}
+}

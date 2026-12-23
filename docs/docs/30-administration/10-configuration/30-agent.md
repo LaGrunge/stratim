@@ -326,6 +326,32 @@ How many MiB of logs not sent yet the agent keeps on disk, at most `1048576`. Pa
 
 ---
 
+## OUTPUTS_DIR
+
+- Name: `STRATIM_OUTPUTS_DIR`
+- Default: the system's temporary directory
+
+Directory the files of steps with [outputs](../../20-usage/71-outputs.md) are copied to, until the server or its blob store has them. In a container it is best a volume on a disk with room, as the temporary directory of many images is in memory or in the container's own layer.
+
+- With less than 2 GiB free on its disk nothing is kept.
+- On a tmpfs the files take the memory of the agent.
+- The files have no name there: `du` does not show them, `df` does. They are gone with the agent.
+
+The log of the agent tells at start which directory it is, how much is free and how much of that the files may take, and warns of the first two. An agent that cannot write to a directory set here stops. If none is set and the temporary one cannot be written to, it runs on, and the outputs of its steps are `failed`. An agent whose backend does not read files does not look.
+
+If the blob store of the server gives links ([`BLOB_STORE_S3_LINKS`](./10-server.md#blob_store_s3_links)), the agent writes the files to it itself: it has to reach [`BLOB_STORE_S3_LINKS_ENDPOINT`](./10-server.md#blob_store_s3_links_endpoint) and to trust its certificate. If it does not, the outputs are `failed` with the error, at once for a certificate, else after ten minutes, and the log of the agent warns of the first try.
+
+---
+
+## OUTPUTS_MAX_DISK_MIB
+
+- Name: `STRATIM_OUTPUTS_MAX_DISK_MIB`
+- Default: `20480`, a quarter of the disk at most
+
+How many MiB of files not sent yet the agent keeps on disk, for all its workflows, at most `1048576`. An output there is no room for is not kept, and the log of its step says so. The same goes for one that would leave less than 2 GiB of the disk free. `0` keeps no files. A number set here is taken as it is, whatever the size of the disk.
+
+---
+
 ### BACKEND
 
 - Name: `WOODPECKER_BACKEND`

@@ -9805,7 +9805,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason tells why it failed.",
+                    "description": "Reason tells why it failed, or what was left out of it.",
                     "type": "string"
                 },
                 "sha256": {
@@ -9843,7 +9843,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason tells why it failed.",
+                    "description": "Reason tells why it failed, or what was left out of it.",
                     "type": "string"
                 },
                 "sha256": {

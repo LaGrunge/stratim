@@ -604,6 +604,26 @@ Woodpecker gives the ability to detach steps to run them in background until the
 
 For more details check the [service docs](./60-services.md#detachment).
 
+### `outputs`
+
+The files of the step to keep once it ended, by name:
+
+```yaml
+steps:
+  - name: test
+    image: debian:stable-slim
+    commands:
+      - ./run-tests.sh
+    outputs:
+      logs: test-logs
+      packages:
+        path: build/*.deb
+        when: success
+        keep: 30d
+```
+
+They are kept too if the step fails or is canceled. See [outputs](./71-outputs.md).
+
 ### `directory`
 
 Using `directory`, you can set a subdirectory of your repository or an absolute path inside the Docker container in which your commands will run.
