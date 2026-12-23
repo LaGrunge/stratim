@@ -190,11 +190,17 @@ test('among many a person is found by name', async ({ page }) => {
   await team(page, 'mode=crowd');
   await open(page);
   await expect(page.locator('.phd p')).toContainText('25 people');
+  // also with the pointer over the list, which keeps the places
+  await person(page, 'dagny').hover();
   await page.keyboard.press('f');
   await page.keyboard.type('OSKAR');
   await expect(page.locator('.it[data-person]:not([data-person^="*"])')).toHaveCount(1);
   await view(page, 'Waits').click();
   await expect(page.locator('.map .r .nd')).toHaveCount(1);
+  await page.locator('.map .r .nd').hover();
+  await page.getByLabel('Find a person').fill('elin');
+  await expect(page.getByText('They wait for nobody, and nobody for them.')).toBeVisible();
+  await expect(page.locator('.own [data-person="elin-frost"]')).toBeVisible();
   await page.getByLabel('Find a person').fill('nobody at all');
   await expect(page.getByText('Nobody here is called that.')).toBeVisible();
 });

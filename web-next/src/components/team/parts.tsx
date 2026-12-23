@@ -287,15 +287,17 @@ export function linesOf(of: Person | string, pulls: readonly PullView[] = []): L
 /**
  * The places of things while somebody points at them or has one open: those
  * there stay where they are, also when they are gone, and what is new comes
- * last. Let go, they are as they should be.
+ * last. Let go, or asked for others (of), they are as they should be.
  */
-export function useKept(ideal: readonly string[], held: boolean): readonly string[] {
+export function useKept(ideal: readonly string[], held: boolean, of?: unknown): readonly string[] {
   const kept = useRef(ideal);
-  if (!held) kept.current = ideal;
+  const asked = useRef(of);
+  if (!held || asked.current !== of) kept.current = ideal;
   else {
     const more = ideal.filter((k) => !kept.current.includes(k));
     if (more.length) kept.current = [...kept.current, ...more];
   }
+  asked.current = of;
   return kept.current;
 }
 
