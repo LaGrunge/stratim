@@ -15,7 +15,9 @@
 package session
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"path"
 	"strconv"
@@ -340,6 +342,31 @@ func MustUser() gin.HandlerFunc {
 	}
 }
 
+// OrgPerm is what the user may do in the organization: all in their own, and an
+// admin of the server in every one; else what its forge tells.
+func OrgPerm(ctx context.Context, user *model.User, org *model.Org) (*model.OrgPerm, error) {
+	if (org.Name == user.Login && org.ForgeID == user.ForgeID) || user.Admin {
+		return &model.OrgPerm{Member: true, Admin: true}, nil
+	}
+
+	// orgs of other forges can share a name with orgs of the user's
+	// forge, so a membership looked up on the user's forge proves
+	// nothing about them
+	if org.ForgeID != user.ForgeID {
+		return new(model.OrgPerm), nil
+	}
+
+	_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
+	if err != nil {
+		return nil, fmt.Errorf("get the forge of the user: %w", err)
+	}
+	perm, err := server.Config.Services.Membership.Get(ctx, _forge, user, org.Name)
+	if err != nil || perm == nil {
+		return new(model.OrgPerm), err
+	}
+	return perm, nil
+}
+
 func MustOrgMember(admin bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user := User(c)
@@ -356,29 +383,7 @@ func MustOrgMember(admin bool) gin.HandlerFunc {
 			return
 		}
 
-		// User can access his own, admin can access all
-		if (org.Name == user.Login && org.ForgeID == user.ForgeID) || user.Admin {
-			c.Next()
-			return
-		}
-
-		// orgs of other forges can share a name with orgs of the user's
-		// forge, so a membership looked up on the user's forge proves
-		// nothing about them
-		if org.ForgeID != user.ForgeID {
-			c.String(http.StatusForbidden, "user not authorized")
-			c.Abort()
-			return
-		}
-
-		_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
-		if err != nil {
-			log.Error().Err(err).Msg("Cannot get forge from user")
-			c.AbortWithStatus(http.StatusInternalServerError)
-			return
-		}
-
-		perm, err := server.Config.Services.Membership.Get(c, _forge, user, org.Name)
+		perm, err := OrgPerm(c, user, org)
 		if err != nil {
 			log.Error().Err(err).Msg("failed to check membership")
 			c.String(http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError))
@@ -386,7 +391,7 @@ func MustOrgMember(admin bool) gin.HandlerFunc {
 			return
 		}
 
-		if perm == nil || (!admin && !perm.Member) || (admin && !perm.Admin) {
+		if (!admin && !perm.Member) || (admin && !perm.Admin) {
 			c.String(http.StatusForbidden, "user not authorized")
 			c.Abort()
 			return

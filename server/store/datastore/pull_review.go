@@ -31,7 +31,7 @@ const threadsAtOnce = 100
 // PullApplyReview is PullApply of a read of the review of a pull request,
 // which stores its threads too, in the same transaction: those change gives in
 // place of those kept, which stay when it gives nil.
-func (s storage) PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull, string) bool) (was, is *model.Pull, err error) {
+func (s storage) PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error) {
 	var threads []*model.PullThread
 	return s.pullApply(repo, number, 0, func(row *model.Pull) (changed bool) {
 		threads, changed = change(row)

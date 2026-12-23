@@ -33,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 // getPulls gets the path under /api/v2/pulls as the owner of the repo.
@@ -167,6 +168,55 @@ func TestPullReviews(t *testing.T) {
 	var list view.PullList
 	getPulls(t, env, "?person=carl", &list)
 	assert.Empty(t, list.Items)
+}
+
+// TestPullReviewNotRequired: a repo that asks for no review has a green pull
+// request nobody was asked to review wait for its author to merge it, at once and
+// after a restart, and since it was green.
+func TestPullReviewNotRequired(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, nil)
+	repo := env.Fixtures.Repo
+	require.NoError(t, env.Store.PermUpsert(&model.Perm{
+		UserID: env.Fixtures.Owner.ID, RepoID: repo.ID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix(),
+	}))
+	env.OpenPulls.Set(repo.ID, []*model.PullRequest{{Index: "7", Title: "Fix the join", Author: "anna", HeadSHA: "a7", TargetBranch: "main", UpdatedAt: 100}})
+	env.OpenPulls.Review(repo.ID, 7, forge_types.PullSnapshot{Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady})
+	finished := time.Now().Add(-time.Minute).Unix()
+	require.NoError(t, env.Store.CreatePipeline(&model.Pipeline{
+		RepoID: repo.ID, Event: model.EventPull, PullRequest: "7", Ref: "refs/pull/7/head", Commit: "a7",
+		Status: model.StatusSuccess, Started: finished - 60, Finished: finished,
+	}))
+	env.Pulls.Changed(model.PullAsk{RepoID: repo.ID})
+	waitsFor := func(group string) (p view.PullView) {
+		t.Helper()
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			var list view.PullList
+			getPulls(t, env, "", &list)
+			if assert.Len(c, list.Items, 1) {
+				p = list.Items[0]
+				assert.Equal(c, group, p.Group)
+			}
+		}, 15*time.Second, 50*time.Millisecond)
+		return p
+	}
+	client := env.OwnerClient(t)
+	waitsFor("no_reviewer")
+
+	settings, err := client.RepoSettingsPatch(repo.ID, woodpecker.SettingsPatch{woodpecker.SettingReviewBeforeMerge: woodpecker.ReviewNotRequired})
+	require.NoError(t, err)
+	assert.Equal(t, woodpecker.SettingValue{
+		Value: "not_required", From: "repo", FromID: repo.ID, FromName: repo.FullName, Own: new("not_required"), Inherited: "required",
+	}, settings.Settings.ReviewBeforeMerge)
+	p := waitsFor("approved_merge")
+	assert.True(t, p.Unreviewed)
+	assert.Equal(t, []string{"anna"}, p.Movers)
+	assert.Equal(t, view.TimeAt(finished), p.WaitingSince, "not since the setting was changed")
+
+	env.RestartServer(t)
+	waitsFor("approved_merge")
+	_, err = client.RepoSettingsPatch(repo.ID, woodpecker.SettingsPatch{woodpecker.SettingReviewBeforeMerge: nil})
+	require.NoError(t, err)
+	waitsFor("no_reviewer")
 }
 
 // TestPullWebhook: a webhook of a pull request writes its row and tells it as

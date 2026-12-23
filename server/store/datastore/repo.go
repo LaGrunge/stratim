@@ -140,9 +140,9 @@ func (s storage) CreateRepo(repo *model.Repo) error {
 // before loses its pull requests: they are of that one.
 func (s storage) UpdateRepo(repo *model.Repo) error {
 	// crons_from is CronApplyConfig's alone: a repo loaded before an apply
-	// must not write back an older one
+	// must not write back an older one; nor the settings, SettingsPatch's
 	update := func(sess *xorm.Session) error {
-		return wrapUpdate(sess.ID(repo.ID).AllCols().Omit("crons_from").Update(repo))
+		return wrapUpdate(sess.ID(repo.ID).AllCols().Omit("crons_from", "settings").Update(repo))
 	}
 	return retryWrite(func() error {
 		moved, err := s.engine.Table("repos").Where("id = ? AND forge_remote_id <> ?", repo.ID, repo.ForgeRemoteID).Exist()

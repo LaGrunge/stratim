@@ -15,6 +15,8 @@
 // The search params of the pipeline page:
 //   ?step=ID        the open step (level 2)
 //   &L=N or L=A-B   a line, or a range of lines, of its log
+//   &tab=T         the tab of the step: tests or files
+//   ?view=files     all files the steps left
 //   ?workflow=PID   a workflow by its pid, as the forge's commit statuses link
 //                   it: the page opens its leading failed step, else shows it
 import { firstOf } from '../search';
@@ -24,8 +26,10 @@ export interface PipelineSearch {
   /** "N" or "A-B" (A < B): one line or a range, as written in the URL */
   L?: string;
   workflow?: number;
-  /** the open step's tab, when not its log: tests */
-  tab?: 'tests';
+  /** the open step's tab, when not its log */
+  tab?: 'tests' | 'files';
+  /** what the page shows instead of the overview: all files */
+  view?: 'files';
 }
 
 export interface LineRange {
@@ -68,6 +72,7 @@ export function validatePipelineSearch(s: Record<string, unknown>): PipelineSear
     step: posInt(s.step),
     L: lines && formatLines(lines),
     workflow: posInt(s.workflow),
-    tab: s.tab === 'tests' ? 'tests' : undefined,
+    tab: s.tab === 'tests' || s.tab === 'files' ? s.tab : undefined,
+    view: s.view === 'files' ? 'files' : undefined,
   };
 }

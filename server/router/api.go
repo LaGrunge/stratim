@@ -321,6 +321,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
 			bots.Handle(v2, http.MethodGet, "/repos", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.ReposV2(views))
+			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings", read(session.BotAuditSet),
+				session.MustUser(), api.RepoSettingsV2(views))
+			// settings are changed by people, never with a bot token
+			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)
+			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
+			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
 			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),
@@ -369,7 +375,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output", read(session.BotAuditStep),
 				middleware.Gzip, outputsReader, api.StepOutputV2)
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output/files/*path", read(session.BotAuditStep),
-				middleware.LongLived, outputsReader, api.StepOutputFileV2(server.Config.Services.Outputs))
+				middleware.LongLived, api.OutputFileReader(server.Config.Server.PublicOutputs), api.StepOutputFileV2(server.Config.Services.Outputs))
 			// restarts made over API v2 and MCP share their idempotency keys
 			restartKeys := api.NewIdempotencyKeys()
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",

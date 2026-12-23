@@ -53,8 +53,9 @@ func (s storage) OrgUpdate(org *model.Org) error {
 }
 
 func (s storage) orgUpdate(sess *xorm.Session, org *model.Org) error {
-	// update
-	return wrapUpdate(sess.ID(org.ID).AllCols().Update(org))
+	// the settings are SettingsPatch's alone: an org loaded before one must not
+	// write back those of then
+	return wrapUpdate(sess.ID(org.ID).AllCols().Omit("settings").Update(org))
 }
 
 func (s storage) OrgDelete(id int64) error {

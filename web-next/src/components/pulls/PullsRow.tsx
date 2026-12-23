@@ -26,6 +26,7 @@ import { kindOf } from '../../lib/model/kind';
 import { etaLeft, MAX_LISTED_CHECKS, SORT_META, STATE_META, type PullItem } from '../../lib/model/pullList';
 import { type PullSort } from '../../lib/model/pullsSearch';
 import type { HeadLine } from '../../lib/model/pulls';
+import { isReady, READY, readyWhy } from '../../lib/model/ready';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
@@ -108,6 +109,11 @@ export const PullsRow = memo(function PullsRow({
           </div>
           <div className="s">
             <RepoName repo={p.repo} names={names} />
+            {isReady(p) && (
+              <span className="rdy" title={readyWhy(p)} data-testid="ready">
+                {READY}
+              </span>
+            )}
             <Says it={it} readAt={readAt} now={now} />
           </div>
         </div>

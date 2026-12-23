@@ -16,7 +16,9 @@ package view
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -36,6 +38,9 @@ type OutputSummary struct {
 	StepID  int64  `json:"step_id"`
 	Attempt int    `json:"attempt"`
 	Name    string `json:"name"`
+	// When is the outcome of the step its files are kept after: always, success
+	// or failure; left out of one kept before the server told it.
+	When string `json:"when,omitempty"`
 	// State is pending, until the agent tells of it, kept, empty for one no
 	// file was found of, skipped for one not kept of a step that ended so,
 	// failed, or expired.
@@ -44,6 +49,8 @@ type OutputSummary struct {
 	Reason string `json:"reason,omitempty"`
 	Count  int    `json:"file_count"`
 	Size   int64  `json:"size"`
+	// Path is that of its file, if it has one only.
+	Path string `json:"path,omitempty"`
 	// SHA256 is that of a line "<sha256> <size> <mode in octal> <path>" of
 	// each file, by path: the same files have the same.
 	SHA256  string `json:"sha256,omitempty"`
@@ -54,7 +61,21 @@ type OutputSummary struct {
 // OutputsPage are outputs of steps.
 type OutputsPage struct {
 	Outputs []OutputSummary `json:"outputs"`
+	// TakenOver are the workflows a restart of the failed ones took over that
+	// have files kept, in the pipelines they ran in. Of a pipeline only.
+	TakenOver []TakenOverFiles `json:"taken_over,omitempty"`
 } //	@name	OutputsPage
+
+// TakenOverFiles are the files kept of a workflow in the pipeline it ran in,
+// counted.
+type TakenOverFiles struct {
+	Workflow string `json:"workflow"`
+	// WorkflowID is its id in that pipeline.
+	WorkflowID     int64 `json:"workflow_id"`
+	PipelineNumber int64 `json:"pipeline_number"`
+	Count          int   `json:"file_count"`
+	Size           int64 `json:"size"`
+} //	@name	TakenOverFiles
 
 // OutputFile is a file of an output.
 type OutputFile struct {
@@ -76,8 +97,8 @@ type OutputPage struct {
 // OutputOf tells of an output at now.
 func OutputOf(o *model.StepOutput, now time.Time) OutputSummary {
 	s := OutputSummary{
-		StepID: o.StepID, Attempt: o.Attempt, Name: o.Name, State: string(o.State), Reason: o.Reason,
-		Count: o.Files, Size: o.Size, SHA256: o.Digest, Created: TimeAt(o.Created),
+		StepID: o.StepID, Attempt: o.Attempt, Name: o.Name, When: o.When, State: string(o.State), Reason: o.Reason,
+		Count: o.Files, Size: o.Size, Path: o.Path, SHA256: o.Digest, Created: TimeAt(o.Created),
 	}
 	if o.State == model.OutputKept {
 		s.Expires = TimeAt(o.Expires)
@@ -86,6 +107,20 @@ func OutputOf(o *model.StepOutput, now time.Time) OutputSummary {
 		}
 	}
 	return s
+}
+
+// Address is that of its file in the API, if it has one only, else its own;
+// under the root of the server.
+func (s OutputSummary) Address() string {
+	address := fmt.Sprintf("/api/v2/steps/%d/outputs/%s", s.StepID, url.PathEscape(s.Name))
+	if s.Path == "" {
+		return address
+	}
+	parts := strings.Split(s.Path, "/")
+	for i := range parts {
+		parts[i] = url.PathEscape(parts[i])
+	}
+	return address + "/files/" + strings.Join(parts, "/")
 }
 
 // Readable is nil if the files of the output are kept, else what to answer

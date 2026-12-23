@@ -55,12 +55,17 @@ type fakeBackend struct {
 	report     *sli.Report
 	// tests are the tests of each pipeline
 	tests map[int64]*view.TestsPage
+	// outputs are the outputs of each step
+	outputs    map[int64][]view.OutputSummary
+	outputsErr error
 	// flakes are the flaky steps told, and flakesQuery what was asked last
 	flakes      *view.FlakesReport
 	flakesQuery view.FlakesQuery
 	// pulls are the open pull requests told, and pullsQuery what was asked last
 	pulls      *view.PullList
 	pullsQuery view.PullQuery
+	// settings are those of the levels of every repo
+	settings []model.LevelSettings
 	// flakedStep is the run of a step a brief tells of
 	flakedStep int64
 	// workflows are the workflows of each pipeline
@@ -249,6 +254,15 @@ func (b *fakeBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
 	return b.pulls, nil
 }
 
+func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
+	for _, r := range b.repos {
+		if r.FullName == repo {
+			return view.NewSettingsView(b.settings, false), nil
+		}
+	}
+	return nil, view.ErrNotFound
+}
+
 func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 	b.flakesQuery = q
 	return b.flakes, nil
@@ -256,6 +270,10 @@ func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 
 func (b *fakeBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
 	return &view.FlakyStepBrief{Text: fmt.Sprintf("# Flaky CI step %d, %d days, %v\n", id, days, manual), Untrusted: true, FlakyStepID: id, StepID: b.flakedStep}, nil
+}
+
+func (b *fakeBackend) Outputs(_ context.Context, stepID int64) ([]view.OutputSummary, error) {
+	return slices.Clone(b.outputs[stepID]), b.outputsErr
 }
 
 func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {

@@ -531,7 +531,10 @@ func (c *client) OrgMembership(ctx context.Context, u *model.User, owner string)
 	if err != nil {
 		return nil, err
 	}
-	org, _, err := client.Organizations.GetOrgMembership(ctx, u.Login, owner)
+	org, resp, err := client.Organizations.GetOrgMembership(ctx, u.Login, owner)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return new(model.OrgPerm), nil // GitHub tells so of who is no member
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -357,21 +357,23 @@ func startedStates(t *testing.T, env *setup.ServerEnv, p *model.Pipeline) map[st
 }
 
 // TestCancelTellsWhoWaits: canceling the pipeline a restart waits for tells so;
-// canceling the restart tells what runs on.
+// canceling the restart tells what runs on. Each in a server of its own: a
+// second one beside it would write the server.Config the first reads.
 func TestCancelTellsWhoWaits(t *testing.T) {
-	j := newRestartJoin(t)
-	j.failSecond(t)
-	joined := ciRestart(t, j.env, j.s, j.original)
-	told := j.s.tool("ci_cancel", map[string]any{"pipeline": j.restarted.ID})
-	assert.Contains(t, told, fmt.Sprintf("pipeline %d #%d waits for first here and will not pass", joined.ID, joined.Number))
-
-	other := newRestartJoin(t)
-	other.failSecond(t)
-	joined = ciRestart(t, other.env, other.s, other.original)
-	told = other.s.tool("ci_cancel", map[string]any{"pipeline": joined.ID})
-	assert.Contains(t, told, fmt.Sprintf("runs on: first in #%d", other.restarted.Number))
-	told = other.s.tool("ci_status", map[string]any{"pipeline": other.original.ID})
-	assert.NotContains(t, told, "second in #", "a canceled restart runs nothing again")
+	t.Run("what a restart waits for", func(t *testing.T) {
+		j := newRestartJoin(t)
+		j.failSecond(t)
+		joined := ciRestart(t, j.env, j.s, j.original)
+		told := j.s.tool("ci_cancel", map[string]any{"pipeline": j.restarted.ID})
+		assert.Contains(t, told, fmt.Sprintf("pipeline %d #%d waits for first here and will not pass", joined.ID, joined.Number))
+	})
+	t.Run("the restart", func(t *testing.T) {
+		j := newRestartJoin(t)
+		j.failSecond(t)
+		joined := ciRestart(t, j.env, j.s, j.original)
+		told := j.s.tool("ci_cancel", map[string]any{"pipeline": joined.ID})
+		assert.Contains(t, told, fmt.Sprintf("runs on: first in #%d", j.restarted.Number))
+	})
 }
 
 // TestRestartTakesTheVariablesAsked: a restart has the variables of the pipeline

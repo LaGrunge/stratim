@@ -143,6 +143,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/pulls",
 		"GET /api/v2/pulls/*path",
 		"GET /api/v2/repos",
+		"GET /api/v2/repos/:repo_id/settings",
 		"GET /api/v2/stats",
 		"GET /api/v2/stats/steps",
 		"GET /api/v2/steps/:step_id/explain",
@@ -204,6 +205,7 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 	require.True(t, added)
 
 	foreign := map[string]string{
+		"GET /api/v2/repos/:repo_id/settings":                    fmt.Sprintf("/api/v2/repos/%d/settings", env.other.ID),
 		"GET /api/v2/events":                                     fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
 		"GET /api/v2/flakes":                                     fmt.Sprintf("/api/v2/flakes?repo=%d", env.other.ID),
 		"GET /api/v2/flakes/steps/:flaky_step_id":                fmt.Sprintf("/api/v2/flakes/steps/%d", flaky.SeriesID),

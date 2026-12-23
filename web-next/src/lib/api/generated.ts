@@ -565,11 +565,13 @@ export interface OutputPage {
   files?: OutputFile[];
   name?: string;
   next?: string;
+  path?: string;
   reason?: string;
   sha256?: string;
   size?: number;
   state?: string;
   step_id?: number;
+  when?: string;
 }
 
 export interface OutputSummary {
@@ -578,15 +580,18 @@ export interface OutputSummary {
   expires_at?: string;
   file_count?: number;
   name?: string;
+  path?: string;
   reason?: string;
   sha256?: string;
   size?: number;
   state?: string;
   step_id?: number;
+  when?: string;
 }
 
 export interface OutputsPage {
   outputs?: OutputSummary[];
+  taken_over?: TakenOverFiles[];
 }
 
 export interface PathScopeView {
@@ -793,6 +798,7 @@ export interface PullView {
   threads_open?: number;
   title?: string;
   unanswered?: PullUnanswered[];
+  unreviewed?: boolean;
   updated_at?: string;
   url?: string;
   waiting_since?: string;
@@ -869,6 +875,31 @@ export interface SLOReport {
   objectives?: SLOObjective[];
   status?: string;
   window_s?: number;
+}
+
+export interface SettingValue {
+  from?: string;
+  from_id?: number;
+  from_name?: string;
+  inherited?: string;
+  own?: string;
+  value?: string;
+}
+
+export interface SettingsPatch {
+  review_before_merge?: string | null;
+}
+
+export interface SettingsValues {
+  review_before_merge?: SettingValue;
+}
+
+export interface SettingsView {
+  can_change?: boolean;
+  id?: number;
+  level?: string;
+  name?: string;
+  settings?: SettingsValues;
 }
 
 export interface StatsArch {
@@ -1049,6 +1080,14 @@ export interface StepView {
   pid?: number;
   started_at?: string;
   status?: string;
+  workflow?: string;
+  workflow_id?: number;
+}
+
+export interface TakenOverFiles {
+  file_count?: number;
+  pipeline_number?: number;
+  size?: number;
   workflow?: string;
   workflow_id?: number;
 }
@@ -1303,6 +1342,22 @@ export interface Paths {
       response: Meta;
     };
   };
+  '/v2/orgs/{org_id}/settings': {
+    get: {
+      path: { org_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsView;
+    };
+    patch: {
+      path: { org_id: number };
+      query: never;
+      header: never;
+      body: SettingsPatch;
+      response: SettingsView;
+    };
+  };
   '/v2/people': {
     get: {
       path: never;
@@ -1413,6 +1468,22 @@ export interface Paths {
       header: never;
       body: never;
       response: RepoList;
+    };
+  };
+  '/v2/repos/{repo_id}/settings': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsView;
+    };
+    patch: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: SettingsPatch;
+      response: SettingsView;
     };
   };
   '/v2/stats': {
