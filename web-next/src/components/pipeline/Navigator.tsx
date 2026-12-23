@@ -19,9 +19,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { PipelineSummary, Step } from '../../lib/api/types';
 import {
   agentNote,
-  clock,
   countSteps,
-  spanSeconds,
   stepKind,
   stepSeconds,
   treeRows,
@@ -32,6 +30,7 @@ import {
   type TreeRow,
   moveCursor,
 } from '../../lib/model/pipeline';
+import { clock, spanSeconds } from '../../lib/model/words';
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 

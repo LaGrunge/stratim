@@ -23,7 +23,7 @@ import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
 import { headWord } from '../../lib/model/heads';
 import { kindOf, sameTagged } from '../../lib/model/kind';
-import { splitTicket } from '../../lib/model/pipeline';
+import { splitTicket } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useScope } from '../../lib/scope';

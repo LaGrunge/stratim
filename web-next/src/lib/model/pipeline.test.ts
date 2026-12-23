@@ -17,14 +17,10 @@ import type { Cause } from '../api/types';
 import {
   agentNote,
   attention,
-  clock,
   confidenceRank,
   countSteps,
-  human,
   killedNote,
   moveCursor,
-  num,
-  statusWord,
   stepKind,
   treeRows,
   workflowCounts,
@@ -48,10 +44,8 @@ describe('kindOf and stepKind', () => {
     expect(kindOf('blocked')).toBe('pend');
     expect(kindOf('running')).toBe('run');
   });
-  it('an unknown status is its own kind, named as the server names it', () => {
+  it('an unknown status is its own kind', () => {
     expect(kindOf('frozen')).toBe('unknown');
-    expect(statusWord('frozen', 'unknown')).toBe('frozen');
-    expect(statusWord('failure', 'fail')).toBe('Failed');
   });
   it('an ignored failure passes; an ignored kill is still a kill', () => {
     expect(stepKind(step(1, 'failure', { ignored: true }))).toBe('ok');
@@ -150,22 +144,6 @@ describe('attention', () => {
     expect(killedNote(step(1, 'killed', { error: 'stalled 30m' }))).toBe('stalled 30m');
     expect(killedNote(step(1, 'killed', { duration_s: 90 }))).toBe('after 1m 30s');
     expect(killedNote(step(1, 'killed', { duration_s: undefined }))).toBe('stopped');
-  });
-});
-
-describe('formatting', () => {
-  it('clock and human round fractional seconds', () => {
-    expect(clock(401)).toBe('6:41');
-    expect(clock(3723)).toBe('1:02:03');
-    expect(clock(59.6)).toBe('1:00');
-    expect(clock(undefined)).toBe('');
-    expect(human(2832)).toBe('47m 12s');
-    expect(human(7.4)).toBe('7s');
-    expect(human(3600 * 3 + 125)).toBe('3h 2m');
-  });
-  it('num groups thousands with thin spaces', () => {
-    expect(num(4196452)).toBe('4 196 452');
-    expect(num(999)).toBe('999');
   });
 });
 

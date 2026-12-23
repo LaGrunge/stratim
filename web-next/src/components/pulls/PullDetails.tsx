@@ -21,7 +21,7 @@ import { q } from '../../lib/api/client';
 import type { PullDetail, WorkflowCell } from '../../lib/api/types';
 import { forgeName } from '../../lib/forge';
 import { causeLink, pullLink, runLink } from '../../lib/links';
-import { clock, KIND_WORD } from '../../lib/model/pipeline';
+import { clock, KIND_WORD } from '../../lib/model/words';
 import { kindOf, type Kind } from '../../lib/model/kind';
 import { MAX_LISTED_CHECKS, type PullItem } from '../../lib/model/pullList';
 import { type PullState } from '../../lib/model/pullsSearch';
