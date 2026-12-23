@@ -24,6 +24,7 @@ package logseal
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -105,6 +106,9 @@ type Options struct {
 	Enabled bool
 	// Workers is how many logs are sealed at once, half of the processors if 0.
 	Workers int
+	// Delay is the wait after a step's end, and LateEvery, whole seconds, how long
+	// the lines that come later are gathered. By default 10 and 30 seconds.
+	Delay, LateEvery time.Duration
 	// Now is the clock.
 	Now func() time.Time
 }
@@ -125,6 +129,8 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 	if opts.Workers <= 0 {
 		opts.Workers = max(runtime.GOMAXPROCS(0)/2, 1) //nolint:mnd // half of them
 	}
+	opts.Delay = cmp.Or(opts.Delay, sealDelay)
+	opts.LateEvery = cmp.Or(opts.LateEvery, lateEvery)
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -181,7 +187,7 @@ func (s *Sealer) Ended(q jobs.Enqueuer, step *model.Step) error {
 	var errs error
 	for attempt := range max(step.Attempt, 1) {
 		p := payload{Pipeline: step.PipelineID, Step: step.ID, Attempt: attempt + 1}
-		_, err := q.Enqueue(Kind, p.key(), p, sealDelay)
+		_, err := q.Enqueue(Kind, p.key(), p, s.opts.Delay)
 		errs = errors.Join(errs, err)
 	}
 	return errs
@@ -195,8 +201,8 @@ func (s *Sealer) Logged(q jobs.Enqueuer, step *model.Step) error {
 		return nil
 	}
 	p := payload{Pipeline: step.PipelineID, Step: step.ID, Attempt: max(step.Attempt, 1)}
-	key := fmt.Sprintf("%s:late:%d", p.key(), s.opts.Now().Unix()/int64(lateEvery/time.Second))
-	_, err := q.Enqueue(Kind, key, p, lateEvery+lateMargin)
+	key := fmt.Sprintf("%s:late:%d", p.key(), s.opts.Now().Unix()/int64(s.opts.LateEvery/time.Second))
+	_, err := q.Enqueue(Kind, key, p, s.opts.LateEvery+lateMargin)
 	return err
 }
 
