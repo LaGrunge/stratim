@@ -42,8 +42,8 @@ describe('ready to merge', () => {
       expect(nextMove(p)).toEqual({ t: 'text', label: READY });
       expect(myMoves([p])).toBe(1);
     }
-    expect(readyWhy(pull('approved_merge', { unreviewed: true }))).toContain('no review is required');
-    expect(readyWhy(pull('approved_merge'))).toBe('It is approved');
+    expect(readyWhy(pull('approved_merge', { unreviewed: true }))).toBe('No review is required here');
+    expect(readyWhy(pull('approved_merge'))).toBe('Approved');
   });
 
   it('is one no pipeline runs for, too: the server waited for one', () => {

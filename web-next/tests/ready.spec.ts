@@ -57,7 +57,7 @@ for (const size of SIZES)
       const ready = page.getByTestId('ready');
       await expect(ready).toHaveCount(1);
       await expect(ready).toHaveText('Ready to merge');
-      await expect(ready).toHaveAttribute('title', /no review is required/);
+      await expect(ready).toHaveAttribute('title', /No review is required/);
       const row = page.getByTestId('pull-' + judged[0]);
       await expect(row.getByTestId('ready')).toBeVisible();
       // whole, on one line and in its row

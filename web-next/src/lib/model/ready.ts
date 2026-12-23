@@ -20,9 +20,9 @@ import type { PullView } from '../api/types';
 
 export const READY = 'Ready to merge';
 
-export const isReady = (p: Pick<PullView, 'group' | 'mover_role'>): boolean =>
-  p.group === 'approved_merge' && p.mover_role === 'author';
+/** The move is always the author's in this group. */
+export const isReady = (p: Pick<PullView, 'group'>): boolean => p.group === 'approved_merge';
 
 /** Why it needs no more. */
 export const readyWhy = (p: Pick<PullView, 'unreviewed'>): string =>
-  p.unreviewed ? 'Nobody reviewed it: no review is required here' : 'It is approved';
+  p.unreviewed ? 'No review is required here' : 'Approved';
