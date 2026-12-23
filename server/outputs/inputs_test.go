@@ -221,6 +221,26 @@ func TestInputsExpireBeforeTheyAreRead(t *testing.T) {
 	assert.Contains(t, again.Reason, "its files expired on")
 }
 
+// Files that expire while they are listed may be gone in part: none is told.
+func TestInputsExpireWhileTheyAreListed(t *testing.T) {
+	env := newInputsEnv(t, directory(t))
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	env.ask()
+	env.Service.store = listing{OutputStore: env.Service.store, after: func() { env.at = env.at.Add(25 * time.Hour) }}
+	_, _, err := env.InputFiles(t.Context(), env.to, 0, 0)
+	assert.ErrorIs(t, err, ErrNoFiles)
+}
+
+type listing struct {
+	store.OutputStore
+	after func()
+}
+
+func (l listing) FileSetFiles(set, after int64, limit int) ([]*model.StoredFile, error) {
+	defer l.after()
+	return l.OutputStore.FileSetFiles(set, after, limit)
+}
+
 func TestInputsOfTheWorkspace(t *testing.T) {
 	env := newInputsEnv(t, directory(t))
 	env.from.Pipeline = env.to.Pipeline
@@ -410,6 +430,11 @@ func TestInputsAreNotReadAfterTheWorkflow(t *testing.T) {
 	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
 	env.ask()
 	_, _, err := env.InputFiles(t.Context(), env.to, 0, 0)
+	require.NoError(t, err)
+	// a canceled one runs until its last steps, which may need theirs, are done
+	env.to.Pipeline.Status = model.StatusCanceled
+	assert.Equal(t, model.InputPending, env.ask()[0].State)
+	_, _, err = env.InputFiles(t.Context(), env.to, 0, 0)
 	require.NoError(t, err)
 	env.to.Workflow.State = model.StatusKilled
 	_, _, err = env.InputFiles(t.Context(), env.to, 0, 0)
