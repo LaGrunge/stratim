@@ -98,6 +98,8 @@ export type IconName =
   | 'cal'
   | 'theme'
   | 'copy'
+  | 'file'
+  | 'down'
   | 'link';
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {

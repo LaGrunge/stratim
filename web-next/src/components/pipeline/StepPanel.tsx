@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The panel of an open step: its header and tabs (Log, Details). The Log tab
+// The panel of an open step: its header and tabs (Log, Tests, Files, Details). The Log tab
 // has the cause banner, the search (text or regex, next and previous match),
 // the Errors filter, line selection with copying, and following the tail of a
 // running step's log.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { api, HttpError, keys, q } from '../../lib/api/client';
@@ -33,9 +33,12 @@ import { Glyph, Icon } from '../glyphs';
 import { Tabs } from '../Tabs';
 import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
+import { CrashFiles, FilesLabel } from './CrashFiles';
+import { FilesTab } from './filesLazy';
+import type { PipelineOutputs } from '../../lib/model/outputs';
 import './StepPanel.css';
 
-const TABS = ['Log', 'Tests', 'Details'] as const;
+const TABS = ['Log', 'Tests', 'Files', 'Details'] as const;
 type Tab = (typeof TABS)[number];
 /** Lines "Copy lines" copies at most. */
 export const MAX_COPY_LINES = 5000;
@@ -49,6 +52,7 @@ export function StepPanel({
   sameIn,
   lines,
   initialTab,
+  files,
   onClose,
   wide,
   onWide,
@@ -62,14 +66,16 @@ export function StepPanel({
   sameIn: Step[];
   /** the URL's L: a line or a range */
   lines?: string;
-  /** the tab to open at: Tests, from the pipeline's tests entry */
+  /** the tab to open at: Tests, from the pipeline's tests entry, or Files */
   initialTab?: Tab;
+  /** what the steps left, once it is read */
+  files: { outputs?: PipelineOutputs; error: boolean };
   onClose: () => void;
   wide: boolean;
   onWide: () => void;
   now: number;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'Log');
+  const [asked, setTab] = useState<Tab>(initialTab ?? 'Log');
   const kind = stepKind(step);
   const running = !TERMINAL.has(kind);
   const qc = useQueryClient();
@@ -88,15 +94,31 @@ export function StepPanel({
   // the tests of a step that ended: the tab shows only when its log told some, or is being read
   const tests = useStepTests(step, kind, 'problems', now);
   const hasTests = tests.state === 'read' || tests.state === 'reading';
+  const outputs = files.outputs?.steps.get(step.id);
+  const hasFiles = !!outputs;
+  // the step has no such tab, once that is known: its log
+  const none =
+    asked === 'Tests'
+      ? !hasTests && tests.state !== 'running' && tests.q.isSuccess
+      : asked === 'Files' && !hasFiles && (!!files.outputs || files.error);
+  const tab = none ? 'Log' : asked;
+  // the URL asked for another tab of the step that is open
   useEffect(() => {
-    if (tab === 'Tests' && !hasTests && tests.state !== 'running' && tests.q.isSuccess) setTab('Log');
-  }, [tab, hasTests, tests.state, tests.q.isSuccess]);
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
   // a test's line opens the Log tab there
   const openLine = (n: number) => {
     setTab('Log');
     void navigate({ search: (s) => ({ ...s, tab: undefined, L: String(n) }) });
   };
+
+  // the last lines of the log tell what became of the outputs
+  const openEnd = () =>
+    void qc.fetchQuery(q.logMeta(step.id)).then(
+      (m) => (m.line_count ? openLine(m.line_count) : setTab('Log')),
+      () => setTab('Log'),
+    );
 
   const secs = stepSeconds(step, now);
   return (
@@ -132,11 +154,12 @@ export function StepPanel({
         label="Of the step"
         value={tab}
         onPick={setTab}
-        tabs={TABS.filter((t) => t !== 'Tests' || hasTests).map((t) => [
+        tabs={TABS.filter((t) => (t !== 'Tests' || hasTests) && (t !== 'Files' || hasFiles)).map((t) => [
           t,
           <>
             {t}
             {t === 'Tests' && <TestsLabel page={tests.q.data} reading={tests.state === 'reading'} />}
+            {t === 'Files' && outputs && <FilesLabel outputs={outputs.now} step={step} now={now} />}
           </>,
         ])}
       />
@@ -144,6 +167,10 @@ export function StepPanel({
         <Details step={step} kind={kind} cause={cause} now={now} />
       ) : tab === 'Tests' ? (
         <TestsTab step={step} kind={kind} now={now} onLine={openLine} />
+      ) : tab === 'Files' ? (
+        <Suspense fallback={null}>
+          {outputs && <FilesTab outputs={outputs} step={step} now={now} onLog={openEnd} />}
+        </Suspense>
       ) : (
         <LogTab
           p={p}
@@ -155,6 +182,9 @@ export function StepPanel({
           groups={groups}
           sameIn={sameIn}
           lines={lines}
+          outputs={files.outputs}
+          onFiles={() => setTab('Files')}
+          now={now}
         />
       )}
     </section>
@@ -179,6 +209,9 @@ function LogTab({
   groups,
   sameIn,
   lines,
+  outputs,
+  onFiles,
+  now,
 }: {
   p: PipelineSummary;
   step: Step;
@@ -189,6 +222,9 @@ function LogTab({
   groups: AttentionGroup[];
   sameIn: Step[];
   lines?: string;
+  outputs?: PipelineOutputs;
+  onFiles: () => void;
+  now: number;
 }) {
   const failed = kind === 'fail';
   const qc = useQueryClient();
@@ -220,7 +256,7 @@ function LogTab({
   const [follow, setFollow] = useState(() => running && !range && !causeLine);
   const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
   const setL = (r: LineRange | undefined) =>
-    void navigate({ search: (s) => ({ ...s, L: r && formatLines(r) }), replace: true });
+    void navigate({ search: (s) => ({ ...s, tab: undefined, L: r && formatLines(r) }), replace: true });
   const anchor = useRef<number | undefined>(range?.from);
   const { copy, state } = useCopy();
   const match = useMemo(() => matcher(active), [active]);
@@ -334,6 +370,7 @@ function LogTab({
                 {briefState === 'copied' ? 'Copied' : briefState === 'failed' ? 'Could not copy' : 'Brief for an agent'}
               </button>
             </div>
+            <CrashFiles outputs={outputs} steps={[step]} now={now} onFiles={onFiles} />
           </div>
         </div>
       )}
