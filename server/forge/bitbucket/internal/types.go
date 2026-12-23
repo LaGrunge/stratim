@@ -141,6 +141,11 @@ type Change struct {
 	Commits   []struct {
 		Hash string `json:"hash"`
 	} `json:"commits"`
+	Old struct {
+		Target struct {
+			Hash string `json:"hash"`
+		} `json:"target"`
+	} `json:"old"`
 	New struct {
 		Type   string `json:"type"`
 		Name   string `json:"name"`

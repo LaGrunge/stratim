@@ -13098,8 +13098,8 @@ func (_c *MockStore_PullsReopened_Call) RunAndReturn(run func(repoID int64, sinc
 }
 
 // PushesBefore provides a mock function for the type MockStore
-func (_mock *MockStore) PushesBefore(repo *model.Repo, id int64, limit int) ([]*model.Pipeline, error) {
-	ret := _mock.Called(repo, id, limit)
+func (_mock *MockStore) PushesBefore(repo *model.Repo, p *model.Pipeline, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(repo, p, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PushesBefore")
@@ -13107,18 +13107,18 @@ func (_mock *MockStore) PushesBefore(repo *model.Repo, id int64, limit int) ([]*
 
 	var r0 []*model.Pipeline
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int) ([]*model.Pipeline, error)); ok {
-		return returnFunc(repo, id, limit)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pipeline, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(repo, p, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int) []*model.Pipeline); ok {
-		r0 = returnFunc(repo, id, limit)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pipeline, int) []*model.Pipeline); ok {
+		r0 = returnFunc(repo, p, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Pipeline)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Repo, int64, int) error); ok {
-		r1 = returnFunc(repo, id, limit)
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo, *model.Pipeline, int) error); ok {
+		r1 = returnFunc(repo, p, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -13132,21 +13132,21 @@ type MockStore_PushesBefore_Call struct {
 
 // PushesBefore is a helper method to define mock.On call
 //   - repo *model.Repo
-//   - id int64
+//   - p *model.Pipeline
 //   - limit int
-func (_e *MockStore_Expecter) PushesBefore(repo any, id any, limit any) *MockStore_PushesBefore_Call {
-	return &MockStore_PushesBefore_Call{Call: _e.mock.On("PushesBefore", repo, id, limit)}
+func (_e *MockStore_Expecter) PushesBefore(repo any, p any, limit any) *MockStore_PushesBefore_Call {
+	return &MockStore_PushesBefore_Call{Call: _e.mock.On("PushesBefore", repo, p, limit)}
 }
 
-func (_c *MockStore_PushesBefore_Call) Run(run func(repo *model.Repo, id int64, limit int)) *MockStore_PushesBefore_Call {
+func (_c *MockStore_PushesBefore_Call) Run(run func(repo *model.Repo, p *model.Pipeline, limit int)) *MockStore_PushesBefore_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
 			arg0 = args[0].(*model.Repo)
 		}
-		var arg1 int64
+		var arg1 *model.Pipeline
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(*model.Pipeline)
 		}
 		var arg2 int
 		if args[2] != nil {
@@ -13166,7 +13166,7 @@ func (_c *MockStore_PushesBefore_Call) Return(pipelines []*model.Pipeline, err e
 	return _c
 }
 
-func (_c *MockStore_PushesBefore_Call) RunAndReturn(run func(repo *model.Repo, id int64, limit int) ([]*model.Pipeline, error)) *MockStore_PushesBefore_Call {
+func (_c *MockStore_PushesBefore_Call) RunAndReturn(run func(repo *model.Repo, p *model.Pipeline, limit int) ([]*model.Pipeline, error)) *MockStore_PushesBefore_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16530,6 +16530,190 @@ func (_c *MockStore_TestResultsFind_Call) Return(testResults []*model.TestResult
 }
 
 func (_c *MockStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)) *MockStore_TestResultsFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UnrunPushCreate provides a mock function for the type MockStore
+func (_mock *MockStore) UnrunPushCreate(unrunPush *model.UnrunPush) error {
+	ret := _mock.Called(unrunPush)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UnrunPushCreate")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.UnrunPush) error); ok {
+		r0 = returnFunc(unrunPush)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_UnrunPushCreate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UnrunPushCreate'
+type MockStore_UnrunPushCreate_Call struct {
+	*mock.Call
+}
+
+// UnrunPushCreate is a helper method to define mock.On call
+//   - unrunPush *model.UnrunPush
+func (_e *MockStore_Expecter) UnrunPushCreate(unrunPush any) *MockStore_UnrunPushCreate_Call {
+	return &MockStore_UnrunPushCreate_Call{Call: _e.mock.On("UnrunPushCreate", unrunPush)}
+}
+
+func (_c *MockStore_UnrunPushCreate_Call) Run(run func(unrunPush *model.UnrunPush)) *MockStore_UnrunPushCreate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.UnrunPush
+		if args[0] != nil {
+			arg0 = args[0].(*model.UnrunPush)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UnrunPushCreate_Call) Return(err error) *MockStore_UnrunPushCreate_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_UnrunPushCreate_Call) RunAndReturn(run func(unrunPush *model.UnrunPush) error) *MockStore_UnrunPushCreate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UnrunPushes provides a mock function for the type MockStore
+func (_mock *MockStore) UnrunPushes(repo *model.Repo) ([]*model.UnrunPush, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UnrunPushes")
+	}
+
+	var r0 []*model.UnrunPush
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) ([]*model.UnrunPush, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) []*model.UnrunPush); ok {
+		r0 = returnFunc(repo)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.UnrunPush)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_UnrunPushes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UnrunPushes'
+type MockStore_UnrunPushes_Call struct {
+	*mock.Call
+}
+
+// UnrunPushes is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) UnrunPushes(repo any) *MockStore_UnrunPushes_Call {
+	return &MockStore_UnrunPushes_Call{Call: _e.mock.On("UnrunPushes", repo)}
+}
+
+func (_c *MockStore_UnrunPushes_Call) Run(run func(repo *model.Repo)) *MockStore_UnrunPushes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UnrunPushes_Call) Return(unrunPushs []*model.UnrunPush, err error) *MockStore_UnrunPushes_Call {
+	_c.Call.Return(unrunPushs, err)
+	return _c
+}
+
+func (_c *MockStore_UnrunPushes_Call) RunAndReturn(run func(repo *model.Repo) ([]*model.UnrunPush, error)) *MockStore_UnrunPushes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UnrunPushesByID provides a mock function for the type MockStore
+func (_mock *MockStore) UnrunPushesByID(ids ...int64) ([]*model.UnrunPush, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(ids)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for UnrunPushesByID")
+	}
+
+	var r0 []*model.UnrunPush
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) ([]*model.UnrunPush, error)); ok {
+		return returnFunc(ids...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) []*model.UnrunPush); ok {
+		r0 = returnFunc(ids...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.UnrunPush)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(ids...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_UnrunPushesByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UnrunPushesByID'
+type MockStore_UnrunPushesByID_Call struct {
+	*mock.Call
+}
+
+// UnrunPushesByID is a helper method to define mock.On call
+//   - ids ...int64
+func (_e *MockStore_Expecter) UnrunPushesByID(ids ...any) *MockStore_UnrunPushesByID_Call {
+	return &MockStore_UnrunPushesByID_Call{Call: _e.mock.On("UnrunPushesByID",
+		append([]any{}, ids...)...)}
+}
+
+func (_c *MockStore_UnrunPushesByID_Call) Run(run func(ids ...int64)) *MockStore_UnrunPushesByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UnrunPushesByID_Call) Return(unrunPushs []*model.UnrunPush, err error) *MockStore_UnrunPushesByID_Call {
+	_c.Call.Return(unrunPushs, err)
+	return _c
+}
+
+func (_c *MockStore_UnrunPushesByID_Call) RunAndReturn(run func(ids ...int64) ([]*model.UnrunPush, error)) *MockStore_UnrunPushesByID_Call {
 	_c.Call.Return(run)
 	return _c
 }

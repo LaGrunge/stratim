@@ -30,5 +30,5 @@ func TestPushFilesUnknown(t *testing.T) {
 	}
 	assert.False(t, pipelineFromPush(hook("4b2626259b5a97b6b4eab5e6cca66adb986b672b", 2)).FilesUnknown)
 	assert.True(t, pipelineFromPush(hook("4b2626259b5a97b6b4eab5e6cca66adb986b672b", 3)).FilesUnknown, "the hook has the newest commits only")
-	assert.True(t, pipelineFromPush(hook("0000000000000000000000000000000000000000", 2)).FilesUnknown, "a new branch")
+	assert.Equal(t, "4b2626259b5a97b6b4eab5e6cca66adb986b672b", pipelineFromPush(hook("4b2626259b5a97b6b4eab5e6cca66adb986b672b", 2)).Before)
 }

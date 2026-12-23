@@ -94,6 +94,7 @@ func pipelineFromPush(hook *pushHook) *model.Pipeline {
 	return &model.Pipeline{
 		Event:        model.EventPush,
 		Commit:       hook.After,
+		Before:       hook.Before,
 		Ref:          hook.Ref,
 		ForgeURL:     link,
 		Branch:       strings.TrimPrefix(hook.Ref, "refs/heads/"),
@@ -104,8 +105,7 @@ func pipelineFromPush(hook *pushHook) *model.Pipeline {
 		Timestamp:    time.Now().UTC().Unix(),
 		Sender:       hook.Sender.UserName,
 		ChangedFiles: getChangedFilesFromPushHook(hook),
-		// of a new branch, only what the last commits changed is told
-		FilesUnknown: hook.TotalCommits > len(hook.Commits) || strings.Trim(hook.Before, "0") == "",
+		FilesUnknown: hook.TotalCommits > len(hook.Commits),
 	}
 }
 

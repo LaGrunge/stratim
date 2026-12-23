@@ -155,6 +155,8 @@ func TestConvertPushHook(t *testing.T) {
 	change.New.Target.Date = time.Now()
 	change.New.Target.Author.Raw = "Test <test@domain.tld>"
 
+	change.Old.Target.Hash = "11f9c44d"
+
 	hook := internal.PushHook{}
 	hook.Actor.Login = "octocat"
 	hook.Actor.Links.Avatar.Href = "https://..."
@@ -171,6 +173,7 @@ func TestConvertPushHook(t *testing.T) {
 	assert.Equal(t, change.New.Target.Message, pipeline.Message)
 	assert.Equal(t, change.New.Target.Date.Unix(), pipeline.Timestamp)
 	assert.False(t, pipeline.FilesUnknown)
+	assert.Equal(t, "11f9c44d", pipeline.Before)
 
 	// the files are asked for the last commit only
 	for _, told := range []string{`{"commits": [{"hash": "a"}, {"hash": "b"}]}`, `{"truncated": true}`, `{"forced": true}`, `{"created": true}`} {

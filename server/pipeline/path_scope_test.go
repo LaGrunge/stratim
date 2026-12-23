@@ -39,19 +39,25 @@ func TestScopesPaths(t *testing.T) {
 
 func TestSettlePathScope(t *testing.T) {
 	repo := &model.Repo{ID: 1, Branch: "main"}
-	red := &model.Pipeline{ID: 11, Number: 1, Status: model.StatusFailure, ChangedFiles: []string{"a"}, PathScope: &model.PathScope{}}
+	green := &model.Pipeline{Number: 1, Commit: "a", Status: model.StatusSuccess, PathScope: &model.PathScope{}}
+	red := &model.Pipeline{Number: 2, Commit: "b", Status: model.StatusFailure, ChangedFiles: []string{"a"}, PathScope: &model.PathScope{Before: "a"}}
+	skipped := &model.UnrunPush{ID: 7, Commit: "c", Before: "b", ChangedFiles: []string{"b"}}
+	p := &model.Pipeline{ID: 12, RepoID: 1, Number: 3, Event: model.EventPush, Before: "c"}
 	s := store_mocks.NewMockStore(t)
-	s.On("PushesBefore", repo, int64(12), model.MaxOpenPushes+1).Return([]*model.Pipeline{red}, nil)
-	s.On("PushesChanges", int64(1), []int64{1}).Return([]*model.Pipeline{red}, nil)
+	s.On("PushesBefore", repo, p, model.MaxOpenPushes+1).Return([]*model.Pipeline{red, green}, nil)
+	s.On("UnrunPushes", repo).Return([]*model.UnrunPush{skipped}, nil)
+	s.On("PushesChanges", int64(1), []int64{2}).Return([]*model.Pipeline{red}, nil)
+	s.On("UnrunPushesByID", []int64{7}).Return([]*model.UnrunPush{skipped}, nil)
 	s.On("PipelinePathScopeUpdate", mock.Anything).Return(nil).Once()
-	p := &model.Pipeline{ID: 12, RepoID: 1, Number: 2, Event: model.EventPush, PathScope: &model.PathScope{}}
+	p.PathScope = unsettledScope(p)
+	assert.Equal(t, model.PathsFilesUnknown, p.PathScope.Everything, "a restart of one never settled runs everything")
 	require.NoError(t, settlePathScope(s, repo, p))
-	assert.Equal(t, &model.PathScope{Since: []int64{1}}, p.PathScope)
-	assert.Equal(t, []string{"a"}, p.OpenPushes.ChangedFiles)
+	assert.Equal(t, &model.PathScope{Before: "c", Since: []int64{2}, Unrun: []int64{7}}, p.PathScope)
+	assert.Equal(t, []string{"a", "b"}, p.OpenPushes.ChangedFiles)
 
 	// no fewer run for a scope that cannot be stored
 	s.On("PipelinePathScopeUpdate", mock.Anything).Return(errors.New("away")).Once()
-	p.PathScope, p.OpenPushes = &model.PathScope{}, nil
+	p.PathScope, p.OpenPushes = unsettledScope(p), nil
 	require.ErrorContains(t, settlePathScope(s, repo, p), "away")
 }
 
@@ -59,6 +65,7 @@ func TestLoadOpenPushes(t *testing.T) {
 	s := store_mocks.NewMockStore(t)
 	scope := &model.PathScope{Since: []int64{1, 2}}
 	s.On("PushesChanges", int64(1), []int64{1, 2}).Return([]*model.Pipeline{{Number: 2, ChangedFiles: []string{"a"}}}, nil)
+	s.On("UnrunPushesByID", mock.Anything).Return(nil, nil)
 	p := &model.Pipeline{RepoID: 1, Number: 3, Event: model.EventPush, PathScope: scope}
 	require.NoError(t, LoadOpenPushes(s, p))
 	assert.Equal(t, &model.OpenPushes{Everything: true}, p.OpenPushes, "one was deleted")
@@ -68,13 +75,17 @@ func TestLoadOpenPushes(t *testing.T) {
 	deployed := &model.Pipeline{RepoID: 1, Number: 3, Event: model.EventDeploy, PathScope: scope}
 	require.NoError(t, LoadOpenPushes(s, deployed))
 	assert.Nil(t, deployed.OpenPushes)
-	assert.Nil(t, restartedScope(deployed), "a deployment passes for no push")
+	assert.Nil(t, deployed.PathScope, "a deployment passes for no push")
 }
 
-func TestRestartedScope(t *testing.T) {
-	first := &model.Pipeline{Number: 3, PathScope: &model.PathScope{Since: []int64{2}}}
-	restarted := &model.Pipeline{Number: 5, PathScope: restartedScope(first)}
-	assert.Equal(t, &model.PathScope{Push: 3, Since: []int64{2}}, restarted.PathScope)
-	assert.Equal(t, int64(3), restartedScope(restarted).Push, "of the push, not of the restart")
-	assert.Zero(t, first.PathScope.Push)
+func TestKeepUnrun(t *testing.T) {
+	repo := &model.Repo{ID: 1, Branch: "main"}
+	s := store_mocks.NewMockStore(t)
+	keepUnrun(s, repo, &model.Pipeline{Event: model.EventPush, Branch: "next"}, false) // not of the default branch
+	s.On("UnrunPushCreate", &model.UnrunPush{
+		RepoID: 1, Branch: "main", Commit: "b", Before: "a", FilesUnknown: true, ChangedFiles: []string{"a.go"}, Message: "m",
+	}).Return(errors.New("away")).Once()
+	keepUnrun(s, repo, &model.Pipeline{
+		Event: model.EventPush, Branch: "main", Commit: "b", Before: "a", FilesUnknown: true, ChangedFiles: []string{"a.go"}, Message: "m",
+	}, false)
 }

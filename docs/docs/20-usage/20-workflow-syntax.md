@@ -499,8 +499,12 @@ A `push` to the default branch is compared with the files of the push and with t
 - A push passed when its pipeline ended with `success`, or a restart of it did, also of its failed workflows only. One that failed, was canceled or declined, waits for an approval, had an error in its config, or still runs did not.
 - A pipeline that passed ends the count even if it ran only some workflows: it had counted all changes before it, so the others had none to run for.
 - A restart counts what the pipeline it restarts counted.
-- Everything matches, whatever changed, when no push passed in the last 50 pipelines, when more than 5000 files changed since, or when the files are not all known: after a force push, for the first push of a branch, when the forge tells only a part of a long list, or when one of these pipelines was deleted. It is so once for the first pushes after an update to the version with this rule.
-- A push that was skipped by its commit message (`[skip ci]`) has no pipeline: its files are not counted.
+- A push without a pipeline counts too: one skipped by its commit message (`[skip ci]`), or without a config. One that no workflow matched counts as passed. The last 100 of a repository are kept.
+- The pushes are followed from each to the commit the branch was at before it. One that is not known, because its webhook was lost or its pipeline was deleted, leaves a gap, and everything runs. A forge added by an addon does not tell that commit: there the pushes count in the order they came, and a gap does not show.
+- Everything matches, whatever changed, when no push passed in the last 50, when more than 5000 files changed since, when there is a gap, or when the files of a push are not all known: after a force push, or when the forge tells only a part of a long list.
+- Everything matches as well until the first push passes that counted all changes before it: on a new default branch, in a repository just activated, and after an update to the version with this rule.
+- GitHub and Bitbucket tell a force push. GitLab, Gitea, Forgejo and Bitbucket Data Center do not: there the files count that the forge lists for it, not those of the commits it dropped. Bitbucket tells the files of the last commit only, so a push of several commits runs everything.
+- A workflow whose `path` matched but whose `evaluate` was false is not run for these files later, once the push passed without it: for files that must be tested use `path` alone, without `evaluate`.
 
 The page of the pipeline tells under _Path filters_ which pushes were counted. `CI_PIPELINE_FILES` stays the list of the push itself. Pushes to other branches are compared with their own files only.
 

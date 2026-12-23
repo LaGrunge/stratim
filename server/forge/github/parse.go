@@ -185,6 +185,7 @@ func parsePushHook(hook *github.PushEvent) (_ *model.Repo, _ *model.Pipeline, cu
 		Avatar:   hook.GetSender().GetAvatarURL(),
 		Author:   hook.GetSender().GetLogin(),
 		Sender:   hook.GetSender().GetLogin(),
+		Before:   hook.GetBefore(),
 	}
 	repo := convertRepoHook(hook.GetRepo())
 

@@ -285,10 +285,12 @@ func TestStatusPathScope(t *testing.T) {
 		want  string
 	}{
 		{view.PathScopeView{Since: []int64{455, 456}}, "also count the files of #455, #456: no push to main passed since"},
-		{view.PathScopeView{Since: []int64{1, 2, 3, 4, 5, 6, 7}}, "also count the files of #1, #2, #3, #4, #5 and 2 more: no push to main passed since"},
+		{view.PathScopeView{Since: []int64{1, 2, 3, 4, 5, 6, 7}}, "also count the files of #1, #2, #3, #4, #5, 2 more: no push to main passed since"},
 		{view.PathScopeView{Everything: "too_many_pipelines"}, "all match, no push to main passed in the last 50 pipelines"},
 		{view.PathScopeView{Everything: "too_many_files"}, "all match, over 5000 files changed since a push to main passed"},
-		{view.PathScopeView{Everything: "files_unknown"}, "all match, not all files changed since a push to main passed are known"},
+		{view.PathScopeView{Everything: "files_unknown"}, "all match, not all pushes to main since one passed, or their files, are known"},
+		{view.PathScopeView{Since: []int64{455}, Unrun: 2}, "also count the files of #455, 2 without a pipeline: no push to main passed since"},
+		{view.PathScopeView{Everything: "none_passed"}, "all match, no push to main that counted all changes before it passed yet"},
 	} {
 		p.PathScope = &tt.scope
 		h.backend.pipelines = []view.PipelineView{p}

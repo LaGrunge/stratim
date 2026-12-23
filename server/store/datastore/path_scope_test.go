@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestPushesBefore(t *testing.T) {
 		return p
 	}
 	red := create(&model.Pipeline{
-		RepoID: repo.ID, Event: model.EventPush, Branch: "main", Status: model.StatusFailure, Message: "a", ChangedFiles: []string{"a.go"},
+		RepoID: repo.ID, Event: model.EventPush, Branch: "main", Commit: "abc", Status: model.StatusFailure, Message: "a", ChangedFiles: []string{"a.go"},
 		PathScope: &model.PathScope{FilesUnknown: true},
 	})
 	for _, p := range []model.Pipeline{
@@ -49,12 +50,16 @@ func TestPushesBefore(t *testing.T) {
 	self := create(&model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main", PathScope: &model.PathScope{}})
 	create(&model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main"})
 
-	before, err := store.PushesBefore(repo, self.ID, 10)
+	before, err := store.PushesBefore(repo, self, 10)
 	require.NoError(t, err)
 	require.Len(t, before, 2)
+	for _, p := range before {
+		assert.NotZero(t, p.Created)
+		p.Created = 0
+	}
 	assert.Equal(t, &model.Pipeline{ID: unscoped.ID, Number: unscoped.Number, Status: model.StatusSuccess, SelectedWorkflow: "web"}, before[0])
-	assert.Equal(t, &model.Pipeline{ID: red.ID, Number: red.Number, Status: model.StatusFailure, PathScope: &model.PathScope{FilesUnknown: true}}, before[1])
-	before, err = store.PushesBefore(repo, self.ID, 1)
+	assert.Equal(t, &model.Pipeline{ID: red.ID, Number: red.Number, Commit: "abc", Status: model.StatusFailure, PathScope: &model.PathScope{FilesUnknown: true}}, before[1])
+	before, err = store.PushesBefore(repo, self, 1)
 	require.NoError(t, err)
 	assert.Len(t, before, 1)
 
@@ -80,6 +85,50 @@ func TestPushesBefore(t *testing.T) {
 	assert.Equal(t, model.StatusRunning, got.Status)
 }
 
+func TestUnrunPushes(t *testing.T) {
+	store, repo := newPullStore(t)
+	repo.Branch = "main"
+	push := func(repoID int64, branch, commit string) *model.UnrunPush {
+		p := &model.UnrunPush{RepoID: repoID, Branch: branch, Commit: commit, Before: "x", FilesUnknown: true, ChangedFiles: []string{"a.go"}, Message: "m"}
+		require.NoError(t, store.UnrunPushCreate(p))
+		return p
+	}
+	other := push(repo.ID+1, "main", "other")
+	first := push(repo.ID, "main", "a")
+	push(repo.ID, "Main", "b")
+	second := push(repo.ID, "main", "c")
+
+	pushes, err := store.UnrunPushes(repo)
+	require.NoError(t, err)
+	require.Len(t, pushes, 2)
+	assert.NotZero(t, pushes[0].Created)
+	pushes[0].Created = 0
+	assert.Equal(t, &model.UnrunPush{ID: first.ID, RepoID: repo.ID, Branch: "main", Commit: "a", Before: "x", FilesUnknown: true}, pushes[0])
+	assert.Equal(t, second.ID, pushes[1].ID)
+
+	whole, err := store.UnrunPushesByID(second.ID, first.ID, 999)
+	require.NoError(t, err)
+	require.Len(t, whole, 2)
+	assert.Equal(t, first.ID, whole[0].ID)
+	assert.Equal(t, []string{"a.go"}, whole[0].ChangedFiles)
+	assert.Equal(t, "m", whole[0].Message)
+	whole, err = store.UnrunPushesByID()
+	require.NoError(t, err)
+	assert.Empty(t, whole)
+
+	// the newest are kept, of each repo
+	for range model.MaxUnrunPushes - 2 {
+		push(repo.ID, "main", "d")
+	}
+	pushes, err = store.UnrunPushes(repo)
+	require.NoError(t, err)
+	assert.Len(t, pushes, model.MaxUnrunPushes-1, "and one of Main")
+	assert.Equal(t, second.ID, pushes[0].ID)
+	whole, err = store.UnrunPushesByID(other.ID)
+	require.NoError(t, err)
+	assert.Len(t, whole, 1)
+}
+
 // TestPushesPlan: MariaDB reads the pushes to a default branch in the order of
 // their index, and their files by their numbers.
 func TestPushesPlan(t *testing.T) {
@@ -99,7 +148,7 @@ func TestPushesPlan(t *testing.T) {
 
 	asked := &askedQueries{all: true}
 	store.engine.AddHook(asked)
-	before, err := store.PushesBefore(repo, n-10, model.MaxOpenPushes+1)
+	before, err := store.PushesBefore(repo, &model.Pipeline{ID: n - 10, Number: n - 10}, model.MaxOpenPushes+1)
 	require.NoError(t, err)
 	require.Len(t, before, model.MaxOpenPushes+1)
 	numbers := make([]int64, 0, len(before))
@@ -116,4 +165,34 @@ func TestPushesPlan(t *testing.T) {
 		assert.Equal(t, key, plan[0]["key"], "%v", plan[0])
 		assert.NotContains(t, plan[0]["Extra"], "filesort")
 	}
+}
+
+// TestPushesPlanPostgres: Postgres reads them by the number, not all pushes of
+// the branch.
+func TestPushesPlanPostgres(t *testing.T) {
+	if driver, _ := testDriverConfig(); driver != "postgres" {
+		t.Skip("of Postgres")
+	}
+	store, repo := newPullStore(t)
+	repo.Branch = "main"
+	const n = 6000
+	runs := make([]*model.Pipeline, 0, n)
+	for i := range int64(n) {
+		runs = append(runs, &model.Pipeline{RepoID: repo.ID, Number: i + 1, Event: model.EventPush, Branch: []string{"main", "other"}[i%2], Status: model.StatusFailure})
+	}
+	insertAll(t, store, runs, 100)
+	_, err := store.engine.Exec("ANALYZE pipelines")
+	require.NoError(t, err)
+
+	asked := &askedQueries{all: true}
+	store.engine.AddHook(asked)
+	before, err := store.PushesBefore(repo, &model.Pipeline{ID: n - 10, Number: n - 10}, model.MaxOpenPushes+1)
+	require.NoError(t, err)
+	require.Len(t, before, model.MaxOpenPushes+1)
+	require.Len(t, asked.queries, 1)
+	rows, err := store.engine.QueryString(append([]any{"EXPLAIN " + asked.queries[0].sql}, asked.queries[0].args...)...)
+	require.NoError(t, err)
+	plan := fmt.Sprint(rows)
+	assert.Contains(t, plan, "UQE_pipelines_s")
+	assert.NotContains(t, plan, "Sort")
 }

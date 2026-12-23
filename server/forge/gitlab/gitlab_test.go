@@ -1253,7 +1253,7 @@ func TestPushFilesUnknown(t *testing.T) {
 	}{
 		{"all commits told", "ffe8eb4f91d1fe6bc49f1e610e50e4b5767f0104", 2, false},
 		{"the newest commits only", "ffe8eb4f91d1fe6bc49f1e610e50e4b5767f0104", 3, true},
-		{"a new branch", "0000000000000000000000000000000000000000", 2, true},
+		{"a new branch", "0000000000000000000000000000000000000000", 2, false},
 	} {
 		_, p, err := convertPushHook(&gitlab.PushEvent{
 			Ref: "refs/heads/main", Before: tt.before, TotalCommitsCount: tt.total, Commits: make([]*gitlab.PushEventCommit, 2),
@@ -1261,5 +1261,6 @@ func TestPushFilesUnknown(t *testing.T) {
 		})
 		require.NoError(t, err, tt.name)
 		assert.Equal(t, tt.want, p.FilesUnknown, tt.name)
+		assert.Equal(t, tt.before, p.Before, tt.name)
 	}
 }

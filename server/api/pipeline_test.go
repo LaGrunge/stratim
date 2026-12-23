@@ -297,6 +297,25 @@ func TestGetPipelineMetadata(t *testing.T) {
 			assert.Equal(t, int64(1), response.Repo.ID)
 			assert.Equal(t, int64(2), response.Curr.Number)
 			assert.Equal(t, int64(1), response.Prev.Number)
+			assert.Nil(t, response.Curr.Commit.OpenPushes)
+		})
+
+		t.Run("tells what its path filters counted", func(t *testing.T) {
+			mockStore.On("PushesChanges", int64(1), []int64{1}).Return([]*model.Pipeline{{Number: 1, Message: "m", ChangedFiles: []string{"a.go"}}}, nil)
+			mockStore.On("UnrunPushesByID", mock.Anything).Return(nil, nil)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("store", mockStore)
+			c.Set("forge", mockForge)
+			c.Set("repo", fakeRepo)
+			c.Set("pipeline", &model.Pipeline{ID: 2, RepoID: 1, Number: 2, Event: model.EventPush, PathScope: &model.PathScope{Since: []int64{1}}})
+
+			GetPipelineMetadata(c)
+
+			assert.Equal(t, http.StatusOK, w.Code)
+			var response metadata.Metadata
+			assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			assert.Equal(t, &metadata.OpenPushes{ChangedFiles: []string{"a.go"}, Messages: []string{"m"}}, response.Curr.Commit.OpenPushes)
 		})
 	})
 }

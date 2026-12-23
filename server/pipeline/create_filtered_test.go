@@ -100,3 +100,30 @@ func TestCreateAllWorkflowsFilteredReturnsErrFiltered(t *testing.T) {
 	assert.Nil(t, created)
 	assert.ErrorIs(t, err, ErrFiltered)
 }
+
+// A push without a pipeline is kept before its pipeline is deleted: were it
+// neither, the next would run everything.
+func TestCreateKeepsUnrunPushFirst(t *testing.T) {
+	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world", Branch: "main"}
+	s := store_mocks.NewMockStore(t)
+	s.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)
+	s.On("CreatePipeline", mock.Anything, mock.Anything).Return(nil)
+	s.On("PushesBefore", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
+	s.On("UnrunPushes", mock.Anything).Return(nil, nil)
+	s.On("PushesChanges", mock.Anything, mock.Anything).Return(nil, nil)
+	s.On("UnrunPushesByID", mock.Anything).Return(nil, nil)
+	s.On("PipelinePathScopeUpdate", mock.Anything).Return(nil)
+	kept := s.On("UnrunPushCreate", mock.MatchedBy(func(p *model.UnrunPush) bool { return p.Commit == "b" && p.Before == "a" && !p.Passed })).Return(nil).Once()
+	s.On("DeletePipeline", mock.Anything).Return(nil).Once().NotBefore(kept)
+
+	mockManager := manager_mocks.NewMockManager(t)
+	mockManager.On("ForgeFromRepo", mock.Anything).Return(forge_mocks.NewMockForge(t), nil)
+	configService := config_service_mocks.NewMockService(t)
+	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(nil, &forge_types.ErrConfigNotFound{})
+	mockManager.On("ConfigServiceFromRepo", mock.Anything).Return(configService)
+	server.Config.Services.Manager = mockManager
+
+	_, err := Create(t.Context(), s, repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "b", Before: "a"})
+	assert.ErrorIs(t, err, ErrFiltered)
+}

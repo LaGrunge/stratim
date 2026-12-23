@@ -83,6 +83,9 @@ type Pipeline struct {
 	// FilesUnknown is set by the forge when it did not tell all changed files of
 	// a push. It is not stored, PathScope keeps it.
 	FilesUnknown bool `json:"-" xorm:"-"`
+	// Before is the commit the branch was at before a push, as the forge tells
+	// it, zeros of a new branch. It is not stored, PathScope keeps it.
+	Before string `json:"-" xorm:"-"`
 	// EndedAt is when this server process wrote the end of the pipeline, on
 	// its clock, for the event of the end; zero when it did not, or it is
 	// not known. It is not stored.

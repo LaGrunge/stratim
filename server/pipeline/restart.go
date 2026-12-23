@@ -123,7 +123,6 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 
 	newPipeline := createNewOutOfOld(lastPipeline)
 	newPipeline.Parent = lastPipeline.Number
-	newPipeline.PathScope = restartedScope(lastPipeline)
 	newPipeline.RerunCount++
 	newPipeline.PartialRestart = failedOnly
 	newPipeline.ReusedWorkflows = nil

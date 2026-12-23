@@ -29,7 +29,8 @@ func TestPathScopeView(t *testing.T) {
 		return newPipelineView(&model.Repo{FullName: "o/r"}, &model.Pipeline{PathScope: s}, pipelineInputs{}).PathScope
 	}
 	assert.Nil(t, view(nil))
-	assert.Nil(t, view(&model.PathScope{Push: 3}))
+	assert.Nil(t, view(&model.PathScope{Before: "a"}))
 	assert.Equal(t, &PathScopeView{Since: []int64{1, 2}}, view(&model.PathScope{Since: []int64{1, 2}}))
+	assert.Equal(t, &PathScopeView{Unrun: 2}, view(&model.PathScope{Unrun: []int64{8, 9}}))
 	assert.Equal(t, &PathScopeView{Everything: "files_unknown"}, view(&model.PathScope{FilesUnknown: true, Everything: model.PathsFilesUnknown}))
 }

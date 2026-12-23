@@ -101,7 +101,9 @@ type PathScopeView struct {
 	// Since are the numbers of the pipelines of the earlier pushes whose
 	// changed files counted, the oldest first.
 	Since []int64 `json:"since,omitempty"`
-	// Everything is set when the filters matched whatever changed:
+	// Unrun is how many pushes without a pipeline counted too.
+	Unrun int `json:"unrun,omitempty"`
+	// Everything is set when the filters matched whatever changed: none_passed,
 	// too_many_pipelines, too_many_files or files_unknown; more may come.
 	Everything string `json:"everything,omitempty"`
 }

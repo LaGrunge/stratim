@@ -17,9 +17,11 @@
 package scenarios
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +33,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 // pathFiles are a workflow for the server, whose tests fail for a commit whose
@@ -75,11 +78,20 @@ type pathScopes struct {
 	t   *testing.T
 	env *setup.ServerEnv
 	s   *agentSession
+	// head is the commit of the last push
+	head   string
+	pushes int
 }
 
+// newPathScopes is a repo whose default branch passed at the commit c0.
 func newPathScopes(t *testing.T, opts ...setup.AgentOption) *pathScopes {
 	t.Helper()
-	env := setup.StartServer(t.Context(), t, pathFiles)
+	return newPathScopesOf(t, pathFiles, opts...)
+}
+
+func newPathScopesOf(t *testing.T, files []*forge_types.FileMeta, opts ...setup.AgentOption) *pathScopes {
+	t.Helper()
+	env := setup.StartServer(t.Context(), t, files)
 	setup.WaitForAgentRegistered(t, env.Store, setup.StartAgent(t, env.GRPCAddr, append(opts, setup.WithCapacity(4))...))
 	env.AllowOwner(t, true)
 	repo := env.Fixtures.Repo
@@ -87,14 +99,29 @@ func newPathScopes(t *testing.T, opts ...setup.AgentOption) *pathScopes {
 	repo.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventPush}
 	require.NoError(t, env.Store.UpdateRepo(repo))
 	s := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")})
-	return &pathScopes{t: t, env: env, s: s}
+	green := env.DummyPipeline(model.EventPush)
+	green.RepoID, green.Commit, green.Status, green.PathScope = repo.ID, "c0", model.StatusSuccess, &model.PathScope{}
+	require.NoError(t, env.Store.CreatePipeline(green))
+	return &pathScopes{t: t, env: env, s: s, head: "c0"}
+}
+
+// pushed is the pipeline a webhook makes of a push onto the last one.
+func (e *pathScopes) pushed(message string, files ...string) *model.Pipeline {
+	p := e.env.DummyPipeline(model.EventPush)
+	p.Message, p.ChangedFiles, p.Before = message, files, e.head
+	e.pushes++
+	e.head = fmt.Sprintf("c%d", e.pushes)
+	p.Commit = e.head
+	return p
+}
+
+func (e *pathScopes) create(s store.Store, p *model.Pipeline) (*model.Pipeline, error) {
+	return pipeline.Create(pipeline.InjectWorkflowEnd(e.t.Context(), e.env.WorkflowEnd), s, e.env.Fixtures.Repo, p)
 }
 
 func (e *pathScopes) push(message string, files ...string) *model.Pipeline {
 	e.t.Helper()
-	p := e.env.DummyPipeline(model.EventPush)
-	p.Message, p.ChangedFiles = message, files
-	created, err := pipeline.Create(pipeline.InjectWorkflowEnd(e.t.Context(), e.env.WorkflowEnd), e.env.Store, e.env.Fixtures.Repo, p)
+	created, err := e.create(e.env.Store, e.pushed(message, files...))
 	require.NoError(e.t, err)
 	return created
 }
@@ -176,17 +203,116 @@ func TestPathsSinceFailed(t *testing.T) {
 // TestPathsOfForcePush: what a force push dropped is not told: everything runs.
 func TestPathsOfForcePush(t *testing.T) {
 	e := newPathScopes(t)
-	p := e.env.DummyPipeline(model.EventPush)
-	p.ChangedFiles, p.FilesUnknown = []string{"web/a.ts"}, true
-	created, err := pipeline.Create(t.Context(), e.env.Store, e.env.Fixtures.Repo, p)
+	p := e.pushed("", "web/a.ts")
+	p.FilesUnknown = true
+	created, err := e.create(e.env.Store, p)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"lint", "server", "web"}, e.ended(created, model.StatusSuccess))
-	assert.Contains(t, e.status(created), "path filters: all match, not all files changed since a push to main passed are known")
+	assert.Contains(t, e.status(created), "path filters: all match, not all pushes to main since one passed, or their files, are known")
 
 	// other branches count their own files only
-	p = e.env.DummyPipeline(model.EventPush)
-	p.Branch, p.Ref, p.ChangedFiles, p.FilesUnknown = "next", "refs/heads/next", []string{"web/a.ts"}, true
-	created, err = pipeline.Create(t.Context(), e.env.Store, e.env.Fixtures.Repo, p)
+	p = e.pushed("", "web/a.ts")
+	p.Branch, p.Ref, p.FilesUnknown = "next", "refs/heads/next", true
+	created, err = e.create(e.env.Store, p)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"lint", "web"}, e.ended(created, model.StatusSuccess))
+}
+
+// TestPathsOfDeleted: a push that failed is not forgotten with its pipeline, the
+// last one or one before others.
+func TestPathsOfDeleted(t *testing.T) {
+	for _, between := range []bool{false, true} {
+		e := newPathScopes(t)
+		broken := e.push("break", "server/a.go")
+		e.ended(broken, model.StatusFailure)
+		if between {
+			// it fails too, by what it counts of the one before
+			e.ended(e.push("break", "docs/a.md"), model.StatusFailure)
+		}
+		require.NoError(t, e.env.Store.DeletePipeline(reload(t, e.env, broken)))
+		next := e.push("", "web/a.ts")
+		assert.Equal(t, []string{"lint", "server", "web"}, e.ended(next, model.StatusSuccess), between)
+		assert.Contains(t, e.status(next), "path filters: all match")
+		assert.Equal(t, []string{"lint", "web"}, e.ended(e.push("", "web/b.ts"), model.StatusSuccess), "from then on it is as before")
+	}
+}
+
+// TestPathsOfSkipped: a push skipped by its message has no pipeline: the next one
+// runs what it asks for, not everything.
+func TestPathsOfSkipped(t *testing.T) {
+	e := newPathScopes(t)
+	_, err := e.create(e.env.Store, e.pushed("chore: release [skip ci]", "server/version.go"))
+	require.ErrorIs(t, err, pipeline.ErrFiltered)
+	docs := e.push("", "docs/a.md")
+	assert.Equal(t, []string{"lint", "server"}, e.ended(docs, model.StatusSuccess))
+	assert.Contains(t, e.status(docs), "path filters: also count the files of 1 without a pipeline: no push to main passed since")
+	assert.Equal(t, []string{"lint", "web"}, e.ended(e.push("", "web/a.ts"), model.StatusSuccess))
+}
+
+// TestPathsOfFiltered: a push nothing is to run of has no pipeline either, and
+// the next one runs no more for it.
+func TestPathsOfFiltered(t *testing.T) {
+	e := newPathScopesOf(t, pathFiles[:2])
+	_, err := e.create(e.env.Store, e.pushed("", "docs/a.md"))
+	require.ErrorIs(t, err, pipeline.ErrFiltered)
+	web := e.push("break", "web/a.ts")
+	assert.Equal(t, []string{"web"}, e.ended(web, model.StatusSuccess))
+	assert.NotContains(t, e.status(web), "path filters")
+}
+
+// TestPathsOfNewBranch: until a push that counted all before it passed, all run.
+func TestPathsOfNewBranch(t *testing.T) {
+	e := newPathScopes(t)
+	e.head = strings.Repeat("0", 40)
+	for range 2 {
+		p := e.push("break", "server/a.go")
+		assert.Equal(t, []string{"lint", "server", "web"}, e.ended(p, model.StatusFailure))
+		assert.Contains(t, e.status(p), "path filters: all match, no push to main that counted all changes before it passed yet")
+	}
+	e.ended(e.push("", "server/a.go"), model.StatusSuccess)
+	assert.Equal(t, []string{"lint", "web"}, e.ended(e.push("", "web/a.ts"), model.StatusSuccess))
+}
+
+// TestPathsOfApproved: a pipeline approved runs what it counted as it came, or
+// all once that is not known any more, and tells so.
+func TestPathsOfApproved(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		e := newPathScopes(t)
+		broken := e.push("break", "server/a.go")
+		e.ended(broken, model.StatusFailure)
+		e.env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
+		require.NoError(t, e.env.Store.UpdateRepo(e.env.Fixtures.Repo))
+		docs := e.push("", "docs/a.md")
+		require.Equal(t, model.StatusBlocked, docs.Status)
+		want, told := []string{"lint", "server"}, fmt.Sprintf("path filters: also count the files of #%d:", broken.Number)
+		if deleted {
+			require.NoError(t, e.env.Store.DeletePipeline(reload(t, e.env, broken)))
+			want, told = []string{"lint", "server", "web"}, "path filters: all match, not all pushes"
+		}
+		approved, err := pipeline.Approve(pipeline.InjectWorkflowEnd(t.Context(), e.env.WorkflowEnd), e.env.Store, reload(t, e.env, docs), e.env.Fixtures.Owner, e.env.Fixtures.Repo)
+		require.NoError(t, err)
+		assert.Equal(t, want, e.ended(approved, model.StatusSuccess))
+		assert.Contains(t, e.status(approved), told)
+	}
+}
+
+// storeAway cannot tell the pushes before one.
+type storeAway struct{ store.Store }
+
+func (storeAway) PushesBefore(*model.Repo, *model.Pipeline, int) ([]*model.Pipeline, error) {
+	return nil, errors.New("away")
+}
+
+// TestPathsNotSettled: a pipeline whose earlier pushes could not be read ends
+// with an error, and its restart runs everything.
+func TestPathsNotSettled(t *testing.T) {
+	e := newPathScopes(t)
+	e.ended(e.push("break", "server/a.go"), model.StatusFailure)
+	web := e.pushed("", "web/a.ts")
+	_, err := e.create(storeAway{e.env.Store}, web)
+	require.NoError(t, err)
+	require.Equal(t, model.StatusError, reload(t, e.env, web).Status)
+	restarted, err := pipeline.Restart(pipeline.InjectWorkflowEnd(t.Context(), e.env.WorkflowEnd), e.env.Store, reload(t, e.env, web), e.env.Fixtures.Owner, e.env.Fixtures.Repo, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lint", "server", "web"}, e.ended(restarted, model.StatusSuccess))
 }

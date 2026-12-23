@@ -365,21 +365,25 @@ func pathScopeLine(p *view.PipelineView) string {
 	switch model.PathsEverything(s.Everything) {
 	case "":
 		const told = 5
-		numbers := make([]string, 0, told)
+		numbers := make([]string, 0, told+1)
 		for _, n := range s.Since[:min(told, len(s.Since))] {
 			numbers = append(numbers, fmt.Sprintf("#%d", n))
 		}
-		line := "path filters: also count the files of " + strings.Join(numbers, ", ")
 		if more := len(s.Since) - told; more > 0 {
-			line += fmt.Sprintf(" and %d more", more)
+			numbers = append(numbers, fmt.Sprintf("%d more", more))
 		}
-		return line + ": no push to " + oneLine(p.Branch) + " passed since"
+		if s.Unrun > 0 {
+			numbers = append(numbers, fmt.Sprintf("%d without a pipeline", s.Unrun))
+		}
+		return "path filters: also count the files of " + strings.Join(numbers, ", ") + ": no push to " + oneLine(p.Branch) + " passed since"
+	case model.PathsNonePassed:
+		return "path filters: all match, no push to " + oneLine(p.Branch) + " that counted all changes before it passed yet"
 	case model.PathsTooManyPipelines:
 		return fmt.Sprintf("path filters: all match, no push to %s passed in the last %d pipelines", oneLine(p.Branch), model.MaxOpenPushes)
 	case model.PathsTooManyFiles:
 		return fmt.Sprintf("path filters: all match, over %d files changed since a push to %s passed", model.MaxOpenFiles, oneLine(p.Branch))
 	default:
-		return "path filters: all match, not all files changed since a push to " + oneLine(p.Branch) + " passed are known"
+		return "path filters: all match, not all pushes to " + oneLine(p.Branch) + " since one passed, or their files, are known"
 	}
 }
 

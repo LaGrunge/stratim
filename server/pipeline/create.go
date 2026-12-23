@@ -65,6 +65,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 			ref = pipeline.Ref
 		}
 		log.Debug().Str("repo", repo.FullName).Msgf("ignoring pipeline as skip-ci was found in the commit (%s) message '%s'", ref, pipeline.Message)
+		keepUnrun(_store, repo, pipeline, false)
 		return nil, ErrFiltered
 	}
 
@@ -86,7 +87,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	pipeline.Version = version.String()
 	setApprovalState(repo, pipeline)
 	if scopesPaths(repo, pipeline) {
-		pipeline.PathScope = &model.PathScope{FilesUnknown: pipeline.FilesUnknown}
+		pipeline.PathScope = unsettledScope(pipeline)
 	}
 	err = _store.CreatePipeline(pipeline)
 	if err != nil {
@@ -110,6 +111,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		log.Debug().Str("repo", repo.FullName).Err(configFetchErr).Msgf("cannot find config '%s' in '%s' with user: '%s'", repo.Config, pipeline.Ref, repoUser.Login)
 		// no config changes no crons: a forge answers so for a token that
 		// lost access too
+		keepUnrun(_store, repo, pipeline, false)
 		if err := Delete(_store, repo, pipeline); err != nil {
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete pipeline without config")
 		}
@@ -161,6 +163,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 
 	if len(pipelineItems) == 0 {
 		log.Debug().Str("repo", repo.FullName).Msg(ErrFiltered.Error())
+		keepUnrun(_store, repo, pipeline, true)
 		if err := Delete(_store, repo, pipeline); err != nil {
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete empty pipeline")
 		}

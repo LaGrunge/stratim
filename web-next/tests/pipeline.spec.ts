@@ -276,13 +276,21 @@ test('Run details tell why the path filters matched more than the push changed',
       [{ since: [4401, 4402] }, 'also count the files of #4401, #4402: no push to stable-23.10 passed since'],
       [
         { since: [1, 2, 3, 4, 5, 6, 7] },
-        'also count the files of #1, #2, #3, #4, #5 and 2 more: no push to stable-23.10 passed since',
+        'also count the files of #1, #2, #3, #4, #5, 2 more: no push to stable-23.10 passed since',
       ],
       [{ everything: 'too_many_pipelines' }, 'all match: no push to stable-23.10 passed in the last 50 pipelines'],
       [{ everything: 'too_many_files' }, 'all match: over 5000 files changed since a push to stable-23.10 passed'],
       [
         { everything: 'files_unknown' },
-        'all match: not all files changed since a push to stable-23.10 passed are known',
+        'all match: not all pushes to stable-23.10 since one passed, or their files, are known',
+      ],
+      [
+        { since: [7], unrun: 1 },
+        'also count the files of #7, 1 without a pipeline: no push to stable-23.10 passed since',
+      ],
+      [
+        { everything: 'none_passed' },
+        'all match: no push to stable-23.10 that counted all changes before it passed yet',
       ],
     ] as const) {
       scope = told;

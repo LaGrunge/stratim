@@ -22,82 +22,120 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func push(number int64, status StatusValue) *Pipeline {
-	return &Pipeline{Number: number, Status: status, PathScope: &PathScope{}}
+// pushed is the pipeline of the push of the commit c<number> on the one before
+// it, or on the one given.
+func pushed(number int64, status StatusValue, before ...string) *Pipeline {
+	at := fmt.Sprintf("c%d", number-1)
+	if len(before) > 0 {
+		at = before[0]
+	}
+	return &Pipeline{Number: number, Created: number, Commit: fmt.Sprintf("c%d", number), Status: status, PathScope: &PathScope{Before: at}}
 }
 
-func restartOf(number, of int64, status StatusValue) *Pipeline {
-	return &Pipeline{Number: number, Status: status, PathScope: &PathScope{Push: of}}
+func restartOf(number int64, of *Pipeline, status StatusValue) *Pipeline {
+	return &Pipeline{Number: number, Created: number, Commit: of.Commit, Status: status, PathScope: of.PathScope}
 }
+
+const newBranch = "0000000000000000000000000000000000000000"
 
 func TestScopePaths(t *testing.T) {
-	selected := push(4, StatusSuccess)
-	selected.SelectedWorkflow = "web"
-	unscoped := push(4, StatusSuccess)
-	unscoped.PathScope = nil
+	const red, green = StatusFailure, StatusSuccess
+	with := func(p *Pipeline, change func(*Pipeline)) *Pipeline {
+		change(p)
+		return p
+	}
+	since := func(numbers ...int64) PathScope { return PathScope{Since: numbers} }
+	why := func(why PathsEverything) PathScope { return PathScope{Everything: why} }
+	unscoped := func(p *Pipeline) { p.PathScope = nil }
+	untold := func(p *Pipeline) { p.PathScope = &PathScope{} }
 	for _, tt := range []struct {
 		name   string
 		before []*Pipeline // the oldest first
-		want   []int64
+		unrun  []*UnrunPush
+		own    string
+		want   PathScope
 	}{
-		{"the first push", nil, nil},
-		{"after a green one", []*Pipeline{push(1, StatusFailure), push(2, StatusSuccess)}, nil},
+		{"the first push of a branch", nil, nil, newBranch, why(PathsNonePassed)},
+		{"the first push known", nil, nil, "c1", why(PathsFilesUnknown)},
+		{"after a green one", []*Pipeline{pushed(1, red), pushed(2, green)}, nil, "c2", since()},
+		{"none passed since the branch was made", []*Pipeline{pushed(1, red, newBranch), pushed(2, red)}, nil, "c2", why(PathsNonePassed)},
 		{"all that did not pass", []*Pipeline{
-			push(1, StatusSuccess), push(2, StatusFailure), push(3, StatusKilled), push(4, StatusError), push(5, StatusDeclined), push(6, StatusBlocked),
-			push(7, StatusRunning), push(8, StatusPending), push(9, StatusCreated), push(10, StatusCanceled), push(11, StatusTimeout), push(12, StatusSkipped),
-		}, []int64{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
-		{"one restarted, and passed", []*Pipeline{push(1, StatusFailure), restartOf(2, 1, StatusSuccess)}, nil},
-		{"one restarted, and failed", []*Pipeline{push(1, StatusFailure), restartOf(2, 1, StatusFailure), push(3, StatusFailure)}, []int64{1, 3}},
-		{"a restart passed, of a push before others", []*Pipeline{push(1, StatusFailure), push(2, StatusFailure), push(3, StatusFailure), restartOf(4, 2, StatusSuccess)}, []int64{3}},
-		{"an older passed after a newer failed", []*Pipeline{push(1, StatusFailure), push(2, StatusSuccess), push(3, StatusFailure)}, []int64{3}},
-		{"the push deleted, its restart failed", []*Pipeline{push(1, StatusSuccess), restartOf(3, 2, StatusFailure)}, []int64{3}},
-		{"passed, but only one workflow was selected", []*Pipeline{push(3, StatusFailure), selected}, []int64{3, 4}},
-		{"passed, but counted its own files only", []*Pipeline{push(3, StatusFailure), unscoped}, []int64{3}},
+			pushed(1, green), pushed(2, red), pushed(3, StatusKilled), pushed(4, StatusError), pushed(5, StatusDeclined), pushed(6, StatusBlocked),
+			pushed(7, StatusRunning), pushed(8, StatusPending), pushed(9, StatusCreated), pushed(10, StatusCanceled), pushed(11, StatusTimeout), pushed(12, StatusSkipped),
+		}, nil, "c12", since(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)},
+		{"one restarted, and passed", []*Pipeline{pushed(1, red), restartOf(2, pushed(1, red), green)}, nil, "c1", since()},
+		{"one restarted, and failed", []*Pipeline{pushed(1, green), pushed(2, red), restartOf(3, pushed(2, red), red)}, nil, "c2", since(2)},
+		{"a restart passed, of a push before others", []*Pipeline{pushed(1, red), pushed(2, red), pushed(3, red), restartOf(4, pushed(2, red), green)}, nil, "c3", since(3)},
+		{"the push deleted, its restart failed", []*Pipeline{pushed(1, green), restartOf(3, pushed(2, red), red)}, nil, "c2", since(3)},
+		{"the red one before was deleted", []*Pipeline{pushed(1, green)}, nil, "c2", why(PathsFilesUnknown)},
+		{"one deleted from the middle", []*Pipeline{pushed(1, green), pushed(3, red)}, nil, "c3", why(PathsFilesUnknown)},
+		{"passed, but only one workflow was selected", []*Pipeline{pushed(1, green), with(pushed(2, green), func(p *Pipeline) { p.SelectedWorkflow = "web" })}, nil, "c2", since(2)},
+		{"passed, but counted its own files only", []*Pipeline{with(pushed(1, green), unscoped), pushed(2, red)}, nil, "c2", why(PathsNonePassed)},
+		{"a list cut off", []*Pipeline{pushed(1, green), with(pushed(2, red), func(p *Pipeline) { p.PathScope.FilesUnknown = true })}, nil, "c2", why(PathsFilesUnknown)},
+		{"a list cut off, before one that passed", []*Pipeline{with(pushed(1, red), func(p *Pipeline) { p.PathScope.FilesUnknown = true }), pushed(2, green)}, nil, "c2", since()},
+		{"the webhooks came in another order", []*Pipeline{pushed(1, green), pushed(3, red), pushed(2, red)}, nil, "c3", since(2, 3)},
+		{"set back to one that passed", []*Pipeline{pushed(1, green), pushed(2, red), pushed(3, red)}, nil, "c1", since()},
+		{"back and forth", []*Pipeline{pushed(1, red, "c2"), pushed(2, red)}, nil, "c2", why(PathsFilesUnknown)},
+
+		{"one skipped", []*Pipeline{pushed(1, green), pushed(2, red)}, []*UnrunPush{{ID: 7, Commit: "s", Before: "c2"}}, "s", PathScope{Since: []int64{2}, Unrun: []int64{7}}},
+		{"one skipped, before one that passed", []*Pipeline{pushed(2, green, "s")}, []*UnrunPush{{ID: 7, Commit: "s", Before: "c1"}}, "c2", since()},
+		{"none of the filters matched", nil, []*UnrunPush{{ID: 7, Commit: "s", Before: "c2", Passed: true}}, "s", since()},
+		{"one skipped, its list cut off", []*Pipeline{pushed(1, green)}, []*UnrunPush{{ID: 7, Commit: "s", Before: "c1", FilesUnknown: true}}, "s", why(PathsFilesUnknown)},
+		{"one being deleted", []*Pipeline{pushed(1, green), pushed(2, StatusCreated)}, []*UnrunPush{{ID: 7, Commit: "c2", Before: "c1"}}, "c2", since(2)},
+
+		{"a forge that does not tell", []*Pipeline{with(pushed(1, green), untold), with(pushed(2, red), untold), with(pushed(4, red), untold)}, []*UnrunPush{{ID: 7, Commit: "s", Created: 3}}, "", PathScope{Since: []int64{2, 4}, Unrun: []int64{7}}},
+		{"a forge that does not tell, a restart passed", []*Pipeline{with(pushed(1, red), untold), with(pushed(2, red), untold), restartOf(3, with(pushed(1, red), untold), green)}, nil, "", since(2)},
+		{"a forge that does not tell, none passed", []*Pipeline{with(pushed(1, red), untold)}, nil, "", why(PathsNonePassed)},
+		{"a forge that does not tell, in one second", []*Pipeline{with(pushed(1, green), untold)}, []*UnrunPush{{ID: 7, Commit: "s", Created: 1}}, "", PathScope{Unrun: []int64{7}}},
 	} {
 		slices.Reverse(tt.before)
-		assert.Equal(t, &PathScope{Since: tt.want}, ScopePaths(false, tt.before), tt.name)
+		tt.want.Before = tt.own
+		assert.Equal(t, &tt.want, ScopePaths(PathScope{Before: tt.own}, tt.before, tt.unrun), tt.name)
 	}
-	assert.Equal(t, &PathScope{FilesUnknown: true, Everything: PathsFilesUnknown}, ScopePaths(true, []*Pipeline{push(1, StatusSuccess)}), "a force push")
+	assert.Equal(t, &PathScope{Before: "c1", FilesUnknown: true, Everything: PathsFilesUnknown},
+		ScopePaths(PathScope{Before: "c1", FilesUnknown: true, Everything: PathsFilesUnknown}, []*Pipeline{pushed(1, green)}, nil), "a force push")
 }
 
 func TestScopePathsLimit(t *testing.T) {
 	red := func(from, n int64) (before []*Pipeline) {
 		for i := from + n - 1; i >= from; i-- {
-			before = append(before, push(i, StatusFailure))
+			before = append(before, pushed(i, StatusFailure))
 		}
 		return before
 	}
-	assert.Len(t, ScopePaths(false, red(1, MaxOpenPushes)).Since, MaxOpenPushes)
-	assert.Equal(t, &PathScope{Everything: PathsTooManyPipelines}, ScopePaths(false, red(1, MaxOpenPushes+1)))
-	assert.Len(t, ScopePaths(false, append(red(2, MaxOpenPushes), push(1, StatusSuccess))).Since, MaxOpenPushes)
-	// the restart of the oldest passed: those since are too many still
-	assert.Equal(t, &PathScope{Everything: PathsTooManyPipelines},
-		ScopePaths(false, append([]*Pipeline{restartOf(90, 1, StatusSuccess)}, red(39, MaxOpenPushes)...)))
+	scope := func(own string, before []*Pipeline, unrun ...*UnrunPush) *PathScope {
+		return ScopePaths(PathScope{Before: own}, before, unrun)
+	}
+	tooMany := func(own string) *PathScope { return &PathScope{Before: own, Everything: PathsTooManyPipelines} }
+	assert.Len(t, scope("c51", append(red(2, MaxOpenPushes), pushed(1, StatusSuccess))).Since, MaxOpenPushes)
+	assert.Equal(t, tooMany("c52"), scope("c52", red(2, MaxOpenPushes+1)))
+	assert.Equal(t, tooMany(""), scope("", red(2, MaxOpenPushes+1)[:MaxOpenPushes+1]))
+	// one without a pipeline is one of them
+	assert.Equal(t, tooMany("s"), scope("s", append(red(2, MaxOpenPushes), pushed(1, StatusSuccess)), &UnrunPush{ID: 7, Commit: "s", Before: "c51"}))
 }
 
 func TestPathScopeOpen(t *testing.T) {
 	changed := func(message string, files ...string) *Pipeline {
-		return &Pipeline{Message: message, ChangedFiles: files, PathScope: &PathScope{}}
+		return &Pipeline{Message: message, ChangedFiles: files}
 	}
-	s := &PathScope{Since: []int64{1, 2}}
-	assert.Equal(t, &OpenPushes{ChangedFiles: []string{"a", "b", "c"}, Messages: []string{"x", "y"}}, s.Open([]*Pipeline{changed("x", "a", "b"), changed("y", "b", "c")}))
+	s := &PathScope{Since: []int64{1, 2}, Unrun: []int64{7}}
+	skipped := []*UnrunPush{{Message: "z", ChangedFiles: []string{"d", "a"}}}
+	assert.Equal(t, &OpenPushes{ChangedFiles: []string{"a", "b", "c", "d"}, Messages: []string{"x", "y", "z"}}, s.Open([]*Pipeline{changed("x", "a", "b"), changed("y", "b", "c")}, skipped))
 	assert.Equal(t, []int64{1, 2}, s.Since)
-	assert.Equal(t, &OpenPushes{ChangedFiles: []string{"a"}, NoFiles: true, Messages: []string{"", ""}}, s.Open([]*Pipeline{changed("", "a"), changed("")}))
+	assert.Equal(t, &OpenPushes{ChangedFiles: []string{"a", "d"}, NoFiles: true, Messages: []string{"", "", "z"}}, s.Open([]*Pipeline{changed("", "a"), changed("")}, skipped))
 
-	everything := func(name string, why PathsEverything, pushes ...*Pipeline) {
-		s := &PathScope{Since: []int64{1, 2}}
-		assert.Equal(t, &OpenPushes{Everything: true}, s.Open(pushes), name)
+	everything := func(name string, why PathsEverything, unrun []*UnrunPush, pushes ...*Pipeline) {
+		s := &PathScope{Since: []int64{1, 2}, Unrun: []int64{7}}
+		assert.Equal(t, &OpenPushes{Everything: true}, s.Open(pushes, unrun), name)
 		assert.Equal(t, &PathScope{Everything: why}, s, name)
 	}
-	everything("one deleted", PathsFilesUnknown, changed("", "a"))
-	cut := changed("", "a")
-	cut.PathScope.FilesUnknown = true
-	everything("a list cut off", PathsFilesUnknown, changed("", "a"), cut)
-	everything("no list, and whether it was told is not known", PathsFilesUnknown, changed("", "a"), &Pipeline{})
-	many := make([]string, MaxOpenFiles)
+	everything("one deleted", PathsFilesUnknown, skipped, changed("", "a"))
+	everything("one without a pipeline deleted", PathsFilesUnknown, nil, changed("", "a"), changed(""))
+	many := make([]string, MaxOpenFiles-1)
 	for i := range many {
 		many[i] = fmt.Sprint(i)
 	}
-	assert.False(t, (&PathScope{Since: []int64{1, 2}}).Open([]*Pipeline{changed("", many...), changed("", "7")}).Everything, "each once")
-	everything("too many files", PathsTooManyFiles, changed("", many...), changed("", "one more"))
+	two := &PathScope{Since: []int64{1, 2}}
+	assert.False(t, two.Open([]*Pipeline{changed("", many...), changed("", "7", "one more")}, nil).Everything, "each once")
+	everything("too many files", PathsTooManyFiles, skipped, changed("", many...), changed("", "one more"))
 }

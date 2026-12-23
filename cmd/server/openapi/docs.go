@@ -9876,6 +9876,10 @@ const docTemplate = `{
         "PathScope": {
             "type": "object",
             "properties": {
+                "before": {
+                    "description": "Before is the commit the branch was at before the push; blank if the\nforge does not tell it, zeros of a new branch.",
+                    "type": "string"
+                },
                 "everything": {
                     "description": "Everything is why the filters match whatever changed, if they do.",
                     "allOf": [
@@ -9888,12 +9892,14 @@ const docTemplate = `{
                     "description": "FilesUnknown: the forge did not tell all changed files of the push.",
                     "type": "boolean"
                 },
-                "push": {
-                    "description": "Push is the number of the pipeline of the push itself, of a restart: it\nhas the files and the scope of that one. 0 is the pipeline itself.",
-                    "type": "integer"
-                },
                 "since": {
-                    "description": "Since are the numbers of the earlier pushes counted, the oldest first.",
+                    "description": "Since are the numbers of the pipelines of the earlier pushes counted, the\noldest first; Unrun the ids of those without a pipeline.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "unrun": {
                     "type": "array",
                     "items": {
                         "type": "integer"
@@ -9905,7 +9911,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "everything": {
-                    "description": "Everything is set when the filters matched whatever changed: no push\npassed among the last 50 pipelines (too_many_pipelines), more than 5000\nfiles changed since one did (too_many_files), or not all changed files\nare known (files_unknown). More may come.",
+                    "description": "Everything is set when the filters matched whatever changed: no push\nwhose filters counted all changes before it passed yet (none_passed), or\nnone among the last 50 pipelines (too_many_pipelines), more than 5000\nfiles changed since one did (too_many_files), or not all pushes since and\ntheir files are known (files_unknown). More may come.",
                     "type": "string"
                 },
                 "since": {
@@ -9914,17 +9920,23 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                },
+                "unrun": {
+                    "description": "Unrun is how many pushes without a pipeline counted too: skipped by\ntheir commit message, or without a config.",
+                    "type": "integer"
                 }
             }
         },
         "PathsEverything": {
             "type": "string",
             "enum": [
+                "none_passed",
                 "too_many_pipelines",
                 "too_many_files",
                 "files_unknown"
             ],
             "x-enum-varnames": [
+                "PathsNonePassed",
                 "PathsTooManyPipelines",
                 "PathsTooManyFiles",
                 "PathsFilesUnknown"

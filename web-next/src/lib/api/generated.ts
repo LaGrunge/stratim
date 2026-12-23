@@ -584,6 +584,7 @@ export interface OutputsPage {
 export interface PathScopeView {
   everything?: string;
   since?: number[];
+  unrun?: number;
 }
 
 export interface PeopleList {

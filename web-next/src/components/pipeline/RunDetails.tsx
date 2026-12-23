@@ -44,14 +44,18 @@ function pathScope(s: NonNullable<PipelineSummary['path_scope']>, branch = 'the 
       const since = s.since ?? [];
       const told = since.slice(0, 5).map((n) => '#' + n);
       const more = since.length - told.length;
-      return `also count the files of ${told.join(', ')}${more > 0 ? ` and ${more} more` : ''}: no push to ${branch} passed since`;
+      if (more > 0) told.push(`${more} more`);
+      if (s.unrun) told.push(`${s.unrun} without a pipeline`);
+      return `also count the files of ${told.join(', ')}: no push to ${branch} passed since`;
     }
+    case 'none_passed':
+      return `all match: no push to ${branch} that counted all changes before it passed yet`;
     case 'too_many_pipelines':
       return `all match: no push to ${branch} passed in the last 50 pipelines`;
     case 'too_many_files':
       return `all match: over 5000 files changed since a push to ${branch} passed`;
     default:
-      return `all match: not all files changed since a push to ${branch} passed are known`;
+      return `all match: not all pushes to ${branch} since one passed, or their files, are known`;
   }
 }
 

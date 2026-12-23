@@ -57,7 +57,7 @@ func Approve(ctx context.Context, store store.Store, currentPipeline *model.Pipe
 	// must already be pending when the new workflows are persisted.
 	currentPipeline.Status = model.StatusPending
 
-	if err := LoadOpenPushes(store, currentPipeline); err != nil {
+	if err := reloadOpenPushes(store, repo, currentPipeline); err != nil {
 		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot approve a pipeline")
 		return nil, err
 	}

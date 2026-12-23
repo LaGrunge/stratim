@@ -129,10 +129,14 @@ type PathScopeView struct {
 	// Since are the numbers of the pipelines of the earlier pushes to the
 	// branch whose changed files counted, the oldest first: none passed since.
 	Since []int64 `json:"since,omitempty"`
+	// Unrun is how many pushes without a pipeline counted too: skipped by
+	// their commit message, or without a config.
+	Unrun int `json:"unrun,omitempty"`
 	// Everything is set when the filters matched whatever changed: no push
-	// passed among the last 50 pipelines (too_many_pipelines), more than 5000
-	// files changed since one did (too_many_files), or not all changed files
-	// are known (files_unknown). More may come.
+	// whose filters counted all changes before it passed yet (none_passed), or
+	// none among the last 50 pipelines (too_many_pipelines), more than 5000
+	// files changed since one did (too_many_files), or not all pushes since and
+	// their files are known (files_unknown). More may come.
 	Everything string `json:"everything,omitempty"`
 } //	@name	PathScopeView
 
@@ -399,8 +403,8 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		// a forge links the pull request of a pull request pipeline
 		v.PullRequestURL = p.ForgeURL
 	}
-	if s := p.PathScope; s != nil && (len(s.Since) > 0 || s.Everything != "") {
-		v.PathScope = &PathScopeView{Since: s.Since, Everything: string(s.Everything)}
+	if s := p.PathScope; s != nil && (len(s.Since)+len(s.Unrun) > 0 || s.Everything != "") {
+		v.PathScope = &PathScopeView{Since: s.Since, Unrun: len(s.Unrun), Everything: string(s.Everything)}
 	}
 	for _, c := range p.Checkout {
 		if c == nil {

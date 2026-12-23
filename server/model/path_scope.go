@@ -17,26 +17,32 @@ package model
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 const (
-	// MaxOpenPushes is how many pipelines a path filter looks back for the
-	// pushes to the default branch that did not pass; MaxOpenFiles how many
-	// changed files of them it is compared with. Beyond either it matches.
+	// MaxOpenPushes is how many pushes to the default branch that did not pass a
+	// path filter counts; MaxOpenFiles how many changed files of them it is
+	// compared with. Beyond either it matches.
 	MaxOpenPushes = 50
 	MaxOpenFiles  = 5000
+	// MaxUnrunPushes is how many pushes without a pipeline are kept of a repo.
+	MaxUnrunPushes = 100
 )
 
 // PathsEverything is why the path filters of a pipeline match whatever changed.
 type PathsEverything string //	@name	PathsEverything
 
 const (
-	// PathsTooManyPipelines: no push passed among the last MaxOpenPushes
-	// pipelines.
+	// PathsNonePassed: no push passed yet whose filters counted all that changed
+	// before it, as of a new branch.
+	PathsNonePassed PathsEverything = "none_passed"
+	// PathsTooManyPipelines: none among the last MaxOpenPushes.
 	PathsTooManyPipelines PathsEverything = "too_many_pipelines"
 	// PathsTooManyFiles: more than MaxOpenFiles changed since one passed.
 	PathsTooManyFiles PathsEverything = "too_many_files"
-	// PathsFilesUnknown: the changed files of a push are not all known.
+	// PathsFilesUnknown: the changed files of a push are not all known, or it is
+	// not known itself.
 	PathsFilesUnknown PathsEverything = "files_unknown"
 )
 
@@ -44,18 +50,39 @@ const (
 // compared with beside its own files: those of the pushes before it since the
 // last that passed. So one that passes tells that all before it is good too,
 // also if it ran only some of the workflows: the others match no file changed
-// since they passed.
+// since they passed. A restart has the scope of what it restarts.
 type PathScope struct {
-	// Push is the number of the pipeline of the push itself, of a restart: it
-	// has the files and the scope of that one. 0 is the pipeline itself.
-	Push int64 `json:"push,omitempty"`
-	// Since are the numbers of the earlier pushes counted, the oldest first.
+	// Before is the commit the branch was at before the push; blank if the
+	// forge does not tell it, zeros of a new branch.
+	Before string `json:"before,omitempty"`
+	// Since are the numbers of the pipelines of the earlier pushes counted, the
+	// oldest first; Unrun the ids of those without a pipeline.
 	Since []int64 `json:"since,omitempty"`
+	Unrun []int64 `json:"unrun,omitempty"`
 	// Everything is why the filters match whatever changed, if they do.
 	Everything PathsEverything `json:"everything,omitempty"`
 	// FilesUnknown: the forge did not tell all changed files of the push.
 	FilesUnknown bool `json:"files_unknown,omitempty"`
 } //	@name	PathScope
+
+// UnrunPush is a push to the default branch that no pipeline is kept of.
+type UnrunPush struct {
+	ID     int64  `xorm:"pk autoincr 'id'"`
+	RepoID int64  `xorm:"NOT NULL INDEX 'repo_id'"`
+	Branch string `xorm:"VARCHAR(500) NOT NULL DEFAULT '' 'branch'"`
+	Commit string `xorm:"VARCHAR(250) NOT NULL DEFAULT '' 'commit'"`
+	Before string `xorm:"VARCHAR(250) NOT NULL DEFAULT '' 'before_commit'"`
+	// Passed: its filters counted all that changed before it, and none matched.
+	// Else it was skipped, or had no config.
+	Passed       bool     `xorm:"NOT NULL DEFAULT false 'passed'"`
+	FilesUnknown bool     `xorm:"NOT NULL DEFAULT false 'files_unknown'"`
+	ChangedFiles []string `xorm:"LONGTEXT 'changed_files'"`
+	Message      string   `xorm:"LONGTEXT 'message'"`
+	Created      int64    `xorm:"created NOT NULL DEFAULT 0 'created'"`
+}
+
+// TableName is the table of the pushes without a pipeline.
+func (UnrunPush) TableName() string { return "unrun_pushes" }
 
 // OpenPushes are the changes of the pushes of a PathScope.
 type OpenPushes struct {
@@ -68,94 +95,170 @@ type OpenPushes struct {
 	Messages []string `json:"-"`
 }
 
-// PushOf is the number of the pipeline of the push the pipeline is of: its own,
-// or that of the one it restarts.
-func (p *Pipeline) PushOf() int64 {
-	if p.PathScope == nil {
-		return p.Number
+// push is a push of one commit to the default branch, and all that ran of it.
+type push struct {
+	number, unrun int64 // of the pipeline, or the push without one, with its files
+	before        string
+	created       int64
+	// passed: a pipeline of it did, or a restart, whose filters counted all that
+	// changed before it; scoped: it is known what is before it.
+	passed, scoped, filesUnknown bool
+}
+
+// pushesOf are the pushes of the pipelines and of those without one, by commit,
+// and in the order they came, the newest first.
+func pushesOf(pipelines []*Pipeline, unrun []*UnrunPush) (byCommit map[string]*push, newest []*push) {
+	byCommit = make(map[string]*push)
+	of := func(commit string, created int64) *push {
+		p := byCommit[commit]
+		if p == nil {
+			p = &push{created: created}
+			byCommit[commit] = p
+			newest = append(newest, p)
+		}
+		p.created = min(p.created, created)
+		return p
 	}
-	return cmp.Or(p.PathScope.Push, p.Number)
+	// the oldest pipeline of a commit is that of the push, the others restart it
+	for _, pl := range slices.Backward(pipelines) {
+		p := of(pl.Commit, pl.Created)
+		s := pl.PathScope
+		if s == nil {
+			continue // made while its filters counted its own files only
+		}
+		if !p.scoped {
+			p.scoped, p.number, p.before, p.filesUnknown = true, pl.Number, s.Before, s.FilesUnknown
+		}
+		p.passed = p.passed || pl.Status == StatusSuccess && pl.SelectedWorkflow == ""
+	}
+	for _, u := range unrun {
+		p := of(u.Commit, u.Created)
+		if !p.scoped {
+			p.scoped, p.unrun, p.before, p.filesUnknown = true, u.ID, u.Before, u.FilesUnknown
+		}
+		p.passed = p.passed || u.Passed
+	}
+	slices.SortStableFunc(newest, func(a, b *push) int {
+		// of one second, those that did not pass are not to be missed
+		return cmp.Or(cmp.Compare(b.created, a.created), cmp.Compare(asInt(a.passed), asInt(b.passed)))
+	})
+	return byCommit, newest
 }
 
-// passedWhole tells whether the pipeline passed, and ran all that was selected.
-func (p *Pipeline) passedWhole() bool {
-	return p.Status == StatusSuccess && p.SelectedWorkflow == ""
+func asInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
-// ScopePaths tells the scope of the path filters of a push, of the pipelines of
-// the pushes to its branch made before it, restarts among them, the newest
-// first: all, or the MaxOpenPushes+1 newest.
+// noCommit tells whether the commit before a push is told to be none: the zeros
+// of a new branch.
+func noCommit(commit string) bool {
+	return commit != "" && strings.Trim(commit, "0") == ""
+}
+
+// ScopePaths completes the scope of a push, given with Before and FilesUnknown,
+// of the pipelines of the pushes to its branch made before it, restarts among
+// them, the newest first: all, or the MaxOpenPushes+1 newest; and of the pushes
+// without one.
 //
-// A pipeline without a scope, made while its branch was not the default one,
-// counted its own files only: that it passed tells nothing of those before it.
-func ScopePaths(filesUnknown bool, before []*Pipeline) *PathScope {
-	scope := &PathScope{FilesUnknown: filesUnknown}
-	if filesUnknown {
-		scope.Everything = PathsFilesUnknown
+// It follows the pushes from commit to commit, each to the one the branch was at
+// before, to the last that passed. A push not known shows so: its webhook was
+// lost, its pipeline deleted, or the repo was not active.
+func ScopePaths(own PathScope, before []*Pipeline, unrun []*UnrunPush) *PathScope {
+	scope := &PathScope{Before: own.Before, FilesUnknown: own.FilesUnknown}
+	everything := func(why PathsEverything) *PathScope {
+		scope.Since, scope.Unrun, scope.Everything = nil, nil, why
 		return scope
 	}
-	// a restart that passed tells of the push it restarted, not of those since
-	var passed int64
-	for _, p := range before {
-		if p.PathScope != nil && p.passedWhole() {
-			passed = max(passed, p.PushOf())
-		}
+	if noCommit(own.Before) {
+		return everything(PathsNonePassed)
 	}
-	if len(before) > MaxOpenPushes && before[MaxOpenPushes].Number > passed {
-		scope.Everything = PathsTooManyPipelines
-		return scope
+	if own.FilesUnknown {
+		return everything(PathsFilesUnknown)
 	}
-	numbers := make(map[int64]bool, len(before))
-	for _, p := range before {
-		numbers[p.Number] = true
+	missing := PathsFilesUnknown
+	if len(before) > MaxOpenPushes {
+		missing = PathsTooManyPipelines // it may be an older one
 	}
-	for _, p := range before {
-		push := p.PushOf()
-		if push <= passed || p.PathScope == nil && p.passedWhole() {
-			continue
+	byCommit, newest := pushesOf(before, unrun)
+	seen := make(map[*push]bool)
+	at := own.Before
+	for next := 0; ; {
+		var p *push
+		switch {
+		case at != "":
+			if p = byCommit[at]; p == nil {
+				return everything(missing)
+			}
+			next = slices.Index(newest, p) + 1
+		case next < len(newest):
+			// of a forge that does not tell it
+			p = newest[next]
+			next++
+		case missing == PathsTooManyPipelines:
+			return everything(missing)
+		default:
+			return everything(PathsNonePassed)
 		}
-		if !numbers[push] {
-			push = p.Number // the push itself was deleted, its restart has its files
+		switch {
+		case p.passed:
+			slices.Sort(scope.Since)
+			slices.Sort(scope.Unrun)
+			return scope
+		case seen[p]: // the branch went back and forth
+			return everything(PathsFilesUnknown)
+		case !p.scoped || noCommit(p.before):
+			return everything(PathsNonePassed)
+		case p.filesUnknown:
+			return everything(PathsFilesUnknown)
+		case len(seen) == MaxOpenPushes:
+			return everything(PathsTooManyPipelines)
 		}
-		if !slices.Contains(scope.Since, push) {
-			scope.Since = append(scope.Since, push)
+		seen[p] = true
+		if p.number != 0 {
+			scope.Since = append(scope.Since, p.number)
+		} else {
+			scope.Unrun = append(scope.Unrun, p.unrun)
 		}
+		at = p.before
 	}
-	slices.Sort(scope.Since)
-	return scope
 }
 
 // Open are the changes of the pushes the scope counts, given with their files.
 // It sets why the filters match whatever changed, if that turns out now.
-func (s *PathScope) Open(pushes []*Pipeline) *OpenPushes {
+func (s *PathScope) Open(pushes []*Pipeline, unrun []*UnrunPush) *OpenPushes {
 	everything := func(why PathsEverything) *OpenPushes {
-		s.Since, s.Everything = nil, why
+		s.Since, s.Unrun, s.Everything = nil, nil, why
 		return &OpenPushes{Everything: true}
 	}
 	if s.Everything != "" {
 		return everything(s.Everything)
 	}
-	if len(pushes) < len(s.Since) {
+	if len(pushes) < len(s.Since) || len(unrun) < len(s.Unrun) {
 		return everything(PathsFilesUnknown) // one was deleted
 	}
 	open := &OpenPushes{}
 	files := make(map[string]struct{})
+	add := func(message string, changed []string) {
+		open.NoFiles = open.NoFiles || len(changed) == 0
+		open.Messages = append(open.Messages, message)
+		for _, f := range changed {
+			if _, ok := files[f]; !ok {
+				files[f] = struct{}{}
+				open.ChangedFiles = append(open.ChangedFiles, f)
+			}
+		}
+	}
 	for _, p := range pushes {
-		if p.PathScope != nil && p.PathScope.FilesUnknown || p.PathScope == nil && len(p.ChangedFiles) == 0 {
-			return everything(PathsFilesUnknown)
-		}
-		open.NoFiles = open.NoFiles || len(p.ChangedFiles) == 0
-		open.Messages = append(open.Messages, p.Message)
-		for _, f := range p.ChangedFiles {
-			if _, ok := files[f]; ok {
-				continue
-			}
-			files[f] = struct{}{}
-			open.ChangedFiles = append(open.ChangedFiles, f)
-			if len(files) > MaxOpenFiles {
-				return everything(PathsTooManyFiles)
-			}
-		}
+		add(p.Message, p.ChangedFiles)
+	}
+	for _, p := range unrun {
+		add(p.Message, p.ChangedFiles)
+	}
+	if len(files) > MaxOpenFiles {
+		return everything(PathsTooManyFiles)
 	}
 	return open
 }
