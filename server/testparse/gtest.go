@@ -1,0 +1,482 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package testparse
+
+import (
+	"bytes"
+	"cmp"
+	"slices"
+	"strings"
+)
+
+// GTest is the framework of GoogleTest.
+const GTest = "gtest"
+
+const (
+	// The lines of the log a message of GoogleTest is made of.
+	gtestMessageLines = 8
+	// The most bytes kept of a line that may become a message.
+	cppLineBytes = 512
+	// The most suites a program is kept the failures out of a test of, and
+	// the most programs of a ctest run told apart at once.
+	cppMaxNames = 1000
+)
+
+// cppNote is a text of a log and its line.
+type cppNote struct {
+	text string
+	line int
+	// skip tells it is why a test was skipped, not why it failed
+	skip bool
+}
+
+// gtestCase is a test of GoogleTest in a program: a ctest test, or none.
+type gtestCase struct{ program, name string }
+
+// testRuns are the runs of a test, as one result.
+type testRuns struct {
+	Result
+	program string
+	// failedAt is the line of its last failure
+	failedAt int
+}
+
+// add merges a run into those before: a test that failed, then passed, is
+// flaky.
+func (t *testRuns) add(res *Result) {
+	if res.Status == Failed {
+		t.failedAt = res.Line
+	}
+	old := t.Status
+	t.Runs += res.Runs
+	switch res.Status {
+	case Failed:
+		if old != Failed && old != Flaky {
+			t.Line, t.Message, t.MessageLine = res.Line, res.Message, res.MessageLine
+		}
+		t.Status = Failed
+	case Passed:
+		t.DurationMS = res.DurationMS
+		switch old {
+		case Failed:
+			t.Status = Flaky
+		case Skipped, Disabled:
+			t.Status, t.Line, t.Message, t.MessageLine = Passed, res.Line, "", 0
+		}
+	case Skipped:
+		if old == Disabled {
+			t.Status, t.Line, t.Message, t.MessageLine = Skipped, res.Line, res.Message, res.MessageLine
+		}
+	}
+}
+
+// testRunning is a test of GoogleTest that started.
+type testRunning struct {
+	name string
+	line int
+	// note is the first failure told of it, crash the first line of a crash
+	note, crash cppNote
+}
+
+// cppOutput is the output of a program, or of what a log has of no program
+// it names.
+type cppOutput struct {
+	// program is the ctest test it is of, reason how that one ended if the
+	// log told it before the output
+	program, reason string
+	// used tells the lines are looked at for more than results
+	used    bool
+	running []*testRunning
+	// suite is the one whose tests run, notes what failed out of a test, by
+	// suite
+	suite string
+	notes map[string]*cppNote
+	// message is the note whose lines follow, messageLines how many had
+	message      *cppNote
+	messageLines int
+	// last is the last line with text, lastLine its number; ended tells no
+	// more lines are of the tests
+	last     []byte
+	lastLine int
+	ended    bool
+	// failing is the first test that failed, failed how many did, listed
+	// whether any test told its result
+	failing cppNote
+	failed  int
+	listed  bool
+}
+
+const (
+	gtestRun      = "[ RUN      ] "
+	gtestOK       = "[       OK ] "
+	gtestFailed   = "[  FAILED  ] "
+	gtestSkipped  = "[  SKIPPED ] "
+	gtestDisabled = "[ DISABLED ] "
+	gtestPassed   = "[  PASSED  ] "
+	gtestSuite    = "[----------] "
+	gtestAll      = "[==========] "
+)
+
+// gtestMark finds the mark GoogleTest starts a line with, after what the
+// test printed without its end too: its index, -1 if there is none.
+func gtestMark(text []byte) int {
+	for from := 0; ; {
+		i := bytes.IndexByte(text[from:], '[')
+		if i < 0 {
+			return -1
+		}
+		from += i
+		if len(text)-from < len(gtestRun) {
+			return -1
+		}
+		if text[from+len(gtestRun)-2] == ']' {
+			switch string(text[from : from+len(gtestRun)]) {
+			case gtestRun, gtestOK, gtestFailed, gtestSkipped, gtestDisabled, gtestPassed, gtestSuite, gtestAll:
+				return from
+			}
+		}
+		from++
+	}
+}
+
+// gtestLine reads a line of the output o.
+func (p *cppTests) gtestLine(o *cppOutput, n int, text []byte) {
+	if i := gtestMark(text); i >= 0 {
+		start := len(bytes.TrimLeft(text[:i], " \t")) == 0
+		if p.gtestMarked(o, n, string(text[i:i+len(gtestRun)]), string(text[i+len(gtestRun):]), start) {
+			return
+		}
+	}
+	if o.message != nil {
+		if o.messageLines++; !o.message.add(text) || o.messageLines == gtestMessageLines {
+			o.message = nil
+		}
+	}
+	if where, skip, ok := gtestPlace(text); ok {
+		o.note(cppNote{text: where, line: n, skip: skip})
+		return
+	}
+	if !o.used || o.ended {
+		return
+	}
+	trimmed := bytes.TrimSpace(text)
+	if len(trimmed) == 0 {
+		return
+	}
+	if o.program == "" && bytes.HasPrefix(trimmed, []byte("+ ")) {
+		o.ended = true // the next command of the step
+		return
+	}
+	if len(o.running) > 0 {
+		if r := o.running[len(o.running)-1]; r.crash.line == 0 && isCrash(trimmed) {
+			r.crash = cppNote{text: string(trimmed[:min(len(trimmed), cppLineBytes)]), line: n}
+		}
+	}
+	o.last, o.lastLine = append(o.last[:0], trimmed[:min(len(trimmed), cppLineBytes)]...), n
+}
+
+// gtestPlace reads the first line of a failure, or of a skip,
+// "/src/rows.cpp:12: Failure": the file and its line, none if unknown.
+func gtestPlace(text []byte) (where string, skip, ok bool) {
+	at, ok := bytes.CutSuffix(text, []byte(": Failure"))
+	if !ok {
+		if at, ok = bytes.CutSuffix(text, []byte(": Skipped")); !ok {
+			return "", false, false
+		}
+		skip = true
+	}
+	if bytes.HasSuffix(at, []byte("unknown file")) {
+		return "", skip, true
+	}
+	colon := bytes.LastIndexByte(at, ':')
+	if colon <= 0 || colon == len(at)-1 {
+		return "", false, false
+	}
+	for _, c := range at[colon+1:] {
+		if c < '0' || c > '9' {
+			return "", false, false
+		}
+	}
+	at = at[bytes.LastIndexAny(at[:colon], `/\`)+1:]
+	return string(at[max(0, len(at)-cppLineBytes):]) + ":", skip, true
+}
+
+// add adds a line to the message, false if it is over.
+func (c *cppNote) add(text []byte) bool {
+	text = bytes.TrimSpace(text)
+	if len(text) == 0 || len(c.text) > MaxMessage {
+		return false
+	}
+	switch {
+	case c.text == "":
+	case strings.HasSuffix(c.text, ":"):
+		c.text += " "
+	default:
+		c.text += ", "
+	}
+	c.text += string(text[:min(len(text), cppLineBytes)])
+	return true
+}
+
+// message is what a result keeps of the note.
+func (c *cppNote) message() string {
+	return clip(strings.TrimSuffix(c.text, ":"))
+}
+
+// note keeps a failure for the test that runs, or for the suite: the first
+// one, before any skip.
+func (o *cppOutput) note(note cppNote) {
+	o.message, o.messageLines = nil, 0
+	if len(o.running) > 0 {
+		r := o.running[len(o.running)-1]
+		if r.note.line == 0 || (r.note.skip && !note.skip) {
+			r.note = note
+			o.message = &r.note
+		}
+		return
+	}
+	old := o.notes[o.suite]
+	if old == nil {
+		if len(o.notes) == cppMaxNames {
+			return
+		}
+		old = &cppNote{}
+		if o.notes == nil {
+			o.notes = make(map[string]*cppNote)
+		}
+		o.notes[o.suite] = old
+	} else if !old.skip || note.skip {
+		return
+	}
+	*old = note
+	o.message = old
+}
+
+// cppCrashMarks are what runtimes, sanitizers and shells print of a crash.
+var cppCrashMarks = [][]byte{
+	[]byte("Sanitizer: "),
+	[]byte(": runtime error: "),
+	[]byte("Segmentation fault"),
+	[]byte("terminate called "),
+	[]byte("stack smashing detected"),
+	[]byte("Assertion `"),
+	[]byte("Aborted"),
+}
+
+func isCrash(text []byte) bool {
+	return slices.ContainsFunc(cppCrashMarks, func(m []byte) bool { return bytes.Contains(text, m) })
+}
+
+// gtestMarked reads a line of GoogleTest, rest what follows its mark; start
+// tells the mark starts the line. It is false if the line only quotes one.
+func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start bool) bool {
+	switch mark {
+	case gtestRun:
+		if !strings.Contains(rest, ".") || rest[0] == ' ' || (!start && !isGTestName(rest)) {
+			return false
+		}
+		o.used, o.ended, o.listed, o.message = true, false, true, nil
+		if i := o.find(rest); i >= 0 && o.running[i].name == rest {
+			p.crashed(o, i) // it runs again: that run told no result
+		}
+		o.running = append(o.running, &testRunning{name: rest, line: n})
+		return true
+	case gtestOK:
+		return p.gtestResult(o, n, Passed, rest, start)
+	case gtestFailed:
+		if suite, _, ok := strings.Cut(rest, ": SetUpTest"); ok && start && strings.Contains(rest, " or TearDownTest") {
+			p.suiteFailed(o, n, suite)
+			return true
+		}
+		return p.gtestResult(o, n, Failed, rest, start)
+	case gtestSkipped:
+		return p.gtestResult(o, n, Skipped, rest, start)
+	}
+	if !start {
+		return false
+	}
+	o.used, o.message = true, nil
+	switch mark {
+	case gtestDisabled:
+		if isGTestName(rest) {
+			p.keepGTest(o, &Result{Name: rest, Status: Disabled, Line: n})
+		}
+	case gtestPassed:
+		count, _, _ := strings.Cut(rest, " ")
+		p.gtests.claimed += count64(count)
+	case gtestSuite:
+		if _, suite, ok := strings.Cut(rest, " from "); ok && !strings.HasSuffix(rest, " total)") {
+			o.suite, _, _ = strings.Cut(suite, ",")
+		}
+	}
+	return true
+}
+
+// isGTestName tells a name of a test as GoogleTest makes them, "Suite.Test",
+// "Prefix/Suite.Test/0": of a type or a parameter named by the tests it may
+// have other bytes.
+func isGTestName(s string) bool {
+	return strings.Contains(s, ".") && !strings.ContainsFunc(s, func(r rune) bool {
+		return r != '_' && r != '/' && r != '.' && (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
+	})
+}
+
+// find is the index of the test that runs the text starts with the name of,
+// -1 if none does.
+func (o *cppOutput) find(text string) int {
+	for i, r := range slices.Backward(o.running) {
+		rest, ok := strings.CutPrefix(text, r.name)
+		if ok && (rest == "" || rest[0] == ' ' || rest[0] == ',') {
+			return i
+		}
+	}
+	return -1
+}
+
+// gtestResult reads the result of a test: of one that runs, or, as
+// --gtest_brief prints them, of one the log did not tell the start of. The
+// tests that failed or were skipped are listed again at the end.
+func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, start bool) bool {
+	res := &Result{Name: rest, Status: status, Runs: 1, Line: n}
+	timed := false
+	if i := strings.LastIndex(rest, " ("); i >= 0 {
+		if ms, ok := strings.CutSuffix(rest[i+2:], " ms)"); ok {
+			res.Name, res.DurationMS, timed = rest[:i], count64(ms), true
+		}
+	}
+	note := o.notes[o.suite]
+	if i := o.find(rest); i >= 0 {
+		r := o.running[i]
+		res.Name = r.name
+		o.running = slices.Delete(o.running, i, i+1)
+		if note = &r.note; note.line == 0 && len(o.running) > 0 {
+			// of programs that write at once: told after the start of another
+			last := o.running[len(o.running)-1]
+			moved := last.note
+			note, last.note = &moved, cppNote{}
+		}
+	} else {
+		if !start {
+			return false
+		}
+		for _, param := range []string{", where TypeParam = ", ", where GetParam() = "} {
+			res.Name, _, _ = strings.Cut(res.Name, param)
+		}
+		if !strings.Contains(res.Name, ".") || res.Name[0] == ' ' {
+			return !timed && o.used // the head of a list
+		}
+		if !timed && (!isGTestName(res.Name) || p.gtests.runs[gtestCase{o.program, res.Name}] != nil) {
+			return true // listed again
+		}
+		delete(o.notes, o.suite)
+	}
+	o.used, o.message = true, nil
+	if status != Passed {
+		res.DurationMS = 0
+		if note != nil && note.skip == (status == Skipped) {
+			res.Message, res.MessageLine = note.message(), note.line
+		}
+	}
+	if status == Skipped {
+		res.Runs = 0
+	}
+	p.keepGTest(o, res)
+	return true
+}
+
+// suiteFailed keeps a suite that failed out of its tests, which may all have
+// passed, as its filter: "Suite.*".
+func (p *cppTests) suiteFailed(o *cppOutput, n int, suite string) {
+	o.used, o.message = true, nil
+	res := &Result{Name: suite + ".*", Status: Failed, Runs: 1, Line: n, Message: "set up or tear down of the suite failed"}
+	note := o.notes[suite]
+	if note == nil {
+		note = o.notes[""]
+	}
+	if note != nil && !note.skip {
+		res.Message, res.MessageLine = note.message(), note.line
+	}
+	delete(o.notes, suite)
+	p.keepGTest(o, res)
+}
+
+// crashed keeps the test that runs, at i, as failed: its program ended, or
+// ran it again, without its result.
+func (p *cppTests) crashed(o *cppOutput, i int) {
+	r := o.running[i]
+	o.running = slices.Delete(o.running, i, i+1)
+	res := &Result{Name: r.name, Status: Failed, Runs: 1, Line: r.line}
+	note := r.note
+	if note.line == 0 || note.skip {
+		note = r.crash
+	}
+	if note.line == 0 && o.lastLine > r.line {
+		note = cppNote{text: string(o.last), line: o.lastLine}
+	}
+	how := cmp.Or(o.reason, "did not end")
+	res.Message, res.MessageLine = clip(how), note.line
+	if note.line != 0 {
+		res.Message = clip(how + ": " + note.message())
+	}
+	p.keepGTest(o, res)
+}
+
+func (p *cppTests) keepGTest(o *cppOutput, res *Result) {
+	if res.Status == Failed {
+		if o.failed++; o.failed == 1 {
+			o.failing = cppNote{text: res.Name, line: res.Line}
+		}
+	}
+	o.listed = true
+	if res.Status == Passed {
+		p.gtests.passed++
+	}
+	p.gtests.add(gtestCase{o.program, res.Name}, res)
+}
+
+// gtestReport is the parser of GoogleTest: the lines are read by that of
+// ctest, which runs its programs.
+type gtestReport struct{ *cppTests }
+
+func (gtestReport) Line(int, []byte) {}
+
+// Report has each test once: of one that several programs of a ctest run
+// have, one that failed is not made good by another.
+func (r gtestReport) Report() *Report {
+	r.end()
+	p := &r.gtests
+	merged := testSet{truncated: p.truncated}
+	rank := []Status{Disabled, Skipped, Passed, Flaky, Failed}
+	for _, t := range p.order {
+		t = &testRuns{Result: t.Result, program: t.program, failedAt: t.failedAt}
+		if t.Status == Failed && r.passedAt[t.program] > t.failedAt {
+			// ctest ran the program again, and prints no output of one that passed
+			t.Status = Flaky
+			t.Runs++
+		}
+		old := merged.runs[gtestCase{name: t.Name}]
+		if old == nil {
+			merged.put(gtestCase{name: t.Name}, t)
+			continue
+		}
+		runs := old.Runs + t.Runs
+		if slices.Index(rank, t.Status) > slices.Index(rank, old.Status) {
+			*old = *t
+		}
+		old.Runs = runs
+	}
+	unlisted := p.claimed > p.passed || (r.outputOfFailed && r.silent)
+	return merged.report(GTest, unlisted)
+}

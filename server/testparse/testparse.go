@@ -74,7 +74,7 @@ type Result struct {
 
 // Report is what a framework printed of its tests.
 type Report struct {
-	// Framework names it: "mtr", "gotest".
+	// Framework names it: "mtr", "gotest", "gtest", "ctest".
 	Framework string
 	// Results are the tests in the order their first result came.
 	Results []Result
@@ -95,15 +95,6 @@ type Parser interface {
 	Report() *Report
 }
 
-// frameworks are the parsers known, by framework.
-var frameworks = []struct {
-	name string
-	make func() Parser
-}{
-	{"mtr", func() Parser { return newMTR() }},
-	{GoTest, func() Parser { return newGoTest() }},
-}
-
 // Reader feeds the lines of one log to every parser.
 type Reader struct {
 	parsers []Parser
@@ -111,11 +102,8 @@ type Reader struct {
 
 // NewReader is a Reader of a log, with a parser of each framework.
 func NewReader() *Reader {
-	r := &Reader{}
-	for _, f := range frameworks {
-		r.parsers = append(r.parsers, f.make())
-	}
-	return r
+	cpp := newCppTests()
+	return &Reader{parsers: []Parser{newMTR(), newGoTest(), gtestReport{cpp}, cpp}}
 }
 
 // Line takes the next line of the log.

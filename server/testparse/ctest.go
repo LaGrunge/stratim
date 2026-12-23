@@ -1,0 +1,460 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package testparse
+
+import (
+	"bytes"
+	"cmp"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// CTest is the framework of ctest.
+const CTest = "ctest"
+
+// ctestResult is a line of a test that ended:
+// " 3/12 Test  #3: name ........***Failed    0.05 sec"; one of a test run
+// again has no count.
+var ctestResult = regexp.MustCompile(`^\s*(?:\d+/\d+\s+)?(?:Test|MemCheck)\s+#(\d+): (.+)$`)
+
+// ctestEnd is what follows the name: dots, *** unless it passed, how it
+// ended and the time, which is on the next line after a regular expression
+// that has a line break.
+var ctestEnd = regexp.MustCompile(`^ \.{2,}(\*\*\*|\s+)(.*?)(?:\s+(\d+\.\d+) sec.*)?$`)
+
+// ctestDots ends a name the log did not tell before.
+var ctestDots = regexp.MustCompile(` \.{3,}(?:\*\*\*|\s)`)
+
+// ctestListed is a line of the list of the tests that failed:
+// "	  3 - unit_foo (SEGFAULT)", then its labels.
+var ctestListed = regexp.MustCompile(`^\s*(\d+) - (.+) \(([\w /-]+)\)(?:\s{2,}.*)?$`)
+
+// ctestTotals is the line a run of ctest ends with.
+var ctestTotals = regexp.MustCompile(`^\s*\d+% tests passed, (\d+) tests? failed out of (\d+)`)
+
+// maxCTestDigits are the most digits of the number of a test.
+const maxCTestDigits = 6
+
+// testSet are tests and their runs, by key.
+type testSet struct {
+	runs      map[gtestCase]*testRuns
+	order     []*testRuns
+	truncated bool
+	// passed are the runs that passed, claimed those the totals tell
+	passed, claimed int64
+}
+
+func (s *testSet) add(key gtestCase, res *Result) {
+	t := s.runs[key]
+	if t == nil {
+		kept := *res
+		kept.Name = goName(res.Name)
+		if t = (&testRuns{Result: kept, program: key.program}); res.Status == Failed {
+			t.failedAt = res.Line
+		}
+		s.put(key, t)
+		return
+	}
+	t.add(res)
+}
+
+func (s *testSet) put(key gtestCase, t *testRuns) {
+	if t.Name == "" {
+		return // of bytes no name is kept with
+	}
+	if len(s.order) >= room(t.Status == Failed) {
+		s.truncated = true
+		return
+	}
+	if s.runs == nil {
+		s.runs = make(map[gtestCase]*testRuns)
+	}
+	s.runs[key] = t
+	s.order = append(s.order, t)
+}
+
+func (s *testSet) report(framework string, unlisted bool) *Report {
+	if len(s.order) == 0 && !unlisted {
+		return nil
+	}
+	rep := &Report{Framework: framework, Results: make([]Result, len(s.order)), Truncated: s.truncated, PassedUnlisted: unlisted}
+	for i, t := range s.order {
+		rep.Results[i] = t.Result
+	}
+	slices.SortStableFunc(rep.Results, func(a, b Result) int { return cmp.Compare(a.Line, b.Line) })
+	return rep
+}
+
+// cppTests reads the output of ctest and of programs of GoogleTest, those
+// ctest runs and others: with -V ctest puts the number of a test before each
+// line of its output, else it prints the output of one, if at all, after its
+// result. The programs of a log without numbers may write at once.
+type cppTests struct {
+	gtests, ctests testSet
+	// output is that of no number, numbered by the number of the test
+	output   *cppOutput
+	numbered map[int]*cppOutput
+	// ctest tells a run of ctest goes on, started its tests not ended, by
+	// number
+	ctest   bool
+	started map[int]*cppNote
+	// ended is the result of ctest whose output may follow, endedListed tells
+	// GoogleTest's came before it
+	ended       *Result
+	endedListed bool
+	// passedAt is, by test of ctest, the line its last run that passed
+	// started at
+	passedAt map[string]int
+	// failedList tells the lines are of the list of tests that failed,
+	// listed that one of it had no result
+	failedList, listed bool
+	// silent tells a test of ctest passed without output, outputOfFailed that
+	// GoogleTest's of one that failed came after its result
+	silent, outputOfFailed bool
+}
+
+func newCppTests() *cppTests {
+	return &cppTests{
+		output: &cppOutput{}, numbered: make(map[int]*cppOutput), started: make(map[int]*cppNote),
+		passedAt: make(map[string]int),
+	}
+}
+
+func (p *cppTests) Line(n int, text []byte) {
+	text = text[stampLen(text):]
+	if len(text) == 0 {
+		p.output.message = nil
+		return
+	}
+	if number, rest, ok := ctestNumber(text); ok {
+		o := p.numbered[number]
+		if o == nil && gtestMark(rest) >= 0 && len(p.numbered) < cppMaxNames {
+			o = &cppOutput{}
+			p.numbered[number] = o
+		}
+		if o != nil {
+			p.gtestLine(o, n, rest)
+			return
+		}
+	}
+	if !p.ctestLine(n, text) {
+		p.gtestLine(p.output, n, text)
+	}
+}
+
+// ctestNumber cuts the number -V puts before the output of a test: "3: ".
+func ctestNumber(text []byte) (number int, rest []byte, ok bool) {
+	i := 0
+	for i < len(text) && i <= maxCTestDigits && text[i] >= '0' && text[i] <= '9' {
+		number = number*10 + int(text[i]-'0')
+		i++
+	}
+	if i == 0 || i > maxCTestDigits || i == len(text) || text[i] != ':' {
+		return 0, nil, false
+	}
+	if i++; i == len(text) {
+		return number, nil, true
+	}
+	if text[i] != ' ' {
+		return 0, nil, false
+	}
+	return number, text[i+1:], true
+}
+
+// ctestLine reads a line of ctest itself, false if it is none.
+func (p *cppTests) ctestLine(n int, text []byte) bool {
+	line := bytes.TrimLeft(text, " \t")
+	if len(line) == 0 {
+		return false
+	}
+	switch c := line[0]; {
+	case c == 'S':
+		rest, ok := bytes.CutPrefix(line, []byte("Start "))
+		if !ok || !p.ctest {
+			return false
+		}
+		number, name, ok := bytes.Cut(bytes.TrimLeft(rest, " "), []byte(": "))
+		k, err := strconv.Atoi(string(number))
+		if !ok || err != nil || len(name) == 0 {
+			return false
+		}
+		p.endOutput()
+		p.unended(k)
+		p.started[k] = &cppNote{text: string(name), line: n}
+		p.numbered[k] = &cppOutput{program: string(name), used: true}
+		return true
+	case c == 'T' && bytes.HasPrefix(line, []byte("Test project ")):
+		p.endOutput()
+		p.ctest = true
+		return true
+	case c == 'T' && bytes.HasPrefix(line, []byte("The following tests ")):
+		p.endOutput()
+		p.failedList = bytes.HasSuffix(line, []byte(" FAILED:"))
+		return true
+	case (c == 'T' || c == 'M' || isDigit(c)) && bytes.Contains(line, []byte(" #")):
+		if m := ctestResult.FindSubmatch(text); m != nil {
+			return p.ctestEnded(n, string(m[1]), string(m[2]))
+		}
+	}
+	if !isDigit(line[0]) {
+		return false
+	}
+	if p.failedList {
+		if m := ctestListed.FindSubmatch(text); m != nil {
+			name := string(m[2])
+			if p.ctests.runs[gtestCase{name: name}] == nil {
+				p.listed = true
+				p.ctests.add(gtestCase{name: name}, &Result{Name: name, Status: Failed, Runs: 1, Line: n, Message: clip(string(m[3]))})
+			}
+			return true
+		}
+		p.failedList = false
+	}
+	if bytes.Contains(line, []byte("% tests passed, ")) {
+		if m := ctestTotals.FindSubmatch(text); m != nil {
+			p.endOutput()
+			p.ctest = false
+			p.ctests.claimed += count64(string(m[2])) - count64(string(m[1]))
+			return true
+		}
+	}
+	return false
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// ctestEnded reads the result of the test of the number, rest from its name
+// on.
+func (p *cppTests) ctestEnded(n int, number, rest string) bool {
+	k, err := strconv.Atoi(number)
+	if err != nil {
+		return false
+	}
+	var name string
+	start := p.started[k]
+	if start != nil && strings.HasPrefix(rest, start.text+" .") {
+		name = start.text
+	} else if at := ctestDots.FindStringIndex(rest); at != nil {
+		name, start = rest[:at[0]], nil
+	} else {
+		return false
+	}
+	m := ctestEnd.FindStringSubmatch(rest[len(name):])
+	if m == nil || name == "" {
+		return false
+	}
+	how := strings.Join(strings.Fields(m[2]), " ")
+	res := &Result{Name: name, Runs: 1, Line: n}
+	switch {
+	case m[1] != "***" && how == "Passed":
+		res.Status, res.DurationMS = Passed, seconds(m[3])
+	case how == "Skipped":
+		res.Status, res.Runs = Skipped, 0
+	case how == "Not Run (Disabled)":
+		res.Status, res.Runs = Disabled, 0
+	default:
+		res.Status, res.Message = Failed, how
+	}
+
+	before := p.output
+	p.endOutput()
+	p.ctest = true
+	delete(p.started, k)
+	o := p.numbered[k]
+	delete(p.numbered, k)
+	if o == nil {
+		o = &cppOutput{program: name, used: true}
+	}
+	o.reason = how
+	if res.Status == Passed {
+		o.reason = ""
+		p.ctests.passed++
+		p.passedAt[name] = n
+		if start != nil {
+			p.passedAt[name] = start.line
+		}
+		p.silent = p.silent || !o.listed
+	} else if how == "Not Run" && o.lastLine == 0 && before.program == "" {
+		// why is told before the result
+		o.last, o.lastLine = before.last, before.lastLine
+	}
+	p.crashedAll(o)
+	p.output, p.ended, p.endedListed = o, res, o.listed
+	return true
+}
+
+// crashedAll keeps the tests of the output that run as failed.
+func (p *cppTests) crashedAll(o *cppOutput) {
+	for len(o.running) > 0 {
+		p.crashed(o, 0)
+	}
+}
+
+// endOutput ends the output of no number: the result of ctest before it has
+// all of its.
+func (p *cppTests) endOutput() {
+	o, res := p.output, p.ended
+	p.outputOfFailed = p.outputOfFailed || (res != nil && o.listed && !p.endedListed)
+	p.crashedAll(o)
+	p.output, p.ended = &cppOutput{used: p.ctest}, nil
+	if res == nil {
+		return
+	}
+	p.keepCTest(o, res)
+}
+
+// keepCTest keeps a result of ctest, with what its output tells of it.
+func (p *cppTests) keepCTest(o *cppOutput, res *Result) {
+	if res.Status == Failed || res.Status == Skipped {
+		note := cppNote{text: string(o.last), line: o.lastLine}
+		if res.Status == Failed && o.failed > 0 {
+			note = o.failing
+			note.text += more(o.failed - 1)
+		}
+		if note.line > 0 {
+			res.MessageLine = note.line
+			if res.Message != "" {
+				note.text = res.Message + ": " + note.text
+			}
+			res.Message = note.text
+		}
+		res.Message = clip(res.Message)
+	}
+	p.ctests.add(gtestCase{name: res.Name}, res)
+}
+
+func more(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return " and " + strconv.Itoa(n) + " more"
+}
+
+// unended keeps the test of the number as failed if it started and did not
+// end.
+func (p *cppTests) unended(k int) {
+	start := p.started[k]
+	if start == nil {
+		return
+	}
+	o := p.numbered[k]
+	delete(p.started, k)
+	delete(p.numbered, k)
+	if o == nil {
+		o = &cppOutput{}
+	}
+	p.crashedAll(o)
+	p.keepCTest(o, &Result{Name: start.text, Status: Failed, Runs: 1, Line: start.line, Message: "did not end"})
+}
+
+// end ends what goes on as the log ends.
+func (p *cppTests) end() {
+	p.endOutput()
+	for _, k := range sortedKeys(p.started) {
+		p.unended(k)
+	}
+	for _, k := range sortedKeys(p.numbered) {
+		p.crashedAll(p.numbered[k])
+	}
+}
+
+func (p *cppTests) Report() *Report {
+	p.end()
+	return p.ctests.report(CTest, p.listed || p.ctests.claimed > p.ctests.passed)
+}
+
+func sortedKeys[V any](m map[int]V) []int {
+	keys := make([]int, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// count64 is the number s tells, 0 if none.
+func count64(s string) int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// seconds are the milliseconds of "0.05".
+func seconds(s string) int64 {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0
+	}
+	return int64(f*1000 + 0.5)
+}
+
+// stampLen is the length of the time a line starts with, 0 if it starts with
+// none: "2026-12-24T10:00:00.123Z ", "[10:00:00] ", "Dec 24 10:00:00 ".
+func stampLen(text []byte) int {
+	if len(text) < len("10:00:00 ") || (text[0] != '[' && !isDigit(text[0]) && (text[0] < 'A' || text[0] > 'S')) {
+		return 0
+	}
+	i := bytes.IndexByte(text[:min(len(text), len("[2026-12-24T10:0"))], ':') - 2
+	if i < 0 || len(text) < i+len("10:00:00 ") {
+		return 0
+	}
+	for j, c := range []byte("00:00:00") {
+		if got := text[i+j]; (c == ':') != (got == ':') || (c == '0' && !isDigit(got)) {
+			return 0
+		}
+	}
+	date := text[:i]
+	if len(date) > 0 && date[0] == '[' {
+		date = date[1:]
+	}
+	if len(date) > 0 && !isDate(string(date[:len(date)-1])) {
+		return 0
+	}
+	i += len("00:00:00")
+	if text[i] == '.' || text[i] == ',' {
+		for i++; i < len(text) && isDigit(text[i]); i++ {
+		}
+	}
+	for i < len(text) && (text[i] == 'Z' || text[i] == '+' || text[i] == '-' || text[i] == ':' || isDigit(text[i])) {
+		i++
+	}
+	if i < len(text) && text[i] == ']' {
+		i++
+	}
+	if i == len(text) || text[i] != ' ' {
+		return 0
+	}
+	return i + 1
+}
+
+// isDate tells "2026-12-24", "2026/12/24" and "Dec 24".
+func isDate(s string) bool {
+	digits, letters := 0, 0
+	for i := range len(s) {
+		switch c := s[i]; {
+		case isDigit(c):
+			digits++
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+			letters++
+		case c != '-' && c != '/' && c != ' ':
+			return false
+		}
+	}
+	return (len(s) == len("2026-12-24") && digits == 8) || (len(s) == len("Dec 24") && letters == 3 && digits > 0)
+}

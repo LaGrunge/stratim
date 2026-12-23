@@ -1,0 +1,134 @@
+Test project /build
+      Start  1: disc:Rows.Passes
+      Start  2: disc:Rows.Fails
+      Start  3: disc:Rows.Throws
+ 1/33 Test  #1: disc:Rows.Passes .............................   Passed    0.02 sec
+      Start  4: disc:Rows.Skips
+ 2/33 Test  #2: disc:Rows.Fails ..............................***Failed    0.00 sec
+      Start  5: disc:Rows.SkipsSilently
+ 3/33 Test  #3: disc:Rows.Throws .............................***Failed    0.00 sec
+      Start  6: disc:Rows.Later
+ 4/33 Test  #6: disc:Rows.Later ..............................***Not Run (Disabled)   0.00 sec
+      Start  7: disc:Rows.PrintsWithoutEnd
+ 5/33 Test  #4: disc:Rows.Skips ..............................***Skipped   0.00 sec
+      Start  8: disc:Rows.PrintsWithoutEndFails
+ 6/33 Test  #5: disc:Rows.SkipsSilently ......................***Skipped   0.00 sec
+      Start  9: disc:Rows.FailedOnce
+ 7/33 Test  #7: disc:Rows.PrintsWithoutEnd ...................   Passed    0.00 sec
+      Start 10: disc:Rows.Sleeps
+ 8/33 Test  #8: disc:Rows.PrintsWithoutEndFails ..............***Failed    0.00 sec
+      Start 11: disc:Typed.Wide<int>
+ 9/33 Test  #9: disc:Rows.FailedOnce .........................***Failed    0.00 sec
+      Start 12: disc:Typed.Wide<long>
+10/33 Test #11: disc:Typed.Wide<int> .........................   Passed    0.00 sec
+      Start 13: disc:Typed.Wide<char>
+11/33 Test #10: disc:Rows.Sleeps .............................   Passed    0.05 sec
+12/33 Test #12: disc:Typed.Wide<long> ........................   Passed    0.05 sec
+      Start 14: disc:Whole.One
+13/33 Test #14: disc:Whole.One ...............................***Not Run (Disabled)   0.00 sec
+      Start 15: disc:SetUpFails.One
+14/33 Test #13: disc:Typed.Wide<char> ........................***Failed    0.01 sec
+      Start 16: disc:Numbers/Param.Even/2
+      Start 17: disc:Numbers/Param.Even/3
+15/33 Test #15: disc:SetUpFails.One ..........................***Skipped   0.00 sec
+      Start 18: disc:Numbers/Param.Even/4
+16/33 Test #16: disc:Numbers/Param.Even/2 ....................   Passed    0.00 sec
+      Start 19: disc:Named/Param.Even/n2  # GetParam() = 2
+17/33 Test #17: disc:Numbers/Param.Even/3 ....................***Failed    0.00 sec
+      Start 20: disc:Named/Param.Even/n5  # GetParam() = 5
+18/33 Test #18: disc:Numbers/Param.Even/4 ....................   Passed    0.00 sec
+      Start 21: disc:S/Str.Empty/"a (1 ms)"
+19/33 Test #19: disc:Named/Param.Even/n2  # GetParam() = 2 ...   Passed    0.02 sec
+20/33 Test #20: disc:Named/Param.Even/n5  # GetParam() = 5 ...***Failed    0.02 sec
+      Start 22: disc:S/Str.Empty/"b, where x\nnew"
+      Start 23: rows_all
+21/33 Test #21: disc:S/Str.Empty/"a (1 ms)" ..................***Failed    0.00 sec
+      Start 24: crash_all
+22/33 Test #22: disc:S/Str.Empty/"b, where x\nnew" ...........***Failed    0.01 sec
+      Start 25: plain test with spaces
+23/33 Test #25: plain test with spaces .......................   Passed    0.00 sec
+      Start 26: plain_fails
+24/33 Test #24: crash_all ....................................***Exception: SegFault  0.00 sec
+      Start 27: plain_sleeps
+25/33 Test #26: plain_fails ..................................***Failed    0.00 sec
+      Start 28: plain_skips
+26/33 Test #28: plain_skips ..................................***Skipped   0.00 sec
+      Start 29: plain_disabled
+27/33 Test #29: plain_disabled ...............................***Not Run (Disabled)   0.00 sec
+28/33 Test #23: rows_all .....................................***Failed    0.05 sec
+      Start 30: no_binary
+Could not find executable /nonexistent/binary
+Looked in the following places:
+/nonexistent/binary
+/nonexistent/binary
+/nonexistent/Release/binary
+/nonexistent/Release/binary
+/nonexistent/Debug/binary
+/nonexistent/Debug/binary
+/nonexistent/MinSizeRel/binary
+/nonexistent/MinSizeRel/binary
+/nonexistent/RelWithDebInfo/binary
+/nonexistent/RelWithDebInfo/binary
+/nonexistent/Deployment/binary
+/nonexistent/Deployment/binary
+/nonexistent/Development/binary
+/nonexistent/Development/binary
+nonexistent/binary
+nonexistent/binary
+nonexistent/Release/binary
+nonexistent/Release/binary
+nonexistent/Debug/binary
+nonexistent/Debug/binary
+nonexistent/MinSizeRel/binary
+nonexistent/MinSizeRel/binary
+nonexistent/RelWithDebInfo/binary
+nonexistent/RelWithDebInfo/binary
+nonexistent/Deployment/binary
+nonexistent/Deployment/binary
+nonexistent/Development/binary
+nonexistent/Development/binary
+Unable to find executable: /nonexistent/binary
+29/33 Test #30: no_binary ....................................***Not Run   0.00 sec
+      Start 31: will_fail
+      Start 32: bad_regex
+30/33 Test #31: will_fail ....................................***Failed    0.02 sec
+      Start 33: flaky
+31/33 Test #32: bad_regex ....................................***Failed  Required regular expression not found. Regex=[never printed
+]  0.00 sec
+32/33 Test #33: flaky ........................................***Failed    0.00 sec
+33/33 Test #27: plain_sleeps .................................***Timeout   1.01 sec
+
+43% tests passed, 17 tests failed out of 30
+
+Total Test time (real) =   1.16 sec
+
+The following tests did not run:
+	  4 - disc:Rows.Skips (Skipped)
+	  5 - disc:Rows.SkipsSilently (Skipped)
+	  6 - disc:Rows.Later (Disabled)
+	 14 - disc:Whole.One (Disabled)
+	 15 - disc:SetUpFails.One (Skipped)
+	 28 - plain_skips (Skipped)
+	 29 - plain_disabled (Disabled)
+
+The following tests FAILED:
+	  2 - disc:Rows.Fails (Failed)
+	  3 - disc:Rows.Throws (Failed)
+	  8 - disc:Rows.PrintsWithoutEndFails (Failed)
+	  9 - disc:Rows.FailedOnce (Failed)
+	 13 - disc:Typed.Wide<char> (Failed)
+	 17 - disc:Numbers/Param.Even/3 (Failed)
+	 20 - disc:Named/Param.Even/n5  # GetParam() = 5 (Failed)
+	 21 - disc:S/Str.Empty/"a (1 ms)" (Failed)
+	 22 - disc:S/Str.Empty/"b, where x\nnew" (Failed)
+	 23 - rows_all (Failed)
+	 24 - crash_all (SEGFAULT)
+	 26 - plain_fails (Failed)
+	 27 - plain_sleeps (Timeout)
+	 30 - no_binary (Not Run)
+	 31 - will_fail (Failed)
+	 32 - bad_regex (Failed)
+	 33 - flaky (Failed)
+Errors while running CTest
+Output from these tests are in: /build/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.
