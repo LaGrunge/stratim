@@ -316,6 +316,31 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit` answers 400.
 
+`GET /api/v2/repos/state` tells how repositories are, each in a few words and numbers, for a client that shows many at once. `repo` selects them, by id or full name, 50 at most, in the order given; without it they are the user's, as above, the first 50.
+
+```json
+{
+  "items": [
+    {
+      "repo": "owner/name",
+      "repo_id": 7,
+      "state": "red",
+      "main": "green",
+      "main_running": true,
+      "crons_red": 0,
+      "crons_missed": 1,
+      "pulls_open": 23,
+      "pulls_red": 4
+    }
+  ],
+  "event_id": 5120
+}
+```
+
+`main` is `green` or `red` as the last run of the default branch that ended so, also while a newer one runs, which `main_running` tells; `none` without one. `crons_red` counts the enabled crons that are red, `crons_missed` those whose last run [could not start](./45-cron.md#when-a-cron-cannot-start). `state` is `red` when any of the three is, else as `main`. [Default branches and crons](#default-branches-and-crons) tells which and why.
+
+`pulls_open` counts the open pull requests, `pulls_red` those of them whose newest pipeline on their head failed: the `total` and `fix_ci` of [their list](#pull-requests). Both are absent while the pull requests are not known, and `errors` tells why, with the codes of that list. The answer has an `ETag` and an `event_id`, and comes from what the server keeps after each event: no forge is asked.
+
 ## Pull requests
 
 `GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. Of GitHub it also tells who reviews them, the open threads, and whether they merge.
@@ -531,7 +556,7 @@ The answer is as that of the `GET`. A setting there is not, or a value it cannot
 
 ## Default branches and crons
 
-`GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its enabled crons, with their last 30 runs. `repo` selects the repositories as for pull requests.
+`GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its crons, with their last 30 runs. `repo` selects the repositories as for pull requests.
 
 ```json
 {
@@ -598,7 +623,9 @@ The answer is as that of the `GET`. A setting there is not, or a value it cannot
 
 A cron whose last run could not start has `missed`, until one starts: `at`, when it was due, `code` and `text`, why, and `retry_at` while it is still tried again. Its runs are those before. [When a cron cannot start](./45-cron.md#when-a-cron-cannot-start) has the codes; more may come.
 
-The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. A restart is as old as the run it restarts, only newer than that one: an old push restarted after a later one is still an old push, whatever its restart ends with; `runs` have it there too. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
+A cron that is off has `disabled`: its `state` is `none`, whatever its last run ended with, it has no `next_at`, and its runs are those it had. A client that counts the crons that run leaves it out.
+
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `waiting_since` is there while the newest run waits for an agent, none of its workflows started yet: since when, which is when it was made or approved. A restart is as old as the run it restarts, only newer than that one: an old push restarted after a later one is still an old push, whatever its restart ends with; `runs` have it there too. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the crons with `missed`, then the running ones, those that are off last; else by repository, the branch before its crons.
 
 A red row has a `break`, judged as a run of it ends and kept: the forge is not asked, nor a log read. The default branch and every cron have their own, several crons of one branch too.
 

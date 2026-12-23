@@ -40,6 +40,8 @@ type HeadMissed struct {
 
 func newHeadMissed(repo *model.Repo, c *model.Cron, now time.Time) *HeadMissed {
 	switch {
+	case !c.Enabled:
+		return nil
 	case repo.IsActive && c.NextExec > 0 && now.Sub(time.Unix(c.NextExec, 0)) > cronLate:
 		return &HeadMissed{At: TimeAt(c.NextExec), Code: string(model.CronMissedLate), Text: model.CronMissedLate.Text()}
 	case c.MissedAt == 0:

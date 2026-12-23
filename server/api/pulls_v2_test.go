@@ -738,11 +738,13 @@ func TestHeadsV2(t *testing.T) {
 
 	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}))
 	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@daily", Enabled: false}))
+	off := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "off", Branch: "main", Commit: "a1", Status: fail}, wf{"build", fail})
 	nightly := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main", Commit: "a4", Status: ok}, wf{"build", ok})
 
 	list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
-	require.Len(t, list.Items, 2, "the branch and the enabled cron")
+	require.Len(t, list.Items, 3, "the branch and the crons")
 	branch, cron := list.Items[0], list.Items[1]
+	assert.False(t, cron.Disabled)
 
 	assert.Equal(t, view.HeadBranch, branch.Kind)
 	assert.Equal(t, "main", branch.Name)
@@ -774,6 +776,36 @@ func TestHeadsV2(t *testing.T) {
 	assert.Equal(t, []view.StepView{}, cron.FailedSteps)
 	assert.Equal(t, &view.HeadCommit{SHA: "a4", Author: branch.Commit.Author, Title: "push a4"}, branch.Commit)
 	assert.Nil(t, branch.Break, "not judged yet")
+
+	disabled := list.Items[2]
+	assert.Equal(t, []any{"off", true, view.HeadNone, off.ID}, []any{disabled.Name, disabled.Disabled, disabled.State, disabled.Runs[0].ID}, "neither red nor gone")
+	assert.Nil(t, disabled.RedSince)
+	assert.Nil(t, disabled.Missed)
+	assert.Empty(t, disabled.FailedSteps)
+	assert.Zero(t, disabled.FailedStepsTotal)
+}
+
+// TestHeadsV2Waiting: the newest run of a row tells since when it waits for an
+// agent: since it was made, or approved.
+func TestHeadsV2Waiting(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	run := func(status model.StatusValue, reviewed int64) (*model.Pipeline, view.HeadView) {
+		p := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "c", Status: status, Reviewed: reviewed}, wf{"build", status})
+		list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
+		require.Len(t, list.Items, 1)
+		return p, list.Items[0]
+	}
+	p, row := run(model.StatusPending, 0)
+	assert.Equal(t, []string{view.HeadRunning, view.TimeAt(p.Created)}, []string{row.State, row.WaitingSince})
+	approved := time.Now().Unix() + 600
+	_, row = run(model.StatusPending, approved)
+	assert.Equal(t, view.TimeAt(approved), row.WaitingSince)
+	for _, status := range []model.StatusValue{model.StatusBlocked, model.StatusRunning, model.StatusSuccess} {
+		_, row = run(status, 0)
+		assert.Empty(t, row.WaitingSince, status)
+	}
 }
 
 // TestHeadsV2Break: the red rows tell how they are broken, the default branch and
@@ -957,6 +989,13 @@ func TestHeadsV2CronScheduleForPushers(t *testing.T) {
 	pusher := cronOf(userAuth(t, env.user))
 	assert.Equal(t, "@daily", pusher.Schedule, "one who may push")
 	assert.Equal(t, view.TimeAt(2000), pusher.NextAt)
+
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@weekly", NextExec: 2000}))
+	off := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items[1]
+	assert.Equal(t, []string{"off", "@weekly", ""}, []string{off.Name, off.Schedule, off.NextAt}, "one that is off has no next run")
+	crons, err := env.store.CronList(env.mine, &model.ListOptionsWithAll{All: true})
+	require.NoError(t, err)
+	require.NoError(t, env.store.CronDelete(env.mine, crons[slices.IndexFunc(crons, func(c *model.Cron) bool { return c.Name == "off" })].ID))
 
 	readBot := env.createBot(t, BotTokenRequest{Name: "reader", Scopes: []model.BotScope{model.BotScopeRead}})
 	assert.Empty(t, cronOf(botAuth(readBot.Token)).Schedule, "a bot token without the restart scope")

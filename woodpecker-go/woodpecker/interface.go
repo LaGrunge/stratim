@@ -121,6 +121,10 @@ type Client interface {
 	// runs, from API v2.
 	Heads(opt HeadsOptions) (*HeadList, error)
 
+	// RepoStates tells whether repos are green and how many of their pull
+	// requests are open and red, from API v2.
+	RepoStates(opt RepoStatesOptions) (*RepoStateList, error)
+
 	// People lists who takes part in the pull requests of repos, from API v2.
 	People(opt PeopleOptions) (*PeopleList, error)
 

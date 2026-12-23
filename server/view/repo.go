@@ -136,6 +136,11 @@ func readableRepos(a *Access, limit int) ([]*model.Repo, error) {
 // scopeRepos are the repos of refs the user may read, each once; with no
 // refs, their readable repos, MaxRepos of them at most.
 func scopeRepos(a *Access, refs []string) ([]*model.Repo, error) {
+	return scopeReposOf(a, refs, MaxRepos)
+}
+
+// scopeReposOf is scopeRepos with a limit of its own.
+func scopeReposOf(a *Access, refs []string, limit int) ([]*model.Repo, error) {
 	var unique []string
 	for _, ref := range refs {
 		if ref != "" && !slices.Contains(unique, ref) {
@@ -143,10 +148,10 @@ func scopeRepos(a *Access, refs []string) ([]*model.Repo, error) {
 		}
 	}
 	if len(unique) == 0 {
-		return readableRepos(a, MaxRepos)
+		return readableRepos(a, limit)
 	}
-	if len(unique) > MaxRepos {
-		return nil, InvalidError("repo: want %d repos at most", MaxRepos)
+	if len(unique) > limit {
+		return nil, InvalidError("repo: want %d repos at most", limit)
 	}
 	byID, order, err := resolveRepos(unique, a.FindRepo)
 	if err != nil {
