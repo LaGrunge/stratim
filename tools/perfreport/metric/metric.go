@@ -46,10 +46,14 @@ type Metric struct {
 	Spread     *Spread `json:"spread,omitempty"`
 	BaseSpread *Spread `json:"base_spread,omitempty"`
 	// AsMain excuses a measure over its budget whose base is over it too, or
-	// unknown: where the speed of the machine varies, as CI agents', the
-	// budget fails only what main keeps within it, and Regressed the rest.
+	// has none, or which is over it by no more than NoiseOverBudget and no
+	// slower than its base but by noise.
 	AsMain bool `json:"as_main,omitempty"`
 }
+
+// NoiseOverBudget is how far over its budget noise may take a measure whose
+// base stands just within it.
+const NoiseOverBudget = 1.1
 
 // OverBudget tells whether the measure is over its budget.
 func (m Metric) OverBudget() bool { return m.Budget > 0 && m.Value > m.Budget }
@@ -63,7 +67,10 @@ func (m Metric) Regressed() bool {
 // Excused tells whether the measure is over its budget as main is, or as
 // main may be, and AsMain lets it.
 func (m Metric) Excused() bool {
-	return m.AsMain && m.OverBudget() && (m.Base == nil || *m.Base > m.Budget)
+	if !m.AsMain || !m.OverBudget() {
+		return false
+	}
+	return m.Base == nil || *m.Base > m.Budget || (!m.Significant && m.Value <= m.Budget*NoiseOverBudget)
 }
 
 // Failed tells whether the measure fails the build.

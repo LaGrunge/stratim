@@ -130,8 +130,9 @@ func TestUI(t *testing.T) {
 }
 
 // TestUIAsMain: with -as-main a measure over its budget as main is (the
-// CI agent slow that run) passes, told so; over it where main is within it
-// fails, and so does a regression past main, over budget or not.
+// CI agent slow that run) passes, told so, and so does one over it by a
+// little noise; over it where main is within it fails, and so does a
+// regression past main, over budget or not.
 func TestUIAsMain(t *testing.T) {
 	dir := t.TempDir()
 	write := func(side string, values ...string) {
@@ -162,6 +163,17 @@ func TestUIAsMain(t *testing.T) {
 	m, err = run([]string{"120", "121", "119", "122", "120"}, []string{"135", "136", "134", "137", "135"})
 	require.ErrorIs(t, err, errFailed, "main within the budget, the pull request over it")
 	assert.False(t, m.Excused())
+
+	near := []string{"119", "137", "127", "124", "133"}
+	m, err = run(near, []string{"128", "141", "135", "122", "138"})
+	require.NoError(t, err, "main just within the budget, the pull request over it by noise")
+	assert.False(t, m.Significant)
+	assert.True(t, m.Excused())
+	assert.Equal(t, "over budget by noise", verdict(m))
+
+	m, err = run(near, []string{"110", "190", "150", "125", "170"})
+	require.ErrorIs(t, err, errFailed, "noise, but far over the budget")
+	assert.False(t, m.Significant)
 
 	m, err = run(slow, []string{"230", "235", "228", "240", "232"})
 	require.ErrorIs(t, err, errFailed, "a third slower than a slow main")
