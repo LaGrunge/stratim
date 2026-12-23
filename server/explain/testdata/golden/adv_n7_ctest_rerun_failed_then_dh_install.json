@@ -1,0 +1,51 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "dh_install",
+      "title": "dh_install: error: missing files, aborting",
+      "line": 30,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 28,
+          "text": "   dh_install -O--buildsystem=cmake"
+        },
+        {
+          "n": 29,
+          "text": "dh_install: warning: mariadb-plugin-engine missing files: usr/lib/mysql/plugin/ha_engine.so"
+        },
+        {
+          "n": 30,
+          "text": "dh_install: error: missing files, aborting"
+        }
+      ]
+    },
+    {
+      "kind": "debhelper",
+      "title": "dh_install: error: missing files, aborting",
+      "line": 30,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 28,
+          "text": "   dh_install -O--buildsystem=cmake"
+        },
+        {
+          "n": 29,
+          "text": "dh_install: warning: mariadb-plugin-engine missing files: usr/lib/mysql/plugin/ha_engine.so"
+        },
+        {
+          "n": 30,
+          "text": "dh_install: error: missing files, aborting"
+        }
+      ]
+    }
+  ],
+  "line_count": 30,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

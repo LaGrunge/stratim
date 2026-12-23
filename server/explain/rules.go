@@ -559,6 +559,7 @@ func gtest(in *Input) *Cause {
 	// a ctest run that ended with all tests passed, e.g. repeated until they
 	// did, makes the failures before it none
 	from := lastIndex(in, func(s string) bool { return strings.Contains(s, "% tests passed, 0 tests failed out of ") }) + 1
+	flaky := in.flaky(testparse.GTest)
 	var names []string
 	first := -1
 	for i := from; i < len(in.Lines); i++ {
@@ -573,6 +574,9 @@ func gtest(in *Input) *Cause {
 		}
 		name := strings.TrimSuffix(fields[0], ",")
 		if name == "" || (name[0] >= '0' && name[0] <= '9') { // "2 tests, listed below:"
+			continue
+		}
+		if flaky[name] {
 			continue
 		}
 		if !slices.Contains(names, name) {
@@ -658,10 +662,37 @@ func crash(in *Input) *Cause {
 
 // ctestFailedTest is a line of the list of ctest's failed tests:
 // "	  3 - unit_foo (Failed)".
-var ctestFailedTest = regexp.MustCompile(`^\s*(\d+) - (\S+) \(([^()]+)\)`)
+var ctestFailedTest = regexp.MustCompile(`^\s*(\d+) - (.+) \(([^()]+)\)`)
+
+const ctestFailedList = "The following tests FAILED:"
+
+type ctestFailure struct{ number, name, status string }
+
+// ctestFailures are the tests of the list at header and its lines, without
+// those that passed when run again, which passedLater tells there are.
+func ctestFailures(in *Input, header int) (failed []ctestFailure, list []Line, passedLater bool) {
+	flaky := in.flaky(testparse.CTest)
+	list = []Line{in.Lines[header]}
+	for _, l := range in.Lines[header+1:] {
+		var m []string
+		if strings.Contains(l.Text, " - ") {
+			m = ctestFailedTest.FindStringSubmatch(l.Text)
+		}
+		if m == nil {
+			break
+		}
+		if flaky[m[2]] {
+			passedLater = true
+			continue
+		}
+		failed = append(failed, ctestFailure{m[1], m[2], m[3]})
+		list = append(list, l)
+	}
+	return failed, list, passedLater
+}
 
 func ctest(in *Input) *Cause {
-	header := in.find(0, containsAny("The following tests FAILED:"))
+	header := in.find(0, containsAny(ctestFailedList))
 	if header < 0 {
 		i := in.find(0, containsAny("Errors while running CTest", "No tests were found!!!"))
 		if i < 0 {
@@ -674,19 +705,13 @@ func ctest(in *Input) *Cause {
 			Excerpt:    in.span(i, linesBefore, linesAfter),
 		}
 	}
-	type failedTest struct{ number, name, status string }
-	var failed []failedTest
-	list := []Line{in.Lines[header]}
-	for i := header + 1; i < len(in.Lines); i++ {
-		var m []string
-		if strings.Contains(in.Lines[i].Text, " - ") {
-			m = ctestFailedTest.FindStringSubmatch(in.Lines[i].Text)
+	failed, list, passedLater := ctestFailures(in, header)
+	for len(failed) == 0 && passedLater {
+		// a run after it passed them all: the list of one that failed too
+		if header = in.find(header+1, containsAny(ctestFailedList)); header < 0 {
+			return nil
 		}
-		if m == nil {
-			break
-		}
-		failed = append(failed, failedTest{m[1], m[2], m[3]})
-		list = append(list, in.Lines[i])
+		failed, list, passedLater = ctestFailures(in, header)
 	}
 	if len(failed) == 0 {
 		return &Cause{Title: "ctest: tests failed", Line: in.Lines[header].N, Confidence: Medium, Excerpt: list}

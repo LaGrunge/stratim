@@ -1,0 +1,32 @@
+# want: dh_install
+---
++ ctest --test-dir build --output-on-failure || ctest --test-dir build --rerun-failed --output-on-failure
+Test project /build/builddir
+    Start 1: unit_mem_buffer
+1/2 Test #1: unit_mem_buffer ..................***Failed    0.02 sec
+[ RUN      ] MemBuffer.Compaction
+/src/tests/mem_buffer_test.cpp:88: Failure
+Expected equality of these values:
+  got
+    2
+[  FAILED  ] MemBuffer.Compaction (3 ms)
+    Start 2: unit_key_tuple
+2/2 Test #2: unit_key_tuple ...................***Failed    0.02 sec
+no server yet
+
+0% tests passed, 2 tests failed out of 2
+
+The following tests FAILED:
+	  1 - unit_mem_buffer (Failed)
+	  2 - unit_key_tuple (Failed)
+Errors while running CTest
+Test project /build/builddir
+    Start 1: unit_mem_buffer
+1/2 Test #1: unit_mem_buffer ..................   Passed    0.02 sec
+    Start 2: unit_key_tuple
+2/2 Test #2: unit_key_tuple ...................   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 2
+   dh_install -O--buildsystem=cmake
+dh_install: warning: mariadb-plugin-engine missing files: usr/lib/mysql/plugin/ha_engine.so
+dh_install: error: missing files, aborting

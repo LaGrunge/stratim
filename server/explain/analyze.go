@@ -147,6 +147,15 @@ func Analyze(ctx context.Context, in *Input) ([]Cause, error) {
 		}
 	}
 	if len(causes) == 0 {
+		// GoogleTest that repeats its tests fails if one failed once
+		all := *in
+		all.Tests = nil
+		if c := gtest(&all); c != nil {
+			c.Kind = testparse.GTest
+			causes = append(causes, finish(c))
+		}
+	}
+	if len(causes) == 0 {
 		causes = append(causes, finish(generic(in)))
 	}
 	return causes, nil
