@@ -18,6 +18,7 @@
 // "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them. CI runs them
 // in the perf workflow only, which looks at the measures and not at what a test
 // expects: what is not timed has its place in another file.
+// cspell:ignore goran petk
 import { test, expect, type Page } from '@playwright/test';
 import { GATE_AT_4X, markAt, report } from './budget';
 
@@ -439,8 +440,8 @@ test.describe('Team of 25 people with 600 pull requests', () => {
       );
     const [views, opens]: number[][] = [[], []];
     for (let i = 0; i < 3; i++) {
-      opens!.push(await to('[data-person="cato-ruud"] .xp', '.team .it.open .dt'));
-      await to('[data-person="cato-ruud"] .xp', '.team .tbl:not(:has(.dt))');
+      opens!.push(await to('[data-person="goran-petk"] .xp', '.team .it.open .dt'));
+      await to('[data-person="goran-petk"] .xp', '.team .tbl:not(:has(.dt))');
       views!.push(await to('.phd [role="radio"]:not([aria-checked="true"])', '.team .map'));
       views!.push(await to('.phd [role="radio"]:not([aria-checked="true"])', '.team .tbl'));
     }

@@ -14,6 +14,7 @@
 
 // Team against the fixture server: the two views and the address, a person
 // opened, the keys, what is not known, changes that move nobody, and a phone.
+// cspell:ignore arai dagny elin hohenfels kavya maximiliane oberstein oskar ruud tomasz yuki
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
