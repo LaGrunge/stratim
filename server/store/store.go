@@ -505,9 +505,18 @@ type PullStore interface {
 	// the numbers, by pull request in the order the forge told them.
 	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
 	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
-	// pull requests of the repo into it, whether they merge is unknown since. It
-	// counts them.
+	// pull requests of the repo into it, whether they merge is unknown since,
+	// what was known of it held: what they wait for stays. It counts them.
 	PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error)
+	// PullsFlipping gives the open pull requests that wait for something else
+	// at now though nothing changed (FlipAt), the longest due first, limit at
+	// most: their repos, numbers and nothing else.
+	PullsFlipping(now int64, limit int) ([]*model.Pull, error)
+	// PullOrphans counts the open pull requests nobody will move, by why.
+	PullOrphans() (map[model.PullOrphan]int64, error)
+	// PullMainBroken tells whether the default branch of the repo is broken,
+	// as model.MainBreak has it: the MainOwner of the rows is told by it.
+	PullMainBroken(repo *model.Repo) (bool, error)
 	// PullDelete deletes the row, unless its forge told of it anew since it was
 	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)

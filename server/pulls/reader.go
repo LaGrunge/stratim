@@ -24,6 +24,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -156,12 +157,20 @@ type Reader struct {
 	// as they are
 	hookLink string
 	now      func() time.Time
+
+	mu sync.Mutex
+	// ended are the repos whose default branch had a run end, to be judged; kick
+	// tells there is one
+	ended map[int64]bool
+	kick  chan struct{}
 }
 
-// New makes a Reader that writes with writer.
+// New makes a Reader that writes with writer, which learns from it whose forges
+// tell of reviews.
 func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer *Writer) *Reader {
-	return &Reader{
+	s := &Reader{
 		store: st, forgeOf: forgeOf, writer: writer, now: time.Now,
+		ended: make(map[int64]bool), kick: make(chan struct{}, 1),
 		reads: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "woodpecker",
 			Name:      "pull_reads_total",
@@ -173,6 +182,10 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 			Help:      "Reads of the reviews of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
 		}, []string{"outcome"}),
 	}
+	if writer != nil {
+		writer.tellsReviews = s.tellsReviews
+	}
+	return s
 }
 
 type payload struct {
@@ -200,8 +213,9 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 	})
 }
 
-// Run queues the reads of the repos due, until ctx ends. The CI a server that
-// stopped did not write is first.
+// Run queues the reads of the repos due, and writes what the pull requests wait
+// for as time passes, until ctx ends. What a server that stopped did not write is
+// first.
 func (s *Reader) Run(ctx context.Context) {
 	s.refoldAll(ctx)
 	tick := time.NewTicker(sweepEvery)
@@ -209,10 +223,13 @@ func (s *Reader) Run(ctx context.Context) {
 	for {
 		s.sweep()
 		s.sweepReviews()
+		s.flip()
+		s.judgeEnded()
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-s.kick:
 		}
 	}
 }

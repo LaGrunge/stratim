@@ -1,0 +1,98 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+import (
+	"slices"
+	"strings"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+// PullTurnView is what an open pull request waits for: nothing of another, nor
+// before that is first told.
+type PullTurnView struct {
+	// Group is what it waits for, each in one: main_red, draft_red, ready_red,
+	// ci_blocked, no_ci, draft_green, draft_no_ci, dormant, dnm, pending,
+	// retarget, conflicts, ci_only, approved_behind, approved_merge,
+	// approved_blocked, awaiting_author, no_reviewer, reviewers_silent,
+	// awaiting_review or waiting. More may come.
+	Group string `json:"group,omitempty"`
+	// MoverRole is who has the move: author, reviewer, admin (who may approve
+	// pipelines), main_owner (who is to repair the default branch), or none
+	// when it passes by itself or is parked.
+	MoverRole string `json:"mover_role,omitempty"`
+	// Movers are the logins of those who have the move: none of admin and none,
+	// nor when Orphan is told.
+	Movers []string `json:"movers,omitempty"`
+	// WaitingSince is since when it waits for that.
+	WaitingSince string `json:"waiting_since,omitempty"`
+	// Also are the other obstacles: open_threads, conflicts, behind, stale (the
+	// last pipeline ran on an older head), no_reviewer, base_gone, dormant.
+	Also []string `json:"also,omitempty"`
+	// Orphan is why nobody will ever move it: no_author, bot_author,
+	// no_main_owner, no_reviewer or parked.
+	Orphan string `json:"orphan,omitempty"`
+	// Unanswered are those whose word the author has yet to answer, the one who
+	// waits the longest first: reviewers, and who only has a question.
+	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
+}
+
+// PullUnanswered is somebody who waits for an answer of the author.
+type PullUnanswered struct {
+	Login  string `json:"login"`
+	Avatar string `json:"avatar,omitempty"`
+	// Since is when they said the first word not answered.
+	Since string `json:"since"`
+} //	@name	PullUnanswered
+
+func newPullTurnView(pr *model.Pull) PullTurnView {
+	if pr.State != model.PullOpen {
+		return PullTurnView{}
+	}
+	v := PullTurnView{
+		Group: string(pr.Group), MoverRole: string(pr.MoverRole), Movers: pr.Movers,
+		WaitingSince: TimeAt(pr.WaitingSince), Orphan: string(pr.Orphan),
+	}
+	for _, tag := range pr.Also {
+		v.Also = append(v.Also, string(tag))
+	}
+	for _, r := range unanswered(pr) {
+		v.Unanswered = append(v.Unanswered, PullUnanswered{Login: r.Login, Avatar: r.Avatar, Since: TimeAt(r.UnansweredSince)})
+	}
+	return v
+}
+
+// unanswered are the reviewers whose word waits for the author, the longest
+// waiting first.
+func unanswered(pr *model.Pull) []model.PullReviewer {
+	var waiting []model.PullReviewer
+	for _, r := range pr.Reviewers {
+		if r.UnansweredSince != 0 && r.Login != "" && !strings.EqualFold(r.Login, pr.Author) {
+			waiting = append(waiting, r)
+		}
+	}
+	slices.SortStableFunc(waiting, func(a, b model.PullReviewer) int { return int(a.UnansweredSince - b.UnansweredSince) })
+	return waiting
+}
+
+// concerns tells whether an open pull request is of the person with the login:
+// theirs, theirs to move, or one they owe a review or await an answer in.
+func concerns(pr *model.Pull, login string) bool {
+	is := func(other string) bool { return strings.EqualFold(login, other) }
+	return is(pr.Author) || slices.ContainsFunc(pr.Movers, is) ||
+		slices.ContainsFunc(pr.Tasks, func(t model.PullTask) bool { return is(t.Login) }) ||
+		slices.ContainsFunc(unanswered(pr), func(r model.PullReviewer) bool { return is(r.Login) })
+}

@@ -277,20 +277,20 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	// the rows of the Actions page, read again after events, and the pull
 	// requests kept in the store: no request asks a forge
 	server.Config.Services.Board = view.NewBoard(server.Config.Services.Events, s)
-	pullWriter := pulls.NewWriter(s, server.Config.Services.Events, server.Config.Services.Board.Changed)
-	// the watchdog after the hub: a step.started comes before its step.stalled;
-	// the CI of a pull request before it: the event is told of a row that has it
-	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, taskQueue, pubsub,
-		scheduler.WithPipelineObserver(pulls.NewHeadObserver(pullWriter)),
-		scheduler.WithPipelineObserver(server.Config.Services.Events),
-		scheduler.WithPipelineObserver(server.Config.Services.Durations),
-		scheduler.WithPipelineObserver(server.Config.Services.Stalls))
 	server.Config.Services.Manager, err = services.NewManager(c, s, setup.Forge)
 	if err != nil {
 		return fmt.Errorf("could not setup service manager: %w", err)
 	}
+	server.Config.Services.Pulls = pulls.New(s, server.Config.Services.Manager.ForgeFromRepo,
+		pulls.NewWriter(s, server.Config.Services.Events, server.Config.Services.Board.Changed))
+	// the watchdog after the hub: a step.started comes before its step.stalled;
+	// the CI of a pull request before it: the event is told of a row that has it
+	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, taskQueue, pubsub,
+		scheduler.WithPipelineObserver(pulls.NewHeadObserver(server.Config.Services.Pulls)),
+		scheduler.WithPipelineObserver(server.Config.Services.Events),
+		scheduler.WithPipelineObserver(server.Config.Services.Durations),
+		scheduler.WithPipelineObserver(server.Config.Services.Stalls))
 	server.Config.Services.Board.Start(ctx)
-	server.Config.Services.Pulls = pulls.New(s, server.Config.Services.Manager.ForgeFromRepo, pullWriter)
 	statusPolicy := forgestatus.DefaultPolicy
 	statusPolicy.ResendSince = c.Duration("forge-status-resend-since")
 	statusPolicy.ResendMax = c.Int("forge-status-resend-max")

@@ -29,8 +29,10 @@ import (
 //	@Description	The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps
 //	@Description	them, read from their forges in the background, each with the newest pipeline on its head commit and
 //	@Description	the bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the
-//	@Description	longest waiting first. author keeps those of one forge login, number those with one of the numbers; the
-//	@Description	counts are of all. A repo whose pull
+//	@Description	longest waiting first. Of each it is told what it waits for and since when, and who has the move (group,
+//	@Description	waiting_since, mover_role, movers), as judged when it, its review or its CI last changed. author keeps those
+//	@Description	of one forge login, person those a login has to do with: the author, who has the move, owes a review or
+//	@Description	awaits an answer. number keeps those with one of the numbers; the counts are of all. A repo whose pull
 //	@Description	requests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of
 //	@Description	a list that did not change, 304: synced_at alone does not change it.
 //	@Router			/v2/pulls [get]
@@ -44,10 +46,11 @@ import (
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
 //	@Param			author			query	string	false	"the forge login of an author"
+//	@Param			person			query	string	false	"the forge login of who is the author, has the move, owes a review or awaits an answer"
 //	@Param			number			query	string	false	"the numbers of the pull requests to list, 100 at most; may repeat or be separated by commas"
 func PullsV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		query := view.PullQuery{Repos: queryList(c, "repo"), Author: c.Query("author")}
+		query := view.PullQuery{Repos: queryList(c, "repo"), Author: c.Query("author"), Person: c.Query("person")}
 		for _, s := range queryList(c, "number") {
 			number, err := strconv.ParseInt(s, 10, 64)
 			if err != nil || number <= 0 {

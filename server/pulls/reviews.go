@@ -90,6 +90,9 @@ func (s *Reader) UpdateHooks(link string) { s.hookLink = link }
 
 // tellsReviews tells whether the forge of the repo tells of reviews.
 func (s *Reader) tellsReviews(repo *model.Repo) bool {
+	if s.forgeOf == nil {
+		return false
+	}
 	f, err := s.forgeOf(repo)
 	if err != nil {
 		return false // the reads of the repo tell
@@ -177,6 +180,13 @@ func (s *Reader) toReview(repoID int64) (open, ended []*model.Pull, err error) {
 func reviewChanged(row *model.Pull) bool {
 	return row.ReviewAskedAt != 0 && row.ReviewAskedAt >= row.ReviewReadAt ||
 		row.State == model.PullOpen && (row.ReviewOf == 0 || row.ForgeUpdatedAt > row.ReviewOf)
+}
+
+// ReviewReadsAreStale tells whether at now the reads of the reviews of a repo, or
+// of which of its pull requests merge, do not succeed for StaleAfter: then that
+// is of all of them, not of one the forge does not tell of.
+func ReviewReadsAreStale(sync *model.PullReviewSync, now time.Time) bool {
+	return sync != nil && sync.Asks != 0 && (sync.ErrorAt != 0 && IsStale(sync.ErrorAt, now) || IsStale(sync.MergesAt, now))
 }
 
 // ReviewsAreStale tells whether at now the review of an open pull request of a
@@ -630,20 +640,24 @@ func (r *reviewing) untold(number int64, why error) error {
 	return err
 }
 
-// unmerged tells whether one was pushed to and it is not known since whether it
-// merges.
+// unmerged tells whether one was pushed to, or its CI passed, and it is not known
+// since whether it merges.
 func (r *reviewing) unmerged(rows []*model.Pull) bool {
 	return slices.ContainsFunc(rows, func(row *model.Pull) bool { return !r.mergeDue(row).IsZero() })
 }
 
 // mergeDue is when to ask whether the row merges, of one pushed to not long
-// ago; zero for the others.
+// ago, or whose CI passed not long ago while it was blocked; zero for the others.
 func (r *reviewing) mergeDue(row *model.Pull) time.Time {
-	if row.MergeResetAt == 0 {
+	since := row.MergeResetAt
+	if since == 0 && blockedThoughGreen(row) {
+		since = row.HeadFinishedAt
+	}
+	if since == 0 {
 		return time.Time{}
 	}
 	for _, after := range mergeRetries {
-		if at := time.Unix(row.MergeResetAt, 0).Add(after); time.Unix(r.sync.MergesAt, 0).Before(at) {
+		if at := time.Unix(since, 0).Add(after); time.Unix(r.sync.MergesAt, 0).Before(at) {
 			return at
 		}
 	}

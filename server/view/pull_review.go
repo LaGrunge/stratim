@@ -49,6 +49,9 @@ type PullReviewView struct {
 	// BehindSince is since when it has to have the newest commits of its base to
 	// be merged, told as ConflictSince is.
 	BehindSince string `json:"behind_since,omitempty"`
+	// ReviewsStale: what is told here is as it was a while ago, though it changed
+	// or may have.
+	ReviewsStale bool `json:"reviews_stale,omitempty"`
 }
 
 // PullReviewer is a reviewer of a pull request.
@@ -64,6 +67,12 @@ type PullReviewer struct {
 	State string `json:"state,omitempty"`
 	// ReviewedAt is when they gave it.
 	ReviewedAt string `json:"reviewed_at,omitempty"`
+	// Task is what they owe while it is open: review, their first, or re_review,
+	// another; none when they owe none. It is told also while the move is
+	// another's.
+	Task string `json:"task,omitempty"`
+	// TaskSince is since when they owe it.
+	TaskSince string `json:"task_since,omitempty"`
 } //	@name	PullReviewer
 
 // reviewerOrder is the order of the reviewers by their verdicts.
@@ -89,9 +98,13 @@ func newPullReviewView(pr *model.Pull) PullReviewView {
 		if !r.Requested && r.State == "" {
 			continue // only has a question
 		}
-		v.Reviewers = append(v.Reviewers, PullReviewer{
+		reviewer := PullReviewer{
 			Login: r.Login, Avatar: r.Avatar, Team: r.Team, Requested: r.Requested, State: string(r.State), ReviewedAt: TimeAt(r.StateAt),
-		})
+		}
+		if i := slices.IndexFunc(pr.Tasks, func(t model.PullTask) bool { return t.Login == r.Login }); i >= 0 && pr.State == model.PullOpen {
+			reviewer.Task, reviewer.TaskSince = string(pr.Tasks[i].Kind), TimeAt(pr.Tasks[i].Since)
+		}
+		v.Reviewers = append(v.Reviewers, reviewer)
 	}
 	slices.SortStableFunc(v.Reviewers, func(a, b PullReviewer) int {
 		if a.Team != b.Team {

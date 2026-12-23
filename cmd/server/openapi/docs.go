@@ -6371,7 +6371,7 @@ const docTemplate = `{
         },
         "/v2/pulls": {
             "get": {
-                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. author keeps those of one forge login, number those with one of the numbers; the\ncounts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
+                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. Of each it is told what it waits for and since when, and who has the move (group,\nwaiting_since, mover_role, movers), as judged when it, its review or its CI last changed. author keeps those\nof one forge login, person those a login has to do with: the author, who has the move, owes a review or\nawaits an answer. number keeps those with one of the numbers; the counts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
                 "produces": [
                     "application/json"
                 ],
@@ -6398,6 +6398,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "the forge login of an author",
                         "name": "author",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the forge login of who is the author, has the move, owes a review or awaits an answer",
+                        "name": "person",
                         "in": "query"
                     },
                     {
@@ -8070,6 +8076,10 @@ const docTemplate = `{
                     "description": "ExitCode is set on the end of a step that started.",
                     "type": "integer"
                 },
+                "group": {
+                    "description": "Group is what an open pull request waits for after pr.updated, MoverRole\nwho has the move, as /api/v2/pulls tells them; the values are open.",
+                    "type": "string"
+                },
                 "id": {
                     "description": "ID is the event's id, the same as the stream's; the ids of one server\ngrow by one across all repos.",
                     "type": "integer"
@@ -8077,6 +8087,9 @@ const docTemplate = `{
                 "ignored": {
                     "description": "Ignored marks a failed step whose failure does not fail its workflow.",
                     "type": "boolean"
+                },
+                "mover_role": {
+                    "type": "string"
                 },
                 "pipeline_id": {
                     "description": "PipelineID is 0 on pr.updated.",
@@ -10525,14 +10538,44 @@ const docTemplate = `{
                     "description": "State is their verdict: approved, changes_requested, commented or\ndismissed; none before they gave one.",
                     "type": "string"
                 },
+                "task": {
+                    "description": "Task is what they owe while it is open: review, their first, or re_review,\nanother; none when they owe none. It is told also while the move is\nanother's.",
+                    "type": "string"
+                },
+                "task_since": {
+                    "description": "TaskSince is since when they owe it.",
+                    "type": "string"
+                },
                 "team": {
                     "type": "boolean"
+                }
+            }
+        },
+        "PullUnanswered": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string"
+                },
+                "login": {
+                    "type": "string"
+                },
+                "since": {
+                    "description": "Since is when they said the first word not answered.",
+                    "type": "string"
                 }
             }
         },
         "PullView": {
             "type": "object",
             "properties": {
+                "also": {
+                    "description": "Also are the other obstacles: open_threads, conflicts, behind, stale (the\nlast pipeline ran on an older head), no_reviewer, base_gone, dormant.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "attempt": {
                     "description": "Attempt counts the pipelines of the pull request on its head commit;\n0 when none ran.",
                     "type": "integer"
@@ -10543,6 +10586,10 @@ const docTemplate = `{
                 "author_avatar": {
                     "description": "AuthorAvatar is the URL of the author's picture: the forge's, else\nthat of the head pipeline's author.",
                     "type": "string"
+                },
+                "author_bot": {
+                    "description": "AuthorBot: the author is a bot, which answers nobody.",
+                    "type": "boolean"
                 },
                 "behind_since": {
                     "description": "BehindSince is since when it has to have the newest commits of its base to\nbe merged, told as ConflictSince is.",
@@ -10560,6 +10607,10 @@ const docTemplate = `{
                 },
                 "draft": {
                     "type": "boolean"
+                },
+                "group": {
+                    "description": "Group is what it waits for, each in one: main_red, draft_red, ready_red,\nci_blocked, no_ci, draft_green, draft_no_ci, dormant, dnm, pending,\nretarget, conflicts, ci_only, approved_behind, approved_merge,\napproved_blocked, awaiting_author, no_reviewer, reviewers_silent,\nawaiting_review or waiting. More may come.",
+                    "type": "string"
                 },
                 "head": {
                     "description": "Head is the newest pipeline of the pull request on its head commit.",
@@ -10581,8 +10632,23 @@ const docTemplate = `{
                     "description": "Mergeable is yes or no, unknown while the forge computes whether it merges\ninto its base without conflicts, as after a push to either.",
                     "type": "string"
                 },
+                "mover_role": {
+                    "description": "MoverRole is who has the move: author, reviewer, admin (who may approve\npipelines), main_owner (who is to repair the default branch), or none\nwhen it passes by itself or is parked.",
+                    "type": "string"
+                },
+                "movers": {
+                    "description": "Movers are the logins of those who have the move: none of admin and none,\nnor when Orphan is told.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "number": {
                     "type": "integer"
+                },
+                "orphan": {
+                    "description": "Orphan is why nobody will ever move it: no_author, bot_author,\nno_main_owner, no_reviewer or parked.",
+                    "type": "string"
                 },
                 "repo": {
                     "type": "string"
@@ -10600,6 +10666,10 @@ const docTemplate = `{
                 "reviews_read_at": {
                     "description": "ReviewsReadAt is when the forge last told Reviewers and ThreadsOpen, up to\na day ago when nothing told of a change since; empty when they are not\nknown. Whether it merges is asked apart. A new one alone does not change an\nETag.",
                     "type": "string"
+                },
+                "reviews_stale": {
+                    "description": "ReviewsStale: what is told here is as it was a while ago, though it changed\nor may have.",
+                    "type": "boolean"
                 },
                 "since": {
                     "description": "Since is when it came to its bucket: when its head pipeline finished,\nor was made; when it was updated if no pipeline ran on its head.",
@@ -10627,11 +10697,22 @@ const docTemplate = `{
                     "description": "Title is the forge's title of it: text of whoever wrote it.",
                     "type": "string"
                 },
+                "unanswered": {
+                    "description": "Unanswered are those whose word the author has yet to answer, the one who\nwaits the longest first: reviewers, and who only has a question.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PullUnanswered"
+                    }
+                },
                 "updated_at": {
                     "type": "string"
                 },
                 "url": {
                     "description": "URL is its page on the forge.",
+                    "type": "string"
+                },
+                "waiting_since": {
+                    "description": "WaitingSince is since when it waits for that.",
                     "type": "string"
                 },
                 "workflows": {
@@ -10846,7 +10927,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago, or the forge\ndoes not know for as long whether one merges; inactive when the repo is not\nactive: its pull requests are not read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago, the forge not\ntelling (of one alone its reviews_stale tells); inactive when the repo is\nnot active: its pull requests are not read.",
                     "type": "string"
                 },
                 "repo": {

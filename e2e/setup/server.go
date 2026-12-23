@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,6 +113,7 @@ type ServerEnv struct {
 	// check out.
 	Remotes *Remotes
 	Pulls   *pulls.Reader
+	heads   atomic.Pointer[pulls.HeadObserver]
 	Board   *view.Board
 
 	stopStatuses context.CancelCauseFunc
@@ -238,7 +240,8 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	stalls := stall.New(hub, memStore, stall.Options{Tick: StallTick})
 	stalls.Start(t.Context()) //nolint:contextcheck
 	server.Config.Services.Stalls = stalls
-	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, hub, durations, stalls) //nolint:contextcheck
+	var env *ServerEnv
+	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, envPulls{&env}, hub, durations, stalls) //nolint:contextcheck
 	server.Config.Services.Explain = explainer
 	server.Config.Services.Membership = cache.NewMembershipService(memStore)
 	server.Config.Services.Manager = mgr
@@ -281,7 +284,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	rpcStore := &FaultyStore{Store: memStore}
 	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, steps, "127.0.0.1:0")
 
-	var env *ServerEnv
 	inbox := webhook.New(memStore, end, webhook.Options{Poll: inboxPoll, Pulls: envPulls{&env}})
 	env = &ServerEnv{
 		GRPCAddr:   grpcAddr,
@@ -340,6 +342,11 @@ func (p envPulls) ReviewsMissed(repo *model.Repo, then time.Time) {
 	(*p.env).Pulls.ReviewsMissed(repo, then)
 }
 
+// Observe writes the CI of the pull requests, as its scheduler tells of it.
+func (p envPulls) Observe(repo *model.Repo, pipeline *model.Pipeline) {
+	(*p.env).heads.Load().Observe(repo, pipeline)
+}
+
 // startPulls has the pull requests of the forge kept and the rows of /pulls
 // and /heads kept by events, as the server does (cmd/server), until
 // StopServer.
@@ -348,6 +355,7 @@ func (env *ServerEnv) startPulls(ctx context.Context, t *testing.T) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	env.Board = view.NewBoard(env.Events, env.Store)
 	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, pulls.NewWriter(env.Store, env.Events, env.Board.Changed))
+	env.heads.Store(pulls.NewHeadObserver(env.Pulls))
 	env.Pulls.UpdateHooks(server.Config.Server.WebhookHost)
 	runner, err := jobs.New(env.Store, jobs.Options{Poll: inboxPoll})
 	require.NoError(t, err)
@@ -396,9 +404,8 @@ func (env *ServerEnv) startInbox(ctx context.Context, t *testing.T) {
 // steps.
 const StallTick = 100 * time.Millisecond
 
-func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.PubSub, hub *events.Hub, durations *summary.Durations, stalls *stall.Watchdog) scheduler.Scheduler {
+func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.PubSub, heads scheduler.PipelineObserver, hub *events.Hub, durations *summary.Durations, stalls *stall.Watchdog) scheduler.Scheduler {
 	// as the server does (cmd/server): the CI of a pull request before the hub
-	heads := pulls.NewHeadObserver(pulls.NewWriter(s, hub, nil))
 	return scheduler.NewScheduler(ctx, s, q, ps, scheduler.WithPipelineObserver(heads), scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations),
 		scheduler.WithPipelineObserver(stalls))
 }
@@ -436,7 +443,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	t.Cleanup(func() { stopQueue(nil) })
 	restarted, err := queue.New(queueCtx, queue.Config{Backend: queue.TypeMemory, Store: env.Store})
 	require.NoError(t, err, "create queue")
-	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, env.Events, env.Durations, env.Stalls)
+	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, envPulls{&env}, env.Events, env.Durations, env.Stalls)
 	server.Config.Services.Scheduler = sched
 	env.WorkflowEnd.Publisher = sched
 	env.Queue = restarted

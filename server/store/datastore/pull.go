@@ -83,7 +83,7 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle 
 				return nil
 			}
 			row.ID, row.RepoID, row.Number, row.Rev = before.ID, repo.ID, number, before.Rev+1
-			folded, err := s.foldHead(sess, &row)
+			folded, err := s.foldHead(sess, repo, &row)
 			if err != nil {
 				return err
 			}
@@ -113,8 +113,10 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle 
 
 // foldHead reads the CI of the head of the row: the pipelines of the pull
 // request on its head commit; those on the newest commit that has any while the
-// forge tells no head. It tells whether that is new.
-func (s storage) foldHead(sess *xorm.Session, row *model.Pull) (bool, error) {
+// forge tells no head. Without one, whether others ran on older commits; of a
+// red one, who is to repair the default branch when that fails the same. It
+// tells whether any of it is new.
+func (s storage) foldHead(sess *xorm.Session, repo *model.Repo, row *model.Pull) (bool, error) {
 	q := &model.PipelineQuery{PullRequest: strconv.FormatInt(row.Number, 10), Events: model.PullHeadEvents}
 	if row.HeadSHA != "" {
 		q.Commits = []string{row.HeadSHA}
@@ -125,15 +127,32 @@ func (s storage) foldHead(sess *xorm.Session, row *model.Pull) (bool, error) {
 	if err != nil {
 		return false, lockErr(err)
 	}
-	if !exist {
-		return row.FoldHead(nil, 0), nil
+	var changed, stale bool
+	mainOwner := ""
+	if exist {
+		q.Commits = []string{head.Commit}
+		n, err := sess.Where(s.pipelineCond(row.RepoID, q)).Count(new(model.Pipeline))
+		if err != nil {
+			return false, lockErr(err)
+		}
+		if row.State == model.PullOpen && row.BaseRef == repo.Branch && head.Status.Failed() {
+			if mainOwner, err = s.mainOwner(sess, repo, head); err != nil {
+				return false, lockErr(err)
+			}
+		}
+		changed = row.FoldHead(head, int(n))
+	} else {
+		if row.HeadSHA != "" {
+			q.Commits = nil
+			if stale, err = sess.Where(s.pipelineCond(row.RepoID, q)).Exist(new(model.Pipeline)); err != nil {
+				return false, lockErr(err)
+			}
+		}
+		changed = row.FoldHead(nil, 0)
 	}
-	q.Commits = []string{head.Commit}
-	n, err := sess.Where(s.pipelineCond(row.RepoID, q)).Count(new(model.Pipeline))
-	if err != nil {
-		return false, lockErr(err)
-	}
-	return row.FoldHead(head, int(n)), nil
+	changed = changed || row.HeadStale != stale || row.MainOwner != mainOwner
+	row.HeadStale, row.MainOwner = stale, mainOwner
+	return changed, nil
 }
 
 // readHolds is types.ErrPullReadOver when a later read of the repo than read
@@ -151,8 +170,8 @@ func readHolds(sess *xorm.Session, repoID, read int64) error {
 }
 
 // PullsBasePushed takes a push to the branch at (unix seconds): of the open
-// pull requests of the repo into it, whether they merge is unknown since. It
-// counts them.
+// pull requests of the repo into it, whether they merge is unknown since, what
+// was known of it held: what they wait for stays. It counts them.
 func (s storage) PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error) {
 	var n int64
 	err := retryWrite(func() error {
@@ -175,6 +194,11 @@ func (s storage) PullsBasePushed(repo *model.Repo, branch string, at int64) (int
 			}
 			if len(ids) == 0 {
 				return nil
+			}
+			if _, err := sess.Exec(builder.Update(builder.Eq{"merge_held": builder.Expr("CASE mergeable WHEN ? THEN ? ELSE merge_state END",
+				model.PullMergeableNo, model.PullMergeStateConflicts)}).From("pulls").
+				Where(builder.In("id", ids).And(builder.Neq{"mergeable": model.PullMergeableUnknown}))); err != nil {
+				return lockErr(err)
 			}
 			// those unknown too: what the forge tells of them may be of before
 			n, err = sess.Table("pulls").In("id", ids).And("state = ?", model.PullOpen).

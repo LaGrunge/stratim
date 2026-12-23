@@ -228,6 +228,7 @@ func newFixture(t *testing.T, f *readerForge) *fixture {
 		fx.changed++
 	}))
 	fx.now = func() time.Time { return fx.at }
+	fx.writer.now = fx.now
 	return fx
 }
 
@@ -979,6 +980,7 @@ func TestPartialList(t *testing.T) {
 	fx.read(t)
 	want := *whole
 	want.Title, want.Rev, want.SyncedAt = "renamed", 2, fx.at.Unix()
+	want.PullTurn = turnOf(&want, false, fx.at)
 	assert.Equal(t, &want, fx.pull(t, 1))
 
 	fx.forge.set()
@@ -1010,7 +1012,7 @@ func TestEveryField(t *testing.T) {
 		fx.forge.set(&pr)
 		assert.True(t, fx.read(t))
 		got := fx.pull(t, 1)
-		assert.Equal(t, &model.Pull{
+		want := &model.Pull{
 			ID: got.ID, RepoID: fx.repo.ID, Number: 1, State: model.PullOpen, Title: pr.Title, Author: pr.Author, AuthorAvatar: pr.AuthorAvatar,
 			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, BaseRef: pr.TargetBranch,
 			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
@@ -1020,7 +1022,10 @@ func TestEveryField(t *testing.T) {
 			Mergeable:    model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
 			OpenSince:    time.Unix(1_800_000_000, 0).Add(syncEveryMax).Unix(),
 			MergeResetAt: []int64{0, fx.at.Unix(), fx.at.Unix()}[i],
-		}, got)
+		}
+		want.PullTurn = turnOf(want, false, fx.at)
+		assert.NotEmpty(t, want.Group)
+		assert.Equal(t, want, got)
 	}
 }
 

@@ -36,6 +36,7 @@ type PullView struct {
 	Title        string `json:"title"`
 	Author       string `json:"author,omitempty"`
 	AuthorAvatar string `json:"author_avatar,omitempty"`
+	AuthorBot    bool   `json:"author_bot,omitempty"`
 	Draft        bool   `json:"draft"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
@@ -62,6 +63,20 @@ type PullView struct {
 	MergeState    string `json:"merge_state,omitempty"`
 	ConflictSince string `json:"conflict_since,omitempty"`
 	BehindSince   string `json:"behind_since,omitempty"`
+	// ReviewsStale: the reviews and whether it merges are as they were a while
+	// ago.
+	ReviewsStale bool `json:"reviews_stale,omitempty"`
+	// Group is what it waits for while it is open, since WaitingSince; MoverRole
+	// is author, reviewer, admin, main_owner or none, Movers their logins. Also
+	// are the other obstacles, Orphan is why nobody will ever move it.
+	Group        string   `json:"group,omitempty"`
+	MoverRole    string   `json:"mover_role,omitempty"`
+	Movers       []string `json:"movers,omitempty"`
+	WaitingSince string   `json:"waiting_since,omitempty"`
+	Also         []string `json:"also,omitempty"`
+	Orphan       string   `json:"orphan,omitempty"`
+	// Unanswered are those whose word the author has yet to answer.
+	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`
@@ -72,6 +87,7 @@ type PullView struct {
 
 // PullReviewer is a reviewer of a pull request, or a team that is asked. State
 // is approved, changes_requested, commented or dismissed, empty before a review.
+// Task is the review they owe since TaskSince: review, re_review or none.
 type PullReviewer struct {
 	Login      string `json:"login"`
 	Avatar     string `json:"avatar,omitempty"`
@@ -79,6 +95,15 @@ type PullReviewer struct {
 	Requested  bool   `json:"requested"`
 	State      string `json:"state,omitempty"`
 	ReviewedAt string `json:"reviewed_at,omitempty"`
+	Task       string `json:"task,omitempty"`
+	TaskSince  string `json:"task_since,omitempty"`
+}
+
+// PullUnanswered is somebody who waits since Since for an answer of the author.
+type PullUnanswered struct {
+	Login  string `json:"login"`
+	Avatar string `json:"avatar,omitempty"`
+	Since  string `json:"since"`
 }
 
 // WorkflowChip is a workflow by its name and status.
@@ -196,10 +221,12 @@ type HeadList struct {
 }
 
 // PullsOptions select the pull requests listed: of Repos (the user's own
-// when none), of Author (a forge login) when set, with one of Numbers when any.
+// when none), of Author (a forge login) when set, those Person (one too) has to
+// do with when set, with one of Numbers when any.
 type PullsOptions struct {
 	Repos   []string
 	Author  string
+	Person  string
 	Numbers []int64
 }
 
@@ -216,6 +243,9 @@ func (c *client) Pulls(opt PullsOptions) (*PullList, error) {
 	}
 	if opt.Author != "" {
 		query.Set("author", opt.Author)
+	}
+	if opt.Person != "" {
+		query.Set("person", opt.Person)
 	}
 	for _, number := range opt.Numbers {
 		query.Add("number", strconv.FormatInt(number, 10))

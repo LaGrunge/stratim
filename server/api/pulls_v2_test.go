@@ -453,6 +453,86 @@ func TestPullsV2Reviews(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
+// TestPullsV2Turn: of an open pull request it is told what it waits for and who
+// owes what, in the list and on its page; person keeps those one has to do with.
+func TestPullsV2Turn(t *testing.T) {
+	env := newEventsV2Env(t)
+	now := time.Now().Unix()
+	turn := model.PullTurn{
+		Group: model.PullGroupAwaitingReview, MoverRole: model.PullRoleReviewer, Movers: []string{"Bert"}, WaitingSince: 60,
+		Also: []model.PullTag{model.PullTagBehind}, Tasks: []model.PullTask{{Login: "Bert", Kind: model.PullTaskReReview, Since: 60}, {Login: "carl", Kind: model.PullTaskReview}},
+		FlipAt: now + 60,
+	}
+	env.keepPull(t, model.Pull{
+		Number: 3, State: model.PullOpen, Title: "Kept", Author: "anna", ReviewOf: 5, ReviewReadAt: now, PullTurn: turn,
+		Reviewers: []model.PullReviewer{
+			{Login: "Bert", State: model.PullReviewCommented, StateAt: 50},
+			{Login: "carl", Requested: true},
+			{Login: "eve", Avatar: "pic", UnansweredSince: 80},
+			{Login: "fred", State: model.PullReviewChangesRequested, UnansweredSince: 70},
+		},
+	}, now)
+	env.keepPull(t, model.Pull{
+		Number: 4, State: model.PullOpen, Title: "Bump", Author: "dep[bot]", AuthorBot: true,
+		Group: model.PullGroupReadyRed, MoverRole: model.PullRoleAuthor, Orphan: model.PullOrphanBotAuthor, WaitingSince: 40,
+	}, now)
+	env.keepPull(t, model.Pull{Number: 5, State: model.PullMerged, Title: "Ended", Author: "anna", PullTurn: turn}, now)
+	env.withBoard(t)
+
+	pull := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/3").Pull
+	assert.Equal(t, view.PullTurnView{
+		Group: "awaiting_review", MoverRole: "reviewer", Movers: []string{"Bert"}, WaitingSince: view.TimeAt(60), Also: []string{"behind"},
+		Unanswered: []view.PullUnanswered{{Login: "fred", Since: view.TimeAt(70)}, {Login: "eve", Avatar: "pic", Since: view.TimeAt(80)}},
+	}, pull.PullTurnView)
+	tasks := make(map[string][2]string)
+	for _, r := range pull.Reviewers {
+		tasks[r.Login] = [2]string{r.Task, r.TaskSince}
+	}
+	assert.Equal(t, map[string][2]string{"Bert": {"re_review", view.TimeAt(60)}, "carl": {"review", ""}, "fred": {}}, tasks)
+	assert.Zero(t, fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/5").Pull.PullTurnView, "it waits for nothing")
+
+	numbers := func(query string) (numbers []int64) {
+		list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?"+query)
+		assert.Equal(t, 2, list.Counts.Total)
+		for _, p := range list.Items {
+			numbers = append(numbers, p.Number)
+			if p.Number == 3 {
+				assert.Equal(t, pull.PullTurnView, p.PullTurnView)
+				assert.False(t, p.AuthorBot)
+			} else {
+				assert.True(t, p.AuthorBot)
+				assert.Equal(t, "bot_author", p.Orphan)
+			}
+		}
+		slices.Sort(numbers)
+		return numbers
+	}
+	assert.Equal(t, []int64{3, 4}, numbers(""))
+	for _, login := range []string{"anna", "bert", "carl", "eve", "FRED"} {
+		assert.Equal(t, []int64{3}, numbers("person="+login), login)
+	}
+	assert.Empty(t, numbers("person=dora"))
+	assert.Empty(t, numbers("person=eve&author=dep[bot]"))
+}
+
+// TestPullsV2ReviewStale: that one pull request is told as it was a while ago,
+// the reads going well, is told of it, not of its repo.
+func TestPullsV2ReviewStale(t *testing.T) {
+	env := newEventsV2Env(t)
+	now := time.Now().Unix()
+	old := now - int64(pulls.StaleAfter/time.Second) - 1
+	env.keepPull(t, model.Pull{Number: 3, State: model.PullOpen, Title: "Computed for long", ReviewOf: 5, ReviewReadAt: now, MergeResetAt: old}, now)
+	env.keepPull(t, model.Pull{Number: 4, State: model.PullOpen, Title: "Known", ReviewOf: 5, ReviewReadAt: now}, now)
+	require.NoError(t, env.store.PullReviewSyncSave(env.mine, &model.PullReviewSync{RepoID: env.mine.ID, Asks: 1, DueAt: now + 60, MergesAt: now}, now))
+	list := fetchJSON[view.PullList](t, env, "/api/v2/pulls")
+	assert.Empty(t, list.Errors)
+	require.Len(t, list.Items, 2)
+	for _, p := range list.Items {
+		assert.Equal(t, p.Number == 3, p.ReviewsStale, p.Number)
+		assert.Equal(t, p.ReviewsStale, fetchJSON[view.PullDetail](t, env, fmt.Sprintf("/api/v2/pulls/me/mine/%d", p.Number)).Pull.ReviewsStale)
+	}
+}
+
 // TestPullsV2ReviewsStale: a repo whose reviews the forge fails to tell for long
 // is told so, its pull requests still listed; whether one merges is told though
 // its reviews are not known.

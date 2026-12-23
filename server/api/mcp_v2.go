@@ -259,6 +259,16 @@ func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 	return r, err
 }
 
+func (b *mcpBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
+	list, err := b.deps.Views.Pulls(b.c, b.access, q)
+	if err == nil && len(q.Repos) == 1 {
+		if repo, err := b.access.FindRepo(q.Repos[0]); err == nil {
+			session.SetBotAuditRepo(b.c, repo.ID)
+		}
+	}
+	return list, err
+}
+
 func (b *mcpBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
 	brief, err := b.deps.Views.FlakyStepBrief(b.access, id, days, manual)
 	if err == nil {

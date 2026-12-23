@@ -86,7 +86,7 @@ func readsKept(statements []string) []string {
 // observeHead tells the change of a pipeline as the scheduler does (cmd/server):
 // the CI of its pull request is written before its event.
 func (env *eventsV2Env) observeHead(repo *model.Repo, p *model.Pipeline) {
-	pulls.NewHeadObserver(pulls.NewWriter(env.store, env.hub, nil)).Observe(repo, p)
+	pulls.NewHeadObserver(pulls.New(env.store, nil, pulls.NewWriter(env.store, env.hub, nil))).Observe(repo, p)
 	env.hub.Observe(repo, p)
 }
 

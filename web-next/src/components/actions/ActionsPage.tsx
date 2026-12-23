@@ -14,8 +14,7 @@
 
 // Actions v0, the home page (mockup F2/actions): the user's open pull
 // requests by what CI asks of them, with the main branches and crons and the
-// latest pipelines beside them. CI only: reviews, threads and merge state
-// arrive with the PR sync (U5), in the same rows.
+// latest pipelines beside them. The rows tell of CI only.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
@@ -165,9 +164,6 @@ export function ActionsPage() {
           )}
         </div>
       </div>
-      <p className="act-ci">
-        CI only for now: reviews, threads and merge state arrive with the PR sync, in the same rows.
-      </p>
       <div className="cols2 act-cols">
         <div className="act-l" data-testid="actions-list">
           {!me ? (

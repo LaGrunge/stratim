@@ -328,7 +328,7 @@ export function blockerLine(p: PullView, m: Matrix): { title: string; detail: st
     case 'green':
       return {
         title: `All ${total} checks pass on the head ${head}`,
-        detail: flaky ? `${flaky} passed only on retry` : 'reviews and merge state arrive with the PR sync',
+        detail: flaky ? `${flaky} passed only on retry` : '',
       };
     default:
       return { title: p.bucket, detail: '' };

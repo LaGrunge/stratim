@@ -218,12 +218,20 @@ func mergeable(row *model.Pull, told *forge_types.PullMerge, began, now time.Tim
 	switch {
 	case told.Mergeable == model.PullMergeableUnknown:
 		if row.MergeResetAt == 0 { // else asked for since the push
+			held := row.MergeHeld
+			switch row.Mergeable {
+			case model.PullMergeableYes:
+				held = row.MergeState
+			case model.PullMergeableNo:
+				held = model.PullMergeStateConflicts
+			}
 			unmergeable(row, now)
+			row.MergeHeld = held
 		}
 	case row.MergeResetAt != 0 && began.Before(time.Unix(row.MergeResetAt, 0).Add(mergeSettle)):
 		// may be of before the push
 	default:
-		row.Mergeable, row.MergeState, row.MergeResetAt = told.Mergeable, told.MergeState, 0
+		row.Mergeable, row.MergeState, row.MergeResetAt, row.MergeHeld = told.Mergeable, told.MergeState, 0, ""
 		if told.Mergeable == model.PullMergeableYes {
 			row.ConflictSince = 0
 		} else {
@@ -239,25 +247,32 @@ func mergeable(row *model.Pull, told *forge_types.PullMerge, began, now time.Tim
 		row.ConflictSince != was.ConflictSince || row.BehindSince != was.BehindSince || row.BaseGoneSince != was.BaseGoneSince
 }
 
-// FactsOf are the facts the row tells of an open pull request: all Classify
-// judges by but whether the default branch fails too. Without reviews
-// its forge does not tell of any.
+// FactsOf are the facts the row tells of an open pull request: all that Classify
+// judges by. Without reviews its forge does not tell of any.
 func FactsOf(row *model.Pull, reviews bool) Facts {
 	f := Facts{
 		Author: row.Author, AuthorBot: row.AuthorBot, Draft: row.Draft, DNM: DoNotMerge(row.Title),
-		CI: CINone, HeadFinished: row.HeadFinishedAt,
+		CI: CINone, HeadFinished: row.HeadFinishedAt, Stale: row.HeadStale, MainRed: row.MainOwner != "", MainOwner: row.MainOwner,
 		BaseGone: row.BaseGoneSince != 0, BaseGoneSince: row.BaseGoneSince,
 		Mergeable: row.Mergeable, MergeState: row.MergeState, ConflictSince: row.ConflictSince,
-		Updated: row.ForgeUpdatedAt,
+		BehindSince: row.BehindSince, Updated: row.ForgeUpdatedAt, Was: row.Group, WasSince: row.WaitingSince,
 	}
 	if row.HeadPipelineID != 0 {
 		f.CI = CIOf(row.HeadStatus)
+	} else {
+		f.HeadFinished = row.LastPushAt // it has no CI since then
+	}
+	if row.Mergeable == model.PullMergeableUnknown && row.MergeHeld != "" {
+		f.Mergeable, f.MergeState = model.PullMergeableYes, row.MergeHeld
+		if row.MergeHeld == model.PullMergeStateConflicts {
+			f.Mergeable = model.PullMergeableNo
+		}
 	}
 	switch {
-	case !reviews:
-		f.Reviews = ReviewsUnsupported
 	case row.ReviewOf != 0:
 		f.Reviews = ReviewsRead
+	case !reviews:
+		f.Reviews = ReviewsUnsupported
 	}
 	f.LastPush, f.LastAuthor, f.ReadySince, f.WithdrawnAt = row.LastPushAt, row.LastAuthorAt, row.ReadySince, row.WithdrawnAt
 	f.Threads, f.OpenThreads = row.Threads, row.OpenThreads

@@ -65,7 +65,8 @@ func anyFacts(r *rand.Rand) Facts {
 		MergeState: pick(r, "", model.PullMergeStateReady, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateConflicts), Reviews: pick(r, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsUnread, ReviewsUnsupported), Updated: at(),
 	}
 	f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince = at(), at(), at(), at(), at()
-	f.OpenThreads, f.WithdrawnAt = r.IntN(2), at()
+	f.OpenThreads, f.WithdrawnAt, f.BehindSince = r.IntN(2), at(), at()
+	f.Was, f.WasSince = pick(r, model.PullGroupWaiting, model.PullGroupPending, model.PullGroupDNM, ""), at()
 	for _, login := range []string{"r1", "R2", "Author", ""} {
 		if flip() {
 			continue

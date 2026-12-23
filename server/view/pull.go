@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
@@ -127,6 +128,13 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	switch {
 	case err == nil:
 		v = newPullView(repo, pr, sync)
+		if pr.State == model.PullOpen {
+			reviews, err := a.Store().PullReviewSync(repo.ID)
+			if err != nil {
+				return nil, err
+			}
+			v.ReviewsStale = pulls.ReviewsAreStale(reviews, pr, time.Now())
+		}
 	case !errors.Is(err, types.ErrRecordNotExist):
 		return nil, err
 	case len(pipelines) == 0:

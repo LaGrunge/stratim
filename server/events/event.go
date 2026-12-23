@@ -63,7 +63,8 @@ const (
 	// StepResumed is a stalled step that wrote to its log again.
 	StepResumed Type = "step.resumed"
 	// PullUpdated is a pull request that changed: it was opened, pushed to,
-	// renamed, closed or merged, or its CI changed. It is of no pipeline.
+	// renamed, closed or merged, or its CI, its review or what it waits for
+	// changed. It is of no pipeline.
 	PullUpdated Type = "pr.updated"
 )
 
@@ -174,6 +175,10 @@ type Event struct {
 	// Pull is the number of the pull request, of pr.updated and of a pipeline
 	// that runs on the commits of one.
 	Pull int64 `json:"pull,omitempty"`
+	// Group is what an open pull request waits for after pr.updated, MoverRole
+	// who has the move, as /api/v2/pulls tells them; the values are open.
+	Group     string `json:"group,omitempty"`
+	MoverRole string `json:"mover_role,omitempty"`
 	// Attempt is which run of the step it is, on a step event, or of the
 	// workflow, from 2 on: left out for the first. The two are counted apart,
 	// and may differ: a step event is of its workflow by WorkflowID.
@@ -375,13 +380,19 @@ func Resumed(started *Event, silent time.Duration, at time.Time) Event {
 }
 
 // PullChanged is the pr.updated event of the pull request of the repo with the
-// number, in the state now. It names no title: that is text of whoever wrote
-// it. It gets its id when it is appended.
-func PullChanged(repo *model.Repo, number int64, state string, at time.Time) Event {
+// number, in the state now, with what it waits for, zero of one that is not
+// open. It names no title: that is text of whoever wrote it. It gets its id when
+// it is appended.
+func PullChanged(repo *model.Repo, number int64, state string, turn *model.PullTurn, at time.Time) Event {
+	now := state
+	if turn.Group != "" {
+		now += ", " + string(turn.Group)
+	}
 	return Event{
 		Type: PullUpdated, Severity: Notice, TS: at.UTC().Format(time.RFC3339),
 		RepoID: repo.ID, Repo: repo.FullName, Pull: number, Status: state,
-		Summary: fmt.Sprintf("pull request #%d changed: %s", number, state),
+		Group: string(turn.Group), MoverRole: string(turn.MoverRole),
+		Summary: fmt.Sprintf("pull request #%d changed: %s", number, now),
 	}
 }
 

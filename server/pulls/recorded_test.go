@@ -279,6 +279,12 @@ var departures = []departure{
 		}, forgetSince,
 	},
 	{
+		"it waits for CI since that began to run, not since the last change of any kind",
+		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
+			return recorded.Group == model.PullGroupWaiting && (f.CI == CIRunning || f.CI == CIBlocked)
+		}, forgetSince,
+	},
+	{
 		"it awaits a review since the first is owed, not since the last move",
 		func(_ *Facts, _ model.StatusValue, recorded *Verdict) bool {
 			return recorded.Group == model.PullGroupAwaitingReview

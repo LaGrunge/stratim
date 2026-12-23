@@ -52,12 +52,12 @@ func benchStore(b *testing.B) store.Store {
 	return st
 }
 
-// benchPulls stores 200 open pull requests in 20 private repos of a user, 10
-// each, the head pipeline of each of 10 workflows of 6 steps, among 200 ended
+// benchPulls stores so many open pull requests in each of the private repos of a
+// user, the head pipeline of each of 10 workflows of 6 steps, among 200 ended
 // ones and 200 other pipelines of each repo.
-func benchPulls(b *testing.B, st store.Store) *model.User {
+func benchPulls(b *testing.B, st store.Store, repos, open int) *model.User {
 	b.Helper()
-	const repos, open, ended = MaxRepos, 10, 200
+	const ended = 200
 	user := &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1"}
 	require.NoError(b, st.CreateUser(user))
 	now := time.Now().Unix()
@@ -81,8 +81,11 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 					{Login: "bert", Avatar: "https://forge.example.test/bert", Requested: true, RequestedAt: now},
 					{Login: "me/reviewers", Team: true, Requested: true},
 				},
+				Group: model.PullGroupReadyRed, MoverRole: model.PullRoleAuthor, Movers: []string{"me"}, WaitingSince: now, FlipAt: now + 1000,
+				Also:  []model.PullTag{model.PullTagOpenThreads, model.PullTagBehind},
+				Tasks: []model.PullTask{{Login: "bert", Kind: model.PullTaskReview, Since: now}},
 			}
-			if n >= open {
+			if n >= int64(open) {
 				pull.State = model.PullMerged
 			}
 			p := &model.Pipeline{
@@ -96,7 +99,7 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 			}, nil)
 			require.NoError(b, err)
 			require.NotNil(b, is)
-			if n >= open {
+			if n >= int64(open) {
 				continue
 			}
 			var workflows []*model.Workflow
@@ -120,12 +123,19 @@ func benchPulls(b *testing.B, st store.Store) *model.User {
 	return user
 }
 
-// BenchmarkPulls: the list of 200 open pull requests in 20 repos, as /pulls
+// BenchmarkPulls: the list of 200 open pull requests in 20 repos.
+func BenchmarkPulls(b *testing.B) { benchmarkPulls(b, MaxRepos, 10) }
+
+// BenchmarkPullsOfMany: the list of 600, 200 in each of 3 repos.
+func BenchmarkPullsOfMany(b *testing.B) { benchmarkPulls(b, 3, 200) }
+
+// benchmarkPulls: the list of the open pull requests of repos, as /pulls
 // answers it: kept by the board; not asked for in a while, only the workflows
 // of their pipelines kept; and asked for as the server starts.
-func BenchmarkPulls(b *testing.B) {
+func benchmarkPulls(b *testing.B, repos, open int) {
+	b.Helper()
 	st := benchStore(b)
-	user := benchPulls(b, st)
+	user := benchPulls(b, st, repos, open)
 	run := func(b *testing.B, prepare func(ctx context.Context) *Service) {
 		b.Helper()
 		var took []time.Duration
@@ -146,7 +156,7 @@ func BenchmarkPulls(b *testing.B) {
 			took = append(took, time.Since(start))
 			b.StopTimer()
 			stop(nil)
-			if len(list.Items) != 200 || len(list.Errors) != 0 {
+			if len(list.Items) != repos*open || len(list.Errors) != 0 {
 				b.Fatalf("%d pull requests, errors %v", len(list.Items), list.Errors)
 			}
 			b.StartTimer()

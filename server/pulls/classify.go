@@ -171,20 +171,25 @@ type Facts struct {
 	Mergeable     model.PullMergeable
 	MergeState    model.PullMergeState
 	ConflictSince int64
+	// BehindSince is as ConflictSince, of when MergeState was first seen to be
+	// behind.
+	BehindSince int64
 
 	Reviews Reviews
 	Activity
 
 	// Updated is when anything of it changed on the forge.
 	Updated int64
+
+	// Was is the group it was last told to be in, WasSince since when: that
+	// stays, where nothing tells since when it is in that group. A comment
+	// changes Updated, and does not end a wait.
+	Was      model.PullGroup
+	WasSince int64
 }
 
 // Task is what a reviewer owes, since when.
-type Task struct {
-	Login string
-	Kind  model.PullTaskKind
-	Since int64
-}
+type Task = model.PullTask
 
 // Verdict is what Classify tells of a pull request.
 type Verdict struct {
@@ -261,7 +266,7 @@ var groupRules = []groupRule{
 	{group: model.PullGroupRetarget, role: authorRole, sleep: sleepGroup, since: baseGone, came: baseGoneOrAnswer},
 	{group: model.PullGroupConflicts, role: authorRole, sleep: sleepGroup, since: conflict, came: conflictOrAnswer},
 	{group: model.PullGroupCIOnly, role: nobodyRole, since: ciEnded},
-	{group: model.PullGroupApprovedBehind, role: authorRole, tasks: true, sleep: sleepGroup, since: changed, came: approvedAt},
+	{group: model.PullGroupApprovedBehind, role: authorRole, tasks: true, sleep: sleepGroup, since: behind, came: behindOrApproval},
 	{group: model.PullGroupApprovedMerge, role: authorRole, tasks: true, sleep: sleepGroup, since: approvedAt},
 	{group: model.PullGroupApprovedBlocked, role: authorRole, tasks: true, sleep: sleepGroup, since: approvedAt},
 	{group: model.PullGroupAwaitingAuthor, role: authorRole, tasks: true, sleep: sleepGroup, since: firstWord, came: lastAnswer},
@@ -273,7 +278,7 @@ var groupRules = []groupRule{
 	{group: model.PullGroupAwaitingReview, role: reviewerRole, tasks: true, since: firstTask},
 	// soon passes, but for a draft whose pipeline nobody approves: see
 	// asleepAt
-	{group: model.PullGroupWaiting, role: nobodyRole, tasks: true, since: unknown},
+	{group: model.PullGroupWaiting, role: nobodyRole, tasks: true, since: ciRuns, came: unknown},
 }
 
 // Groups are all groups, in the order pull requests are told in: those CI
@@ -354,7 +359,7 @@ func decide(f *Facts, now int64) Verdict {
 	v := Verdict{
 		Group: group,
 		Role:  ruleOf(group).role,
-		Since: cmp.Or(since, f.Updated),
+		Since: cmp.Or(since, f.wasIn(group), f.Updated),
 		Also:  alsoOf(f, group, asleep),
 		// the author may sleep: that takes nothing from the reviewers
 		Tasks: tasksOf(f, awake, now),
@@ -387,6 +392,14 @@ func decide(f *Facts, now int64) Verdict {
 		v.Orphan = model.PullOrphanParked
 	}
 	return v
+}
+
+// wasIn is since when it was told to be in the group, 0 if it was in another.
+func (f *Facts) wasIn(group model.PullGroup) int64 {
+	if f.Was != group {
+		return 0
+	}
+	return f.WasSince
 }
 
 func (v Verdict) equal(o Verdict) bool {
@@ -586,6 +599,14 @@ func ciEnded(f *Facts) int64 {
 	return f.HeadFinished
 }
 
+// ciRuns is since when CI runs or waits to, 0 when it does not.
+func ciRuns(f *Facts) int64 {
+	if f.CI != CIRunning && f.CI != CIBlocked {
+		return 0
+	}
+	return f.HeadFinished
+}
+
 // changed is all that is known of a base that moved before it was looked at.
 func changed(f *Facts) int64 { return max(f.LastPush, f.Updated) }
 
@@ -596,6 +617,17 @@ func baseGoneOrAnswer(f *Facts) int64 { return max(f.BaseGoneSince, lastAnswer(f
 func conflict(f *Facts) int64 { return cmp.Or(f.ConflictSince, changed(f)) }
 
 func conflictOrAnswer(f *Facts) int64 { return max(f.ConflictSince, lastAnswer(f)) }
+
+// behind is since when an approved one has to have the newest commits of its
+// base: before the approval that held nobody.
+func behind(f *Facts) int64 {
+	if f.BehindSince == 0 {
+		return changed(f)
+	}
+	return max(f.BehindSince, lastApproval(f), f.WithdrawnAt)
+}
+
+func behindOrApproval(f *Facts) int64 { return max(f.BehindSince, approvedAt(f)) }
 
 // reviewable is since when somebody is to be asked for a review.
 func reviewable(f *Facts) int64 { return max(cmp.Or(f.ReadySince, f.LastPush), f.WithdrawnAt) }

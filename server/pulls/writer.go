@@ -41,9 +41,23 @@ type Writer struct {
 	// read is the read whose writes they are, as store.PullSyncBegin numbered
 	// it, 0 for none
 	read int64
-	// settle is the last step of every write, what follows from the whole row,
-	// its CI too; nil for none. As the change of Apply it may be called again.
-	settle func(*model.Pull) bool
+	// tellsReviews tells whether the forge of the repo tells of reviews, nil for
+	// none that does; New sets it
+	tellsReviews func(*model.Repo) bool
+}
+
+// settle is the last step of every write of a pull request of the repo: what it
+// waits for, as follows from the whole row, its CI too. As the change of Apply
+// it may be called again.
+func (w *Writer) settle(repo *model.Repo) func(*model.Pull) bool {
+	// not in the transaction: it may read the store
+	reviews := w.tellsReviews != nil && w.tellsReviews(repo)
+	return func(row *model.Pull) bool {
+		turn := turnOf(row, reviews, w.now())
+		changed := !turn.Equal(&row.PullTurn)
+		row.PullTurn = turn
+		return changed
+	}
 }
 
 // during is the Writer of a read: types.ErrPullReadOver once a later one of
@@ -78,14 +92,14 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 			return false, nil
 		}
 	}
-	was, is, err := w.store.PullApply(repo, number, w.read, change, w.settle)
+	was, is, err := w.store.PullApply(repo, number, w.read, change, w.settle(repo))
 	return w.applied(repo, number, was, is, err)
 }
 
 // applyReview is Apply of a read of the review of the pull request: change
 // gives its threads too, nil for those kept to stay.
 func (w *Writer) applyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) error {
-	was, is, err := w.store.PullApplyReview(repo, number, change, w.settle)
+	was, is, err := w.store.PullApplyReview(repo, number, change, w.settle(repo))
 	_, err = w.applied(repo, number, was, is, err)
 	return err
 }
@@ -99,7 +113,7 @@ func (w *Writer) applied(repo *model.Repo, number int64, was, is *model.Pull, er
 		return false, nil
 	}
 	if shown(was, is) {
-		w.updated(repo, is.Number, string(is.State))
+		w.updated(repo, is.Number, string(is.State), &is.PullTurn)
 	} else {
 		w.tell(repo.ID)
 	}
@@ -109,7 +123,7 @@ func (w *Writer) applied(repo *model.Repo, number int64, was, is *model.Pull, er
 // shown tells whether anything one looking at the pull request sees changed
 // that no other event tells: not when it was read, nor what is only counted
 // with, nor how far its head pipeline is, whose own events tell that, but for
-// its approval, which has none.
+// its approval, which has none, and what it waits for since.
 func shown(was, is *model.Pull) bool {
 	seen := func(p *model.Pull) model.Pull {
 		s := *p
@@ -121,8 +135,11 @@ func shown(was, is *model.Pull) bool {
 		// each push to a base resets whether those into it merge: only a mark of it
 		// is seen, which stays through that (ConflictSince, BehindSince)
 		s.Mergeable, s.MergeState = "", ""
+		s.MergeHeld = ""
 		s.HeadPushedAt, s.MergeResetAt, s.BaseGoneSince = 0, 0, 0
-		s.AuthorBot, s.ReadySince, s.WithdrawnAt, s.Threads = false, 0, 0, 0
+		// what it waits for is seen, not what that follows from nor until when
+		s.HeadStale, s.MainOwner, s.FlipAt = false, "", 0
+		s.ReadySince, s.WithdrawnAt, s.Threads = 0, 0, 0
 		// that it was read is seen once: before, nothing is told of its review
 		s.ReviewOf, s.ReviewReadAt, s.ReviewAskedAt = min(s.ReviewOf, 1), 0, 0
 		s.ReviewFailedAt, s.ReviewRetryAt = 0, 0
@@ -130,6 +147,7 @@ func shown(was, is *model.Pull) bool {
 		for _, r := range p.Reviewers {
 			s.Reviewers = append(s.Reviewers, model.PullReviewer{
 				Login: r.Login, Avatar: r.Avatar, Team: r.Team, Requested: r.Requested, State: r.State, StateAt: r.StateAt,
+				UnansweredSince: r.UnansweredSince,
 			})
 		}
 		return s
@@ -146,7 +164,7 @@ const StateGone = "unknown"
 func (w *Writer) Delete(repo *model.Repo, row *model.Pull) error {
 	deleted, err := w.store.PullDelete(repo, row, w.read)
 	if deleted {
-		w.updated(repo, row.Number, StateGone)
+		w.updated(repo, row.Number, StateGone, new(model.PullTurn))
 	}
 	return err
 }
@@ -161,12 +179,12 @@ func (w *Writer) find(repoID, number int64) (*model.Pull, error) {
 }
 
 // updated tells that a pull request changed, after its row did.
-func (w *Writer) updated(repo *model.Repo, number int64, state string) {
+func (w *Writer) updated(repo *model.Repo, number int64, state string, turn *model.PullTurn) {
 	if w.hub == nil {
 		w.tell(repo.ID)
 		return
 	}
-	w.hub.Append(events.PullChanged(repo, number, state, w.now()))
+	w.hub.Append(events.PullChanged(repo, number, state, turn, w.now()))
 }
 
 func (w *Writer) tell(repoID int64) {
@@ -264,6 +282,7 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 		}
 		if row.Rev != 0 && (head != row.HeadSHA || base != row.BaseRef) {
 			unmergeable(row, now)
+			row.MergeHeld = "" // the push may be to change it
 		}
 		if changed {
 			row.SyncedAt = now.Unix()

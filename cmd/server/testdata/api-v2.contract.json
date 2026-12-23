@@ -1186,6 +1186,11 @@
             "type": "string"
           },
           {
+            "name": "person",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "number",
             "in": "query",
             "type": "string"
@@ -2380,11 +2385,17 @@
         "exit_code": {
           "type": "integer"
         },
+        "group": {
+          "type": "string"
+        },
         "id": {
           "type": "integer"
         },
         "ignored": {
           "type": "boolean"
+        },
+        "mover_role": {
+          "type": "string"
         },
         "pipeline_id": {
           "type": "integer"
@@ -4154,14 +4165,40 @@
         "state": {
           "type": "string"
         },
+        "task": {
+          "type": "string"
+        },
+        "task_since": {
+          "type": "string"
+        },
         "team": {
           "type": "boolean"
+        }
+      }
+    },
+    "PullUnanswered": {
+      "type": "object",
+      "properties": {
+        "avatar": {
+          "type": "string"
+        },
+        "login": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string"
         }
       }
     },
     "PullView": {
       "type": "object",
       "properties": {
+        "also": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "attempt": {
           "type": "integer"
         },
@@ -4170,6 +4207,9 @@
         },
         "author_avatar": {
           "type": "string"
+        },
+        "author_bot": {
+          "type": "boolean"
         },
         "behind_since": {
           "type": "string"
@@ -4185,6 +4225,9 @@
         },
         "draft": {
           "type": "boolean"
+        },
+        "group": {
+          "type": "string"
         },
         "head": {
           "allOf": [
@@ -4202,8 +4245,20 @@
         "mergeable": {
           "type": "string"
         },
+        "mover_role": {
+          "type": "string"
+        },
+        "movers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "number": {
           "type": "integer"
+        },
+        "orphan": {
+          "type": "string"
         },
         "repo": {
           "type": "string"
@@ -4219,6 +4274,9 @@
         },
         "reviews_read_at": {
           "type": "string"
+        },
+        "reviews_stale": {
+          "type": "boolean"
         },
         "since": {
           "type": "string"
@@ -4241,10 +4299,19 @@
         "title": {
           "type": "string"
         },
+        "unanswered": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PullUnanswered"
+          }
+        },
         "updated_at": {
           "type": "string"
         },
         "url": {
+          "type": "string"
+        },
+        "waiting_since": {
           "type": "string"
         },
         "workflows": {

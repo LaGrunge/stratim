@@ -134,7 +134,39 @@ func TestPullReviews(t *testing.T) {
 	eventually(func(c *assert.CollectT, p view.PullView) {
 		assert.Equal(c, []view.PullReviewer{{Login: "bert", State: "approved", ReviewedAt: view.TimeAt(200)}}, p.Reviewers)
 		assert.Equal(c, new(1), p.ThreadsOpen)
+		assert.Equal(c, []string{"no_ci", "author", "anna"}, append([]string{p.Group, p.MoverRole}, p.Movers...))
 	})
+
+	// its CI passes: it waits for the conflicts to be resolved, which its event
+	// tells
+	sub, _ := env.Events.Subscribe(events.Filter{RepoIDs: []int64{repo.ID}, MinSeverity: events.Debug}, events.Cursor{})
+	defer sub.Close()
+	p := &model.Pipeline{
+		RepoID: repo.ID, Event: model.EventPull, PullRequest: "7", Ref: "refs/pull/7/head", Commit: "a7",
+		Status: model.StatusSuccess, Started: 300, Finished: 400,
+	}
+	require.NoError(t, env.Store.CreatePipeline(p))
+	require.NoError(t, server.Config.Services.Scheduler.PublishPipelineEvent(t.Context(), repo, p))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for {
+		r, err := sub.Next(ctx)
+		require.NoError(t, err)
+		if r.Event.Type == events.PullUpdated && r.Event.Group == "conflicts" {
+			assert.Equal(t, "author", r.Event.MoverRole)
+			break
+		}
+	}
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var list view.PullList
+		getPulls(t, env, "?person=BERT", &list)
+		if assert.Len(c, list.Items, 1, "who awaits an answer in it") && assert.Len(c, list.Items[0].Unanswered, 1) {
+			assert.Equal(c, []string{"conflicts", "bert"}, []string{list.Items[0].Group, list.Items[0].Unanswered[0].Login})
+		}
+	}, 10*time.Second, 50*time.Millisecond)
+	var list view.PullList
+	getPulls(t, env, "?person=carl", &list)
+	assert.Empty(t, list.Items)
 }
 
 // TestPullWebhook: a webhook of a pull request writes its row and tells it as

@@ -31,7 +31,7 @@ type Pull struct {
 	ID     int64     `xorm:"pk autoincr 'id'"`
 	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) 'repo_id'"`
 	Number int64     `xorm:"NOT NULL UNIQUE(pull_number) 'number'"`
-	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) 'state'"`
+	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) INDEX(pull_flip) 'state'"`
 	Title  string    `xorm:"TEXT 'title'"`
 	// Author is the forge login of who opened it; AuthorAvatar the URL of
 	// their picture.
@@ -65,6 +65,9 @@ type Pull struct {
 	// MergeResetAt is since when, by the server's clock, that is unknown: of a
 	// push or of when the forge first told it computes it; 0 when it is known.
 	MergeResetAt int64 `xorm:"NOT NULL DEFAULT 0 'merge_reset_at'"`
+	// MergeHeld is, while that is unknown, the MergeState last known of this
+	// head: a push to the base seldom changes it. Empty once it was pushed to.
+	MergeHeld PullMergeState `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'merge_held'"`
 	// ConflictSince is when it was first seen to conflict with its base, 0 once
 	// it is known not to: what is unknown leaves it. BaseGoneSince is when its
 	// base was first seen deleted, 0 when it is there. BehindSince is as
@@ -79,6 +82,11 @@ type Pull struct {
 	HeadStatus     StatusValue `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'head_status'"`
 	HeadFinishedAt int64       `xorm:"NOT NULL DEFAULT 0 'head_finished_at'"`
 	Attempts       int         `xorm:"NOT NULL DEFAULT 0 'attempts'"`
+	// HeadStale: no pipeline ran on its head, one did on an older one.
+	HeadStale bool `xorm:"NOT NULL DEFAULT false 'head_stale'"`
+	// MainOwner is who is to repair the default branch, when CI is red only on
+	// what that fails too, else empty. See MainBreak.
+	MainOwner string `xorm:"NOT NULL VARCHAR(255) DEFAULT '' 'main_owner'"`
 	// AuthorBot: the author is a bot.
 	AuthorBot bool `xorm:"NOT NULL DEFAULT false 'author_bot'"`
 	// HeadPushedAt is when its head was pushed, by the forge's clock, no earlier
@@ -105,6 +113,8 @@ type Pull struct {
 	ReviewRetryAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_retry_at'"`
 	// OpenSince is since when the server keeps it as open, by its own clock.
 	OpenSince int64 `xorm:"NOT NULL DEFAULT 0 'open_since'"`
+	// PullTurn is what it waits for while it is open, zero else.
+	PullTurn `xorm:"extends"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
 	// UnlistedAt is, of one open that the last list of the open ones left
