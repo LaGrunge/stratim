@@ -37,9 +37,12 @@ export interface StatsViewProps {
   onSearch: (patch: Partial<StatsSearch>) => void;
   /** a tall window: more rows at once */
   tall?: boolean;
+  /** where the time goes as a map */
+  map?: boolean;
+  onMap?: (map: boolean) => void;
 }
 
-export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps) {
+export function StatsView({ s, search, onSearch, tall = false, map = false, onMap = () => {} }: StatsViewProps) {
   const { by = 'workflow', open } = search;
   const superseded = search.mode === 'superseded';
   // everything is shown again: the focus goes to the row that was open, once it is drawn
@@ -84,6 +87,8 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
             s={s}
             by={by}
             superseded={superseded}
+            map={map}
+            onMap={onMap}
             open={row?.key}
             limit={tall ? 9 : 8}
             onCut={(v) => onSearch({ by: v === 'workflow' ? undefined : v, open: undefined })}
@@ -93,7 +98,7 @@ export function StatsView({ s, search, onSearch, tall = false }: StatsViewProps)
         </div>
         <div className="st-r">
           <Waits s={s} />
-          <Expensive s={s} limit={tall ? 7 : 5} />
+          <Expensive s={s} limit={tall ? 7 : 5} superseded={superseded} />
         </div>
       </div>
     </>
