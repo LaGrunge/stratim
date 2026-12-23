@@ -99,6 +99,19 @@ func TestLogObjectIsFoundOnceSealed(t *testing.T) {
 	assert.Equal(t, other.ID, env.logOf(2).ID)
 }
 
+func TestLogObjectOfNoAttemptIsOfTheFirst(t *testing.T) {
+	env := newOutputEnv(t)
+	o := env.logObject("logs/a", 0)
+	o.Attempt = 0
+	require.True(t, env.seal(o, 5))
+	for _, attempt := range []int{0, 1} {
+		require.NotNil(t, env.logOf(attempt))
+		assert.Equal(t, 1, env.logOf(attempt).Attempt)
+	}
+	require.NoError(t, env.LogObjectsDelete(t.Context(), env.step.ID, 0))
+	assert.Nil(t, env.logOf(1))
+}
+
 func TestLogObjectKeyIsUsedOnce(t *testing.T) {
 	env := newOutputEnv(t)
 	env.logObject("logs/a", 1)

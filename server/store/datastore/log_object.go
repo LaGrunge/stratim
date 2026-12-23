@@ -54,6 +54,7 @@ func (s storage) logObjectsTx(ctx context.Context, stepID int64, fn func(sess *x
 }
 
 func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) error {
+	object.Attempt = max(object.Attempt, 1)
 	return s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
 		switch {
 		case step == nil:
@@ -68,6 +69,7 @@ func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) e
 }
 
 func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (sealed bool, _ error) {
+	object.Attempt = max(object.Attempt, 1)
 	err := s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
 		sealed = false
 		var rows []*model.LogObject
