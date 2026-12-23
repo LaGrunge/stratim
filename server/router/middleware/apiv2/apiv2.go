@@ -137,6 +137,27 @@ func Write(w http.ResponseWriter, status int, e *view.Error) {
 	_, _ = w.Write(data)
 }
 
+// WritePage answers with a page for a browser, an error too, which is not
+// told as an Error then.
+func WritePage(c *gin.Context, status int, html []byte) {
+	// a middleware after this one may have a writer of its own around it
+	for w := http.ResponseWriter(c.Writer); w != nil; {
+		if held, ok := w.(*envelopeWriter); ok {
+			held.page = true
+			break
+		}
+		around, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			break
+		}
+		w = around.Unwrap()
+	}
+	c.Writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	c.Writer.WriteHeader(status)
+	_, _ = c.Writer.Write(html)
+	c.Abort()
+}
+
 // StabilityHeader tells the stability of the API of an answer.
 const StabilityHeader = "X-Stratim-API-Stability"
 
@@ -178,6 +199,8 @@ type envelopeWriter struct {
 	// status is the status of an error held back, 0 if none is.
 	status int
 	body   bytes.Buffer
+	// page is set once the answer is a page, which is sent as it is.
+	page bool
 }
 
 // Unwrap lets http.ResponseController reach the connection, e.g. to set
@@ -186,7 +209,7 @@ func (w *envelopeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter 
 
 func (w *envelopeWriter) WriteHeader(code int) {
 	switch {
-	case w.ResponseWriter.Written():
+	case w.page, w.ResponseWriter.Written():
 		w.ResponseWriter.WriteHeader(code)
 	case code >= http.StatusBadRequest:
 		w.status = code

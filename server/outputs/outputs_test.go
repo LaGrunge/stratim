@@ -1083,13 +1083,15 @@ func TestDeclare(t *testing.T) {
 	step := env.step(1)
 	require.NoError(t, env.Declare(step.Workflow, []Declaration{
 		{StepUUID: step.UUID, Name: "a"},
-		{StepUUID: step.UUID, Name: "b", Keep: time.Hour},
+		{StepUUID: step.UUID, Name: "b", When: "failure", Keep: time.Hour},
 		{StepUUID: step.UUID, Name: "c", Keep: 1000 * 24 * time.Hour},
 		{StepUUID: "of no step", Name: "d"},
 	}, false))
 	assert.EqualValues(t, 24*3600, env.output(step, "a").Keep)
 	assert.EqualValues(t, 3600, env.output(step, "b").Keep)
 	assert.EqualValues(t, 365*24*3600, env.output(step, "c").Keep)
+	assert.Equal(t, "always", env.output(step, "a").When)
+	assert.Equal(t, "failure", env.output(step, "b").When)
 	assert.Equal(t, model.OutputFailed, env.output(step, "a").State)
 	assert.Contains(t, env.output(step, "a").Reason, "version")
 }

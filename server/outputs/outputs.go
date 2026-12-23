@@ -24,6 +24,7 @@
 package outputs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -40,6 +41,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -212,6 +214,8 @@ func bytesText(n int64) string {
 // Declaration is an output the config of a step declares.
 type Declaration struct {
 	StepUUID, Name string
+	// When is the outcome of the step its files are kept after, any if empty.
+	When string
 	// Keep is for how long its files are kept, the server's default if 0.
 	Keep time.Duration
 }
@@ -257,7 +261,7 @@ func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able
 				keep = s.opts.Keep
 			}
 			row := &model.StepOutput{
-				PipelineID: step.PipelineID, StepID: step.ID, Attempt: step.Attempt, Name: o.Name,
+				PipelineID: step.PipelineID, StepID: step.ID, Attempt: step.Attempt, Name: o.Name, When: cmp.Or(o.When, yaml_types.OutputAlways),
 				State: model.OutputPending, Keep: int64(min(keep, maxKeep).Seconds()), Created: now, Updated: now,
 			}
 			if !able {

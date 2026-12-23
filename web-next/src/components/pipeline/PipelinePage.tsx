@@ -15,16 +15,17 @@
 // The pipeline page, three levels of disclosure: the header and step bar,
 // then the overview (first cause, attention, workflows, run details, the runs
 // of its pull request or branch) or, with ?step=, the navigator and the step
-// panel, whose tabs are the third level. ?workflow=PID (the forge's commit
+// panel, whose tabs are the third level; ?view=files lists all files the steps
+// left instead of the overview. ?workflow=PID (the forge's commit
 // status links) opens that workflow's leading failed step.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { Cause, ExplainResult, PipelineSummary, Step } from '../../lib/api/types';
 import { attention, countSteps, deepLink, findStep, inRunOrderPipeline, stepKind } from '../../lib/model/pipeline';
 import type { PipelineSearch } from '../../lib/model/pipelineSearch';
-import { useNow } from '../../lib/pipelineHooks';
+import { useNow, useOutputs } from '../../lib/pipelineHooks';
 import { markOnce, markPainted, mark } from '../../lib/perf';
 import { useLive } from '../../lib/live/useLive';
 import { Header } from './Header';
@@ -32,6 +33,8 @@ import { Navigator } from './Navigator';
 import { StepPanel } from './StepPanel';
 import { StepBar } from './StepBar';
 import { TestsEntry } from './TestsEntry';
+import { FilesEntry } from './CrashFiles';
+import { AllFiles } from './filesLazy';
 import { Overview } from './Overview';
 import { useStyled } from '../../lib/layout';
 import { Unstyled } from '../Unread';
@@ -148,6 +151,20 @@ function PipelineView({
     [navigate],
   );
   const close = useCallback(() => void navigate({ search: {} }), [navigate]);
+  const files = useOutputs(p);
+  const openFiles = useCallback(
+    (stepId: number) => void navigate({ search: { step: stepId, tab: 'files' } }),
+    [navigate],
+  );
+  const openAll = useCallback(() => void navigate({ search: { view: 'files' } }), [navigate]);
+  const all = search.view === 'files' && !open;
+  const qc = useQueryClient();
+  // the last lines of a log tell what became of the outputs
+  const openEnd = (s: Step) =>
+    void qc.fetchQuery(q.logMeta(s.id)).then(
+      (m) => openStep(s, m.line_count || undefined),
+      () => openStep(s),
+    );
 
   return (
     <div className="ppl">
@@ -165,11 +182,22 @@ function PipelineView({
       {p.workflows.length > 0 && (
         <StepBar p={p} counts={counts} compact={!!open}>
           <TestsEntry p={p} onOpen={openTests} />
+          <FilesEntry outputs={files.outputs} on={all} now={now} onToggle={all ? close : openAll} />
         </StepBar>
       )}
       {open ? (
         <div className={'open' + (wide ? ' wide' : '')}>
-          {!wide && <Navigator p={p} groups={groups} selected={open.id} onOpen={openStep} onClose={close} now={now} />}
+          {!wide && (
+            <Navigator
+              p={p}
+              groups={groups}
+              outputs={files.outputs}
+              selected={open.id}
+              onOpen={openStep}
+              onClose={close}
+              now={now}
+            />
+          )}
           <StepPanel
             key={open.id}
             p={p}
@@ -179,19 +207,35 @@ function PipelineView({
             groups={groups}
             sameIn={groups.find((g) => g.steps.some((s) => s.id === open.id))?.steps ?? []}
             lines={lineParam}
-            initialTab={search.tab === 'tests' ? 'Tests' : undefined}
+            initialTab={search.tab === 'tests' ? 'Tests' : search.tab === 'files' ? 'Files' : undefined}
+            files={files}
             onClose={close}
             wide={wide}
             onWide={() => setWide((w) => !w)}
             now={now}
           />
         </div>
+      ) : all ? (
+        files.outputs ? (
+          <Suspense fallback={<p className="of-page" />}>
+            <AllFiles p={p} outputs={files.outputs} now={now} onStep={openEnd} onClose={close} />
+          </Suspense>
+        ) : (
+          files.error && (
+            <p className="of-page" role="alert">
+              The files could not be read. Load the page again.
+            </p>
+          )
+        )
       ) : (
         <Overview
           p={p}
           groups={groups}
           causes={causes}
           onOpen={openStep}
+          outputs={files.outputs}
+          onFiles={openFiles}
+          onAllFiles={openAll}
           now={now}
           highlight={link && !link.step ? link.workflow.id : undefined}
           showWarnings={warnings}

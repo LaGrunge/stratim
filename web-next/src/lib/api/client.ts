@@ -27,6 +27,10 @@ import type {
   ExplainResult,
   HeadList,
   LogMeta,
+  Output,
+  OutputFile,
+  OutputPage,
+  OutputsPage,
   PeopleList,
   TestHistory,
   TestsPage,
@@ -233,6 +237,12 @@ export const api = {
   /** The tests of a pipeline's steps, summed, and those of a status. */
   pipelineTests: (pipelineId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
     get<TestsPage>(`api/v2/pipelines/${pipelineId}/tests` + qs({ ...query }), signal),
+  /** The outputs of a pipeline's steps, of each attempt. */
+  outputs: (pipelineId: number, signal?: AbortSignal) =>
+    get<OutputsPage>(`api/v2/pipelines/${pipelineId}/outputs`, signal),
+  /** An output with a page of its files. */
+  output: (o: Output, query: { limit?: number; cursor?: string }, signal?: AbortSignal) =>
+    get<OutputPage>(`api/v2/steps/${o.step_id}/outputs/${o.name}` + qs({ attempt: o.attempt, ...query }), signal),
   /** The runs of a test in the steps of the same name, up to the step, the newest first. */
   testHistory: (stepId: number, name: string, framework: string | undefined, limit: number, signal?: AbortSignal) =>
     get<TestHistory>(`api/v2/steps/${stepId}/tests/history` + qs({ name, framework, limit }), signal),
@@ -337,6 +347,9 @@ export const keys = {
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
   tests: (stepId: number, status: string) => ['tests', stepId, status] as const,
   pipelineTests: (pipelineId: number) => ['pipeline-tests', pipelineId] as const,
+  outputs: (pipelineId: number) => ['outputs', pipelineId] as const,
+  outputFiles: (o: Pick<Output, 'step_id' | 'attempt' | 'name'>) =>
+    ['outputFiles', o.step_id, o.attempt, o.name] as const,
   testHistory: (stepId: number, name: string, framework?: string) =>
     ['testHistory', stepId, name, framework ?? ''] as const,
   log: (stepId: number) => ['log', stepId] as const,
@@ -392,6 +405,21 @@ export async function fetchLogPage(
   return { ...w, lines };
 }
 
+/** The files of a page, the most the API gives. */
+const FILES_PAGE = 1000;
+
+/** All files of an output, by path. */
+async function fetchOutputFiles(o: Output, signal?: AbortSignal): Promise<OutputFile[]> {
+  const files: OutputFile[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await api.output(o, { limit: FILES_PAGE, cursor }, signal);
+    files.push(...page.files);
+    cursor = page.next;
+  } while (cursor);
+  return files;
+}
+
 export const q = {
   /** A list, newest first, a page at a time (next_cursor). */
   pipelines: (query: Omit<PipelinesQuery, 'cursor'>) =>
@@ -431,6 +459,20 @@ export const q = {
     queryOptions({
       queryKey: keys.explain(stepId),
       queryFn: ({ signal }) => api.explain(stepId, signal),
+      staleTime: Infinity,
+    }),
+  /** The outputs of all steps of a pipeline. */
+  outputs: (pipelineId: number) =>
+    queryOptions({
+      queryKey: keys.outputs(pipelineId),
+      queryFn: ({ signal }) => api.outputs(pipelineId, signal),
+      staleTime: 30_000,
+    }),
+  /** The files of an output that is kept: they do not change. */
+  outputFiles: (o: Output) =>
+    queryOptions({
+      queryKey: keys.outputFiles(o),
+      queryFn: ({ signal }) => fetchOutputFiles(o, signal),
       staleTime: Infinity,
     }),
   /** The meta of a running step's log is asked again every few seconds. */

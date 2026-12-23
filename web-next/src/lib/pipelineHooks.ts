@@ -14,11 +14,12 @@
 
 // Hooks of the pipeline page. Apart from hooks.ts so that they stay in the
 // page's route chunk, not in the first screen's.
-import { useEffect, useMemo, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { q } from './api/client';
 import type { Pipeline, PipelineSummary } from './api/types';
 import { useAfterPaint } from './hooks';
+import { outputsOf, outputsPoll, type PipelineOutputs } from './model/outputs';
 
 /** Runs of the pull request (or branch) the right column lists. */
 const RUNS = 8;
@@ -45,4 +46,38 @@ export function useRuns(p: PipelineSummary): { runs: Pipeline[]; loaded: boolean
   const { data, isSuccess } = useInfiniteQuery({ ...q.pipelines(query), enabled: ready && scope !== undefined });
   const runs = useMemo(() => data?.pages.flatMap((pg) => pg.items) ?? [], [data]);
   return { runs, loaded: isSuccess, scope };
+}
+
+/** Agents that take the workflows of a pipeline at about the same time are one reason to read its outputs again. */
+const DECLARED_MS = [1000];
+/** The files of a workflow that ran in another pipeline are sent for a while after its end; nothing tells of them here. */
+const SENT_MS = [1000, 15_000, 60_000, 180_000];
+
+/** Reads again so long after the key has changed, each time counted from the last change. */
+function useAgain(key: string, after: readonly number[], read: () => unknown) {
+  const last = useRef(key);
+  useEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    const all = after.map((ms) => setTimeout(() => void read(), ms));
+    return () => all.forEach(clearTimeout);
+  }, [key, after, read]);
+}
+
+/**
+ * What the steps of the pipeline left: read after the content, again once an
+ * agent takes a workflow, as the outputs of its steps are declared then, every
+ * few seconds while files of a step that ended are sent, and after the end of
+ * a workflow it took over.
+ */
+export function useOutputs(p: PipelineSummary): { outputs?: PipelineOutputs; error: boolean } {
+  const ready = useAfterPaint();
+  const { data, isError, refetch } = useQuery({
+    ...q.outputs(p.id),
+    enabled: ready,
+    refetchInterval: ({ state }) => outputsPoll(state.data && outputsOf(state.data, p), p, Date.now()),
+  });
+  useAgain(p.workflows.map((w) => w.started_at ?? '').join(), DECLARED_MS, refetch);
+  useAgain((p.reused ?? []).map((r) => `${r.workflow_id} ${r.status}`).join(), SENT_MS, refetch);
+  return { outputs: useMemo(() => data && outputsOf(data, p), [data, p]), error: isError && !data };
 }
