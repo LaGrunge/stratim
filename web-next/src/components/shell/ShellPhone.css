@@ -249,6 +249,25 @@ body {
       background: var(--bar);
       border-top: 1px solid var(--line);
     }
+    /* a page with a bar of its own has it in this place, or needs the window whole */
+    .app:has(.own-bar, .whole) .tabbar {
+      display: none;
+    }
+    .own-bar {
+      background: var(--bar);
+      border-top: 1px solid var(--line);
+      padding: 6px 12px calc(6px + var(--sab));
+    }
+    .own-bar .btn {
+      padding: 0 11px;
+      flex: none;
+    }
+    .own-bar .btn.icon {
+      padding: 0;
+    }
+    .back .ic {
+      transform: rotate(180deg);
+    }
     .tabbar :is(a, button) {
       display: flex;
       flex-direction: column;

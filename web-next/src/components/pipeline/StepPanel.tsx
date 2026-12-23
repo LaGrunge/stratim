@@ -16,7 +16,7 @@
 // has the cause banner, the search (text or regex, next and previous match),
 // the Errors filter, line selection with copying, and following the tail of a
 // running step's log.
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { api, HttpError, keys, q } from '../../lib/api/client';
@@ -29,6 +29,10 @@ import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
 import { buildBrief } from '../../lib/model/brief';
 import { useCopy } from '../../lib/clipboard';
 import { useShortcuts } from '../../lib/hooks';
+import { useKeyboard } from '../../lib/keyboard';
+import { useLayout } from '../../lib/layout';
+import { load, save } from '../../lib/prefs';
+import { BackButton } from '../Back';
 import { Glyph, Icon } from '../glyphs';
 import { Tabs } from '../Tabs';
 import { LogView, pageOf, type LogHandle } from './LogView';
@@ -56,6 +60,7 @@ export function StepPanel({
   onClose,
   wide,
   onWide,
+  onTree,
   now,
 }: {
   p: PipelineSummary;
@@ -71,8 +76,11 @@ export function StepPanel({
   /** what the steps left, once it is read */
   files: { outputs?: PipelineOutputs; error: boolean };
   onClose: () => void;
+  /** the log alone, without the tree; in a narrow window without the tabs and the cause */
   wide: boolean;
   onWide: () => void;
+  /** a narrow window: shows the tree, which is not beside the step there */
+  onTree?: () => void;
   now: number;
 }) {
   const [asked, setTab] = useState<Tab>(initialTab ?? 'Log');
@@ -89,7 +97,12 @@ export function StepPanel({
     wasRunning.current = running;
   }, [qc, running, step.id]);
 
-  useShortcuts({ z: onWide, ...(wide ? { Escape: onClose } : {}) });
+  // else the tree closes it (Navigator)
+  useShortcuts({ z: onWide, ...(wide || onTree ? { Escape: onClose } : {}) });
+  const phone = useLayout() === 'phone';
+  const [wrap, setWrap] = useWrap(phone);
+  const ref = useRef<HTMLElement>(null);
+  useKeyboard(ref, !!onTree);
 
   // the tests of a step that ended: the tab shows only when its log told some, or is being read
   const tests = useStepTests(step, kind, 'problems', now);
@@ -110,7 +123,7 @@ export function StepPanel({
   // a test's line opens the Log tab there
   const openLine = (n: number) => {
     setTab('Log');
-    void navigate({ search: (s) => ({ ...s, tab: undefined, L: String(n) }) });
+    void navigate({ search: (s) => ({ ...s, tab: undefined, L: String(n) }), state: true });
   };
 
   // the last lines of the log tell what became of the outputs
@@ -121,34 +134,76 @@ export function StepPanel({
     );
 
   const secs = stepSeconds(step, now);
+  const widen = onTree
+    ? wide
+      ? 'Show the tabs and the cause'
+      : 'Show the log alone'
+    : wide
+      ? 'Show the steps'
+      : 'Widen the log';
+  // within a button there is only text
+  const Line = onTree ? 'span' : 'div';
+  const title = (
+    <>
+      <Line className="a">
+        <span>{step.workflow} ›</span> {step.name}
+      </Line>
+      <Line className="s">
+        <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
+        {step.exit_code !== undefined && ` · exit ${step.exit_code}`}
+        {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs)}`}
+        {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
+      </Line>
+    </>
+  );
   return (
-    <section className="panel" aria-label={'Step ' + step.name}>
+    <section
+      className={'panel' + (onTree && wide && tab === 'Log' ? ' alone' : '')}
+      aria-label={'Step ' + step.name}
+      ref={ref}
+    >
       <div className="ph">
+        {phone && <BackButton label="Back to the pipeline" onClick={onClose} />}
         <Glyph kind={kind} size={18} />
-        <div className="ti">
-          <div className="a">
-            <span>{step.workflow} ›</span> {step.name}
-          </div>
-          <div className="s">
-            <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
-            {step.exit_code !== undefined && ` · exit ${step.exit_code}`}
-            {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs)}`}
-            {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
-          </div>
-        </div>
-        <button
-          className={'btn sm icon quiet' + (wide ? ' on' : '')}
-          aria-label={wide ? 'Show the steps' : 'Widen the log'}
-          aria-pressed={wide}
-          title={(wide ? 'Show the steps' : 'Widen the log') + ' (z)'}
-          onClick={onWide}
-        >
-          <Icon name="expand" size={15} />
-        </button>
-        <button className="btn sm quiet" title="Close" onClick={onClose}>
-          <Icon name="x" size={15} />
-          <kbd>Esc</kbd>
-        </button>
+        {onTree ? (
+          // the header of the page is not there on a phone
+          <h1>
+            <button type="button" className="ti" aria-haspopup="dialog" title="Choose a step" onClick={onTree}>
+              {title}
+            </button>
+          </h1>
+        ) : (
+          <div className="ti">{title}</div>
+        )}
+        {onTree && tab === 'Log' && (
+          <button
+            type="button"
+            className={'btn icon quiet' + (wrap ? ' on' : '')}
+            aria-label="Wrap long lines"
+            aria-pressed={wrap}
+            onClick={() => setWrap(!wrap)}
+            data-testid="wrap"
+          >
+            <Icon name="wrap" size={18} />
+          </button>
+        )}
+        {(!onTree || tab === 'Log') && (
+          <button
+            className={'btn sm icon quiet' + (wide ? ' on' : '')}
+            aria-label={widen}
+            aria-pressed={wide}
+            title={widen + ' (z)'}
+            onClick={onWide}
+          >
+            <Icon name="expand" size={15} />
+          </button>
+        )}
+        {!phone && (
+          <button className="btn sm quiet" title="Close" aria-label={onTree && 'Close'} onClick={onClose}>
+            <Icon name="x" size={15} />
+            <kbd>Esc</kbd>
+          </button>
+        )}
       </div>
       <Tabs
         label="Of the step"
@@ -185,10 +240,25 @@ export function StepPanel({
           outputs={files.outputs}
           onFiles={() => setTab('Files')}
           now={now}
+          wrap={!!onTree && wrap}
+          narrow={!!onTree}
+          onTree={phone ? onTree : undefined}
         />
       )}
     </section>
   );
+}
+
+/** Whether long lines go on in the next row: on a phone they do until told otherwise. The choice is kept. */
+function useWrap(phone: boolean): [boolean, (on: boolean) => void] {
+  const [chosen, setChosen] = useState(() => load('stratim.wrap'));
+  return [
+    chosen ? chosen === 'on' : phone,
+    (on) => {
+      setChosen(on ? 'on' : 'off');
+      save('stratim.wrap', on ? 'on' : 'off');
+    },
+  ];
 }
 
 /** 4:12 of a running step */
@@ -212,6 +282,9 @@ function LogTab({
   outputs,
   onFiles,
   now,
+  wrap,
+  narrow,
+  onTree,
 }: {
   p: PipelineSummary;
   step: Step;
@@ -225,7 +298,13 @@ function LogTab({
   outputs?: PipelineOutputs;
   onFiles: () => void;
   now: number;
+  wrap: boolean;
+  /** of a finger, which has no Shift */
+  narrow: boolean;
+  /** a phone: the tools are in a bar below, with a button for the tree */
+  onTree?: () => void;
 }) {
+  const phone = !!onTree;
   const failed = kind === 'fail';
   const qc = useQueryClient();
   const range = useMemo(() => parseLines(lines), [lines]);
@@ -252,11 +331,13 @@ function LogTab({
   const [text, setText] = useState('');
   const [regex, setRegex] = useState(false);
   const [active, setActive] = useState<LogQuery | undefined>();
+  /** on a phone the field is a button until it is used, and then has the bar */
+  const [finding, setFinding] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | undefined>();
   const [follow, setFollow] = useState(() => running && !range && !causeLine);
   const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
   const setL = (r: LineRange | undefined) =>
-    void navigate({ search: (s) => ({ ...s, tab: undefined, L: r && formatLines(r) }), replace: true });
+    void navigate({ search: (s) => ({ ...s, tab: undefined, L: r && formatLines(r) }), replace: true, state: true });
   const anchor = useRef<number | undefined>(range?.from);
   const { copy, state } = useCopy();
   const match = useMemo(() => matcher(active), [active]);
@@ -320,7 +401,14 @@ function LogTab({
     setNote(undefined);
   };
 
-  const onLine = (n: number, extend: boolean) => {
+  // without Shift: the button Extend, then the last line
+  const [extending, setExtending] = useState(false);
+  /** and shows the bar of the lines once one is tapped, not on opening at one */
+  const [picked, setPicked] = useState(false);
+  const onLine = (n: number, shift: boolean) => {
+    const extend = shift || extending;
+    setExtending(false);
+    setPicked(true);
     lastHit.current = undefined;
     if (extend && anchor.current !== undefined) setL(spanLines(anchor.current, n));
     else {
@@ -365,16 +453,27 @@ function LogTab({
                 {causeLine && lineCount ? ` · line ${num(causeLine)} of ${num(lineCount)}` : ''}
                 {others.length > 0 && ` · same cause on ${others.map((s) => s.workflow).join(', ')}`}
               </span>
-              <button className="btn sm" onClick={() => void copy('brief', brief)} data-testid="brief-step">
-                <Icon name={briefState === 'copied' ? 'check' : 'brief'} size={15} />
-                {briefState === 'copied' ? 'Copied' : briefState === 'failed' ? 'Could not copy' : 'Brief for an agent'}
-              </button>
+              <ToolButton
+                icon="brief"
+                state={briefState}
+                label="Brief for an agent"
+                small={narrow}
+                size={15}
+                onClick={() => void copy('brief', brief)}
+                data-testid="brief-step"
+              />
             </div>
             <CrashFiles outputs={outputs} steps={[step]} now={now} onFiles={onFiles} />
           </div>
         </div>
       )}
-      <div className="tb">
+      <div className={'tb' + (phone ? ' own-bar' : '') + (finding ? ' finding' : '')}>
+        {onTree && (
+          <button type="button" className="btn steps-b" aria-label="Steps" aria-haspopup="dialog" onClick={onTree}>
+            <Icon name="pipes" />
+            <span>Steps</span>
+          </button>
+        )}
         <label className={'grep' + (note?.bad ? ' bad' : '')}>
           <Icon name="search" size={14} />
           <input
@@ -391,6 +490,9 @@ function LogTab({
                 findIn(e.shiftKey ? -1 : 1);
               }
             }}
+            onFocus={() => setFinding(true)}
+            onBlur={() => setFinding(!!text)}
+            enterKeyHint="search"
             aria-label="Find in the log"
             aria-invalid={note?.bad || undefined}
             spellCheck={false}
@@ -410,53 +512,75 @@ function LogTab({
             .*
           </button>
           <kbd>/</kbd>
+          {phone && (
+            <button
+              type="button"
+              className="x"
+              aria-label="Close the search"
+              onClick={() => {
+                setText('');
+                resetSearch();
+                setActive(undefined);
+                setFinding(false);
+                grepRef.current?.blur();
+              }}
+            >
+              <Icon name="x" />
+            </button>
+          )}
         </label>
-        <div className="nav" role="group" aria-label="Matches">
-          <button
-            className="btn sm icon"
-            aria-label="Previous match (Shift Enter)"
-            title="Previous match (Shift Enter)"
-            onClick={() => findIn(-1)}
-          >
-            <span className="up">
+        {(!phone || finding || active) && (
+          <div className="nav" role="group" aria-label="Matches">
+            <button
+              className="btn sm icon"
+              aria-label="Previous match (Shift Enter)"
+              title="Previous match (Shift Enter)"
+              onClick={() => findIn(-1)}
+            >
+              <span className="up">
+                <Icon name="chev-d" size={15} />
+              </span>
+            </button>
+            <button
+              className="btn sm icon"
+              aria-label="Next match (Enter)"
+              title="Next match (Enter)"
+              onClick={() => findIn(1)}
+              data-testid="next-match"
+            >
               <Icon name="chev-d" size={15} />
-            </span>
-          </button>
-          <button
-            className="btn sm icon"
-            aria-label="Next match (Enter)"
-            title="Next match (Enter)"
-            onClick={() => findIn(1)}
-            data-testid="next-match"
-          >
-            <Icon name="chev-d" size={15} />
-          </button>
-        </div>
+            </button>
+          </div>
+        )}
         <div className="seg" role="group" aria-label="Lines">
-          <button
-            className={mode === 'all' ? 'on' : undefined}
-            onClick={() => {
-              setActive(undefined);
-              resetSearch();
-            }}
-          >
-            All
-          </button>
-          <button
-            className={mode === 'cause' ? 'on' : undefined}
-            disabled={!causeLine}
-            onClick={() => {
-              if (!causeLine) return;
-              setActive(undefined);
-              resetSearch();
-              setFollow(false);
-              viewRef.current?.goTo(causeLine);
-              anchor.current = causeLine;
-              setL({ from: causeLine, to: causeLine });
-            }}
-          >
-            Around cause
-          </button>
+          {!phone && (
+            <button
+              className={mode === 'all' ? 'on' : undefined}
+              onClick={() => {
+                setActive(undefined);
+                resetSearch();
+              }}
+            >
+              All
+            </button>
+          )}
+          {(!phone || causeLine) && (
+            <button
+              className={mode === 'cause' ? 'on' : undefined}
+              disabled={!causeLine}
+              onClick={() => {
+                if (!causeLine) return;
+                setActive(undefined);
+                resetSearch();
+                setFollow(false);
+                viewRef.current?.goTo(causeLine);
+                anchor.current = causeLine;
+                setL({ from: causeLine, to: causeLine });
+              }}
+            >
+              {phone ? 'Cause' : 'Around cause'}
+            </button>
+          )}
           <button
             className={mode === 'errors' ? 'on' : undefined}
             title="Lines that look like errors: error, fatal, fail, panic, exception, assertion, abort, segfault. Enter or the arrows step through them."
@@ -480,7 +604,7 @@ function LogTab({
             <span className="up">
               <Icon name="push" size={14} />
             </span>
-            {follow ? 'Following' : 'Follow'}
+            {follow && !phone ? 'Following' : 'Follow'}
           </button>
         )}
         <span className={'info' + (note?.bad ? ' bad' : '')} role="status" data-testid="log-note">
@@ -490,7 +614,7 @@ function LogTab({
               : 'reading the log…')}
         </span>
       </div>
-      {range && (
+      {range && (!phone || picked) && (
         <div className="sel-bar" data-testid="selection">
           <span>
             {range.from === range.to ? (
@@ -502,24 +626,50 @@ function LogTab({
                 Lines <b>{num(range.from)}</b>–<b>{num(range.to)}</b> · {num(range.to - range.from + 1)} lines
               </>
             )}
-            <span className="i3">
-              {' '}
-              · Shift-click a line number to {range.from === range.to ? 'select a range' : 'change it'}
-            </span>
+            {!narrow && (
+              <span className="i3">
+                {' '}
+                · Shift-click a line number to {range.from === range.to ? 'select a range' : 'change it'}
+              </span>
+            )}
           </span>
-          <button className="btn sm" onClick={() => void copy('lines', copyLines)} data-testid="copy-lines">
-            <Icon name={linesState === 'copied' ? 'check' : 'copy'} size={14} />
-            {linesState === 'copied' ? 'Copied' : linesState === 'failed' ? 'Could not copy' : 'Copy lines'}
-          </button>
-          <button className="btn sm" onClick={() => void copy('link', location.href)} data-testid="copy-link">
-            <Icon name={linkState === 'copied' ? 'check' : 'link'} size={14} />
-            {linkState === 'copied' ? 'Copied' : 'Copy link'}
-          </button>
+          {narrow && (
+            <button
+              type="button"
+              className={'btn' + (extending ? ' on' : '')}
+              aria-pressed={extending}
+              onClick={() => {
+                anchor.current ??= range.from;
+                setExtending(!extending);
+              }}
+            >
+              {extending ? 'Tap the last line' : 'Extend'}
+            </button>
+          )}
+          <ToolButton
+            icon="copy"
+            state={linesState}
+            label="Copy lines"
+            small={narrow}
+            size={14}
+            onClick={() => void copy('lines', copyLines)}
+            data-testid="copy-lines"
+          />
+          <ToolButton
+            icon="link"
+            state={linkState}
+            label="Copy link"
+            small={narrow}
+            size={14}
+            onClick={() => void copy('link', location.href)}
+            data-testid="copy-link"
+          />
           <button
             className="btn sm icon quiet"
             aria-label="Clear the selection"
             onClick={() => {
               anchor.current = undefined;
+              setExtending(false);
               setL(undefined);
             }}
           >
@@ -541,9 +691,42 @@ function LogTab({
           follow={follow}
           onFollow={setFollow}
           onLine={onLine}
+          wrap={wrap}
+          compact={phone}
         />
       ) : (
         <div className="logw" />
+      )}
+    </>
+  );
+}
+
+/** A button that copies: its words tell how it went; `small` has room for the sign alone. */
+function ToolButton({
+  icon,
+  state,
+  label,
+  small,
+  size,
+  ...rest
+}: {
+  icon: 'brief' | 'copy' | 'link';
+  state?: 'copied' | 'failed';
+  label: string;
+  small: boolean;
+  size: number;
+} & ComponentProps<'button'>) {
+  const said = state === 'copied' ? 'Copied' : state === 'failed' ? 'Could not copy' : undefined;
+  return (
+    <>
+      <button className={'btn sm' + (small ? ' icon' : '')} aria-label={small ? label : undefined} {...rest}>
+        <Icon name={state === 'copied' ? 'check' : small && state ? 'x' : icon} size={small ? 17 : size} />
+        {!small && (said ?? label)}
+      </button>
+      {small && (
+        <span className="of-said" role="status">
+          {said}
+        </span>
       )}
     </>
   );
@@ -586,7 +769,7 @@ function Details({ step, kind, cause, now }: { step: Step; kind: Kind; cause?: C
     ]);
   rows.push(['Step id', <span className="mono">{step.id}</span>]);
   return (
-    <dl className="step-details" data-testid="details">
+    <dl className="step-details" tabIndex={0} data-testid="details">
       {rows.map(([k, v]) => (
         <div key={k}>
           <dt>{k}</dt>

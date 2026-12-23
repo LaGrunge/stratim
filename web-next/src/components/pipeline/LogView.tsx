@@ -14,23 +14,38 @@
 
 // The log window. A log of millions of lines (the "300 MB" fixture has 4.2M)
 // does not fit a scrolling element: browsers cap its height near 33M px, and
-// 4.2M lines of 22 px are 92M. So the view keeps its own position in line
-// space and draws only the rows on screen; the wheel, the keys and the
-// minimap move it. Lines come in pages of LOG_PAGE from the log window API,
-// fetched as they come into view and cached by TanStack Query. A running
-// step's view follows the tail while `follow` is on; scrolling up turns it off.
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+// 4.2M lines of 22 px are 92M. So the view keeps its own place in the log
+// (lib/model/logScroll.ts) and draws only the rows on screen; the wheel, the
+// keys, a finger and the minimap move it. With `wrap` the rows are as high as
+// their text, measured as they are drawn. Lines come in pages of LOG_PAGE from
+// the log window API, fetched as they come into view and cached by TanStack
+// Query. A running step's view follows the tail while `follow` is on;
+// scrolling up turns it off.
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { LOG_PAGE, q } from '../../lib/api/client';
 import type { LogLine } from '../../lib/api/types';
 import type { LineRange } from '../../lib/model/pipelineSearch';
+import { atEnd, isAtEnd, lineAt, moved, PAD, ROW, settle, type Log, type Place } from '../../lib/model/logScroll';
+import { num } from '../../lib/model/words';
+import { useDrag } from '../../lib/drag';
 import { paint, type Matcher } from '../../lib/paint';
 import { markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
 import './LogView.css';
 
-const ROW = 22;
-const PAD = 6;
+/** Rows drawn on each side of the window with `wrap`, to be measured before they are in view. */
+const OVER = 12;
 
 export interface LogHandle {
   goTo: (line: number) => void;
@@ -52,6 +67,8 @@ export function LogView({
   follow = false,
   onFollow,
   onLine,
+  wrap = false,
+  compact = false,
 }: {
   ref?: Ref<LogHandle>;
   stepId: number;
@@ -67,78 +84,123 @@ export function LogView({
   onFollow?: (on: boolean) => void;
   /** a click on a line number; with Shift, to extend the selection */
   onLine: (n: number, extend: boolean) => void;
+  /** long lines go on in the next row */
+  wrap?: boolean;
+  /** a phone: the rows have no numbers, the first one is told in the corner */
+  compact?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(600);
-  const total = Math.max(0, lineCount * ROW + 2 * PAD - height);
-  // the line put in view is placed at 40% of the window, as the mockup has it
-  const topFor = useCallback(
-    (line: number) => Math.min(total, Math.max(0, (line - 1) * ROW + PAD - Math.round(height * 0.4))),
-    [total, height],
+  /** as lines wrap by it, they are measured again */
+  const [, setWidth] = useState(0);
+  /** by line, of the rows drawn last */
+  const heights = useRef<ReadonlyMap<number, number>>(new Map());
+  const log: Log = useMemo(
+    () => ({ lines: lineCount, height, high: wrap ? (i: number) => heights.current.get(i) ?? ROW : () => ROW }),
+    [lineCount, height, wrap],
   );
-  const [top, setTop] = useState(() => (follow ? total : topFor(start)));
-  /** the height the start line was placed for, till the user moves or picks a line */
-  const placed = useRef<number | undefined>(600);
+  // the line put in view is placed at 40% of the window, as the mockup has it;
+  // on a phone higher, for what comes after it
+  const spot = Math.round(height * (compact ? 0.25 : 0.4));
+  /** What keeps its place as rows change their height and the window its size, till the user moves or picks a line. */
+  const hold = useRef<number | 'end' | undefined>(follow ? 'end' : start - 1);
+  const held = (now: Place): Place =>
+    hold.current === undefined
+      ? settle(now, log)
+      : hold.current === 'end'
+        ? atEnd(log)
+        : settle({ line: hold.current, y: spot }, log);
+  const [at, setAt] = useState<Place>(() => held({ line: 0, y: PAD }));
+  const atRef = useRef(at);
+  atRef.current = at;
 
   useLayoutEffect(() => {
     const el = boxRef.current!;
-    const ro = new ResizeObserver(() => setHeight(el.clientHeight));
+    const measure = () => {
+      setHeight(el.clientHeight);
+      setWidth(el.clientWidth);
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setHeight(el.clientHeight);
+    measure();
     return () => ro.disconnect();
   }, []);
-  // the start line is placed again once the real height is known, and as the
-  // window gets lower or higher: what is over the log may come after it
-  useLayoutEffect(() => {
-    if (placed.current !== undefined && placed.current !== height) {
-      placed.current = height;
-      setTop(topFor(start));
-    }
-  }, [height, start, topFor]);
   // following: the tail stays in view as lines come
   useLayoutEffect(() => {
-    if (!follow) return;
-    placed.current = undefined;
-    setTop(total);
-  }, [follow, total]);
+    if (follow) hold.current = 'end';
+    else if (hold.current === 'end') hold.current = undefined;
+  }, [follow, lineCount]);
+  // the place again, once the real heights are known: before it is painted
+  const flowRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const flow = flowRef.current;
+    if (flow) {
+      const seen = new Map<number, number>();
+      let over = 0;
+      for (const row of flow.children as HTMLCollectionOf<HTMLElement>) {
+        const i = Number(row.dataset.n) - 1;
+        seen.set(i, row.offsetHeight);
+        if (i < at.line) over += row.offsetHeight;
+      }
+      heights.current = seen;
+      flow.style.transform = `translateY(${at.y - over}px)`;
+    }
+    const to = held(at);
+    if (to.line !== at.line || to.y !== at.y) setAt(to);
+  });
 
-  const clamp = useCallback((t: number) => Math.min(total, Math.max(0, t)), [total]);
   /** A move by the user: up, or anywhere but the end, stops following. */
   const moveTo = useCallback(
-    (t: number) => {
-      const next = clamp(t);
-      placed.current = undefined;
-      setTop(next);
-      if (follow && next < total) onFollow?.(false);
+    (to: Place, keep?: number | 'end') => {
+      hold.current = keep;
+      // moves come faster than they are drawn
+      atRef.current = to;
+      setAt(to);
+      if (follow && !isAtEnd(to, log)) onFollow?.(false);
     },
-    [clamp, follow, total, onFollow],
+    [follow, log, onFollow],
   );
-
   // the lines stay under the pointer: the next click is meant for one of them
   const pick = useCallback(
     (n: number, extend: boolean) => {
-      placed.current = undefined;
+      if (hold.current !== 'end') hold.current = undefined;
       onLine(n, extend);
     },
     [onLine],
   );
+  const moveBy = (px: number) => moveTo(moved(atRef.current, px, log));
 
   // the wheel is applied once per frame however many events come
   const wheel = useRef(0);
   const frame = useRef(0);
-  const topRef = useRef(top);
-  topRef.current = top;
+  const applyWheel = useRef(() => {});
+  applyWheel.current = () => {
+    frame.current = 0;
+    const d = wheel.current;
+    wheel.current = 0;
+    moveBy(d);
+  };
   const onWheel = (e: React.WheelEvent) => {
     wheel.current += e.deltaMode === 1 ? e.deltaY * ROW : e.deltaMode === 2 ? e.deltaY * height : e.deltaY;
-    if (!frame.current)
-      frame.current = requestAnimationFrame(() => {
-        frame.current = 0;
-        const d = wheel.current;
-        wheel.current = 0;
-        moveTo(topRef.current + d);
-      });
+    if (!frame.current) frame.current = requestAnimationFrame(() => applyWheel.current());
   };
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  // a finger; sideways, the text of the rows goes under their edge
+  const aside = useRef(0);
+  const goAside = (x: number) => {
+    aside.current = x;
+    boxRef.current!.style.setProperty('--aside', `${-x}px`);
+  };
+  useDrag(boxRef, (dx, dy) => {
+    if (dy) return moveBy(dy);
+    if (wrap) return;
+    let most = 0;
+    for (const x of boxRef.current!.querySelectorAll('.x'))
+      most = Math.max(most, x.scrollWidth + aside.current - x.clientWidth);
+    goAside(Math.min(most, Math.max(0, aside.current + dx)));
+  });
+  useEffect(() => goAside(0), [wrap]);
 
   const onKey = (e: React.KeyboardEvent) => {
     const step: Record<string, number> = {
@@ -150,11 +212,10 @@ export function LogView({
     };
     if (e.key in step) {
       e.preventDefault();
-      moveTo(top + step[e.key]!);
-    } else if (e.key === 'Home') moveTo(0);
+      moveBy(step[e.key]!);
+    } else if (e.key === 'Home') moveTo(settle({ line: 0, y: PAD }, log));
     else if (e.key === 'End') {
-      placed.current = undefined;
-      setTop(total);
+      moveTo(atEnd(log), 'end');
       if (running) onFollow?.(true);
     }
   };
@@ -162,15 +223,15 @@ export function LogView({
   useImperativeHandle(
     ref,
     () => ({
-      goTo: (line: number) => moveTo(topFor(line)),
-      centerLine: () => Math.floor((top + height * 0.4) / ROW) + 1,
+      goTo: (line: number) => moveTo(settle({ line: line - 1, y: spot }, log), line - 1),
+      centerLine: () => lineAt(atRef.current, spot + PAD, log) + 1,
     }),
-    [topFor, top, height, moveTo],
+    [spot, log, moveTo],
   );
 
-  const first = Math.max(0, Math.floor((top - PAD) / ROW));
+  const first = Math.max(0, at.line - (wrap ? OVER : 0));
   const count = Math.ceil(height / ROW) + 2;
-  const last = Math.min(lineCount, first + count);
+  const last = Math.min(lineCount, at.line + count + (wrap ? OVER : 0));
   // the pages on screen, and one each side so that scrolling finds them ready
   const pages: number[] = [];
   for (let p = Math.max(0, pageOf(first + 1) - 1); p <= pageOf(Math.max(1, last)) + 1; p++) {
@@ -186,7 +247,7 @@ export function LogView({
   });
   const byPage = new Map<number, LogLine[]>();
   results.forEach((r, i) => r.data && byPage.set(pages[i]!, r.data.lines));
-  const lineAt = (n: number): LogLine | undefined => {
+  const textOf = (n: number): LogLine | undefined => {
     const lines = byPage.get(pageOf(n));
     if (!lines) return undefined;
     const i = n - 1 - pageOf(n) * LOG_PAGE;
@@ -201,8 +262,8 @@ export function LogView({
       <Row
         key={n}
         n={n}
-        y={i * ROW + PAD - top}
-        line={lineAt(n)}
+        y={wrap ? undefined : at.y + (i - at.line) * ROW}
+        line={textOf(n)}
         hit={n === causeLine}
         sel={inSel}
         edge={inSel ? (n === selection.from ? 1 : 0) | (n === selection.to ? 2 : 0) : 0}
@@ -213,7 +274,7 @@ export function LogView({
   }
 
   // the budget: the cause line drawn with its text after the log is opened
-  const causeReady = causeLine !== undefined && causeLine > first && causeLine <= last && !!lineAt(causeLine);
+  const causeReady = causeLine !== undefined && causeLine > first && causeLine <= last && !!textOf(causeLine);
   const markedCause = useRef(false);
   useEffect(() => {
     if (causeReady && !markedCause.current) {
@@ -231,22 +292,27 @@ export function LogView({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const full = lineCount * ROW + 2 * PAD;
-  const thumbH = Math.max(8, (height / full) * mmH);
-  const thumbTop = full > height ? (top / (full - height)) * (mmH - thumbH) : 0;
+  // in rows, as if none wrapped: what is not drawn is not measured
+  const rowsOver = (p: Place) => p.line * ROW + PAD - (p.y * ROW) / log.high(p.line);
+  const total = rowsOver(atEnd(log));
+  const thumbH = Math.max(8, Math.min(1, height / (lineCount * ROW + 2 * PAD)) * mmH);
+  const thumbTop = total > 0 ? Math.min(1, rowsOver(at) / total) * (mmH - thumbH) : 0;
   const pct = (n: number) => ((n - 1) / Math.max(1, lineCount)) * (mmH - 4);
   const drag = (e: React.PointerEvent) => {
     if (e.type === 'pointerdown') (e.target as HTMLElement).setPointerCapture(e.pointerId);
     else if (!(e.buttons & 1)) return;
     const r = mmRef.current!.getBoundingClientRect();
     const f = Math.min(1, Math.max(0, (e.clientY - r.top - thumbH / 2) / Math.max(1, r.height - thumbH)));
-    moveTo(Math.round(f * total));
+    if (f === 1) return moveTo(atEnd(log), 'end');
+    const over = Math.round(f * total) - PAD;
+    const line = Math.max(0, Math.floor(over / ROW));
+    moveTo(settle({ line, y: line * ROW - over }, log));
   };
 
   return (
     <div className="logw">
       <div
-        className="log"
+        className={'log' + (wrap ? ' wrap' : '')}
         ref={boxRef}
         tabIndex={0}
         onWheel={onWheel}
@@ -255,7 +321,18 @@ export function LogView({
         aria-label="Log"
         role="log"
       >
-        {rows}
+        {wrap ? (
+          <div className="flow" ref={flowRef}>
+            {rows}
+          </div>
+        ) : (
+          rows
+        )}
+        {compact && (
+          <span className="at" aria-hidden="true" data-testid="first-line">
+            {num(at.line + 1)}
+          </span>
+        )}
       </div>
       <div
         className="mm"
@@ -302,7 +379,8 @@ const Row = memo(function Row({
   onLine,
 }: {
   n: number;
-  y: number;
+  /** undefined: it stands under the one before */
+  y?: number;
   line?: LogLine;
   hit: boolean;
   sel: boolean;
@@ -321,7 +399,7 @@ const Row = memo(function Row({
     (err ? ' err' : '') +
     (line ? '' : ' wait');
   return (
-    <div className={cls} style={{ transform: `translateY(${y}px)` }} data-n={n}>
+    <div className={cls} style={y === undefined ? undefined : { transform: `translateY(${y}px)` }} data-n={n}>
       <span
         className="n"
         role="button"
