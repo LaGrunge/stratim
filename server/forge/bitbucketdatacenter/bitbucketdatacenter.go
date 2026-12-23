@@ -611,6 +611,8 @@ func (c *client) updatePipelineFromCommits(ctx context.Context, u *model.User, r
 	}
 	if prevCommit != "" {
 		opts.To = prevCommit
+	} else {
+		p.FilesUnknown = true
 	}
 	for {
 		changes, resp, err := bc.Projects.CompareChanges(ctx, r.Owner, r.Name, opts)

@@ -40,11 +40,14 @@ type configData struct {
 }
 
 type requestStructure struct {
-	Repo          *model.Repo     `json:"repo"`
-	Pipeline      *model.Pipeline `json:"pipeline"`
-	Netrc         *model.Netrc    `json:"netrc"`
-	Restart       bool            `json:"restart"`
-	Configuration []*configData   `json:"configuration,omitempty"`
+	Repo     *model.Repo     `json:"repo"`
+	Pipeline *model.Pipeline `json:"pipeline"`
+	Netrc    *model.Netrc    `json:"netrc"`
+	// OpenPushes are the changes of earlier pushes that the path filters count
+	// beside the changed files of the pipeline.
+	OpenPushes    *model.OpenPushes `json:"open_pushes,omitempty"`
+	Restart       bool              `json:"restart"`
+	Configuration []*configData     `json:"configuration,omitempty"`
 }
 
 type responseStructure struct {
@@ -65,6 +68,7 @@ func (h *httpService) Fetch(ctx context.Context, forge forge.Forge, user *model.
 	body := requestStructure{
 		Repo:          repo,
 		Pipeline:      pipeline,
+		OpenPushes:    pipeline.OpenPushes,
 		Restart:       restart,
 		Configuration: configuration,
 	}

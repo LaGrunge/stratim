@@ -38,7 +38,13 @@ export default defineConfig({
     { name: 'firefox', use: { browserName: 'firefox' }, testMatch: 'back.spec.ts' },
     // an iPhone's; it needs packages of the system, which the image of CI has
     ...(CI
-      ? [{ name: 'webkit', use: { browserName: 'webkit' as const }, testMatch: /(back|phone|phone-lists)\.spec\.ts/ }]
+      ? [
+          {
+            name: 'webkit',
+            use: { browserName: 'webkit' as const },
+            testMatch: /(back|phone|phone-lists|phone-map)\.spec\.ts/,
+          },
+        ]
       : []),
   ],
   webServer: {

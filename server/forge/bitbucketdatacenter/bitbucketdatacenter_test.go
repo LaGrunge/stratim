@@ -354,8 +354,9 @@ func TestUpdatePipelineFromCommits(t *testing.T) {
 			mock.GetCommit,
 			bitbucket.Commit{ID: commitSHA, Message: "Release"},
 			bitbucket.Commit{ID: commitSHA, Message: "Release"},
+			bitbucket.Commit{ID: commitSHA, Message: "Release"},
 		),
-		mock.WithRequestMatch(compareChanges, changes(true, 0), changes(true, 0)),
+		mock.WithRequestMatch(compareChanges, changes(true, 0), changes(true, 0), changes(true, 0)),
 	)
 	defer s.Close()
 
@@ -382,6 +383,13 @@ func TestUpdatePipelineFromCommits(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tagObjectSHA, p.Commit)
 		assert.Equal(t, "keep", p.ForgeURL)
+		assert.True(t, p.FilesUnknown, "of a new branch")
+	})
+
+	t.Run("push onto a commit has all its files", func(t *testing.T) {
+		p, err := c.updatePipelineFromCommits(t.Context(), fakeUser, repo, &model.Pipeline{Event: model.EventPush, Commit: tagObjectSHA}, tagObjectSHA, commitSHA)
+		require.NoError(t, err)
+		assert.False(t, p.FilesUnknown)
 	})
 }
 

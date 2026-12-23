@@ -55,6 +55,29 @@ describe('partsOf', () => {
     expect(() => files(two('index-FFFFFFFF.js'))).toThrow('index-AAAAAAAA.js and index-FFFFFFFF.js have one name');
   });
 
+  it('a part within another counts what it adds to that one, and no third may load it', () => {
+    const index = 'index-AAAAAAAA.js';
+    const build = {
+      ...BUILD,
+      // vite writes it so when the inner part imports from the outer one
+      [index]: BUILD[index].replace('import("./stats-DDDDDDDD.js")', 'import("./stats-DDDDDDDD.js").then(e=>e.t)'),
+      'stats-DDDDDDDD.js':
+        '(m.f=["assets/map-44444444.css","assets/Hint-11111111.css"]);import{n}from"./Hint-EEEEEEEE.js";' +
+        'p(()=>import("./map-FFFFFFFF.js"),__vite__mapDeps([0,1]))',
+      'map-FFFFFFFF.js': 'import{n}from"./Hint-EEEEEEEE.js";import{t}from"./stats-DDDDDDDD.js";',
+    };
+    const budgets = { ...BUDGETS, map: { ...b('the map'), within: 'stats' } };
+    const parts = (code: Record<string, string>) => partsOf(code, [...CSS, 'map-44444444.css'], FIRST, budgets);
+    const map = parts(build).find((p) => p.chunk === 'map')!;
+    expect([...map.js, ...map.css]).toEqual(['map-FFFFFFFF.js', 'map-44444444.css']);
+    // and so when the code itself does something short with it
+    const then = build['stats-DDDDDDDD.js'].replace('js"),', 'js").then(e=>void(Q=e.default)),');
+    expect(then).not.toBe(build['stats-DDDDDDDD.js']);
+    expect(parts({ ...build, 'stats-DDDDDDDD.js': then }).find((p) => p.chunk === 'map')!.css).toEqual(map.css);
+    const flakes = BUILD['flakes-CC-CC_CC.js'] + 'import("./map-FFFFFFFF.js")';
+    expect(() => parts({ ...build, 'flakes-CC-CC_CC.js': flakes })).toThrow('flakes-CC-CC_CC.js loads it too');
+  });
+
   it('nothing is left out: a chunk nobody loads, or a budget of a screen that is gone', () => {
     expect(() => files({ ...BUILD, 'old-FFFFFFFF.js': '' })).toThrow('in no part, so in no budget: old-FFFFFFFF.js');
     expect(() => files(BUILD, { ...BUDGETS, team: b('Team') } as never)).toThrow('not in the build: team');

@@ -286,6 +286,9 @@ func convertPushHook(hook *gitlab.PushEvent) (*model.Repo, *model.Pipeline, erro
 
 	// assume a capacity of 4 changed files per commit
 	files := make([]string, 0, len(hook.Commits)*4)
+	// the hook has the newest 20 commits only
+	pipeline.FilesUnknown = hook.TotalCommitsCount > int64(len(hook.Commits))
+	pipeline.Before = hook.Before
 	for _, cm := range hook.Commits {
 		if cm == nil {
 			continue

@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The pull requests whose pipelines took most agent time.
+// The pull requests whose pipelines took most agent time, or of those the
+// ones with most of it superseded.
 import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
@@ -21,27 +22,44 @@ import { repoParams } from '../../lib/model/pipelines';
 import { count, hours } from '../../lib/format';
 import { useMore } from '../../lib/focus';
 import type { PullStats, Stats } from '../../lib/model/stats';
-import { daysSaid } from '../../lib/model/weeks';
+import { daysSaid, sum } from '../../lib/model/weeks';
 import { RepoTag } from '../RepoTag';
 import { How } from './How';
 
 /** limit are the pull requests listed at once. */
-export const Expensive = memo(function Expensive({ s, limit }: { s: Stats; limit: number }) {
+export const Expensive = memo(function Expensive({
+  s,
+  limit,
+  superseded,
+}: {
+  s: Stats;
+  limit: number;
+  superseded: boolean;
+}) {
   const { all, box, more } = useMore<HTMLDivElement>('.xp');
-  const shown = all || s.pulls.length <= limit + 1 ? s.pulls : s.pulls.slice(0, limit);
-  const rest = s.pulls.length - shown.length;
+  const pulls = superseded
+    ? s.pulls.filter((p) => p.superseded > 0).sort((a, b) => b.superseded - a.superseded)
+    : s.pulls;
+  const shown = all || pulls.length <= limit + 1 ? pulls : pulls.slice(0, limit);
+  const rest = pulls.length - shown.length;
   return (
     <>
       <div className="sec-h">
         <h2>
           Most expensive pull requests <How of="pulls" days={s.dates.length} end />
         </h2>
-        <span className="hint">{s.dates.length} days</span>
+        <span className="hint">
+          {pulls.length ? `${hours(sum(pulls.map((p) => timeOf(p, superseded))))} across ${pulls.length}` : ''}
+        </span>
       </div>
       <div className="card" data-testid="expensive" ref={box}>
-        {!s.pulls.length && <p className="tb-e">No pull request had a pipeline in {daysSaid(s)}.</p>}
+        {!pulls.length && (
+          <p className="tb-e">
+            {s.pulls.length ? 'Nothing of them was superseded' : 'No pull request had a pipeline'} in {daysSaid(s)}.
+          </p>
+        )}
         {shown.map((p) => (
-          <PullLine key={`${p.repo}#${p.number}`} p={p} />
+          <PullLine key={`${p.repo}#${p.number}`} p={p} superseded={superseded} />
         ))}
         {rest > 0 && (
           <button type="button" className="more" onClick={() => more(shown.length)}>
@@ -54,7 +72,9 @@ export const Expensive = memo(function Expensive({ s, limit }: { s: Stats; limit
   );
 });
 
-function PullLine({ p }: { p: PullStats }) {
+const timeOf = (p: PullStats, superseded: boolean) => (superseded ? p.superseded : p.total);
+
+function PullLine({ p, superseded }: { p: PullStats; superseded: boolean }) {
   const [ticket, title] = splitTicket(p.title);
   return (
     <Link
@@ -68,13 +88,13 @@ function PullLine({ p }: { p: PullStats }) {
         {ticket && <span className="i3">{ticket} </span>}
         {title || `Pull request #${p.number}`}
       </span>
-      <b>{hours(p.total)}</b>
+      <b>{hours(timeOf(p, superseded))}</b>
       <span className="l2">
         <small>
           #{p.number}
           {p.author && ` · ${p.author}`} · {count(p.runs, 'run')}
         </small>
-        <small>{p.superseded > 0 && hours(p.superseded) + ' superseded'}</small>
+        <small>{superseded ? `of ${hours(p.total)}` : p.superseded > 0 && hours(p.superseded) + ' superseded'}</small>
       </span>
     </Link>
   );

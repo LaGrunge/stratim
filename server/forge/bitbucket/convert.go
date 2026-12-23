@@ -218,6 +218,9 @@ func convertPushHook(hook *internal.PushHook, change *internal.Change) *model.Pi
 	default:
 		pipeline.Event = model.EventPush
 		pipeline.Ref = fmt.Sprintf("refs/heads/%s", change.New.Name)
+		// the changed files are asked for the last commit only
+		pipeline.Before = change.Old.Target.Hash
+		pipeline.FilesUnknown = change.Created || change.Forced || change.Truncated || len(change.Commits) > 1
 	}
 	if len(change.New.Target.Author.Raw) != 0 {
 		pipeline.Email = extractEmail(change.New.Target.Author.Raw)
