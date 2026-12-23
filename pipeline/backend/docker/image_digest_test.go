@@ -31,6 +31,7 @@ import (
 	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 )
@@ -139,6 +140,8 @@ func TestImageDigestOfContainerdStore(t *testing.T) {
 		"pulled, the tag moved":      {"alpine:3.20", nil, pulled("docker.io/library/alpine"), true, manifest.String()},
 		"a registry with a port":     {"localhost:5000/a/b:1", nil, pulled("localhost/a/b"), true, manifest.String()},
 		"a port and no domain":       {"registry:5000/a:1", nil, pulled("docker.io/registry/a"), true, manifest.String()},
+		"two ports of a host":        {"localhost:5001/a:1", []string{"localhost:5000/a@" + index.String(), "localhost:5001/a@" + index.String()}, pulled("localhost/a"), true, ""},
+		"one port, told":             {"localhost:5000/a:1", []string{"localhost:5000/a@" + index.String(), "mine/a@" + index.String()}, pulled("localhost/a"), true, manifest.String()},
 		"built":                      {"mine/built:1", []string{"mine/built@" + index.String()}, &image.Identity{Build: []image.BuildIdentity{{Ref: "x"}}}, true, ""},
 		"loaded":                     {"mine/built:1", []string{"mine/built@" + index.String()}, nil, true, ""},
 		"tagged for another place":   {"registry.test/alpine:1", []string{"registry.test/alpine@" + index.String()}, pulled("docker.io/library/alpine"), true, ""},
@@ -154,8 +157,11 @@ func TestImageDigestOfContainerdStore(t *testing.T) {
 				container: inspect,
 				image:     image.InspectResponse{ID: index.String(), RepoDigests: c.digests, Identity: c.identity, Os: "linux", Architecture: "amd64"},
 			}
-			got := d.backend(t, containerdInfo).ImageDigest(t.Context(), &backend_types.Step{UUID: "u1", Image: c.image}, "task")
-			assert.Equal(t, c.want, got)
+			step := &backend_types.Step{UUID: "u1", Image: c.image}
+			assert.Equal(t, c.want, d.backend(t, containerdInfo).ImageDigest(t.Context(), step, "task"))
+			if c.manifest {
+				assert.Equal(t, c.want, d.backend(t, graphInfo).ImageDigest(t.Context(), step, "task"), "moved to that store since the agent started")
+			}
 		})
 	}
 }
@@ -185,6 +191,28 @@ func TestImageDigestNotRead(t *testing.T) {
 	canceled, cancel := context.WithCancelCause(t.Context())
 	cancel(nil)
 	assert.Empty(t, daemon().backend(t, graphInfo).ImageDigest(canceled, step, "task"))
+}
+
+// Load finds out how the daemon keeps its images.
+func TestLoadImageStore(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.53")
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/info"):
+			_, _ = w.Write([]byte(`{"OSType":"linux","Architecture":"x86_64","DriverStatus":[["driver-type","io.containerd.snapshotter.v1"]]}`))
+		case strings.HasSuffix(r.URL.Path, "/version"):
+			_, _ = w.Write([]byte(`{"Components":[{"Name":"Engine"}]}`))
+		}
+	}))
+	defer srv.Close()
+	e := &docker{}
+	cmd := &cli.Command{Flags: Flags, Action: func(ctx context.Context, c *cli.Command) error {
+		_, err := e.Load(context.WithValue(ctx, backend_types.CliCommand, c))
+		return err
+	}}
+	require.NoError(t, cmd.Run(t.Context(), []string{"agent", "--backend-docker-host=tcp://" + srv.Listener.Addr().String()}))
+	assert.Equal(t, imageStoreContainerd, e.images)
 }
 
 func TestImageArch(t *testing.T) {

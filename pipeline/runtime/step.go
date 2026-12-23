@@ -246,6 +246,31 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 	}
 }
 
+// imageDigestGrace is how long the read of the digest of an image may go on once
+// its step is to stop.
+const imageDigestGrace = 200 * time.Millisecond
+
+// readImageDigest reads the digest of the image of a step that started, for
+// traceStep to tell. The function it returns waits for the end of the read.
+func (r *Runtime) readImageDigest(runnerCtx, stepCtx context.Context, step *backend_types.Step) func() {
+	if r.images == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancelCause(runnerCtx)
+	stop := context.AfterFunc(stepCtx, func() {
+		time.AfterFunc(imageDigestGrace, func() { cancel(context.Cause(stepCtx)) })
+	})
+	var read sync.WaitGroup
+	read.Go(func() {
+		r.imageDigests.Store(step.UUID, r.images.ImageDigest(ctx, step, r.taskUUID))
+	})
+	return func() {
+		read.Wait()
+		stop()
+		cancel(nil)
+	}
+}
+
 // completeStep drains the log stream, waits for the process to exit, destroys
 // the container, and maps exit conditions (OOM kill, non-zero exit code, context
 // cancellation) to typed errors. A step with outputs is only stopped: see
@@ -256,19 +281,14 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend_types.Step, waitForLogs func(), startTime int64) (*backend_types.State, error) {
 	// Beside the step, so that it takes no time of it, and not at its end: the
 	// end of the workflow removes the container of a detached step.
-	var imageRead sync.WaitGroup
-	if r.images != nil {
-		imageRead.Go(func() {
-			r.imageDigests.Store(step.UUID, r.images.ImageDigest(runnerCtx, step, r.taskUUID))
-		})
-	}
+	waitForImage := r.readImageDigest(runnerCtx, stepCtx, step)
 
 	// Drain the log stream before waiting on the process exit.
 	waitForLogs()
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
 	finished := time.Now().Unix()
-	imageRead.Wait()
+	waitForImage()
 	ended := exited(waitState, err)
 	// the step ran past its timeout, unless the wait found it ended by
 	// itself: it is stopped below, as a canceled step is, and fails

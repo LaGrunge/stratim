@@ -89,9 +89,11 @@ func (e *docker) ImageDigest(ctx context.Context, step *backend_types.Step, task
 		return ""
 	}
 
-	if e.images == imageStoreContainerd {
-		manifest := container.Container.ImageManifestDescriptor
-		if manifest == nil || !pulledFrom(img.Identity, named) {
+	// only the containerd store tells the manifest: the daemon may have been
+	// moved to it since the agent started
+	manifest := container.Container.ImageManifestDescriptor
+	if e.images == imageStoreContainerd || manifest != nil {
+		if manifest == nil || !pulledFrom(img.InspectResponse, named) {
 			return ""
 		}
 		return manifest.Digest.String()
@@ -105,20 +107,30 @@ func (e *docker) ImageDigest(ctx context.Context, step *backend_types.Step, task
 
 // pulledFrom reports whether the image was pulled from the repository of
 // named, or pushed to it. The daemon keeps the host of a registry without its
-// port.
-func pulledFrom(identity *image.Identity, named reference.Named) bool {
-	if identity == nil {
+// port: of an image that is tagged for two ports of a host it is not known.
+func pulledFrom(img image.InspectResponse, named reference.Named) bool {
+	repo := withoutPort(named)
+	if img.Identity == nil || !slices.ContainsFunc(img.Identity.Pull, func(p image.PullIdentity) bool { return p.Repository == repo }) {
 		return false
 	}
+	return !slices.ContainsFunc(img.RepoDigests, func(r string) bool {
+		other, err := reference.ParseNormalizedNamed(r)
+		return err == nil && other.Name() != named.Name() && withoutPort(other) == repo
+	})
+}
+
+// withoutPort is the name of the repository of named as an Identity has it,
+// "" if it has none.
+func withoutPort(named reference.Named) string {
 	host := reference.Domain(named)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	repo, err := reference.ParseNormalizedNamed(host + "/" + reference.Path(named))
 	if err != nil {
-		return false
+		return ""
 	}
-	return slices.ContainsFunc(identity.Pull, func(p image.PullIdentity) bool { return p.Repository == repo.Name() })
+	return repo.Name()
 }
 
 // repoDigest is the digest of the image in the repository of named: the one

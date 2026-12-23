@@ -68,6 +68,7 @@ The agent tells the server by which digest the registry has the image a step ran
 - an image that was built, loaded or tagged for another repository on the machine and is in no registry as far as the daemon knows
 - an image of another platform than that of the machine, unless Docker keeps its images in the containerd image store
 - any image, if Docker uses the containerd image store and its API is older than 1.53, or if the daemon is not Docker's
+- an image that is tagged for two ports of one registry host, if Docker uses the containerd image store
 
 The Kubernetes and local backends tell no digest.
 
