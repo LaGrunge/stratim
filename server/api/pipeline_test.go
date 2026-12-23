@@ -681,6 +681,7 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		mockStore.On("WorkflowList", parent).Return(workflows, nil).Maybe()
+		mockStore.On("PipelineFind", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)

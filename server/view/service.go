@@ -15,6 +15,7 @@
 package view
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -29,6 +30,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -140,8 +142,9 @@ var (
 // Pipelines is a page of the pipelines of the repos the user may read.
 // Its reads are six at most for one repo: the repo, the user's permission,
 // the pipelines, their workflows, their steps and the causes of their
-// failed steps; each more repo adds three: the repo, the permission and its
-// pipelines. Pipeline ids grow across repos, so the page and its cursor are
+// failed steps; two more for pipelines with a workflow that did not pass; each
+// more repo adds four: the repo, the permission, its pipelines and the restarts
+// of them. Pipeline ids grow across repos, so the page and its cursor are
 // newest first across them.
 func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	find, err := q.find()
@@ -190,8 +193,11 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	}
 	in := pipelineInputs{now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
 	for _, p := range pipelines {
-		repo := repos[p.RepoID]
 		p.Workflows = trees[p.ID]
+	}
+	in.restarts = restartsOf(a.Store(), pipelines...)
+	for _, p := range pipelines {
+		repo := repos[p.RepoID]
 		in.links = linksOf[p.RepoID]
 		// the ETA of a page is what is known without a read
 		in.typical, _ = s.Durations.Cached(repo, p)
@@ -308,9 +314,9 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
-// workflows, their steps and the causes of the failed ones; and, once in a
-// while, the names of its agents and the pipeline before it, for the ETA of
-// one that runs.
+// workflows, their steps and the causes of the failed ones; two more for one
+// with a workflow that did not pass, one for one with a workflow not ended; and, once in a while, the names of its
+// agents and the pipeline before it, for the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
 	p, err := a.Store().GetPipeline(id)
@@ -328,13 +334,71 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID = min(eventID, upTo)
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
+	in.restarts = restartsOf(a.Store(), p)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
 	if a.CanPush(repo) {
 		// a name is by default the name of the agent's machine: not for all
 		// who may read the repo
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
 	}
-	return newSummary(repo, p, in, eventID), nil
+	sum := newSummary(repo, p, in, eventID)
+	if sum.WaitedForBy, err = waitersOf(a.Store(), p); err != nil {
+		return nil, err
+	}
+	return sum, nil
+}
+
+// waitersOf are the restarts that wait for a workflow of the pipeline, given
+// with them; of one whose workflows all ended nothing is read.
+func waitersOf(st interface {
+	RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, error)
+}, p *model.Pipeline,
+) ([]WaiterView, error) {
+	unended := make(map[int64]string)
+	for _, w := range p.Workflows {
+		if w.Running() {
+			unended[w.ID] = strings.TrimSpace(w.Name + " " + variantOf(w.Environ))
+		}
+	}
+	if len(unended) == 0 {
+		return nil, nil
+	}
+	restarts, err := st.RestartsTakingOver(p.RepoID, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	var waiters []WaiterView
+	for _, r := range restarts {
+		if r.Status.IsDone() {
+			continue // canceled
+		}
+		w := WaiterView{ID: r.ID, Number: r.Number}
+		for _, taken := range r.ReusedWorkflows {
+			if taken == nil {
+				continue
+			}
+			if name, ok := unended[taken.WorkflowID]; ok {
+				w.Workflows = append(w.Workflows, name)
+			}
+		}
+		if len(w.Workflows) > 0 {
+			waiters = append(waiters, w)
+		}
+	}
+	slices.SortFunc(waiters, func(a, b WaiterView) int { return cmp.Compare(a.ID, b.ID) })
+	return waiters, nil
+}
+
+// restartsOf tells how the workflows of the pipelines, given with them, stand
+// that did not pass, by the id of the pipeline: of those that did not pass. A
+// view that cannot read them is told without them.
+func restartsOf(st restarts.Store, pipelines ...*model.Pipeline) map[int64]restarts.State {
+	states, err := restarts.Read(st, slices.DeleteFunc(slices.Clone(pipelines), func(p *model.Pipeline) bool { return p.Status == model.StatusSuccess })...)
+	if err != nil {
+		log.Warn().Err(err).Msg("view: cannot read which workflows were restarted")
+		return nil
+	}
+	return states
 }
 
 // StepCauses reads the causes found of failed steps.

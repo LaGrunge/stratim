@@ -90,6 +90,16 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 		Name:      "pull_repos_behind",
 		Help:      "Active repos whose pull requests were never read from the forge, or not lately.",
 	})
+	pullHistoriesBehind := promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "woodpecker",
+		Name:      "pull_histories_behind",
+		Help:      "Active repos whose pull requests that ended lately are not all known, with who took part in them.",
+	})
+	pullHistoryOverdue := promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "woodpecker",
+		Name:      "pull_history_overdue_seconds",
+		Help:      "How long the read of the pull requests that ended is overdue, of the repo that waits the longest for its turn.",
+	})
 	pullOrphans := promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "woodpecker",
 		Name:      "pull_orphans",
@@ -167,7 +177,18 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 				}
 			}
 
-			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr, behindErr, orphansErr); err != nil {
+			now := time.Now().Unix()
+			histories, since, historiesErr := _store.PullHistoriesBehind(now, now-int64(pulls.HistoryLate/time.Second))
+			if historiesErr == nil {
+				pullHistoriesBehind.Set(float64(histories))
+				overdue := int64(0)
+				if since != 0 {
+					overdue = now - since
+				}
+				pullHistoryOverdue.Set(float64(overdue))
+			}
+
+			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr, behindErr, orphansErr, historiesErr); err != nil {
 				log.Error().Err(err).Msg("could not update store information for metrics")
 			}
 

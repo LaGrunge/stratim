@@ -114,6 +114,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .ppl .wf .var {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ink3);
+    font-size: 12px;
+    font-weight: 450;
+  }
   .ppl .wf .st {
     display: flex;
     align-items: flex-end;

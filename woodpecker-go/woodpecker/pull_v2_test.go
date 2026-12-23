@@ -36,6 +36,8 @@ func TestPulls(t *testing.T) {
 			_, _ = w.Write([]byte(`{"pull":{"repo":"o/r x","number":7,"bucket":"green","state":"open"},"commits":[{"sha":"c1","is_head":true,` +
 				`"attempts":[{"pipeline":{"id":9},"attempt":1,"superseded":false,"workflows":[{"name":"b","pid":1,"status":"success",` +
 				`"failed_step":null,"flaky":true}]}]}],"rows":["b"],"event_id":6}`))
+		case "/api/v2/people":
+			_, _ = w.Write([]byte(`{"items":[{"login":"anna","avatar":"a"}],"since":"2026-01-01T00:00:00Z","errors":[{"repo":"o/r","code":"history_reading"}]}`))
 		case "/api/v2/heads":
 			_, _ = w.Write([]byte(`{"items":[{"repo":"o/r","kind":"cron","name":"nightly","branch":"main","state":"red",` +
 				`"red_since":{"id":3,"number":2},"last_green":null,"runs":[{"id":3,"number":2,"status":"failure","cause_title":"x"}],` +
@@ -66,6 +68,13 @@ func TestPulls(t *testing.T) {
 	_, err = c.Pull("grp/sub", "proj", 7)
 	require.NoError(t, err)
 	assert.Equal(t, "/api/v2/pulls/grp/sub/proj/7", path, "an owner with slashes, as GitLab's groups")
+
+	people, err := c.People(PeopleOptions{Repos: []string{"o/r"}})
+	require.NoError(t, err)
+	assert.Equal(t, "/api/v2/people", path)
+	assert.Equal(t, "repo=o%2Fr", query)
+	assert.Equal(t, []PersonView{{Login: "anna", Avatar: "a"}}, people.Items)
+	assert.Equal(t, []RepoError{{Repo: "o/r", Code: "history_reading"}}, people.Errors)
 
 	heads, err := c.Heads(HeadsOptions{Repos: []string{"o/r"}})
 	require.NoError(t, err)

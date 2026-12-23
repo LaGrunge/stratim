@@ -327,6 +327,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.PullsV2(views))
 			bots.Handle(v2, http.MethodGet, "/pulls/*path", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PullV2(views))
+			bots.Handle(v2, http.MethodGet, "/people", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.PeopleV2(views))
 			bots.Handle(v2, http.MethodGet, "/heads", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.HeadsV2(views))
 			bots.Handle(v2, http.MethodGet, "/stats", read(session.BotAuditNone),

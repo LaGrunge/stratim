@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"errors"
+	"fmt"
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
@@ -127,7 +128,7 @@ ELSE due_at END WHERE repo_id = ? AND reread_at < ?`, at, due, due, repoID, at)
 func (s storage) PullsEndedUnread(repoID, since int64) ([]*model.Pull, error) {
 	rows := []*model.Pull{}
 	err := s.engine.Where("repo_id = ?", repoID).In("state", model.PullClosed, model.PullMerged).
-		And("review_asked_at > ? AND review_asked_at >= review_read_at", since).Asc("number").Find(&rows)
+		And("review_asked_at > ? AND review_asked_at >= review_read_at", since).Omit(notListed).Asc("number").Find(&rows)
 	return rows, err
 }
 
@@ -173,13 +174,39 @@ func (s storage) PullReviewsDue(now int64, except []int64, limit int) ([]int64, 
 	return ids, err
 }
 
-// PullReviewLimitSave keeps what the forge told of the limit of the calls that
-// tell of reviews with the token of the user: limit's Review fields.
-func (s storage) PullReviewLimitSave(limit *model.PullLimit) error {
-	row := &model.PullLimit{
-		UserID: limit.UserID, ReviewUntil: limit.ReviewUntil,
-		ReviewLimit: limit.ReviewLimit, ReviewLeft: limit.ReviewLeft, ReviewReset: limit.ReviewReset,
-	}
-	return s.pullLimit(row, `UPDATE pull_limits SET review_until = ?, review_limit = ?, review_left = ?, review_reset = ? WHERE user_id = ?`,
-		row.ReviewUntil, row.ReviewLimit, row.ReviewLeft, row.ReviewReset, row.UserID)
+// PullReviewLimited keeps that the forge takes no calls that tell of reviews with
+// the token of the user until then, unless it is known not to for longer.
+func (s storage) PullReviewLimited(userID, until int64) error {
+	return s.pullLimit(&model.PullLimit{UserID: userID, ReviewUntil: until},
+		`UPDATE pull_limits SET review_until = CASE WHEN review_until < ? THEN ? ELSE review_until END WHERE user_id = ?`, until, until, userID)
+}
+
+// PullReviewBudget keeps what the forge told of the limit of those calls as it
+// answered one: they are not limited, unless it was told since until was read.
+func (s storage) PullReviewBudget(userID, until int64, budget model.PullBudget) error {
+	set, args := budgetOf("review", budget)
+	return s.pullLimit(&model.PullLimit{UserID: userID, ReviewLimit: budget.Limit, ReviewLeft: budget.Left, ReviewReset: budget.Reset},
+		`UPDATE pull_limits SET review_until = CASE WHEN review_until = ? THEN 0 ELSE review_until END, `+set+` WHERE user_id = ?`,
+		append(append([]any{until}, args...), userID)...)
+}
+
+// PullListBudget keeps what the forge told of the limit of its other calls.
+func (s storage) PullListBudget(userID int64, budget model.PullBudget) error {
+	set, args := budgetOf("list", budget)
+	return s.pullLimit(&model.PullLimit{UserID: userID, ListLimit: budget.Limit, ListLeft: budget.Left, ListReset: budget.Reset},
+		`UPDATE pull_limits SET `+set+` WHERE user_id = ?`, append(args, userID)...)
+}
+
+// sameReset is by how many seconds a forge may tell the same reset differently.
+const sameReset = 5
+
+// budgetOf is what an update sets for what the forge told of the limit of a kind:
+// answers may come in another order than they were given, so before one reset the
+// fewest left count, and one of before the last reset nothing.
+func budgetOf(kind string, b model.PullBudget) (set string, args []any) {
+	// the reset last: MariaDB reads what was set before in the same update
+	return fmt.Sprintf(`%[1]s_left = CASE WHEN %[1]s_reset > ? THEN %[1]s_left WHEN %[1]s_reset >= ? AND %[1]s_left < ? THEN %[1]s_left ELSE ? END,
+%[1]s_limit = CASE WHEN %[1]s_reset > ? THEN %[1]s_limit ELSE ? END,
+%[1]s_reset = CASE WHEN %[1]s_reset > ? THEN %[1]s_reset ELSE ? END`, kind),
+		[]any{b.Reset + sameReset, b.Reset - sameReset, b.Left, b.Left, b.Reset + sameReset, b.Limit, b.Reset, b.Reset}
 }

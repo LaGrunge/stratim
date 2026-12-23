@@ -15,6 +15,7 @@
 package model
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,7 +34,8 @@ func TestCanRestartFailedWhileRunning(t *testing.T) {
 		{"only skipped", StatusRunning, []StatusValue{StatusSkipped, StatusRunning}, false},
 		{"canceled, one still stops", StatusKilled, []StatusValue{StatusFailure, StatusRunning}, false},
 		{"canceled, one skipped", StatusKilled, []StatusValue{StatusSuccess, StatusSkipped}, true},
-		{"not started", StatusPending, []StatusValue{StatusFailure, StatusPending}, false},
+		{"not started, one taken over failed", StatusPending, []StatusValue{StatusFailure, StatusPending}, true},
+		{"not started", StatusPending, []StatusValue{StatusPending}, false},
 		{"blocked", StatusBlocked, []StatusValue{StatusFailure}, false},
 	} {
 		assert.Equal(t, tt.want, CanRestartFailed(tt.status, tt.states), tt.name)
@@ -50,8 +52,18 @@ func TestAPIModelCanRestartFailedOfRestart(t *testing.T) {
 	assert.True(t, can(&Pipeline{Status: StatusRunning, Event: EventPush, Workflows: running}))
 	assert.False(t, can(&Pipeline{Status: StatusRunning, Event: EventDeploy, Workflows: running}), "a deployment has one status")
 	restarted := []*Workflow{{State: StatusFailure, SupersededBy: 13}, {State: StatusFailure}, {State: StatusRunning}}
-	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: restarted}), "the restart took the others over")
+	assert.True(t, can(&Pipeline{Status: StatusRunning, Workflows: restarted}), "one failed since the restart")
+	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: slices.Delete(restarted, 1, 2)}), "restarted already")
+	// the restart was canceled: what it was to run again waits for another
+	restarted = []*Workflow{{ID: 1, State: StatusFailure, SupersededBy: 13}, {ID: 2, State: StatusRunning}}
+	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: restarted}))
+	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: restarted, Restarted: map[int64]int64{1: 13}}))
+	assert.True(t, can(&Pipeline{Status: StatusRunning, Workflows: restarted, Restarted: make(map[int64]int64)}))
 	own := []*Workflow{{State: StatusRunning}}
+	taken := []*ReusedWorkflow{{WorkflowID: 5, State: StatusFailure}}
+	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: own, ReusedWorkflows: taken, Restarted: map[int64]int64{5: 14}}), "taken over, restarted elsewhere")
 	assert.True(t, can(&Pipeline{Status: StatusRunning, Workflows: own, ReusedWorkflows: []*ReusedWorkflow{{State: StatusFailure}}}))
-	assert.False(t, can(&Pipeline{Status: StatusRunning, Workflows: own, ReusedWorkflows: []*ReusedWorkflow{{State: StatusSkipped, AwaitsRerun: true}}}))
+	for _, status := range []StatusValue{StatusPending, StatusRunning} {
+		assert.False(t, can(&Pipeline{Status: status, Workflows: own, ReusedWorkflows: []*ReusedWorkflow{{State: StatusSkipped, AwaitsRerun: true}}}))
+	}
 }

@@ -35,7 +35,8 @@ const SCREENS: { name: string; at: string; tab?: string; ready: string }[] = [
   { name: 'the log of a step', at: STEP, tab: 'Log', ready: '.ln .x' },
   { name: 'the tests of a step', at: STEP, tab: 'Tests', ready: '.tt-row' },
   { name: 'the details of a step', at: STEP, tab: 'Details', ready: '.step-details' },
-  { name: 'a screen to come', at: '/team', ready: '.soon-card' },
+  { name: 'Team', at: '/team?view=people', ready: '.team .it' },
+  { name: 'the threads of Team', at: '/team?view=waits', ready: '.team .nd' },
 ];
 
 type Answer = { status: number; body: Buffer; contentType: string | undefined };

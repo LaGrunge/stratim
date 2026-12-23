@@ -22,9 +22,10 @@ import (
 )
 
 const (
-	pathPullsV2 = "%s/api/v2/pulls"
-	pathPullV2  = "%s/api/v2/pulls/%s/%s/%d"
-	pathHeadsV2 = "%s/api/v2/heads"
+	pathPullsV2  = "%s/api/v2/pulls"
+	pathPullV2   = "%s/api/v2/pulls/%s/%s/%d"
+	pathHeadsV2  = "%s/api/v2/heads"
+	pathPeopleV2 = "%s/api/v2/people"
 )
 
 // PullView is a pull request with the CI of its head commit: the twin
@@ -236,6 +237,26 @@ type PullsOptions struct {
 	Numbers []int64
 }
 
+// PersonView is an account of a forge.
+type PersonView struct {
+	ForgeID int64  `json:"forge_id"`
+	Login   string `json:"login"`
+	Avatar  string `json:"avatar,omitempty"`
+}
+
+// PeopleList is who took part in the pull requests of repos since Since, by
+// login. Errors tells of the repos whose people may not all be told yet.
+type PeopleList struct {
+	Items  []PersonView `json:"items"`
+	Since  string       `json:"since"`
+	Errors []RepoError  `json:"errors,omitempty"`
+}
+
+// PeopleOptions select the repos of the people: the user's own when none.
+type PeopleOptions struct {
+	Repos []string
+}
+
 // HeadsOptions select the repos of the rows: the user's own when none.
 type HeadsOptions struct {
 	Repos []string
@@ -284,4 +305,14 @@ func (c *client) Heads(opt HeadsOptions) (*HeadList, error) {
 	}
 	out := new(HeadList)
 	return out, c.get(withQuery(fmt.Sprintf(pathHeadsV2, c.addr), query), out)
+}
+
+// People lists who takes part in the pull requests of repos.
+func (c *client) People(opt PeopleOptions) (*PeopleList, error) {
+	query := url.Values{}
+	for _, repo := range opt.Repos {
+		query.Add("repo", repo)
+	}
+	out := new(PeopleList)
+	return out, c.get(withQuery(fmt.Sprintf(pathPeopleV2, c.addr), query), out)
 }

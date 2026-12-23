@@ -443,7 +443,7 @@ func TestPipelineV2Errors(t *testing.T) {
 // its handler: it looks the user up, as the server's session does.
 const userLookups = 1
 
-// TestPipelinesV2Queries: a page and a summary take six queries at most,
+// TestPipelinesV2Queries: a page and a summary take seven queries at most,
 // however many pipelines, workflows, steps and causes they tell of.
 func TestPipelinesV2Queries(t *testing.T) {
 	env := newEventsV2Env(t)
@@ -453,17 +453,17 @@ func TestPipelinesV2Queries(t *testing.T) {
 	count := queries(t)
 	page := fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&limit=10")
 	assert.Len(t, page.Items, 10)
-	assert.LessOrEqual(t, count()-userLookups, uint64(6), "a page")
+	assert.LessOrEqual(t, count()-userLookups, uint64(7), "a page")
 
 	env.seed(t, env.open)
 	count = queries(t)
 	page = fetchJSON[view.PipelinePage](t, env, "/api/v2/pipelines?repo=me/mine&repo=other/open&limit=15")
 	assert.Len(t, page.Items, 15)
-	assert.LessOrEqual(t, count()-userLookups, uint64(6+3), "a page of two repos: three more reads")
+	assert.LessOrEqual(t, count()-userLookups, uint64(7+3), "a page of two repos: three more reads")
 
 	count = queries(t)
 	fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[1].ID))
-	assert.LessOrEqual(t, count()-userLookups, uint64(6), "a summary")
+	assert.LessOrEqual(t, count()-userLookups, uint64(7), "a summary")
 
 	count = queries(t)
 	fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", ps[0].ID))

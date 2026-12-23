@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../api/client';
-import { actionError, canCancel, restartableWorkflows, restartOffer } from './actions';
+import { actionError, canCancel, cancelNote, restartableWorkflows, restartOffer } from './actions';
 
 describe('header actions', () => {
   it('offers cancel while a pipeline has not ended, restart once it has', () => {
@@ -51,22 +51,50 @@ describe('header actions', () => {
     // restarted already, and a deployment, which the server refuses
     expect(count('push', wf('failure', 13), wf('running'))).toBe(0);
     expect(count('deployment', wf('failure'), wf('running'))).toBe(0);
-    // what fails after the restart is restarted from the restart, which took it over
-    expect(count('push', wf('failure', 13), wf('failure'), wf('running'))).toBe(0);
-    const reused = (status: string, awaits_rerun?: boolean) => ({
+    // one failed since the restart: it joins it
+    expect(count('push', wf('failure', 13), wf('failure'), wf('running'))).toBe(1);
+    const reused = (status: string, awaits_rerun?: boolean, superseded_by?: number) => ({
       name: 's',
       pipeline_number: 12,
       status,
       awaits_rerun,
+      superseded_by,
     });
     const taken = (...r: ReturnType<typeof reused>[]) =>
       restartableWorkflows({ trigger: 'push', workflows: [wf('running')], reused: r });
     expect(taken(reused('failure'))).toBe(1);
     expect(taken(reused('killed'))).toBe(1);
     expect(taken(reused('running'), reused('failure', true))).toBe(0);
+    expect(taken(reused('failure', undefined, 14))).toBe(0);
     expect(restartOffer('running', 1, 2, 1)).toBe('failed');
     expect(restartOffer('running', 1, 2, 0)).toBeUndefined();
-    expect(restartOffer('pending', 0, 2, 1)).toBeUndefined();
+    expect(restartOffer('pending', 0, 2, 1)).toBe('failed');
+    expect(restartOffer('pending', 0, 2, 0)).toBeUndefined();
+  });
+
+  it('tells what a cancel does to other pipelines', () => {
+    const reused = (name: string, status: string, pipeline_number: number, awaits_rerun?: boolean) => ({
+      name,
+      status,
+      pipeline_number,
+      awaits_rerun,
+    });
+    expect(cancelNote({ reused: [reused('a', 'success', 1), reused('b', 'running', 1, true)] })).toBeUndefined();
+    expect(cancelNote({ waited_for_by: [{ id: 57, number: 3, workflows: ['A'] }] })).toBe(
+      '#3 waits for A here and will not pass',
+    );
+    expect(
+      cancelNote({
+        waited_for_by: [
+          { id: 57, number: 3, workflows: ['A'] },
+          { id: 58, number: 4, workflows: ['A', 'B', 'C'] },
+        ],
+      }),
+    ).toBe('#3, #4 wait for it and will not pass');
+    expect(cancelNote({ reused: [reused('A', 'running', 2)] })).toBe('A runs on in #2');
+    expect(
+      cancelNote({ reused: [{ ...reused('m', 'pending', 2), variant: 'GO=1.26' }, reused('B', 'running', 1)] }),
+    ).toBe('m GO=1.26 and B run on in #2, #1');
   });
 
   it('says why an action failed, in a line', () => {

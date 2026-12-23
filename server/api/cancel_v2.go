@@ -45,7 +45,8 @@ type CancelRequest struct {
 //	@Description	bot token needs the restart scope and the repo among those it may use. The body is optional. A
 //	@Description	pipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the
 //	@Description	first one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops
-//	@Description	those too.
+//	@Description	those too. waited_for_by of the answer names the restarts that took over its workflows that had not
+//	@Description	ended: they do not pass now.
 //	@Router			/v2/pipelines/{pipeline_id}/cancel [post]
 //	@Produce		json
 //	@Success		200	{object}	view.PipelineSummary
@@ -98,6 +99,11 @@ func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason 
 	if err != nil {
 		return nil, err
 	}
+	// who waits for what the cancel stops is told as of before it
+	before, err := views.Pipeline(v2Access(c), pl.ID)
+	if err != nil {
+		return nil, err
+	}
 	end, ok := pipeline.WorkflowEndFromContext(c)
 	if !ok {
 		return nil, errors.New("api: no workflow end to cancel with")
@@ -123,7 +129,12 @@ func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason 
 	if err := canceledOrConflict(fresh); err != nil {
 		return nil, err
 	}
-	return views.Pipeline(v2Access(c), pl.ID)
+	sum, err := views.Pipeline(v2Access(c), pl.ID)
+	if err != nil {
+		return nil, err
+	}
+	sum.WaitedForBy = before.WaitedForBy
+	return sum, nil
 }
 
 // canceledOrConflict is nil when the pipeline, read after a cancel, is

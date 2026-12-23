@@ -308,8 +308,9 @@ const WorkflowNode = memo(function WorkflowNode({
         <Icon name={r.open ? 'chev-d' : 'chev-r'} size={14} />
       </span>
       <Glyph kind={workflowKind(r.wf)} size={14} />
-      <span className="nm" title={agentNote(r.wf) || undefined}>
+      <span className="nm" title={[r.wf.variant, agentNote(r.wf)].filter(Boolean).join(' · ') || undefined}>
         {r.wf.name}
+        {r.wf.variant && <span className="var"> {r.wf.variant}</span>}
       </span>
       {r.wf.stopping && <span className="tag">stopping</span>}
       {r.wf.superseded_by && <span className="tag">restarted in #{r.wf.superseded_by}</span>}

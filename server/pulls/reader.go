@@ -153,6 +153,7 @@ type Reader struct {
 	queue   jobs.Enqueuer
 	reads   *prometheus.CounterVec
 	reviews *prometheus.CounterVec
+	past    *prometheus.CounterVec
 	// hookLink is where the webhooks of the repos go, empty for them to be left
 	// as they are
 	hookLink string
@@ -181,6 +182,11 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 			Name:      "pull_review_reads_total",
 			Help:      "Reads of the reviews of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
 		}, []string{"outcome"}),
+		past: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "woodpecker",
+			Name:      "pull_history_reads_total",
+			Help:      "Reads of the pull requests of a repo that ended from its forge, by what was read, list or reviews, and outcome: ok, waiting (for the limit of the forge's calls), limited or failed.",
+		}, []string{"of", "outcome"}),
 	}
 }
 
@@ -193,7 +199,7 @@ type payload struct {
 func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer) error {
 	s.queue = runner
 	if registerer != nil {
-		for _, c := range []prometheus.Collector{s.reads, s.reviews} {
+		for _, c := range []prometheus.Collector{s.reads, s.reviews, s.past} {
 			if err := registerer.Register(c); err != nil {
 				return err
 			}
@@ -201,6 +207,11 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 	}
 	if err := runner.Handle(ReviewJobKind, s.runReviews, jobs.KindOptions{
 		Timeout: 2*reviewTimeout + time.Minute, AtOnce: reviewReadsAtOnce, Lease: lease, MaxRetry: retryMax,
+	}); err != nil {
+		return err
+	}
+	if err := runner.Handle(HistoryJobKind, s.runHistory, jobs.KindOptions{
+		Timeout: historyTurn, AtOnce: historyReadsAtOnce, Lease: lease, MaxRetry: retryMax,
 	}); err != nil {
 		return err
 	}
@@ -223,6 +234,7 @@ func (s *Reader) Run(ctx context.Context) {
 	for {
 		s.sweep()
 		s.sweepReviews()
+		s.sweepHistory()
 		s.flip(ctx)
 		select {
 		case <-ctx.Done():
@@ -478,6 +490,9 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit
 	next.TriedAt = began.Unix()
 	next.Calls = out.calls
 	if out.listed {
+		if was.ListSyncedAt != 0 && IsStale(was.ListSyncedAt, began) {
+			next.ResumedAt = began.Unix()
+		}
 		next.ListSyncedAt = began.Unix()
 		if next.SeededAt == 0 {
 			next.SeededAt = next.ListSyncedAt

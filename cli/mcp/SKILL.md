@@ -47,8 +47,12 @@ relative, log text after `|`.
    **Whose move is a pull request?** `ci_pulls` lists the open ones of a repo, or of the 20 most recently active, the longest waiting first, with what each waits
    for, who has the move and the reviews owed; `person=<login>` those one person has to do with, `pr=N` one.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
-   the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once: do not wait for the others to end, they run on and count in the new pipeline.
-   **Cancel** (`ci_cancel`) only when the user asks.
+   the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once:
+   do not wait for the others to end, they run on and count in the new pipeline. From then on wait for the pipeline
+   the answer names, not for the old one. If another workflow fails later, call it again: a third pipeline runs only
+   that one, and is the one to wait for. A red pipeline that says `superseded … go on with pipeline <id>` is no
+   result: `ci_wait pipeline=<id>`. A refusal that names a pipeline means the restart is there already.
+   **Cancel** (`ci_cancel`) only when the user asks; it tells which restarts wait for the pipeline and will not pass.
 6. **Several unrelated steps failing:** `ci_health` tells whether the CI server itself is in trouble.
 
 ## Safety

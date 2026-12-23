@@ -27,18 +27,20 @@ export const SCREENS: Record<string, string> = {
   actions: 'act',
   flakes: 'fk',
   main: 'mn',
+  notfound: 'lost',
   pipeline: 'ppl',
   pipelines: 'pls',
   pull: 'pull',
   pulls: 'pulls',
-  soon: 'soon',
   stats: 'stats',
+  team: 'team',
 };
 
 /** What the rules of the shared parts begin with. */
 const PARTS: Record<string, RegExp> = {
   'BottomTip.css': /^btm-tip$/,
   'Hint.css': /^how$/,
+  'ListNotes.css': /^note$/,
   'Panel.css': /^panel$/,
   'Report.css': /^rp-/,
   'Segments.css': /^segs$/,

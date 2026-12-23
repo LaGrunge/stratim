@@ -28,7 +28,7 @@ import { Avatar } from '../avatar';
 import { Close, Sheet } from '../Sheet';
 import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
-import { COUNTED, currentScreen, IN_BAR, isBuilt, NAV, NavLink } from './nav';
+import { COUNTED, currentScreen, IN_BAR, NAV, NavLink } from './nav';
 import { TabBar } from './TabBar';
 import './Shell.css';
 
@@ -67,8 +67,8 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // no entry leads to a screen that is not there yet; a phone has the first ones in its bar
-  const screens = layout === 'wide' ? NAV : NAV.slice(phone ? IN_BAR : 0).filter((n) => isBuilt(n.to));
+  // a phone has the first ones in its bar
+  const screens = NAV.slice(phone ? IN_BAR : 0);
   const rail = (
     <>
       <div className="brand">

@@ -804,7 +804,7 @@ func sortReviewers(reviewers []Reviewer) {
 // loginKey is what the logins of one account have in common: a forge keeps
 // the case one was made with, and takes any.
 func loginKey(login string) string {
-	return strings.ToLower(login)
+	return model.LoginKey(login)
 }
 
 func sameLogin(a, b string) bool {

@@ -77,6 +77,38 @@ test('Cancel asks in place: Esc is No, Yes cancels', async ({ page }) => {
   await expect(page.getByTestId('restart')).toBeVisible();
 });
 
+test('Cancel tells who waits for the pipeline, a matrix its variants', async ({ page }) => {
+  // asked for as the question opens: another pipeline may have come to wait since
+  let waits = false;
+  await page.route('**/api/v2/pipelines/9119', async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    p.workflows[0].variant = 'DISTRO=ubuntu24.04 ARCH=amd64';
+    p.workflows[1].variant = 'DISTRO=fedora43 ARCH=arm64';
+    p.reused = [{ name: 'packages', variant: 'DISTRO=debian13', status: 'running', pipeline_number: 4517 }];
+    if (waits)
+      p.waited_for_by = [
+        { id: 9120, number: 4520, workflows: [`${p.workflows[0].name} DISTRO=ubuntu24.04 ARCH=amd64`] },
+      ];
+    await route.fulfill({ response: res, json: p });
+  });
+  for (const width of [1920, 1280]) {
+    waits = false;
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(P4519);
+    await expect(page.locator('.wf .var').first()).toHaveText('DISTRO=ubuntu24.04 ARCH=amd64');
+    waits = true;
+    await page.getByTestId('cancel').click();
+    await expect(page.getByTestId('cancel-note')).toHaveText(
+      /^#4520 waits for \S+ DISTRO=ubuntu24.04 ARCH=amd64 here and will not pass; packages DISTRO=debian13 runs on in #4517$/,
+    );
+    const box = (await page.getByTestId('cancel-confirm').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    await expect(page.getByTestId('cancel-yes')).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('?workflow= of a commit status opens its leading failed step at the cause', async ({ page }) => {
   // rocky9-arm64 is the second workflow: pid 2
   await page.goto(P4518 + '?workflow=2');

@@ -581,7 +581,7 @@ func TestMergesAreStale(t *testing.T) {
 			f.budget = forge_types.CallBudget{Limit: 100, Left: sureLeaves, Reset: fx.at.Add(3 * time.Hour)}
 		},
 		"the limit used up by another repo": func(t *testing.T, fx *fixture, _ *reviewForge) {
-			require.NoError(t, fx.store.PullReviewLimitSave(&model.PullLimit{UserID: fx.repo.UserID, ReviewUntil: fx.at.Add(3 * time.Hour).Unix()}))
+			require.NoError(t, fx.store.PullReviewLimited(fx.repo.UserID, fx.at.Add(3*time.Hour).Unix()))
 		},
 		"the calls fail": func(_ *testing.T, _ *fixture, f *reviewForge) { f.err = errDown },
 		"computed for long": func(_ *testing.T, _ *fixture, f *reviewForge) {
