@@ -15,8 +15,10 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { listQuery, validateListSearch } from '../lib/model/pipelines';
+import { loadScreen } from '../lib/routeData';
 import { loadScope } from '../lib/scope';
 import { PipelinesPage } from '../components/pipelines/PipelinesPage';
+import narrow from '../components/pipelines/PipelinesPhone.css?url';
 
 // The pipelines of the repositories in scope; every filter in the URL.
 export const Route = createFileRoute('/pipelines')({
@@ -28,14 +30,17 @@ export const Route = createFileRoute('/pipelines')({
     if (deps.scope === 'default') void qc.prefetchQuery(q.repos());
     // Mine needs the user, and a URL without repositories the scope, before
     // the list can be asked: both at once
-    const [me, scope] = await Promise.all([
-      deps.scope === 'mine' ? qc.ensureQueryData(q.whoami()).then((w) => w.user?.login) : undefined,
-      deps.repo ? [] : loadScope(qc),
-    ]);
-    const query = listQuery(deps, scope, me);
+    const read = async () => {
+      const [me, scope] = await Promise.all([
+        deps.scope === 'mine' ? qc.ensureQueryData(q.whoami()).then((w) => w.user?.login) : undefined,
+        deps.repo ? [] : loadScope(qc),
+      ]);
+      const query = listQuery(deps, scope, me);
+      if (query) await qc.ensureInfiniteQueryData(q.pipelines(query));
+    };
     // a failed read, as of a repository the user may not read, is told by the
     // page, with the filters to change
-    if (query) await qc.ensureInfiniteQueryData(q.pipelines(query)).catch(() => undefined);
+    await loadScreen(narrow, read());
   },
   component: PipelinesPage,
 });

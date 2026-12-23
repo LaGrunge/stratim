@@ -24,6 +24,7 @@ import { count, hours, long } from '../../lib/format';
 import { more, readSteps, slower, type Row, type Stats } from '../../lib/model/stats';
 import type { Cut } from '../../lib/model/statsQuery';
 import { daysSaid, lastWeeks } from '../../lib/model/weeks';
+import { reasonOf } from '../../lib/reason';
 import { Spark } from '../charts/Spark';
 import { RepoTag } from '../RepoTag';
 import { Segments } from '../Segments';
@@ -234,7 +235,7 @@ function Steps({ row, days, superseded }: { row: Row; days: number; superseded: 
     return (
       <div className="stp" role="alert" data-under={row.key}>
         <p className="stp-n">
-          The steps could not be read: {error.message}{' '}
+          The steps could not be read: {reasonOf(error)}{' '}
           <button type="button" onClick={again}>
             Try again
           </button>

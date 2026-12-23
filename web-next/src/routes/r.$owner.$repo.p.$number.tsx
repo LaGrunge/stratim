@@ -16,7 +16,9 @@ import { createFileRoute, notFound } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { pipelineIdOf } from '../lib/api/resolve';
 import { posInt, validatePipelineSearch } from '../lib/model/pipelineSearch';
+import { loadScreen } from '../lib/routeData';
 import { PipelinePage } from '../components/pipeline/PipelinePage';
+import narrow from '../components/pipeline/PipelinePhone.css?url';
 
 // The pipeline page: its URL carries the repository and the pipeline's
 // number, the API reads the pipeline by id. Search params: step, L (a line
@@ -26,9 +28,11 @@ export const Route = createFileRoute('/r/$owner/$repo/p/$number')({
   loader: async ({ context, params }) => {
     const number = posInt(params.number);
     if (number === undefined) throw notFound();
+    const css = loadScreen(narrow);
     const id = await pipelineIdOf(context.queryClient, `${params.owner}/${params.repo}`, number);
     if (id === undefined) throw notFound();
     await context.queryClient.ensureQueryData(q.pipeline(id));
+    await css;
     return { id };
   },
   component: PipelinePage,

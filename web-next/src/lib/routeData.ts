@@ -20,6 +20,7 @@ import { useEffect } from 'react';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { q } from './api/client';
 import { useMe } from './hooks';
+import { narrowCss, WAIT_MS } from './layout';
 import { getChosenScope } from './prefs';
 import { clearSnapshots, loadSnapshot, saveSnapshot, seed, snapName } from './snapshot';
 
@@ -51,13 +52,29 @@ export function checkKeptLogin(kept: string, now: string, reload = () => window.
   return true;
 }
 
+/**
+ * Waits for the first answer of a page, not for long, nor for a good one: a
+ * page draws its own skeleton, and tells itself what could not be read.
+ */
+export const briefly = (read: Promise<unknown>): Promise<unknown> =>
+  Promise.race([read.catch(() => undefined), new Promise((done) => setTimeout(done, WAIT_MS))]);
+
+/**
+ * What the loader of a screen waits for: its styles in a narrow window (its
+ * *Phone.css), and the first answer, when the page is not to be drawn without
+ * one. Not for long: the page shows its title and its skeleton then.
+ */
+export async function loadScreen(css: string, read?: Promise<unknown>): Promise<void> {
+  await Promise.all([narrowCss(css), read && briefly(read)]);
+}
+
 /** Loads a query for a route: from the kept snapshot when there is one, else from the server. */
 export async function loadKept(
   qc: QueryClient,
   options: { queryKey: readonly unknown[]; queryFn?: unknown },
 ): Promise<void> {
   if (seed(qc, options.queryKey, snapName(options.queryKey))) return;
-  await qc.ensureQueryData(options as Parameters<QueryClient['ensureQueryData']>[0]);
+  await briefly(qc.ensureQueryData(options as Parameters<QueryClient['ensureQueryData']>[0]));
 }
 
 /** Keeps a query's data for the next reload, whenever it changes. */

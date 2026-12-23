@@ -22,7 +22,8 @@ import { getRouteApi, Link, useNavigate, useRouterState } from '@tanstack/react-
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { pullsLeft, q } from '../../lib/api/client';
 import type { PullList } from '../../lib/api/types';
-import { useClock, useListCursor, useMe, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
+import { useChosenInView, useClock, useListCursor, useMe, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
+import { useLayout, useStyled } from '../../lib/layout';
 import { causeLink, pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { MAX_REPOS } from '../../lib/model/pipelines';
@@ -46,6 +47,7 @@ import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { repoName } from '../../lib/model/kind';
 import { useScope } from '../../lib/scope';
+import { reasonOf } from '../../lib/reason';
 import { useUrlText } from '../filters/Find';
 import { Glyph, Icon } from '../glyphs';
 import { useSameTagged } from '../RepoTag';
@@ -53,18 +55,15 @@ import { ScreenTitle } from '../Sign';
 import { ShowScope } from '../filters/OnlyRepos';
 import { PullsFilters, SortMenu } from './PullsFilters';
 import { PullsRow } from './PullsRow';
+import { PULL_ROW } from '../rowSizes';
+import narrow from './PullsPhone.css?url';
 import './PullsPage.css';
 
 const route = getRouteApi('/pulls');
+const NO_ROWS: PullItem[] = [];
 
 /** A list longer than this is not kept for the next reload: writing it takes longer than it saves. */
 const MAX_KEPT = 500;
-/** A row, and about what its details add. */
-const ROW_PX = 61;
-const DETAILS_PX = 290;
-/** The tabs and the names of the columns, which stay over the rows. */
-const HEAD_PX = 82;
-
 export function PullsPage() {
   const search = route.useSearch();
   const navigate = useNavigate();
@@ -92,6 +91,7 @@ export function PullsPage() {
   // (of another case, from before a rename): what was asked for alone is not
   // looked for by name
   const only = outside ? undefined : search.repo;
+  const styled = useStyled(narrow);
   const live = useLive();
   const me = useMe();
   const now = useClock(30_000);
@@ -129,6 +129,7 @@ export function PullsPage() {
     if (isFiltered({ ...search, q: text.trim() })) go({ sort: search.sort });
   };
 
+  const tabs = useChosenInView<HTMLDivElement>(narrow, search.state, told);
   const typed = useDeferredValue(text);
   const sort: PullSort = search.sort ?? 'ci';
   const items = useMemo(() => pullItems(list?.items ?? []), [list]);
@@ -174,7 +175,7 @@ export function PullsPage() {
       <Table
         // other repositories, another tab, filter or order start at the top
         view={[repo, search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
-        rows={shown}
+        rows={styled ? shown : NO_ROWS}
         readAt={pullsQ.dataUpdatedAt}
         me={me}
         names={names}
@@ -183,7 +184,7 @@ export function PullsPage() {
         notes={list && <Notes list={list} auto={!repo.length && !outside} />}
         head={
           <div className="tabs">
-            <div className="tabs-l" role="radiogroup" aria-label="State of CI">
+            <div className="tabs-l ph-side" ref={tabs} role="radiogroup" aria-label="State of CI">
               <Tab
                 label="All"
                 n={told ? counts.all : undefined}
@@ -207,9 +208,9 @@ export function PullsPage() {
         onFilter={() => input.current?.select()}
         onEscape={clear}
       >
-        {!list ? (
-          pullsQ.isError ? (
-            <None icon="pr" title="The pull requests could not be read" text={pullsQ.error.message} alert>
+        {!list || !styled ? (
+          pullsQ.isError && !list ? (
+            <None icon="pr" title="The pull requests could not be read" text={reasonOf(pullsQ.error)} alert>
               <button type="button" className="btn sm" onClick={() => void pullsQ.refetch()}>
                 Try again
               </button>
@@ -463,13 +464,14 @@ function Table({
   /** the notes and the head are over the rows, in the same scroller */
   const [margin, setMargin] = useState(0);
   useLayoutEffect(() => setMargin(body.current?.offsetTop ?? 0));
+  const px = PULL_ROW[useLayout()];
   const v = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => ROW_PX + (rows[i]?.key === open ? DETAILS_PX : 0),
+    estimateSize: (i) => px.row + (rows[i]?.key === open ? px.details : 0),
     getItemKey: (i) => rows[i]!.key,
     scrollMargin: margin,
-    scrollPaddingStart: HEAD_PX,
+    scrollPaddingStart: px.head,
     scrollPaddingEnd: 12,
     overscan: 8,
   });
@@ -499,10 +501,10 @@ function Table({
       const el = body.current?.querySelector('.it.open')?.getBoundingClientRect();
       const box = scroller.current?.getBoundingClientRect();
       if (!el || !box || el.bottom <= box.bottom) return;
-      scroller.current!.scrollTop += Math.min(el.bottom - box.bottom + 12, el.top - box.top - HEAD_PX);
+      scroller.current!.scrollTop += Math.min(el.bottom - box.bottom + 12, el.top - box.top - px.head);
     });
     return () => cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, px]);
 
   useShortcuts({
     ...shortcuts,
@@ -523,7 +525,7 @@ function Table({
   });
 
   return (
-    <div className="sc" ref={scroller} data-testid="pulls-scroll">
+    <div className="sc ph-full" ref={scroller} data-testid="pulls-scroll">
       {notes}
       <div className="tbl">
         <div className="thd">

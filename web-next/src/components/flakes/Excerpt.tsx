@@ -18,6 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
 import { ownArrows } from '../../lib/focus';
 import { linesOf, type Failure, type Line } from '../../lib/model/flakes';
+import { reasonOf } from '../../lib/reason';
 import './Excerpt.css';
 
 export function Excerpt({ f, kept = [] }: { f: Failure; kept?: readonly Line[] }) {
@@ -30,7 +31,7 @@ export function Excerpt({ f, kept = [] }: { f: Failure; kept?: readonly Line[] }
     if (error instanceof HttpError && error.status === 404) return <Said>There is no log of this step any more.</Said>;
     return (
       <Said>
-        The log could not be read: {error.message}.{' '}
+        The log could not be read: {reasonOf(error)}{' '}
         <button type="button" className="lnk" onClick={() => void refetch()}>
           Try again
         </button>

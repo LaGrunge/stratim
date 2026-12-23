@@ -252,7 +252,7 @@ test('Pipelines: a long branch gives way before the name of the author does', as
   }
 });
 
-for (const width of [1100, 1180, 1280, 1360, 1361, 1440, 1700, 1701, 1799, 1800, 1920])
+for (const width of [700, 844, 999, 1000, 1100, 1179, 1180, 1280, 1360, 1361, 1440, 1700, 1701, 1799, 1800, 1920])
   test(`nothing lies over anything, and nothing is wider than its place, at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     for (const s of SCREENS) {

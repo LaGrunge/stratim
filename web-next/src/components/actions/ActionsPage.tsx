@@ -18,11 +18,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { keys, pullsAt, q, restartPipeline } from '../../lib/api/client';
+import { HttpError, keys, pullsAt, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
 import { causeLink, pullLink, runLink } from '../../lib/links';
+import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { sameTagged } from '../../lib/model/kind';
 import { groupByBucket } from '../../lib/model/pulls';
@@ -37,10 +38,14 @@ import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
 import { nextMove } from '../../lib/model/pulls';
 import { apiPath } from '../../lib/base';
+import { Unread } from '../Unread';
 import { Side } from './Side';
+import narrow from './ActionsPhone.css?url';
 import './ActionsPage.css';
 
 const route = getRouteApi('/');
+
+const signedOut = (e: Error) => e instanceof HttpError && e.status === 401;
 
 export function ActionsPage() {
   const myAvatar = useMyAvatar();
@@ -54,10 +59,13 @@ export function ActionsPage() {
     if (checkKeptLogin(loaded.me, whoami)) return;
     saveSnapshot('me', whoami);
   }, [whoami, loaded.me]);
+  // the state of the read that useMe makes
+  const who = useQuery({ ...q.whoami(), enabled: false });
   const repo = useChosenScope() ?? askedRepos();
   // no login, no pull requests to ask for: an empty author would be every author's
   const pullsQ = useQuery({ ...q.pulls({ repo, author: me }), enabled: me !== '' });
   useKeep(q.pulls({ repo, author: me }).queryKey, pullsQ.data, pullsQ.dataUpdatedAt);
+  const styled = useStyled(narrow);
   const live = useLive();
   const now = useClock(30_000);
   const navigate = useNavigate();
@@ -166,14 +174,20 @@ export function ActionsPage() {
       </div>
       <div className="cols2 act-cols">
         <div className="act-l" data-testid="actions-list">
-          {!me ? (
+          {!styled || (!me && who.isPending) ? (
+            <Skeleton />
+          ) : !me && who.error && !signedOut(who.error) ? (
+            <Unread title="Your login could not be read." error={who.error} onRetry={() => void who.refetch()} />
+          ) : !me ? (
             <div className="act-empty" data-testid="actions-no-login">
               <b>Your login is not known.</b> <a href={apiPath('login')}>Sign in again</a> to see your pull requests.
             </div>
           ) : pullsQ.isError && !hasData ? (
-            <div className="act-empty">
-              <b>Your pull requests could not be read.</b> {pullsQ.error.message}
-            </div>
+            <Unread
+              title="Your pull requests could not be read."
+              error={pullsQ.error}
+              onRetry={() => void pullsQ.refetch()}
+            />
           ) : !hasData ? (
             <Skeleton />
           ) : !items.length ? (
@@ -212,7 +226,7 @@ export function ActionsPage() {
           )}
           <Errors list={pullsQ.data} />
         </div>
-        <Side repo={repo} now={now} />
+        {styled && <Side repo={repo} now={now} />}
       </div>
       {pullsQ.data && <Footer list={pullsQ.data} now={now} at={pullsAt(pullsQ)} />}
     </div>

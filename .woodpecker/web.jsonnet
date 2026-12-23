@@ -39,7 +39,8 @@ local afterNextInstall = { depends_on: ['next-install-dependencies'] };
     // builds, then checks the JS of every page and of each screen, the CSS and the fonts
     next('next-size', ['pnpm size'], { depends_on: ['next-install-dependencies', 'next-format-check'] }),
   ] + [
-    // the tests of the pages in Chromium, against a fixture build, in parts
+    // the tests of the pages in Chromium, those of a phone in WebKit and those
+    // of its Back button in Firefox too, against a fixture build, in parts
     // side by side. Each part has its own install in a copy of web-next: the
     // node_modules of the steps above are for musl (alpine), this image is
     // glibc, and they run meanwhile

@@ -54,6 +54,8 @@ build() {
       echo "no $pkg in $side"
       continue
     fi
+    # another tree may need other modules: the download is tried again, the build is not
+    (cd "$dir" && "$SRC/.woodpecker/retry.sh" go list -deps -test -tags test "./$pkg" >/dev/null)
     (cd "$dir" && go test -tags test -c -o "$WORK/$side/${pkg//\//_}.test" "./$pkg")
   done
 }

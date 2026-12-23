@@ -186,6 +186,7 @@
     "ldflags",
     "letsencrypt",
     "libsonnet",
+    "lightningcss",
     "linef",
     "loadbalancer",
     "logfile",

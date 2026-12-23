@@ -18,6 +18,8 @@
 // Hence: each rule of a screen begins with the root class of the screen, each
 // rule of a shared part with a class of the part, and what the screens share
 // is in styles/global.css.
+import { readdirSync, readFileSync } from 'node:fs';
+import { transform } from 'lightningcss';
 import type { Plugin } from 'vite';
 
 /** The root class of each screen, by its folder in src/components. It names nothing else. */
@@ -35,6 +37,7 @@ export const SCREENS: Record<string, string> = {
 
 /** What the rules of the shared parts begin with. */
 const PARTS: Record<string, RegExp> = {
+  'BottomTip.css': /^btm-tip$/,
   'Hint.css': /^how$/,
   'Panel.css': /^panel$/,
   'Report.css': /^rp-/,
@@ -43,25 +46,40 @@ const PARTS: Record<string, RegExp> = {
   'filters/filters.css': /^(filter-bar|find|fl|fb-.+)$/,
   'shell/JumpTo.css': /^jump(-|$)/,
 };
-/** Loaded with the first page, before any screen: as good as global.css. */
-const ALWAYS = 'shell/Shell.css';
+/** Loaded with the first page, before any screen: as good as global.css, but for the screens, which are not in them. */
+const ALWAYS = ['shell/Shell.css', 'shell/ShellPhone.css'];
+/**
+ * The widths where the pages change (lib/layout.ts): a phone under 700px, the
+ * full pages from 1180px. Between them the rows of the lists have two lines
+ * under 1000px, and the smallest phones have less under 380px and 360px.
+ */
+const WIDTHS = ['360', '380', '700', '1000', '1180'];
+
+const RANGE = /\((?:(\d+)px <= )?width (?:<|>=) (\d+)px\)/g;
+const known = (range: string, from: string | undefined, to: string) =>
+  [from ?? to, to].every((w) => WIDTHS.includes(w)) ? '' : range;
+/** For narrow windows only: read by index.html or by the loader of a route. */
+const isNarrow = (file: string) => /(Phone|BottomTip)\.css$/.test(file);
 
 /** What is wrong with a stylesheet, by its path in src/components; empty when nothing is. */
 export function cssFaults(file: string, css: string): string[] {
-  if (file === ALWAYS) return [];
+  const always = ALWAYS.includes(file);
   const root = SCREENS[file.split('/')[0]!];
-  const own = root ? { test: (c: string) => c === root } : PARTS[file];
+  const own = always ? /./ : root ? { test: (c: string) => c === root } : PARTS[file];
   if (!own) return [`${file}: name its screen or its part in scripts/page-css.ts`];
   const others = Object.values(SCREENS).filter((c) => c !== root);
   const faults: string[] = [];
   for (const { head, line } of rules(css)) {
     const at = `${file}:${line}: ${head}`;
     if (head.startsWith('@')) {
+      if (isNarrow(file) && head.startsWith('@media') && /width/.test(head.replace(RANGE, known)))
+        faults.push(`${at}: write (width < N) or (width >= N), N of ${WIDTHS.join(', ')}`);
+      if (always) continue;
       if (!/^@(layer|media|container|supports)\b/.test(head)) faults.push(`${at}: its name is global, so is its place`);
       continue;
     }
     for (const s of split(head)) {
-      if (!classes(first(s)).some((c) => own.test(c)))
+      if (!always && !classes(first(s)).some((c) => own.test(c)))
         faults.push(`${at}: must begin with ${root ? '.' + root : 'a class of its part'}`);
       const alien = classes(s).find((c) => others.includes(c));
       if (alien) faults.push(`${at}: .${alien} is the root of another screen`);
@@ -119,17 +137,34 @@ const first = (s: string) =>
 
 const classes = (s: string) => [...s.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
 
-/** Fails the build, and shows the fault over the page in dev. */
+const DIR = 'src/components';
+
+/**
+ * Fails the build, and shows the fault over the page in dev. The styles of
+ * narrow windows do not come through transform, their addresses are asked for:
+ * they are read here. The frame's is copied from index.html as it is, so it is
+ * made small here too.
+ */
 export function pageCss(): Plugin {
   return {
     name: 'stratim-page-css',
     enforce: 'pre',
+    buildStart() {
+      const files = readdirSync(DIR, { recursive: true, encoding: 'utf8' }).filter(isNarrow);
+      const faults = files.flatMap((f) => cssFaults(f.replaceAll('\\', '/'), readFileSync(`${DIR}/${f}`, 'utf8')));
+      if (faults.length) this.error(faults.join('\n'));
+    },
     transform: {
-      filter: { id: /\/src\/components\/[^?]+\.css/ },
+      filter: { id: /\/src\/components\/[^?]+\.css$/ },
       handler(code, id) {
-        const faults = cssFaults(id.replace(/^.*\/src\/components\//, '').replace(/\?.*$/, ''), code);
+        const faults = cssFaults(id.replace(/^.*\/src\/components\//, ''), code);
         if (faults.length) this.error(faults.join('\n'));
       },
+    },
+    generateBundle(_, bundle) {
+      for (const f of Object.values(bundle))
+        if (f.type === 'asset' && /ShellPhone-[^/]*\.css$/.test(f.fileName))
+          f.source = transform({ filename: f.fileName, code: Buffer.from(f.source), minify: true }).code;
     },
   };
 }

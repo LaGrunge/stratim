@@ -33,6 +33,9 @@ import { StepPanel } from './StepPanel';
 import { StepBar } from './StepBar';
 import { TestsEntry } from './TestsEntry';
 import { Overview } from './Overview';
+import { useStyled } from '../../lib/layout';
+import { Unstyled } from '../Unread';
+import narrow from './PipelinePhone.css?url';
 
 const route = getRouteApi('/r/$owner/$repo/p/$number');
 
@@ -70,6 +73,7 @@ export function PipelinePage() {
   const search = route.useSearch();
   const live = useLive();
   const { data: raw } = useQuery(q.pipeline(id));
+  const styled = useStyled(narrow);
   // steps in run order; the same summary object when the server's order is it
   const p = useMemo(() => raw && inRunOrderPipeline(raw), [raw]);
 
@@ -85,6 +89,7 @@ export function PipelinePage() {
   }, [live, id, p !== undefined]);
 
   if (!p) return null;
+  if (!styled) return <Unstyled title={p.title ?? '#' + p.number} />;
   return <PipelineView p={p} owner={owner} repo={repo} search={search} />;
 }
 
