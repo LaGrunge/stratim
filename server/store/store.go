@@ -517,10 +517,12 @@ type PullStore interface {
 	// PullOrphans counts the open pull requests of the active repos that
 	// nobody will move, by why.
 	PullOrphans() (map[model.PullOrphan]int64, error)
-	// PullMainJudge tells how the default branch of the repo is broken by its
-	// last runs, nil when it is not, and keeps that for the writes of its pull
-	// requests.
+	// PullMainJudge tells how the default branch and the enabled crons of the
+	// repo are broken by their last runs, and keeps that, for the writes of its
+	// pull requests too. It gives that of the branch, nil when it is not red.
 	PullMainJudge(repo *model.Repo) (*model.MainBreak, error)
+	// MainBreaks are those kept, the branch first, then the crons by name.
+	MainBreaks(repoID int64) ([]*model.MainBreak, error)
 	// PullFailedSteps are the steps the pipelines failed, but for those whose
 	// failure is ignored.
 	PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error)

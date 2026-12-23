@@ -15,48 +15,181 @@
 package model
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// breakOf judges the runs of a branch, the newest first.
+func breakOf(failed FailedSteps, runs ...*Pipeline) *MainBreak {
+	red := RedRuns(runs)
+	var green *Pipeline
+	if len(red) < len(runs) {
+		green = runs[len(red)]
+	}
+	b := NewMainBreak(MainBreakBranch, red, green, failed)
+	if b != nil {
+		b.Owner = BreakOwner(runs)
+	}
+	return b
+}
 
 func TestMainBreak(t *testing.T) {
 	run := func(id int64, status StatusValue, sender string) *Pipeline {
-		return &Pipeline{ID: id, Created: id * 10, Status: status, Sender: sender}
+		return &Pipeline{ID: id, Number: id, Created: id * 10, Finished: id*10 + 1, Commit: fmt.Sprint("c", id), Branch: "main", Status: status, Sender: sender}
 	}
-	failed := FailedSteps{9: {"a": true, "b": true}, 8: {"c": true}, 7: {"b": true}, 5: {"a": true}}
-	green := run(6, StatusSuccess, "x")
+	red := func(id int64, sender string) *Pipeline { return run(id, StatusFailure, sender) }
+	green := func(id int64) *Pipeline { return run(id, StatusSuccess, "zoe") }
+	restart := func(p *Pipeline, of int64) *Pipeline {
+		p.Parent, p.Commit = of, fmt.Sprint("c", of)
+		return p
+	}
+	is := func(b *MainBreak, confirmed bool, owner string, since, lastGreen int64) {
+		t.Helper()
+		require.NotNil(t, b)
+		assert.Equal(t, []any{confirmed, owner, since}, []any{b.Confirmed, b.Owner, b.Red.Number})
+		if lastGreen == 0 {
+			assert.Nil(t, b.Green)
+			assert.Zero(t, b.GreenAt)
+			return
+		}
+		require.NotNil(t, b.Green)
+		assert.Equal(t, []int64{lastGreen, lastGreen * 10}, []int64{b.Green.Number, b.GreenAt})
+	}
 
-	assert.Nil(t, NewMainBreak(nil, failed))
-	assert.Nil(t, NewMainBreak([]*Pipeline{green, run(5, StatusFailure, "x")}, failed), "green now")
-	assert.Nil(t, NewMainBreak([]*Pipeline{run(9, StatusFailure, "anna"), green, run(5, StatusFailure, "x")}, failed), "once")
-	assert.Nil(t, NewMainBreak([]*Pipeline{run(9, StatusFailure, "anna"), run(8, StatusError, "x"), green}, failed), "another step")
+	assert.Nil(t, breakOf(nil), "no run")
+	assert.Nil(t, breakOf(nil, green(6), red(5, "anna")), "green now")
+	assert.Nil(t, breakOf(nil, restart(green(6), 5), red(5, "anna"), green(4)), "a flake a restart did away with")
 
-	last := run(9, StatusFailure, "anna")
-	last.Parent = 8 // a restart
-	b := NewMainBreak([]*Pipeline{last, run(8, StatusFailure, "renovate[bot]"), run(7, StatusTimeout, "bert"), green}, failed)
-	assert.Equal(t, &MainBreak{Owner: "bert", GreenAt: 60, Failed: []string{"a", "b"}}, b)
-	assert.Nil(t, NewMainBreak([]*Pipeline{last, run(7, StatusFailure, "renovate[bot]"), green}, failed), "nobody is to repair it")
+	unit := map[string]bool{"unit": true}
+	b := breakOf(FailedSteps{5: {"b": true, "a": true}}, red(5, "anna"), green(4))
+	is(b, false, "anna", 5, 4)
+	assert.Equal(t, []string{"a", "b"}, b.Failed)
+	assert.Equal(t, &BreakRun{ID: 5, Number: 5, Commit: "c5", FinishedAt: 51}, b.Red)
 
-	never := NewMainBreak([]*Pipeline{run(9, StatusFailure, "anna"), run(7, StatusFailure, "bert")}, failed)
-	assert.Zero(t, never.GreenAt, "never green")
+	is(breakOf(FailedSteps{5: unit, 6: unit}, restart(red(6, "bert"), 5), red(5, "anna"), green(4)), true, "anna", 5, 4)
+	is(breakOf(FailedSteps{5: unit, 6: {"unit": true, "e2e": true}, 7: {"e2e": true, "unit": true}}, red(7, "carol"), red(6, "bert"), red(5, "anna"), green(4)),
+		true, "carol", 5, 4)
+	is(breakOf(FailedSteps{5: unit, 6: unit}, red(6, "dep[bot]"), red(5, "anna"), green(4)), true, "anna", 5, 4)
+	is(breakOf(FailedSteps{5: unit}, red(5, "dep[bot]"), green(4)), false, "", 5, 4)
+	is(breakOf(FailedSteps{8: unit, 9: unit}, red(9, "bert"), run(8, StatusTimeout, "anna")), true, "bert", 8, 0)
+
+	// one that failed only other steps is another break, over by then
+	is(breakOf(FailedSteps{203: {"soak": true}, 204: {"report": true}, 205: {"report": true}}, red(205, "a"), red(204, "b"), red(203, "c"), green(202)), true, "a", 204, 202)
+	is(breakOf(FailedSteps{5: unit, 6: {"e2e": true}, 7: unit}, red(7, "a"), red(6, "b"), red(5, "c"), green(4)), false, "a", 7, 4)
+
+	// a config that is wrong twice is no flake; what failed no step for another reason may be
+	wrong := func(id int64) *Pipeline { return run(id, StatusError, "anna") }
+	is(breakOf(nil, wrong(6), wrong(5), green(4)), true, "anna", 5, 4)
+	is(breakOf(nil, red(6, "anna"), red(5, "anna"), green(4)), false, "anna", 6, 4)
+	is(breakOf(FailedSteps{5: unit}, wrong(6), red(5, "anna"), green(4)), false, "anna", 6, 4)
 
 	// a forge may not tell the sender
-	told := &Pipeline{ID: 8, Status: StatusFailure, Author: "cleo"}
-	assert.Equal(t, "cleo", NewMainBreak([]*Pipeline{told, run(7, StatusFailure, "bert")}, FailedSteps{8: {"b": true}, 7: {"b": true}}).Owner)
-	assert.False(t, b.Equal(never))
-	assert.False(t, b.Equal(nil))
-	assert.True(t, (*MainBreak)(nil).Equal(nil))
+	told := red(5, "")
+	told.Author = "cleo"
+	assert.Equal(t, "cleo", breakOf(nil, told).Owner)
+}
+
+// TestMainBreakSweep: of every strip of up to 4 runs, a red one is broken, for
+// its last pusher to repair, never for who restarted, and confirmed by two at
+// least.
+func TestMainBreakSweep(t *testing.T) {
+	type kind struct {
+		status  StatusValue
+		restart bool
+		step    string
+	}
+	kinds := []kind{
+		{StatusSuccess, false, ""}, {StatusSuccess, true, ""}, {StatusFailure, false, "a"}, {StatusFailure, false, "b"},
+		{StatusFailure, true, "a"}, {StatusFailure, true, "b"}, {StatusError, false, ""},
+	}
+	strips := [][]kind{{}}
+	seen := 0
+	for from, length := 0, 1; length <= 4; length++ {
+		to := len(strips)
+		for _, s := range strips[from:to] {
+			for _, k := range kinds {
+				strips = append(strips, append(slices.Clone(s), k))
+			}
+		}
+		from = to
+	}
+	for _, strip := range strips[1:] {
+		runs := make([]*Pipeline, len(strip))
+		failed := make(FailedSteps)
+		owner, red := "", 0
+		for i, k := range strip {
+			id := int64(len(strip) - i)
+			runs[i] = &Pipeline{ID: id, Number: id, Status: k.status, Sender: fmt.Sprint("push", id)}
+			if k.restart {
+				runs[i].Parent, runs[i].Sender = 99, "restarter"
+			}
+			if k.step != "" {
+				failed[id] = map[string]bool{k.step: true}
+			}
+			if k.status != StatusSuccess && red == i {
+				red++
+				if owner == "" && !k.restart {
+					owner = runs[i].Sender
+				}
+			}
+		}
+		// red only by restarts: who pushed before them
+		if !slices.ContainsFunc(strip[:red], func(k kind) bool { return !k.restart }) {
+			if i := slices.IndexFunc(strip, func(k kind) bool { return !k.restart }); i >= 0 {
+				owner = runs[i].Sender
+			}
+		}
+		b := breakOf(failed, runs...)
+		if red == 0 {
+			require.Nil(t, b, "%v", strip)
+			continue
+		}
+		seen++
+		require.NotNil(t, b, "%v", strip)
+		require.Equal(t, owner, b.Owner, "%v", strip)
+		of := len(strip) - int(b.Red.ID) + 1 // the runs of the break
+		require.LessOrEqual(t, of, red, "%v", strip)
+		require.Equal(t, of > 1, b.Confirmed, "%v", strip)
+		for i := range of {
+			require.Equal(t, strip[0].step, strip[i].step, "%v", strip)
+		}
+		require.True(t, of == red || strip[of].step != strip[0].step, "%v", strip)
+		require.Equal(t, red < len(strip), b.Green != nil, "%v", strip)
+	}
+	assert.Greater(t, seen, 1000)
+}
+
+func TestNewSuspect(t *testing.T) {
+	for message, want := range map[string]Suspect{
+		"Fix the join (#12)\n\nbody (#13)":                         {Title: "Fix the join (#12)", PullRequest: 12},
+		"Merge pull request #7 from anna/x\n\nFix":                 {Title: "Merge pull request #7 from anna/x", PullRequest: 7},
+		"Merge branch 'x'\n\nFix\n\nSee merge request grp/proj!34": {Title: "Merge branch 'x'", PullRequest: 34},
+		"Fix (#12) and more\nas #13 told":                          {Title: "Fix (#12) and more"},
+		"Fix (#99999999999999999999)":                              {Title: "Fix (#99999999999999999999)"},
+		"":                                                         {},
+		strings.Repeat("ы", 300) + " (#5)":                         {Title: strings.Repeat("ы", 200) + "…", PullRequest: 5},
+	} {
+		want.PipelineID, want.Number, want.Commit, want.Author, want.CreatedAt = 3, 2, "c", "anna", 9
+		assert.Equal(t, &want, NewSuspect(&Pipeline{ID: 3, Number: 2, Commit: "c", Author: "anna", Sender: "bert", Created: 9, Message: message}))
+	}
+	assert.Equal(t, "bert", NewSuspect(&Pipeline{Sender: "bert"}).Author)
 }
 
 func TestMainBreakOwnerFor(t *testing.T) {
-	b := &MainBreak{Owner: "bert", GreenAt: 60, Failed: []string{"a", "b"}}
+	b := &MainBreak{Owner: "bert", Confirmed: true, GreenAt: 60, Failed: []string{"a", "b"}}
 	pull := &Pull{HeadCreatedAt: 61}
 	assert.Equal(t, "bert", b.OwnerFor(pull, map[string]bool{"a": true}))
 	assert.Empty(t, b.OwnerFor(pull, map[string]bool{"a": true, "own": true}))
 	assert.Empty(t, b.OwnerFor(pull, nil), "its config may be wrong")
 	assert.Empty(t, b.OwnerFor(&Pull{HeadCreatedAt: 60}, map[string]bool{"a": true}), "before it was green last")
 	assert.Empty(t, (*MainBreak)(nil).OwnerFor(pull, map[string]bool{"a": true}))
+	b.Confirmed = false
+	assert.Empty(t, b.OwnerFor(pull, map[string]bool{"a": true}), "the branch may have flaked")
 }
 
 func TestFailedStepKey(t *testing.T) {

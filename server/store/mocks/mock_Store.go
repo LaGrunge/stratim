@@ -7455,6 +7455,68 @@ func (_c *MockStore_LogStreamFrom_Call) RunAndReturn(run func(context1 context.C
 	return _c
 }
 
+// MainBreaks provides a mock function for the type MockStore
+func (_mock *MockStore) MainBreaks(repoID int64) ([]*model.MainBreak, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MainBreaks")
+	}
+
+	var r0 []*model.MainBreak
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.MainBreak, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) []*model.MainBreak); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.MainBreak)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_MainBreaks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MainBreaks'
+type MockStore_MainBreaks_Call struct {
+	*mock.Call
+}
+
+// MainBreaks is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockStore_Expecter) MainBreaks(repoID any) *MockStore_MainBreaks_Call {
+	return &MockStore_MainBreaks_Call{Call: _e.mock.On("MainBreaks", repoID)}
+}
+
+func (_c *MockStore_MainBreaks_Call) Run(run func(repoID int64)) *MockStore_MainBreaks_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_MainBreaks_Call) Return(mainBreaks []*model.MainBreak, err error) *MockStore_MainBreaks_Call {
+	_c.Call.Return(mainBreaks, err)
+	return _c
+}
+
+func (_c *MockStore_MainBreaks_Call) RunAndReturn(run func(repoID int64) ([]*model.MainBreak, error)) *MockStore_MainBreaks_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Migrate provides a mock function for the type MockStore
 func (_mock *MockStore) Migrate(context1 context.Context, b bool) error {
 	ret := _mock.Called(context1, b)

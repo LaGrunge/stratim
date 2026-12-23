@@ -96,12 +96,13 @@ func TestPullMainOwner(t *testing.T) {
 	pull(5, 200, "main") // failed no step: its config is wrong
 	pull(6, 200, "main", "unit", "e2e")
 	main(110, "bert", model.StatusFailure, "unit", "e2e")
-	assert.Nil(t, judge(), "may be a flake")
+	assert.False(t, judge().Confirmed, "may be a flake")
 	assert.Equal(t, nobody, owners())
 
 	main(120, "carl", model.StatusFailure, "other")
-	assert.Nil(t, judge(), "red twice, of no same step")
+	assert.False(t, judge().Confirmed, "red twice, of no same step")
 
+	main(125, "carl", model.StatusFailure, "unit")
 	main(130, "dora", model.StatusFailure, "unit", "e2e")
 	main(140, "eve", model.StatusKilled)
 	main(150, "eve", model.StatusRunning)
@@ -109,7 +110,8 @@ func TestPullMainOwner(t *testing.T) {
 	unit := model.FailedStep{Workflow: "test", Environ: map[string]string{"db": "maria", "arch": "arm"}, Step: "unit"}
 	e2e := unit
 	e2e.Step = "e2e"
-	assert.Equal(t, &model.MainBreak{RepoID: repo.ID, Branch: "main", Owner: "dora", GreenAt: 100, Failed: []string{e2e.Key(), unit.Key()}}, judge())
+	b := judge()
+	assert.Equal(t, []any{true, "dora", int64(100), []string{e2e.Key(), unit.Key()}}, []any{b.Confirmed, b.Owner, b.GreenAt, b.Failed})
 	judge()
 	assert.Equal(t, []string{"dora", "", "", "", "", "dora"}, owners(), "neither stopped nor running tells")
 
@@ -124,7 +126,7 @@ func TestPullMainOwner(t *testing.T) {
 	assert.Equal(t, []string{"hugo", "", "", "", "", ""}, owners(), "nobody sent it")
 
 	// the pull requests are into the branch that is the default one by now
-	_, err := store.engine.Exec("UPDATE main_breaks SET branch = 'master'")
+	_, err := store.engine.Exec("UPDATE main_breaks SET branch = 'master', name = 'master'")
 	require.NoError(t, err)
 	assert.Equal(t, nobody, owners(), "told of another branch")
 	judge()
@@ -248,23 +250,35 @@ func TestPullMainPlan(t *testing.T) {
 	for i := range int64(n) {
 		// every other one is of the branch: it may seem as cheap to read all by id
 		branch := []string{"main", "other"}[i%2]
-		runs = append(runs, &model.Pipeline{RepoID: repo.ID, Number: i + 1, Event: model.EventPush, Branch: branch, Sender: "bert", Status: model.StatusFailure})
+		p := &model.Pipeline{RepoID: repo.ID, Number: i + 1, Event: model.EventPush, Branch: branch, Sender: "bert", Status: model.StatusFailure, Commit: fmt.Sprint("c", i)}
+		switch {
+		case i == n-300:
+			p.Status = model.StatusSuccess
+		case i > n-300 && i <= n-200:
+			p.Status = model.StatusKilled
+		}
+		if i%6 == 5 {
+			p.Event, p.Cron = model.EventCron, "nightly"
+		}
+		runs = append(runs, p)
 		workflows = append(workflows, &model.Workflow{PipelineID: i + 1, PID: 1, Name: "test", State: model.StatusFailure})
 		steps = append(steps, &model.Step{UUID: fmt.Sprint(i), PipelineID: i + 1, PID: 2, PPID: 1, Name: "unit", State: model.StatusFailure})
 	}
 	insertAll(t, store, runs, 100)
 	insertAll(t, store, workflows, 100)
 	insertAll(t, store, steps, 100)
+	require.NoError(t, store.CronCreate(&model.Cron{RepoID: repo.ID, Name: "nightly", Schedule: "@daily", Branch: "main", Enabled: true}))
 	_, err := store.engine.Query("ANALYZE TABLE pipelines, workflows, steps")
 	require.NoError(t, err)
 
 	asked := &askedQueries{all: true}
 	store.engine.AddHook(asked)
-	b, err := store.mainBreak(repo)
+	breaks, err := store.judgeBreaks(repo)
 	require.NoError(t, err)
-	require.NotNil(t, b)
+	require.Len(t, breaks, 2)
+	assert.EqualValues(t, 51, breaks[0].SuspectsTotal, "with those killed")
 	keys := map[string][]string{
-		"pipelines": {"IDX_pipelines_pipelines_repo_event_branch"},
+		"pipelines": {"IDX_pipelines_pipelines_repo_event_branch", "IDX_pipelines_pipelines_repo_cron"},
 		"steps":     {"IDX_steps_pipeline_id", "UQE_steps_s"},
 		"workflows": {"IDX_workflows_pipeline_id", "UQE_workflows_s"},
 	}
@@ -273,6 +287,9 @@ func TestPullMainPlan(t *testing.T) {
 		plan := explained(t, store.engine, query)
 		require.Len(t, plan, 1, query.sql)
 		table := plan[0]["table"]
+		if table == "crons" {
+			continue // a few rows
+		}
 		read = append(read, table)
 		of := keys[table]
 		if strings.Contains(query.sql, "reused_workflows") {
@@ -282,7 +299,9 @@ func TestPullMainPlan(t *testing.T) {
 		assert.NotEqual(t, "index", plan[0]["type"], "%s: %v", query.sql, plan[0])
 		assert.NotContains(t, plan[0]["Extra"], "filesort", query.sql)
 	}
-	assert.Equal(t, []string{"pipelines", "pipelines", "steps", "workflows", "pipelines"}, read)
+	failed := []string{"pipelines", "steps", "workflows"}
+	branch := slices.Concat([]string{"pipelines", "pipelines"}, failed, failed, []string{"pipelines", "pipelines"})
+	assert.Equal(t, branch, read[:min(len(branch), len(read))], "its last runs, more of them, what they failed and the suspects")
 }
 
 // TestPullMainJudgeOf: only the runs of the pushes to the default branch by its

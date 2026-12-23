@@ -58,6 +58,12 @@ func TestNew(t *testing.T) {
 	assert.True(t, f.SkipVerify)
 }
 
+func TestLinks(t *testing.T) {
+	c, repo := &client{}, &model.Repo{ForgeURL: "https://github.example.test/o/r/"}
+	assert.Equal(t, "https://github.example.test/o/r/commit/a", c.CommitURL(repo, "a"))
+	assert.Equal(t, "https://github.example.test/o/r/compare/a...b", c.CompareURL(repo, "a", "b"))
+}
+
 func TestGithub(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

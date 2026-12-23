@@ -45,6 +45,68 @@ func (_m *MockPullStore) EXPECT() *MockPullStore_Expecter {
 	return &MockPullStore_Expecter{mock: &_m.Mock}
 }
 
+// MainBreaks provides a mock function for the type MockPullStore
+func (_mock *MockPullStore) MainBreaks(repoID int64) ([]*model.MainBreak, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MainBreaks")
+	}
+
+	var r0 []*model.MainBreak
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.MainBreak, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) []*model.MainBreak); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.MainBreak)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPullStore_MainBreaks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MainBreaks'
+type MockPullStore_MainBreaks_Call struct {
+	*mock.Call
+}
+
+// MainBreaks is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockPullStore_Expecter) MainBreaks(repoID any) *MockPullStore_MainBreaks_Call {
+	return &MockPullStore_MainBreaks_Call{Call: _e.mock.On("MainBreaks", repoID)}
+}
+
+func (_c *MockPullStore_MainBreaks_Call) Run(run func(repoID int64)) *MockPullStore_MainBreaks_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPullStore_MainBreaks_Call) Return(mainBreaks []*model.MainBreak, err error) *MockPullStore_MainBreaks_Call {
+	_c.Call.Return(mainBreaks, err)
+	return _c
+}
+
+func (_c *MockPullStore_MainBreaks_Call) RunAndReturn(run func(repoID int64) ([]*model.MainBreak, error)) *MockPullStore_MainBreaks_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullApply provides a mock function for the type MockPullStore
 func (_mock *MockPullStore) PullApply(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool, settle func(row *model.Pull, mainOwner string) bool) (*model.Pull, *model.Pull, error) {
 	ret := _mock.Called(repo, number, read, change, settle)

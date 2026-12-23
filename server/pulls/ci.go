@@ -36,9 +36,7 @@ func unchanged(*model.Pull) bool { return false }
 func (s *Reader) Refold(repo *model.Repo, deleted *model.Pipeline) {
 	number := deleted.PullNumber()
 	if number == 0 {
-		if ofMain(repo, deleted) {
-			s.mainEnded(repo.ID)
-		}
+		s.mainRan(repo, deleted)
 		return
 	}
 	if _, err := s.writer.Apply(repo, number, nil, unchanged); err != nil {
@@ -67,8 +65,8 @@ func NewHeadObserver(reader *Reader) *HeadObserver {
 func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	number := pipeline.PullNumber()
 	if number == 0 {
-		if ofMain(repo, pipeline) && pipeline.Status.IsDone() {
-			o.reader.mainEnded(repo.ID)
+		if pipeline.Status.IsDone() {
+			o.reader.mainRan(repo, pipeline)
 		}
 		return
 	}
@@ -113,8 +111,8 @@ func (s *Reader) refoldAll(ctx context.Context) {
 	}
 }
 
-// refold is refoldAll of one repo, in five reads when all rows are right and its
-// default branch is not broken. A row that fails does not stop the others.
+// refold is refoldAll of one repo, in six reads and one for each cron when all rows
+// are right and neither its default branch nor a cron is red. A row that fails does not stop the others.
 func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 	broken, err := s.judgeMain(repo)
 	if err != nil {
@@ -137,7 +135,7 @@ func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 		h := heads[row.Number]
 		next[i] = *row
 		folded[i] = next[i].FoldHead(h.newest, h.attempts)
-		if broken != nil && next[i].MayBlameMain(repo) {
+		if broken != nil && broken.Confirmed && next[i].MayBlameMain(repo) {
 			red = append(red, next[i].HeadPipelineID)
 		}
 	}
