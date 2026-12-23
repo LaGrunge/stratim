@@ -20,12 +20,6 @@ import { ScreenTitle } from '../Sign';
 import './Soon.css';
 
 export const SECTIONS = {
-  team: {
-    title: 'Team',
-    icon: 'team',
-    when: 'a later phase',
-    what: 'Who works on what: open pull requests, reviews waiting, and broken runs by owner.',
-  },
   missing: {
     title: 'Nothing here',
     icon: 'search',

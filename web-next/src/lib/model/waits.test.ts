@@ -45,12 +45,12 @@ it('a thread is of two people, with all that waits between them', () => {
     ['a', 'b', 1, ago(60), true],
     ['b', ADMIN, 1, ago(1), false],
   ]);
-  expect(waiting(t, threads)).toEqual(['a', 'b']);
+  expect(waiting(t.people, threads)).toEqual(['a', 'b']);
 });
 
 it('who waits for what is not read yet is on the map without a thread', () => {
   const t = teamOf([{ ...pull(1, 'a', 1), group: 'reviews_unread', mover_role: 'none' }], undefined, undefined);
-  expect(waiting(t, threadsOf(t.people, NOW))).toEqual(['a']);
+  expect(waiting(t.people, threadsOf(t.people, NOW))).toEqual(['a']);
 });
 
 it('fewer threads cross than by name', () => {

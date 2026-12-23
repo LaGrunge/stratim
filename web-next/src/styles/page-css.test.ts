@@ -52,7 +52,7 @@ describe('cssFaults', () => {
   });
 
   it('wants a new screen and a new part named', () => {
-    expect(cssFaults('team/Team.css', '.team { top: 0 }')[0]).toContain('scripts/page-css.ts');
+    expect(cssFaults('other/Other.css', '.other { top: 0 }')[0]).toContain('scripts/page-css.ts');
     expect(cssFaults('Segments.css', '.row { top: 0 }')[0]).toContain('a class of its part');
   });
 });

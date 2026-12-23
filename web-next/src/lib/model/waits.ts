@@ -15,7 +15,7 @@
 // The map of who waits for whom: a thread from each person who waits to each
 // who can move it, and the places of both so that few threads cross. A place
 // tells who waits next to it and nothing else: it is no order of merit.
-import { groupWaits, isLong, oldest, type Person, type Team, type Wait } from './team';
+import { groupWaits, isLong, oldest, type Person, type Wait } from './team';
 
 /** The place of the admins of the repositories, who have no name. */
 export const ADMIN = '*admin';
@@ -42,9 +42,9 @@ export function threadsOf(people: readonly Person[], now: number, after?: number
 }
 
 /** Who waits, or may do so for all that is known: in the order of the people. */
-export const waiting = (team: Team, threads: readonly Thread[]): string[] => {
+export const waiting = (people: readonly Person[], threads: readonly Thread[]): string[] => {
   const from = new Set(threads.map((t) => t.from.key));
-  return team.people.filter((p) => from.has(p.key) || p.waits.some((w) => w.kind === 'unread')).map((p) => p.key);
+  return people.filter((p) => from.has(p.key) || p.waits.some((w) => w.kind === 'unread')).map((p) => p.key);
 };
 
 type Ends = readonly { from: number; to: string }[];

@@ -10,13 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as SectionRouteImport } from './routes/$section'
 import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as FlakesRouteImport } from './routes/flakes'
 import { Route as MainRouteImport } from './routes/main'
 import { Route as PipelinesRouteImport } from './routes/pipelines'
 import { Route as PullsRouteImport } from './routes/pulls'
 import { Route as StatsRouteImport } from './routes/stats'
+import { Route as TeamRouteImport } from './routes/team'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
 import { Route as ROwnerRepoPNumberRouteImport } from './routes/r.$owner.$repo.p.$number'
 import { Route as ROwnerRepoPullNumberRouteImport } from './routes/r.$owner.$repo.pull.$number'
@@ -24,11 +24,6 @@ import { Route as ROwnerRepoPullNumberRouteImport } from './routes/r.$owner.$rep
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SectionRoute = SectionRouteImport.update({
-  id: '/$section',
-  path: '/$section',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ActionsRoute = ActionsRouteImport.update({
@@ -61,6 +56,11 @@ const StatsRoute = StatsRouteImport.update({
   path: '/stats',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TeamRoute = TeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ROwnerRepoIndexRoute = ROwnerRepoIndexRouteImport.update({
   id: '/r/$owner/$repo/',
   path: '/r/$owner/$repo/',
@@ -79,26 +79,26 @@ const ROwnerRepoPullNumberRoute = ROwnerRepoPullNumberRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/$section': typeof SectionRoute
   '/actions': typeof ActionsRoute
   '/flakes': typeof FlakesRoute
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
   '/stats': typeof StatsRoute
+  '/team': typeof TeamRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/$section': typeof SectionRoute
   '/actions': typeof ActionsRoute
   '/flakes': typeof FlakesRoute
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
   '/stats': typeof StatsRoute
+  '/team': typeof TeamRoute
   '/r/$owner/$repo': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -106,13 +106,13 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/$section': typeof SectionRoute
   '/actions': typeof ActionsRoute
   '/flakes': typeof FlakesRoute
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
   '/stats': typeof StatsRoute
+  '/team': typeof TeamRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -121,39 +121,39 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/$section'
     | '/actions'
     | '/flakes'
     | '/main'
     | '/pipelines'
     | '/pulls'
     | '/stats'
+    | '/team'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/$section'
     | '/actions'
     | '/flakes'
     | '/main'
     | '/pipelines'
     | '/pulls'
     | '/stats'
+    | '/team'
     | '/r/$owner/$repo'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
   id:
     | '__root__'
     | '/'
-    | '/$section'
     | '/actions'
     | '/flakes'
     | '/main'
     | '/pipelines'
     | '/pulls'
     | '/stats'
+    | '/team'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -161,13 +161,13 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  SectionRoute: typeof SectionRoute
   ActionsRoute: typeof ActionsRoute
   FlakesRoute: typeof FlakesRoute
   MainRoute: typeof MainRoute
   PipelinesRoute: typeof PipelinesRoute
   PullsRoute: typeof PullsRoute
   StatsRoute: typeof StatsRoute
+  TeamRoute: typeof TeamRoute
   ROwnerRepoIndexRoute: typeof ROwnerRepoIndexRoute
   ROwnerRepoPNumberRoute: typeof ROwnerRepoPNumberRoute
   ROwnerRepoPullNumberRoute: typeof ROwnerRepoPullNumberRoute
@@ -180,13 +180,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/$section': {
-      id: '/$section'
-      path: '/$section'
-      fullPath: '/$section'
-      preLoaderRoute: typeof SectionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/actions': {
@@ -231,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StatsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/team': {
+      id: '/team'
+      path: '/team'
+      fullPath: '/team'
+      preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/r/$owner/$repo/': {
       id: '/r/$owner/$repo/'
       path: '/r/$owner/$repo'
@@ -257,13 +257,13 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  SectionRoute: SectionRoute,
   ActionsRoute: ActionsRoute,
   FlakesRoute: FlakesRoute,
   MainRoute: MainRoute,
   PipelinesRoute: PipelinesRoute,
   PullsRoute: PullsRoute,
   StatsRoute: StatsRoute,
+  TeamRoute: TeamRoute,
   ROwnerRepoIndexRoute: ROwnerRepoIndexRoute,
   ROwnerRepoPNumberRoute: ROwnerRepoPNumberRoute,
   ROwnerRepoPullNumberRoute: ROwnerRepoPullNumberRoute,
