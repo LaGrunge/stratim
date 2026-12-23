@@ -32,10 +32,14 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/logchunk"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // ErrLost is a log whose object is not where it was written.
 var ErrLost = errors.New("the log is not in the blob store any more")
+
+// errNewer stops a read of the wrapped store whose lines an object has by now.
+var errNewer = errors.New("the lines are in an object")
 
 // Objects tells which logs are objects, as store.LogObjectStore does.
 type Objects interface {
@@ -85,8 +89,9 @@ func (l *logStore) LogStreamFrom(ctx context.Context, step *model.Step, from int
 
 // stream gives the lines of the object, if there is one, and then what rest
 // has after them. While it reads, an object may be sealed, and the lines it has
-// be deleted where rest reads them, or the object before it be deleted: so in
-// the end it looks whether there is another one, and goes on with that.
+// be deleted where rest reads them, or the object before it be deleted: so where
+// rest leaves lines out, and in the end, it looks whether there is another one,
+// and goes on with that.
 func (l *logStore) stream(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error,
 	rest func(from int, fn func(*model.LogEntry) error) error,
 ) error {
@@ -98,6 +103,19 @@ func (l *logStore) stream(ctx context.Context, step *model.Step, from int, fn fu
 	count := func(entry *model.LogEntry) error {
 		from = max(from, entry.Line+1)
 		return fn(entry)
+	}
+	var newer *model.LogObject
+	next := func(entry *model.LogEntry) error {
+		if entry.Line > from {
+			var err error
+			if newer, _, err = l.newer(ctx, step, object, from); err != nil {
+				return err
+			}
+			if newer != nil {
+				return errNewer
+			}
+		}
+		return count(entry)
 	}
 	for {
 		var lost error
@@ -111,22 +129,47 @@ func (l *logStore) stream(ctx context.Context, step *model.Step, from int, fn fu
 			}
 		}
 		if lost == nil {
-			if err := rest(from, count); err != nil {
+			switch err := rest(from, next); {
+			case errors.Is(err, errNewer):
+				object = newer
+				continue
+			case err != nil:
 				return err
 			}
 		}
-		next, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
-		if err != nil {
+		latest, deleted, err := l.newer(ctx, step, object, from)
+		switch {
+		case err != nil:
 			return err
-		}
-		if next == nil || object != nil && next.ID == object.ID {
+		case latest != nil:
+			object = latest
+		case lost != nil && deleted:
+			return fmt.Errorf("step %d, attempt %d: %w", step.ID, max(step.Attempt, 1), types.ErrLogDeleted)
+		default:
 			return lost
 		}
-		if lost == nil && next.LastLine < from {
-			return nil
-		}
-		object = next
 	}
+}
+
+// newer gives the object of the log now, if it is another one than object and
+// has lines from the line from on. If there is none at all any more, though there
+// was object, the log is deleted.
+func (l *logStore) newer(ctx context.Context, step *model.Step, object *model.LogObject, from int) (_ *model.LogObject, deleted bool, _ error) {
+	is := func(latest *model.LogObject) bool {
+		return latest != nil && (object == nil || latest.ID != object.ID) && latest.LastLine >= from
+	}
+	// most often it is the same one: its catalog is not asked for
+	latest, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
+	if err == nil && is(latest) {
+		latest, err = l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if is(latest) {
+		return latest, false, nil
+	}
+	return nil, latest == nil && object != nil, nil
 }
 
 // sealed gives the lines of the object from the line from on.
@@ -135,7 +178,7 @@ func (l *logStore) sealed(ctx context.Context, step *model.Step, object *model.L
 		return nil
 	}
 	fail := func(err error) error {
-		return fmt.Errorf("the log of step %d, attempt %d, in %s: %w", step.ID, max(step.Attempt, 1), object.Key, err)
+		return fmt.Errorf("the log of step %d, attempt %d, in %s of the blob store %s: %w", step.ID, max(step.Attempt, 1), object.Key, object.StoreID, err)
 	}
 	r, err := logchunk.OpenCatalog(logchunk.FromBlob(l.blobs, object.Key), object.Size, object.Catalog)
 	if err != nil {

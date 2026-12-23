@@ -35,6 +35,7 @@ import (
 	service_log_file "go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // env is a step with a log, in a store that is wrapped.
@@ -271,21 +272,32 @@ func TestEntriesAreTheSame(t *testing.T) {
 
 // The last page has the lines it should have also of a store that is read
 // whole for it: the entries are used again by who reads.
-func TestLastPage(t *testing.T) {
+// The pages of a log of several chunks, over the ends of the chunks too: what
+// is kept of a line is no part of the buffer the next chunk is read into.
+func TestPages(t *testing.T) {
 	eachStore(t, func(t *testing.T, e *env) {
-		e.add(0, many(500)...)
+		lines := make([]string, 5000)
+		for i := range lines {
+			lines[i] = strings.Repeat(fmt.Sprintf("%05d ", i), 20+i*7%31) // chunks of any size
+		}
+		e.add(0, lines...)
 		windows := explain.NewWindows(e.logs, explain.New(e.logs, explain.Options{}))
-		page := func() *explain.Window {
-			got, err := windows.Window(t.Context(), e.step, explain.WindowQuery{From: -5, Lines: 5})
-			require.NoError(t, err)
+		pages := func() []*explain.Window {
+			var got []*explain.Window
+			for from := 5; from <= 5005; from += 250 {
+				q := explain.WindowQuery{From: -from, Lines: 250, MaxBytes: explain.MaxWindowBytes}
+				page, err := windows.Window(t.Context(), e.step, q)
+				require.NoError(t, err)
+				require.NotEmpty(t, page.Lines)
+				got = append(got, page)
+			}
 			return got
 		}
-		before := page()
-		require.Len(t, before.Lines, 5)
-		require.Equal(t, 496, before.Lines[0].N)
+		before := pages()
+		require.Equal(t, 4996, before[0].Lines[0].N)
 		e.seal()
 		e.forget()
-		require.Equal(t, before, page())
+		require.Equal(t, before, pages())
 	})
 }
 
@@ -403,6 +415,125 @@ func (d *deletesFirst) Get(ctx context.Context, key string, rng blob.Range) (io.
 		}
 	}
 	return d.Store.Get(ctx, key, rng)
+}
+
+// A line that came after the log was sealed and erased does not have those
+// before it left out, whatever was sealed when the read began.
+func TestSealedBeforeTheRestIsRead(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprint("sealed before ", again), func(t *testing.T) {
+			eachStore(t, func(t *testing.T, e *env) {
+				e.add(0, many(20)...)
+				n := 20
+				if again {
+					e.seal()
+					e.forget()
+					e.add(20, "a", "b", "c", "d", "e")
+					n = 25
+				}
+				inner := &hookedLogs{Service: e.inner}
+				inner.before = func() {
+					e.seal()
+					e.forget()
+					e.add(n, "late")
+				}
+				e.logs = New(inner, e, e.blobs)
+				require.Len(t, e.from(0), n+1)
+				inner.done = false
+				inner.before = func() {
+					e.seal()
+					e.forget()
+					e.add(n+1, "later")
+				}
+				got := e.from(3)
+				require.Len(t, got, n-1)
+				require.Equal(t, 3, got[0].N)
+			})
+		})
+	}
+}
+
+// hookedLogs calls before once, before the log is read or asked about.
+type hookedLogs struct {
+	log.Service
+	before func()
+	done   bool
+}
+
+func (h *hookedLogs) call() {
+	if !h.done && h.before != nil {
+		h.done = true
+		h.before()
+	}
+}
+
+func (h *hookedLogs) LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error {
+	h.call()
+	return h.Service.LogStream(ctx, step, fn)
+}
+
+func (h *hookedLogs) LogStreamFrom(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error) error {
+	h.call()
+	return h.Service.LogStreamFrom(ctx, step, from, fn)
+}
+
+func (h *hookedLogs) LogLastLine(ctx context.Context, step *model.Step) (int, error) {
+	h.call()
+	return h.Service.LogLastLine(ctx, step)
+}
+
+func (h *hookedLogs) LogMeta(ctx context.Context, step *model.Step) (log.Meta, error) {
+	h.call()
+	return log.ReadMeta(ctx, h.Service, step)
+}
+
+// The log is sealed and erased between the two questions, whichever is first.
+func TestSealedWhileAskedAbout(t *testing.T) {
+	eachStore(t, func(t *testing.T, e *env) {
+		for name, ask := range map[string]func(logs log.Service) int{
+			"last line": func(logs log.Service) int {
+				last, err := logs.LogLastLine(t.Context(), e.step)
+				require.NoError(t, err)
+				return last
+			},
+			"meta": func(logs log.Service) int {
+				meta, err := log.ReadMeta(t.Context(), logs, e.step)
+				require.NoError(t, err)
+				return meta.Lines - 1
+			},
+		} {
+			e.step.Attempt++
+			e.add(0, many(20)...)
+			asked := 0
+			second := func() {
+				if asked++; asked == 2 {
+					e.hook = nil
+					e.seal()
+					e.forget()
+				}
+			}
+			e.hook = func(int) { second() }
+			assert.Equal(t, 19, ask(New(&hookedLogs{Service: e.inner, before: second}, e, e.blobs)), name)
+			assert.Equal(t, 2, asked)
+			e.hook = nil
+		}
+	})
+}
+
+func TestDeletedWhileRead(t *testing.T) {
+	e := newEnv(t, "file")
+	e.add(0, "a", "b")
+	object := e.seal()
+	e.forget()
+	require.NoError(t, e.blobs.Delete(t.Context(), object.Key))
+	looks := 0
+	e.hook = func(int) {
+		if looks++; looks == 2 {
+			require.NoError(t, e.db.LogObjectsDelete(t.Context(), e.step.ID, 1))
+		}
+	}
+	err := e.logs.LogStream(t.Context(), e.step, func(*model.LogEntry) error { return nil })
+	require.ErrorIs(t, err, types.ErrLogDeleted)
 }
 
 func TestLostObjectIsNoEmptyLog(t *testing.T) {
