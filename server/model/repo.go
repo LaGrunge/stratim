@@ -84,6 +84,10 @@ type Repo struct {
 	SecretExtensionEndpoint      string               `json:"secret_extension_endpoint"       xorm:"varchar(500) 'secret_extension_endpoint'"`
 	SecretExtensionNetrc         bool                 `json:"secret_extension_netrc"          xorm:"DEFAULT FALSE 'secret_extension_netrc'"`
 
+	// Settings are those of the repo itself, as JSON: see ReadSettings. Only
+	// SettingsPatch of the store writes them.
+	Settings string `json:"-" xorm:"TEXT 'settings'"`
+
 	// Rest API Only
 
 	// HasForgeNameConflict is true if forge returned a repo with same name but different forge remote id

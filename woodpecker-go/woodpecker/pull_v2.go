@@ -79,6 +79,9 @@ type PullView struct {
 	WaitingSince string   `json:"waiting_since,omitempty"`
 	Also         []string `json:"also,omitempty"`
 	Orphan       string   `json:"orphan,omitempty"`
+	// Unreviewed: its group is one of the approved though nobody approved it, as
+	// its repo requires no review.
+	Unreviewed bool `json:"unreviewed,omitempty"`
 	// Unanswered are those whose word the author has yet to answer.
 	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.

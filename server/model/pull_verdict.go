@@ -48,7 +48,8 @@ const (
 	PullGroupConflicts PullGroup = "conflicts"
 	// PullGroupCIOnly: CI is green, and the forge tells nothing of reviews.
 	PullGroupCIOnly PullGroup = "ci_only"
-	// PullGroupApprovedBehind: approved, but behind its base.
+	// PullGroupApprovedBehind: approved, but behind its base. This and the next
+	// two are also those of one that needs no approval, see PullTurn.Unreviewed.
 	PullGroupApprovedBehind PullGroup = "approved_behind"
 	// PullGroupApprovedMerge: approved, green and mergeable.
 	PullGroupApprovedMerge PullGroup = "approved_merge"

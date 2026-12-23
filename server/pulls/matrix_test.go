@@ -15,6 +15,7 @@
 package pulls
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"testing"
@@ -44,6 +45,8 @@ type situation struct {
 	in []model.PullGroup
 	// awaits are who is to review if the move is the reviewers'.
 	awaits []string
+	// unreviewed: in a group of the approved, nobody approved it.
+	unreviewed bool
 }
 
 func situationOf(f *Facts, at int64) situation {
@@ -58,6 +61,8 @@ func situationOf(f *Facts, at int64) situation {
 	var s situation
 	var approval, authorOwes, asked, anyReviewer bool
 	var approvedAt, wordAt int64
+	free := f.ReviewNotRequired && !f.TeamAsked // nobody has to approve
+	freeAt := max(cmp.Or(f.ReadySince, f.LastPush), f.WithdrawnAt)
 	awaitedAt := f.LastAuthor
 	var wroteAt []int64   // when who was asked last wrote
 	for pass := range 2 { // whom it waits for depends on whether another approves
@@ -76,10 +81,12 @@ func situationOf(f *Facts, at int64) situation {
 				if approves {
 					approval, approvedAt = true, max(approvedAt, r.StateAt)
 				}
+				free = free && !toReview && !approves && !r.Requested && r.RequestedAt == 0 && r.State != model.PullReviewChangesRequested
+				freeAt = max(freeAt, r.ReviewedAt)
 				continue
 			}
 			objects := slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.State == model.PullReviewChangesRequested })
-			if toReview || answered && (!approval || objects || stuck) {
+			if toReview || answered && (!approval && !free || objects || stuck) {
 				s.awaits = append(s.awaits, r.Login)
 				if toReview {
 					asked = true
@@ -104,7 +111,12 @@ func situationOf(f *Facts, at int64) situation {
 	open := ready && !f.DNM && f.Reviews != ReviewsUnread                // it can be judged
 	sound := open && !f.BaseGone && f.Mergeable != model.PullMergeableNo // and be merged, as far as is known
 	reviewed := sound && read && !authorOwes
-	approved := reviewed && approval && len(s.awaits) == 0
+	approved := reviewed && (approval || free) && len(s.awaits) == 0
+	s.unreviewed = free
+	mergeAt := approvedAt
+	if free {
+		mergeAt = freeAt
+	}
 	silent := reviewed && asked && at-awaitedAt > 2*day
 	ciAt := f.HeadFinished
 	if f.Stale {
@@ -132,12 +144,12 @@ func situationOf(f *Facts, at int64) situation {
 	add(model.PullGroupConflicts, open && !f.BaseGone && f.Mergeable == model.PullMergeableNo,
 		long(approvedAt, wordAt, f.ConflictSince))
 	add(model.PullGroupCIOnly, sound && green && !read, false)
-	add(model.PullGroupApprovedBehind, approved && behind, long(approvedAt, f.HeadFinished, f.WithdrawnAt))
+	add(model.PullGroupApprovedBehind, approved && behind, long(mergeAt, f.HeadFinished, f.WithdrawnAt))
 	add(model.PullGroupApprovedMerge, approved && !behind && green && !unknown && !stuck,
-		long(approvedAt, f.HeadFinished, f.WithdrawnAt))
-	add(model.PullGroupApprovedBlocked, approved && green && stuck, long(approvedAt, f.HeadFinished, f.WithdrawnAt))
+		long(mergeAt, f.HeadFinished, f.WithdrawnAt))
+	add(model.PullGroupApprovedBlocked, approved && green && stuck, long(mergeAt, f.HeadFinished, f.WithdrawnAt))
 	add(model.PullGroupAwaitingAuthor, sound && read && authorOwes, long(approvedAt, wordAt))
-	add(model.PullGroupNoReviewer, reviewed && !anyReviewer, long(f.LastPush, f.ReadySince, f.WithdrawnAt))
+	add(model.PullGroupNoReviewer, reviewed && !anyReviewer && !free, long(f.LastPush, f.ReadySince, f.WithdrawnAt))
 	add(model.PullGroupReviewersSilent, silent, long(awaitedAt+2*day+1))
 	add(model.PullGroupAwaitingReview, reviewed && len(s.awaits) > 0 && !silent, false)
 	add(model.PullGroupInProgress, approved && !behind && (running || unknown) || sound && !read && running, false)
@@ -271,6 +283,10 @@ func (l tally) check(t *testing.T, f *Facts) {
 	if len(s.in) != 1 || s.in[0] != v.Group {
 		require.Failf(t, "not in exactly its group", "in %v\n%+v\n%+v", s.in, f, v)
 	}
+	ready := v.Group == model.PullGroupApprovedBehind || v.Group == model.PullGroupApprovedMerge || v.Group == model.PullGroupApprovedBlocked
+	if v.Unreviewed != (ready && s.unreviewed) || f.ReviewNotRequired && slices.Contains(v.Also, model.PullTagNoReviewer) {
+		require.Failf(t, "told as not reviewed, or not", "%+v\n%+v", f, v)
+	}
 	why := drains(f, &v, &s, now)
 	if why == "" || v.Orphan != "" {
 		require.Failf(t, "nobody's move", "%+v\n%+v", f, v)
@@ -340,6 +356,13 @@ func TestMatrix(t *testing.T) {
 											seen := [3]int64{0, now - 16*day, now - 2*day}[i/2%3]
 											f.BaseGoneSince, f.ConflictSince = seen, seen
 											l.check(t, &f)
+											f.ReviewNotRequired = true
+											l.check(t, &f)
+											if i%5 == 0 {
+												f.TeamAsked = true
+												l.check(t, &f)
+											}
+											f.ReviewNotRequired, f.TeamAsked = false, false
 										}
 									}
 								}

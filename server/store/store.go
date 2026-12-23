@@ -215,6 +215,14 @@ type Store interface {
 	ServerConfigGet(string) (string, error)
 	ServerConfigSet(string, string) error
 	ServerConfigDelete(string) error
+
+	// Settings are those the levels of what is asked for store, the nearest
+	// first: of a repo its own and those of its organization.
+	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
+	// SettingsPatch writes the patch, valid, into the settings of one level. Of
+	// two at once one is written after the other: those only one names are as it
+	// told.
+	SettingsPatch(of model.SettingsOf, patch model.SettingsPatch) error
 	// BackfillGet is how far the backfill named is, its zero before it began.
 	BackfillGet(key string) (model.Backfill, error)
 	BackfillSet(key string, progress model.Backfill) error
@@ -514,16 +522,21 @@ type PullStore interface {
 	//
 	// Then settle, unless nil, is called on the whole row, its CI too, and
 	// with who is to repair the default branch for it to pass, as PullMainJudge
-	// last had it, for what follows from it, also when nothing else changed: it
-	// tells whether it changed the row, and is held to the same.
-	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(row *model.Pull, mainOwner string) bool) (was, is *model.Pull, err error)
+	// last had it, and the settings of its repo as they are then, for what
+	// follows from it, also when nothing else changed: it tells whether it
+	// changed the row, and is held to the same.
+	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error)
 	// PullApplyReview is PullApply of a read of the review of a pull request,
 	// which stores its threads too: those change gives in place of those kept,
 	// which stay when it gives nil.
-	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(row *model.Pull, mainOwner string) bool) (was, is *model.Pull, err error)
+	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error)
 	// PullThreads gives the threads kept of the pull requests of the repo with
 	// the numbers, by pull request in the order the forge told them.
 	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
+	// PullSettings are the settings the pull requests of the repo are judged
+	// by. It waits for the writes of them under way: what is written after it is
+	// judged by these, or by later ones.
+	PullSettings(repo *model.Repo) (model.SettingsInForce, error)
 	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
 	// pull requests of the repo into it, whether they merge is unknown since,
 	// what was known of it held: what they wait for stays. It counts them.

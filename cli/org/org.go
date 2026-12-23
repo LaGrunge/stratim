@@ -19,6 +19,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/cli/org/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/org/secret"
+	"go.woodpecker-ci.org/woodpecker/v3/cli/settings"
 )
 
 // Command exports the org command set.
@@ -28,5 +29,6 @@ var Command = &cli.Command{
 	Commands: []*cli.Command{
 		registry.Command,
 		secret.Command,
+		settings.OrgCommand(),
 	},
 }
