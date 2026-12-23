@@ -31,11 +31,15 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-func getMeta(t *testing.T, deps MetaDeps, header http.Header) (*httptest.ResponseRecorder, *Meta) {
-	t.Helper()
+func metaServer(deps MetaDeps) http.Handler {
 	e := gin.New()
 	e.Use(apiv2.Middleware("/api/v2/"))
 	e.GET("/api/v2/meta", MetaV2(deps))
+	return e
+}
+
+func getMeta(t *testing.T, e http.Handler, header http.Header) (*httptest.ResponseRecorder, *Meta) {
+	t.Helper()
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v2/meta", nil)
 	req.Header = header
@@ -50,7 +54,9 @@ func getMeta(t *testing.T, deps MetaDeps, header http.Header) (*httptest.Respons
 
 func TestMetaV2(t *testing.T) {
 	hub := events.NewHub(events.Options{BufferSize: 500})
-	w, m := getMeta(t, MetaDeps{Hub: hub, Explain: true, URL: "https://ci.example.test"}, http.Header{})
+	// one server for both requests: the answer has the second it started in
+	e := metaServer(MetaDeps{Hub: hub, Explain: true, URL: "https://ci.example.test"})
+	w, m := getMeta(t, e, http.Header{})
 	require.Equal(t, http.StatusOK, w.Code)
 	require.NotNil(t, m)
 
@@ -102,12 +108,12 @@ func TestMetaV2(t *testing.T) {
 	assert.Equal(t, "private, max-age=60", w.Header().Get("Cache-Control"))
 	etag := w.Header().Get("ETag")
 	require.NotEmpty(t, etag)
-	w, _ = getMeta(t, MetaDeps{Hub: hub, Explain: true, URL: "https://ci.example.test"}, http.Header{"If-None-Match": {etag}})
+	w, _ = getMeta(t, e, http.Header{"If-None-Match": {etag}})
 	assert.Equal(t, http.StatusNotModified, w.Code)
 }
 
 func TestMetaV2WithoutEvents(t *testing.T) {
-	w, m := getMeta(t, MetaDeps{}, http.Header{})
+	w, m := getMeta(t, metaServer(MetaDeps{}), http.Header{})
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.False(t, m.Features.Events)
 	assert.Zero(t, m.Events.Epoch)
