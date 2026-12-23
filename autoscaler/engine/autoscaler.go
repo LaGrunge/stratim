@@ -58,7 +58,13 @@ type Autoscaler struct {
 	// by the MaxAgents footprint as before.
 	pendingDeploys map[string]types.Capability
 
-	// now is the clock the warm hours are told on.
+	// answeringSince is when the server answered first since it last did not,
+	// see silent.
+	answeringSince time.Time
+	// barred are the agents no pending task may run on, by the last plan.
+	barred map[string]struct{}
+
+	// now is the clock the warm hours and the silence of agents are told on.
 	now func() time.Time
 }
 
@@ -137,6 +143,7 @@ func (a *Autoscaler) Reconcile(ctx context.Context) error {
 	}
 
 	queueInfo, err := a.client.QueueInfo()
+	a.answered(err)
 	if err != nil {
 		return fmt.Errorf("loading queue info failed: %w", err)
 	}
@@ -157,6 +164,9 @@ func (a *Autoscaler) Reconcile(ctx context.Context) error {
 			err = a.createAgents(ctx, d.Bucket, d.Delta)
 		case d.Delta < 0:
 			err = a.drainAgents(ctx, d.Bucket, -d.Delta)
+		}
+		if err == nil {
+			err = a.drainBarred(d.Bucket, d.FreeSlots)
 		}
 		if err != nil {
 			scaleErr = errors.Join(scaleErr, fmt.Errorf("scaling bucket %s/%s: %w",

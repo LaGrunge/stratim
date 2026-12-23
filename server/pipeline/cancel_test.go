@@ -162,6 +162,26 @@ func TestCancelPendingPipeline(t *testing.T) {
 	s.AssertNotCalled(t, "PipelineCanceledKilled", mock.Anything)
 }
 
+// A pipeline whose workflow waits to run again ran: a cancel kills it.
+func TestCancelBetweenAttempts(t *testing.T) {
+	repo := &model.Repo{ID: 1}
+	running := &model.Pipeline{ID: 1, Status: model.StatusRunning}
+	workflow := &model.Workflow{ID: 2, Attempt: 2, State: model.StatusPending}
+
+	s := store_mocks.NewMockStore(t)
+	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{workflow}, nil)
+	s.EXPECT().WorkflowSkip(mock.Anything).Return(true, nil).Once()
+	s.EXPECT().PipelineCancel(mock.MatchedBy(func(p *model.Pipeline) bool { return p.Status == model.StatusKilled })).Return(true, nil).Once()
+
+	scheduler := scheduler_mocks.NewMockScheduler(t)
+	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2"}, false).Return(nil, nil).Once()
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, repo, mock.Anything).Return(nil).Once()
+	withScheduler(t, scheduler)
+
+	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, running, nil))
+}
+
 // The end of a cancel is told as of its claim: the event that tells it
 // comes after the workflows are stopped, its end is before.
 func TestCancelEndedAtTheClaim(t *testing.T) {

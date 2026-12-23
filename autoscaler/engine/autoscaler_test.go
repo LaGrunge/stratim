@@ -651,6 +651,8 @@ func Test_cleanupStaleAgents(t *testing.T) {
 			},
 			provider: provider,
 			client:   client,
+			// the server has answered all the while
+			answeringSince: time.Now().Add(-time.Hour),
 			config: &config.Config{
 				AgentInactivityTimeout: time.Minute * 15,
 			},
@@ -689,6 +691,8 @@ func Test_cleanupStaleAgents(t *testing.T) {
 			},
 			provider: provider,
 			client:   client,
+			// the server has answered all the while
+			answeringSince: time.Now().Add(-time.Hour),
 			config: &config.Config{
 				AgentInactivityTimeout: time.Minute * 15,
 			},
@@ -728,6 +732,8 @@ func Test_cleanupStaleAgents(t *testing.T) {
 			},
 			provider: provider,
 			client:   client,
+			// the server has answered all the while
+			answeringSince: time.Now().Add(-time.Hour),
 			config: &config.Config{
 				AgentInactivityTimeout: time.Minute * 15,
 				AgentCreationTimeout:   time.Minute * 2,

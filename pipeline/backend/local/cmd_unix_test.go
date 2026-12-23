@@ -18,6 +18,8 @@ package local
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -53,6 +55,39 @@ func startCanceledStep(t *testing.T, backend *local, taskUUID string) *types.Ste
 	require.Nil(t, state.cmd.Process, "step command must not have been started")
 
 	return step
+}
+
+// A workflow is destroyed by its next attempt while its own runtime starts,
+// waits for and destroys its steps: neither trips over the other.
+func TestDestroyWorkflowWhileStepRuns(t *testing.T) {
+	backend, _ := New().(*local)
+	backend.tempDir = t.TempDir()
+	ctx := t.Context()
+	for i := range 100 {
+		taskUUID := fmt.Sprint("task-", i)
+		require.NoError(t, backend.SetupWorkflow(ctx, &types.Config{}, taskUUID))
+		step := &types.Step{UUID: "step", Name: "step", Type: types.StepTypeCommands, Image: "sh", Commands: []string{"sleep 5"}}
+		var running, all sync.WaitGroup
+		running.Add(1)
+		all.Go(func() {
+			if i%2 == 0 {
+				running.Done() // destroyed as it starts
+			}
+			err := backend.StartStep(ctx, step, taskUUID)
+			if i%2 != 0 {
+				assert.NoError(t, err)
+				running.Done()
+			}
+			all.Go(func() { _, _ = backend.TailStep(ctx, step, taskUUID) })
+			all.Go(func() { _, _ = backend.WaitStep(ctx, step, taskUUID) })
+			_ = backend.DestroyStep(ctx, step, taskUUID)
+		})
+		all.Go(func() {
+			running.Wait()
+			_ = backend.DestroyWorkflow(ctx, &types.Config{}, taskUUID)
+		})
+		all.Wait()
+	}
 }
 
 // TestDestroyWorkflowOfNotStartedStep ensures the workflow cleanup does not

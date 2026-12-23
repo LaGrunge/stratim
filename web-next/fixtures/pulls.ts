@@ -46,15 +46,51 @@ interface ForgePull {
   draft?: boolean;
   /** seconds ago it was opened */
   opened: number;
+  review?: Review;
 }
+
+/** What the forge says of its review and its base. */
+type Review = Pick<
+  PullView,
+  'reviewers' | 'threads_open' | 'mergeable' | 'merge_state' | 'conflict_since' | 'behind_since'
+>;
+type Verdict = 'approved' | 'changes_requested' | 'commented';
+const by = (login: string, state?: Verdict, requested = !state) => ({ login, state, requested, team: false });
+const askedTeam = { login: 'mariadb-corporation/columnstore-storage', requested: true, team: true };
 
 const DAY = 86_400;
 /** The open pull requests of the forge. */
 export const OPEN: ForgePull[] = [
-  { repo: REPO, number: 3312, opened: 2 * DAY },
-  { repo: REPO, number: 3315, opened: DAY },
+  {
+    repo: REPO,
+    number: 3312,
+    opened: 2 * DAY,
+    review: { reviewers: [by('denis', 'changes_requested'), by('kchen', 'approved'), by('roman')], threads_open: 3 },
+  },
+  {
+    repo: REPO,
+    number: 3315,
+    opened: DAY,
+    review: { reviewers: [by('anna')], merge_state: 'behind', behind_since: '2026-12-01T09:00:00Z' },
+  },
   { repo: REPO, number: 3314, opened: 5 * 3600 },
-  { repo: REPO, number: 3309, opened: 3 * DAY },
+  {
+    repo: REPO,
+    number: 3309,
+    opened: 3 * DAY,
+    review: {
+      reviewers: [
+        by('kchen', 'approved'),
+        by('denis', 'approved', true),
+        by('roman', 'commented'),
+        by('anna'),
+        askedTeam,
+      ],
+      conflict_since: '2026-12-01T09:00:00Z',
+      mergeable: 'no',
+      merge_state: 'conflicts',
+    },
+  },
   { repo: REPO, number: 3318, opened: 600 },
   { repo: REPO, number: 3301, opened: 14 * DAY, draft: true },
   {
@@ -135,8 +171,32 @@ function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View): Pu
           .sort((a, b) => rank(a.status) - rank(b.status))
           .slice(0, 12)
       : [],
+    ...reviewOf(f.review),
   };
 }
+
+const reviewOf = (r: Review | undefined): Review & Pick<PullView, 'reviews_read_at'> => ({
+  mergeable: 'yes',
+  merge_state: 'blocked',
+  threads_open: 0,
+  ...r,
+  reviews_read_at: iso(born),
+});
+
+/** The reviews of the crowd, one after another. */
+const REVIEWS: (Review | undefined)[] = [
+  undefined,
+  { reviewers: [by('kchen', 'approved')], merge_state: 'ready' },
+  { reviewers: [by('roman', 'changes_requested'), by('anna')], threads_open: 12 },
+  { reviewers: [by('denis')], mergeable: 'no', merge_state: 'conflicts', conflict_since: '2026-12-01T09:00:00Z' },
+  {
+    reviewers: [by('anna', 'approved'), by('denis', 'approved'), by('kchen', 'commented')],
+    merge_state: 'behind',
+    behind_since: '2026-12-01T09:00:00Z',
+  },
+  { reviewers: [askedTeam] },
+  undefined,
+];
 
 /** When the fixtures began: what was opened before then stays opened at one time. */
 let born = Date.now();
@@ -250,6 +310,7 @@ function crowdPull(i: number, now: number): PullView {
     attempt: head ? 1 : 0,
     head,
     workflows: ran ? statuses : [],
+    ...reviewOf(REVIEWS[i % REVIEWS.length]),
   };
 }
 

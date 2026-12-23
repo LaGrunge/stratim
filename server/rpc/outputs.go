@@ -68,7 +68,11 @@ func (s *RPC) declareOutputs(c context.Context, w *rpc.Workflow) {
 	id, err := strconv.ParseInt(w.ID, 10, 64)
 	if err == nil {
 		var workflow *model.Workflow
-		if workflow, err = s.store.WorkflowLoad(id); err == nil {
+		workflow, err = s.store.WorkflowLoad(id)
+		if err == nil && workflow.Attempt != w.Attempt {
+			return // over already: they are declared for the next one
+		}
+		if err == nil {
 			md, _ := metadata.FromIncomingContext(c)
 			err = s.outputs.Declare(workflow, declared, slices.Contains(md.Get(rpc.CapabilitiesHeader), rpc.CapabilityOutputs))
 		}
@@ -108,46 +112,6 @@ func (s *RPC) storedDeclarations(workflowID string) ([]outputs.Declaration, erro
 	return declarations(w), nil
 }
 
-// leased is what an agent has, or had until it ended.
-type leased struct {
-	agent    *model.Agent
-	workflow *model.Workflow
-	pipeline *model.Pipeline
-	repo     *model.Repo
-}
-
-// outputsLease gives the workflow the agent of a call has, or had until it
-// ended, in the attempt: an error if it is another's.
-func (s *RPC) outputsLease(c context.Context, workflowID string, attempt int) (*leased, error) {
-	agent, err := s.getAgentFromContext(c)
-	if err != nil {
-		return nil, err
-	}
-	id, err := strconv.ParseInt(workflowID, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("%w: workflow %q", outputs.ErrInvalid, workflowID)
-	}
-	workflow, err := s.store.WorkflowLoad(id)
-	if err != nil {
-		return nil, err
-	}
-	pipeline, err := s.store.GetPipeline(workflow.PipelineID)
-	if err != nil {
-		return nil, err
-	}
-	repo, err := s.store.GetRepo(pipeline.RepoID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.checkAgentPermissionByWorkflow(c, agent, workflowID, pipeline, repo); err != nil {
-		return nil, err
-	}
-	if attempt != 0 && attempt != 1 {
-		return nil, fmt.Errorf("%w: attempt %d", outputs.ErrOver, attempt)
-	}
-	return &leased{agent: agent, workflow: workflow, pipeline: pipeline, repo: repo}, nil
-}
-
 // of gives the step a call is about.
 func (s *OutputsServer) of(c context.Context, asked *proto.OutputStep) (outputs.Step, error) {
 	// the step before the lease: were the step read after it, the lease of an
@@ -160,9 +124,12 @@ func (s *OutputsServer) of(c context.Context, asked *proto.OutputStep) (outputs.
 	if err != nil {
 		return outputs.Step{}, err
 	}
-	l, err := s.peer.outputsLease(c, asked.GetWorkflowId(), int(asked.GetAttempt()))
+	l, err := s.peer.lease(c, asked.GetWorkflowId(), int(asked.GetAttempt()))
 	if errors.Is(err, types.ErrRecordNotExist) {
 		return outputs.Step{}, fmt.Errorf("%w: there is no workflow %q", outputs.ErrOver, asked.GetWorkflowId())
+	}
+	if _, isNumber := errors.AsType[*strconv.NumError](err); isNumber {
+		return outputs.Step{}, fmt.Errorf("%w: workflow %q", outputs.ErrInvalid, asked.GetWorkflowId())
 	}
 	if err != nil {
 		return outputs.Step{}, err
@@ -193,7 +160,7 @@ func outputsError(err error) error {
 		return status.Error(codes.Unavailable, errStoreUnavailable)
 	case errors.Is(err, outputs.ErrGone):
 		return proto.OutputsStatus(proto.OutputsBlobGone, err.Error())
-	case errors.Is(err, outputs.ErrOver), errors.Is(err, ErrAgentIllegalWorkflowAgentID):
+	case errors.Is(err, outputs.ErrOver), errors.Is(err, rpc.ErrAttemptOver):
 		return proto.OutputsStatus(proto.OutputsOver, err.Error())
 	case errors.Is(err, types.ErrOutputSettled):
 		return proto.OutputsStatus(proto.OutputsSettled, err.Error())

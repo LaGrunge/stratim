@@ -190,6 +190,23 @@ func TestWebhookDeliveriesDueAndClaim(t *testing.T) {
 	assert.EqualValues(t, 42, got.PipelineID)
 	assert.Equal(t, "none", got.Error)
 	assert.Equal(t, []byte("gzipped"), got.Body, "the body is not rewritten")
+
+	ignored := newDelivery(1, "ignored", 100)
+	ignored.State, ignored.NextTry = model.DeliveryPending, 100
+	_, err = store.WebhookDeliveryCreate(ignored)
+	require.NoError(t, err)
+	held, err = store.WebhookDeliveryClaim(ignored, 400, 100)
+	require.NoError(t, err)
+	require.True(t, held)
+	ignored, err = store.WebhookDeliveryGet(ignored.ID)
+	require.NoError(t, err)
+	ignored.State = model.DeliveryIgnored
+	held, err = store.WebhookDeliveryUpdate(ignored)
+	require.NoError(t, err)
+	require.True(t, held)
+	got, err = store.WebhookDeliveryGet(ignored.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.Body, "nothing reads it again")
 }
 
 func TestWebhookDeliveriesKnownAndPurge(t *testing.T) {

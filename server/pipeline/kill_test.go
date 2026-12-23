@@ -222,10 +222,34 @@ func TestKillWorkflowLost(t *testing.T) {
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(false, nil).Once()
+	s.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusSuccess}, nil).Once()
 
 	won, err := KillWorkflow(s, workflow)
 	require.NoError(t, err)
 	assert.False(t, won)
 	assert.Equal(t, model.StatusRunning, workflow.State)
 	assert.Equal(t, model.StatusRunning, workflow.Children[0].State)
+}
+
+// A workflow that runs again since it was read is killed at the attempt it is
+// at, with the steps of that one: a cancel that comes as its agent is lost.
+func TestKillWorkflowRunsAgain(t *testing.T) {
+	workflow := &model.Workflow{ID: 1, Attempt: 1, State: model.StatusRunning, Children: []*model.Step{
+		{ID: 3, Attempt: 1, State: model.StatusRunning, Started: 3},
+	}}
+	again := &model.Workflow{ID: 1, Attempt: 2, State: model.StatusPending}
+	s := store_mocks.NewMockStore(t)
+	s.EXPECT().WorkflowFinish(mock.Anything).RunAndReturn(func(w *model.Workflow) (bool, error) {
+		return w.Attempt == 2, nil
+	}).Twice()
+	s.EXPECT().WorkflowLoad(int64(1)).Return(again, nil).Once()
+	s.EXPECT().StepListFromWorkflowFind(mock.Anything).Return([]*model.Step{{ID: 3, Attempt: 2, State: model.StatusPending}}, nil).Once()
+	s.EXPECT().StepFinish(mock.MatchedBy(func(step *model.Step) bool {
+		return step.Attempt == 2 && step.State == model.StatusCanceled
+	}), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()
+
+	won, err := KillWorkflow(s, workflow)
+	require.NoError(t, err)
+	assert.True(t, won)
+	assert.Equal(t, model.StatusKilled, workflow.State)
 }

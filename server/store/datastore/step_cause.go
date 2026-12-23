@@ -32,8 +32,12 @@ import (
 //
 // The excerpt is not kept of a step whose log was deleted, even while its
 // cause was looked for: the row of the step is locked by both.
-func (s storage) StepCauseSave(ctx context.Context, cause *model.StepCause) error {
-	return retryWriteCtx(ctx, func() error {
+//
+// It is not kept, and saved false, if the step runs again since attempt, the
+// one it was found for.
+func (s storage) StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, _ error) {
+	err := retryWriteCtx(ctx, func() error {
+		saved = false
 		sess := s.engine.NewSession().Context(ctx)
 		defer sess.Close()
 		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
@@ -42,9 +46,12 @@ func (s storage) StepCauseSave(ctx context.Context, cause *model.StepCause) erro
 		if _, err := sess.Exec("UPDATE steps SET log_deleted = log_deleted WHERE id = ?", cause.StepID); err != nil {
 			return lockErr(err)
 		}
-		if deleted, err := sess.Table("steps").Where("id = ? AND log_deleted = ?", cause.StepID, true).Exist(); err != nil {
+		step := new(model.Step)
+		if exist, err := sess.ID(cause.StepID).Cols("attempt", "log_deleted").Get(step); err != nil {
 			return lockErr(err)
-		} else if deleted {
+		} else if exist && step.Attempt != attempt {
+			return nil
+		} else if step.LogDeleted {
 			without := *cause
 			without.Excerpt = nil
 			cause = &without
@@ -71,8 +78,10 @@ SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM steps WHERE id = ?`,
 			return err
 		}
 
+		saved = true
 		return lockErr(sess.Commit())
 	})
+	return saved && err == nil, err
 }
 
 // StepLogForget clears the lines kept from the log of a step that is deleted,

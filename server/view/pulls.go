@@ -93,7 +93,8 @@ type PullView struct {
 	// SyncedAt is when its forge last told of it as it is here. A new one
 	// alone does not change an ETag.
 	SyncedAt string `json:"synced_at,omitempty"`
-	Bucket   Bucket `json:"bucket"`
+	PullReviewView
+	Bucket Bucket `json:"bucket"`
 	// Since is when it came to its bucket: when its head pipeline finished,
 	// or was made; when it was updated if no pipeline ran on its head.
 	Since string `json:"since,omitempty"`
@@ -144,7 +145,9 @@ type RepoError struct {
 	// Code is warming while they are read for the first time: ask again in
 	// a moment; forge_unavailable when they were never read, its forge not
 	// answering; stale when they, or some of them, were not read for a while:
-	// they are listed still, as last read; inactive when the repo is not
+	// they are listed still, as last read; reviews_stale when only their
+	// reviews, or whether they merge, are as they were a while ago, or the forge
+	// does not know for as long whether one merges; inactive when the repo is not
 	// active: its pull requests are not read.
 	Code string `json:"code"`
 } //	@name	RepoError
@@ -164,7 +167,7 @@ func (l *PullList) ETag() string {
 	c.EventID = 0
 	c.Items = slices.Clone(l.Items)
 	for i := range c.Items {
-		c.Items[i].SyncedAt = ""
+		c.Items[i].SyncedAt, c.Items[i].ReviewsReadAt = "", ""
 	}
 	return ETagOf(c)
 }
@@ -186,7 +189,9 @@ type repoPulls struct {
 	// sync tells how far they follow the forge, nil when they were not read
 	// from it yet
 	sync *model.PullSync
-	rows []pullRow
+	// reviews tells the same of their reviews
+	reviews *model.PullReviewSync
+	rows    []pullRow
 	// causes are those of the failed steps of the heads
 	causes Causes
 }
@@ -208,6 +213,9 @@ func (rp *repoPulls) trouble(repo *model.Repo, now time.Time) pulls.Trouble {
 	}) {
 		return pulls.Stale
 	}
+	if t == "" && slices.ContainsFunc(rp.rows, func(r pullRow) bool { return pulls.ReviewsAreStale(rp.reviews, r.pull, now) }) {
+		return pulls.ReviewsStale
+	}
 	return t
 }
 
@@ -221,7 +229,7 @@ type pullRow struct {
 
 // readPulls reads the open pull requests of a repo, none until they were read
 // whole from its forge, and their head pipelines with their workflows and
-// causes from the store: the reads are five at most, two when the repo has no
+// causes from the store: the reads are six at most, two when the repo has no
 // open pull request.
 func readPulls(st store.Store, repo *model.Repo, read treeReader) (*repoPulls, int64, error) {
 	sync, err := pullSyncOf(st, repo.ID)
@@ -238,6 +246,9 @@ func readPulls(st store.Store, repo *model.Repo, read treeReader) (*repoPulls, i
 	}
 	if len(open) == 0 {
 		return rp, asOfNow, nil
+	}
+	if rp.reviews, err = st.PullReviewSync(repo.ID); err != nil {
+		return nil, 0, err
 	}
 	var ids []int64
 	for _, pr := range open {
@@ -485,6 +496,6 @@ func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullVie
 		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, Draft: pr.Draft,
 		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
-		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)),
+		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)), PullReviewView: newPullReviewView(pr),
 	}
 }

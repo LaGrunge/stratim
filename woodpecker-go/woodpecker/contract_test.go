@@ -67,6 +67,7 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"MetaRange":        reflect.TypeFor[MetaRange](),
 		"Whoami":           reflect.TypeFor[Whoami](),
 		"PullView":         reflect.TypeFor[PullView](),
+		"PullReviewer":     reflect.TypeFor[PullReviewer](),
 		"WorkflowChip":     reflect.TypeFor[WorkflowChip](),
 		"PullCounts":       reflect.TypeFor[PullCounts](),
 		"RepoError":        reflect.TypeFor[RepoError](),

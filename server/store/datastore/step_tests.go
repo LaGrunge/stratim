@@ -32,31 +32,33 @@ const testResultsBatch = 200
 // StepTestsSave keeps the tests read of a step, replacing those it had:
 // none of them, tests nil, when it ran none. Nothing is kept of a step that
 // is gone.
-func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error {
-	return retryWriteCtx(ctx, func() error {
+func (s storage) StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, _ error) {
+	err := retryWriteCtx(ctx, func() error {
+		saved = false
 		sess := s.engine.NewSession().Context(ctx)
 		defer sess.Close()
-		if err := sess.Begin(); err != nil {
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
+		}
+		// the row of the step is locked until the commit, before the rows
+		// replaced are deleted: the deletion of its pipeline, which deletes the
+		// step first, waits, then deletes these rows too, and so does the end
+		// of its attempt
+		if _, err := sess.Exec("UPDATE steps SET attempt = attempt WHERE id = ?", stepID); err != nil {
+			return lockErr(err)
+		}
+		step := new(model.Step)
+		exist, err := sess.ID(stepID).Cols("id", "name", "pipeline_id", "ppid", "attempt").Get(step)
+		if err != nil {
+			return lockErr(err)
+		}
+		if exist && step.Attempt != attempt {
+			return nil
 		}
 		if err := stepTestsDelete(sess, "step_id", stepID); err != nil {
 			return lockErr(err)
 		}
 		if len(tests) > 0 {
-			// the step read, still there, its row locked until the commit:
-			// the deletion of its pipeline, which deletes the step first,
-			// waits, then deletes these rows too
-			q := sess.ID(stepID).Cols("id", "name", "pipeline_id", "ppid")
-			switch s.engine.Dialect().URI().DBType {
-			case schemas.MYSQL, schemas.POSTGRES:
-				q = q.ForUpdate()
-			default: // sqlite: one write at a time
-			}
-			step := new(model.Step)
-			exist, err := q.Get(step)
-			if err != nil {
-				return lockErr(err)
-			}
 			if exist {
 				// the names its history is found by: none of a step of no workflow
 				var workflow string
@@ -83,8 +85,10 @@ func (s storage) StepTestsSave(ctx context.Context, stepID int64, tests []*model
 				}
 			}
 		}
+		saved = true
 		return lockErr(sess.Commit())
 	})
+	return saved && err == nil, err
 }
 
 // StepTestsOfStep gives the tests read of the step, of each framework,

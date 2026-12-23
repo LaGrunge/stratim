@@ -44,6 +44,11 @@ type redeliveringForge struct {
 	*forge_mocks.MockHookRedeliverer
 }
 
+// missedReviews are the times it was told of.
+type missedReviews []time.Time
+
+func (m *missedReviews) ReviewsMissed(_ *model.Repo, then time.Time) { *m = append(*m, then) }
+
 func TestReconcile(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	user := &model.User{ForgeID: 1, ForgeRemoteID: "1", Login: "owner", Hash: "hash"}
@@ -93,6 +98,9 @@ func TestReconcile(t *testing.T) {
 			attempt("0", "first", -10, 0),
 			attempt("-1", "reached", -11, 502),
 			attempt("-2", "refused", -12, 0),
+			{ID: "r2", GUID: "comment", Event: "issue_comment", Review: true, DeliveredAt: at(-13)},
+			{ID: "r1", GUID: "review", Event: "pull_request_review", Review: true, DeliveredAt: at(-14)},
+			{ID: "r0", GUID: "read", Event: "pull_request_review", Review: true, DeliveredAt: at(-15), StatusCode: 202},
 		}, nil).Once()
 	var asked []string
 	redeliverer.EXPECT().RedeliverHook(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
@@ -107,9 +115,11 @@ func TestReconcile(t *testing.T) {
 		})
 
 	inbox := New(s, pipeline.WorkflowEnd{}, Options{})
-	r := NewReconciler(s, ReconcilerOptions{Link: "https://ci.example.com", Now: func() time.Time { return now }, Inbox: inbox})
+	var missed missedReviews
+	r := NewReconciler(s, ReconcilerOptions{Link: "https://ci.example.com", Now: func() time.Time { return now }, Inbox: inbox, Reviews: &missed})
 	assert.Equal(t, 2, r.Once(t.Context()), "the refused one is not counted")
 	assert.Equal(t, []string{"-2", "0", "7"}, asked, "the latest attempt of each, oldest first")
+	assert.Equal(t, missedReviews{at(-13)}, missed, "one read has all reviews, none is asked again")
 	assert.Equal(t, at(-6), inbox.late[lateKey{keeping.ID, "missed"}], "the inbox expects it late, sent at its first attempt")
 }
 

@@ -52,6 +52,8 @@ type HookPayload struct {
 	Message string             `json:"message"`
 	// Pull is the pull request a webhook of one tells.
 	Pull *forge_types.PullRequest `json:"pull,omitempty"`
+	// Reviewed is the number of the pull request whose review it tells changed.
+	Reviewed int64 `json:"reviewed,omitempty"`
 }
 
 // hookForge is the mock forge keeping the deliveries of the webhook it
@@ -67,8 +69,14 @@ type hookForge struct {
 // (forge.PullRequestHooker).
 func (hookForge) PullRequestHook(r *http.Request) (*forge_types.PullRequestHook, error) {
 	var p HookPayload
-	if err := json.Unmarshal([]byte(r.FormValue("payload")), &p); err != nil || p.Pull == nil {
+	if err := json.Unmarshal([]byte(r.FormValue("payload")), &p); err != nil {
 		return nil, err
+	}
+	if p.Reviewed != 0 {
+		return &forge_types.PullRequestHook{Number: p.Reviewed}, nil
+	}
+	if p.Pull == nil {
+		return nil, nil
 	}
 	number, err := strconv.ParseInt(string(p.Pull.Index), 10, 64)
 	return &forge_types.PullRequestHook{Number: number, Pull: p.Pull}, err
@@ -94,6 +102,9 @@ func stubHook(m *forge_mocks.MockForge, repo *model.Repo) {
 		var p HookPayload
 		if err := json.Unmarshal([]byte(r.FormValue("payload")), &p); err != nil {
 			return nil, nil, err
+		}
+		if p.Reviewed != 0 {
+			return nil, nil, &forge_types.ErrIgnoreEvent{Event: "pull_request_review"}
 		}
 		ref := "refs/heads/" + p.Branch
 		if p.Pull != nil {

@@ -15,6 +15,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -59,17 +60,48 @@ func StepEndState(step *model.Step, end StepEnd) model.StatusValue {
 // steps that never started end canceled, the ones running killed. The end
 // is written only if the workflow did not end meanwhile (its agent's Done
 // may come at the same time): it reports whether it was, and writes its
-// steps only then.
+// steps only then. Of one that runs again since it was read, the attempt it
+// is at now is ended.
 func KillWorkflow(store store.Store, workflow *model.Workflow) (bool, error) {
+	return endWorkflow(store, workflow, model.StatusKilled, "")
+}
+
+// errAgentsLost is the error of a workflow that lost its agents too often.
+const errAgentsLost = "the agent was lost %d times"
+
+// failLost ends a workflow that lost its agents too often to run again, as
+// KillWorkflow does, but failed, with an error that says so.
+func failLost(store store.Store, workflow *model.Workflow) (bool, error) {
+	return endWorkflow(store, workflow, model.StatusFailure, fmt.Sprintf(errAgentsLost, model.MaxAttemptsLost))
+}
+
+func endWorkflow(store store.Store, workflow *model.Workflow, state model.StatusValue, reason string) (bool, error) {
 	now := time.Now().Unix()
-	ended := *workflow
-	ended.State = model.StatusKilled
-	ended.Finished = now
-	won, err := store.WorkflowFinish(&ended)
-	if err != nil || !won {
-		return false, err
+	for {
+		ended := *workflow
+		ended.State, ended.Error = state, reason
+		ended.Finished = now
+		won, err := store.WorkflowFinish(&ended)
+		if err != nil {
+			return false, err
+		}
+		if won {
+			*workflow = ended
+			break
+		}
+		current, err := store.WorkflowLoad(workflow.ID)
+		if err != nil {
+			return false, err
+		}
+		if current.State.IsDone() || current.Attempt == workflow.Attempt {
+			return false, nil
+		}
+		// its steps too: those read are of the attempt before
+		if current.Children, err = store.StepListFromWorkflowFind(current); err != nil {
+			return false, err
+		}
+		*workflow = *current
 	}
-	*workflow = ended
 
 	for _, step := range workflow.Children {
 		if !step.Running() {

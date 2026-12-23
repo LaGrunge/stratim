@@ -344,8 +344,8 @@ func TestRepoCrud(t *testing.T) {
 		new(model.Config),
 		new(model.Redirection),
 		new(model.Workflow),
-		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.StepOutput),
-		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput),
+		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	defer closer()
@@ -414,8 +414,8 @@ func TestRepoDelete(t *testing.T) {
 		new(model.Config),
 		new(model.Redirection),
 		new(model.Workflow),
-		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.StepOutput),
-		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput),
+		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	defer closer()
@@ -439,9 +439,18 @@ func TestRepoDelete(t *testing.T) {
 			Name: "a step",
 		}
 		assert.NoError(t, store.CreatePipeline(&pipeline, &step))
+		require.NoError(t, wrapInsert(store.engine.Insert(&model.WorkflowAttempt{WorkflowID: pipeline.ID, Attempt: 1, PipelineID: pipeline.ID})))
+		for attempt := range 2 {
+			require.NoError(t, wrapInsert(store.engine.Insert(&model.StepOutput{PipelineID: pipeline.ID, StepID: pipeline.ID, Attempt: attempt + 1, Name: "a"})))
+		}
 	}
 	assert.NoError(t, store.DeleteRepo(&repo))
 
+	for _, bean := range []any{new(model.WorkflowAttempt), new(model.StepOutput)} {
+		n, err := store.engine.Count(bean)
+		require.NoError(t, err)
+		assert.Zero(t, n, "%T", bean)
+	}
 	stepCount, err := store.engine.Count(new(model.Step))
 	assert.NoError(t, err)
 	assert.EqualValues(t, 0, stepCount)

@@ -312,7 +312,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 
 		Inbox: inbox,
 		Reconciler: webhook.NewReconciler(memStore, webhook.ReconcilerOptions{
-			FirstAfter: reconcileFirstAfter, Link: server.Config.Server.Host, Inbox: inbox,
+			FirstAfter: reconcileFirstAfter, Link: server.Config.Server.Host, Inbox: inbox, Reviews: envPulls{env: &env},
 		}),
 		Hooks: hooks,
 	}
@@ -336,6 +336,10 @@ func (p envPulls) BasePushed(repo *model.Repo, branch string) {
 	(*p.env).Pulls.BasePushed(repo, branch)
 }
 
+func (p envPulls) ReviewsMissed(repo *model.Repo, then time.Time) {
+	(*p.env).Pulls.ReviewsMissed(repo, then)
+}
+
 // startPulls has the pull requests of the forge kept and the rows of /pulls
 // and /heads kept by events, as the server does (cmd/server), until
 // StopServer.
@@ -344,6 +348,7 @@ func (env *ServerEnv) startPulls(ctx context.Context, t *testing.T) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	env.Board = view.NewBoard(env.Events, env.Store)
 	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, pulls.NewWriter(env.Store, env.Events, env.Board.Changed))
+	env.Pulls.UpdateHooks(server.Config.Server.WebhookHost)
 	runner, err := jobs.New(env.Store, jobs.Options{Poll: inboxPoll})
 	require.NoError(t, err)
 	require.NoError(t, env.Pulls.Register(runner, nil))

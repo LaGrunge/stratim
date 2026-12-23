@@ -43,7 +43,7 @@ type outputEnv struct {
 func newOutputEnv(t *testing.T) *outputEnv {
 	s, closer := newTestStore(t, new(model.Step), new(model.Workflow), new(model.Pipeline), new(model.PipelineConfig), new(model.Config), new(model.LogEntry),
 		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult),
-		new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput))
+		new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput))
 	t.Cleanup(closer)
 	env := &outputEnv{storage: s, t: t}
 	pipeline := &model.Pipeline{RepoID: 1, Number: 1}
@@ -160,7 +160,7 @@ func TestOutputsPublish(t *testing.T) {
 	_, err = env.publish(env.step, 1, kept("other", "aa"))
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, env.step.ID, 2, []*model.OutputResult{kept("cores", "aa")}, 2000)
-	require.ErrorIs(t, err, types.ErrRecordNotExist, "of another attempt")
+	require.ErrorIs(t, err, types.ErrStepAttemptOver, "of another attempt")
 	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, env.step.ID+100, 1, []*model.OutputResult{kept("cores", "aa")}, 2000)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 }
@@ -230,6 +230,117 @@ func TestOutputsTxWhileAnotherWrites(t *testing.T) {
 	left, err := servers[0].BlobsDead("s", 10)
 	require.NoError(t, err)
 	assert.Empty(t, left)
+}
+
+// attemptOutput has a step of a workflow given to an agent declare an output,
+// with a blob written for it and one that is not.
+func attemptOutput(t *testing.T, s *storage) (*model.Workflow, *model.Step, []*model.Blob) {
+	t.Helper()
+	workflow := attemptGiven(t, s, 2)
+	step := workflow.Children[0]
+	require.NoError(t, s.OutputsDeclare([]*model.StepOutput{attemptDeclared(step, step.Attempt)}))
+	blobs := []*model.Blob{attemptBlob(step, "own", model.BlobStored), attemptBlob(step, "late", model.BlobPending)}
+	require.NoError(t, s.BlobsCreate(blobs, model.BlobLimit{Files: 2, Size: 20}))
+	return workflow, step, blobs
+}
+
+func attemptDeclared(step *model.Step, attempt int) *model.StepOutput {
+	return &model.StepOutput{PipelineID: step.PipelineID, StepID: step.ID, Attempt: attempt, Name: "a", State: model.OutputPending, Keep: 100, Created: 1}
+}
+
+func attemptBlob(step *model.Step, sum string, state model.BlobState) *model.Blob {
+	return &model.Blob{Key: rand.Text(), SHA256: fmt.Sprint(sum, step.ID), Size: 10, RepoID: 1, StoreID: "s", StepID: step.ID, Attempt: step.Attempt, State: state, Created: 100}
+}
+
+func attemptPublish(t *testing.T, s *storage, step *model.Step) error {
+	missing, err := s.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1, StepID: step.ID, Attempt: step.Attempt}, step.ID, step.Attempt,
+		[]*model.OutputResult{kept("a", fmt.Sprint("own", step.ID))}, 2000)
+	assert.Empty(t, missing)
+	return err
+}
+
+// What an attempt did not tell of failed with it, and nothing is written of it
+// after; the next one starts anew, with as much to write.
+func TestOutputsOfAnAttemptThatEnded(t *testing.T) {
+	s := attemptServers(t)[0]
+	workflow, step, blobs := attemptOutput(t, s)
+	_, err := s.WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
+	require.NoError(t, err)
+	rows, err := s.OutputsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, model.OutputFailed, rows[0].State)
+	assert.Equal(t, model.OutputAttemptOver, rows[0].Reason)
+
+	require.ErrorIs(t, attemptPublish(t, s, step), types.ErrStepAttemptOver)
+	limit := model.BlobLimit{Files: 2, Size: 20}
+	require.ErrorIs(t, s.BlobsCreate([]*model.Blob{attemptBlob(step, "x", model.BlobPending)}, limit), types.ErrStepAttemptOver)
+	other := attemptDeclared(step, 1)
+	other.Name = "b"
+	require.NoError(t, s.OutputsDeclare([]*model.StepOutput{other, attemptDeclared(step, 2)}))
+	rows, err = s.OutputsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2, "none of the one that ended")
+	assert.Equal(t, 2, rows[1].Attempt)
+	assert.Equal(t, model.OutputPending, rows[1].State)
+
+	n, err := s.BlobsAbandon(0, 0, 100)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "its workflow runs still")
+	late, err := s.BlobGet(blobs[1].ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.BlobDead, late.State)
+
+	next := attemptStored(t, s, workflow.ID).Children[0]
+	mine := []*model.Blob{attemptBlob(next, "own", model.BlobStored), attemptBlob(next, "y", model.BlobPending)}
+	require.NoError(t, s.BlobsCreate(mine, limit))
+	n, err = s.BlobsAbandon(0, 0, 100)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	require.NoError(t, attemptPublish(t, s, next))
+
+	require.NoError(t, s.DeletePipeline(&model.Pipeline{ID: workflow.PipelineID, RepoID: 1}))
+	for _, bean := range []any{new(model.StepOutput), new(model.WorkflowAttempt)} {
+		n, err := s.engine.Count(bean)
+		require.NoError(t, err)
+		assert.Zero(t, n, "%T", bean)
+	}
+}
+
+// An attempt that ends as its agent tells of its outputs: they are told of
+// before it, or not at all.
+func TestAttemptEndsAsItIsPublished(t *testing.T) {
+	servers := attemptServers(t)
+	before := 0
+	for range 40 {
+		workflow, step, _ := attemptOutput(t, servers[0])
+		var published, created error
+		atOnce(func() {
+			_, err := servers[0].WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
+			assert.NoError(t, err)
+		}, func() {
+			published = attemptPublish(t, servers[1], step)
+		}, func() {
+			created = servers[1].BlobsCreate([]*model.Blob{attemptBlob(step, "x", model.BlobPending)}, model.BlobLimit{Files: 9, Size: 90})
+		})
+		if created != nil {
+			require.ErrorIs(t, created, types.ErrStepAttemptOver)
+		}
+		rows, err := servers[0].OutputsOfStep(step.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		if published == nil {
+			before++
+			assert.Equal(t, model.OutputKept, rows[0].State)
+			continue
+		}
+		require.ErrorIs(t, published, types.ErrStepAttemptOver)
+		assert.Equal(t, model.OutputFailed, rows[0].State)
+		ready, err := servers[0].engine.Where("step_id = ? AND state = ?", step.ID, model.BlobReady).Count(new(model.Blob))
+		require.NoError(t, err)
+		assert.Zero(t, ready)
+	}
+	t.Logf("%d of 40 were told of before the end", before)
 }
 
 func TestFileSetsExpire(t *testing.T) {
@@ -347,7 +458,11 @@ func TestBlobsCreateLimit(t *testing.T) {
 	require.ErrorIs(t, give(env.step, 1, 10, 1), types.ErrBlobLimit, "with those of the call before")
 	require.NoError(t, give(env.step, 1, 10, 0))
 	require.ErrorIs(t, give(env.step, 1, 10, 0), types.ErrBlobLimit)
+	_, err := env.engine.Exec("UPDATE steps SET attempt = 2 WHERE id = ?", env.step.ID)
+	require.NoError(t, err)
 	require.NoError(t, give(env.step, 2, 10, 40), "another attempt")
+	_, err = env.engine.Exec("UPDATE steps SET attempt = 1 WHERE id = ?", env.step.ID)
+	require.NoError(t, err)
 	require.NoError(t, give(env.addStep(env.step.PipelineID, 3), 1, 10, 40), "another step")
 	require.ErrorIs(t, give(&model.Step{ID: 999}, 1, 10, 1), types.ErrRecordNotExist)
 	limit.Since = 11

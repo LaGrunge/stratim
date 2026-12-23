@@ -347,8 +347,10 @@ func TestPipelineV2Agent(t *testing.T) {
 		p := env.seed(t, tc.repo)[2]
 		workflows, err := env.store.WorkflowGetTree(p)
 		require.NoError(t, err)
-		workflows[0].AgentID = agent.ID
-		require.NoError(t, env.store.WorkflowUpdate(workflows[0]))
+		require.NoError(t, env.store.TaskInsert(&model.Task{ID: strconv.FormatInt(workflows[0].ID, 10)}))
+		won, err := env.store.WorkflowHandOut(workflows[0].ID, workflows[0].Attempt, agent.ID, false)
+		require.NoError(t, err)
+		require.True(t, won)
 		sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", p.ID))
 		require.NotNil(t, sum.Workflows[0].Agent)
 		assert.Equal(t, tc.want, *sum.Workflows[0].Agent, tc.repo.FullName)
@@ -483,10 +485,10 @@ func TestPipelinesV2Causes(t *testing.T) {
 	assert.Nil(t, before.Workflows[0].Steps[0].Cause, "none found yet")
 
 	for _, s := range []*model.Step{byName["test"], byName["lint"]} {
-		require.NoError(t, env.store.StepCauseSave(t.Context(), &model.StepCause{
+		require.NoError(t, errOf(env.store.StepCauseSave(t.Context(), 1, &model.StepCause{
 			StepID: s.ID, PipelineID: ps[1].ID, Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2,
 			Confidence: "high", Created: 100,
-		}))
+		})))
 	}
 	want := &view.CauseView{Kind: "gtest", Title: "gtest: A.B failed at t.cc:12", Line: 2, Confidence: "high", Untrusted: true}
 
@@ -532,7 +534,7 @@ func TestPipelinesV2CausesDown(t *testing.T) {
 	steps, err := env.store.StepList(ps[1].ID)
 	require.NoError(t, err)
 	for _, s := range steps {
-		require.NoError(t, env.store.StepCauseSave(t.Context(), &model.StepCause{StepID: s.ID, PipelineID: ps[1].ID, Kind: "gtest"}))
+		require.NoError(t, errOf(env.store.StepCauseSave(t.Context(), 1, &model.StepCause{StepID: s.ID, PipelineID: ps[1].ID, Kind: "gtest"})))
 	}
 	env.wrap = func(s store.Store) store.Store { return causesDown{s} }
 

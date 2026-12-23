@@ -18,6 +18,7 @@ package setup
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -114,6 +115,69 @@ type OpenPulls struct {
 	pulls map[int64][]*model.PullRequest
 	ended map[int64]map[int64]*forge_types.PullRequest
 	calls int
+	// reviews are what the forge tells of the open ones beside that, by repo
+	// and number
+	reviews map[int64]map[int64]forge_types.PullSnapshot
+}
+
+// Review makes the forge tell the review of the open pull request of the repo.
+func (o *OpenPulls) Review(repoID, number int64, review forge_types.PullSnapshot) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.reviews == nil {
+		o.reviews = make(map[int64]map[int64]forge_types.PullSnapshot)
+	}
+	if o.reviews[repoID] == nil {
+		o.reviews[repoID] = make(map[int64]forge_types.PullSnapshot)
+	}
+	o.reviews[repoID][number] = review
+}
+
+// PullSnapshots tells the reviews of the open pull requests of the repo with
+// the numbers (forge.PullSnapshotter).
+func (o *OpenPulls) PullSnapshots(_ context.Context, _ *model.User, r *model.Repo, numbers []int64) (*forge_types.PullSnapshots, forge_types.CallBudget, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	told := new(forge_types.PullSnapshots)
+	for _, pr := range o.pulls[r.ID] {
+		number, err := strconv.ParseInt(string(pr.Index), 10, 64)
+		if err != nil || !slices.Contains(numbers, number) {
+			continue
+		}
+		s := o.snapshot(r.ID, number)
+		s.PullRequest = forge_types.PullRequest{PullRequest: *pr, State: model.PullOpen, BaseRepoID: r.ForgeRemoteID}
+		told.Told = append(told.Told, &s)
+	}
+	for number, ended := range o.ended[r.ID] {
+		if slices.Contains(numbers, number) {
+			s := o.snapshot(r.ID, number)
+			s.PullRequest = *ended
+			told.Told = append(told.Told, &s)
+		}
+	}
+	return told, forge_types.CallBudget{}, nil
+}
+
+// PullMerges tells which of the open pull requests of the repo merge
+// (forge.PullSnapshotter).
+func (o *OpenPulls) PullMerges(_ context.Context, _ *model.User, r *model.Repo) ([]forge_types.PullMergeOf, forge_types.CallBudget, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var told []forge_types.PullMergeOf
+	for _, pr := range o.pulls[r.ID] {
+		if number, err := strconv.ParseInt(string(pr.Index), 10, 64); err == nil {
+			told = append(told, forge_types.PullMergeOf{Number: number, HeadSHA: pr.HeadSHA, PullMerge: o.snapshot(r.ID, number).PullMerge})
+		}
+	}
+	return told, forge_types.CallBudget{}, nil
+}
+
+func (o *OpenPulls) snapshot(repoID, number int64) forge_types.PullSnapshot {
+	s := o.reviews[repoID][number]
+	if s.Mergeable == "" {
+		s.PullMerge = forge_types.PullMerge{Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady}
+	}
+	return s
 }
 
 // End takes the pull request of the repo from the open ones, ended as state.

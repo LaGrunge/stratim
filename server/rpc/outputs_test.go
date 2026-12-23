@@ -66,7 +66,7 @@ type outputsEnv struct {
 	config     *rpc.Workflow
 }
 
-func newOutputsEnv(t *testing.T, kept bool) *outputsEnv {
+func newOutputsEnv(t *testing.T, kept bool, change ...func(*outputs.Options)) *outputsEnv {
 	t.Helper()
 	env := &outputsEnv{t: t, store: datastore.NewTestStore(t)}
 	repo := &model.Repo{Owner: "o", Name: "r", FullName: "o/r", ForgeRemoteID: "1", OrgID: 7}
@@ -82,6 +82,7 @@ func newOutputsEnv(t *testing.T, kept bool) *outputsEnv {
 
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().SetCanceledExpiredHandler(mock.Anything).Maybe()
+	sched.EXPECT().SetAttemptEndedHandler(mock.Anything).Maybe()
 	sched.EXPECT().Poll(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(env.config, nil).Maybe()
 
 	blobs, err := file.New(t.TempDir())
@@ -89,9 +90,11 @@ func newOutputsEnv(t *testing.T, kept bool) *outputsEnv {
 	t.Cleanup(func() { blobs.Close() })
 	conf := ServeConfig{Listener: bufconn.Listen(1 << 20), Store: env.store, Scheduler: sched, JWTSecret: "secret"}
 	if kept {
-		conf.Outputs, err = outputs.New(env.store, env.store, blobs, outputs.Options{
-			MaxStep: 1 << 30, MaxFile: 1 << 30, MaxFiles: 10, Keep: time.Hour, ReadTimeout: time.Minute,
-		})
+		opts := outputs.Options{MaxStep: 1 << 30, MaxFile: 1 << 30, MaxFiles: 10, Keep: time.Hour, ReadTimeout: time.Minute}
+		for _, change := range change {
+			change(&opts)
+		}
+		conf.Outputs, err = outputs.New(env.store, env.store, blobs, opts)
 		require.NoError(t, err)
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -137,9 +140,34 @@ func (env *outputsEnv) as(agent *model.Agent, capabilities ...string) context.Co
 	return ctx
 }
 
+// hold has the agent hold the workflow, as one that names no attempt, and the
+// queue keep the config with it.
+func (env *outputsEnv) hold(agent *model.Agent, config []byte) {
+	env.t.Helper()
+	workflow, err := env.store.WorkflowLoad(env.workflow.ID)
+	require.NoError(env.t, err)
+	env.config.Attempt = workflow.Attempt
+	if workflow.AgentID == agent.ID {
+		return
+	}
+	_ = env.store.TaskDelete(env.config.ID)
+	require.NoError(env.t, env.store.TaskInsert(&model.Task{ID: env.config.ID, Data: config, Attempt: workflow.Attempt}))
+	won, err := env.store.WorkflowHandOut(workflow.ID, workflow.Attempt, agent.ID, false)
+	require.NoError(env.t, err)
+	require.True(env.t, won)
+}
+
+// lose ends the attempt, whose agent is gone.
+func (env *outputsEnv) lose(attempt int) {
+	env.t.Helper()
+	_, err := env.store.WorkflowAttemptEnd(env.workflow.ID, attempt, model.AttemptAgentLost)
+	require.NoError(env.t, err)
+}
+
 // next hands the workflow to the agent.
 func (env *outputsEnv) next(agent *model.Agent, capabilities ...string) {
 	env.t.Helper()
+	env.hold(agent, []byte("{}"))
 	resp, err := proto.NewWoodpeckerClient(env.conn).Next(env.as(agent, capabilities...), &proto.NextRequest{Filter: &proto.Filter{}})
 	require.NoError(env.t, err)
 	require.NotNil(env.t, resp.GetWorkflow())
@@ -244,13 +272,6 @@ func TestOutputsOfWhom(t *testing.T) {
 	}
 	_, err := client.Limits(t.Context(), &proto.OutputLimitsRequest{})
 	assert.Equal(t, codes.Unauthenticated, status.Code(err))
-
-	workflow, err := env.store.WorkflowLoad(env.workflow.ID)
-	require.NoError(t, err)
-	workflow.AgentID = 999
-	require.NoError(t, env.store.WorkflowUpdate(workflow))
-	_, err = client.Upload(env.as(env.mine), &proto.OutputUploadRequest{Step: env.asked()})
-	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err), "handed to another agent: %v", err)
 }
 
 // What an agent does next is told by more than the message.
@@ -277,7 +298,7 @@ func TestOutputsReasons(t *testing.T) {
 		assert.Empty(t, proto.OutputsReasonOf(answer))
 	}
 	assert.Empty(t, proto.OutputsReasonOf(outputs.ErrGone))
-	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(outputsError(ErrAgentIllegalWorkflowAgentID)), "another agent has it")
+	assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(outputsError(fmt.Errorf("%w: %w", rpc.ErrAttemptOver, ErrAgentIllegalWorkflowAgentID))), "another agent has it")
 	for _, err := range []error{errors.New("open /srv/blobs"), fmt.Errorf("%w: /srv/blobs", blob.ErrTemporary)} {
 		assert.NotContains(t, outputsError(err).Error(), "/srv")
 	}
@@ -296,12 +317,12 @@ func TestOutputsReasons(t *testing.T) {
 func TestOutputsDeclaredByTheTask(t *testing.T) {
 	env := newOutputsEnv(t, true)
 	client, ctx := proto.NewStratimOutputsClient(env.conn), env.as(env.mine)
-	env.workflow.AgentID = env.mine.ID
-	require.NoError(t, env.store.WorkflowUpdate(env.workflow))
+	env.hold(env.mine, []byte("{}"))
 	_, err := client.Upload(ctx, &proto.OutputUploadRequest{Step: env.asked()})
 	require.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err), "%v", err)
 	data, err := json.Marshal(env.config)
 	require.NoError(t, err)
+	require.NoError(t, env.store.TaskDelete(env.config.ID))
 	require.NoError(t, env.store.TaskInsert(&model.Task{ID: env.config.ID, Data: data}))
 	_, err = client.Upload(ctx, &proto.OutputUploadRequest{Step: env.asked()})
 	require.NoError(t, err)
@@ -339,8 +360,7 @@ func (c changing) WorkflowLoad(id int64) (*model.Workflow, error) {
 // The step is read before the lease is looked at: not one that changed after.
 func TestOutputsReadTheStepFirst(t *testing.T) {
 	env := newOutputsEnv(t, true)
-	env.workflow.AgentID = env.mine.ID
-	require.NoError(t, env.store.WorkflowUpdate(env.workflow))
+	env.hold(env.mine, []byte("{}"))
 	s := &OutputsServer{peer: &RPC{store: changing{env.store, func() {
 		env.step.State = model.StatusFailure
 		require.NoError(t, env.store.StepUpdate(env.step))
@@ -355,6 +375,80 @@ func TestOutputsOfAnAgentWithoutThem(t *testing.T) {
 	env.next(env.mine)
 	assert.Equal(t, model.OutputFailed, env.output().State)
 	assert.Contains(t, env.output().Reason, "version")
+}
+
+// An agent lost after it wrote all a step may leave takes nothing from the next
+// one, and tells of nothing any more, whether it names its attempt or not.
+func TestOutputsOfTheNextAttempt(t *testing.T) {
+	const size = 1000
+	env := newOutputsEnv(t, true, func(o *outputs.Options) { o.MaxStep = size })
+	second := &model.Agent{Name: "second", OwnerID: model.IDNotSet, OrgID: model.IDNotSet}
+	require.NoError(t, env.store.AgentCreate(second))
+	client := proto.NewStratimOutputsClient(env.conn)
+	asked := func(attempt int32) *proto.OutputStep {
+		step := env.asked()
+		step.Attempt = attempt
+		return step
+	}
+	send := func(agent *model.Agent, attempt int32, content []byte) error {
+		sum := sha256.Sum256(content)
+		uploads, err := client.Upload(env.as(agent), &proto.OutputUploadRequest{
+			Step: asked(attempt), Contents: []*proto.OutputContent{{Sha256: sum[:], Size: int64(len(content))}},
+		})
+		if err != nil {
+			return err
+		}
+		return putAs(env.as(agent), client, asked(attempt), uploads.GetUploads()[0].GetBlobId(), content)
+	}
+	publish := func(agent *model.Agent, attempt int32, content []byte) error {
+		sum := sha256.Sum256(content)
+		_, err := client.Publish(env.as(agent), &proto.OutputPublishRequest{Step: asked(attempt), Outputs: []*proto.OutputResult{{
+			Name: "logs", State: "kept", Files: []*proto.OutputFile{{Path: "a", Sha256: sum[:], Size: int64(len(content))}},
+		}}})
+		return err
+	}
+	first, next := bytes.Repeat([]byte("1"), size), bytes.Repeat([]byte("2"), size)
+
+	env.next(env.mine, rpc.CapabilityOutputs)
+	require.NoError(t, send(env.mine, 1, first))
+	env.lose(1)
+	refused := func() {
+		t.Helper()
+		for _, attempt := range []int32{0, 1} {
+			assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(send(env.mine, attempt, first)), "attempt %d", attempt)
+			assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(publish(env.mine, attempt, first)), "attempt %d", attempt)
+			err := putAs(env.as(env.mine), client, asked(attempt), 1, first)
+			assert.Equal(t, proto.OutputsOver, proto.OutputsReasonOf(err), "attempt %d", attempt)
+		}
+	}
+	refused()
+	env.next(second, rpc.CapabilityOutputs)
+	refused()
+	require.NoError(t, send(second, 2, next))
+	require.NoError(t, publish(second, 0, next))
+	refused()
+
+	rows, err := env.store.OutputsOfStep(env.step.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, model.OutputFailed, rows[0].State)
+	assert.Equal(t, model.OutputAttemptOver, rows[0].Reason)
+	assert.Equal(t, 2, rows[1].Attempt)
+	assert.Equal(t, model.OutputKept, rows[1].State)
+}
+
+// putAs writes a content through the server.
+func putAs(ctx context.Context, client proto.StratimOutputsClient, step *proto.OutputStep, blobID int64, content []byte) error {
+	put, err := client.Put(ctx)
+	if err != nil {
+		return err
+	}
+	// what Send fails with is told by the answer
+	if put.Send(&proto.OutputPutRequest{Part: &proto.OutputPutRequest_Start_{Start: &proto.OutputPutRequest_Start{Step: step, BlobId: blobID}}}) == nil {
+		_ = put.Send(&proto.OutputPutRequest{Part: &proto.OutputPutRequest_Data{Data: content}})
+	}
+	_, err = put.CloseAndRecv()
+	return err
 }
 
 func TestServerWithoutOutputs(t *testing.T) {

@@ -185,19 +185,21 @@ export function listTroubles(
 ): {
   warming: string[];
   stale: string[];
+  reviews_stale: string[];
   inactive: string[];
   down: string[];
 } {
   const out = {
     warming: [] as string[],
     stale: [] as string[],
+    reviews_stale: [] as string[],
     inactive: [] as string[],
     down: [] as string[],
   };
   // a code this client does not know: not listed, as the forge not answering
   for (const e of list?.errors ?? [])
     if (only === undefined || e.repo === only)
-      (e.code === 'warming' || e.code === 'stale' || e.code === 'inactive' ? out[e.code] : out.down).push(e.repo);
+      (Object.hasOwn(out, e.code) ? out[e.code as keyof typeof out] : out.down).push(e.repo);
   return out;
 }
 

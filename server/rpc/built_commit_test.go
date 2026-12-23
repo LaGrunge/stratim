@@ -58,7 +58,7 @@ func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusVal
 	mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 	mockStore.On("StepListFromWorkflowFind", workflow).Return(append(others, step), nil).Maybe()
-	mockStore.EXPECT().WorkflowBuiltCommit(int64(30), mock.Anything, mock.Anything).RunAndReturn(func(_ int64, commit string, first bool) error {
+	mockStore.EXPECT().WorkflowBuiltCommit(int64(30), 0, mock.Anything, mock.Anything).RunAndReturn(func(_ int64, _ int, commit string, first bool) error {
 		assert.False(t, ended, "written before the step's end")
 		write = &builtCommitWrite{commit, first}
 		return storeErr

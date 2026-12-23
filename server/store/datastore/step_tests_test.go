@@ -28,7 +28,7 @@ import (
 
 func TestStepTests(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step),
-		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.StepOutput))
+		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput))
 	defer closer()
 
 	_, err := store.engine.Insert(
@@ -48,12 +48,12 @@ func TestStepTests(t *testing.T) {
 	for i := range 450 {
 		many = append(many, &model.TestResult{PipelineID: 1, RepoID: 7, Name: fmt.Sprintf("main.t%03d", i), Status: model.TestFailed, Runs: 1, Line: i + 1})
 	}
-	require.NoError(t, store.StepTestsSave(t.Context(), 11, tests(450), many))
-	require.NoError(t, store.StepTestsSave(t.Context(), 12, tests(0), []*model.TestResult{
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 11, 1, tests(450), many)))
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 12, 1, tests(0), []*model.TestResult{
 		{PipelineID: 1, RepoID: 7, Name: "unit.skip", Status: model.TestSkipped, Message: "not here"},
-	}))
+	})))
 	// not for a step that is not there
-	require.NoError(t, store.StepTestsSave(t.Context(), 999, tests(1), []*model.TestResult{{Name: "x", Status: model.TestFailed}}))
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 999, 1, tests(1), []*model.TestResult{{Name: "x", Status: model.TestFailed}})))
 
 	found, err := store.StepTestsOfStep(11)
 	require.NoError(t, err)
@@ -82,7 +82,7 @@ func TestStepTests(t *testing.T) {
 	assert.Len(t, limited, 5)
 
 	// read again: replaced, not added to
-	require.NoError(t, store.StepTestsSave(t.Context(), 11, tests(1), many[:1]))
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 11, 1, tests(1), many[:1])))
 	results, err = store.TestResultsFind([]int64{11}, nil, 1000)
 	require.NoError(t, err)
 	assert.Len(t, results, 1)
@@ -92,7 +92,7 @@ func TestStepTests(t *testing.T) {
 	assert.Equal(t, 1, found[0].Failed)
 
 	// read again with none: none kept
-	require.NoError(t, store.StepTestsSave(t.Context(), 12, nil, nil))
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 12, 1, nil, nil)))
 	found, err = store.StepTestsOfStep(12)
 	require.NoError(t, err)
 	assert.Empty(t, found)
@@ -124,10 +124,10 @@ func TestStepTestsFrameworksAndDurations(t *testing.T) {
 	data, err := json.Marshal(durations)
 	require.NoError(t, err)
 	require.Greater(t, len(data), 64<<10)
-	require.NoError(t, store.StepTestsSave(t.Context(), 11, []*model.StepTests{
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 11, 1, []*model.StepTests{
 		{PipelineID: 1, Framework: "mtr", Total: 6000, Passed: 6000, Durations: data},
 		{PipelineID: 1, Framework: "gtest", Total: 2, Passed: 2, Durations: []byte(`{}`)},
-	}, nil))
+	}, nil)))
 
 	found, err := store.StepTestsOfStep(11)
 	require.NoError(t, err)
@@ -160,8 +160,8 @@ func TestTestHistory(t *testing.T) {
 		for _, r := range results {
 			r.PipelineID, r.RepoID, r.Framework = s.PipelineID, repo, framework
 		}
-		require.NoError(t, store.StepTestsSave(t.Context(), s.ID,
-			[]*model.StepTests{{PipelineID: s.PipelineID, RepoID: repo, Framework: framework, Total: 2, Created: s.ID}}, results))
+		require.NoError(t, errOf(store.StepTestsSave(t.Context(), s.ID, 1,
+			[]*model.StepTests{{PipelineID: s.PipelineID, RepoID: repo, Framework: framework, Total: 2, Created: s.ID}}, results)))
 	}
 	for n := int64(1); n <= 12; n++ {
 		_, err := store.engine.Insert(&model.Pipeline{ID: n, RepoID: 7, Number: n})
@@ -233,9 +233,9 @@ func TestTestHistoryNotPassed(t *testing.T) {
 		for _, name := range passed {
 			names = append(names, model.TestNameHash(name)...)
 		}
-		require.NoError(t, store.StepTestsSave(t.Context(), id, []*model.StepTests{{
+		require.NoError(t, errOf(store.StepTestsSave(t.Context(), id, 1, []*model.StepTests{{
 			PipelineID: id, RepoID: 7, Framework: "gotest", PassedUnlisted: unlisted, PassedNames: names,
-		}}, results))
+		}}, results)))
 	}
 	failed := func(name string, line int) *model.TestResult {
 		return &model.TestResult{Name: name, Status: model.TestFailed, Line: line, Runs: 1}
@@ -286,8 +286,8 @@ func TestTestHistoryManySubtests(t *testing.T) {
 		for i := range results {
 			results[i] = &model.TestResult{PipelineID: id, RepoID: 7, Framework: "gotest", Name: fmt.Sprintf("ci/a.TestA/%d", i), Status: model.TestFailed, Line: 200 - i, Runs: 1}
 		}
-		require.NoError(t, store.StepTestsSave(t.Context(), id,
-			[]*model.StepTests{{PipelineID: id, RepoID: 7, Framework: "gotest", PassedNames: []byte{}}}, results))
+		require.NoError(t, errOf(store.StepTestsSave(t.Context(), id, 1,
+			[]*model.StepTests{{PipelineID: id, RepoID: 7, Framework: "gotest", PassedNames: []byte{}}}, results)))
 	}
 	runs, err := store.TestHistory(model.TestHistoryKey{
 		RepoID: 7, StepID: 100, StepName: "unit", Framework: "gotest", Name: "ci/a.TestA", Subtests: "ci/a.TestA/",
@@ -311,8 +311,8 @@ func TestTestHistoryNamesCut(t *testing.T) {
 	for i := range 1 << 17 {
 		names = append(names, model.TestNameHash(fmt.Sprint("ci/a.Test", i))...)
 	}
-	require.NoError(t, store.StepTestsSave(t.Context(), 1,
-		[]*model.StepTests{{PipelineID: 1, RepoID: 7, Framework: "gotest", PassedNames: names, PassedNamesCut: true}}, nil))
+	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 1, 1,
+		[]*model.StepTests{{PipelineID: 1, RepoID: 7, Framework: "gotest", PassedNames: names, PassedNamesCut: true}}, nil)))
 	for name, want := range map[string]model.TestStatus{"ci/a.Test0": model.TestPassed, "ci/a.Test131071": model.TestPassed, "ci/a.Test131072": model.TestUnknown} {
 		runs, err := store.TestHistory(model.TestHistoryKey{RepoID: 7, StepID: 1, StepName: "unit", Framework: "gotest", Name: name}, 10)
 		require.NoError(t, err)
@@ -320,3 +320,6 @@ func TestTestHistoryNamesCut(t *testing.T) {
 		assert.Equal(t, want, runs[0].Status, name)
 	}
 }
+
+// errOf is the error of a call that also tells whether it wrote.
+func errOf(_ bool, err error) error { return err }

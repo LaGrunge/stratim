@@ -85,8 +85,10 @@ type Options struct {
 // watched is a step that runs.
 type watched struct {
 	// step is the event of the step, as step.started has it.
-	step  events.Event
-	after time.Duration
+	step events.Event
+	// attempt is that of the step: the event names none for the first
+	attempt int
+	after   time.Duration
 	// last is when it last wrote to its log, or was first seen running.
 	last time.Time
 	// stalled is set once it was told stalled, and checked is when it was
@@ -198,14 +200,15 @@ func (w *Watchdog) Observe(repo *model.Repo, p *model.Pipeline) {
 				w.forget(p.ID, s.ID)
 				continue
 			}
-			if _, ok := w.byStep[s.ID]; ok {
+			if x, ok := w.byStep[s.ID]; ok && x.attempt >= s.Attempt {
 				continue
 			}
+			w.forget(p.ID, s.ID) // one that runs again since
 			after := w.afterOf(s)
 			if after <= 0 {
 				continue
 			}
-			x := &watched{step: events.StepOf(repo, p, wf, s, now), after: after, last: now}
+			x := &watched{step: events.StepOf(repo, p, wf, s, now), attempt: s.Attempt, after: after, last: now}
 			w.byStep[s.ID] = x
 			if w.byPipeline[p.ID] == nil {
 				w.byPipeline[p.ID] = make(map[int64]*watched)

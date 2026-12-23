@@ -235,7 +235,7 @@ type Step struct {
 
 // scope has the blobs the step may use.
 func (s Step) scope(storeID string) model.BlobScope {
-	return model.BlobScope{StoreID: storeID, RepoID: s.RepoID, StepID: s.ID, Attempt: Attempt(s.Step), AnyRepo: s.AnyRepo}
+	return model.BlobScope{StoreID: storeID, RepoID: s.RepoID, StepID: s.ID, Attempt: s.Attempt, AnyRepo: s.AnyRepo}
 }
 
 // Declare keeps the outputs steps of the workflow declare, as it is handed to
@@ -258,7 +258,7 @@ func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able
 				keep = s.opts.Keep
 			}
 			row := &model.StepOutput{
-				PipelineID: step.PipelineID, StepID: step.ID, Attempt: Attempt(step), Name: o.Name,
+				PipelineID: step.PipelineID, StepID: step.ID, Attempt: step.Attempt, Name: o.Name,
 				State: model.OutputPending, Keep: int64(min(keep, maxKeep).Seconds()), Created: now, Updated: now,
 			}
 			if !able {
@@ -270,9 +270,6 @@ func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able
 	return s.store.OutputsDeclare(rows)
 }
 
-// Attempt is which run of the step is the current one: there is only one.
-func Attempt(*model.Step) int { return 1 }
-
 // outputsOf gives the outputs of the step's current attempt, if its agent may
 // still tell of them.
 func (s *Service) outputsOf(step Step) ([]*model.StepOutput, error) {
@@ -281,7 +278,7 @@ func (s *Service) outputsOf(step Step) ([]*model.StepOutput, error) {
 	}
 	find := func() ([]*model.StepOutput, error) {
 		all, err := s.store.OutputsOfStep(step.ID)
-		return slices.DeleteFunc(all, func(o *model.StepOutput) bool { return o.Attempt != Attempt(step.Step) }), err
+		return slices.DeleteFunc(all, func(o *model.StepOutput) bool { return o.Attempt != step.Attempt }), err
 	}
 	all, err := find()
 	if err != nil {
@@ -385,7 +382,7 @@ func (s *Service) Upload(ctx context.Context, step Step, contents []Content) ([]
 		}
 		blobs[c] = &model.Blob{
 			Key: "outputs/" + strings.ToLower(rand.Text()), SHA256: c.SHA256, Size: c.Size, StoreID: id,
-			RepoID: step.RepoID, StepID: step.ID, Attempt: Attempt(step.Step), State: model.BlobPending, Created: now.Unix(),
+			RepoID: step.RepoID, StepID: step.ID, Attempt: step.Attempt, State: model.BlobPending, Created: now.Unix(),
 		}
 		created = append(created, blobs[c])
 	}
@@ -436,6 +433,8 @@ func (s *Service) create(ctx context.Context, declared []*model.StepOutput, blob
 			return fmt.Errorf("%w: a step may have %d files of %s in all", ErrInvalid, s.opts.MaxFiles, bytesText(s.opts.MaxStep))
 		case errors.Is(err, types.ErrRecordNotExist):
 			return fmt.Errorf("%w: it was deleted", ErrOver)
+		case errors.Is(err, types.ErrStepAttemptOver):
+			return fmt.Errorf("%w: %w", ErrOver, err)
 		}
 		return err
 	}
@@ -554,7 +553,7 @@ func (s *Service) writable(step Step, blobID int64) (*model.Blob, error) {
 		return nil, fmt.Errorf("%w: blob %d", ErrInvalid, blobID)
 	case b.State == model.BlobStored || b.State == model.BlobReady:
 		return nil, nil // by an earlier one, its answer lost
-	case b.Attempt != Attempt(step.Step):
+	case b.Attempt != step.Attempt:
 		return nil, ErrGone // of an earlier run
 	case b.State != model.BlobPending || s.now().After(time.Unix(b.Created, 0).Add(writableFor+writeExpiry)):
 		return nil, ErrGone
@@ -593,9 +592,12 @@ func (s *Service) Publish(ctx context.Context, step Step, results []*model.Outpu
 			return nil, err
 		}
 	}
-	missing, err := s.store.OutputsPublish(ctx, step.scope(id), step.ID, Attempt(step.Step), results, s.now().Unix())
+	missing, err := s.store.OutputsPublish(ctx, step.scope(id), step.ID, step.Attempt, results, s.now().Unix())
 	if errors.Is(err, types.ErrRecordNotExist) {
 		return nil, fmt.Errorf("%w: it was deleted", ErrOver)
+	}
+	if errors.Is(err, types.ErrStepAttemptOver) {
+		return nil, fmt.Errorf("%w: %w", ErrOver, err)
 	}
 	return missing, err
 }

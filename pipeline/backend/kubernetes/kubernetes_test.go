@@ -608,3 +608,30 @@ func TestWaitStepRelistDeletion(t *testing.T) {
 	assert.GreaterOrEqual(t, lists, 2, "the informer must relist to discover deletion")
 	assert.Equal(t, 2, gets, "completion must reach the post-event Get")
 }
+
+// What an attempt left goes by its names alone, its secrets with its steps, and
+// what is gone already is no error.
+func TestDestroyLeavesNoSecrets(t *testing.T) {
+	client := fake.NewClientset()
+	engine := makeEngine(client)
+	step := makeStep("01he8bebctabr3kgk0qj36d2me-0")
+	step.Image = "alpine"
+	step.AuthConfig = types.Auth{Username: "user", Password: "password"}
+	step.SecretMapping = map[string]string{"TOKEN": "value"}
+	conf := &types.Config{Volume: "volume", Stages: []*types.Stage{{Steps: []*types.Step{step}}}}
+	require.NoError(t, startRegistrySecret(t.Context(), engine, step))
+	require.NoError(t, startStepSecret(t.Context(), engine, step))
+	createPod(t, client, step, "test-ns")
+	secrets := func() int {
+		list, err := client.CoreV1().Secrets("").List(t.Context(), kube_meta_v1.ListOptions{})
+		require.NoError(t, err)
+		return len(list.Items)
+	}
+	require.Equal(t, 2, secrets())
+
+	for range 2 {
+		require.NoError(t, engine.DestroyStep(t.Context(), step, "11301"))
+		require.NoError(t, engine.DestroyWorkflow(t.Context(), conf, "11301"))
+		assert.Zero(t, secrets())
+	}
+}

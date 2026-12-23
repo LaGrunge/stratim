@@ -36,7 +36,7 @@ import (
 func newPullStore(t *testing.T) (*storage, *model.Repo) {
 	t.Helper()
 	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm),
-		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit),
+		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	t.Cleanup(closer)
@@ -398,9 +398,14 @@ func TestPullsOfDeletedRepo(t *testing.T) {
 		require.True(t, saved)
 		_, err = store.PullSyncSave(r, &model.PullSync{SeededAt: 1})
 		require.NoError(t, err)
+		_, _, err = store.PullApplyReview(r, 1, func(*model.Pull) ([]*model.PullThread, bool) {
+			return []*model.PullThread{{ForgeID: "t1"}}, true
+		}, nil)
+		require.NoError(t, err)
+		require.NoError(t, store.PullReviewAsk(r.ID, 5))
 	}
 	require.NoError(t, store.DeleteRepo(repo))
-	for _, bean := range []any{new(model.Pull), new(model.PullSync)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullThread), new(model.PullReviewSync)} {
 		n, err := store.engine.Count(bean)
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, n, "%T", bean)
@@ -699,17 +704,18 @@ func TestPullsBasePushed(t *testing.T) {
 			{State: model.PullOpen, BaseRef: "next", Mergeable: model.PullMergeableYes},
 			{State: model.PullMerged, BaseRef: "main", Mergeable: model.PullMergeableYes},
 			{State: model.PullOpen, BaseRef: "main"},
+			{State: model.PullOpen, BaseRef: "Main", Mergeable: model.PullMergeableYes},
 		} {
 			row.Number = int64(number + 1)
 			_, err := savePull(store, r, &row, 0)
 			require.NoError(t, err)
 		}
 	}
-	n, err := store.PullsBasePushed(repo, "main")
+	n, err := store.PullsBasePushed(repo, "main", 77)
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, n)
+	assert.EqualValues(t, 2, n)
 	revs := func(r *model.Repo) (revs []int64, known []bool) {
-		for number := range int64(4) {
+		for number := range int64(5) {
 			row, err := store.PullFind(r.ID, number+1)
 			require.NoError(t, err)
 			revs, known = append(revs, row.Rev), append(known, row.Mergeable != model.PullMergeableUnknown || row.MergeState != model.PullMergeStateUnknown)
@@ -717,10 +723,13 @@ func TestPullsBasePushed(t *testing.T) {
 		return revs, known
 	}
 	got, known := revs(repo)
-	assert.Equal(t, []int64{2, 1, 1, 1}, got)
-	assert.Equal(t, []bool{false, true, true, false}, known)
+	assert.Equal(t, []int64{2, 1, 1, 2, 1}, got)
+	assert.Equal(t, []bool{false, true, true, false, true}, known)
+	row, err := store.PullFind(repo.ID, 4)
+	require.NoError(t, err)
+	assert.EqualValues(t, 77, row.MergeResetAt, "unknown before, and since then again")
 	got, _ = revs(other)
-	assert.Equal(t, []int64{1, 1, 1, 1}, got)
+	assert.Equal(t, []int64{1, 1, 1, 1, 1}, got)
 }
 
 // TestPullDeleteAfterCI: a pull request the forge does not tell of any more is
