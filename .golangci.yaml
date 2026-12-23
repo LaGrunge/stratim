@@ -229,6 +229,8 @@ linters:
           alias: forge_types
         - pkg: go.woodpecker-ci.org/woodpecker/v3/server/services/log
           alias: service_log
+        - pkg: go.woodpecker-ci.org/woodpecker/v3/server/services/log/file
+          alias: service_log_file
         - pkg: go.woodpecker-ci.org/woodpecker/v3/server/rpc
           alias: server_rpc
         - pkg: go.woodpecker-ci.org/woodpecker/v3/agent/rpc

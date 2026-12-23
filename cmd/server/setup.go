@@ -55,6 +55,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/addon"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/chunked"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
@@ -243,6 +244,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	if err != nil {
 		return err
 	}
+	server.Config.Services.LogStore = chunked.New(server.Config.Services.LogStore, s, blobs)
 	server.Config.Server.PublicOutputs = c.Bool("outputs-public")
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
