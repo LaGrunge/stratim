@@ -80,6 +80,8 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"HeadView":         reflect.TypeFor[HeadView](),
 		"PipelineRef":      reflect.TypeFor[PipelineRef](),
 		"RunCell":          reflect.TypeFor[RunCell](),
+		"PersonView":       reflect.TypeFor[PersonView](),
+		"PeopleList":       reflect.TypeFor[PeopleList](),
 		"HeadList":         reflect.TypeFor[HeadList](),
 		"ErrorBody":        reflect.TypeFor[apiError]().Field(0).Type,
 	} {

@@ -533,6 +533,11 @@ type PullStore interface {
 	PullSyncBegin(*model.Repo) (*model.PullSync, error)
 	// PullSyncGet tells how far the pull requests of the repo follow.
 	PullSyncGet(repoID int64) (*model.PullSync, error)
+	// PullSyncs tells that of repos at once: none of a repo never read.
+	PullSyncs(repoIDs []int64) ([]*model.PullSync, error)
+	// PullPeople gives who took part in the pull requests of the repos since
+	// then (unix seconds), by login, one of each repo they did.
+	PullPeople(repoIDs []int64, since int64) ([]*model.PullPerson, error)
 	// PullSyncSave stores how a read of the pull requests of the repo went,
 	// and tells whether they were asked to be read again meanwhile. Nothing is
 	// stored of a repo that is gone or of another repo of the forge now, nor

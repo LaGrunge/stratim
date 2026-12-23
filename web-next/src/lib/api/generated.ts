@@ -581,6 +581,17 @@ export interface OutputsPage {
   outputs?: OutputSummary[];
 }
 
+export interface PeopleList {
+  errors?: RepoError[];
+  items?: PersonView[];
+  since?: string;
+}
+
+export interface PersonView {
+  avatar?: string;
+  login?: string;
+}
+
 export interface PipelineErrorView {
   docs?: string;
   field?: string;
@@ -1259,6 +1270,15 @@ export interface Paths {
       header: never;
       body: never;
       response: Meta;
+    };
+  };
+  '/v2/people': {
+    get: {
+      path: never;
+      query: { repo?: string };
+      header: never;
+      body: never;
+      response: PeopleList;
     };
   };
   '/v2/pipelines': {

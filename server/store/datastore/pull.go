@@ -109,6 +109,9 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*mo
 			if err == nil && after != nil {
 				err = after(sess)
 			}
+			if err == nil && changed {
+				err = keepPeople(sess, &row)
+			}
 			was, is = before, &row
 			return err
 		})
@@ -483,7 +486,7 @@ func (s storage) PullDownClear(userID int64) error {
 
 // deletePulls deletes what is kept of the pull requests of the repo.
 func deletePulls(sess *xorm.Session, repoID int64) error {
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}
