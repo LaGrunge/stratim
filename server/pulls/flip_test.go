@@ -136,10 +136,12 @@ func TestFlipAt(t *testing.T) {
 	}
 	t.Log(flips)
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupAwaitingReview, model.PullGroupReviewersSilent}])
-	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupNoCI, model.PullGroupApprovedMerge}])
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupReviewersSilent, model.PullGroupDormant}])
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupDNM, model.PullGroupDormant}])
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupReadyRed, model.PullGroupReadyRed}], "only Also changes")
+	if !measured() { // too rare for a sample
+		assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupNoCI, model.PullGroupApprovedMerge}])
+	}
 }
 
 // TestAnyFacts holds for facts of any kind: they are in a group, somebody
