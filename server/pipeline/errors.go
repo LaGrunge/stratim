@@ -14,7 +14,10 @@
 
 package pipeline
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 type ErrNotFound struct {
 	Msg string
@@ -58,6 +61,8 @@ func (e ErrBadRequest) Is(target error) bool {
 // ErrConflict is a request the state of the pipeline does not allow now.
 type ErrConflict struct {
 	Msg string
+	// RetryAfter is set when it may allow it that much later.
+	RetryAfter time.Duration
 }
 
 func (e ErrConflict) Error() string {

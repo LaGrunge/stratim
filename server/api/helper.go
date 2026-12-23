@@ -17,6 +17,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -36,6 +38,9 @@ func handlePipelineErr(c *gin.Context, err error) {
 	case errors.Is(err, &pipeline.ErrBadRequest{}):
 		c.String(http.StatusBadRequest, "%s", err)
 	case errors.Is(err, &pipeline.ErrConflict{}):
+		if conflict, ok := errors.AsType[*pipeline.ErrConflict](err); ok && conflict.RetryAfter > 0 {
+			c.Header("Retry-After", strconv.Itoa(int(conflict.RetryAfter/time.Second)))
+		}
 		c.String(http.StatusConflict, "%s", err)
 	case errors.Is(err, pipeline.ErrFiltered):
 		// for debugging purpose we add a header

@@ -36,6 +36,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline/metadata"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -323,6 +324,7 @@ func GetPipeline(c *gin.Context) {
 		return
 	}
 
+	restarts.Annotate(_store, pl)
 	c.JSON(http.StatusOK, pl.ToAPIModel())
 }
 
@@ -341,6 +343,7 @@ func GetPipelineLastByBranch(c *gin.Context) {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
+	restarts.Annotate(_store, pl)
 	c.JSON(http.StatusOK, pl.ToAPIModel())
 }
 

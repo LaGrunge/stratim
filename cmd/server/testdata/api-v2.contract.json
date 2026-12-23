@@ -728,6 +728,50 @@
         }
       }
     },
+    "/v2/people": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PeopleList"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/pipelines": {
       "get": {
         "produces": [
@@ -3778,6 +3822,40 @@
         }
       }
     },
+    "PeopleList": {
+      "type": "object",
+      "properties": {
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoError"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PersonView"
+          }
+        },
+        "since": {
+          "type": "string"
+        }
+      }
+    },
+    "PersonView": {
+      "type": "object",
+      "properties": {
+        "avatar": {
+          "type": "string"
+        },
+        "forge_id": {
+          "type": "integer"
+        },
+        "login": {
+          "type": "string"
+        }
+      }
+    },
     "PipelineErrorView": {
       "type": "object",
       "properties": {
@@ -3938,6 +4016,12 @@
         "steps_total": {
           "type": "integer"
         },
+        "superseded_by": {
+          "type": "integer"
+        },
+        "superseded_by_id": {
+          "type": "integer"
+        },
         "target_branch": {
           "type": "string"
         },
@@ -3949,6 +4033,12 @@
         },
         "url": {
           "type": "string"
+        },
+        "waited_for_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaiterView"
+          }
         },
         "warnings": {
           "type": "integer"
@@ -4047,6 +4137,12 @@
           "type": "integer"
         },
         "steps_total": {
+          "type": "integer"
+        },
+        "superseded_by": {
+          "type": "integer"
+        },
+        "superseded_by_id": {
           "type": "integer"
         },
         "target_branch": {
@@ -4428,6 +4524,12 @@
           "type": "integer"
         },
         "status": {
+          "type": "string"
+        },
+        "superseded_by": {
+          "type": "integer"
+        },
+        "variant": {
           "type": "string"
         },
         "workflow_id": {
@@ -5286,6 +5388,23 @@
         }
       }
     },
+    "WaiterView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "Whoami": {
       "type": "object",
       "properties": {
@@ -5401,6 +5520,9 @@
         },
         "superseded_by": {
           "type": "integer"
+        },
+        "variant": {
+          "type": "string"
         }
       }
     },

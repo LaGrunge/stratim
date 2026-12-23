@@ -112,6 +112,12 @@ func TestPullSnapshots(t *testing.T) {
 				Kind: forge_types.PullEventReview, At: unixAt(10, 0), Actor: cat, Body: "fine", Maintainer: true,
 				State: model.PullReviewDismissed, Dismissed: model.PullReviewApproved,
 			},
+			{
+				Kind: forge_types.PullEventDismissed, At: unixAt(11, 0), Actor: ann, State: model.PullReviewApproved,
+				Subject: forge_types.PullReviewer{PullUser: cat},
+			},
+			{Kind: forge_types.PullEventClosed, At: unixAt(11, 10), Actor: ann},
+			{Kind: forge_types.PullEventReopened, At: unixAt(11, 20), Actor: ann},
 			{Kind: forge_types.PullEventReview, At: unixAt(12, 0), State: model.PullReviewApproved}, // of a deleted account
 			{Kind: forge_types.PullEventForcePush, At: unixAt(13, 0), Actor: ann},
 			{Kind: forge_types.PullEventReview, At: unixAt(14, 0), Actor: cat, State: model.PullReviewChangesRequested, Maintainer: true},

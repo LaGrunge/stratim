@@ -240,6 +240,9 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 	}
 	o.linef("%s", header(p, env.Now))
 	o.linef("%s · %s · %s", p.Repo, counts(p), p.URL)
+	if p.SupersededBy != 0 {
+		o.linef("superseded: all that did not pass here was restarted, go on with pipeline %d #%d", p.SupersededByID, p.SupersededBy)
+	}
 	if sum == nil && p.Status == string(model.StatusFailure) && len(p.FailedSteps) == 0 {
 		// what failed may be a workflow it took over
 		if read, err := env.Backend.Pipeline(p.ID); err != nil {
@@ -284,6 +287,9 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 		}
 	}
 	var next []string
+	if p.SupersededBy != 0 {
+		next = append(next, fmt.Sprintf("ci_wait pipeline=%d", p.SupersededByID))
+	}
 	if first != nil {
 		first.write(o)
 		next = append(next, first.next())
@@ -604,7 +610,11 @@ func (env *Env) waitCommit(ctx context.Context, a waitArgs, until events.Until, 
 	if len(r.Pipelines) > 1 {
 		o.linef("%d pipelines of commit %s, each waited for:", len(r.Pipelines), short(r.Commit))
 		for i := range r.Pipelines {
-			o.linef("  %s", header(&r.Pipelines[i].Pipeline, env.Now))
+			line := header(&r.Pipelines[i].Pipeline, env.Now)
+			if by := r.Pipelines[i].Pipeline.SupersededBy; by != 0 {
+				line += fmt.Sprintf(" · superseded by #%d, not counted", by)
+			}
+			o.linef("  %s", line)
 		}
 	}
 	env.Target(focus.Pipeline.ID, 0)
@@ -621,7 +631,9 @@ func focusOf(r *view.CommitWaitResult) *view.WaitResult {
 	}
 	for _, match := range []func(*view.WaitResult) bool{
 		func(p *view.WaitResult) bool { return r.MetBy != 0 && p.Pipeline.ID == r.MetBy },
-		func(p *view.WaitResult) bool { return r.Status != "" && p.Pipeline.Status == r.Status },
+		func(p *view.WaitResult) bool {
+			return r.Status != "" && p.Pipeline.Status == r.Status && p.Pipeline.SupersededBy == 0
+		},
 	} {
 		for i := range r.Pipelines {
 			if match(&r.Pipelines[i]) {
@@ -1045,7 +1057,7 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 var restartTool = &Tool{
 	Name:        "ci_restart",
 	Title:       "Restart a pipeline",
-	Description: "Restart a pipeline as a new one; by default only its failed workflows, at once even while others run: those run on, once. Only when the user asks, or for an infrastructure failure.",
+	Description: "Restart a pipeline as a new one; by default only its failed workflows, at once even while others run: those run on, once. If another fails later, ask again: a new pipeline runs only it; wait for that one. Only when the user asks, or for an infrastructure failure.",
 	Props: []Prop{
 		propPipeline,
 		{Name: "failed_only", Type: "boolean", Desc: "only failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},
@@ -1085,6 +1097,9 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 		o.linef("%s pipeline %d as pipeline %d #%d", what, a.Pipeline, sum.ID, sum.Number)
 	}
 	o.linef("%s · %s", sum.Status, sum.URL)
+	for _, line := range restartLines(sum) {
+		o.linef("%s", line)
+	}
 	o.linef("next: ci_wait pipeline=%d", sum.ID)
 	return o.text(), nil
 }
@@ -1092,7 +1107,7 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 var cancelTool = &Tool{
 	Name:        "ci_cancel",
 	Title:       "Cancel a pipeline",
-	Description: "Cancel a pipeline that has not ended. Only when the user asks.",
+	Description: "Cancel a pipeline that has not ended; tells which restarts wait for it. Only when the user asks.",
 	Props: []Prop{
 		propPipeline,
 		{Name: "reason", Type: "string", Desc: "why, for the audit"},
@@ -1119,6 +1134,9 @@ func callCancel(ctx context.Context, env *Env, args json.RawMessage) (string, er
 	var o out
 	o.linef("canceled pipeline %d #%d", sum.ID, sum.Number)
 	o.linef("%s · %s", sum.Status, sum.URL)
+	for _, line := range canceledLines(sum) {
+		o.linef("%s", line)
+	}
 	return o.text(), nil
 }
 

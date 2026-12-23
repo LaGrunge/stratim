@@ -51,7 +51,8 @@ type RestartRequest struct {
 //	@Description	repo among those it may use. The body is optional. A request sent again with the same Idempotency-Key
 //	@Description	within an hour answers with the pipeline the first one made instead of making another; the key is kept
 //	@Description	by the server process, per user and bot token. A pipeline whose config selects none of its workflows
-//	@Description	any more is not made: 409.
+//	@Description	any more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that
+//	@Description	failed since, and takes the others over from the newest restart: 409 if none did.
 //	@Router			/v2/pipelines/{pipeline_id}/restart [post]
 //	@Produce		json
 //	@Success		201	{object}	view.PipelineSummary
@@ -94,7 +95,12 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 		return nil, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
 	}
 	session.SetBotAuditReason(c, req.Reason)
-	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, c.GetHeader(IdempotencyKeyHeader), idempotencyKeyTTL)
+	key := c.GetHeader(IdempotencyKeyHeader)
+	if len(key) > idempotencyKeyMaxLen {
+		return nil, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
+	}
+	once := func(*model.Pipeline, *model.Repo) (string, int64, error) { return key, 0, nil }
+	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, once, idempotencyKeyTTL)
 	if replayed {
 		c.Header("Idempotent-Replayed", "true")
 	}
@@ -102,19 +108,22 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 }
 
 // restartPipelineV2Core restarts the pipeline with the id as the user of the
-// request, at most once for the idempotency key if one is given, which is
-// kept for ttl: replayed tells the pipeline is the one an earlier request
-// with the key made.
-func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest, key string, ttl time.Duration) (
+// request, unless once names the pipeline an earlier request made, and at most
+// once for the idempotency key it gives, if any, which is kept for ttl: replayed
+// tells the pipeline is the one an earlier request made.
+func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest,
+	once func(*model.Pipeline, *model.Repo) (key string, made int64, _ error), ttl time.Duration,
+) (
 	summary *view.PipelineSummary, replayed bool, err error,
 ) {
 	if len(req.Reason) > restartReasonMaxLen {
 		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
 	}
-	if len(key) > idempotencyKeyMaxLen {
-		return nil, false, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
-	}
 	pl, repo, err := pipelineForPush(c, id, "restarting")
+	if err != nil {
+		return nil, false, err
+	}
+	key, newID, err := once(pl, repo)
 	if err != nil {
 		return nil, false, err
 	}
@@ -137,7 +146,7 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 		case errors.Is(err, &pipeline.ErrBadRequest{}):
 			return 0, badRequest("%s", err)
 		case errors.Is(err, &pipeline.ErrConflict{}):
-			return 0, view.Errorf(view.Conflict, "%s", err)
+			return 0, conflictError(err)
 		case errors.Is(err, &pipeline.ErrNotFound{}):
 			return 0, view.Errorf(view.NotFound, "%s", err)
 		case err != nil:
@@ -145,10 +154,12 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 		}
 		return p.ID, nil
 	}
-	var newID int64
-	if key == "" {
+	switch {
+	case newID != 0:
+		replayed = true
+	case key == "":
 		newID, err = restarted()
-	} else {
+	default:
 		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
 		newID, replayed, err = keys.DoWithin(c.Request.Context(), principalOf(principal), key, fingerprint, ttl, restarted)
 	}
@@ -157,6 +168,15 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	}
 	summary, err = views.Pipeline(v2Access(c), newID)
 	return summary, replayed, err
+}
+
+// conflictError tells a restart that conflicts, and whether to ask again.
+func conflictError(err error) error {
+	e := view.Errorf(view.Conflict, "%s", err)
+	if c, ok := errors.AsType[*pipeline.ErrConflict](err); ok {
+		e.RetryAfter = c.RetryAfter
+	}
+	return e
 }
 
 // pipelineForPush reads the pipeline with the id and its repo for a write

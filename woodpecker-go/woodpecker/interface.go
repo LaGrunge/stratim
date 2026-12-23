@@ -121,6 +121,9 @@ type Client interface {
 	// runs, from API v2.
 	Heads(opt HeadsOptions) (*HeadList, error)
 
+	// People lists who takes part in the pull requests of repos, from API v2.
+	People(opt PeopleOptions) (*PeopleList, error)
+
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.
 	PipelineSummary(pipelineID int64) (*PipelineSummary, error)

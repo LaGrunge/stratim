@@ -52,7 +52,7 @@ import (
 
 const (
 	// The defaults of Options.
-	defaultWorkers = 4
+	defaultWorkers = 5
 	defaultPoll    = 5 * time.Second
 	defaultDrain   = 20 * time.Second
 
