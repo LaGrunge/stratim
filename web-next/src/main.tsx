@@ -56,7 +56,7 @@ const live = createLiveStream({
   },
 });
 
-// before the router: it is to hear of a step in the history first
+// it hears of a step in the history before the router, as it captures; older browsers go by the order alone
 watchSheets(() => router.history.location);
 const router = createAppRouter(queryClient, live);
 

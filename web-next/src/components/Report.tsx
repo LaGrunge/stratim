@@ -16,6 +16,7 @@
 import type { ReactNode } from 'react';
 import { dayLabel, dayStart, hhmm } from '../lib/model/days';
 import type { Report } from '../lib/useReport';
+import { useStyled } from '../lib/layout';
 import { reasonOf } from '../lib/reason';
 import './Report.css';
 
@@ -60,6 +61,7 @@ export function ReadError({
 export function ReportBody<T>({
   report: { data, readAt, error, busy, was, again, body },
   what,
+  css,
   loading,
   className,
   testid,
@@ -67,11 +69,14 @@ export function ReportBody<T>({
 }: {
   report: Report<T>;
   what: string;
+  /** what it looks like in a narrow window: with none yet it is still loading */
+  css: string;
   loading: ReactNode;
   className: string;
   testid?: string;
   children: (data: T) => ReactNode;
 }) {
+  const styled = useStyled(css);
   return (
     <div
       className={'rp-body ' + className + (was ? ' was' : '')}
@@ -80,7 +85,9 @@ export function ReportBody<T>({
       tabIndex={-1}
       data-testid={testid}
     >
-      {data !== undefined ? (
+      {!styled ? (
+        loading
+      ) : data !== undefined ? (
         <>
           {error && <Stale at={readAt} error={error} busy={busy} onRetry={again} />}
           {children(data)}

@@ -94,7 +94,7 @@ function within(): boolean {
   return false;
 }
 
-/** Call it before the router is made: it is to hear of a step first, and not of those within a page. */
+/** Call it before the router is made, which is not to hear of the steps within a page. */
 export function watchSheets(page: () => Shown): void {
   shown = page;
   window.addEventListener('popstate', (e) => within() && e.stopImmediatePropagation(), { capture: true });

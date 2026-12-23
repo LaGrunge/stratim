@@ -41,6 +41,16 @@ export function Unread({
   );
 }
 
+/** A page read before what it looks like in a narrow window: its title and the place of the rest. */
+export const Unstyled = ({ title }: { title: string }) => (
+  <div aria-busy="true">
+    <div className="head">
+      <h1>{title}</h1>
+    </div>
+    <div className="card" style={{ height: 320, marginTop: 16 }} />
+  </div>
+);
+
 /** A page whose loader failed, or that could not be drawn. */
 export function PageError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();

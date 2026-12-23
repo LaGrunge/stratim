@@ -129,7 +129,7 @@ export function PullsPage() {
     if (isFiltered({ ...search, q: text.trim() })) go({ sort: search.sort });
   };
 
-  const tabs = useChosenInView<HTMLDivElement>(narrow, [search.state, told].join());
+  const tabs = useChosenInView<HTMLDivElement>(narrow, search.state, told);
   const typed = useDeferredValue(text);
   const sort: PullSort = search.sort ?? 'ci';
   const items = useMemo(() => pullItems(list?.items ?? []), [list]);
