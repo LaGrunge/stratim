@@ -20,6 +20,8 @@
     "presign",
     "Truef",
     "uvarints",
+    "logchunk",
+    "varints",
     "segs",
     "norun",
     "perfreport",

@@ -6270,7 +6270,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/outputs": {
             "get": {
-                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt. Those of the workflows that a restart of the failed ones took over\nare not among them: they are in the pipeline that reused of the pipeline tells.",
+                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt, in the order of the config. Those of the workflows that a restart of\nthe failed ones took over are not among them: taken_over tells the pipelines that have them.",
                 "produces": [
                     "application/json"
                 ],
@@ -7433,7 +7433,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/outputs/{output}/files/{path}": {
             "get": {
-                "description": "The bytes of the file, as an attachment: from the server, which answers ranges too, or by a redirect to\na link of the blob store that works for 5 minutes. The answer of an output that expired or is not kept\nis 404 and tells so.",
+                "description": "The bytes of the file, as an attachment: from the server, which answers ranges too, or by a redirect to\na link of the blob store that works for 5 minutes. The answer of an output that expired or is not kept\nis 404 and tells so. A browser, which accepts text/html, gets a page to log in from instead of a 401.",
                 "produces": [
                     "application/octet-stream"
                 ],
@@ -10056,6 +10056,10 @@ const docTemplate = `{
                     "description": "Next is the cursor of the next page; none on the last one.",
                     "type": "string"
                 },
+                "path": {
+                    "description": "Path is that of its file, if it has one only.",
+                    "type": "string"
+                },
                 "reason": {
                     "description": "Reason tells why it failed, or what was left out of it.",
                     "type": "string"
@@ -10073,6 +10077,10 @@ const docTemplate = `{
                 },
                 "step_id": {
                     "type": "integer"
+                },
+                "when": {
+                    "description": "When is the outcome of the step its files are kept after: always, success\nor failure; left out of one kept before the server told it.",
+                    "type": "string"
                 }
             }
         },
@@ -10094,6 +10102,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "path": {
+                    "description": "Path is that of its file, if it has one only.",
+                    "type": "string"
+                },
                 "reason": {
                     "description": "Reason tells why it failed, or what was left out of it.",
                     "type": "string"
@@ -10111,6 +10123,10 @@ const docTemplate = `{
                 },
                 "step_id": {
                     "type": "integer"
+                },
+                "when": {
+                    "description": "When is the outcome of the step its files are kept after: always, success\nor failure; left out of one kept before the server told it.",
+                    "type": "string"
                 }
             }
         },
@@ -10121,6 +10137,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/OutputSummary"
+                    }
+                },
+                "taken_over": {
+                    "description": "TakenOver are the workflows a restart of the failed ones took over that\nhave files kept, in the pipelines they ran in. Of a pipeline only.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TakenOverFiles"
                     }
                 }
             }
@@ -12742,6 +12765,27 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "workflow_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "TakenOverFiles": {
+            "type": "object",
+            "properties": {
+                "file_count": {
+                    "type": "integer"
+                },
+                "pipeline_number": {
+                    "type": "integer"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "workflow": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "description": "WorkflowID is its id in that pipeline.",
                     "type": "integer"
                 }
             }

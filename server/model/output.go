@@ -126,18 +126,23 @@ type StepOutput struct {
 	PipelineID int64 `xorm:"NOT NULL INDEX 'pipeline_id'"`
 	StepID     int64 `xorm:"NOT NULL UNIQUE(step_output) 'step_id'"`
 	// Attempt is which run of the step it is of, from 1.
-	Attempt int         `xorm:"NOT NULL DEFAULT 1 UNIQUE(step_output) 'attempt'"`
-	Name    string      `xorm:"NOT NULL VARCHAR(64) UNIQUE(step_output) 'name'"`
-	State   OutputState `xorm:"NOT NULL VARCHAR(10) INDEX 'state'"`
-	Reason  string      `xorm:"TEXT 'reason'"`
+	Attempt int    `xorm:"NOT NULL DEFAULT 1 UNIQUE(step_output) 'attempt'"`
+	Name    string `xorm:"NOT NULL VARCHAR(64) UNIQUE(step_output) 'name'"`
+	// When is the outcome of the step its files are kept after: always, success
+	// or failure; empty if not known.
+	When   string      `xorm:"NOT NULL DEFAULT '' VARCHAR(10) 'kept_when'"`
+	State  OutputState `xorm:"NOT NULL VARCHAR(10) INDEX 'state'"`
+	Reason string      `xorm:"TEXT 'reason'"`
 	// Keep is for how many seconds its files are kept.
 	Keep int64 `xorm:"NOT NULL 'keep'"`
 	// SetID has the files of one kept. Digest is the SHA-256 of what is in it:
 	// the same files have the same. Files and Size are of them all.
-	SetID   int64  `xorm:"NOT NULL DEFAULT 0 'set_id'"`
-	Digest  string `xorm:"NOT NULL DEFAULT '' VARCHAR(64) 'digest'"`
-	Files   int    `xorm:"NOT NULL DEFAULT 0 'files'"`
-	Size    int64  `xorm:"NOT NULL DEFAULT 0 'size'"`
+	SetID  int64  `xorm:"NOT NULL DEFAULT 0 'set_id'"`
+	Digest string `xorm:"NOT NULL DEFAULT '' VARCHAR(64) 'digest'"`
+	Files  int    `xorm:"NOT NULL DEFAULT 0 'files'"`
+	Size   int64  `xorm:"NOT NULL DEFAULT 0 'size'"`
+	// Path is that of its file, if it has one only.
+	Path    string `xorm:"TEXT 'path'"`
 	Expires int64  `xorm:"NOT NULL DEFAULT 0 'expires'"`
 	Created int64  `xorm:"NOT NULL 'created'"`
 	Updated int64  `xorm:"NOT NULL 'updated'"`
@@ -145,6 +150,13 @@ type StepOutput struct {
 
 // TableName return database table name for xorm.
 func (StepOutput) TableName() string { return "step_outputs" }
+
+// WorkflowFiles are the files kept of the outputs of a workflow, counted.
+type WorkflowFiles struct {
+	WorkflowID int64 `xorm:"'id'"`
+	Files      int   `xorm:"'files'"`
+	Size       int64 `xorm:"'size'"`
+}
 
 // OutputFile is a file an agent tells to be in an output.
 type OutputFile struct {

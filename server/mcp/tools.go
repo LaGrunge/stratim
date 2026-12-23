@@ -28,6 +28,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -60,6 +61,10 @@ const (
 	MaxCauses     = 3
 	ExcerptLines  = 8
 	StatusExcerpt = 5
+	// It tells of MaxOutputs outputs of a step; one whose file has an address
+	// longer than maxAddress, cut in a line, is told without the file.
+	MaxOutputs = 6
+	maxAddress = 200
 )
 
 // Tools are the tools of the server.
@@ -722,7 +727,7 @@ func waitLine(r *view.WaitResult, until events.Until, window time.Duration) stri
 var explainTool = &Tool{
 	Name:        "ci_explain",
 	Title:       "Why a step failed",
-	Description: "The causes a failed step's log shows (compiler, test, OOM, timeout...), each with its line and excerpt.",
+	Description: "The causes a failed step's log shows (compiler, test, OOM, timeout...), each with its line and excerpt, and the files it kept.",
 	Props:       []Prop{propStep},
 	ReadOnly:    true,
 	Call:        callExplain,
@@ -751,6 +756,7 @@ func callExplain(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	head += fmt.Sprintf(" · %d lines", r.LineCount)
 	if len(r.Causes) == 0 {
 		o.linef("%s · no cause found — ci_log step=%d", head, r.StepID)
+		env.writeFiles(ctx, &o, r.StepID)
 		return o.text(), nil
 	}
 	o.linef("%s (%s)", head, DataNote)
@@ -765,10 +771,48 @@ func callExplain(ctx context.Context, env *Env, args json.RawMessage) (string, e
 		o.linef("cause %d%s · %s · %s", i+1, lineOf(c.Line, r.LineCount), c.Kind, c.Confidence)
 		writeCause(&o, c, ExcerptLines)
 	}
+	env.writeFiles(ctx, &o, r.StepID)
 	if c := r.Causes[0]; c.Line > 0 {
 		o.linef("next: ci_log step=%d around=line:%d", r.StepID, c.Line)
 	}
 	return o.text(), nil
+}
+
+// writeFiles tells of the outputs kept of a step, a line each: those kept
+// only as it failed, as a core, first.
+func (env *Env) writeFiles(ctx context.Context, o *out, stepID int64) {
+	outputs, err := env.Backend.Outputs(ctx, stepID)
+	if err != nil {
+		log.Warn().Err(err).Int64("step", stepID).Msg("mcp: cannot read the outputs of a step")
+		return
+	}
+	outputs = slices.DeleteFunc(outputs, func(s view.OutputSummary) bool { return s.State != string(model.OutputKept) })
+	slices.SortStableFunc(outputs, func(a, b view.OutputSummary) int {
+		return cmp.Compare(rankOf(a), rankOf(b))
+	})
+	for i, s := range outputs {
+		if i == MaxOutputs {
+			o.linef("and %d more outputs", len(outputs)-MaxOutputs)
+			break
+		}
+		if len(s.Address()) > maxAddress {
+			s.Path = ""
+		}
+		files := "1 file"
+		if s.Count != 1 {
+			files = fmt.Sprintf("%d files", s.Count)
+		}
+		// the step chose the names of its files
+		o.dataLine("kept ", 0, fmt.Sprintf("%s, %s, %s: GET %s", s.Name, files, bytesText(s.Size), s.Address()))
+	}
+}
+
+// rankOf is the place of an output among those of a step that failed.
+func rankOf(s view.OutputSummary) int {
+	if s.When == yaml_types.OutputFailure {
+		return 0
+	}
+	return 1
 }
 
 var testsTool = &Tool{

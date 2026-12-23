@@ -88,7 +88,7 @@ func declarations(w *rpc.Workflow) []outputs.Declaration {
 	for _, stage := range w.Config.Stages {
 		for _, step := range stage.Steps {
 			for _, o := range step.Outputs {
-				declared = append(declared, outputs.Declaration{StepUUID: step.UUID, Name: o.Name, Keep: o.Keep})
+				declared = append(declared, outputs.Declaration{StepUUID: step.UUID, Name: o.Name, When: o.When, Keep: o.Keep})
 			}
 		}
 	}

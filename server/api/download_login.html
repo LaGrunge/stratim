@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex" />
+    <title>Log in to download · Stratim</title>
+    <link rel="icon" href="{{.Root}}/favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: #0f0f14;
+        --card: #17171f;
+        --line: #262631;
+        --ink: #edeef3;
+        --ink2: #b5b8c6;
+        --act: #b0dffe;
+        --act-bg: #263a4b;
+        --act-line: #528198;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f3f3f7;
+          --card: #fff;
+          --line: #dcdce5;
+          --ink: #15151c;
+          --ink2: #474757;
+          --act: #106299;
+          --act-bg: #e1ecf5;
+          --act-line: #69a2cc;
+        }
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--ink2);
+        font:
+          16px/24px system-ui,
+          sans-serif;
+      }
+      main {
+        width: min(440px, 100%);
+        min-width: 0;
+        display: grid;
+        gap: 12px;
+        padding: 32px 24px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        text-align: center;
+      }
+      img {
+        justify-self: center;
+      }
+      h1 {
+        color: var(--ink);
+        font-size: 24px;
+        line-height: 32px;
+      }
+      .file,
+      code {
+        font-family: ui-monospace, monospace;
+        overflow-wrap: anywhere;
+      }
+      .file {
+        color: var(--ink);
+      }
+      a {
+        display: grid;
+        place-items: center;
+        min-height: 48px;
+        padding: 8px 16px;
+        border: 1px solid var(--act-line);
+        border-radius: 8px;
+        background: var(--act-bg);
+        color: var(--act);
+        font-weight: 600;
+        text-decoration: none;
+        overflow-wrap: anywhere;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--act);
+        outline-offset: 2px;
+      }
+      .script {
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="{{.Root}}/favicon.svg" width="64" height="64" alt="" />
+      <h1>Log in to download</h1>
+      <p class="file"><bdi>{{.File}}</bdi></p>
+      <p>The download starts once you are logged in.</p>
+      {{- range .Logins}}
+      <a href="{{.URL}}">Log in with {{.Name}}</a>
+      {{- end}}
+      <p class="script">For a script, send an access token: <code>Authorization: Bearer …</code></p>
+    </main>
+  </body>
+</html>
