@@ -43,15 +43,6 @@
     flex-wrap: wrap;
     row-gap: 2px;
   }
-  .team .find input {
-    position: static;
-    opacity: 1;
-    height: 100%;
-  }
-  .team .find {
-    justify-content: flex-start;
-    padding: 0 12px;
-  }
   .team .dt footer {
     min-height: 44px;
   }

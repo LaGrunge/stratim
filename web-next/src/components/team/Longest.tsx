@@ -53,7 +53,7 @@ export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; he
             <Link key={k} {...pullLink(p.repo, p.number)} className={'lc' + (now.has(k) ? '' : ' gone')}>
               <span className="h">
                 {now.has(k) ? <Age since={w.since} long /> : <span className="age">moved</span>}
-                <span className={'vb tn-' + w.tone}>
+                <span className={'vb mv-' + w.tone}>
                   <i className="sq" />
                   {w.verb}
                 </span>

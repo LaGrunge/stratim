@@ -81,27 +81,6 @@
     }
   }
 
-  /* the kinds of moves, coloured as on Actions */
-  .team .tn-acc {
-    --c: var(--accent);
-    --c-ink: var(--run-ink);
-  }
-  .team .tn-bad {
-    --c: var(--fail);
-    --c-ink: var(--fail-ink);
-  }
-  .team .tn-warn {
-    --c: var(--gold);
-    --c-ink: var(--gold-ink);
-  }
-  .team .tn-good {
-    --c: var(--ok);
-    --c-ink: var(--ok-ink);
-  }
-  .team :is(.tn-idle, .tn-run) {
-    --c: var(--ink3);
-    --c-ink: var(--ink2);
-  }
   .team .sq {
     width: 8px;
     height: 8px;

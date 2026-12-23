@@ -153,10 +153,10 @@ export function Token({ moves, own }: { moves: readonly Move[]; own?: string }) 
   const who = moves[0]!.slot === 'review' ? uniq(moves.map((m) => m.p.author ?? '').filter(Boolean)) : [];
   const tones = uniq(moves.map((m) => m.tone));
   return (
-    <span className={`tk tn-${moves[0]!.tone}${own ? ' ' + own : ''}`}>
+    <span className={`tk mv-${moves[0]!.tone}${own ? ' ' + own : ''}`}>
       <span className="l">
         {(own === 'all' ? tones : tones.slice(0, 1)).map((t) => (
-          <i key={t} className={'sq tn-' + t} />
+          <i key={t} className={'sq mv-' + t} />
         ))}
         {own === 'all' ? mixed(moves) : phrase(moves)}
       </span>
@@ -235,7 +235,7 @@ export function Moves({ p }: { p: Person }) {
       {lines.map(({ moves, words }, i) => {
         const o = oldest(moves, late.is);
         return (
-          <span key={i} className={'mv tn-' + moves[0]!.tone}>
+          <span key={i} className={'mv mv-' + moves[0]!.tone}>
             <i className="sq" />
             {words}
             <Age since={o.since} long={late.is(o)} />

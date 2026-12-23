@@ -353,8 +353,35 @@ body {
     color: var(--fail-ink);
   }
   /* a calm action: 14% tint and a 38% line (9% in the light themes); chosen, 30% (16%) */
-  .btn.mv {
+  /* the kinds of moves (MoveTone): --c for a mark and an edge, --c-ink for text */
+  :where(.btn.mv) {
     --c: var(--accent);
+  }
+  .mv-bad {
+    --c: var(--fail);
+    --c-ink: var(--fail-ink);
+  }
+  .mv-warn {
+    --c: var(--gold);
+    --c-ink: var(--gold-ink);
+  }
+  .mv-acc {
+    --c: var(--accent);
+    --c-ink: var(--run-ink);
+  }
+  .mv-good {
+    --c: var(--ok);
+    --c-ink: var(--ok-ink);
+  }
+  .mv-run {
+    --c: var(--run);
+    --c-ink: var(--run-ink);
+  }
+  .mv-idle {
+    --c: var(--ink3);
+    --c-ink: var(--ink2);
+  }
+  .btn.mv {
     background: color-mix(in srgb, var(--c) var(--move-tint), transparent);
     border-color: color-mix(in srgb, var(--c) 38%, transparent);
     color: var(--run-ink);

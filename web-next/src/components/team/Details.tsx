@@ -48,7 +48,7 @@ function Line({
       data-line={id}
     >
       {verb && (
-        <span className={'vb tn-' + verb.tone}>
+        <span className={'vb mv-' + verb.tone}>
           <i className="sq" />
           {verb.verb}
         </span>

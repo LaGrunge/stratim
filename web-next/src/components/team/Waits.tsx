@@ -237,7 +237,7 @@ function Admin({ of }: { of: readonly Thread[] }) {
         <span className="nm">an admin</span>
       </span>
       <span className="mvs">
-        <span className={'mv ' + (n ? 'tn-warn' : 'i3')}>
+        <span className={'mv ' + (n ? 'mv-warn' : 'i3')}>
           {n > 0 && <i className="sq" />}
           {n ? `${n} to approve` : 'nothing to do'}
         </span>
