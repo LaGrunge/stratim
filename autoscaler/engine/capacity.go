@@ -19,6 +19,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
+	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/engine/types"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -71,9 +74,68 @@ func (a *Autoscaler) barredAgents(buckets []agentBucket, pending []woodpecker.Ta
 // ableTo tells that the agent has what the task requires: one that did not
 // connect yet may.
 func ableTo(agent *woodpecker.Agent, task woodpecker.Task) bool {
-	return agent.LastContact == 0 || !slices.ContainsFunc(task.Requires, func(capability string) bool {
-		return !slices.Contains(agent.Capabilities, capability)
-	})
+	return agent.LastContact == 0 || hasAll(agent.Capabilities, task.Requires)
+}
+
+// tryAgainAfter is how long what an agent deployed was able to is taken to be what
+// another would be: the image they run may be a newer one by then.
+const tryAgainAfter = time.Hour
+
+// triedAgent is what an agent this autoscaler deployed was able to as it connected.
+type triedAgent struct {
+	capabilities []string
+	at           time.Time
+}
+
+func (a *Autoscaler) keepTried(capability types.Capability, agent *woodpecker.Agent) {
+	if a.tried == nil {
+		a.tried = make(map[types.Capability]triedAgent)
+	}
+	a.tried[capability] = triedAgent{capabilities: agent.Capabilities, at: a.clock()}
+}
+
+// withoutHopeless leaves out the tasks another machine is of no use for: they
+// require what the last one deployed is not able to, nor any there is.
+func (a *Autoscaler) withoutHopeless(buckets []agentBucket, pending []woodpecker.Task) []woodpecker.Task {
+	var left []woodpecker.Task
+	var hopeless []string
+	for _, task := range pending {
+		if a.isHopeless(buckets, task) {
+			hopeless = append(hopeless, task.ID)
+		} else {
+			left = append(left, task)
+		}
+	}
+	if len(hopeless) > 0 {
+		log.Warn().Strs("tasks", hopeless).Msg(
+			"pending tasks require what the agents deployed here are not able to: is the agent image of an older version? Not scaling for them",
+		)
+	}
+	return left
+}
+
+func (a *Autoscaler) isHopeless(buckets []agentBucket, task woodpecker.Task) bool {
+	if len(task.Requires) == 0 {
+		return false
+	}
+	i := routeTaskToBucket(task, buckets)
+	if i < 0 {
+		return false
+	}
+	tried, some := a.tried[buckets[i].Capability]
+	if !some || a.clock().Sub(tried.at) > tryAgainAfter || hasAll(tried.capabilities, task.Requires) {
+		return false
+	}
+	for _, agent := range a.agents {
+		if agentMatchesBucket(agent, buckets[i]) && ableTo(agent, task) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasAll(capabilities, required []string) bool {
+	return !slices.ContainsFunc(required, func(r string) bool { return !slices.Contains(capabilities, r) })
 }
 
 // isCapacity tells that the agent may take a pending task, by the last plan.

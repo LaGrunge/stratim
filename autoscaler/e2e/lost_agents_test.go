@@ -192,3 +192,34 @@ func TestTaskNoAgentIsAbleToGetsOne(t *testing.T) {
 		})
 	}
 }
+
+// Machines whose agents are not able to what a task requires do not become more for
+// it: one shows that. An hour later it is tried again.
+func TestTaskNoNewAgentIsAbleTo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, testConfig(0, 5), dockerAMD64)
+	task := realWorkflowTask("test", "linux/amd64")
+	task.Requires = []string{"inputs"}
+	h.woodpecker.queue.Pending = []woodpecker.Task{task}
+	for range 6 {
+		h.reconcile(t)
+		h.connectAgents(t)
+	}
+	require.Len(t, h.provider.deployed, 1)
+
+	// other tasks get theirs
+	h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending, realWorkflowTask("a", "linux/amd64"), realWorkflowTask("b", "linux/amd64"))
+	h.reconcile(t)
+	h.connectAgents(t)
+	require.Len(t, h.provider.deployed, 2)
+
+	h.reconcile(t)
+	h.woodpecker.queue.Pending = []woodpecker.Task{task}
+	later := time.Now().Add(61 * time.Minute)
+	h.autoscaler.SetClock(func() time.Time { return later })
+	for _, agent := range h.woodpecker.agents {
+		agent.LastContact = later.Unix()
+	}
+	h.reconcile(t)
+	require.Len(t, h.provider.deployed, 3)
+}

@@ -55,6 +55,7 @@ func (a *Autoscaler) planScaling(pending, running []woodpecker.Task) []bucketDec
 		return nil
 	}
 
+	pending = a.withoutHopeless(buckets, pending)
 	a.barred = a.barredAgents(buckets, pending)
 	states, unmatchedPending, unmatchedRunning := computeBucketStates(
 		buckets, pending, running, a.capacity(),

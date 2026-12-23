@@ -64,6 +64,9 @@ func (a *Autoscaler) loadAgents(_ context.Context) error {
 	// provisions a replacement while cleanupStaleAgents reaps the machine.
 	for name, capability := range a.pendingDeploys {
 		agent, ok := a.agents[name]
+		if ok && agent.LastContact != 0 && (agent.Platform != "" || agent.Backend != "") {
+			a.keepTried(capability, agent)
+		}
 		if !ok || agent.Platform != "" || agent.Backend != "" || a.bootDeadlineExceeded(agent) {
 			delete(a.pendingDeploys, name)
 			continue
