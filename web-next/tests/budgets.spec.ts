@@ -453,8 +453,11 @@ test.describe('Team of 25 people with 600 pull requests', () => {
     ] as const) {
       console.log(`  ${name}:`, all.map((t) => t.toFixed(0)).join(', '), 'ms');
       report(name, median(all), 100, 'ms', GATE_AT_4X);
-      expect(median(all)).toBeLessThan(await limitHere(page, LIMIT_AT_4X));
     }
+    // both told before one can fail
+    const limit = await limitHere(page, LIMIT_AT_4X);
+    expect(median(views!)).toBeLessThan(limit);
+    expect(median(opens!)).toBeLessThan(limit);
   });
 });
 

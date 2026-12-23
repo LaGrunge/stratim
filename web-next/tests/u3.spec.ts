@@ -17,7 +17,7 @@
 // strips, and the keyboard between them and the pipeline page.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { LONG_NAME, textRight } from './text';
-import { GATE_AT_4X, LIMIT_AT_4X, limitHere, report } from './budget';
+import { GATE_AT_4X, LIMIT_AT_4X, report, slowness } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 
@@ -58,9 +58,14 @@ test.describe('Actions', () => {
     await page.waitForFunction(
       () => Object.keys(sessionStorage).filter((k) => k.startsWith('stratim.snap.')).length >= 3,
     );
-    /** app start → content painted on three reloads, and the median */
-    const reloads = async () => {
+    const middle = (all: number[]) => [...all].sort((x, y) => x - y)[1]!;
+    /**
+     * app start → content painted on three reloads, the median, and with the CPU
+     * slowed the median for the machine as it was at each
+     */
+    const reloads = async (slowed: boolean) => {
       const times: number[] = [];
+      const here: number[] = [];
       for (let i = 0; i < 3; i++) {
         await page.reload();
         const start = await markAt(page, 'app:start');
@@ -68,21 +73,22 @@ test.describe('Actions', () => {
         const commit = await markAt(page, 'actions:commit');
         expect(await apiBefore(page, commit)).toEqual([]);
         times.push(content - start);
+        if (slowed) here.push((content - start) / (await slowness(page)));
       }
-      return { times, median: [...times].sort((x, y) => x - y)[1]! };
+      return { times, median: middle(times), here: middle(here) };
     };
-    const plain = await reloads();
+    const plain = await reloads(false);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    const slow = await reloads();
+    const slow = await reloads(true);
     console.log('  app start → content painted:', plain.times.map((t) => t.toFixed(0)).join(', '), 'ms;');
     console.log('  with the CPU 4× slower:', slow.times.map((t) => t.toFixed(0)).join(', '), 'ms');
     report('actions-from-snapshot-app-to-content', plain.median, 100);
     report('actions-from-snapshot-app-to-content-cpu4x', slow.median, 100, 'ms', GATE_AT_4X);
     report('actions-from-snapshot-requests-before-content', 0, 0, '');
-    expect(plain.median).toBeLessThan(100);
-    // 4× slower: about the budget (parse and paint of a full-HD page); not to grow past it by much
-    expect(slow.median).toBeLessThan(await limitHere(page, LIMIT_AT_4X));
+    // the plain one is held by the perf workflow. 4× slower: about the budget (parse and paint of
+    // a full-HD page); not to grow past it by much
+    expect(slow.here).toBeLessThan(LIMIT_AT_4X);
     await expect(page.getByTestId('pull-3312')).toBeVisible();
     // and the server is asked behind it
     await page.waitForFunction(() =>

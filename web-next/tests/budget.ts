@@ -28,17 +28,24 @@ export const GATE_AT_4X = 130;
 /** The limit of the page tests for them, a third above what the pages take; for limitHere. */
 export const LIMIT_AT_4X = 150;
 
-/** What work() takes with the CPU 4× slower where the limits were set, in ms. */
+/**
+ * What the fixed work takes with the CPU 4× slower where the limits were set,
+ * in ms: a 32-core x86 machine half busy, the Chromium of Playwright 1.65.1.
+ */
 const WORK_AT_4X = 11;
+/** Work this fast is done without the CPU 4× slower. */
+const NOT_SLOWED = 5;
+/** On a machine slower than this many times no time tells anything of a page. */
+const TOO_SLOW = 2.5;
 
 /**
- * A limit of a time with the CPU 4× slower, for the machine the test runs on
- * now: longer by as much as a fixed piece of work takes longer here than where
- * the limits were set, never shorter. A CI agent that is slow or busy is no
- * slower page; what grows in the page is still seen. The perf workflow, which
- * has a machine to itself, compares with main without this.
+ * How many times slower the machine is now than where the limits were set, at
+ * least 1, by a fixed piece of work in the page with the CPU 4× slower. A CI
+ * agent that is slow or busy is no slower page. Ask right beside the measure it
+ * is for. The perf workflow, which has a machine to itself, compares with main
+ * without this.
  */
-export async function limitHere(page: Page, limit: number): Promise<number> {
+export async function slowness(page: Page): Promise<number> {
   const took = await page.evaluate(() => {
     const work = () => {
       const start = performance.now();
@@ -61,8 +68,13 @@ export async function limitHere(page: Page, limit: number): Promise<number> {
   console.log(
     `  this machine: ${took.toFixed(1)} ms of work, ${slower.toFixed(2)}× the time where the limits were set`,
   );
-  return limit * slower;
+  if (took < NOT_SLOWED) throw new Error(`the CPU is not 4× slower: the work took ${took.toFixed(1)} ms`);
+  if (slower > TOO_SLOW) throw new Error(`the machine is too slow to time a page: ${slower.toFixed(1)}×`);
+  return slower;
 }
+
+/** A limit of a time with the CPU 4× slower, on the machine as it is now. */
+export const limitHere = async (page: Page, limit: number): Promise<number> => limit * (await slowness(page));
 
 /**
  * Tells a measure. limit is its budget; gate the most the perf workflow
