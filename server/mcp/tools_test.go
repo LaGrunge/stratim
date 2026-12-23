@@ -974,12 +974,12 @@ func TestTestsPassedUnlisted(t *testing.T) {
 func TestRestartLines(t *testing.T) {
 	assert.Empty(t, restartLines(&view.PipelineSummary{Workflows: []view.WorkflowView{{Name: "a"}}}))
 	assert.Equal(t, []string{
-		"restarted: flaky in #13 · unit in #14",
+		"restarted: flaky GO=1.26 in #13 · unit in #14",
 		"waits for: slow in #12",
 		"taken over, not passed: lint failure in #11",
 		"awaits another restart: deploy",
 	}, restartLines(&view.PipelineSummary{
-		Workflows: []view.WorkflowView{{Name: "flaky", SupersededBy: 13}, {Name: "ok"}},
+		Workflows: []view.WorkflowView{{Name: "flaky", Variant: "GO=1.26", SupersededBy: 13}, {Name: "ok"}},
 		Reused: []view.ReusedView{
 			{Name: "slow", PipelineNumber: 12, Status: "running"},
 			{Name: "build", PipelineNumber: 12, Status: "success"},
@@ -988,4 +988,47 @@ func TestRestartLines(t *testing.T) {
 			{Name: "unit", PipelineNumber: 12, Status: "failure", SupersededBy: 14},
 		},
 	}))
+}
+
+// TestCanceledLines: a cancel tells what it does to other pipelines.
+func TestCanceledLines(t *testing.T) {
+	assert.Empty(t, canceledLines(&view.PipelineSummary{Reused: []view.ReusedView{{Name: "a", Status: "success"}}}))
+	assert.Equal(t, []string{
+		"pipeline 57 #3 waits for slow, unit GO=1.26 here and will not pass",
+		"runs on: mtr OS=deb in #1",
+	}, canceledLines(&view.PipelineSummary{
+		WaitedForBy: []view.WaiterView{{ID: 57, Number: 3, Workflows: []string{"slow", "unit GO=1.26"}}},
+		Reused: []view.ReusedView{
+			{Name: "mtr", Variant: "OS=deb", Status: "running", PipelineNumber: 1},
+			{Name: "after", Status: "pending", PipelineNumber: 1, AwaitsRerun: true},
+		},
+	}))
+}
+
+// TestSuperseded: a red pipeline whose restarts went on tells which to go on
+// with, and does not count for its commit.
+func TestSuperseded(t *testing.T) {
+	h := newHarness(t)
+	const sha = "0000000000000000000000000000000000000000"
+	red := view.PipelineView{ID: 102, Number: 2, Repo: "o/r", Commit: sha, Status: "failure", SupersededBy: 3, SupersededByID: 103}
+	green := view.PipelineView{ID: 103, Number: 3, Repo: "o/r", Commit: sha, Status: "success"}
+	h.backend.wait = func(context.Context, int64, time.Duration) (*view.WaitResult, error) {
+		return &view.WaitResult{Done: true, Met: true, Reason: events.ReasonPipelineFinished, Until: "finished", Pipeline: red}, nil
+	}
+	text := h.ok("ci_wait", map[string]any{"pipeline": 102})
+	assert.True(t, strings.HasPrefix(text, "END failure\n"), text)
+	assert.Contains(t, text, "go on with pipeline 103 #3")
+	assert.Contains(t, text, "next: ci_wait pipeline=103")
+
+	h.backend.waitCommit = func(_ context.Context, commit string, _ []view.PipelineView, until events.Until, _ time.Duration) (*view.CommitWaitResult, error) {
+		r := &view.CommitWaitResult{Until: until.String(), Repo: "o/r", Commit: commit}
+		for _, p := range []view.PipelineView{red, green} {
+			r.Pipelines = append(r.Pipelines, view.WaitResult{Done: true, Met: true, Reason: events.ReasonPipelineFinished, Pipeline: p})
+		}
+		r.Decide(until)
+		return r, nil
+	}
+	text = h.ok("ci_wait", map[string]any{"commit": sha, "repo": "lagrunge/stratim"})
+	assert.True(t, strings.HasPrefix(text, "END success\n"), text)
+	assert.Contains(t, text, "superseded by #3, not counted")
 }

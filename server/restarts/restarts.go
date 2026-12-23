@@ -22,6 +22,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/rs/zerolog/log"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -151,7 +153,8 @@ func Read(s Store, pipelines ...*model.Pipeline) (map[int64]State, error) {
 	var ids []int64
 	for _, p := range pipelines {
 		for _, w := range p.Workflows {
-			if w.State != model.StatusSuccess && w.State.IsDone() {
+			// one of a pipeline that ended may be told not to have yet
+			if w.State != model.StatusSuccess && (w.State.IsDone() || p.Status.IsDone()) {
 				ids = append(ids, w.ID)
 			}
 		}
@@ -205,6 +208,22 @@ func Read(s Store, pipelines ...*model.Pipeline) (map[int64]State, error) {
 	return states, nil
 }
 
+// Annotate sets which workflows of the pipeline, given with them, were restarted,
+// for the restart it offers while it runs. One that cannot be read is left as
+// it is.
+func Annotate(s Store, p *model.Pipeline) {
+	if p.Status.IsDone() || len(p.Workflows) == 0 {
+		return
+	}
+	states, err := Read(s, p)
+	if err != nil {
+		log.Warn().Err(err).Int64("pipeline_id", p.ID).Msg("cannot read which workflows of a pipeline were restarted")
+		return
+	}
+	p.Restarted = make(map[int64]int64)
+	maps.Copy(p.Restarted, states[p.ID].In)
+}
+
 // restartedIn are the numbers of the restarts that ran a workflow of the
 // pipeline again.
 func restartedIn(p *model.Pipeline, rows map[int64]*model.Workflow) []int64 {
@@ -250,11 +269,12 @@ func (st *State) settle(p *model.Pipeline, rows map[int64]*model.Workflow, later
 	st.In = make(map[int64]int64)
 	all := p.Status.IsDone()
 	for _, w := range p.Workflows {
-		if w.State == model.StatusSuccess {
+		row := rows[w.ID]
+		if w.State == model.StatusSuccess || row != nil && row.State == model.StatusSuccess {
 			continue
 		}
 		// one restarted in a pipeline deleted since was so before the newest
-		if row := rows[w.ID]; row != nil && row.SupersededBy != 0 && row.SupersededBy <= newest.Number {
+		if row != nil && row.SupersededBy != 0 && row.SupersededBy <= newest.Number {
 			st.In[w.ID] = row.SupersededBy
 		} else {
 			all = false

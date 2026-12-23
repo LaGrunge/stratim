@@ -278,7 +278,7 @@ func restartLines(sum *view.PipelineSummary) []string {
 	var restarted, waits, failed, awaits []string
 	for i := range sum.Workflows {
 		if w := &sum.Workflows[i]; w.SupersededBy != 0 {
-			restarted = append(restarted, fmt.Sprintf("%s in #%d", oneLine(w.Name), w.SupersededBy))
+			restarted = append(restarted, fmt.Sprintf("%s in #%d", nameOf(w.Name, w.Variant), w.SupersededBy))
 		}
 	}
 	for i := range sum.Reused {
@@ -286,13 +286,13 @@ func restartLines(sum *view.PipelineSummary) []string {
 		status := model.StatusValue(r.Status)
 		switch {
 		case r.SupersededBy != 0:
-			restarted = append(restarted, fmt.Sprintf("%s in #%d", oneLine(r.Name), r.SupersededBy))
+			restarted = append(restarted, fmt.Sprintf("%s in #%d", nameOf(r.Name, r.Variant), r.SupersededBy))
 		case r.AwaitsRerun:
-			awaits = append(awaits, oneLine(r.Name))
+			awaits = append(awaits, nameOf(r.Name, r.Variant))
 		case !status.IsDone():
-			waits = append(waits, fmt.Sprintf("%s in #%d", oneLine(r.Name), r.PipelineNumber))
+			waits = append(waits, fmt.Sprintf("%s in #%d", nameOf(r.Name, r.Variant), r.PipelineNumber))
 		case status != model.StatusSuccess && status != model.StatusSkipped:
-			failed = append(failed, fmt.Sprintf("%s %s in #%d", oneLine(r.Name), r.Status, r.PipelineNumber))
+			failed = append(failed, fmt.Sprintf("%s %s in #%d", nameOf(r.Name, r.Variant), r.Status, r.PipelineNumber))
 		}
 	}
 	var lines []string
@@ -308,6 +308,41 @@ func restartLines(sum *view.PipelineSummary) []string {
 			l.names, more = l.names[:maxAgentWorkflows], fmt.Sprintf(" and %d more", n)
 		}
 		lines = append(lines, l.what+": "+strings.Join(l.names, " · ")+more)
+	}
+	return lines
+}
+
+// nameOf names a workflow, one of a matrix with its variables.
+func nameOf(name, variant string) string {
+	return oneLine(strings.TrimSpace(name + " " + variant))
+}
+
+// canceledLines tell what a cancel does to other pipelines: which wait for its
+// workflows, and which of the workflows it waited for run on.
+func canceledLines(sum *view.PipelineSummary) []string {
+	var lines, runOn []string
+	for i, w := range sum.WaitedForBy {
+		if i == maxAgentWorkflows {
+			lines = append(lines, fmt.Sprintf("and %d more pipelines wait for it", len(sum.WaitedForBy)-i))
+			break
+		}
+		names := w.Workflows
+		more := ""
+		if n := len(names) - maxAgentWorkflows; n > 0 {
+			names, more = names[:maxAgentWorkflows], fmt.Sprintf(" and %d more", n)
+		}
+		lines = append(lines, fmt.Sprintf("pipeline %d #%d waits for %s here and will not pass", w.ID, w.Number, oneLine(strings.Join(names, ", "))+more))
+	}
+	for i := range sum.Reused {
+		if r := &sum.Reused[i]; !r.AwaitsRerun && !model.StatusValue(r.Status).IsDone() {
+			runOn = append(runOn, fmt.Sprintf("%s in #%d", nameOf(r.Name, r.Variant), r.PipelineNumber))
+		}
+	}
+	if n := len(runOn) - maxAgentWorkflows; n > 0 {
+		runOn = append(runOn[:maxAgentWorkflows], fmt.Sprintf("%d more", n))
+	}
+	if len(runOn) > 0 {
+		lines = append(lines, "runs on: "+strings.Join(runOn, " · "))
 	}
 	return lines
 }

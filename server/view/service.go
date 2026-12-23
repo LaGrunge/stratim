@@ -15,6 +15,7 @@
 package view
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -314,7 +315,7 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
 // workflows, their steps and the causes of the failed ones; two more for one
-// with a workflow that did not pass; and, once in a while, the names of its
+// with a workflow that did not pass, one for one with a workflow not ended; and, once in a while, the names of its
 // agents and the pipeline before it, for the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
@@ -340,7 +341,52 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		// who may read the repo
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
 	}
-	return newSummary(repo, p, in, eventID), nil
+	sum := newSummary(repo, p, in, eventID)
+	if sum.WaitedForBy, err = waitersOf(a.Store(), p); err != nil {
+		return nil, err
+	}
+	return sum, nil
+}
+
+// waitersOf are the restarts that wait for a workflow of the pipeline, given
+// with them; of one whose workflows all ended nothing is read.
+func waitersOf(st interface {
+	RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, error)
+}, p *model.Pipeline,
+) ([]WaiterView, error) {
+	unended := make(map[int64]string)
+	for _, w := range p.Workflows {
+		if w.Running() {
+			unended[w.ID] = strings.TrimSpace(w.Name + " " + variantOf(w.Environ))
+		}
+	}
+	if len(unended) == 0 {
+		return nil, nil
+	}
+	restarts, err := st.RestartsTakingOver(p.RepoID, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	var waiters []WaiterView
+	for _, r := range restarts {
+		if r.Status.IsDone() {
+			continue // canceled
+		}
+		w := WaiterView{ID: r.ID, Number: r.Number}
+		for _, taken := range r.ReusedWorkflows {
+			if taken == nil {
+				continue
+			}
+			if name, ok := unended[taken.WorkflowID]; ok {
+				w.Workflows = append(w.Workflows, name)
+			}
+		}
+		if len(w.Workflows) > 0 {
+			waiters = append(waiters, w)
+		}
+	}
+	slices.SortFunc(waiters, func(a, b WaiterView) int { return cmp.Compare(a.ID, b.ID) })
+	return waiters, nil
 }
 
 // restartsOf tells how the workflows of the pipelines, given with them, stand

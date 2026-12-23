@@ -18,6 +18,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -189,8 +191,11 @@ type WorkflowView struct {
 	ID int64 `json:"id"`
 	// PID is the workflow's number in its pipeline, as the links of the
 	// commit statuses carry it (?workflow=).
-	PID        int    `json:"pid"`
-	Name       string `json:"name"`
+	PID  int    `json:"pid"`
+	Name string `json:"name"`
+	// Variant tells one of a matrix from the others of its name, as
+	// "GO=1.26 OS=linux", cut to 200 characters.
+	Variant    string `json:"variant,omitempty"`
 	Status     string `json:"status"`
 	StartedAt  string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
@@ -203,8 +208,9 @@ type WorkflowView struct {
 	// pipeline was canceled.
 	Stopping      bool   `json:"stopping,omitempty"`
 	StoppingSince string `json:"stopping_since,omitempty"`
-	// SupersededBy is the number of the pipeline that restarted it, once one
-	// did: its commit status is that pipeline's from then on.
+	// SupersededBy is the number of the pipeline that restarted it, once it did
+	// not pass and one did that was not canceled: its commit status is that
+	// pipeline's from then on.
 	SupersededBy int64      `json:"superseded_by,omitempty"`
 	Steps        []StepView `json:"steps"`
 } //	@name	WorkflowView
@@ -216,6 +222,8 @@ type ReusedView struct {
 	// that awaits its first run.
 	WorkflowID int64  `json:"workflow_id,omitempty"`
 	Name       string `json:"name"`
+	// Variant is that of the workflow, as in WorkflowView.
+	Variant string `json:"variant,omitempty"`
 	// PipelineNumber is the number of the pipeline it ran in, or runs in.
 	PipelineNumber int64 `json:"pipeline_number,omitempty"`
 	// Status is as the pipeline last read it: of one not ended, pending or
@@ -226,7 +234,7 @@ type ReusedView struct {
 	// the failed workflows, once the pipeline ended, runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
 	// SupersededBy is the number of the pipeline that restarted it, once it
-	// did not pass and one did.
+	// did not pass and one did that was not canceled.
 	SupersededBy int64 `json:"superseded_by,omitempty"`
 } //	@name	ReusedView
 
@@ -255,7 +263,18 @@ type PipelineSummary struct {
 	// Reused are the workflows a restart of the failed ones took over from
 	// earlier pipelines.
 	Reused []ReusedView `json:"reused,omitempty"`
+	// WaitedForBy are the restarts that took over a workflow of it that has not
+	// ended: they do not pass if it is canceled.
+	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
 } //	@name	PipelineSummary
+
+// WaiterView is a pipeline that waits for workflows of another.
+type WaiterView struct {
+	ID     int64 `json:"id"`
+	Number int64 `json:"number"`
+	// Workflows are their names, of a matrix each with its variant.
+	Workflows []string `json:"workflows"`
+} //	@name	WaiterView
 
 // PipelineErrorView is an error or a warning of a pipeline itself: its
 // config did not parse or does not compile, a secret may not be used for
@@ -421,7 +440,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 	restarted := in.restarts[p.ID]
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
-			ID: w.ID, PID: w.PID, Name: w.Name, Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
+			ID: w.ID, PID: w.PID, Name: w.Name, Variant: variantOf(w.Environ), Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
 			Error: cut(w.Error), SupersededBy: restarted.In[w.ID], Steps: make([]StepView, 0, len(w.Children)),
 		}
 		if w.AgentID > 0 {
@@ -440,11 +459,21 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 			continue
 		}
 		sum.Reused = append(sum.Reused, ReusedView{
-			WorkflowID: r.WorkflowID, Name: r.Name, PipelineNumber: r.PipelineNumber,
+			WorkflowID: r.WorkflowID, Name: r.Name, Variant: variantOf(r.Environ), PipelineNumber: r.PipelineNumber,
 			Status: string(r.State), AwaitsRerun: r.AwaitsRerun, SupersededBy: restarted.In[r.WorkflowID],
 		})
 	}
 	return sum
+}
+
+// variantOf names a workflow of a matrix among those of its name, by its
+// variables.
+func variantOf(environ map[string]string) string {
+	pairs := make([]string, 0, len(environ))
+	for _, name := range slices.Sorted(maps.Keys(environ)) {
+		pairs = append(pairs, name+"="+environ[name])
+	}
+	return cut(oneLineOf(strings.Join(pairs, " ")))
 }
 
 // stopping tells a workflow not ended of a pipeline canceled: the pipeline

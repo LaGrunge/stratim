@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"maps"
 	"slices"
 
 	"xorm.io/builder"
@@ -166,16 +167,27 @@ func (s storage) PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error
 	return failedSteps(sess, pipelineIDs...)
 }
 
-// failedSteps is PullFailedSteps in a session. The steps and the workflows are
-// read each by the pipelines alone: joined, a database may read all steps of a
-// pipeline for each of its workflows.
+// failedSteps is PullFailedSteps in a session. Those of a restart are also those
+// of the workflows it took over, wherever they ran. The steps and the workflows
+// are read each by the pipelines alone: joined, a database may read all steps of
+// a pipeline for each of its workflows.
 func failedSteps(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, error) {
 	const idsAtOnce = 100
 	failed := make(model.FailedSteps)
 	for ids := range slices.Chunk(pipelineIDs, idsAtOnce) {
+		takenBy, ran, err := takenOver(sess, ids)
+		if err != nil {
+			return nil, err
+		}
+		all := slices.Clone(ids)
+		for _, w := range ran {
+			all = append(all, w.PipelineID)
+		}
+		slices.Sort(all)
+		all = slices.Compact(all)
 		var steps []*model.Step
 		if err := sess.Cols("pipeline_id", "ppid", "name").
-			Where(builder.In("pipeline_id", ids).And(builder.In("state", failedStatuses)).And(builder.Expr("COALESCE(failure, '') <> ?", model.FailureIgnore))).
+			Where(builder.In("pipeline_id", all).And(builder.In("state", failedStatuses)).And(builder.Expr("COALESCE(failure, '') <> ?", model.FailureIgnore))).
 			Find(&steps); err != nil {
 			return nil, err
 		}
@@ -183,24 +195,57 @@ func failedSteps(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, e
 			continue
 		}
 		var workflows []*model.Workflow
-		if err := sess.Cols("pipeline_id", "pid", "name", "environ").In("pipeline_id", ids).Find(&workflows); err != nil {
+		if err := sess.Cols("id", "pipeline_id", "pid", "name", "environ").In("pipeline_id", ids).Find(&workflows); err != nil {
 			return nil, err
 		}
 		type key struct {
 			pipelineID int64
 			pid        int
 		}
-		of := make(map[key]*model.Workflow, len(workflows))
-		for _, w := range workflows {
+		of := make(map[key]*model.Workflow, len(workflows)+len(ran))
+		for _, w := range slices.Concat(ran, workflows) {
 			of[key{w.PipelineID, w.PID}] = w
 		}
 		for _, step := range steps {
-			if w := of[key{step.PipelineID, step.PPID}]; w != nil {
-				failed.Add(&model.FailedStep{PipelineID: step.PipelineID, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
+			w := of[key{step.PipelineID, step.PPID}]
+			if w == nil {
+				continue
+			}
+			counts := takenBy[w.ID]
+			if slices.Contains(ids, step.PipelineID) {
+				counts = append(slices.Clone(counts), step.PipelineID)
+			}
+			for _, id := range counts {
+				failed.Add(&model.FailedStep{PipelineID: id, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
 			}
 		}
 	}
 	return failed, nil
+}
+
+// takenOver are the workflows the pipelines took over from others, and which of
+// the pipelines took each, by its id.
+func takenOver(sess *xorm.Session, pipelineIDs []int64) (takenBy map[int64][]int64, ran []*model.Workflow, err error) {
+	var restarts []*model.Pipeline
+	if err := sess.Cols("id", "reused_workflows").In("id", pipelineIDs).And(builder.Eq{"partial_restart": true}).Find(&restarts); err != nil {
+		return nil, nil, err
+	}
+	takenBy = make(map[int64][]int64)
+	for _, p := range restarts {
+		for _, r := range p.ReusedWorkflows {
+			// one that awaits its rerun is not counted with
+			if r != nil && r.WorkflowID != 0 && !r.AwaitsRerun {
+				takenBy[r.WorkflowID] = append(takenBy[r.WorkflowID], p.ID)
+			}
+		}
+	}
+	const idsAtOnce = 1000
+	for ids := range slices.Chunk(slices.Sorted(maps.Keys(takenBy)), idsAtOnce) {
+		if err := sess.Cols("id", "pipeline_id", "pid", "name", "environ").In("id", ids).Find(&ran); err != nil {
+			return nil, nil, err
+		}
+	}
+	return takenBy, ran, nil
 }
 
 var (

@@ -15,6 +15,7 @@
 package restarts
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -90,6 +91,13 @@ func TestRead(t *testing.T) {
 	assert.Equal(t, map[int64]int64{10: 2, 11: 3}, states[101].In)
 	assert.Equal(t, map[int64]int64{20: 3, 11: 3}, states[102].In)
 	assert.Equal(t, []*model.Pipeline{third, third, nil}, []*model.Pipeline{states[101].By, states[102].By, states[103].By}, "the end of the chain")
+
+	// a workflow that passed, told to run still
+	stale := *first
+	stale.Workflows = append(slices.Clone(first.Workflows[:2]), &model.Workflow{ID: 12, State: model.StatusRunning})
+	states, err = Read(r, &stale)
+	require.NoError(t, err)
+	assert.Equal(t, third, states[101].By)
 
 	first.Status = model.StatusRunning
 	states, err = Read(r, first)

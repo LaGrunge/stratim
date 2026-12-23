@@ -84,6 +84,11 @@ type Pipeline struct {
 	// is not stored.
 	PullUpdatedAt int64 `json:"-" xorm:"-"`
 
+	// Restarted are the numbers of the restarts that ran again its workflows
+	// that did not pass, its own and those it took over, by id: nil when they
+	// were not read. It is not stored.
+	Restarted map[int64]int64 `json:"-" xorm:"-"`
+
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`
 
@@ -224,14 +229,20 @@ func (p *Pipeline) ToAPIModel() *APIPipeline {
 	}
 	if p.Workflows != nil {
 		states := make([]StatusValue, 0, len(p.Workflows))
+		// one restarted while the pipeline runs is the restart's
+		restarted := func(id, supersededBy int64) bool {
+			if p.Restarted != nil {
+				supersededBy = p.Restarted[id]
+			}
+			return supersededBy != 0 && !p.Status.IsDone()
+		}
 		for _, wf := range p.Workflows {
-			// one restarted while the pipeline runs is the restart's
-			if wf.SupersededBy == 0 || p.Status.IsDone() {
+			if !restarted(wf.ID, wf.SupersededBy) {
 				states = append(states, wf.State)
 			}
 		}
 		for _, r := range p.ReusedWorkflows {
-			if r.Restartable(p.Status) {
+			if r.Restartable(p.Status) && !restarted(r.WorkflowID, 0) {
 				states = append(states, r.Outcome())
 			}
 		}

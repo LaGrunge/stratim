@@ -55,11 +55,16 @@ type PipelineView struct {
 	Title  string `json:"title,omitempty"`
 	Author string `json:"author,omitempty"`
 	// AuthorAvatar is the URL of the author's picture.
-	AuthorAvatar string    `json:"author_avatar,omitempty"`
-	Status       string    `json:"status"`
-	CreatedAt    time.Time `json:"created_at,omitzero"`
-	StartedAt    time.Time `json:"started_at,omitzero"`
-	FinishedAt   time.Time `json:"finished_at,omitzero"`
+	AuthorAvatar string `json:"author_avatar,omitempty"`
+	Status       string `json:"status"`
+	// SupersededBy is the number of the pipeline to go on with, SupersededByID
+	// its id: once this one ended, and restarts of failed workflows ran each
+	// again that did not pass, the newest of them.
+	SupersededBy   int64     `json:"superseded_by,omitempty"`
+	SupersededByID int64     `json:"superseded_by_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at,omitzero"`
+	StartedAt      time.Time `json:"started_at,omitzero"`
+	FinishedAt     time.Time `json:"finished_at,omitzero"`
 	// StepsTotal are the steps that are not skipped, StepsOK the ones that
 	// succeeded and StepsFailed the ones that failed, their failure not
 	// ignored.
@@ -152,8 +157,11 @@ type StepCause struct {
 type WorkflowView struct {
 	ID int64 `json:"id"`
 	// PID is the workflow's number in its pipeline.
-	PID        int       `json:"pid"`
-	Name       string    `json:"name"`
+	PID  int    `json:"pid"`
+	Name string `json:"name"`
+	// Variant tells one of a matrix from the others of its name, as
+	// "GO=1.26 OS=linux".
+	Variant    string    `json:"variant,omitempty"`
 	Status     string    `json:"status"`
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
@@ -172,8 +180,11 @@ type WorkflowView struct {
 // ReusedView is a workflow a restart of the failed ones took over from the
 // pipeline it ran in, or still runs in: the restart ends once each ended.
 type ReusedView struct {
-	WorkflowID     int64  `json:"workflow_id,omitempty"`
-	Name           string `json:"name"`
+	WorkflowID int64  `json:"workflow_id,omitempty"`
+	Name       string `json:"name"`
+	// Variant tells one of a matrix from the others of its name, as
+	// "GO=1.26 OS=linux".
+	Variant        string `json:"variant,omitempty"`
 	PipelineNumber int64  `json:"pipeline_number,omitempty"`
 	Status         string `json:"status"`
 	// AwaitsRerun: it depends on a workflow that runs again but could not run
@@ -204,6 +215,17 @@ type PipelineSummary struct {
 	Workflows   []WorkflowView      `json:"workflows"`
 	// Reused are the workflows a restart of the failed ones took over.
 	Reused []ReusedView `json:"reused,omitempty"`
+	// WaitedForBy are the restarts that took over a workflow of it that has not
+	// ended: they do not pass if it is canceled.
+	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
+}
+
+// WaiterView is a pipeline that waits for workflows of another.
+type WaiterView struct {
+	ID     int64 `json:"id"`
+	Number int64 `json:"number"`
+	// Workflows are their names, of a matrix each with its variant.
+	Workflows []string `json:"workflows"`
 }
 
 // PipelineErrorView is an error or a warning of a pipeline itself: its config

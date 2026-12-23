@@ -31,6 +31,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // joinFile is a workflow whose first run fails, by its step <name>-fails, and
@@ -42,14 +43,14 @@ depends_on: [%[2]s]
 steps:
   - name: %[1]s-fails
     image: dummy
-    commands: [echo %[1]s]
+    commands: ['echo %[1]s']
     environment:
       STEP_EXIT_CODE: '1'
     when:
       - evaluate: 'CI_PIPELINE_RERUNS == ""'
   - name: %[1]s-passes
     image: dummy
-    commands: [echo %[1]s]
+    commands: ['echo %[1]s']
     when:
       - evaluate: 'CI_PIPELINE_RERUNS != ""'
 `, name, strings.Join(dependsOn, ", "))}
@@ -63,10 +64,18 @@ type restartJoin struct {
 	s                   *agentSession
 	original, restarted *model.Pipeline
 
-	secondFails, firstPasses func()
+	secondFails, firstPasses, thirdRuns func()
 }
 
+// joinCommit is the commit of the pipelines, whole, as a wait for it takes it.
+const joinCommit = "0123456789abcdef0123456789abcdef01234567"
+
 func newRestartJoin(t *testing.T, dependents ...*forge_types.FileMeta) *restartJoin {
+	t.Helper()
+	return newRestartJoinOf(t, append([]*forge_types.FileMeta{joinFile("first"), joinFile("second")}, dependents...)...)
+}
+
+func newRestartJoinOf(t *testing.T, files ...*forge_types.FileMeta) *restartJoin {
 	t.Helper()
 	gate := func() (<-chan struct{}, func()) {
 		hold := make(chan struct{})
@@ -78,13 +87,20 @@ func newRestartJoin(t *testing.T, dependents ...*forge_types.FileMeta) *restartJ
 	held := make(map[string]<-chan struct{})
 	held["second-fails"], j.secondFails = gate()
 	held["first-passes"], j.firstPasses = gate()
+	held["third-runs"], j.thirdRuns = gate()
 
-	j.env = setup.StartServer(t.Context(), t, append([]*forge_types.FileMeta{joinFile("first"), joinFile("second")}, dependents...))
+	j.env = setup.StartServer(t.Context(), t, files)
 	agent := setup.StartAgent(t, j.env.GRPCAddr, setup.WithCapacity(4), setup.WithHeldSteps(held))
 	setup.WaitForAgentRegistered(t, j.env.Store, agent)
 	j.env.AllowOwner(t, true)
+	// one of another repo, so that no id is the number
+	other := &model.Repo{FullName: "other/repo", Owner: "other", Name: "repo", ForgeID: j.env.Fixtures.Repo.ForgeID, ForgeRemoteID: "other-repo"}
+	require.NoError(t, j.env.Store.CreateRepo(other))
+	require.NoError(t, j.env.Store.CreatePipeline(&model.Pipeline{RepoID: other.ID, Status: model.StatusSuccess}))
+	draft := j.env.DummyPipeline(model.EventPush)
+	draft.Commit = joinCommit
 	var err error
-	j.original, err = pipeline.Create(t.Context(), j.env.Store, j.env.Fixtures.Repo, j.env.DummyPipeline(model.EventPush))
+	j.original, err = pipeline.Create(t.Context(), j.env.Store, j.env.Fixtures.Repo, draft)
 	require.NoError(t, err)
 	j.s = startAgentSession(t, &mcp.Bridge{Server: j.env.APIURL(t), Token: j.env.OwnerToken(t), Git: checkoutGit(j.env.Fixtures.Repo, "", "")})
 	setup.WaitForStepRunning(t, j.env.Store, j.original.ID, "second-fails")
@@ -136,7 +152,7 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	assert.Contains(t, again, fmt.Sprintf("waits for: first in #%d", restarted.Number))
 	_, err := restartFailed(t, env, original, nil)
 	require.ErrorIs(t, err, &pipeline.ErrConflict{})
-	assert.ErrorContains(t, err, fmt.Sprintf("in pipeline #%d already, and none failed since", joined.Number))
+	assert.ErrorContains(t, err, fmt.Sprintf("in pipeline %d #%d already, and none failed since", joined.ID, joined.Number))
 	assert.False(t, workflowNamed(t, env, restarted, "first").State.IsDone(), "first is not stopped")
 	j.firstPasses()
 
@@ -148,7 +164,19 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	assert.Equal(t, model.StatusFailure, ended.Status, "second failed in the pipeline it took it over from")
 	assert.Nil(t, ended.CancelInfo)
 
-	assert.Contains(t, s.tool("ci_status", map[string]any{"pipeline": restarted.ID}), fmt.Sprintf("restarted: second in #%d", joined.Number))
+	told := s.tool("ci_status", map[string]any{"pipeline": restarted.ID})
+	assert.Contains(t, told, fmt.Sprintf("restarted: second in #%d", joined.Number))
+
+	// the two red ones name the one to go on with, and only that one counts for
+	// the commit
+	assert.Contains(t, told, fmt.Sprintf("next: ci_wait pipeline=%d", joined.ID))
+	setup.WaitForPipelineStatus(t, env.Store, original.ID, model.StatusFailure, 20*time.Second)
+	told = s.tool("ci_wait", map[string]any{"pipeline": original.ID})
+	assert.True(t, strings.HasPrefix(told, "END failure\n"), told)
+	assert.Contains(t, told, fmt.Sprintf("next: ci_wait pipeline=%d", joined.ID))
+	told = s.tool("ci_wait", map[string]any{"commit": joinCommit})
+	assert.True(t, strings.HasPrefix(told, "END success\n"), told)
+	assert.Equal(t, 2, strings.Count(told, fmt.Sprintf("superseded by #%d", joined.Number)), told)
 
 	// each workflow has one pipeline that tells the forge its state
 	first, second := workflowNamed(t, env, original, "first"), workflowNamed(t, env, original, "second")
@@ -232,4 +260,116 @@ func TestRestartJoinsAtOnce(t *testing.T) {
 		assert.ErrorIs(t, err, &pipeline.ErrConflict{})
 	}
 	assert.Equal(t, 1, made)
+}
+
+// thirdFile is a workflow that runs until the test lets it pass.
+var thirdFile = &forge_types.FileMeta{Name: ".woodpecker/third.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: third-runs
+    image: dummy
+    commands: [echo third]
+`)}
+
+// TestRestartKeepsWhatAwaits: what depends on first and third runs neither in
+// the first restart, as third still runs, nor in the second, which only takes
+// it over: that one does not pass, though all that ran did.
+func TestRestartKeepsWhatAwaits(t *testing.T) {
+	j := newRestartJoin(t, thirdFile, joinFile("after", "first", "third"))
+	env, s, original := j.env, j.s, j.original
+	setup.WaitForStepRunning(t, env.Store, original.ID, "third-runs")
+	j.failSecond(t)
+	joined := ciRestart(t, env, s, original)
+	assert.Equal(t, j.restarted.Number, joined.Parent)
+	j.firstPasses()
+	j.thirdRuns()
+	finished := setup.WaitForPipeline(t, env.Store, joined.ID)
+	assert.Equal(t, model.StatusFailure, finished.Status, "after never ran")
+	assert.Equal(t, map[string]model.StatusValue{"second": model.StatusSuccess}, workflowStates(t, env, finished))
+	assert.Contains(t, s.tool("ci_status", map[string]any{"pipeline": joined.ID}), "awaits another restart: after")
+
+	last := ciRestart(t, env, s, joined)
+	finished = setup.WaitForPipelineStatus(t, env.Store, last.ID, model.StatusSuccess, 20*time.Second)
+	assert.Equal(t, map[string]model.StatusValue{"after": model.StatusSuccess}, workflowStates(t, env, finished))
+}
+
+// TestRestartFailureOfTakenOver: a wait for a failure of a restart wakes when a
+// workflow it took over fails, in the pipeline that runs it.
+func TestRestartFailureOfTakenOver(t *testing.T) {
+	j := newRestartJoin(t)
+	watching := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(watching) })
+	view.WaitWatching.Store(&signal)
+	defer view.WaitWatching.Store(nil)
+	type answer struct {
+		text string
+		err  error
+	}
+	waited := make(chan answer, 1)
+	go func() {
+		text, _, err := j.s.session.Tool("ci_wait", map[string]any{"pipeline": j.restarted.ID, "until": "failed", "timeout_s": 60})
+		waited <- answer{text, err}
+	}()
+	select {
+	case <-watching:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the wait does not watch the events")
+	}
+	view.WaitWatching.Store(nil)
+	j.failSecond(t)
+	select {
+	case got := <-waited:
+		require.NoError(t, got.err)
+		assert.True(t, strings.HasPrefix(got.text, "MET failed · workflow_failed"), got.text)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the wait did not wake")
+	}
+	assert.False(t, reload(t, j.env, j.restarted).Status.IsDone(), "first still runs in it")
+}
+
+// TestRestartMatrixVariant: of a matrix, each variant is restarted by itself, and
+// told by its variables.
+func TestRestartMatrixVariant(t *testing.T) {
+	file := joinFile("${WHO}")
+	file.Name = ".woodpecker/matrix.yaml"
+	file.Data = append(file.Data, []byte("matrix:\n  WHO: [first, second]\n")...)
+	j := newRestartJoinOf(t, file)
+	env, s, original := j.env, j.s, j.original
+	assert.Equal(t, map[string]model.StatusValue{"first": model.StatusRunning}, startedStates(t, env, j.restarted))
+	j.failSecond(t)
+	joined := ciRestart(t, env, s, original)
+	told := s.tool("ci_status", map[string]any{"pipeline": joined.ID})
+	assert.Contains(t, told, fmt.Sprintf("waits for: matrix WHO=first in #%d", j.restarted.Number))
+	told = s.tool("ci_status", map[string]any{"pipeline": original.ID})
+	assert.Contains(t, told, fmt.Sprintf("matrix WHO=first in #%d · matrix WHO=second in #%d", j.restarted.Number, joined.Number))
+	j.firstPasses()
+	finished := setup.WaitForPipelineStatus(t, env.Store, joined.ID, model.StatusSuccess, 20*time.Second)
+	assert.Equal(t, map[string]model.StatusValue{"second": model.StatusSuccess}, workflowStates(t, env, finished))
+}
+
+// startedStates are the workflows of a pipeline, all running.
+func startedStates(t *testing.T, env *setup.ServerEnv, p *model.Pipeline) map[string]model.StatusValue {
+	t.Helper()
+	for name := range workflowStates(t, env, p) {
+		waitForState(t, env, p, name, model.StatusRunning)
+	}
+	return workflowStates(t, env, p)
+}
+
+// TestCancelTellsWhoWaits: canceling the pipeline a restart waits for tells so;
+// canceling the restart tells what runs on.
+func TestCancelTellsWhoWaits(t *testing.T) {
+	j := newRestartJoin(t)
+	j.failSecond(t)
+	joined := ciRestart(t, j.env, j.s, j.original)
+	told := j.s.tool("ci_cancel", map[string]any{"pipeline": j.restarted.ID})
+	assert.Contains(t, told, fmt.Sprintf("pipeline %d #%d waits for first here and will not pass", joined.ID, joined.Number))
+
+	other := newRestartJoin(t)
+	other.failSecond(t)
+	joined = ciRestart(t, other.env, other.s, other.original)
+	told = other.s.tool("ci_cancel", map[string]any{"pipeline": joined.ID})
+	assert.Contains(t, told, fmt.Sprintf("runs on: first in #%d", other.restarted.Number))
+	told = other.s.tool("ci_status", map[string]any{"pipeline": other.original.ID})
+	assert.NotContains(t, told, "second in #", "a canceled restart runs nothing again")
 }

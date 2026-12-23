@@ -6012,7 +6012,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/cancel": {
             "post": {
-                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops\nthose too.",
+                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops\nthose too. waited_for_by of the answer names the restarts that took over its workflows that had not\nended: they do not pass now.",
                 "produces": [
                     "application/json"
                 ],
@@ -7908,7 +7908,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "description": "Status is, once every pipeline ended, the status that matters most of\ntheirs (error, failure, timeout, killed, canceled, declined, success,\nskipped).",
+                    "description": "Status is, once every pipeline ended, the status that matters most of\ntheirs (error, failure, timeout, killed, canceled, declined, success,\nskipped), but for those superseded_by another.",
                     "type": "string"
                 },
                 "until": {
@@ -10220,6 +10220,13 @@ const docTemplate = `{
                     "description": "StepsTotal are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
                     "type": "integer"
                 },
+                "superseded_by": {
+                    "description": "SupersededBy is the number of the pipeline to go on with, and\nSupersededByID its id: once this one ended, and restarts of failed\nworkflows ran each again that did not pass, the newest of them. The\nstatus stays as it is. The pull requests do not tell it.",
+                    "type": "integer"
+                },
+                "superseded_by_id": {
+                    "type": "integer"
+                },
                 "target_branch": {
                     "type": "string"
                 },
@@ -10234,6 +10241,13 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
                     "type": "string"
+                },
+                "waited_for_by": {
+                    "description": "WaitedForBy are the restarts that took over a workflow of it that has not\nended: they do not pass if it is canceled.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WaiterView"
+                    }
                 },
                 "warnings": {
                     "description": "Warnings are how many warnings the pipeline itself has: of its config,\na deprecated or unwise field. It ran all the same.",
@@ -10336,6 +10350,13 @@ const docTemplate = `{
                 },
                 "steps_total": {
                     "description": "StepsTotal are the steps that are not skipped, StepsOK the ones that\nsucceeded and StepsFailed the ones that failed, their failure not\nignored.",
+                    "type": "integer"
+                },
+                "superseded_by": {
+                    "description": "SupersededBy is the number of the pipeline to go on with, and\nSupersededByID its id: once this one ended, and restarts of failed\nworkflows ran each again that did not pass, the newest of them. The\nstatus stays as it is. The pull requests do not tell it.",
+                    "type": "integer"
+                },
+                "superseded_by_id": {
                     "type": "integer"
                 },
                 "target_branch": {
@@ -11215,8 +11236,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "superseded_by": {
-                    "description": "SupersededBy is the number of the pipeline that restarted it, once it\ndid not pass and one did.",
+                    "description": "SupersededBy is the number of the pipeline that restarted it, once it\ndid not pass and one did that was not canceled.",
                     "type": "integer"
+                },
+                "variant": {
+                    "description": "Variant is that of the workflow, as in WorkflowView.",
+                    "type": "string"
                 },
                 "workflow_id": {
                     "description": "WorkflowID is its id in that pipeline; none for one new in the config\nthat awaits its first run.",
@@ -12507,6 +12532,24 @@ const docTemplate = `{
                 }
             }
         },
+        "WaiterView": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "workflows": {
+                    "description": "Workflows are their names, of a matrix each with its variant.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "WebhookEvent": {
             "type": "string",
             "enum": [
@@ -12669,8 +12712,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "superseded_by": {
-                    "description": "SupersededBy is the number of the pipeline that restarted it, once one\ndid: its commit status is that pipeline's from then on.",
+                    "description": "SupersededBy is the number of the pipeline that restarted it, once it did\nnot pass and one did that was not canceled: its commit status is that\npipeline's from then on.",
                     "type": "integer"
+                },
+                "variant": {
+                    "description": "Variant tells one of a matrix from the others of its name, as\n\"GO=1.26 OS=linux\", cut to 200 characters.",
+                    "type": "string"
                 }
             }
         },

@@ -17,6 +17,7 @@
 package scenarios
 
 import (
+	"cmp"
 	"testing"
 	"time"
 
@@ -143,13 +144,14 @@ func restartFailedFiles(extra ...*forge_types.FileMeta) []*forge_types.FileMeta 
 	}, extra...)
 }
 
+// workflowStates are the workflows by their names, those of a matrix by WHO.
 func workflowStates(t *testing.T, env *setup.ServerEnv, p *model.Pipeline) map[string]model.StatusValue {
 	t.Helper()
 	workflows, err := env.Store.WorkflowGetTree(p)
 	require.NoError(t, err)
 	states := make(map[string]model.StatusValue, len(workflows))
 	for _, wf := range workflows {
-		states[wf.Name] = wf.State
+		states[cmp.Or(wf.Environ["WHO"], wf.Name)] = wf.State
 	}
 	return states
 }

@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -166,6 +167,9 @@ func topicsOf(repo *model.Repo) pubsub.Topics {
 func (p *impl) publish(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error {
 	// ToAPIModel rewrites some fields of the pipeline it wraps: give it a copy.
 	apiPipeline := *pipeline
+	if p.store != nil {
+		restarts.Annotate(p.store, &apiPipeline)
+	}
 	data, err := json.Marshal(model.Event{
 		Repo:     *repo,
 		Pipeline: *apiPipeline.ToAPIModel(),
