@@ -219,3 +219,73 @@ func TestLogWeek(t *testing.T) {
 	assert.Equal(t, 202701, at("2027-01-04T00:00:00Z"))
 	assert.Equal(t, 202653, at("2027-01-04T00:30:00+01:00"))
 }
+
+func TestLogErase(t *testing.T) {
+	env := newOutputEnv(t)
+	const last = logEraseLines + 500
+	for attempt := 1; attempt <= 2; attempt++ {
+		step := &model.Step{ID: env.step.ID, Attempt: attempt}
+		entries := make([]*model.LogEntry, 0, last+4)
+		for i := range last + 1 {
+			entries = append(entries, &model.LogEntry{StepID: step.ID, Line: i, Data: []byte("x")})
+		}
+		require.NoError(t, env.LogAppend(t.Context(), step, entries))
+		require.NoError(t, env.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: step.ID, Line: last + 3}}))
+	}
+	lastLine := func(attempt int) int {
+		line, err := env.LogLastLine(t.Context(), &model.Step{ID: env.step.ID, Attempt: attempt})
+		require.NoError(t, err)
+		return line
+	}
+	for attempt := 2; attempt >= 1; attempt-- {
+		step := &model.Step{ID: env.step.ID, Attempt: attempt}
+		erased, err := env.LogErase(t.Context(), step, last)
+		require.NoError(t, err)
+		assert.False(t, erased, "a line is after those")
+		entries, err := env.LogFind(t.Context(), step)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, last+3, entries[0].Line)
+		erased, err = env.LogErase(t.Context(), step, last+3)
+		require.NoError(t, err)
+		assert.True(t, erased)
+		assert.Equal(t, -1, lastLine(attempt))
+		if attempt == 2 {
+			assert.Equal(t, last+3, lastLine(1), "the log of the other attempt stays")
+		}
+	}
+	erased, err := env.LogErase(t.Context(), env.step, 5)
+	require.NoError(t, err)
+	assert.True(t, erased, "there is none")
+}
+
+func TestLogObjectsSwept(t *testing.T) {
+	env := newOutputEnv(t)
+	sealed, old, fresh := env.logObject("logs/a", 1), env.logObject("logs/b", 1), env.logObject("logs/c", 1)
+	require.True(t, env.seal(sealed, 5))
+	_, err := env.engine.ID(fresh.ID).Cols("created").Update(&model.LogObject{Created: 2000})
+	require.NoError(t, err)
+	require.NoError(t, env.LogObjectsAbandon(t.Context(), 2000))
+	assert.Equal(t, model.LogObjectSealed, env.logState(sealed))
+	assert.Equal(t, model.LogObjectPending, env.logState(fresh))
+
+	require.NoError(t, env.LogObjectsDelete(t.Context(), env.step.ID, 1))
+	dead, err := env.LogObjectsDead(t.Context(), 0, 2)
+	require.NoError(t, err)
+	require.Len(t, dead, 2)
+	assert.Equal(t, []string{"logs/a", "logs/b"}, []string{dead[0].Key, dead[1].Key})
+	assert.Equal(t, "s", dead[1].StoreID)
+	assert.Equal(t, int64(1000), dead[1].Created)
+	dead, err = env.LogObjectsDead(t.Context(), dead[1].ID, 2)
+	require.NoError(t, err)
+	require.Len(t, dead, 1)
+	assert.Equal(t, fresh.ID, dead[0].ID)
+
+	require.NoError(t, env.LogObjectForget(t.Context(), old.ID))
+	kept := env.logObject("logs/d", 1)
+	require.NoError(t, env.LogObjectForget(t.Context(), kept.ID))
+	assert.Equal(t, model.LogObjectPending, env.logState(kept), "only a dead one is forgotten")
+	count, err := env.engine.Count(new(model.LogObject))
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, count)
+}

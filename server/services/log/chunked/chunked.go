@@ -29,12 +29,12 @@ import (
 	"math"
 	"slices"
 
-	zlog "github.com/rs/zerolog/log"
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logchunk"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -52,18 +52,18 @@ type Objects interface {
 
 // Store is the log store New makes.
 type Store struct {
-	log.Service
+	service_log.Service
 	objects Objects
 	blobs   blob.Store
 }
 
 // New wraps a log store.
-func New(logs log.Service, objects Objects, blobs blob.Store) *Store {
+func New(logs service_log.Service, objects Objects, blobs blob.Store) *Store {
 	return &Store{Service: logs, objects: objects, blobs: blobs}
 }
 
 // ReadsWhole is that of the store it wraps.
-func (l *Store) ReadsWhole() bool { return log.ReadsWhole(l.Service) }
+func (l *Store) ReadsWhole() bool { return service_log.ReadsWhole(l.Service) }
 
 func (l *Store) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntry, error) {
 	var entries []*model.LogEntry
@@ -227,17 +227,17 @@ func (l *Store) LogLastLine(ctx context.Context, step *model.Step) (int, error) 
 
 // LogMeta looks at the store it wraps first, as LogLastLine does. The bytes of
 // an object are those of its text: they are the most that it has.
-func (l *Store) LogMeta(ctx context.Context, step *model.Step) (log.Meta, error) {
-	meta, err := log.ReadMeta(ctx, l.Service, step)
+func (l *Store) LogMeta(ctx context.Context, step *model.Step) (service_log.Meta, error) {
+	meta, err := service_log.ReadMeta(ctx, l.Service, step)
 	if err != nil {
-		return log.Meta{}, err
+		return service_log.Meta{}, err
 	}
 	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
 	if err != nil || object == nil {
 		return meta, err
 	}
 	if meta.Lines <= object.LastLine+1 {
-		return log.Meta{Lines: object.LastLine + 1, Bytes: object.RawSize, Time: object.LastTime}, nil
+		return service_log.Meta{Lines: object.LastLine + 1, Bytes: object.RawSize, Time: object.LastTime}, nil
 	}
 	meta.Bytes += object.RawSize
 	return meta, nil
@@ -252,7 +252,7 @@ func (l *Store) LogAppend(ctx context.Context, step *model.Step, entries []*mode
 	}
 	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
 	if err != nil {
-		zlog.Warn().Err(err).Int64("step", step.ID).Msg("cannot tell which lines the sealed log has, all are kept")
+		log.Warn().Err(err).Int64("step", step.ID).Msg("cannot tell which lines the sealed log has, all are kept")
 	}
 	if object != nil {
 		entries = slices.DeleteFunc(slices.Clone(entries), func(e *model.LogEntry) bool { return e.Line <= object.LastLine })
@@ -266,7 +266,7 @@ func (l *Store) LogAppend(ctx context.Context, step *model.Step, entries []*mode
 // LogErase erases the log in the store it wraps, whose lines up to last are in
 // an object. It gives errors.ErrUnsupported if that store cannot do it safely.
 func (l *Store) LogErase(ctx context.Context, step *model.Step, last int) (bool, error) {
-	eraser, ok := l.Service.(log.Eraser)
+	eraser, ok := l.Service.(service_log.Eraser)
 	if !ok {
 		return false, fmt.Errorf("erase a log that is kept elsewhere: %w", errors.ErrUnsupported)
 	}

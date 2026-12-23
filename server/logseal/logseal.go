@@ -233,16 +233,21 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	step.Attempt = p.Attempt
 
 	outcome, err := s.seal(ctx, step, failed)
+	why := err
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
 		return err
 	case unreadable(err):
-		outcome, err = outcomeUnreadable, s.stays(step, err)
+		outcome, err = outcomeUnreadable, nil
 	case errors.Is(err, ErrMismatch) && job.Failures+1 >= maxMismatches:
-		outcome, err = outcomeMismatch, s.stays(step, err)
+		outcome, err = outcomeMismatch, nil
 	default:
 		outcome = outcomeRetry
+	}
+	if why != nil && err == nil {
+		// no failure of the job: it did what it could
+		log.Warn().Err(why).Int64("step", step.ID).Int("attempt", step.Attempt).Msg("logseal: the log is not sealed, it stays in the log store")
 	}
 	if outcome != "" {
 		s.seals.WithLabelValues(outcome).Inc()
@@ -251,12 +256,6 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 		return jobs.NotYet(fmt.Errorf("step %d logged more lines", step.ID))
 	}
 	return err
-}
-
-// stays tells of a log that is not sealed, which is no failure of the job.
-func (s *Sealer) stays(step *model.Step, err error) error {
-	log.Warn().Err(err).Int64("step", step.ID).Int("attempt", step.Attempt).Msg("logseal: the log is not sealed, it stays in the log store")
-	return nil
 }
 
 // unreadable tells of an error that no retry mends: a record of the log is

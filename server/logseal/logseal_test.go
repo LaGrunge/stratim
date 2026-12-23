@@ -35,7 +35,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
-	blob_file "go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
@@ -102,7 +102,7 @@ func newEnv(t *testing.T, kind string) *env {
 func openEnv(t *testing.T, db store.Store, dir, kind string) *env {
 	t.Helper()
 	e := &env{t: t, db: &hookedStore{Store: db}, now: time.Now(), logsDir: filepath.Join(dir, "logs")}
-	blobs, err := blob_file.New(filepath.Join(dir, "blobs"))
+	blobs, err := file.New(filepath.Join(dir, "blobs"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = blobs.Close() })
 	e.blobs = &hookedBlobs{Store: blobs}
@@ -687,7 +687,7 @@ type readerFunc func(p []byte) (int, error)
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
 func BenchmarkSeal(b *testing.B) {
-	blobs, err := blob_file.New(b.TempDir())
+	blobs, err := file.New(b.TempDir())
 	require.NoError(b, err)
 	defer blobs.Close()
 	entries := lines(&model.Step{ID: 1}, 0, 500_000)
