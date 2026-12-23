@@ -67,9 +67,11 @@
     gap: 6px;
     margin-top: 12px;
     align-items: center;
+    flex-wrap: wrap;
   }
   .ppl .chip {
     height: 30px;
+    white-space: nowrap;
     padding: 0 11px 0 9px;
     border-radius: 8px;
     display: flex;

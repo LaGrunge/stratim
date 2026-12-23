@@ -146,8 +146,9 @@ test.describe('the pipeline page', () => {
     await expect.poll(async () => card.getByTestId('cause-lines').locator('> div').count()).toBeGreaterThanOrEqual(14);
     await expect(card.locator('.hit')).toContainText('4196452');
     const box = (await card.boundingBox())!;
-    // the card of U2 was 471 px high for 10 lines
-    expect(box.height).toBeLessThanOrEqual(471);
+    // the card of U2 was 471 px high for 10 lines; the cores of the crash are besides, with a margin of 10
+    const cores = (await card.getByTestId('crash-files').boundingBox())!;
+    expect(box.height - cores.height - 10).toBeLessThanOrEqual(471);
     const h2 = card.locator('.ch');
     expect((await h2.boundingBox())!.height).toBeLessThanOrEqual(24);
     expect(await h2.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px');

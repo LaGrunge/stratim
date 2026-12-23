@@ -20,7 +20,7 @@
 // expects: what is not timed has its place in another file.
 // cspell:ignore goran petk
 import { test, expect, type Page } from '@playwright/test';
-import { GATE_AT_4X, markAt, report } from './budget';
+import { GATE_AT_4X, LIMIT_AT_4X, limitHere, markAt, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 const P4518 = REPO + '/p/4518';
@@ -121,8 +121,9 @@ test('list → pipeline from cache ≤ 100 ms', async ({ page }) => {
   const end2 = await markAt(page, 'pipeline:content');
   const start2 = await markAt(page, 'nav:start');
   report('list-to-pipeline-visited', end2 - start2, 100, 'ms', GATE_AT_4X);
-  expect(end - start).toBeLessThanOrEqual(100);
-  expect(end2 - start2).toBeLessThanOrEqual(100);
+  const limit = await limitHere(page, 100);
+  expect(end - start).toBeLessThanOrEqual(limit);
+  expect(end2 - start2).toBeLessThanOrEqual(limit);
 });
 
 test('a failed step shows its cause ≤ 1 s after its SSE event', async ({ page }) => {
@@ -147,7 +148,7 @@ test('a failed step shows its cause ≤ 1 s after its SSE event', async ({ page 
   await expect(page.getByTestId('first-cause')).toContainText('mcol-5512');
   // the events updated the summary in place: it was read once
   const reads = await page.evaluate(
-    () => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/v2/pipelines/9119')).length,
+    () => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/v2/pipelines/9119')).length,
   );
   expect(reads).toBe(1);
   expect(shown - ev).toBeGreaterThanOrEqual(0);
@@ -382,7 +383,7 @@ test.describe('200 pull requests', () => {
     // of the 190 made up, every tenth was stopped; one more of the ten others
     await expect(page.locator('[data-tab="stopped"] .c')).toHaveText('20');
     report('pulls-filter', median, 100, 'ms', GATE_AT_4X);
-    expect(median).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
+    expect(median).toBeLessThan(await limitHere(page, LIMIT_AT_4X));
   });
 });
 
@@ -452,8 +453,11 @@ test.describe('Team of 25 people with 600 pull requests', () => {
     ] as const) {
       console.log(`  ${name}:`, all.map((t) => t.toFixed(0)).join(', '), 'ms');
       report(name, median(all), 100, 'ms', GATE_AT_4X);
-      expect(median(all)).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
     }
+    // both told before one can fail
+    const limit = await limitHere(page, LIMIT_AT_4X);
+    expect(median(views!)).toBeLessThan(limit);
+    expect(median(opens!)).toBeLessThan(limit);
   });
 });
 
@@ -501,7 +505,7 @@ test.describe('stats', () => {
         }),
     );
     report('stats-cut', took, 100, 'ms', GATE_AT_4X);
-    expect(took).toBeLessThanOrEqual(GATE_AT_4X);
+    expect(took).toBeLessThanOrEqual(await limitHere(page, LIMIT_AT_4X));
   });
 });
 
@@ -533,7 +537,7 @@ test.describe('the map of time', () => {
       await page.waitForTimeout(600);
     });
     console.log(`  gliding: p95 ${back.p95.toFixed(0)} ms, the longest frame ${back.worst.toFixed(0)} ms`);
-    expect(took).toBeLessThanOrEqual(GATE_AT_4X);
+    expect(took).toBeLessThanOrEqual(await limitHere(page, LIMIT_AT_4X));
   });
 });
 

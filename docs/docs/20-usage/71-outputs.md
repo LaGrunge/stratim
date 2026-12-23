@@ -22,7 +22,7 @@ steps:
         keep: 30d
 ```
 
-No image and no plugin is needed, and no credentials of a store: the agent takes the files. They are read over the [API](./95-events-api.md#outputs-of-steps).
+No image and no plugin is needed, and no credentials of a store: the agent takes the files. They are on the [page of the pipeline](#where-they-are) and in the [API](./95-events-api.md#outputs-of-steps).
 
 ## Settings
 
@@ -71,6 +71,20 @@ Nothing is told there of an output that `when` leaves out, nor of files whose se
 The end of a workflow waits for its files for a minute. If they take longer the workflow ends, and the agent sends the rest beside the next one, for an hour at most. What is not sent when the agent stops is not kept, nor is what a blob store that does not answer agents for ten minutes was to have. The output is `failed` then, and tells why.
 
 A restart makes a new pipeline, whose steps have outputs of their own. If only the failed workflows run again, the outputs of the others stay in the pipeline they ran in.
+
+## Where they are
+
+On the page of a pipeline:
+
+- A step with outputs has a tab **Files** beside its log. It has every output with what became of it, and the files of an output once it is opened. A file has a button to download it and one that copies a `curl` command.
+- **Files**, beside the counts of the steps, opens a list of the files of all steps, cores and packages first. It can be searched, and shows only those of failed steps, or only the outputs that could not be kept.
+- A core of a failed step is right at the first cause of the failure. An output is taken for cores if it has `when: failure` and its name, or that of its only file, says so, as `cores` or `core.4711`.
+
+**Get all** at an output of several files gives the commands that download them, with `curl` and `jq`. The commands take your access token from `STRATIM_TOKEN`.
+
+The address of a file can be passed on. Who opens it in a browser and is not logged in is asked to log in, and the download begins then. A program gets the status 401 and needs a token.
+
+If only the failed workflows ran again, the list names the pipelines that have the files of the others.
 
 ## Limits
 

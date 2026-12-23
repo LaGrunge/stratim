@@ -77,7 +77,7 @@ func newOutputsEnv(t *testing.T, kept bool, change ...func(*outputs.Options)) *o
 	require.NoError(t, env.store.AgentCreate(env.orgs))
 	env.workflow, env.step = env.addWorkflow(repo.ID, "step")
 	env.config = &rpc.Workflow{ID: strconv.FormatInt(env.workflow.ID, 10)}
-	config := `{"pipeline": [{"steps": [{"uuid": "step", "outputs": [{"name": "logs"}]}, {"uuid": "other"}]}]}`
+	config := `{"pipeline": [{"steps": [{"uuid": "step", "outputs": [{"name": "logs", "when": "failure"}]}, {"uuid": "other"}]}]}`
 	require.NoError(t, json.Unmarshal([]byte(config), &env.config.Config))
 
 	sched := scheduler_mocks.NewMockScheduler(t)
@@ -237,6 +237,8 @@ func TestOutputsOfAnAgent(t *testing.T) {
 	assert.Empty(t, resp.GetMissing())
 	assert.Equal(t, model.OutputKept, env.output().State)
 	assert.EqualValues(t, len(content), env.output().Size)
+	assert.Equal(t, "a/b.log", env.output().Path)
+	assert.Equal(t, "failure", env.output().When)
 
 	_, err = client.Publish(ctx, &proto.OutputPublishRequest{Step: env.asked(), Outputs: []*proto.OutputResult{{Name: "logs", State: "empty"}}})
 	assert.Equal(t, codes.AlreadyExists, status.Code(err), "told otherwise")

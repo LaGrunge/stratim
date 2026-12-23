@@ -143,6 +143,35 @@ export type LogWindow = Req<Omit<G.LogWindow, 'lines' | 'step_status' | 'stopped
   untrusted: boolean;
 };
 
+/** What became of an output; the API may add new ones. */
+export type OutputState = 'pending' | 'kept' | 'empty' | 'skipped' | 'failed' | 'expired' | (string & {});
+
+/** G.OutputSummary: an output of a step, without its files. */
+export type Output = Req<
+  Omit<G.OutputSummary, 'state' | 'when'>,
+  'step_id' | 'attempt' | 'name' | 'file_count' | 'size'
+> & {
+  state: OutputState;
+  when?: 'always' | 'success' | 'failure' | (string & {});
+  /** not in the API: of an attempt before the one now (model/outputs.ts) */
+  earlier?: boolean;
+};
+
+/** G.TakenOverFiles: the files of a workflow a restart took over, in the pipeline it ran in. */
+export type TakenOver = Req<G.TakenOverFiles, 'workflow' | 'workflow_id' | 'pipeline_number' | 'file_count' | 'size'>;
+
+/** G.OutputsPage: GET /api/v2/pipelines/{pipeline_id}/outputs */
+export interface OutputsPage {
+  outputs: Output[];
+  taken_over?: TakenOver[];
+}
+
+/** G.OutputFile */
+export type OutputFile = Req<G.OutputFile, 'path' | 'size' | 'sha256' | 'mode'>;
+
+/** G.OutputPage: GET /api/v2/steps/{step_id}/outputs/{output} */
+export type OutputPage = Output & { files: OutputFile[]; next?: string };
+
 /** How a test ended; the API may add new ones. */
 export type TestStatus = 'passed' | 'failed' | 'flaky' | 'skipped' | 'disabled' | (string & {});
 
