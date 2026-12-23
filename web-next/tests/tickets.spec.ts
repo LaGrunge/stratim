@@ -24,19 +24,20 @@ const KEY = 'MCOL-5512';
 
 const row = (page: Page, n: number) => page.getByTestId('pull-' + n);
 
-/** Pull request n names that many tickets. */
-async function many(page: Page, n: number, keys: number) {
-  const tickets: Ticket[] = Array.from({ length: keys }, (_, i) => ({
-    key: `MCOL-551${i}`,
-    url: `${JIRA}MCOL-551${i}`,
-  }));
+/** The pull requests, or one of them, name these tickets. */
+async function name(page: Page, keys: readonly string[], n?: number) {
+  const tickets: Ticket[] = keys.map((key) => ({ key, url: JIRA + key }));
   await page.route(/\/api\/v2\/pulls(\?|$)/, async (r) => {
     const response = await r.fetch();
     const list = (await response.json()) as PullList;
-    for (const p of list.items) if (p.number === n) p.tickets = tickets;
+    for (const p of list.items) if (n === undefined || p.number === n) p.tickets = tickets;
     await r.fulfill({ response, json: list });
   });
 }
+const FIVE = ['MCOL-5510', 'MCOL-5511', 'MCOL-5512', 'MCOL-5513', 'MCOL-5514'];
+const TWO = ['MCOL-5512', 'MDEV-34567'];
+/** as long as a key may be */
+const LONGEST = ['ENTERPRISE-1234567', 'PLATFORM42-7654321', 'MCOL-5512'];
 
 test.beforeEach(async ({ page, context }) => {
   await page.request.post('/__fixture/reset');
@@ -132,12 +133,84 @@ test('over an open step the key is a word of the title again', async ({ page }) 
 });
 
 test('a row tells two of many', async ({ page }) => {
-  await many(page, 3312, 5);
+  await name(page, FIVE, 3312);
   await page.goto('/pulls');
   const tickets = row(page, 3312).locator('.tks');
   await expect(tickets.getByRole('link')).toHaveText(['MCOL-5510', 'MCOL-5511']);
   await expect(tickets.getByText('+3')).toHaveAttribute('title', 'MCOL-5512\nMCOL-5513\nMCOL-5514');
   await expect(row(page, 3312).locator('.tt'), 'its key is not among them').toHaveText(/^Fix join/);
+});
+
+for (const [what, keys] of [
+  ['two', TWO],
+  ['the longest', LONGEST],
+] as const)
+  test(`a title keeps its place beside ${what} tickets, however wide the window`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await name(page, keys);
+    await page.request.post('/__fixture/team?mode=mixed');
+    for (const at of ['/', '/pulls', '/team']) {
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await page.goto(at);
+      if (at === '/team') await page.locator('.it[data-person="lagrunge"] .xp').click();
+      await expect(page.locator('.tks').first()).toBeVisible();
+      for (const width of [1600, 1440, 1366, 1280, 1180, 1100, 1000, 900, 768, 700, 600, 430, 390, 360]) {
+        await page.setViewportSize({ width, height: 1000 });
+        const rows = await page.locator('.tks + .tt').evaluateAll((titles) =>
+          titles
+            .filter((t) => t.checkVisibility())
+            .map((t) => {
+              const [line, tickets] = [t.parentElement!, t.previousElementSibling!];
+              const [a, k, b] = [line, tickets, t].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+              const range = document.createRange();
+              range.selectNodeContents(t);
+              const row = t.closest('[role=listitem]')!;
+              const later = t.nextElementSibling?.getBoundingClientRect();
+              return {
+                title: t.textContent,
+                width: Math.round(b.width),
+                // one that is short needs less
+                least: Math.min(200, Math.floor(a.width), Math.floor(range.getBoundingClientRect().width)),
+                keys: [...tickets.children].filter((e) => e.checkVisibility()).length,
+                alone: !!later && later.top >= b.bottom - 1,
+                out: Math.max(k.right, b.right, later?.right ?? 0) > a.right + 1,
+                // of what follows the line in the row, nothing is under it
+                over:
+                  row.getBoundingClientRect().bottom <
+                  Math.max(k.bottom, b.bottom - parseFloat(getComputedStyle(t).borderBottomWidth)),
+              };
+            }),
+        );
+        expect(rows.length, `${at} ${width}`).toBeGreaterThan(1);
+        for (const r of rows) {
+          const tell = `${at} ${width}: ${JSON.stringify(r)}`;
+          expect(r.width, tell).toBeGreaterThanOrEqual(r.least);
+          expect(r.least, tell).toBeGreaterThan(40);
+          expect(r.keys, tell).toBeGreaterThan(1);
+          expect(r.out || r.over || r.alone, tell).toBe(false);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${at} ${width}`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+test('on Team the link of a row tells what to do, of which and since when', async ({ page }) => {
+  await page.request.post('/__fixture/team?mode=mixed');
+  await page.goto('/team');
+  await page.locator('.it[data-person="lagrunge"] .xp').click();
+  for (const of of ['.dt .ln:not(.w)', '.lc']) {
+    const line = page.locator(of).first();
+    await expect(line).toHaveRole('listitem');
+    const said = [
+      await line.locator('.vb').innerText(),
+      await line.locator('.id').innerText(),
+      await line.locator('.age').innerText(),
+    ];
+    for (const words of said)
+      await expect(line.locator('.tt')).toHaveAccessibleDescription(new RegExp(words.trim().replace(/\s+/g, '\\s*')));
+  }
 });
 
 for (const width of [1920, 1180, 390, 360])
@@ -146,7 +219,7 @@ for (const width of [1920, 1180, 390, 360])
     test.use({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
 
     test('the tickets are whole and handy', async ({ page }) => {
-      await many(page, 3312, 5);
+      await name(page, FIVE, 3312);
       for (const at of ['/', '/pulls', PULL, RUN, '/team']) {
         // the lists of Team are its own
         if (at === '/team') await page.request.post('/__fixture/team?mode=mixed');

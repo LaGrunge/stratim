@@ -33,30 +33,50 @@ export function Title({ p }: { p: Titled }) {
   );
 }
 
-export function Tickets({ of = [], most }: { of: Ticket[] | undefined; most?: number }) {
+const Key = ({ t, cls }: { t: Ticket; cls?: string }) => (
+  <a className={cls} href={t.url} target="_blank" rel="noopener noreferrer">
+    {t.key}
+  </a>
+);
+
+export function Tickets({ of = [] }: { of: Ticket[] | undefined }) {
   if (!of.length) return null;
-  const rest = most ? of.slice(most) : [];
   return (
     <span className="tks">
-      {of.slice(0, most).map((t) => (
-        <a key={t.key} href={t.url} target="_blank" rel="noopener noreferrer">
-          {t.key}
-        </a>
+      {of.map((t) => (
+        <Key key={t.key} t={t} />
       ))}
-      {rest.length > 0 && <span title={rest.map((t) => t.key).join('\n')}>+{rest.length}</span>}
     </span>
   );
 }
 
-/** As many tickets as a row tells; the page of its pull request tells them all. */
-const IN_ROW = 2;
+const Rest = ({ of, cls }: { of: Ticket[]; cls: string }) =>
+  of.length > 0 && (
+    <span className={cls} title={of.map((t) => t.key).join('\n')}>
+      +{of.length}
+    </span>
+  );
 
-/** The title of a row, the link that the row is (openRow). */
-export function PullTitle({ p, to, id }: { p: PullView; to: LinkProps; id?: string }) {
+/** Two tickets of a row, one where it is narrow, and how many more: the page of its pull request tells them all. */
+function RowTickets({ of }: { of: Ticket[] }) {
+  const [first, second] = of;
+  if (!first) return null;
+  return (
+    <span className="tks">
+      <Key t={first} />
+      {second && <Key t={second} cls="wide" />}
+      <Rest of={of.slice(2)} cls="wide" />
+      <Rest of={of.slice(1)} cls="slim" />
+    </span>
+  );
+}
+
+/** The title of a row, the link that the row is (openRow); by: what tells more of it, by id. */
+export function PullTitle({ p, to, id, by }: { p: PullView; to: LinkProps; id?: string; by?: string }) {
   return (
     <>
-      <Tickets of={p.tickets} most={IN_ROW} />
-      <Link {...to} className="tt ph-clamp" id={id} title={p.title}>
+      <RowTickets of={p.tickets ?? []} />
+      <Link {...to} className="tt ph-clamp" id={id} title={p.title} aria-describedby={by}>
         <Title p={p} />
       </Link>
     </>

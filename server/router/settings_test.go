@@ -195,7 +195,13 @@ func TestTrackersAPI(t *testing.T) {
 		return true
 	}, nil)
 	require.NoError(t, err)
+	// of this one only its pipeline is known
+	require.NoError(t, env.store.CreatePipeline(&model.Pipeline{
+		RepoID: env.mine.ID, Number: 3, Status: model.StatusSuccess, Event: model.EventPull, PullRequest: "7", Commit: "e",
+		Title: "ABC-12 Sort", Branch: "main", Refspec: "feat/sort:main",
+	}))
 	places := []string{
+		"/api/v2/pulls/owner/mine/7",
 		fmt.Sprintf("/api/v2/pipelines/%d", p.ID), fmt.Sprintf("/api/v2/pipelines?repo=%d&number=2", env.mine.ID), "/api/v2/pulls/owner/mine/5",
 	}
 	for _, path := range places {
@@ -233,6 +239,11 @@ func TestTrackersAPI(t *testing.T) {
 	}
 	text, _ = env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)
 	assert.Contains(t, text, "\ntrackers ABC: off · set by the repo")
+
+	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK)
+	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":null}}`, http.StatusOK), `"trackers":{"ABC":{"value":{"off":true},`+from+`}}`, "off is no tracker to inherit")
+	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK), `"own":{"off":true}}}`)
+	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":`+tracker+`}}`, http.StatusOK)
 
 	many := make(map[string]any)
 	for i := range model.MaxTrackers {

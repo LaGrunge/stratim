@@ -14,6 +14,7 @@
 
 // The pull requests that wait too long, the longest first: what each waits
 // for, and who can move it.
+import { useId } from 'react';
 import { useMore } from '../../lib/focus';
 import { keepPlaces } from '../../lib/model/places';
 import type { LongWait } from '../../lib/model/team';
@@ -45,7 +46,7 @@ export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; he
           </button>
         )}
       </div>
-      <div className="lg" ref={box}>
+      <div className="lg" role="list" ref={box}>
         {(all ? keys : keys.slice(0, shown)).map((k) => {
           const w = last.get(k)!;
           return <Long key={k} w={w} gone={!now.has(k)} />;
@@ -57,9 +58,10 @@ export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; he
 
 function Long({ w, gone }: { w: LongWait; gone: boolean }) {
   const { p, who } = w;
+  const at = useId();
   return (
-    <div className={'lc' + (gone ? ' gone' : '')} onClick={openRow}>
-      <span className="h">
+    <div role="listitem" className={'lc' + (gone ? ' gone' : '')} onClick={openRow}>
+      <span className="h" id={at + 'h'}>
         {gone ? <span className="age">moved</span> : <Age since={w.since} long />}
         <span className={'vb mv-' + w.tone}>
           <i className="sq" />
@@ -70,9 +72,9 @@ function Long({ w, gone }: { w: LongWait; gone: boolean }) {
         </span>
       </span>
       <span className="a">
-        <PullTitle p={p} to={pullLink(p.repo, p.number)} />
+        <PullTitle p={p} to={pullLink(p.repo, p.number)} by={`${at}h ${at}f`} />
       </span>
-      <span className="f">
+      <span className="f" id={at + 'f'}>
         {typeof who === 'string' ? (
           WHO[who]
         ) : (

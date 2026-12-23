@@ -140,6 +140,10 @@ const (
 	SettingTrackers = "trackers"
 )
 
+// maxStoredSettings are the most bytes of the settings of a level: what a TEXT
+// column holds in every database.
+const maxStoredSettings = 1<<16 - 1
+
 // SettingError is what is wrong with a change of the settings.
 type SettingError struct{ err error }
 
@@ -351,6 +355,9 @@ func (p SettingsPatch) Apply(stored string) (string, error) {
 		return "", nil
 	}
 	next, err := json.Marshal(values)
+	if len(next) > maxStoredSettings {
+		return "", &SettingError{fmt.Errorf("the settings would take %d bytes, want %d bytes at most", len(next), maxStoredSettings)}
+	}
 	return string(next), err
 }
 

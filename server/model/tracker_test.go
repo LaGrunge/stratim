@@ -56,7 +56,13 @@ func TestTickets(t *testing.T) {
 		{"XABC-12 ABCD-12 ABC-12x ABC-12é éABC-12", "", ""},
 		{"ABC-12345678 ABC-0 ABC-012 ABC- ABC-x -12", "", ""},
 		{"ABC-1234567", "", "ABC-1234567"},
-		{"ABC-12-34 X-ABC-13", "", "ABC-12 ABC-13"},
+		{"X-ABC-13", "", "ABC-13"},
+		// a date, a version, the key of another list
+		{"ABC-12-34 ABC-2026-12-23 ABC-5.1.2 ABC-5.1", "", ""},
+		{"Sort", "fix-2026-12-23", ""},
+		{"Sort", "npm/fix-5.1.2", ""},
+		{"ABC-12.", "fix-2-sort", "ABC-12 FIX-2"},
+		{"ABC-12-", "fix-3.x", "ABC-12 FIX-3"},
 		{"", "", ""},
 	} {
 		var keys []string
@@ -161,6 +167,18 @@ func TestTrackersMerge(t *testing.T) {
 	require.ErrorAs(t, err, &refused)
 	assert.EqualError(t, refused, "trackers: want 50 at most")
 	apply(full, `{"P1":null,"ABC":{"off":true}}`)
+
+	// each within its limit, and all of them more than is stored of a level
+	for prefix := range many {
+		many[prefix] = Tracker{URL: "https://a.b/{key}" + strings.Repeat("&", maxTrackerURL-len("https://a.b/{key}"))}
+	}
+	change, err = json.Marshal(many)
+	require.NoError(t, err)
+	long := SettingsPatch{SettingTrackers: change}
+	require.NoError(t, long.Validate())
+	_, err = long.Apply("")
+	require.ErrorAs(t, err, &refused)
+	assert.ErrorContains(t, refused, "65535 bytes at most")
 }
 
 // TestTrackersRead: one that cannot be read does not take the others with it.

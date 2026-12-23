@@ -220,7 +220,8 @@ func MayNameTicket(text string) bool {
 }
 
 // ticketsIn are what looks like the key of a ticket in the text, by prefix, as it
-// is written, and number: a word, a dash and a number that ends there.
+// is written, and number: a word, a dash and a number that ends there. A date, a
+// version and the like go on with more digits: they name no ticket.
 func ticketsIn(text string) iter.Seq2[string, string] {
 	return func(yield func(prefix, number string) bool) {
 		for i := range len(text) {
@@ -241,7 +242,7 @@ func ticketsIn(text string) iter.Seq2[string, string] {
 			}
 			before, _ := utf8.DecodeLastRuneInString(text[:start])
 			after, _ := utf8.DecodeRuneInString(text[end:])
-			if unicode.IsLetter(before) || unicode.IsLetter(after) {
+			if unicode.IsLetter(before) || unicode.IsLetter(after) || goesOn(text[end:]) {
 				continue
 			}
 			if !yield(prefix, number) {
@@ -249,6 +250,10 @@ func ticketsIn(text string) iter.Seq2[string, string] {
 			}
 		}
 	}
+}
+
+func goesOn(rest string) bool {
+	return len(rest) > 1 && (rest[0] == '-' || rest[0] == '.') && isDigit(rest[1])
 }
 
 func isWordByte(b byte) bool { return isCapital(b) || isDigit(b) || b >= 'a' && b <= 'z' }

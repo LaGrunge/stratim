@@ -102,10 +102,10 @@ export function Name({ login }: { login: string }) {
 }
 
 /** How long it waits; one that waits too long is marked. */
-export function Age({ since, long }: { since: string | undefined; long: boolean }) {
+export function Age({ since, long, id }: { since: string | undefined; long: boolean; id?: string }) {
   const { now } = useTold();
   return (
-    <span className={'age' + (long ? ' long' : '')} title={long ? 'waits too long' : undefined}>
+    <span id={id} className={'age' + (long ? ' long' : '')} title={long ? 'waits too long' : undefined}>
       {shortAge(since, now)}
     </span>
   );

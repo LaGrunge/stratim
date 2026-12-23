@@ -65,7 +65,7 @@ woodpecker-cli repo settings set acme/engine 'trackers:={"DOC": null}'          
 
 `{key}` stands for the whole key, `ABC-12`, and `{number}` for its number, `12`; the address is an `http` or `https` one of at most 512 characters, with one of them after the host. A prefix is of 2 to 10 capitals and digits, a capital first, and there are 50 at most in one place. Trackers are changed one by one: those not named in a change stay.
 
-In a title a key counts in capitals only, as `fix-2` in a sentence is not a ticket; in the name of a branch in any case, as in `feat/abc-12-sort`. It has to stand alone: `XABC-12` names no ticket of `ABC`. Only links are made: the tracker is asked nothing, nor is it known whether there is such a ticket.
+In a title a key counts in capitals only, as `fix-2` in a sentence is not a ticket; in the name of a branch in any case, as in `feat/abc-12-sort`. It has to stand alone: `XABC-12` names no ticket of `ABC`, nor does what goes on with more digits, as a date or a version: `fix-2026-12-23`, `fix-5.1.2`. Only links are made: the tracker is asked nothing, nor is it known whether there is such a ticket.
 
 ## Trusted
 
