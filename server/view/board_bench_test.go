@@ -18,6 +18,7 @@ package view
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -202,4 +203,85 @@ func BenchmarkBoardKept(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// BenchmarkHeads: the default branch and 3 crons of each of 20 repos, all broken,
+// with 60 runs each, as /heads answers them: kept by the board, and read anew.
+func BenchmarkHeads(b *testing.B) {
+	st := benchStore(b)
+	user := &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1"}
+	require.NoError(b, st.CreateUser(user))
+	now := time.Now().Unix()
+	crons := []string{"asan", "nightly", "soak"}
+	for r := range MaxRepos {
+		name := fmt.Sprintf("r%d", r)
+		repo := &model.Repo{
+			UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "me", Name: name, FullName: "me/" + name,
+			IsActive: true, Visibility: model.VisibilityPrivate, Branch: "main",
+		}
+		require.NoError(b, st.CreateRepo(repo))
+		require.NoError(b, st.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: now}))
+		for _, cron := range crons {
+			require.NoError(b, st.CronCreate(&model.Cron{RepoID: repo.ID, Name: cron, Schedule: "@daily", Enabled: true}))
+		}
+		for n := range 60 {
+			for _, cron := range append([]string{""}, crons...) {
+				p := &model.Pipeline{
+					RepoID: repo.ID, Event: model.EventPush, Branch: "main", Commit: fmt.Sprintf("%040x", n), Author: "anna", Sender: "anna",
+					Status: model.StatusFailure, Message: "A change of the optimizer (#7)", Cron: cron, Created: now, Started: now, Finished: now,
+				}
+				if cron != "" {
+					p.Event = model.EventCron
+				}
+				if n == 30 {
+					p.Status = model.StatusSuccess
+				}
+				require.NoError(b, st.CreatePipeline(p))
+				w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "test", State: p.Status}
+				for s := range 10 {
+					w.Children = append(w.Children, &model.Step{UUID: fmt.Sprintf("%d-%d", p.ID, s), PipelineID: p.ID, PID: s + 2, PPID: 1, Name: fmt.Sprint("s", s), State: p.Status, Failure: model.FailureFail})
+				}
+				require.NoError(b, st.WorkflowsCreate([]*model.Workflow{w}))
+			}
+		}
+		_, err := st.PullMainJudge(repo)
+		require.NoError(b, err)
+	}
+	hub := events.NewHub(events.Options{})
+	board := NewBoard(hub, st)
+	board.Start(b.Context())
+	s := &Service{Hub: hub, Board: board, Durations: summary.NewDurations(0)}
+	for _, anew := range []bool{false, true} {
+		b.Run(map[bool]string{false: "kept", true: "anew"}[anew], func(b *testing.B) {
+			var took []time.Duration
+			for b.Loop() {
+				if anew {
+					board.mu.Lock()
+					clear(board.repos)
+					board.mu.Unlock()
+				}
+				start := time.Now()
+				list, err := s.Heads(NewAccess(st, Principal{User: user}), nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := json.Marshal(list); err != nil || list.ETag() == "" {
+					b.Fatal(err)
+				}
+				took = append(took, time.Since(start))
+				if len(list.Items) != 4*MaxRepos || list.Items[0].Break == nil {
+					b.Fatalf("%d rows", len(list.Items))
+				}
+			}
+			slices.Sort(took)
+			b.ReportMetric(float64(took[len(took)*95/100].Microseconds())/1000, "p95-ms")
+		})
+	}
+	b.Run("judge", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := st.PullMainJudge(&model.Repo{ID: 1, ForgeRemoteID: "r0", Branch: "main"}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

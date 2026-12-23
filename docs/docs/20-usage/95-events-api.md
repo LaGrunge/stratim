@@ -503,6 +503,7 @@ Each is told once, by login, however many of the repositories they took part in;
       "state": "red",
       "red_since": { "id": 790, "number": 4510, "finished_at": "2026-11-30T18:01:00Z" },
       "last_green": { "id": 788, "number": 4508, "finished_at": "2026-11-30T16:40:00Z" },
+      "commit": { "sha": "9f3c2ab…", "author": "octocat", "title": "Sort the parts (#77)", "url": "https://…" },
       "runs": [
         {
           "id": 812,
@@ -514,13 +515,43 @@ Each is told once, by login, however many of the repositories they took part in;
           "cause_title": "…"
         }
       ],
-      "failed_steps": []
+      "failed_steps": [],
+      "failed_steps_total": 0,
+      "break": {
+        "owner": "octocat",
+        "confirmed": true,
+        "red_since": { "id": 790, "number": 4510, "finished_at": "2026-11-30T18:01:00Z", "commit": "77aa01c…", "commit_url": "https://…" },
+        "last_green": { "id": 788, "number": 4508, "finished_at": "2026-11-30T16:40:00Z", "commit": "51be9d0…", "commit_url": "https://…" },
+        "suspects": [
+          {
+            "pipeline_id": 790,
+            "number": 4510,
+            "commit": "77aa01c…",
+            "commit_url": "https://…",
+            "author": "octocat",
+            "title": "Join by hash (#75)",
+            "pull_request": 75,
+            "created_at": "2026-11-30T17:20:00Z"
+          }
+        ],
+        "suspects_total": 1,
+        "compare_url": "https://…"
+      }
     }
   ]
 }
 ```
 
-The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
+
+A red row has a `break`, judged as a run of it ends and kept: the forge is not asked, nor a log read. The default branch and every cron have their own, several crons of one branch too.
+
+- `red_since` is the first of the runs in a row up to the last red one that failed one of the same steps. It is later than the row's when the row was red of something else before.
+- `confirmed` tells that there are two such runs at least: a single red run may be a flake. Everything else is told from the first one on. A cron that runs once a night need not wait for the next night: a restart of its failed workflows that fails the same confirms it, one that passes ends it.
+- `owner` is who is to repair it: who pushed last of those whose run is red, of a cron who pushed last to its branch. Who restarted a run is not, nor is a bot; with only bots it is empty.
+- `suspects` are the pushes to the branch after the commit of `last_green` up to that of `red_since`, the newest first, 20 at most of the `suspects_total`, whatever became of their own runs. `pull_request` is the one the message of the commit names. There are none when both ran the same commit, nor while no green run is known (`last_green` is `null`). A push that made no pipeline is not among them; `compare_url`, the page of the forge with all that changed, has it. Only GitHub has one so far.
+
+A cron that is disabled, deleted or named otherwise is not broken any more, nor is a branch that is not the default one any more. `break` is `null` on a red row for a few seconds at most after one is made.
 
 The three answers have an `ETag`, which `synced_at` and `reviews_read_at` alone do not change, and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
 

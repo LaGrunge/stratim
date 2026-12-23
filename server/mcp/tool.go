@@ -56,6 +56,9 @@ type Backend interface {
 	FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error)
 	// Pulls are the open pull requests of repos, with whose move it is.
 	Pulls(q view.PullQuery) (*view.PullList, error)
+	// Heads are the default branches and the crons of repos, the user's when none
+	// is named, with how the red ones are broken.
+	Heads(repos []string) (*view.HeadList, error)
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
 	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)

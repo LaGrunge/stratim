@@ -772,6 +772,56 @@ func TestHeadsV2(t *testing.T) {
 	require.Len(t, cron.Runs, 1)
 	assert.Equal(t, nightly.ID, cron.Runs[0].ID)
 	assert.Equal(t, []view.StepView{}, cron.FailedSteps)
+	assert.Equal(t, &view.HeadCommit{SHA: "a4", Author: branch.Commit.Author, Title: "push a4"}, branch.Commit)
+	assert.Nil(t, branch.Break, "not judged yet")
+}
+
+// TestHeadsV2Break: the red rows tell how they are broken, the default branch and
+// each cron on its own, until they are green.
+func TestHeadsV2Break(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	run := func(event model.WebhookEvent, commit, by string, status model.StatusValue) *model.Pipeline {
+		p := model.Pipeline{Event: event, Branch: "main", Commit: commit, Status: status, Message: "Fix " + commit + " (#7)", Author: by, Sender: by}
+		if event == model.EventCron {
+			p.Cron, p.Message = "nightly", ""
+		}
+		return env.makePipeline(t, env.mine, p, wf{"build", status})
+	}
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}))
+	run(model.EventPush, "a1", "anna", ok)
+	green := run(model.EventCron, "a1", "", ok)
+	run(model.EventPush, "a2", "bert", ok)
+	red := run(model.EventCron, "a2", "", fail)
+	heads := func() (nightly, main view.HeadView) {
+		_, err := env.store.PullMainJudge(env.mine)
+		require.NoError(t, err)
+		list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
+		require.Len(t, list.Items, 2)
+		if list.Items[0].Kind == view.HeadBranch {
+			return list.Items[1], list.Items[0]
+		}
+		return list.Items[0], list.Items[1]
+	}
+	nightly, main := heads()
+	assert.Nil(t, main.Break)
+	require.NotNil(t, nightly.Break)
+	b := nightly.Break
+	assert.Equal(t, []any{"bert", false, red.ID, green.ID, int64(1)}, []any{b.Owner, b.Confirmed, b.RedSince.ID, b.LastGreen.ID, b.SuspectsTotal})
+	require.Len(t, b.Suspects, 1)
+	assert.Equal(t, []any{"a2", "bert", "Fix a2 (#7)", int64(7)}, []any{b.Suspects[0].Commit, b.Suspects[0].Author, b.Suspects[0].Title, b.Suspects[0].PullRequest})
+
+	run(model.EventPush, "a3", "carl", fail)
+	run(model.EventPush, "a4", "dora", fail)
+	nightly, main = heads()
+	assert.Equal(t, "dora", nightly.Break.Owner)
+	assert.Equal(t, []any{"dora", true}, []any{main.Break.Owner, main.Break.Confirmed})
+
+	run(model.EventCron, "a4", "", ok)
+	nightly, _ = heads()
+	assert.Nil(t, nightly.Break)
 }
 
 // A cron's schedule and next run are told to those who may push, as its

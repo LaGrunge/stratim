@@ -46,6 +46,8 @@ relative, log text after `|`.
    that is known of one, to fix it. A step not listed may flake still: the first lines tell how much was compared.
    **Whose move is a pull request?** `ci_pulls` lists the open ones of a repo, or of the 20 most recently active, the longest waiting first, with what each waits
    for, who has the move and the reviews owed; `person=<login>` those one person has to do with, `pr=N` one.
+   **Is main red, or a nightly run?** `ci_main` tells it of the default branch and of each cron: since which run, who
+   repairs it, the failed steps and the pushes that may have broken it. `not confirmed` is a single red run.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
    the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once:
    do not wait for the others to end, they run on and count in the new pipeline. From then on wait for the pipeline

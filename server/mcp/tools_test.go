@@ -850,6 +850,50 @@ func TestPulls(t *testing.T) {
 	assert.Contains(t, h.ok("ci_pulls", nil), "not listed, waiting for less: 2")
 }
 
+// Whether main and the crons are red, since when, for whom and why perhaps, in
+// one call.
+func TestMainRed(t *testing.T) {
+	h := newHarness(t)
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	suspect := func(number int64, by, title string, pr int64) view.BreakSuspect {
+		return view.BreakSuspect{Number: number, Commit: fmt.Sprintf("%012d", number), Author: by, Title: title, PullRequest: pr}
+	}
+	repo := "lagrunge/stratim"
+	since := &view.PipelineRef{Number: 1205}
+	main := view.HeadView{
+		Repo: repo, Kind: view.HeadBranch, Name: "main", State: view.HeadRunning, RedSince: since,
+		FailedSteps: []view.StepView{{ID: 9912, Workflow: "test", Name: "unit"}, {ID: 9913, Workflow: "test", Name: "e2e\nx"}}, FailedStepsTotal: 9,
+		Break: &view.HeadBreak{
+			Owner: "anna", Confirmed: true, RedSince: &view.BreakRun{Number: 1205, Commit: "bbbbbbbbbbbb", FinishedAt: at(3 * time.Hour)},
+			LastGreen: &view.BreakRun{Number: 1201, Commit: "aaaaaaaaaaaa", FinishedAt: at(5 * time.Hour)},
+			Suspects:  []view.BreakSuspect{suspect(1205, "anna", "Fix the\njoin (#77)", 77), suspect(1203, "", "Sort", 0)}, SuspectsTotal: 24,
+			CompareURL: "https://forge.example.test/compare/a...b",
+		},
+	}
+	nightly := view.HeadView{Repo: repo, Kind: view.HeadCron, Name: "nightly", State: view.HeadRed, RedSince: since, Break: &view.HeadBreak{
+		RedSince: &view.BreakRun{Number: 1206, Commit: "a", FinishedAt: at(time.Hour)}, LastGreen: &view.BreakRun{Number: 1100, Commit: "a", FinishedAt: at(25 * time.Hour)},
+	}}
+	soak := view.HeadView{Repo: repo, Kind: view.HeadCron, Name: "soak", State: view.HeadRed, RedSince: since, Break: &view.HeadBreak{
+		Owner: "bert", RedSince: &view.BreakRun{Number: 1000, FinishedAt: at(time.Hour)},
+	}}
+	h.backend.heads = &view.HeadList{Items: []view.HeadView{
+		main, nightly, soak, {Repo: repo, Kind: view.HeadCron, Name: "new", State: view.HeadRed, RedSince: since},
+		{Repo: repo, Kind: view.HeadCron, Name: "fine", State: view.HeadGreen, Runs: []view.RunCell{{Number: 1, Status: "failure"}, {Number: 2, Status: "success"}}},
+		{Repo: repo, Kind: view.HeadCron, Name: "never", State: view.HeadNone},
+	}}
+	golden(t, "main", h.ok("ci_main", map[string]any{"repo": repo}), 400)
+	assert.Equal(t, []string{repo}, h.backend.headsOf)
+	assert.Contains(t, h.ok("ci_main", nil), "your repos, the 20 most recently active at most")
+	assert.Empty(t, h.backend.headsOf)
+	h.defaults = Defaults{Repo: repo}
+	h.ok("ci_main", nil)
+	assert.Equal(t, []string{repo}, h.backend.headsOf)
+	h.backend.heads = &view.HeadList{}
+	assert.Contains(t, h.ok("ci_main", nil), "no default branch")
+	_, isError := h.call("ci_main", map[string]any{"branch": "x"})
+	assert.True(t, isError)
+}
+
 // The calls a brief names are of tools there are, with arguments they take.
 func TestFlakyBriefTools(t *testing.T) {
 	h := newHarness(t)
