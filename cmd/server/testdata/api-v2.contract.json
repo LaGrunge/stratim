@@ -5499,6 +5499,9 @@
         "ignored": {
           "type": "boolean"
         },
+        "image_digest": {
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
