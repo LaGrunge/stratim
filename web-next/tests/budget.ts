@@ -25,6 +25,45 @@ import type { Page } from '@playwright/test';
  */
 export const GATE_AT_4X = 130;
 
+/** The limit of the page tests for them, a third above what the pages take; for limitHere. */
+export const LIMIT_AT_4X = 150;
+
+/** What work() takes with the CPU 4× slower where the limits were set, in ms. */
+const WORK_AT_4X = 11;
+
+/**
+ * A limit of a time with the CPU 4× slower, for the machine the test runs on
+ * now: longer by as much as a fixed piece of work takes longer here than where
+ * the limits were set, never shorter. A CI agent that is slow or busy is no
+ * slower page; what grows in the page is still seen. The perf workflow, which
+ * has a machine to itself, compares with main without this.
+ */
+export async function limitHere(page: Page, limit: number): Promise<number> {
+  const took = await page.evaluate(() => {
+    const work = () => {
+      const start = performance.now();
+      const rows = Array.from({ length: 6000 }, (_, i) => ({
+        id: (i * 7919) % 6007,
+        name: `row ${i}`,
+        tags: [i, i + 1],
+      }));
+      const read = JSON.parse(JSON.stringify(rows)) as typeof rows;
+      read.sort((x, y) => x.id - y.id);
+      const box = document.createElement('div');
+      for (const r of read.slice(0, 600))
+        box.append(Object.assign(document.createElement('p'), { textContent: r.name }));
+      return performance.now() - start;
+    };
+    work(); // not yet compiled
+    return Array.from({ length: 7 }, work).sort((x, y) => x - y)[3]!;
+  });
+  const slower = Math.max(1, took / WORK_AT_4X);
+  console.log(
+    `  this machine: ${took.toFixed(1)} ms of work, ${slower.toFixed(2)}× the time where the limits were set`,
+  );
+  return limit * slower;
+}
+
 /**
  * Tells a measure. limit is its budget; gate the most the perf workflow
  * lets its median be (the least, for fps), the limit unless told.

@@ -17,7 +17,7 @@
 // strips, and the keyboard between them and the pipeline page.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { LONG_NAME, textRight } from './text';
-import { GATE_AT_4X, report } from './budget';
+import { GATE_AT_4X, LIMIT_AT_4X, limitHere, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 
@@ -82,7 +82,7 @@ test.describe('Actions', () => {
     report('actions-from-snapshot-requests-before-content', 0, 0, '');
     expect(plain.median).toBeLessThan(100);
     // 4× slower: about the budget (parse and paint of a full-HD page); not to grow past it by much
-    expect(slow.median).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
+    expect(slow.median).toBeLessThan(await limitHere(page, LIMIT_AT_4X));
     await expect(page.getByTestId('pull-3312')).toBeVisible();
     // and the server is asked behind it
     await page.waitForFunction(() =>
