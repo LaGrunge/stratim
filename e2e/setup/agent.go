@@ -19,6 +19,7 @@ package setup
 import (
 	"context"
 	"maps"
+	"math"
 	"testing"
 	"time"
 
@@ -27,9 +28,11 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"go.woodpecker-ci.org/woodpecker/v3/agent"
+	"go.woodpecker-ci.org/woodpecker/v3/agent/outputs"
 	agent_rpc "go.woodpecker-ci.org/woodpecker/v3/agent/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/dummy"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -86,6 +89,15 @@ type agentConfig struct {
 
 	// namesNoAttempt is an agent of the version before. See NamingNoAttempt.
 	namesNoAttempt bool
+
+	// noOutputs is an agent of the version before. See KeepingNoOutputs.
+	noOutputs bool
+}
+
+// KeepingNoOutputs makes the agent one of the version before outputs: it
+// neither tells that it keeps them nor does.
+func KeepingNoOutputs() AgentOption {
+	return func(c *agentConfig) { c.noOutputs = true }
 }
 
 // NamingNoAttempt makes the agent one of the version before attempts: it
@@ -222,6 +234,10 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		agentToken = agent.Token
 	}
 
+	capabilities := []string{rpc.CapabilityOutputs}
+	if cfg.noOutputs {
+		capabilities = nil
+	}
 	agentConn, err := agent_rpc.Dial(agentCtx, agent_rpc.DialConfig{
 		ServerAddr:       grpcAddr,
 		AgentToken:       agentToken,
@@ -230,6 +246,7 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		KeepaliveTime:    defaultTimeout,
 		KeepaliveTimeout: shortTimeout,
 		AuthRefreshEvery: agentAuthRefreshEvery,
+		Capabilities:     capabilities,
 	})
 	if err != nil {
 		t.Fatalf("StartAgent(%s): dial gRPC: %v", cfg.hostname, err)
@@ -294,10 +311,14 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	if cfg.namesNoAttempt {
 		peer = noAttempts{client}
 	}
+	var keeper *outputs.Keeper
+	if !cfg.noOutputs {
+		keeper = outputs.New(agentCtx, agentConn.MainConn, backend, snapshot.NewDisk(t.TempDir(), math.MaxInt64/2)) //nolint:mnd
+	}
 	for i := range cfg.capacity {
 		go func(slot int) {
 			runner := agent.NewRunner(peer, filter, cfg.hostname, env.AgentID, counter, backend).
-				WithTimeoutUnit(cfg.timeoutUnit)
+				WithTimeoutUnit(cfg.timeoutUnit).WithOutputs(keeper)
 			log.Debug().Int("slot", slot).Str("hostname", cfg.hostname).Msg("test agent: runner started")
 			for {
 				if agentCtx.Err() != nil {
