@@ -21,7 +21,7 @@ import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
 import { pullLink } from '../../lib/links';
-import { human, KIND_WORD, splitTicket } from '../../lib/model/pipeline';
+import { human, KIND_WORD, splitTicket } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { etaLeft, MAX_LISTED_CHECKS, SORT_META, STATE_META, type PullItem } from '../../lib/model/pullList';
 import { type PullSort } from '../../lib/model/pullsSearch';

@@ -13,9 +13,10 @@
 // limitations under the License.
 
 // The rows of the pipelines list: the sections it is shown in (Running,
-// Queued, then a day at a time), its counts, the keyboard selection, and the
-// times and the cause a row tells. Pure, so it is tested without a browser.
+// Queued, then a day at a time), its counts and the keyboard selection. Pure,
+// so it is tested without a browser.
 import type { Pipeline } from '../api/types';
+import { dayLabel, dayStart, longDate } from './days';
 import { kindOf } from './kind';
 import type { ListSearch } from './pipelines';
 
@@ -56,64 +57,6 @@ export function noneText(s: ListSearch): string {
       ? `No pipelines of a branch with “${name}” in its name`
       : `No pipelines of the branch “${name}”`) + (others ? ' match the other filters' : '')
   );
-}
-
-// ---------- time, without Intl (its first call loads ICU data: slow on the first render) ----------
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-
-export function dayStart(ms: number): number {
-  if (!Number.isFinite(ms)) return NaN;
-  const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-/** "Today", "Yesterday", or the weekday of the last week, else the date. */
-export function dayLabel(day: number, now: number): string {
-  const today = dayStart(now);
-  if (day === today) return 'Today';
-  const yesterday = dayStart(today - 12 * 3600_000);
-  if (day === yesterday) return 'Yesterday';
-  const d = new Date(day);
-  if (today - day < 7 * 86400_000) return WEEKDAYS[d.getDay()]!;
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
-/** "Tuesday, 1 December" */
-export function longDate(day: number): string {
-  const d = new Date(day);
-  return `${WEEKDAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
-/** 16:39 */
-export function hhmm(iso: string | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/** 19 min ago, 1h 05m ago, 2d ago */
-export function agoLong(iso: string | undefined, now: number): string {
-  if (!iso) return '';
-  const m = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
-  if (m < 24 * 60) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m ago`;
-  return `${Math.floor(m / 1440)}d ago`;
 }
 
 // ---------- sections ----------
@@ -263,13 +206,4 @@ export function moveSelection(rows: readonly ListRow[], id: number | undefined, 
   const at = id === undefined ? -1 : ids.indexOf(id);
   if (at < 0) return ids[0];
   return ids[Math.min(ids.length - 1, Math.max(0, at + delta))];
-}
-
-/** The first cause of a pipeline's failed steps, and how many other causes there are. */
-export function firstCause(p: Pipeline) {
-  const failed = p.failed_steps ?? [];
-  const first = failed.find((s) => s.cause) ?? failed[0];
-  if (!first) return undefined;
-  const titles = new Set(failed.map((s) => s.cause?.title ?? `${s.workflow}/${s.name}`));
-  return { step: first, cause: first.cause, more: titles.size - 1 };
 }

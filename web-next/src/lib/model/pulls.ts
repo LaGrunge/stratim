@@ -26,10 +26,10 @@ import {
   type Step,
   type WorkflowCell,
 } from '../api/types';
-import { KIND_WORD } from './pipeline';
+import { KIND_WORD } from './words';
 import { kindOf, type Kind } from './kind';
 import { BUCKET_META, type BucketMeta } from './moves';
-import { firstCause } from './pipelineList';
+import { firstCause } from './firstCause';
 
 /** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
 export interface BucketGroup {
