@@ -137,6 +137,19 @@ func Write(w http.ResponseWriter, status int, e *view.Error) {
 	_, _ = w.Write(data)
 }
 
+// WritePage answers with a page for a browser, an error too, which is not
+// told as an Error then.
+func WritePage(c *gin.Context, status int, html []byte) {
+	w := c.Writer
+	if held, ok := w.(*envelopeWriter); ok {
+		w = held.ResponseWriter
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(html)
+	c.Abort()
+}
+
 // StabilityHeader tells the stability of the API of an answer.
 const StabilityHeader = "X-Stratim-API-Stability"
 

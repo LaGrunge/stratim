@@ -720,9 +720,12 @@ type OutputStore interface {
 	// Those of an attempt that is not the step's current one are left out.
 	OutputsDeclare(outputs []*model.StepOutput) error
 	// OutputsOfStep are the outputs of all attempts of the step, OutputsOfPipeline
-	// those of its steps: by step, attempt and name.
+	// those of its steps: by step and attempt, in the order they were declared.
 	OutputsOfStep(stepID int64) ([]*model.StepOutput, error)
 	OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error)
+	// OutputsOfWorkflows count the files of the workflows that are kept at now;
+	// a workflow without any is left out.
+	OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error)
 	// OutputsPublish tells what became of outputs of the attempt of the step,
 	// all of them or none; the blobs of their files, written before, are ready
 	// from then on. It gives the SHA-256 of the files none of the blobs in scope

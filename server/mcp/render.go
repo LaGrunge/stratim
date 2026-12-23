@@ -118,6 +118,20 @@ func duration(d time.Duration) string {
 	}
 }
 
+// bytesText tells a size as the log of a step does.
+func bytesText(n int64) string {
+	const kib, mib, gib = 1 << 10, 1 << 20, 1 << 30
+	switch {
+	case n >= gib:
+		return fmt.Sprintf("%.1f GiB", float64(n)/gib)
+	case n >= mib:
+		return fmt.Sprintf("%.1f MiB", float64(n)/mib)
+	case n >= kib:
+		return fmt.Sprintf("%.1f KiB", float64(n)/kib)
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
 // at is a time of a view, zero when it is not set.
 func at(s string) time.Time {
 	t, err := time.Parse(time.RFC3339, s)

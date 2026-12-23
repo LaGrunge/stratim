@@ -68,6 +68,7 @@ func HandleAuth(c *gin.Context) {
 	state := c.Request.FormValue("state")
 	isCallback := code != "" && state != ""
 	var forgeID int64
+	next := "" // where the login leads to
 
 	if isCallback { // validate the state token
 		stateToken, err := token.Parse([]token.Type{token.OAuthStateToken}, state, func(_ *token.Token) (string, error) {
@@ -79,6 +80,7 @@ func HandleAuth(c *gin.Context) {
 			return
 		}
 
+		next = returnTo(stateToken.Get(returnToParam))
 		_forgeID := stateToken.Get("forge-id")
 		forgeID, err = strconv.ParseInt(_forgeID, 10, 64)
 		if err != nil {
@@ -105,6 +107,10 @@ func HandleAuth(c *gin.Context) {
 		exp := time.Now().Add(stateTokenDuration).Unix()
 		stateToken := token.New(token.OAuthStateToken)
 		stateToken.Set("forge-id", strconv.FormatInt(forgeID, 10))
+		if next = c.Request.FormValue(returnToParam); next != "" {
+			next = returnTo(next)
+			stateToken.Set(returnToParam, next)
+		}
 		state, err = stateToken.SignExpires(jwtSecret, exp)
 		if err != nil {
 			log.Error().Err(err).Msg("cannot create state token")
@@ -334,7 +340,7 @@ func HandleAuth(c *gin.Context) {
 	}
 
 	httputil.SetCookie(c.Writer, c.Request, "user_sess", tokenString)
-	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/")
+	c.Redirect(http.StatusSeeOther, returnTo(next))
 }
 
 func updateRepoPermissions(c *gin.Context, user *model.User, _store store.Store, _forge forge.Forge, forgeID int64) error {

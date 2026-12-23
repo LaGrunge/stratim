@@ -33,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -172,6 +173,8 @@ type mcpBackend struct {
 	// trigger is the event after which a wait ended, delivered once the
 	// answer is written
 	trigger *events.Record
+	// explained is the step told of last, which the user may read
+	explained *model.Step
 }
 
 func (b *mcpBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error) {
@@ -229,7 +232,10 @@ func (b *mcpBackend) WaitCommit(ctx context.Context, repo, commit string, until 
 }
 
 func (b *mcpBackend) Explain(ctx context.Context, stepID int64) (*explain.Result, error) {
-	r, _, err := explainStep(b.c, ctx, b.deps.Explain, stepID)
+	r, step, err := explainStep(b.c, ctx, b.deps.Explain, stepID)
+	if err == nil {
+		b.explained = step
+	}
 	return r, mcpReadError(err)
 }
 
@@ -249,6 +255,27 @@ func (b *mcpBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
 		session.SetBotAuditResolved(b.c, q.StepID, page.PipelineID, page.RepoID)
 	}
 	return page, err
+}
+
+// Outputs implements mcp.Backend.
+func (b *mcpBackend) Outputs(ctx context.Context, stepID int64) ([]view.OutputSummary, error) {
+	step := b.explained
+	if step == nil || step.ID != stepID {
+		var err error
+		if step, err = readableStep(ctx, b.c, stepID); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := store.FromContext(b.c).OutputsOfStep(stepID) //nolint:contextcheck // the store of the request, not a context to read in
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	var all []view.OutputSummary
+	for _, o := range ofAttempt(rows, step.Attempt) {
+		all = append(all, view.OutputOf(o, now))
+	}
+	return all, nil
 }
 
 func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {

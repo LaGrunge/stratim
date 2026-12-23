@@ -129,9 +129,10 @@ func TestOutputsPublish(t *testing.T) {
 	rows, err = env.OutputsOfPipeline(env.step.PipelineID)
 	require.NoError(t, err)
 	require.Len(t, rows, 3)
-	assert.Equal(t, model.OutputPending, rows[0].State, "cores")
 	assert.Equal(t, model.OutputEmpty, rows[1].State, "logs")
-	got := rows[2]
+	assert.Equal(t, model.OutputPending, rows[2].State, "cores")
+	got := rows[0] // as declared, not by name
+	assert.Empty(t, got.Path, "it has two files")
 	assert.Equal(t, model.OutputKept, got.State)
 	assert.Equal(t, 2, got.Files)
 	assert.EqualValues(t, 20, got.Size)
@@ -163,6 +164,73 @@ func TestOutputsPublish(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrStepAttemptOver, "of another attempt")
 	_, err = env.OutputsPublish(t.Context(), model.BlobScope{StoreID: "s", RepoID: 1}, env.step.ID+100, 1, []*model.OutputResult{kept("cores", "aa")}, 2000)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+// An output of one file has its path, and what it is kept after is as it was
+// declared.
+func TestOutputsPath(t *testing.T) {
+	env := newOutputEnv(t)
+	long := strings.Repeat("я", 500)
+	require.NoError(t, env.OutputsDeclare([]*model.StepOutput{
+		{PipelineID: env.step.PipelineID, StepID: env.step.ID, Attempt: 1, Name: "cores", When: "failure", State: model.OutputPending, Keep: 100},
+		{PipelineID: env.step.PipelineID, StepID: env.step.ID, Attempt: 1, Name: "logs", When: "always", State: model.OutputPending, Keep: 100},
+	}))
+	env.blob("aa", model.BlobStored, 1)
+	core := kept("cores", "aa")
+	core.Files[0].Path = long
+	missing, err := env.publish(env.step, 1, core, &model.OutputResult{Name: "logs", State: model.OutputEmpty})
+	require.NoError(t, err)
+	require.Empty(t, missing)
+	rows, err := env.OutputsOfStep(env.step.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, long, rows[0].Path)
+	assert.Equal(t, "failure", rows[0].When)
+	assert.Empty(t, rows[1].Path)
+	assert.Equal(t, "always", rows[1].When)
+}
+
+func TestOutputsOfWorkflows(t *testing.T) {
+	env := newOutputEnv(t)
+	other := &model.Pipeline{RepoID: 1, Number: 2}
+	_, err := env.engine.Insert(other)
+	require.NoError(t, err)
+	var workflows []*model.Workflow
+	for _, w := range []*model.Workflow{{PipelineID: env.step.PipelineID, PID: 5}, {PipelineID: other.ID, PID: 1}} {
+		require.NoError(t, env.wfAdd(w))
+		workflows = append(workflows, w)
+	}
+	first := &model.Workflow{}
+	_, err = env.engine.Where("pipeline_id = ? AND pid = 1", env.step.PipelineID).Get(first)
+	require.NoError(t, err)
+	env.blob("aa", model.BlobStored, 1)
+	env.blob("bb", model.BlobStored, 1)
+	second := env.addStep(env.step.PipelineID, 3)
+	env.declare(env.step, "packages", "logs", "none")
+	env.declare(second, "packages")
+	for _, publish := range []func() ([]string, error){
+		func() ([]string, error) {
+			return env.publish(env.step, 1, kept("packages", "aa", "bb"), kept("logs", "aa"), &model.OutputResult{Name: "none", State: model.OutputFailed})
+		},
+		func() ([]string, error) { return env.publish(second, 1, kept("packages", "bb")) },
+	} {
+		missing, err := publish()
+		require.NoError(t, err)
+		require.Empty(t, missing)
+	}
+
+	// of the workflows of another number in the pipeline, and of the number in
+	// another pipeline, there are none
+	ids := []int64{workflows[0].ID, workflows[1].ID, first.ID, 9999}
+	counts, err := env.OutputsOfWorkflows(ids, 2099)
+	require.NoError(t, err)
+	assert.Equal(t, []*model.WorkflowFiles{{WorkflowID: first.ID, Files: 4, Size: 40}}, counts)
+	counts, err = env.OutputsOfWorkflows(ids, 2100)
+	require.NoError(t, err)
+	assert.Empty(t, counts, "expired")
+	counts, err = env.OutputsOfWorkflows(nil, 0)
+	require.NoError(t, err)
+	assert.Empty(t, counts)
 }
 
 func TestBlobsFindInScope(t *testing.T) {

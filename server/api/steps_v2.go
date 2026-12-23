@@ -357,34 +357,34 @@ func readableStep(ctx context.Context, c *gin.Context, id int64) (*model.Step, e
 	if err != nil {
 		return nil, notFoundOr(err)
 	}
-	if err := readablePipeline(ctx, c, step.PipelineID, step.ID); err != nil {
+	if _, err := readablePipeline(ctx, c, step.PipelineID, step.ID); err != nil {
 		return nil, err
 	}
 	return step, nil
 }
 
-// readablePipeline tells whether the user may read the pipeline with the id,
+// readablePipeline gives the pipeline with the id if the user may read it,
 // see readableStep; stepID is the step of it asked for, 0 if none.
-func readablePipeline(ctx context.Context, c *gin.Context, id, stepID int64) error {
+func readablePipeline(ctx context.Context, c *gin.Context, id, stepID int64) (*model.Pipeline, error) {
 	s := store.FromContext(c) //nolint:contextcheck // as in readableStep
 	pipeline, err := s.GetPipeline(id)
 	if err != nil {
-		return notFoundOr(err)
+		return nil, notFoundOr(err)
 	}
 	repo, err := s.GetRepo(pipeline.RepoID)
 	if err != nil {
-		return notFoundOr(err)
+		return nil, notFoundOr(err)
 	}
 	perm, err := session.PrincipalOf(c).Perm(ctx, s, session.RepoForge(repo), repo, time.Now())
 	if err != nil {
-		return notFoundOr(err)
+		return nil, notFoundOr(err)
 	}
 	if !perm.Pull {
-		return errNotFound
+		return nil, errNotFound
 	}
 	// the audit of the call takes them as read
 	session.SetBotAuditResolved(c, stepID, pipeline.ID, repo.ID)
-	return nil
+	return pipeline, nil
 }
 
 // readError is the error of a read of the log of a step in ctx: the client

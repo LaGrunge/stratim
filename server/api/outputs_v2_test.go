@@ -92,7 +92,7 @@ func newOutputsV2Env(t *testing.T, public bool) *outputsV2Env {
 	e.GET("/api/v2/pipelines/:pipeline_id/outputs", reader, PipelineOutputsV2)
 	e.GET("/api/v2/steps/:step_id/outputs", reader, StepOutputsV2)
 	e.GET("/api/v2/steps/:step_id/outputs/:output", reader, StepOutputV2)
-	e.GET("/api/v2/steps/:step_id/outputs/:output/files/*path", reader, StepOutputFileV2(kept))
+	e.GET("/api/v2/steps/:step_id/outputs/:output/files/*path", OutputFileReader(public), StepOutputFileV2(kept))
 	env.srv = httptest.NewServer(e)
 	t.Cleanup(env.srv.Close)
 	return env
@@ -242,6 +242,40 @@ func TestOutputsV2Access(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The list has what is needed to show the outputs, and tells where those of
+// the workflows are that a restart took over.
+func TestPipelineOutputsV2OfRestart(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	env.keep(t, env.mine, "cores", time.Hour, "build/core.1")
+	env.keep(t, env.mine, "logs", time.Hour, "a.log", "b.log")
+	env.keep(t, env.mine, "a-late-one", time.Hour)
+	ran := &model.Workflow{PipelineID: env.mine.PipelineID, PID: env.mine.PPID, Name: "build", State: model.StatusSuccess}
+	idle := &model.Workflow{PipelineID: env.mine.PipelineID, PID: 77, Name: "lint", State: model.StatusSuccess}
+	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{ran, idle}))
+	restarted := &model.Pipeline{RepoID: env.mineRepo.ID, Status: model.StatusRunning, ReusedWorkflows: []*model.ReusedWorkflow{
+		{Name: "new", PipelineNumber: 0}, {Name: "lint", PipelineNumber: 1, WorkflowID: idle.ID}, {Name: "build", PipelineNumber: 1, WorkflowID: ran.ID},
+	}}
+	require.NoError(t, env.store.CreatePipeline(restarted))
+
+	read := func(id int64) (page view.OutputsPage) {
+		status, body := env.get(t, fmt.Sprintf("pipelines/%d/outputs", id), true)
+		require.Equal(t, http.StatusOK, status, body)
+		require.NoError(t, json.Unmarshal([]byte(body), &page))
+		return page
+	}
+	page := read(env.mine.PipelineID)
+	require.Len(t, page.Outputs, 3)
+	assert.Equal(t, "build/core.1", page.Outputs[0].Path)
+	assert.Equal(t, fmt.Sprintf("/api/v2/steps/%d/outputs/cores/files/build/core.1", env.mine.ID), page.Outputs[0].Address())
+	assert.Empty(t, page.Outputs[1].Path)
+	assert.Equal(t, "a-late-one", page.Outputs[2].Name, "in the order they were declared")
+	assert.Empty(t, page.TakenOver)
+
+	page = read(restarted.ID)
+	assert.Equal(t, []view.OutputSummary{}, page.Outputs)
+	assert.Equal(t, []view.TakenOverFiles{{Workflow: "build", WorkflowID: ran.ID, PipelineNumber: 1, Count: 3, Size: int64(len("build/core.1a.logb.log"))}}, page.TakenOver)
 }
 
 // What an attempt kept before its agent was lost stays its own: the next one,

@@ -3701,6 +3701,9 @@
         "next": {
           "type": "string"
         },
+        "path": {
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -3715,6 +3718,9 @@
         },
         "step_id": {
           "type": "integer"
+        },
+        "when": {
+          "type": "string"
         }
       }
     },
@@ -3736,6 +3742,9 @@
         "name": {
           "type": "string"
         },
+        "path": {
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -3750,6 +3759,9 @@
         },
         "step_id": {
           "type": "integer"
+        },
+        "when": {
+          "type": "string"
         }
       }
     },
@@ -3760,6 +3772,12 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/OutputSummary"
+          }
+        },
+        "taken_over": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TakenOverFiles"
           }
         }
       }
@@ -5070,6 +5088,26 @@
         },
         "status": {
           "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "workflow_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "TakenOverFiles": {
+      "type": "object",
+      "properties": {
+        "file_count": {
+          "type": "integer"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "size": {
+          "type": "integer"
         },
         "workflow": {
           "type": "string"

@@ -543,6 +543,36 @@ func TestExplain(t *testing.T) {
 	assert.Equal(t, []string{"ci_explain", "ci_explain", "ci_explain"}, h.started)
 }
 
+// The files a failed step kept are told a line each, a core first.
+func TestExplainOutputs(t *testing.T) {
+	h := newHarness(t)
+	h.backend.outputs = map[int64][]view.OutputSummary{9912: {
+		{StepID: 9912, Name: "test-logs", When: "always", State: "kept", Count: 38, Size: 4400000},
+		{StepID: 9912, Name: "coverage", When: "success", State: "skipped"},
+		{StepID: 9912, Name: "report", When: "always", State: "kept", Count: 1, Size: 900, Path: strings.Repeat("d/", 100) + "a.xml"},
+		{StepID: 9912, Name: "cores", When: "failure", State: "kept", Count: 1, Size: 1500000000, Path: "build/core dump\n.4711"},
+	}}
+	text := h.ok("ci_explain", map[string]any{"step": 9912})
+	assert.Contains(t, text, `
+kept | cores, 1 file, 1.4 GiB: GET /api/v2/steps/9912/outputs/cores/files/build/core%20dump%0A.4711
+kept | test-logs, 38 files, 4.2 MiB: GET /api/v2/steps/9912/outputs/test-logs
+kept | report, 1 file, 900 B: GET /api/v2/steps/9912/outputs/report
+next: ci_log`)
+
+	var many []view.OutputSummary
+	for i := range MaxOutputs + 2 {
+		many = append(many, view.OutputSummary{StepID: 9001, Name: fmt.Sprint("o", i), State: "kept", Count: 2, Size: 2048})
+	}
+	h.backend.outputs = map[int64][]view.OutputSummary{9001: many}
+	text = h.ok("ci_explain", map[string]any{"step": 9001})
+	assert.Equal(t, MaxOutputs, strings.Count(text, "2 files, 2.0 KiB"))
+	assert.True(t, strings.HasSuffix(text, "and 2 more outputs"), text)
+
+	// the causes are told also if the outputs cannot be read
+	h.backend.outputsErr = errors.New("the database is away")
+	assert.NotContains(t, h.ok("ci_explain", map[string]any{"step": 9912}), "database")
+}
+
 func TestLog(t *testing.T) {
 	h := newHarness(t)
 	// a failed step: around its first cause
