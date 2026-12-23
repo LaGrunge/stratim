@@ -18,7 +18,9 @@ package scenarios
 
 import (
 	"bytes"
+	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,24 +46,48 @@ type watchResult struct {
 
 // startWatch watches the pipeline as "woodpecker-cli pipeline watch" does,
 // through the test server's /api/v2, and returns once the watch follows the
-// stream, unless it may end at once.
+// stream and has read the state of the pipeline, unless it may end at once.
+// What happens then reaches the watch as events only: while the read is in
+// flight, it could tell the end before the event does.
 func startWatch(t *testing.T, env *setup.ServerEnv, created *model.Pipeline, opt watch.Options, mayEnd bool) <-chan watchResult {
 	t.Helper()
-	subscribers := env.Events.Subscribers()
+	client := &stateReadClient{Client: env.WaitV2Client(t), read: make(chan struct{})}
 	done := make(chan watchResult, 1)
 	go func() {
 		var out bytes.Buffer
 		opt.Out = &out
 		opt.Timeout = time.Minute
 		target := watch.Target{PipelineID: created.ID, Name: env.Fixtures.Repo.FullName + " #1", Status: string(created.Status)}
-		code, err := watch.Watch(t.Context(), env.WaitV2Client(t), target, opt)
+		code, err := watch.Watch(t.Context(), client, target, opt)
 		done <- watchResult{code, err, out.String()}
 	}()
 	if mayEnd {
 		return done
 	}
-	require.Eventually(t, func() bool { return env.Events.Subscribers() > subscribers }, 10*time.Second, 5*time.Millisecond, "the watch follows the stream")
+	select {
+	case <-client.read:
+	case got := <-done:
+		t.Fatalf("the watch ended before it read the state, exit %d, %v:\n%s", got.code, got.err, got.out)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the watch did not read the state")
+	}
 	return done
+}
+
+// stateReadClient tells once the watch read the state of the pipeline, which
+// it does when the stream said hello.
+type stateReadClient struct {
+	woodpecker.Client
+	once sync.Once
+	read chan struct{}
+}
+
+func (c *stateReadClient) PipelineWaitContext(ctx context.Context, pipelineID int64, opt woodpecker.PipelineWaitOptions) (*woodpecker.PipelineWaitResult, error) {
+	res, err := c.Client.PipelineWaitContext(ctx, pipelineID, opt)
+	if err == nil {
+		c.once.Do(func() { close(c.read) })
+	}
+	return res, err
 }
 
 func watchEnded(t *testing.T, done <-chan watchResult) watchResult {
