@@ -49,6 +49,12 @@
     padding: 8px 7px;
     border: 1px solid transparent;
     border-radius: 8px;
+    cursor: pointer;
+  }
+  .team .ln .k,
+  .team .lc .k {
+    color: var(--ink3);
+    font-weight: 500;
   }
   .team .ln.w {
     grid-template-columns: minmax(0, 1fr) auto;

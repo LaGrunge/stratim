@@ -52,6 +52,21 @@ woodpecker-cli org settings set acme review_before_merge=not_required
 
 A value that is not a word is given as JSON, with `:=`: `<setting>:=<json>`. `get` lists every setting the server tells, those a CLI older than the server does not know too.
 
+## Trackers
+
+Where the tickets are that titles and branches name. With the address of a tracker for the prefix of its keys, every place that tells a pull request or a pipeline links its tickets: the lists of pull requests, Team, the pages of a pull request and of a pipeline, and the answers to agents.
+
+```bash
+woodpecker-cli repo settings set acme/engine 'trackers:={"ABC": {"url": "https://jira.example.com/browse/{key}"}}'
+woodpecker-cli org settings set acme 'trackers:={"DOC": {"url": "https://github.com/acme/docs/issues/{number}"}}'
+woodpecker-cli repo settings set acme/engine 'trackers:={"DOC": {"off": true}}' # not the one of the organization
+woodpecker-cli repo settings set acme/engine 'trackers:={"DOC": null}'          # as the organization has it again
+```
+
+`{key}` stands for the whole key, `ABC-12`, and `{number}` for its number, `12`; the address is an `http` or `https` one of at most 512 characters, with one of them after the host. A prefix is of 2 to 10 capitals and digits, a capital first, and there are 50 at most in one place. Trackers are changed one by one: those not named in a change stay.
+
+In a title a key counts in capitals only, as `fix-2` in a sentence is not a ticket; in the name of a branch in any case, as in `feat/abc-12-sort`. It has to stand alone: `XABC-12` names no ticket of `ABC`. Only links are made: the tracker is asked nothing, nor is it known whether there is such a ticket.
+
 ## Trusted
 
 If you set your project to trusted, a pipeline step and by this the underlying containers gets access to escalated capabilities like mounting volumes.

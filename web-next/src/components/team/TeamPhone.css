@@ -261,6 +261,9 @@
       gap: 8px;
       margin-bottom: 12px;
     }
+    .team .lc .a {
+      flex-wrap: wrap;
+    }
     .team .lc .tt {
       white-space: normal;
       display: -webkit-box;

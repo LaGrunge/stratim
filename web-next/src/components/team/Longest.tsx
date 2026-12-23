@@ -14,12 +14,12 @@
 
 // The pull requests that wait too long, the longest first: what each waits
 // for, and who can move it.
-import { Link } from '@tanstack/react-router';
 import { useMore } from '../../lib/focus';
-import { pullLink } from '../../lib/links';
 import { keepPlaces } from '../../lib/model/places';
 import type { LongWait } from '../../lib/model/team';
 import { idOf } from '../../lib/model/teamRows';
+import { pullLink } from '../../lib/links';
+import { openRow, PullTitle } from '../PullTitle';
 import { RepoTag } from '../RepoTag';
 import { Age, Names, useHeld, useLast } from './parts';
 
@@ -30,7 +30,7 @@ const WHO: Record<string, string> = {
 };
 
 export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; held: boolean; shown: number }) {
-  const { all, box, more } = useMore<HTMLDivElement>('.lc');
+  const { all, box, more } = useMore<HTMLDivElement>('.lc .tt');
   const now = new Map(waits.map((w) => [idOf(w.p), w]));
   const keys = useHeld([...now.keys()], keepPlaces, held);
   const last = useLast(keys, now);
@@ -48,36 +48,40 @@ export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; he
       <div className="lg" ref={box}>
         {(all ? keys : keys.slice(0, shown)).map((k) => {
           const w = last.get(k)!;
-          const { p, who } = w;
-          return (
-            <Link key={k} {...pullLink(p.repo, p.number)} className={'lc' + (now.has(k) ? '' : ' gone')}>
-              <span className="h">
-                {now.has(k) ? <Age since={w.since} long /> : <span className="age">moved</span>}
-                <span className={'vb mv-' + w.tone}>
-                  <i className="sq" />
-                  {w.verb}
-                </span>
-                <span className="id">
-                  <RepoTag repo={p.repo} />#{p.number}
-                </span>
-              </span>
-              <span className="tt" title={p.title}>
-                {p.title}
-              </span>
-              <span className="f">
-                {typeof who === 'string' ? (
-                  WHO[who]
-                ) : (
-                  <>
-                    <Names logins={who.slice(0, 2)} />
-                    <span className="cn">{who.length > 2 && `+${who.length - 2} `}can move it</span>
-                  </>
-                )}
-              </span>
-            </Link>
-          );
+          return <Long key={k} w={w} gone={!now.has(k)} />;
         })}
       </div>
     </section>
+  );
+}
+
+function Long({ w, gone }: { w: LongWait; gone: boolean }) {
+  const { p, who } = w;
+  return (
+    <div className={'lc' + (gone ? ' gone' : '')} onClick={openRow}>
+      <span className="h">
+        {gone ? <span className="age">moved</span> : <Age since={w.since} long />}
+        <span className={'vb mv-' + w.tone}>
+          <i className="sq" />
+          {w.verb}
+        </span>
+        <span className="id">
+          <RepoTag repo={p.repo} />#{p.number}
+        </span>
+      </span>
+      <span className="a">
+        <PullTitle p={p} to={pullLink(p.repo, p.number)} />
+      </span>
+      <span className="f">
+        {typeof who === 'string' ? (
+          WHO[who]
+        ) : (
+          <>
+            <Names logins={who.slice(0, 2)} />
+            <span className="cn">{who.length > 2 && `+${who.length - 2} `}can move it</span>
+          </>
+        )}
+      </span>
+    </div>
   );
 }

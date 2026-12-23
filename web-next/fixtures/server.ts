@@ -59,6 +59,7 @@ import {
   type LogSpec,
   MTR_CAUSE_TITLE,
   SHAPES,
+  ticketsOf,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { endPull, headList, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
@@ -392,7 +393,8 @@ function stepById(id: number): Step | undefined {
   return undefined;
 }
 
-function summary(p: PipelineSummary): PipelineSummary {
+function summary(of: PipelineSummary): PipelineSummary {
+  const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch) };
   if (!NO_CAUSE) return p;
   return {
     ...p,

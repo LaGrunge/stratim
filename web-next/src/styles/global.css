@@ -629,6 +629,32 @@ body {
   .lnk:hover {
     text-decoration-color: currentColor;
   }
+  /* the tickets before a title */
+  .tks {
+    flex: none;
+    display: inline-flex;
+    gap: 8px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .tks a {
+    color: var(--ink2);
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+  }
+  .tks a:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+  h1 .tks {
+    flex-wrap: wrap;
+    margin-right: 8px;
+  }
+  /* so many that the title would have no place beside them */
+  .head h1:has(.tks > :nth-child(4)) {
+    white-space: normal;
+  }
   .card {
     background: var(--s1);
     border: 1px solid var(--line);

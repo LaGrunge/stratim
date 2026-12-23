@@ -1,0 +1,179 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The tickets that titles and branches name: links to the tracker wherever a
+// pull request or a pipeline is told, on a screen and on a phone.
+import { test, expect, type Page } from '@playwright/test';
+import type { PullList, Ticket } from '../src/lib/api/types';
+
+const PULL = '/r/mariadb-corporation/mariadb-columnstore-engine/pull/3312';
+const RUN = '/r/mariadb-corporation/mariadb-columnstore-engine/p/4518';
+const JIRA = 'https://jira.example.com/browse/';
+const KEY = 'MCOL-5512';
+
+const row = (page: Page, n: number) => page.getByTestId('pull-' + n);
+
+/** Pull request n names that many tickets. */
+async function many(page: Page, n: number, keys: number) {
+  const tickets: Ticket[] = Array.from({ length: keys }, (_, i) => ({
+    key: `MCOL-551${i}`,
+    url: `${JIRA}MCOL-551${i}`,
+  }));
+  await page.route(/\/api\/v2\/pulls(\?|$)/, async (r) => {
+    const response = await r.fetch();
+    const list = (await response.json()) as PullList;
+    for (const p of list.items) if (p.number === n) p.tickets = tickets;
+    await r.fulfill({ response, json: list });
+  });
+}
+
+test.beforeEach(async ({ page, context }) => {
+  await page.request.post('/__fixture/reset');
+  await context.route('https://jira.example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'a ticket' }));
+});
+
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+for (const at of ['/', '/pulls'])
+  test(`a ticket is a link of its own in a row of ${at}`, async ({ page, context }) => {
+    await page.goto(at);
+    const title = row(page, 3312).locator('.tt');
+    await expect(title).toHaveText('Fix join pushdown for outer joins');
+    const ticket = row(page, 3312).getByRole('link', { name: KEY, exact: true });
+    await expect(ticket).toHaveAttribute('href', JIRA + KEY);
+    await expect(ticket).toHaveAttribute('rel', 'noopener noreferrer');
+    const before = page.url();
+    const [tab] = await Promise.all([context.waitForEvent('page'), ticket.click()]);
+    await expect(tab).toHaveURL(JIRA + KEY);
+    expect(await tab.evaluate(() => window.opener), 'it knows nothing of this page').toBeNull();
+    await tab.close();
+    expect(page.url(), 'the pull request is not opened').toBe(before);
+    // the row still opens it, in a new tab with the key for that
+    const [other] = await Promise.all([
+      context.waitForEvent('page'),
+      row(page, 3312)
+        .locator('.id')
+        .click({ modifiers: ['ControlOrMeta'] }),
+    ]);
+    await expect(other).toHaveURL(/\/pull\/3312$/);
+    await other.close();
+    await row(page, 3312).locator('.id').click();
+    await expect(page).toHaveURL(/\/pull\/3312$/);
+  });
+
+test('on Team a ticket is a link of its own too', async ({ page, context }) => {
+  await page.request.post('/__fixture/team?mode=mixed');
+  await page.goto('/team');
+  await page.locator('.it[data-person="lagrunge"] .xp').click();
+  for (const of of ['.dt .ln', '.lc']) {
+    const line = page
+      .locator(of)
+      .filter({ has: page.locator('.tks') })
+      .first();
+    const ticket = line.locator('.tks a');
+    const key = await ticket.innerText();
+    await expect(line.locator('.tt')).not.toContainText(key);
+    const [tab] = await Promise.all([context.waitForEvent('page'), ticket.click()]);
+    await expect(tab).toHaveURL(JIRA + key);
+    await tab.close();
+    await expect(page).toHaveURL(/\/team(\?|$)/);
+  }
+  await page.locator('.dt .ln .m .s').first().click();
+  await expect(page).toHaveURL(/\/pull\/\d+$/);
+});
+
+for (const [name, at] of [
+  ['a pull request', PULL],
+  ['a pipeline', RUN],
+])
+  test(`the page of ${name} links the ticket before its title`, async ({ page }) => {
+    await page.goto(at!);
+    const h1 = page.locator('h1').first();
+    await expect(h1).toContainText(/^MCOL-5512\s*Fix join/);
+    await expect(h1.getByRole('link', { name: KEY })).toHaveAttribute('href', JIRA + KEY);
+  });
+
+test('the page tells them all, and its title', async ({ page }) => {
+  await page.route(/\/api\/v2\/pulls\/.*\/3312/, async (r) => {
+    const response = await r.fetch();
+    const json = (await response.json()) as { pull: { tickets: Ticket[] } };
+    json.pull.tickets = Array.from({ length: 8 }, (_, i) => ({ key: `MCOL-551${i}`, url: `${JIRA}MCOL-551${i}` }));
+    await r.fulfill({ response, json });
+  });
+  for (const width of [1180, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(PULL);
+    const h1 = page.locator('h1').first();
+    await expect(h1.locator('.tks a')).toHaveCount(8);
+    const end = await h1.evaluate((e) => {
+      const [last, box] = [e.querySelector('.n')!.getBoundingClientRect(), e.getBoundingClientRect()];
+      return last.right <= box.right + 1 && last.bottom <= box.bottom + 1 && box.right <= innerWidth;
+    });
+    expect(end, `${width}`).toBe(true);
+  }
+});
+
+test('over an open step the key is a word of the title again', async ({ page }) => {
+  await page.goto(RUN);
+  await page.getByTestId('open-log-at-cause').click();
+  await expect(page.locator('.phead.compact h1')).toContainText(/^MCOL-5512 Fix join/);
+  await expect(page.locator('.phead.compact .tks')).toHaveCount(0);
+});
+
+test('a row tells two of many', async ({ page }) => {
+  await many(page, 3312, 5);
+  await page.goto('/pulls');
+  const tickets = row(page, 3312).locator('.tks');
+  await expect(tickets.getByRole('link')).toHaveText(['MCOL-5510', 'MCOL-5511']);
+  await expect(tickets.getByText('+3')).toHaveAttribute('title', 'MCOL-5512\nMCOL-5513\nMCOL-5514');
+  await expect(row(page, 3312).locator('.tt'), 'its key is not among them').toHaveText(/^Fix join/);
+});
+
+for (const width of [1920, 1180, 390, 360])
+  test.describe(`${width} px wide`, () => {
+    const phone = width < 700;
+    test.use({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
+
+    test('the tickets are whole and handy', async ({ page }) => {
+      await many(page, 3312, 5);
+      for (const at of ['/', '/pulls', PULL, RUN, '/team']) {
+        // the lists of Team are its own
+        if (at === '/team') await page.request.post('/__fixture/team?mode=mixed');
+        await page.goto(at);
+        if (at === '/team') await page.locator('.it[data-person="lagrunge"] .xp').click();
+        const scope = at.length > 6 ? 'h1' : at === '/team' ? '.dt .ln' : '[data-testid="pull-3312"]';
+        const ticket = page.locator(`${scope} .tks a`).first();
+        await ticket.scrollIntoViewIfNeeded();
+        const is = await ticket.evaluate((a) => {
+          const r = a.getBoundingClientRect();
+          const row = a.closest('h1, .ln, [data-pull]')!.getBoundingClientRect();
+          const title = a.closest('h1, .ln, [data-pull]')!.querySelector('.tt')?.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          let [top, bottom] = [r.top + 2, r.top + 2];
+          while (document.elementFromPoint(x, top - 1) === a) top--;
+          while (document.elementFromPoint(x, bottom + 1) === a) bottom++;
+          return {
+            whole: r.left >= row.left && r.right <= row.right && a.getClientRects().length === 1,
+            reach: bottom - top + 1,
+            // what it takes of a title under it
+            taken: title && title.top > r.top + 5 ? Math.max(0, bottom - r.bottom) : 0,
+            sideways: document.documentElement.scrollWidth > innerWidth,
+          };
+        });
+        expect(is, at).toMatchObject({ whole: true, sideways: false });
+        expect(is.taken, at).toBeLessThanOrEqual(4);
+        if (phone) expect(is.reach, at).toBeGreaterThanOrEqual(40);
+      }
+    });
+  });

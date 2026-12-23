@@ -104,7 +104,7 @@ test('a person opens in place, and a line of it is the pull request', async ({ p
   await expect(moves.locator('.ln .vb')).toHaveText(['Review again', 'Review', 'Answer', 'Merge']);
   await expect(waits).toContainText('CI is running');
   await expect(page.locator('.dt footer a')).toHaveAttribute('href', '/pulls?author=LaGrunge');
-  await expect(moves.locator('.ln').first()).toHaveAttribute('href', /\/pull\/5104$/);
+  await expect(moves.locator('.ln .tt').first()).toHaveAttribute('href', /\/pull\/5104$/);
   await more.click();
   await expect(page.locator('.dt')).toHaveCount(0);
 });
@@ -249,7 +249,7 @@ test('the focus goes into the dock that a key opened, and back to its card', asy
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await expect(dock.locator('.ln').first()).toBeFocused();
+  await expect(dock.locator('.ln a').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(card).toBeFocused();
   // in the other view it is the row
@@ -258,7 +258,7 @@ test('the focus goes into the dock that a key opened, and back to its card', asy
   await row.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(page.locator('.dt .ln').first()).toBeFocused();
+  await expect(page.locator('.dt .ln a').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(row).toBeFocused();
 });
@@ -304,7 +304,7 @@ test('of very many pull requests the first are shown, until all are asked for', 
   await expect(page.locator('.dt .ln')).toHaveCount(20);
   await page.locator('.dt').getByRole('button', { name: 'Show all 30' }).click();
   await expect(page.locator('.dt .ln')).toHaveCount(30);
-  await expect(page.locator('.dt .ln').nth(20)).toBeFocused();
+  await expect(page.locator('.dt .ln .tt').nth(20)).toBeFocused();
 });
 
 test('a row that goes with its last pull request holds no places', async ({ page }) => {
@@ -548,7 +548,7 @@ test.describe('on a phone', () => {
       if (v === 'people') await person(page, 'lagrunge').locator('.xp').tap();
       const small = await page.locator('.team :is(a, button, label)').evaluateAll((all) =>
         all
-          .filter((e) => !e.matches('.lnk')) // a taller place takes its tap
+          .filter((e) => !e.matches('.lnk, .tks a, .ln .tt, .lc .tt')) // a taller place, or the row, takes its tap
           .map((e) => ({ is: e.className, r: e.getBoundingClientRect() }))
           .filter(({ r }) => r.height > 0 && (r.height < 44 || r.width < 44))
           .map(({ is, r }) => `${is} ${r.width}×${r.height}`),

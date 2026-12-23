@@ -34,9 +34,9 @@ export interface Budget {
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
   [ENTRY]: { name: 'every page', js: 124.3, css: 5.7 },
-  routes: { name: 'Actions', js: 13.75, css: 1.9 },
-  pulls: { name: 'Pull requests', js: 28.05, css: 3.4 },
-  'r._owner._repo.pull._number': { name: 'a pull request', js: 9.2, css: 1.5 },
+  routes: { name: 'Actions', js: 14.1, css: 1.9 },
+  pulls: { name: 'Pull requests', js: 28.8, css: 3.4 },
+  'r._owner._repo.pull._number': { name: 'a pull request', js: 9.75, css: 1.5 },
   main: { name: 'Main', js: 8.25, css: 0.95 },
   pipelines: { name: 'Pipelines', js: 22.1, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 40.3, css: 4.7 },

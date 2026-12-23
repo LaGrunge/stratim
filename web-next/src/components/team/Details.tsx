@@ -18,11 +18,12 @@ import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
-import { pullLink } from '../../lib/links';
 import { firstCause } from '../../lib/model/firstCause';
 import { nobodyWhy, oldest, personKey, whyOf, type Move, type Person, type Wait } from '../../lib/model/team';
 import { linesOf, MANY, tasksOf } from '../../lib/model/teamRows';
 import { Glyph, Icon } from '../glyphs';
+import { pullLink } from '../../lib/links';
+import { openRow, PullTitle } from '../PullTitle';
 import { RepoTag } from '../RepoTag';
 import { Age, BOTS, Names, useLate, useTold, type ViewProps } from './parts';
 import './Details.css';
@@ -43,11 +44,7 @@ function Line({
   children: ReactNode;
 }) {
   return (
-    <Link
-      {...pullLink(p.repo, p.number)}
-      className={'ln' + (verb ? '' : ' w') + (sel === id ? ' sel' : '')}
-      data-line={id}
-    >
+    <div className={'ln' + (verb ? '' : ' w') + (sel === id ? ' sel' : '')} data-line={id} onClick={openRow}>
       {verb && (
         <span className={'vb mv-' + verb.tone}>
           <i className="sq" />
@@ -59,15 +56,13 @@ function Line({
           <span className="id">
             <RepoTag repo={p.repo} />#{p.number}
           </span>
-          <span className="tt" title={p.title}>
-            {p.title}
-          </span>
+          <PullTitle p={p} to={pullLink(p.repo, p.number)} />
           {p.draft && <span className="df">draft</span>}
         </span>
         <span className="s">{children}</span>
       </span>
       {age}
-    </Link>
+    </div>
   );
 }
 
