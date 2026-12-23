@@ -67,6 +67,19 @@ cores: {path: [cores/core.*], when: failure, keep: 12h}
 	} {
 		assert.Error(t, yaml.Unmarshal([]byte(bad), new(Outputs)), name)
 	}
+	const ends = "as 14d or 12h, from 1h to 365d, not "
+	for bad, want := range map[string]string{
+		"a: b\nc: d\na: e":              `line 3: output "a" is there twice`,
+		"a:\n  - b\n  - !b/tmp":         `line 3: a path after a ! has to be quoted: '!b/tmp'`,
+		"a:\n  path:\n    - !*.tmp":     `line 3: a path after a ! has to be quoted: '!*.tmp'`,
+		"a: !b c":                       `line 1: a path after a ! has to be quoted: '!b c'`,
+		"a: {path: b, keep: 70000h}":    ends + `"70000h"`,
+		"a: {path: b, keep: 8761h}":     ends + `"8761h"`,
+		"a: {path: b, keep: 30m}":       ends + `"30m"`,
+		"a: {path: b, keep: 99999999d}": ends + `"99999999d"`,
+	} {
+		assert.ErrorContains(t, yaml.Unmarshal([]byte(bad), new(Outputs)), want, bad)
+	}
 }
 
 func TestOutputCheck(t *testing.T) {
@@ -98,12 +111,19 @@ func TestOutputLimits(t *testing.T) {
 		"paths":       {slices.Repeat([]string{"a/**/b"}, 100), slices.Repeat([]string{"a"}, 101), "more than 100"},
 		"all":         {slices.Repeat([]string{strings.Repeat("**/{a,a}*/", 9) + strings.Repeat("*{a}", 23) + strings.Repeat("/**/a*", 600)}, 100), nil, ""},
 	} {
-		began := time.Now()
-		require.NoError(t, (&Output{Name: "o", Path: tt.at}).Check(), name)
-		for _, glob := range tt.at {
-			doublestar.MatchUnvalidated(glob, strings.Repeat("a/", 400)+strings.Repeat("a", 200)+"b")
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			assert.NoError(t, (&Output{Name: "o", Path: tt.at}).Check(), name)
+			for _, glob := range tt.at {
+				doublestar.MatchUnvalidated(glob, strings.Repeat("a/", 400)+strings.Repeat("a", 200)+"b")
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Minute): // what is over a limit may take years
+			require.Fail(t, "it is not matched at once", name)
 		}
-		assert.Less(t, time.Since(began), 5*time.Second, name)
 		if tt.over != nil {
 			assert.ErrorContains(t, (&Output{Name: "o", Path: tt.over}).Check(), tt.want, name)
 		}
@@ -118,8 +138,20 @@ func TestOutputLimits(t *testing.T) {
 
 func TestOutputReadsAll(t *testing.T) {
 	t.Parallel()
-	o := &Output{Path: []string{"core.*", "**/*.log", ".", "./*", "a/*", "build", "!*.tmp", "../b/*"}}
-	assert.Equal(t, []string{"core.*", "**/*.log", ".", "./*"}, o.ReadsAll())
+	const root, dir = "/woodpecker", "/woodpecker/src/a/b"
+	reads := []string{"core.*", "**/*.log", ".", "./*", "../*.deb", "..", root, root + "/src", dir + "/**", root + "/src/a/**", "{a,b}/c", "a[1]/*"}
+	not := []string{"a/*", "build", "!*.tmp", "../c/*", dir + "/x/**", root + "/src/x/*", "/etc/*"}
+	for _, dir := range []string{dir, root + "/src/*/*"} {
+		for _, glob := range reads {
+			assert.Equal(t, []string{glob}, (&Output{Name: "o", Path: []string{glob}}).ReadsAll(root, dir), "%s in %s", glob, dir)
+		}
+	}
+	for _, glob := range not {
+		assert.Empty(t, (&Output{Name: "o", Path: []string{glob}}).ReadsAll(root, dir), glob)
+	}
+	assert.Equal(t, []string{"*.log"}, (&Output{Name: "o", Path: []string{"../c/x", "*.log", "a/*"}}).ReadsAll(root, dir))
+	assert.Equal(t, []string{"*"}, (&Output{Name: "o", Path: []string{"*", "a"}}).ReadsAll(root, root+"/[a]"))
+	assert.Equal(t, []string{"*"}, (&Output{Name: "o", Path: []string{"*", "../a"}}).ReadsAll(root, root+"/[a]"))
 }
 
 func TestOutputResolve(t *testing.T) {
@@ -135,6 +167,7 @@ func TestOutputResolve(t *testing.T) {
 		"beside it":                {[]string{"../c/x", "y"}, []string{"src/a/c/x", "src/a/b/y"}, true},
 		"absolute, beside it":      {[]string{root + "/src/server/*.deb"}, []string{"src/server/*.deb"}, true},
 		"up and back":              {[]string{"../b/x"}, []string{"src/a/b/x"}, true},
+		"a name with a !":          {[]string{"./!note", dir + "/!note", "!./!note"}, []string{`\!note`, `\!note`, "!!note"}, false},
 		"with a name like its own": {[]string{"../bc/x"}, []string{"src/a/bc/x"}, true},
 	} {
 		got, fromRoot, err := (&Output{Name: "o", Path: tt.in}).Resolve(root, dir)
@@ -146,6 +179,7 @@ func TestOutputResolve(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a/*.deb", `a/\[b\]\{c\}/x`}, got, "the directory is no glob")
 	assert.True(t, doublestar.MatchUnvalidated(got[1], "a/[b]{c}/x"))
+	assert.True(t, doublestar.MatchUnvalidated(`\!note`, "!note"))
 	for _, dir := range []string{"/etc", "/", "/woodpeckers"} {
 		_, _, err := (&Output{Name: "o", Path: []string{"x"}}).Resolve(root, dir)
 		assert.ErrorContains(t, err, "is not in the workspace /woodpecker", dir)

@@ -15,6 +15,7 @@
 package linter
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
@@ -285,13 +286,14 @@ func lintOutputs(config *WorkflowConfig, c *types.Container, area string) error 
 	if c.Detached {
 		return newLinterError("A detached step cannot have `outputs`: it is stopped with the workflow", config.File, field, false)
 	}
+	root, dir := workspaceOf(config.Workflow)
 	var linterErr error
 	for _, o := range c.Outputs {
 		if err := o.Check(); err != nil {
 			linterErr = multierr.Append(linterErr, newLinterError(err.Error(), config.File, field+"."+o.Name, false))
 			continue
 		}
-		for _, glob := range o.ReadsAll() {
+		for _, glob := range o.ReadsAll(root, dir) {
 			linterErr = multierr.Append(linterErr, newLinterError(
 				fmt.Sprintf("Path `%s` looks at every file of the workspace: start it with a directory", glob),
 				config.File, field+"."+o.Name, true,
@@ -299,6 +301,14 @@ func lintOutputs(config *WorkflowConfig, c *types.Container, area string) error 
 		}
 	}
 	return linterErr
+}
+
+// workspaceOf gives where the workspace of a workflow is, and the working
+// directory in it: if the config does not tell, that is of the repo's address,
+// which is not known here.
+func workspaceOf(workflow *types.Workflow) (root, dir string) {
+	root = cmp.Or(workflow.Workspace.Base, "/woodpecker")
+	return path.Clean(root), path.Join(root, cmp.Or(workflow.Workspace.Path, "src/*/*/*"))
 }
 
 func (l *Linter) lintDependsOn(config *WorkflowConfig, c *types.Container, area string) error {

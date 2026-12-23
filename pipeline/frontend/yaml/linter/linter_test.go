@@ -352,6 +352,14 @@ func TestLintErrors(t *testing.T) {
 			want: "Path `core.*` looks at every file of the workspace: start it with a directory",
 		},
 		{
+			from: "{workspace: {base: /w, path: a/b}, steps: { build: { image: golang, outputs: { logs: '/w/a/*.log' } } } }",
+			want: "Path `/w/a/*.log` looks at every file of the workspace: start it with a directory",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { logs: '/woodpecker/src/github.com/octocat/hello/**' } } }",
+			want: "Path `/woodpecker/src/github.com/octocat/hello/**` looks at every file of the workspace: start it with a directory",
+		},
+		{
 			from: "{priority: 11, steps: { build: { image: golang } } }",
 			want: "`priority` must be from -10 to 10, not 11",
 		},

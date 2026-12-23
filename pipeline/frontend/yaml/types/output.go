@@ -86,6 +86,12 @@ func (o *Outputs) UnmarshalYAML(value *yaml.Node) error {
 		for val.Kind == yaml.AliasNode {
 			val = val.Alias
 		}
+		if slices.ContainsFunc(outputs, func(o *Output) bool { return o.Name == key.Value }) {
+			return fmt.Errorf("line %d: output %q is there twice", key.Line, key.Value)
+		}
+		if err := checkQuoted(val); err != nil {
+			return fmt.Errorf("output %q: %w", key.Value, err)
+		}
 		output := new(Output)
 		var err error
 		if val.Kind == yaml.MappingNode {
@@ -100,6 +106,24 @@ func (o *Outputs) UnmarshalYAML(value *yaml.Node) error {
 		outputs = append(outputs, output)
 	}
 	*o = outputs
+	return nil
+}
+
+// checkQuoted finds a path after a ! Without quotes, which YAML takes for the
+// type of what comes after it.
+func checkQuoted(node *yaml.Node) error {
+	if tag := node.Tag; strings.HasPrefix(tag, "!") && !strings.HasPrefix(tag, "!!") {
+		path := tag
+		if node.Kind == yaml.ScalarNode && node.Value != "" {
+			path += " " + node.Value
+		}
+		return fmt.Errorf("line %d: a path after a ! has to be quoted: '%s'", node.Line, path)
+	}
+	for _, inner := range node.Content {
+		if err := checkQuoted(inner); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -132,14 +156,12 @@ func (k *Keep) UnmarshalYAML(value *yaml.Node) error {
 		unit = time.Hour
 	}
 	n, err := strconv.ParseUint(number, 10, 16)
-	if value.Kind != yaml.ScalarNode || err != nil {
-		return fmt.Errorf("line %d: keep is a number of days or hours, as 14d or 12h", value.Line)
+	d := time.Duration(n) * unit
+	if value.Kind != yaml.ScalarNode || err != nil || d < minOutputKeep || d > MaxOutputKeep {
+		return fmt.Errorf("line %d: keep is a number of days or hours, as 14d or 12h, from 1h to %dd, not %q", value.Line, MaxOutputKeep/day, text)
 	}
-	if d := time.Duration(n) * unit; d >= minOutputKeep && d <= MaxOutputKeep {
-		*k = Keep(d)
-		return nil
-	}
-	return fmt.Errorf("line %d: keep is from 1h to %dd, not %s", value.Line, MaxOutputKeep/day, text)
+	*k = Keep(d)
+	return nil
 }
 
 // MarshalYAML implements the Marshaler interface.
@@ -241,23 +263,44 @@ func checkPlain(glob string) error {
 
 var globClass = regexp.MustCompile(`\\.|\[[!^]?\]?[^\]]*\]`)
 
-// ReadsAll gives the paths that look at every file of the workspace, as they
-// do not start with a directory.
-func (o *Output) ReadsAll() []string {
+// ReadsAll gives the paths that look at every file of the working directory dir
+// of the workflow, or of more: they do not start with a directory in it. Root is
+// as in Resolve; a part of dir that is a * is not known, and may be any.
+func (o *Output) ReadsAll(root, dir string) []string {
+	globs, fromRoot, err := o.Resolve(root, dir)
+	if err != nil {
+		return nil // the compiler tells of it
+	}
+	within := splitPath(below(dir, root))
 	var all []string
-	for _, glob := range o.Path {
-		if strings.HasPrefix(glob, "!") {
+	for i, glob := range globs {
+		if strings.HasPrefix(o.Path[i], "!") {
 			continue
 		}
-		clean := path.Clean(glob)
-		if dir, rest := doublestar.SplitPattern(clean); clean == "." || (dir == "." && rest != "" && hasMeta(rest)) {
-			all = append(all, glob)
+		var at []string // the directory that is looked at
+		if !fromRoot {
+			at = slices.Clone(within)
+		}
+		for _, part := range splitPath(glob) {
+			if globMeta.MatchString(globEscape.ReplaceAllString(part, "")) {
+				break
+			}
+			at = append(at, strings.ReplaceAll(part, `\`, ""))
+		}
+		above := len(at) <= len(within)
+		for j := 0; above && j < len(at); j++ {
+			above = at[j] == within[j] || within[j] == "*"
+		}
+		if above {
+			all = append(all, o.Path[i])
 		}
 	}
 	return all
 }
 
-func hasMeta(glob string) bool { return strings.ContainsAny(glob, "*?[{") }
+func splitPath(p string) []string {
+	return strings.FieldsFunc(p, func(r rune) bool { return r == '/' })
+}
 
 // Resolve gives the globs as relative to dir, the working directory of the
 // workflow, or, if one of them points out of it, all as relative to root, which
@@ -314,11 +357,15 @@ func (o *Output) Resolve(root, dir string) (globs []string, fromRoot bool, err e
 		}
 		if strings.HasPrefix(o.Path[i], "!") {
 			glob = "!" + glob
+		} else if strings.HasPrefix(glob, "!") {
+			glob = `\` + glob // a name with one, after a ./ say
 		}
 		globs = append(globs, glob)
 	}
 	return globs, fromRoot, nil
 }
+
+var globEscape = regexp.MustCompile(`\\.`)
 
 var globMeta = regexp.MustCompile(`[*?\[\]{},\\]`)
 

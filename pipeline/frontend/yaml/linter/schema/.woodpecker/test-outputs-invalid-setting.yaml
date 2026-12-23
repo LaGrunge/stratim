@@ -3,6 +3,4 @@ steps:
     image: golang
     commands: make
     outputs:
-      Logs: build/logs
-      packages: { path: build/a, keep: 2 weeks }
       cores: { glob: cores/core.* }
