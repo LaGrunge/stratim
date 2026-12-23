@@ -50,6 +50,9 @@ type Runtime struct {
 	tracer tracing.Tracer
 	logger logging.Logger
 
+	// outputs keeps the files of the steps that have outputs. Nil if none are.
+	outputs OutputKeeper
+
 	uploadWait sync.WaitGroup
 
 	taskUUID    string

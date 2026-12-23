@@ -290,8 +290,9 @@ func TestWorkflowWithServiceStep(t *testing.T) {
 			Commands: []string{"echo test"},
 		},
 		CurrStepState: backend_types.State{
-			Started: testExit.CurrStepState.Started,
-			Exited:  true,
+			Started:  testExit.CurrStepState.Started,
+			Finished: testExit.CurrStepState.Finished,
+			Exited:   true,
 		},
 	}, *testExit)
 }
@@ -380,7 +381,7 @@ func TestWorkflowOnFailureStepRuns(t *testing.T) {
 	last := findLastTraceByName(traces, "notify-failure")
 	require.NotNil(t, last)
 	assert.Greater(t, last.CurrStepState.Started, int64(0), "step should have started")
-	assert.EqualValues(t, backend_types.State{Started: last.CurrStepState.Started, Exited: true}, last.CurrStepState)
+	assert.EqualValues(t, backend_types.State{Started: last.CurrStepState.Started, Finished: last.CurrStepState.Finished, Exited: true}, last.CurrStepState)
 }
 
 func TestWorkflowOnFailureStepSkippedOnSuccess(t *testing.T) {

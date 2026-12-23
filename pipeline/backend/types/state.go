@@ -22,6 +22,8 @@ const BuiltCommitUnknown = "unknown"
 type State struct {
 	// Unix start time
 	Started int64 `json:"started"`
+	// Finished is when its process ended, in unix seconds, 0 if not known.
+	Finished int64 `json:"finished,omitempty"`
 	// Container exit code
 	ExitCode int `json:"exit_code"`
 	// Container exited, true or false

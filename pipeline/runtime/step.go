@@ -27,6 +27,7 @@ import (
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/state"
 )
 
@@ -218,9 +219,26 @@ func (r *Runtime) cancelErr(err error, step *backend_types.Step) error {
 	return pipeline_errors.ErrCancel
 }
 
+// keepsOutputs reports whether the files of a step are kept once it ended.
+func (r *Runtime) keepsOutputs(step *backend_types.Step) bool {
+	return r.outputs != nil && len(step.Outputs) > 0
+}
+
+// keepOutputs keeps the files of a step that was stopped and told of, and
+// destroys it after.
+func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Step, succeeded bool) {
+	r.outputs.Keep(runnerCtx, step, succeeded)
+	if err := r.engine.DestroyStep(runnerCtx, step, r.taskUUID); err != nil {
+		// the end of the step is told; the workflow's removes what is left
+		logger := r.makeLogger()
+		logger.Error().Err(err).Str("step", step.Name).Msg("could not destroy a step whose outputs were kept")
+	}
+}
+
 // completeStep drains the log stream, waits for the process to exit, destroys
 // the container, and maps exit conditions (OOM kill, non-zero exit code, context
-// cancellation) to typed errors.
+// cancellation) to typed errors. A step with outputs is only stopped: see
+// keepOutputs.
 //
 // The runnerCtx is intentionally used for DestroyStep so that container cleanup can
 // still reach the backend even after the workflow context (r.ctx) is canceled.
@@ -229,9 +247,11 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 	waitForLogs()
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
+	finished := time.Now().Unix()
+	ended := exited(waitState, err)
 	// the step ran past its timeout, unless the wait found it ended by
 	// itself: it is stopped below, as a canceled step is, and fails
-	timedOut := !exited(waitState, err) && r.timedOut(step, stepCtx) ||
+	timedOut := !ended && r.timedOut(step, stepCtx) ||
 		// a finalizer that outlived the finalizers' time and its grace too
 		r.finalizeTimeUp(step) //nolint:contextcheck // the finalizers' own context, which it reads
 	if timedOut {
@@ -249,20 +269,28 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 
 	// Use runnerCtx here: the workflow context may already be canceled but we
 	// still need to reach the backend to stop/remove the container.
-	if err := r.engine.DestroyStep(runnerCtx, step, r.taskUUID); err != nil {
+	end := r.engine.DestroyStep
+	if files, ok := r.engine.(snapshot.Backend); ok && r.keepsOutputs(step) {
+		end = files.StopStep
+	}
+	if err := end(runnerCtx, step, r.taskUUID); err != nil {
 		return nil, err
+	}
+	if !ended {
+		finished = time.Now().Unix() // that stopped it
 	}
 
 	if timedOut {
 		timeoutErr := &pipeline_errors.TimeoutError{UUID: step.UUID, Timeout: r.timeoutOf(step, stepCtx)}
 		return &backend_types.State{
 			Started:  startTime,
+			Finished: finished,
 			Exited:   true,
 			ExitCode: pipeline_errors.TimeoutExitCode,
 			Error:    timeoutErr,
 		}, timeoutErr
 	}
-	waitState.Started = startTime
+	waitState.Started, waitState.Finished = startTime, finished
 
 	// Re-check context cancellation: the wait may have raced with cancellation.
 	if r.stepStopped(step) {
@@ -376,6 +404,9 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 	}
 
 	err = r.traceStep(processState, err, step)
+	if processState != nil && r.keepsOutputs(step) {
+		r.keepOutputs(runnerCtx, step, err == nil && processState.Error == nil)
+	}
 	if err != nil && metadata.Failure(step.Failure) == metadata.FailureIgnore {
 		return nil
 	}
