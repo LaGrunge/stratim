@@ -31,6 +31,8 @@
 // merges one, with its event, and POST /__fixture/touch?number= sends the
 // event alone; POST /__fixture/stats?mode= sets
 // how far the statistics are counted, or makes them fail, and
+// POST /__fixture/team?mode=&changed=1&history=1 has other people and pull requests (TeamMode in team.ts), and
+// sends the events of what changed;
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
 // (403).
@@ -60,6 +62,7 @@ import {
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { endPull, headList, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
+import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import { isDay } from '../src/lib/format.ts';
 import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
@@ -100,6 +103,7 @@ function init() {
   deny = false;
   setCrowd(0);
   reopenPulls();
+  setTeam(new URLSearchParams());
   statsMode = 'whole';
   flakesMode = 'whole';
   flakesNow = Date.now();
@@ -310,6 +314,7 @@ const AVATARS: Record<string, string | null> = {
   anna: '#f2a4c8',
   rsergeev: '#9ae0c0',
   denis: null,
+  ...PICTURES,
 };
 
 function avatarURL(req: IncomingMessage, login: string): string | undefined {
@@ -802,7 +807,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
   if (path === '/api/v2/repos') return repos(req, res, u);
-  if (path === '/api/v2/pulls' || path === '/api/v2/heads') {
+  if (path === '/api/v2/pulls' || path === '/api/v2/heads' || path === '/api/v2/people') {
     const names = u.searchParams
       .getAll('repo')
       .flatMap((v) => v.split(','))
@@ -815,22 +820,15 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     }
     if (!scope.size) for (const name of Object.keys(REPOS)) scope.add(name);
     const now = Date.now();
+    const picture = (login: string) => avatarURL(req, login);
+    if (path === '/api/v2/people') return send(req, res, 200, peopleList(scope, now, picture));
+    const author = u.searchParams.get('author') ?? '';
+    const numbers = u.searchParams.getAll('number').map(Number);
+    const team = path === '/api/v2/pulls' && teamPulls(scope, author, numbers, now, nextId - 1, picture);
+    if (team) return send(req, res, 200, team);
     if (path === '/api/v2/heads')
       return send(req, res, 200, headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1));
-    return send(
-      req,
-      res,
-      200,
-      pullList(
-        [...pipelines.values()],
-        scope,
-        u.searchParams.get('author') ?? '',
-        view,
-        now,
-        nextId - 1,
-        u.searchParams.getAll('number').map(Number),
-      ),
-    );
+    return send(req, res, 200, pullList([...pipelines.values()], scope, author, view, now, nextId - 1, numbers));
   }
   if ((m = /^\/api\/v2\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path))) {
     const repo = repoOf(decodeURIComponent(m[1]!));
@@ -1020,6 +1018,12 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/pulls' && req.method === 'POST') {
     setCrowd(Number(u.searchParams.get('crowd') ?? 190));
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/team' && req.method === 'POST') {
+    setTeam(u.searchParams);
+    if (u.searchParams.has('changed')) for (const n of CHANGED) pullEvent(n, 'open');
     res.writeHead(204).end();
     return;
   }

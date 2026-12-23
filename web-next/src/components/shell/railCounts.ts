@@ -30,7 +30,7 @@ export interface RailCounts {
  * The counts on the rail: the user's moves (Actions), the open pull requests
  * of everybody (Pull requests) and the red heads (Main). The same queries as
  * those pages, so a page that shows them pays nothing more; elsewhere they are
- * read after the first paint. Pull requests has the list of everybody, which
+ * read after the first paint. Pull requests and Team have the list of everybody, which
  * holds the user's too: nothing else is asked for there. Elsewhere that list
  * is not kept current, so the newest answer in the cache tells: each counts
  * all the open ones.
@@ -39,7 +39,9 @@ export function useRailCounts(): RailCounts {
   const ready = useAfterPaint();
   const repo = useChosenScope() ?? [];
   const me = useMe() ?? loadSnapshot<string>('me')?.data;
-  const onPulls = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === '/pulls') });
+  const onPulls = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === '/pulls' || m.routeId === '/team'),
+  });
   const mine = useQuery({
     ...q.pulls({ repo, author: me ?? '' }),
     enabled: ready && me !== undefined && !onPulls,

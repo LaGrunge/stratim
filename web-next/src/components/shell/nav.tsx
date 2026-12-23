@@ -20,7 +20,7 @@ import type { IconName } from '../glyphs';
 import type { RailCounts } from './railCounts';
 
 export interface NavItem {
-  to: string;
+  to: '/' | '/pulls' | '/main' | '/pipelines' | '/flakes' | '/stats' | '/team';
   label: string;
   icon: IconName;
 }
@@ -45,10 +45,6 @@ export const COUNTED: Record<string, { of: keyof RailCounts; word: string; tone:
   '/main': { of: 'red', word: 'red', tone: ' alert', title: 'Default branches and crons that are red' },
 };
 
-/** The screens built so far, by their own routes; the others through /$section. */
-const BUILT = ['/', '/pulls', '/main', '/pipelines', '/flakes', '/stats'] as const;
-export const isBuilt = (path: string): path is (typeof BUILT)[number] => (BUILT as readonly string[]).includes(path);
-
 /** A link to a screen. */
 export function NavLink({
   item,
@@ -72,15 +68,8 @@ export function NavLink({
     title,
     'aria-label': name,
   };
-  const { to } = item;
-  if (isBuilt(to))
-    return (
-      <Link to={to} {...common}>
-        {children}
-      </Link>
-    );
   return (
-    <Link to="/$section" params={{ section: item.to.slice(1) }} preload={false} {...common}>
+    <Link to={item.to} {...common}>
       {children}
     </Link>
   );

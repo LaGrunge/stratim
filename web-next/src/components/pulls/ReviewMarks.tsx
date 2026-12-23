@@ -78,7 +78,7 @@ export function Reviewers({ of, me }: { of: readonly PullReviewer[]; me: string 
         return (
           <span
             key={(r.team ? 't:' : '') + r.login}
-            className={'r1' + (kind ? ' ' + kind : r.state && !r.requested ? '' : ' wait') + (r.team ? ' team' : '')}
+            className={'r1' + (kind ? ' ' + kind : r.state && !r.requested ? '' : ' wait') + (r.team ? ' group' : '')}
             role="img"
             aria-label={says}
             title={says}

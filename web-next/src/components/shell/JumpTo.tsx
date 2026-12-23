@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
-import { isBuilt, NAV } from './nav';
+import { NAV } from './nav';
 import { Close } from '../Sheet';
 import { useLayout } from '../../lib/layout';
 import { useScope } from '../../lib/scope';
@@ -47,8 +47,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
     from.current ??= document.activeElement;
     input.current?.focus();
   }, []);
-  const layout = useLayout();
-  const phone = layout === 'phone';
+  const phone = useLayout() === 'phone';
   const close = () => {
     onClose();
     if (from.current instanceof HTMLElement) from.current.focus();
@@ -56,14 +55,12 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
   useBackCloses(close, phone);
 
   const entries = useMemo(() => {
-    const places = layout === 'wide' ? NAV : NAV.filter((n) => isBuilt(n.to));
-    const all: Entry[] = places.map(({ to, label, icon }) => ({
+    const all: Entry[] = NAV.map(({ to, label, icon }) => ({
       key: to,
       label,
-      hint: isBuilt(to) ? 'screen' : 'screen · later step',
+      hint: 'screen',
       icon,
-      go: () =>
-        isBuilt(to) ? void navigate({ to }) : void navigate({ to: '/$section', params: { section: to.slice(1) } }),
+      go: () => void navigate({ to }),
     }));
     for (const r of scope)
       all.push({
@@ -86,7 +83,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
         }),
       );
     return t ? all.filter((e) => e.label.toLowerCase().includes(t) || e.hint.includes(t)) : all;
-  }, [navigate, scope, text, layout]);
+  }, [navigate, scope, text]);
 
   const pick = (e: Entry | undefined) => {
     if (!e) return;
