@@ -48,7 +48,19 @@ func callSettings(_ context.Context, env *Env, args json.RawMessage) (string, er
 	}
 	var o out
 	o.linef("%s · settings", oneLine(settings.Name))
-	settingLine(&o, model.SettingReviewBeforeMerge, settings.Settings.ReviewBeforeMerge)
+	values, err := json.Marshal(settings.Settings)
+	if err != nil {
+		return "", err
+	}
+	var byKey map[string]view.SettingValue
+	if err := json.Unmarshal(values, &byKey); err != nil {
+		return "", err
+	}
+	for _, key := range model.SettingKeys() {
+		if v, ok := byKey[key]; ok {
+			settingLine(&o, key, v)
+		}
+	}
 	return o.text(), nil
 }
 

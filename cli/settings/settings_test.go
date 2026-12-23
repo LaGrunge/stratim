@@ -16,6 +16,7 @@ package settings
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,7 +27,34 @@ import (
 )
 
 func is(value, from string) *woodpecker.SettingsView {
-	return &woodpecker.SettingsView{Settings: woodpecker.SettingsValues{ReviewBeforeMerge: woodpecker.SettingValue{Value: value, From: from}}}
+	return &woodpecker.SettingsView{Settings: woodpecker.SettingsValues{All: map[string]json.RawMessage{
+		woodpecker.SettingReviewBeforeMerge: json.RawMessage(`{"value":"` + value + `","from":"` + from + `"}`),
+	}}}
+}
+
+func TestShowsWhatItDoesNotKnow(t *testing.T) {
+	v := new(woodpecker.SettingsView)
+	require.NoError(t, json.Unmarshal([]byte(`{"settings":{"review_before_merge":{"value":"not_required","from":"org","from_name":"acme"},
+		"limit":{"value":3,"from":"repo","from_name":"acme/a"},"names":{"a":{"x":1}}}}`), v))
+	var w bytes.Buffer
+	require.NoError(t, show(&w, v))
+	assert.Equal(t, `SETTING              VALUE          FROM
+limit                3              repo acme/a
+names                {"a":{"x":1}}  
+review_before_merge  not_required   org acme
+`, w.String())
+}
+
+func TestParsePatch(t *testing.T) {
+	patch, err := parsePatch([]string{"a=1", "b:=1", `c:={"k":null}`, "d:=null", "e=x=y", "f=inherit"})
+	require.NoError(t, err)
+	body, err := json.Marshal(patch)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":"1","b":1,"c":{"k":null},"d":null,"e":"x=y","f":null}`, string(body))
+	_, err = parsePatch([]string{"a:=not_required"})
+	require.ErrorContains(t, err, "a: not valid JSON")
+	_, err = parsePatch([]string{":=1"})
+	require.ErrorIs(t, err, errNoSettings)
 }
 
 func TestGetAndSet(t *testing.T) {

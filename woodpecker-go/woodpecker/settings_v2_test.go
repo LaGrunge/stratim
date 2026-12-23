@@ -15,6 +15,7 @@
 package woodpecker
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,6 +37,8 @@ func TestSettings(t *testing.T) {
 
 	got, err := client.RepoSettings(7)
 	require.NoError(t, err)
+	assert.Equal(t, map[string]json.RawMessage{"review_before_merge": json.RawMessage(`{"value":"not_required","from":"org"}`), "new": json.RawMessage("1")}, got.Settings.All)
+	got.Settings.All = nil
 	assert.Equal(t, &SettingsView{
 		Level: "repo", ID: 7, Name: "o/a",
 		Settings: SettingsValues{ReviewBeforeMerge: SettingValue{Value: ReviewNotRequired, From: "org"}},

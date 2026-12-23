@@ -24,9 +24,12 @@ type SettingsView struct {
 	// Level is repo or org.
 	Level string `json:"level"`
 	// ID is that of the repo or the organization, Name its name.
-	ID       int64          `json:"id"`
-	Name     string         `json:"name"`
-	Settings SettingsValues `json:"settings"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// CanChange tells whether who asks may change them, as their permission was
+	// last told by the forge.
+	CanChange bool           `json:"can_change"`
+	Settings  SettingsValues `json:"settings"`
 } //	@name	SettingsView
 
 // SettingsValues are the settings by key. More may come; one that only admins of
@@ -34,7 +37,8 @@ type SettingsView struct {
 type SettingsValues struct {
 	// ReviewBeforeMerge is required, or not_required: then a pull request nobody
 	// was asked to review waits for its author to merge it, not for a reviewer.
-	// One somebody was asked to review waits for them all the same.
+	// One somebody was asked to review waits for them all the same. More values may
+	// come.
 	ReviewBeforeMerge SettingValue `json:"review_before_merge"`
 } //	@name	SettingsValues
 
@@ -42,36 +46,36 @@ type SettingsValues struct {
 type SettingValue struct {
 	// Value is what holds.
 	Value string `json:"value"`
-	// From is the level that sets it: repo, org, or default when none does.
+	// From is the level that sets it: repo, org, or default when none does. More
+	// may come.
 	From string `json:"from"`
+	// FromID and FromName are the repo or the organization that sets it, absent of
+	// the default.
+	FromID   int64  `json:"from_id,omitempty"`
+	FromName string `json:"from_name,omitempty"`
 	// Own is what this level sets itself, absent when it inherits.
-	Own string `json:"own,omitempty"`
+	Own *string `json:"own,omitempty"`
+	// Inherited is what holds when this level does not set it.
+	Inherited string `json:"inherited"`
 } //	@name	SettingValue
 
 // NewSettingsView tells the settings of the levels, the nearest first: that is
 // the one asked of.
-func NewSettingsView(id int64, name string, levels []model.LevelSettings) *SettingsView {
-	v := &SettingsView{ID: id, Name: name}
-	if len(levels) > 0 {
-		v.Level = string(levels[0].Level)
+func NewSettingsView(levels []model.LevelSettings, canChange bool) *SettingsView {
+	of, is := levels[0], model.ResolveSettings(levels)
+	return &SettingsView{
+		Level: string(of.Level), ID: of.ID, Name: of.Name, CanChange: canChange,
+		Settings: SettingsValues{ReviewBeforeMerge: settingValue(is.ReviewBeforeMerge)},
 	}
-	v.Settings.ReviewBeforeMerge = settingValue(levels, string(model.ReviewRequired), func(s *model.Settings) string { return string(s.ReviewBeforeMerge) })
-	return v
 }
 
-// settingValue is a setting of a single value: that of the nearest level that
-// has it.
-func settingValue(levels []model.LevelSettings, byDefault string, of func(*model.Settings) string) SettingValue {
-	v := SettingValue{Value: byDefault, From: string(model.SettingsDefault)}
-	for i := range levels {
-		is := of(&levels[i].Settings)
-		if i == 0 {
-			v.Own = is
-		}
-		if is != "" {
-			v.Value, v.From = is, string(levels[i].Level)
-			break
-		}
+func settingValue[T ~string](is model.SettingInForce[T]) SettingValue {
+	v := SettingValue{
+		Value: string(is.Value), From: string(is.From.Level), FromID: is.From.ID, FromName: is.From.Name,
+		Inherited: string(is.Inherited),
+	}
+	if is.Own != nil {
+		v.Own = new(string(*is.Own))
 	}
 	return v
 }
@@ -87,5 +91,5 @@ func (s *Service) RepoSettings(a *Access, ref string) (*SettingsView, error) {
 	if err != nil {
 		return nil, notFoundOr(err)
 	}
-	return NewSettingsView(repo.ID, repo.FullName, levels), nil
+	return NewSettingsView(levels, a.CanAdmin(repo)), nil
 }

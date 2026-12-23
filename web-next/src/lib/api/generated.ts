@@ -858,6 +858,9 @@ export interface SLOReport {
 
 export interface SettingValue {
   from?: string;
+  from_id?: number;
+  from_name?: string;
+  inherited?: string;
   own?: string;
   value?: string;
 }
@@ -871,6 +874,7 @@ export interface SettingsValues {
 }
 
 export interface SettingsView {
+  can_change?: boolean;
   id?: number;
   level?: string;
   name?: string;

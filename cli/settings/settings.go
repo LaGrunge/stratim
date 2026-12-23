@@ -18,9 +18,12 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -36,7 +39,7 @@ const inherit = "inherit"
 
 var (
 	errNoTarget   = errors.New("tell which one, by its id or name")
-	errNoSettings = errors.New("give the settings to change as <setting>=<value>, with the value " + inherit + " to inherit one again")
+	errNoSettings = errors.New("give the settings to change as <setting>=<value>, or <setting>:=<json>, with the value " + inherit + " to inherit one again")
 	errNoArgs     = errors.New("no argument is taken")
 )
 
@@ -80,7 +83,7 @@ func command(usage string, t target) *cli.Command {
 			},
 			{
 				Name:      "set",
-				Usage:     "change settings; the value " + inherit + " has one inherited again",
+				Usage:     "change settings, by a word or, with :=, by JSON; the value " + inherit + " has one inherited again",
 				ArgsUsage: t.name + " <setting>=<value>...",
 				Action:    withClient(t.runSet),
 			},
@@ -138,7 +141,7 @@ func (t *target) runSet(w io.Writer, client woodpecker.Client, args []string) er
 	return show(w, settings)
 }
 
-// parsePatch reads <setting>=<value> of each argument. What settings there are,
+// parsePatch reads <setting>=<value> of each argument, or <setting>:=<json>. What settings there are,
 // and their values, is for the server to tell.
 func parsePatch(args []string) (woodpecker.SettingsPatch, error) {
 	if len(args) == 0 {
@@ -150,21 +153,48 @@ func parsePatch(args []string) (woodpecker.SettingsPatch, error) {
 		if !ok || key == "" || value == "" {
 			return nil, fmt.Errorf("%q: %w", arg, errNoSettings)
 		}
+		key, isJSON := strings.CutSuffix(key, ":")
+		if key == "" {
+			return nil, fmt.Errorf("%q: %w", arg, errNoSettings)
+		}
 		if _, twice := patch[key]; twice {
 			return nil, fmt.Errorf("%s is given twice", key)
 		}
-		if patch[key] = value; value == inherit {
+		switch {
+		case isJSON && !json.Valid([]byte(value)):
+			return nil, fmt.Errorf("%s: not valid JSON: %s", key, value)
+		case isJSON:
+			patch[key] = json.RawMessage(value)
+		case value == inherit:
 			patch[key] = nil
+		default:
+			patch[key] = value
 		}
 	}
 	return patch, nil
 }
 
+// show lists the settings as the server told them, those this client does not know
+// too.
 func show(w io.Writer, settings *woodpecker.SettingsView) error {
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0) //nolint:mnd
 	fmt.Fprintln(table, "SETTING\tVALUE\tFROM")
-	v := settings.Settings.ReviewBeforeMerge
-	fmt.Fprintf(table, "%s\t%s\t%s\n", woodpecker.SettingReviewBeforeMerge, v.Value, v.From)
+	for _, key := range slices.Sorted(maps.Keys(settings.Settings.All)) {
+		told := settings.Settings.All[key]
+		var v struct {
+			Value    json.RawMessage `json:"value"`
+			From     string          `json:"from"`
+			FromName string          `json:"from_name"`
+		}
+		if json.Unmarshal(told, &v) != nil || v.Value == nil {
+			v.Value = told // told in another way than one value
+		}
+		var word string
+		if json.Unmarshal(v.Value, &word) != nil {
+			word = string(v.Value)
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\n", key, word, strings.TrimSpace(v.From+" "+v.FromName))
+	}
 	return table.Flush()
 }
 

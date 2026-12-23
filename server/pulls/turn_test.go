@@ -408,11 +408,11 @@ func TestBlockedThenGreen(t *testing.T) {
 // TestTurnHeld: a row told of anything but its waiting waits since then still.
 func TestTurnHeld(t *testing.T) {
 	row := &model.Pull{State: model.PullOpen, Author: "anna", Title: "[DNM] one", ForgeUpdatedAt: 100, ReviewOf: 1, HeadPipelineID: 1, HeadStatus: model.StatusSuccess}
-	row.PullTurn = turnOf(row, model.Settings{}, true, time.Unix(200, 0))
+	row.PullTurn = turnOf(row, model.SettingsInForce{}, true, time.Unix(200, 0))
 	since := row.WaitingSince
 	require.NotZero(t, since)
 	row.ForgeUpdatedAt = 150
-	assert.Equal(t, since, turnOf(row, model.Settings{}, true, time.Unix(200, 0)).WaitingSince)
+	assert.Equal(t, since, turnOf(row, model.SettingsInForce{}, true, time.Unix(200, 0)).WaitingSince)
 }
 
 // TestTurnIsKept: until FlipAt the row tells what it would be told to wait for
@@ -439,7 +439,8 @@ func TestTurnIsKept(t *testing.T) {
 			}
 		}
 		reviews := r.IntN(4) > 0
-		settings := model.Settings{ReviewBeforeMerge: pick(r, "", model.ReviewNotRequired)}
+		var settings model.SettingsInForce
+		settings.ReviewBeforeMerge.Value = pick(r, model.ReviewRequired, model.ReviewNotRequired)
 		row.PullTurn = turnOf(row, settings, reviews, time.Unix(now, 0))
 		require.NotEmpty(t, row.Group)
 		until := row.FlipAt - 1

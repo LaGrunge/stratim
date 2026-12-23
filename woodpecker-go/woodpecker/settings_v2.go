@@ -14,7 +14,10 @@
 
 package woodpecker
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 const (
 	pathRepoSettings = "%s/api/v2/repos/%d/settings"
@@ -37,15 +40,29 @@ type SettingsView struct {
 	// Level is repo or org.
 	Level string `json:"level"`
 	// ID is that of the repo or the organization, Name its name.
-	ID       int64          `json:"id"`
-	Name     string         `json:"name"`
-	Settings SettingsValues `json:"settings"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// CanChange tells whether the user may change them.
+	CanChange bool           `json:"can_change"`
+	Settings  SettingsValues `json:"settings"`
 }
 
 // SettingsValues are the settings by key.
 type SettingsValues struct {
 	// ReviewBeforeMerge is ReviewRequired or ReviewNotRequired.
 	ReviewBeforeMerge SettingValue `json:"review_before_merge"`
+	// All are the settings as the server told them, those this client does not know
+	// too.
+	All map[string]json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON reads the settings, and keeps them all.
+func (v *SettingsValues) UnmarshalJSON(data []byte) error {
+	type known SettingsValues
+	if err := json.Unmarshal(data, (*known)(v)); err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &v.All)
 }
 
 // SettingValue is a setting of a single value.
@@ -54,8 +71,13 @@ type SettingValue struct {
 	Value string `json:"value"`
 	// From is the level that sets it: repo, org, or default when none does.
 	From string `json:"from"`
-	// Own is what this level sets itself, empty when it inherits.
-	Own string `json:"own,omitempty"`
+	// FromID and FromName are the repo or the organization that sets it.
+	FromID   int64  `json:"from_id,omitempty"`
+	FromName string `json:"from_name,omitempty"`
+	// Own is what this level sets itself, nil when it inherits.
+	Own *string `json:"own,omitempty"`
+	// Inherited is what holds when this level does not set it.
+	Inherited string `json:"inherited"`
 }
 
 // SettingsPatch are the settings to change by key: nil has one inherited again,

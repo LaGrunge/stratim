@@ -22,45 +22,54 @@ import (
 )
 
 func TestReadSettings(t *testing.T) {
-	free := Settings{ReviewBeforeMerge: ReviewNotRequired}
-	for stored, want := range map[string]Settings{
+	yes, no := new(ReviewRequired), new(ReviewNotRequired)
+	for stored, want := range map[string]struct {
+		rule    *ReviewRule
+		skipped string
+	}{
 		"":                                   {},
 		"{}":                                 {},
 		"null":                               {},
-		"[1]":                                {},
-		"{not json":                          {},
-		`{"review_before_merge":"required"}`: {ReviewBeforeMerge: ReviewRequired},
-		`{"review_before_merge":"as_forge"}`: {}, // of a newer server
-		`{"review_before_merge":{"main":1}}`: {},
+		"[1]":                                {skipped: "not an object"},
+		"{not json":                          {skipped: "not an object"},
+		`{"review_before_merge":"required"}`: {rule: yes},
+		`{"review_before_merge":"as_forge"}`: {skipped: "review_before_merge: not a value"}, // of a newer server
+		`{"review_before_merge":{"main":1}}`: {skipped: "review_before_merge: not a value"},
+		`{"review_before_merge":""}`:         {skipped: "review_before_merge: not a value"},
 		`{"review_before_merge":null}`:       {},
-		`{"new":[{"a":1}],"review_before_merge":"not_required"}`: free,
+		`{"new":[1],"review_before_merge":"not_required"}`: {rule: no},
 	} {
-		assert.Equal(t, want, ReadSettings(stored), stored)
+		got, err := ReadSettings(stored)
+		assert.Equal(t, want.rule, got.ReviewBeforeMerge, stored)
+		if want.skipped == "" {
+			assert.NoError(t, err, stored)
+		} else {
+			assert.ErrorContains(t, err, want.skipped, stored)
+		}
 	}
 }
 
-func TestInheritLevels(t *testing.T) {
-	levels := func(rules ...ReviewRule) (levels []LevelSettings) {
-		for _, rule := range rules {
-			levels = append(levels, LevelSettings{ReviewBeforeMerge: rule})
-		}
-		return levels
-	}
-	const yes, no = ReviewRequired, ReviewNotRequired
+func TestResolveSettings(t *testing.T) {
+	repo := SettingsSource{Level: SettingsRepo, ID: 7, Name: "o/a"}
+	org := SettingsSource{Level: SettingsOrg, ID: 3, Name: "o"}
+	none := SettingsSource{Level: SettingsDefault}
+	yes, no := new(ReviewRequired), new(ReviewNotRequired)
 	for _, tt := range []struct {
-		levels []LevelSettings // repo, org
-		want   ReviewRule
+		repo, org *ReviewRule
+		want      SettingInForce[ReviewRule]
 	}{
-		{nil, ""},
-		{levels("", ""), ""},
-		{levels("", no), no},
-		{levels("", yes), yes},
-		{levels(no, yes), no},
-		{levels(yes, no), yes},
-		{levels(no, ""), no},
+		{nil, nil, SettingInForce[ReviewRule]{Value: ReviewRequired, From: none, Inherited: ReviewRequired}},
+		{nil, no, SettingInForce[ReviewRule]{Value: ReviewNotRequired, From: org, Inherited: ReviewNotRequired}},
+		{no, nil, SettingInForce[ReviewRule]{Value: ReviewNotRequired, From: repo, Own: no, Inherited: ReviewRequired}},
+		{yes, no, SettingInForce[ReviewRule]{Value: ReviewRequired, From: repo, Own: yes, Inherited: ReviewNotRequired}},
 	} {
-		assert.Equal(t, tt.want, InheritLevels(tt.levels).ReviewBeforeMerge, "%v", tt.levels)
+		ofOrg := LevelSettings{SettingsSource: org, ReviewBeforeMerge: tt.org}
+		ofRepo := LevelSettings{SettingsSource: repo, ReviewBeforeMerge: tt.repo}
+		assert.Equal(t, tt.want, ResolveSettings([]LevelSettings{ofRepo, ofOrg}).ReviewBeforeMerge)
 	}
+	alone := ResolveSettings([]LevelSettings{{SettingsSource: org, ReviewBeforeMerge: no}}).ReviewBeforeMerge
+	assert.Equal(t, SettingInForce[ReviewRule]{Value: ReviewNotRequired, From: org, Own: no, Inherited: ReviewRequired}, alone, "asked of the organization")
+	assert.Equal(t, ReviewRequired, ResolveSettings(nil).ReviewBeforeMerge.Value)
 }
 
 func TestSettingsPatch(t *testing.T) {

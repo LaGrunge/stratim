@@ -11965,22 +11965,22 @@ func (_c *MockStore_PullReviewsWait_Call) RunAndReturn(run func(userID int64, re
 }
 
 // PullSettings provides a mock function for the type MockStore
-func (_mock *MockStore) PullSettings(repo *model.Repo) (model.Settings, error) {
+func (_mock *MockStore) PullSettings(repo *model.Repo) (model.SettingsInForce, error) {
 	ret := _mock.Called(repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PullSettings")
 	}
 
-	var r0 model.Settings
+	var r0 model.SettingsInForce
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo) (model.Settings, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) (model.SettingsInForce, error)); ok {
 		return returnFunc(repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo) model.Settings); ok {
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) model.SettingsInForce); ok {
 		r0 = returnFunc(repo)
 	} else {
-		r0 = ret.Get(0).(model.Settings)
+		r0 = ret.Get(0).(model.SettingsInForce)
 	}
 	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
 		r1 = returnFunc(repo)
@@ -12014,12 +12014,12 @@ func (_c *MockStore_PullSettings_Call) Run(run func(repo *model.Repo)) *MockStor
 	return _c
 }
 
-func (_c *MockStore_PullSettings_Call) Return(settings model.Settings, err error) *MockStore_PullSettings_Call {
-	_c.Call.Return(settings, err)
+func (_c *MockStore_PullSettings_Call) Return(settingsInForce model.SettingsInForce, err error) *MockStore_PullSettings_Call {
+	_c.Call.Return(settingsInForce, err)
 	return _c
 }
 
-func (_c *MockStore_PullSettings_Call) RunAndReturn(run func(repo *model.Repo) (model.Settings, error)) *MockStore_PullSettings_Call {
+func (_c *MockStore_PullSettings_Call) RunAndReturn(run func(repo *model.Repo) (model.SettingsInForce, error)) *MockStore_PullSettings_Call {
 	_c.Call.Return(run)
 	return _c
 }

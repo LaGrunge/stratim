@@ -17,7 +17,9 @@ package datastore
 import (
 	"database/sql"
 	"fmt"
+	"sync"
 
+	"github.com/rs/zerolog/log"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -34,34 +36,49 @@ func (s storage) Settings(of model.SettingsOf) ([]model.LevelSettings, error) {
 
 func settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings, error) {
 	var levels []model.LevelSettings
-	add := func(level model.SettingsLevel, stored string) {
-		levels = append(levels, model.LevelSettings{Level: level, Settings: model.ReadSettings(stored)})
+	add := func(source model.SettingsSource, stored string) {
+		is, err := model.ReadSettings(stored)
+		if err != nil {
+			tellSkipped(source, err)
+		}
+		levels = append(levels, model.LevelSettings{SettingsSource: source, Settings: is})
 	}
 	orgID := of.ID
 	if of.Level == model.SettingsRepo {
 		repo := new(model.Repo)
-		if err := wrapGet(sess.Cols("org_id", "settings").ID(of.ID).Get(repo)); err != nil {
+		if err := wrapGet(sess.Cols("org_id", "full_name", "settings").ID(of.ID).Get(repo)); err != nil {
 			return nil, err
 		}
-		add(model.SettingsRepo, repo.Settings)
+		add(model.SettingsSource{Level: model.SettingsRepo, ID: of.ID, Name: repo.FullName}, repo.Settings)
 		orgID = repo.OrgID
 	}
 	org := new(model.Org)
-	exist, err := sess.Cols("settings").ID(orgID).Get(org)
+	exist, err := sess.Cols("name", "settings").ID(orgID).Get(org)
 	if err == nil && !exist && of.Level == model.SettingsOrg {
 		err = types.ErrRecordNotExist
 	}
 	if err != nil {
 		return nil, err
 	}
-	add(model.SettingsOrg, org.Settings) // none of a repo without one
+	add(model.SettingsSource{Level: model.SettingsOrg, ID: orgID, Name: org.Name}, org.Settings) // none of a repo without one
 	return levels, nil
+}
+
+// skippedSettings are those told of, so that not every write of a pull request
+// tells the same again.
+var skippedSettings sync.Map
+
+func tellSkipped(source model.SettingsSource, err error) {
+	if _, told := skippedSettings.LoadOrStore(fmt.Sprintf("%s %d %s", source.Level, source.ID, err), true); !told {
+		log.Warn().Err(err).Str("level", string(source.Level)).Int64("id", source.ID).Str("name", source.Name).
+			Msg("settings are stored that cannot be read: they are as if not set")
+	}
 }
 
 // PullSettings are the settings the pull requests of the repo are judged by.
 // It waits for the writes of them under way: what is written after it is judged
 // by these, or by later ones.
-func (s storage) PullSettings(repo *model.Repo) (is model.Settings, err error) {
+func (s storage) PullSettings(repo *model.Repo) (is model.SettingsInForce, err error) {
 	err = retryWrite(func() error {
 		return s.ofRepo(repo.ID, "", func(sess *xorm.Session) (err error) {
 			is, err = pullSettings(sess, repo.ID)
@@ -71,12 +88,12 @@ func (s storage) PullSettings(repo *model.Repo) (is model.Settings, err error) {
 	return is, err
 }
 
-func pullSettings(sess *xorm.Session, repoID int64) (model.Settings, error) {
+func pullSettings(sess *xorm.Session, repoID int64) (model.SettingsInForce, error) {
 	levels, err := settingsOf(sess, model.SettingsOf{Level: model.SettingsRepo, ID: repoID})
 	if err != nil {
-		return model.Settings{}, err
+		return model.SettingsInForce{}, err
 	}
-	return model.InheritLevels(levels), nil
+	return model.ResolveSettings(levels), nil
 }
 
 // SettingsPatch writes the patch into the settings of one level. Two at once

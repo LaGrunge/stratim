@@ -43,7 +43,7 @@ const maxSettingsBody = 64 << 10
 //
 //	@Summary		Settings of a repo
 //	@Description	The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default
-//	@Description	when none sets it) and what the repo sets itself. Whoever may read the repo may read them.
+//	@Description	when none sets it), what the repo sets itself and what it inherits. Whoever may read the repo may read them.
 //	@Router			/v2/repos/{repo_id}/settings [get]
 //	@Produce		json
 //	@Success		200	{object}	view.SettingsView
@@ -87,36 +87,29 @@ func RepoSettingsV2(views *view.Service) gin.HandlerFunc {
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo_id			path	int				true	"the id of the repo"
 //	@Param			settings		body	SettingsPatch	true	"the settings to change"
-func PatchRepoSettingsV2(views *view.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		id, ok := settingsID(c, "repo_id")
-		if !ok {
-			return
-		}
-		access := v2Access(c)
-		repo, err := access.FindRepo(strconv.FormatInt(id, 10))
-		if err != nil {
-			writeV2Error(c, err)
-			return
-		}
-		perm, err := session.PrincipalOf(c).Perm(c, access.Store(), session.RepoForge(repo), repo, time.Now())
-		if err != nil {
-			writeV2Error(c, err)
-			return
-		}
-		if !perm.Admin {
-			abortV2f(c, view.Forbidden, "only an admin of the repo changes its settings")
-			return
-		}
-		if !patchSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName) {
-			return
-		}
-		settings, err := views.RepoSettings(access, strconv.FormatInt(id, 10))
-		if err != nil {
-			writeV2Error(c, err)
-			return
-		}
-		writeSettings(c, settings)
+func PatchRepoSettingsV2(c *gin.Context) {
+	id, ok := settingsID(c, "repo_id")
+	if !ok {
+		return
+	}
+	access := v2Access(c)
+	repo, err := access.FindRepo(strconv.FormatInt(id, 10))
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	perm, err := session.PrincipalOf(c).Perm(c, access.Store(), session.RepoForge(repo), repo, time.Now())
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	if !perm.Admin {
+		abortV2f(c, view.Forbidden, "only an admin of the repo changes its settings")
+		return
+	}
+	of := model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}
+	if patchSettings(c, of, repo.FullName) {
+		answerSettings(c, of, true)
 	}
 }
 
@@ -135,8 +128,8 @@ func PatchRepoSettingsV2(views *view.Service) gin.HandlerFunc {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			org_id			path	int		true	"the id of the organization"
 func OrgSettingsV2(c *gin.Context) {
-	if org, _ := settingsOrg(c); org != nil {
-		answerSettings(c, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, org.Name)
+	if org, perm := settingsOrg(c); org != nil {
+		answerSettings(c, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, perm.Admin)
 	}
 }
 
@@ -168,7 +161,7 @@ func PatchOrgSettingsV2(c *gin.Context) {
 	}
 	of := model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}
 	if patchSettings(c, of, org.Name) {
-		answerSettings(c, of, org.Name)
+		answerSettings(c, of, true)
 	}
 }
 
@@ -257,13 +250,13 @@ func judgePulls(of model.SettingsOf) {
 	}
 }
 
-func answerSettings(c *gin.Context, of model.SettingsOf, name string) {
+func answerSettings(c *gin.Context, of model.SettingsOf, canChange bool) {
 	levels, err := store.FromContext(c).Settings(of)
 	if err != nil {
 		writeV2Error(c, notFoundOr(err))
 		return
 	}
-	writeSettings(c, view.NewSettingsView(of.ID, name, levels))
+	writeSettings(c, view.NewSettingsView(levels, canChange))
 }
 
 func writeSettings(c *gin.Context, settings *view.SettingsView) {

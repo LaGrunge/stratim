@@ -89,6 +89,9 @@ func TestSettingsRights(t *testing.T) {
 		for path, want := range want {
 			w := env.do(http.MethodGet, path, headers[name])
 			assert.Equal(t, want.get, w.Code, "%s reads %s: %s", name, path, w.Body)
+			if w.Code == http.StatusOK {
+				assert.Contains(t, w.Body.String(), fmt.Sprintf(`"can_change":%t`, want.patch == http.StatusOK), "%s of %s", name, path)
+			}
 			w = env.doBody(http.MethodPatch, path, `{"review_before_merge":"required"}`, headers[name])
 			assert.Equal(t, want.patch, w.Code, "%s changes %s: %s", name, path, w.Body)
 		}
@@ -121,16 +124,26 @@ func TestSettingsAPI(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
 		return got
 	}
-	is := func(value, from, own string) view.SettingsValues {
-		return view.SettingsValues{ReviewBeforeMerge: view.SettingValue{Value: value, From: from, Own: own}}
+	setting := func(value, inherited string, own *string, from model.SettingsSource) view.SettingsValues {
+		return view.SettingsValues{ReviewBeforeMerge: view.SettingValue{
+			Value: value, From: string(from.Level), FromID: from.ID, FromName: from.Name, Own: own, Inherited: inherited,
+		}}
 	}
+	ofDefault := model.SettingsSource{Level: model.SettingsDefault}
+	byOrg := model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: "acme"}
+	byRepo := model.SettingsSource{Level: model.SettingsRepo, ID: env.mine.ID, Name: "owner/mine"}
 	const free, asks = `{"review_before_merge":"not_required"}`, `{"review_before_merge":"required"}`
 
-	assert.Equal(t, view.SettingsView{Level: "repo", ID: env.mine.ID, Name: "owner/mine", Settings: is("required", "default", "")}, call(http.MethodGet, repo, ""))
-	assert.Equal(t, view.SettingsView{Level: "org", ID: org.ID, Name: "acme", Settings: is("required", "org", "required")}, call(http.MethodPatch, ofOrg, asks))
-	assert.Equal(t, is("required", "org", ""), call(http.MethodGet, repo, "").Settings)
-	assert.Equal(t, is("not_required", "repo", "not_required"), call(http.MethodPatch, repo, free).Settings)
-	assert.Equal(t, is("not_required", "repo", "not_required"), call(http.MethodPatch, repo, `{}`).Settings, "what is not given stays")
+	assert.Equal(t, view.SettingsView{
+		Level: "repo", ID: env.mine.ID, Name: "owner/mine", CanChange: true, Settings: setting("required", "required", nil, ofDefault),
+	}, call(http.MethodGet, repo, ""))
+	assert.Equal(t, view.SettingsView{
+		Level: "org", ID: org.ID, Name: "acme", CanChange: true, Settings: setting("not_required", "required", new("not_required"), byOrg),
+	}, call(http.MethodPatch, ofOrg, free))
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodGet, repo, "").Settings)
+	own := setting("required", "not_required", new("required"), byRepo)
+	assert.Equal(t, own, call(http.MethodPatch, repo, asks).Settings)
+	assert.Equal(t, own, call(http.MethodPatch, repo, `{}`).Settings, "what is not given stays")
 
 	for _, body := range []string{
 		"", "null", "[]", "{", `"x"`, `{"review_before_merge":"never"}`, `{"review_before_merge":true}`,
@@ -141,10 +154,10 @@ func TestSettingsAPI(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%.60s", body)
 		assert.Contains(t, w.Body.String(), `"code":"invalid_request"`)
 	}
-	assert.Equal(t, is("not_required", "repo", "not_required"), call(http.MethodGet, repo, "").Settings, "nothing of what was refused")
-	assert.Equal(t, is("required", "org", ""), call(http.MethodPatch, repo, `{"review_before_merge":null}`).Settings)
+	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings, "nothing of what was refused")
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodPatch, repo, `{"review_before_merge":null}`).Settings)
 
 	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
 	assert.False(t, isError, text)
-	assert.Equal(t, "owner/mine · settings\nreview_before_merge: required · set by the org", strings.TrimSpace(text))
+	assert.Equal(t, "owner/mine · settings\nreview_before_merge: not_required · set by the org", strings.TrimSpace(text))
 }

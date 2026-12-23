@@ -34,12 +34,12 @@ const flipsAtOnce = 100
 
 // turnOf is what the row waits for at now, by the rules of Classify and the
 // settings of its repo: zero of one that is not open.
-func turnOf(row *model.Pull, settings model.Settings, reviews bool, now time.Time) model.PullTurn {
+func turnOf(row *model.Pull, settings model.SettingsInForce, reviews bool, now time.Time) model.PullTurn {
 	if row.State != model.PullOpen {
 		return model.PullTurn{}
 	}
 	f := FactsOf(row, reviews)
-	f.ReviewNotRequired = settings.ReviewBeforeMerge == model.ReviewNotRequired
+	f.ReviewNotRequired = settings.ReviewBeforeMerge.Value == model.ReviewNotRequired
 	v := Classify(f, now)
 	return model.PullTurn{
 		Group: v.Group, MoverRole: v.Role, Movers: v.Movers, Orphan: v.Orphan, WaitingSince: v.Since,

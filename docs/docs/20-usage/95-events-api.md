@@ -498,23 +498,34 @@ Each is told once, by login, however many of the repositories they took part in;
   "level": "repo",
   "id": 7,
   "name": "acme/engine",
+  "can_change": true,
   "settings": {
-    "review_before_merge": { "value": "not_required", "from": "org" }
+    "review_before_merge": {
+      "value": "not_required",
+      "from": "org",
+      "from_id": 3,
+      "from_name": "acme",
+      "inherited": "not_required"
+    }
   }
 }
 ```
 
-A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it; `own` is what the repository sets itself, absent when it inherits. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
+A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it, and `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change them. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
 
 | Setting               | Values                                                                                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move) |
 
-`PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. The body has the settings to change, `null` has one inherited again, those left out stay:
+`value` is the rule, not what comes of it for one pull request: that is its `group` and `unreviewed`. More settings, more values of one and more places a value comes from may be added, so pass over what you do not know, and the default of a setting may change: set the value you rely on.
+
+`PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. The body has the settings to change, `null`, and nothing else, has one inherited again, those left out stay:
 
 ```json
 { "review_before_merge": null }
 ```
+
+A setting that is a list is an object of its entries by key, never an array, and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited.
 
 The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for is worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 

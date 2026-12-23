@@ -4820,6 +4820,15 @@
         "from": {
           "type": "string"
         },
+        "from_id": {
+          "type": "integer"
+        },
+        "from_name": {
+          "type": "string"
+        },
+        "inherited": {
+          "type": "string"
+        },
         "own": {
           "type": "string"
         },
@@ -4852,6 +4861,9 @@
     "SettingsView": {
       "type": "object",
       "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
         "id": {
           "type": "integer"
         },

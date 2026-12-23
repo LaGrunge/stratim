@@ -17,6 +17,7 @@ package model
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -49,52 +50,121 @@ const (
 	ReviewNotRequired ReviewRule = "not_required"
 )
 
-// Settings are what one level sets, or what a repo has of all of them. A zero
-// value is not set: it is inherited.
+// Settings are what one level sets: nil is not set, and inherited. What a value
+// means, even an empty one, is never that it is inherited.
 type Settings struct {
-	ReviewBeforeMerge ReviewRule
+	ReviewBeforeMerge *ReviewRule
+}
+
+// SettingsInForce are the settings that hold, by ResolveSettings.
+type SettingsInForce struct {
+	ReviewBeforeMerge SettingInForce[ReviewRule]
+}
+
+// SettingInForce is a setting that holds.
+type SettingInForce[T any] struct {
+	Value T
+	// From is who sets it, of the level SettingsDefault when nobody does.
+	From SettingsSource
+	// Own is what the level asked of sets itself, Inherited what holds without it.
+	Own       *T
+	Inherited T
+}
+
+// SettingsSource is a repo or an organization that sets settings.
+type SettingsSource struct {
+	Level SettingsLevel
+	ID    int64
+	Name  string
+}
+
+// LevelSettings are the settings one level sets.
+type LevelSettings struct {
+	SettingsSource
+	Settings
+}
+
+// ResolveSettings are the settings that hold of levels, the nearest first. It is
+// the only place that knows which level wins, and what holds when none sets one.
+func ResolveSettings(levels []LevelSettings) SettingsInForce {
+	return SettingsInForce{
+		ReviewBeforeMerge: nearest(levels, ReviewRequired, func(s *Settings) *ReviewRule { return s.ReviewBeforeMerge }),
+	}
+}
+
+// nearest is the setting of the nearest level that sets it.
+func nearest[T any](levels []LevelSettings, byDefault T, of func(*Settings) *T) SettingInForce[T] {
+	is := SettingInForce[T]{Value: byDefault, From: SettingsSource{Level: SettingsDefault}, Inherited: byDefault}
+	for i := range slices.Backward(levels) {
+		is.Inherited = is.Value
+		if is.Own = of(&levels[i].Settings); is.Own != nil {
+			is.Value, is.From = *is.Own, levels[i].SettingsSource
+		}
+	}
+	return is
 }
 
 // SettingReviewBeforeMerge is the key of Settings.ReviewBeforeMerge.
 const SettingReviewBeforeMerge = "review_before_merge"
 
-// setting is how one of Settings is read and inherited. A new one is a row of
-// settings: one of a single value takes the nearest, a list of rules merges them
-// by their key.
+// setting is how one of Settings is checked, stored and read. A setting that is a
+// list is an object of its entries by the key they are merged by, never an array:
+//
+//	{"<setting>": {"<key>": {…}, "<another key>": {"off": true}}}
+//
+// Its merge takes the entries of a change one by one, null removing one so that it
+// is inherited again, and {"off": true} turning an inherited one off; its load
+// leaves out the entries it cannot read, and keeps the others.
 type setting struct {
 	key string
-	// read takes the value of a level, the error telling what is wanted
-	read func(s *Settings, value json.RawMessage) error
-	// inherit takes from a level farther away what s does not set
-	inherit func(s, from *Settings)
+	// validate tells what is wrong with a value of a change, which is not null
+	validate func(value json.RawMessage) error
+	// load takes what is stored, as far as it can be read, and tells what was not
+	load func(s *Settings, value json.RawMessage) error
+	// merge is what is stored once a change is written, nil for nothing
+	merge func(stored, change json.RawMessage) json.RawMessage
 	// judges: what the open pull requests wait for follows from it
 	judges bool
 }
 
 var settings = []setting{
-	{
-		key: SettingReviewBeforeMerge,
-		read: func(s *Settings, value json.RawMessage) error {
-			var rule ReviewRule
-			if json.Unmarshal(value, &rule) != nil || rule != ReviewRequired && rule != ReviewNotRequired {
-				return fmt.Errorf("want %q, %q, or null to inherit it", ReviewRequired, ReviewNotRequired)
-			}
-			s.ReviewBeforeMerge = rule
-			return nil
-		},
-		inherit: func(s, from *Settings) {
-			if s.ReviewBeforeMerge == "" {
-				s.ReviewBeforeMerge = from.ReviewBeforeMerge
-			}
-		},
-		judges: true,
-	},
+	oneOf(SettingReviewBeforeMerge, true, func(s *Settings) **ReviewRule { return &s.ReviewBeforeMerge }, ReviewRequired, ReviewNotRequired),
 }
 
-// LevelSettings are the settings one level sets.
-type LevelSettings struct {
-	Level SettingsLevel
-	Settings
+// oneOf is a setting of one of the values.
+func oneOf[T ~string](key string, judges bool, field func(*Settings) **T, values ...T) setting {
+	parse := func(value json.RawMessage) (T, bool) {
+		var is T
+		err := json.Unmarshal(value, &is)
+		return is, err == nil && slices.Contains(values, is)
+	}
+	return setting{
+		key: key,
+		validate: func(value json.RawMessage) error {
+			if _, ok := parse(value); !ok {
+				return fmt.Errorf("want one of %q, or null to inherit it", values)
+			}
+			return nil
+		},
+		load: func(s *Settings, value json.RawMessage) error {
+			is, ok := parse(value)
+			if !ok {
+				return fmt.Errorf("not a value this server knows: %.100s", value)
+			}
+			*field(s) = &is
+			return nil
+		},
+		merge:  replace,
+		judges: judges,
+	}
+}
+
+// replace is the merge of a setting of a single value.
+func replace(_, change json.RawMessage) json.RawMessage {
+	if isNull(change) {
+		return nil
+	}
+	return change
 }
 
 // PullAround is what else than its row a pull request is judged by.
@@ -103,7 +173,7 @@ type PullAround struct {
 	// when nobody is.
 	MainOwner string
 	// Settings are those of its repo, inherited ones too.
-	Settings Settings
+	Settings SettingsInForce
 }
 
 func settingOf(key string) *setting {
@@ -123,36 +193,32 @@ func SettingKeys() []string {
 	return keys
 }
 
-// ReadSettings are the settings a level stores, as JSON. What this server does
-// not know, a key or a value of one, is as if it were not set: a newer one wrote
-// it.
-func ReadSettings(stored string) Settings {
+// ReadSettings are the settings a level stores, as JSON. One whose value cannot be
+// read, as that of a newer server, is not set, and the error tells of it; a key
+// this server does not know is passed over.
+func ReadSettings(stored string) (Settings, error) {
 	var s Settings
-	for key, value := range storedSettings(stored) {
-		if of := settingOf(key); of != nil {
-			_ = of.read(&s, value)
+	values, err := storedSettings(stored)
+	errs := []error{err}
+	for i := range settings {
+		if value := values[settings[i].key]; !isNull(value) {
+			if err := settings[i].load(&s, value); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", settings[i].key, err))
+			}
 		}
 	}
-	return s
+	return s, errors.Join(errs...)
 }
 
-func storedSettings(stored string) map[string]json.RawMessage {
+func storedSettings(stored string) (map[string]json.RawMessage, error) {
 	var values map[string]json.RawMessage
-	if stored == "" || json.Unmarshal([]byte(stored), &values) != nil {
-		return nil
+	if stored == "" {
+		return nil, nil
 	}
-	return values
-}
-
-// InheritLevels are the settings that hold of levels, the nearest first.
-func InheritLevels(levels []LevelSettings) Settings {
-	var s Settings
-	for i := range levels {
-		for j := range settings {
-			settings[j].inherit(&s, &levels[i].Settings)
-		}
+	if err := json.Unmarshal([]byte(stored), &values); err != nil {
+		return nil, fmt.Errorf("not an object of settings: %w", err)
 	}
-	return s
+	return values, nil
 }
 
 // SettingsPatch are the settings a level is to have, by key: null for one to be
@@ -174,7 +240,7 @@ func (p SettingsPatch) Validate() error {
 		if isNull(p[key]) {
 			continue
 		}
-		if err := of.read(new(Settings), p[key]); err != nil {
+		if err := of.validate(p[key]); err != nil {
 			return fmt.Errorf("%s: %w", key, err)
 		}
 	}
@@ -195,15 +261,19 @@ func (p SettingsPatch) Judges() bool {
 // Apply gives what a level stores with the patch in it, "" for nothing. What a
 // newer server stored there stays.
 func (p SettingsPatch) Apply(stored string) (string, error) {
-	values := storedSettings(stored)
+	values, _ := storedSettings(stored) // what is no object holds nothing to keep
 	if values == nil {
 		values = make(map[string]json.RawMessage, len(p))
 	}
-	for key, value := range p {
-		if isNull(value) {
-			delete(values, key)
+	for key, change := range p {
+		merge := replace
+		if of := settingOf(key); of != nil {
+			merge = of.merge
+		}
+		if next := merge(values[key], change); next != nil {
+			values[key] = next
 		} else {
-			values[key] = value
+			delete(values, key)
 		}
 	}
 	if len(values) == 0 {

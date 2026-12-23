@@ -50,6 +50,8 @@ woodpecker-cli repo settings set acme/engine review_before_merge=inherit # as th
 woodpecker-cli org settings set acme review_before_merge=not_required
 ```
 
+A value that is not a word is given as JSON, with `:=`: `<setting>:=<json>`. `get` lists every setting the server tells, those a CLI older than the server does not know too.
+
 ## Trusted
 
 If you set your project to trusted, a pipeline step and by this the underlying containers gets access to escalated capabilities like mounting volumes.

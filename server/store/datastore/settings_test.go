@@ -15,11 +15,14 @@
 package datastore
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -45,7 +48,11 @@ func TestSettings(t *testing.T) {
 		levels, err := store.Settings(of)
 		require.NoError(t, err)
 		for _, l := range levels {
-			rules = append(rules, string(l.Level)+" "+string(l.ReviewBeforeMerge))
+			rule := ""
+			if l.ReviewBeforeMerge != nil {
+				rule = string(*l.ReviewBeforeMerge)
+			}
+			rules = append(rules, string(l.Level)+" "+rule)
 		}
 		return rules
 	}
@@ -67,7 +74,8 @@ func TestSettings(t *testing.T) {
 	require.NoError(t, store.SettingsPatch(ofRepo, reviewPatch("null")))
 	is, err := store.PullSettings(repo)
 	require.NoError(t, err)
-	assert.Equal(t, model.ReviewRequired, is.ReviewBeforeMerge, "of its organization")
+	assert.Equal(t, model.ReviewRequired, is.ReviewBeforeMerge.Value)
+	assert.Equal(t, model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: "o"}, is.ReviewBeforeMerge.From)
 
 	for _, gone := range []model.SettingsOf{of(model.SettingsRepo, 1000), of(model.SettingsOrg, 1000)} {
 		_, err := store.Settings(gone)
@@ -96,7 +104,7 @@ func TestSettingsOfNewer(t *testing.T) {
 	require.NoError(t, err)
 	is, err := store.PullSettings(repo)
 	require.NoError(t, err)
-	assert.Zero(t, is)
+	assert.Equal(t, model.SettingsDefault, is.ReviewBeforeMerge.From.Level)
 	require.NoError(t, store.SettingsPatch(of, reviewPatch(`"required"`)))
 	got, err := store.GetRepo(repo.ID)
 	require.NoError(t, err)
@@ -143,15 +151,40 @@ func TestPullApplySettings(t *testing.T) {
 	require.NoError(t, err)
 	judgedBy := func() (rule model.ReviewRule) {
 		_, _, err := store.PullApply(repo, 7, 0, func(*model.Pull) bool { return false }, func(_ *model.Pull, around model.PullAround) bool {
-			rule = around.Settings.ReviewBeforeMerge
+			rule = around.Settings.ReviewBeforeMerge.Value
 			return false
 		})
 		require.NoError(t, err)
 		return rule
 	}
-	assert.Empty(t, judgedBy())
+	assert.Equal(t, model.ReviewRequired, judgedBy())
 	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, reviewPatch(`"not_required"`)))
 	assert.Equal(t, model.ReviewNotRequired, judgedBy())
 	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, reviewPatch(`"required"`)))
 	assert.Equal(t, model.ReviewRequired, judgedBy())
+}
+
+// TestSettingsUnreadableTold: a value that cannot be read is not lost in silence,
+// nor told at every write of a pull request.
+func TestSettingsUnreadableTold(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Org))
+	defer closer()
+	org := &model.Org{Name: "o", Settings: `{"review_before_merge":"by_two","new":1}`}
+	require.NoError(t, store.OrgCreate(org))
+	_, err := store.engine.ID(org.ID).Cols("settings").Update(org)
+	require.NoError(t, err)
+
+	var told bytes.Buffer
+	before := log.Logger
+	log.Logger = zerolog.New(&told)
+	defer func() { log.Logger = before }()
+	skippedSettings.Clear()
+	for range 3 {
+		levels, err := store.Settings(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID})
+		require.NoError(t, err)
+		assert.Nil(t, levels[0].ReviewBeforeMerge)
+	}
+	assert.Equal(t, 1, strings.Count(told.String(), "\n"), told.String())
+	assert.Contains(t, told.String(), "by_two")
+	assert.Contains(t, told.String(), `"name":"o"`)
 }

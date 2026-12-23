@@ -254,7 +254,7 @@ func (b *fakeBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
 func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
 	for _, r := range b.repos {
 		if r.FullName == repo {
-			return view.NewSettingsView(r.ID, repo, b.settings), nil
+			return view.NewSettingsView(b.settings, false), nil
 		}
 	}
 	return nil, view.ErrNotFound

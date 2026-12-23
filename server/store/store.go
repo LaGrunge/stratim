@@ -518,7 +518,7 @@ type PullStore interface {
 	// PullSettings are the settings the pull requests of the repo are judged
 	// by. It waits for the writes of them under way: what is written after it is
 	// judged by these, or by later ones.
-	PullSettings(repo *model.Repo) (model.Settings, error)
+	PullSettings(repo *model.Repo) (model.SettingsInForce, error)
 	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
 	// pull requests of the repo into it, whether they merge is unknown since,
 	// what was known of it held: what they wait for stays. It counts them.

@@ -6753,7 +6753,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/settings": {
             "get": {
-                "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default\nwhen none sets it) and what the repo sets itself. Whoever may read the repo may read them.",
+                "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default\nwhen none sets it), what the repo sets itself and what it inherits. Whoever may read the repo may read them.",
                 "produces": [
                     "application/json"
                 ],
@@ -11809,7 +11809,18 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "from": {
-                    "description": "From is the level that sets it: repo, org, or default when none does.",
+                    "description": "From is the level that sets it: repo, org, or default when none does. More\nmay come.",
+                    "type": "string"
+                },
+                "from_id": {
+                    "description": "FromID and FromName are the repo or the organization that sets it, absent of\nthe default.",
+                    "type": "integer"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "inherited": {
+                    "description": "Inherited is what holds when this level does not set it.",
                     "type": "string"
                 },
                 "own": {
@@ -11836,7 +11847,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "review_before_merge": {
-                    "description": "ReviewBeforeMerge is required, or not_required: then a pull request nobody\nwas asked to review waits for its author to merge it, not for a reviewer.\nOne somebody was asked to review waits for them all the same.",
+                    "description": "ReviewBeforeMerge is required, or not_required: then a pull request nobody\nwas asked to review waits for its author to merge it, not for a reviewer.\nOne somebody was asked to review waits for them all the same. More values may\ncome.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/SettingValue"
@@ -11848,6 +11859,10 @@ const docTemplate = `{
         "SettingsView": {
             "type": "object",
             "properties": {
+                "can_change": {
+                    "description": "CanChange tells whether who asks may change them, as their permission was\nlast told by the forge.",
+                    "type": "boolean"
+                },
                 "id": {
                     "description": "ID is that of the repo or the organization, Name its name.",
                     "type": "integer"
