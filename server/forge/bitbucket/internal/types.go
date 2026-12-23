@@ -133,6 +133,14 @@ type RepoResp struct {
 }
 
 type Change struct {
+	// Created: the branch is new. Commits are the newest few of the pushed,
+	// Truncated tells that there are more.
+	Created   bool `json:"created"`
+	Forced    bool `json:"forced"`
+	Truncated bool `json:"truncated"`
+	Commits   []struct {
+		Hash string `json:"hash"`
+	} `json:"commits"`
 	New struct {
 		Type   string `json:"type"`
 		Name   string `json:"name"`

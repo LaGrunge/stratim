@@ -74,6 +74,7 @@ func TestForgejoParser(t *testing.T) {
 				Email:        "6543@obermui.de",
 				ForgeURL:     "https://codeberg.org/meisam/woodpecktester/commit/28c3613ae62640216bea5e7dc71aa65356e4298b",
 				ChangedFiles: []string{".woodpecker/.check.yml"},
+				FilesUnknown: true, // the branch is new
 			},
 		},
 		{

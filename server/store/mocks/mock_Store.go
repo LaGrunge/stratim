@@ -9476,6 +9476,57 @@ func (_c *MockStore_PipelineGroups_Call) RunAndReturn(run func(repoID int64, q *
 	return _c
 }
 
+// PipelinePathScopeUpdate provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinePathScopeUpdate(p *model.Pipeline) error {
+	ret := _mock.Called(p)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinePathScopeUpdate")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) error); ok {
+		r0 = returnFunc(p)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_PipelinePathScopeUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinePathScopeUpdate'
+type MockStore_PipelinePathScopeUpdate_Call struct {
+	*mock.Call
+}
+
+// PipelinePathScopeUpdate is a helper method to define mock.On call
+//   - p *model.Pipeline
+func (_e *MockStore_Expecter) PipelinePathScopeUpdate(p any) *MockStore_PipelinePathScopeUpdate_Call {
+	return &MockStore_PipelinePathScopeUpdate_Call{Call: _e.mock.On("PipelinePathScopeUpdate", p)}
+}
+
+func (_c *MockStore_PipelinePathScopeUpdate_Call) Run(run func(p *model.Pipeline)) *MockStore_PipelinePathScopeUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinePathScopeUpdate_Call) Return(err error) *MockStore_PipelinePathScopeUpdate_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_PipelinePathScopeUpdate_Call) RunAndReturn(run func(p *model.Pipeline) error) *MockStore_PipelinePathScopeUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineReusedUpdate provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineReusedUpdate(pipeline *model.Pipeline) (bool, error) {
 	ret := _mock.Called(pipeline)
@@ -11841,6 +11892,157 @@ func (_c *MockStore_PullsOpen_Call) Return(pulls []*model.Pull, err error) *Mock
 }
 
 func (_c *MockStore_PullsOpen_Call) RunAndReturn(run func(repoID int64) ([]*model.Pull, error)) *MockStore_PullsOpen_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PushesBefore provides a mock function for the type MockStore
+func (_mock *MockStore) PushesBefore(repo *model.Repo, id int64, limit int) ([]*model.Pipeline, error) {
+	ret := _mock.Called(repo, id, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PushesBefore")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int) ([]*model.Pipeline, error)); ok {
+		return returnFunc(repo, id, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, int) []*model.Pipeline); ok {
+		r0 = returnFunc(repo, id, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo, int64, int) error); ok {
+		r1 = returnFunc(repo, id, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PushesBefore_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PushesBefore'
+type MockStore_PushesBefore_Call struct {
+	*mock.Call
+}
+
+// PushesBefore is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - id int64
+//   - limit int
+func (_e *MockStore_Expecter) PushesBefore(repo any, id any, limit any) *MockStore_PushesBefore_Call {
+	return &MockStore_PushesBefore_Call{Call: _e.mock.On("PushesBefore", repo, id, limit)}
+}
+
+func (_c *MockStore_PushesBefore_Call) Run(run func(repo *model.Repo, id int64, limit int)) *MockStore_PushesBefore_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PushesBefore_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_PushesBefore_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_PushesBefore_Call) RunAndReturn(run func(repo *model.Repo, id int64, limit int) ([]*model.Pipeline, error)) *MockStore_PushesBefore_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PushesChanges provides a mock function for the type MockStore
+func (_mock *MockStore) PushesChanges(repoID int64, numbers ...int64) ([]*model.Pipeline, error) {
+	var tmpRet mock.Arguments
+	if len(numbers) > 0 {
+		tmpRet = _mock.Called(repoID, numbers)
+	} else {
+		tmpRet = _mock.Called(repoID)
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PushesChanges")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, ...int64) ([]*model.Pipeline, error)); ok {
+		return returnFunc(repoID, numbers...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, ...int64) []*model.Pipeline); ok {
+		r0 = returnFunc(repoID, numbers...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, ...int64) error); ok {
+		r1 = returnFunc(repoID, numbers...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PushesChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PushesChanges'
+type MockStore_PushesChanges_Call struct {
+	*mock.Call
+}
+
+// PushesChanges is a helper method to define mock.On call
+//   - repoID int64
+//   - numbers ...int64
+func (_e *MockStore_Expecter) PushesChanges(repoID any, numbers ...any) *MockStore_PushesChanges_Call {
+	return &MockStore_PushesChanges_Call{Call: _e.mock.On("PushesChanges",
+		append([]any{repoID}, numbers...)...)}
+}
+
+func (_c *MockStore_PushesChanges_Call) Run(run func(repoID int64, numbers ...int64)) *MockStore_PushesChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 []int64
+		var variadicArgs []int64
+		if len(args) > 1 {
+			variadicArgs = args[1].([]int64)
+		}
+		arg1 = variadicArgs
+		run(
+			arg0,
+			arg1...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PushesChanges_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_PushesChanges_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_PushesChanges_Call) RunAndReturn(run func(repoID int64, numbers ...int64) ([]*model.Pipeline, error)) *MockStore_PushesChanges_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -899,10 +899,14 @@ func (c *client) getTagCommitSHA(ctx context.Context, repo *model.Repo, tagName 
 	return tag.GetCommit().GetSHA(), nil
 }
 
+// maxComparedFiles is how many files GitHub tells of a comparison at most.
+const maxComparedFiles = 300
+
 func (c *client) loadChangedFilesFromCommits(ctx context.Context, tmpRepo *model.Repo, pipeline *model.Pipeline, curr, prev string) (*model.Pipeline, error) {
 	_store, ok := store.TryFromContext(ctx)
 	if !ok {
 		log.Error().Msg("could not get store from context")
+		pipeline.FilesUnknown = true
 		return pipeline, nil
 	}
 
@@ -915,6 +919,8 @@ func (c *client) loadChangedFilesFromCommits(ctx context.Context, tmpRepo *model
 		fallthrough
 	case "":
 		log.Trace().Msg("GitHub force push or tag event, fetching changed files using current commit")
+		// what the commits before it changed, or those it dropped, is not told
+		pipeline.FilesUnknown = true
 	}
 
 	repo, err := _store.GetRepoNameFallback(c.id, tmpRepo.ForgeRemoteID, tmpRepo.FullName)
@@ -956,6 +962,9 @@ func (c *client) loadChangedFilesFromCommits(ctx context.Context, tmpRepo *model
 			comp, resp, err := gh.Repositories.CompareCommits(ctx, repo.Owner, repo.Name, prev, curr, opts)
 			if err != nil {
 				return nil, err
+			}
+			if len(comp.Files) >= maxComparedFiles {
+				pipeline.FilesUnknown = true
 			}
 			for _, file := range comp.Files {
 				fileList = append(fileList, file.GetFilename(), file.GetPreviousFilename())

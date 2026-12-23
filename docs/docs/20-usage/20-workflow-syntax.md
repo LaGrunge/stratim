@@ -494,6 +494,16 @@ You can use [glob patterns](https://github.com/bmatcuk/doublestar#patterns) to m
 
 `pull_request` events always contain all changed files of the pull request **not** just the files from the last pushed commit.
 
+A `push` to the default branch is compared with the files of the push and with those of all pushes to it before that did not pass, back to the last one that did: what failed there, or was canceled by a newer push, runs again although the new push changes something else. So a green default branch is one all of whose changes were tested. `ignore_message` and `on_empty` count for those earlier pushes too. The rules in detail:
+
+- A push passed when its pipeline ended with `success`, or a restart of it did, also of its failed workflows only. One that failed, was canceled or declined, waits for an approval, had an error in its config, or still runs did not.
+- A pipeline that passed ends the count even if it ran only some workflows: it had counted all changes before it, so the others had none to run for.
+- A restart counts what the pipeline it restarts counted.
+- Everything matches, whatever changed, when no push passed in the last 50 pipelines, when more than 5000 files changed since, or when the files are not all known: after a force push, for the first push of a branch, when the forge tells only a part of a long list, or when one of these pipelines was deleted. It is so once for the first pushes after an update to the version with this rule.
+- A push that was skipped by its commit message (`[skip ci]`) has no pipeline: its files are not counted.
+
+The page of the pipeline tells under _Path filters_ which pushes were counted. `CI_PIPELINE_FILES` stays the list of the push itself. Pushes to other branches are compared with their own files only.
+
 For pipelines without file changes (empty commits), you can use `on_empty` to set whether this condition should be **true** _(default)_ or **false** in these cases.
 
 ```yaml

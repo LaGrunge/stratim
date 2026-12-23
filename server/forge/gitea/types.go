@@ -35,6 +35,8 @@ type pushHook struct {
 	Repo *gitea.Repository `json:"repository"`
 
 	Commits []gitea.PayloadCommit `json:"commits"`
+	// TotalCommits are how many were pushed: Commits are the newest few.
+	TotalCommits int `json:"total_commits"`
 
 	HeadCommit gitea.PayloadCommit `json:"head_commit"`
 

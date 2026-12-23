@@ -238,7 +238,7 @@ func (c *Constraint) match(m metadata.Metadata, global bool, env map[string]stri
 
 	// changed files filter apply only for pull-request and push events
 	if m.Curr.Event.IsPull() || m.Curr.Event == metadata.EventPush {
-		match = match && c.Path.Match(m.Curr.Commit.ChangedFiles, m.Curr.Commit.Message)
+		match = match && c.Path.matchCommit(&m.Curr.Commit)
 	}
 
 	if m.Curr.Event != metadata.EventTag {

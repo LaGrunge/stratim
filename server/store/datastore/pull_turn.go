@@ -137,11 +137,17 @@ func (s storage) mainBreak(repo *model.Repo) (*model.MainBreak, error) {
 // mainRuns are the last runs of the default branch of the repo that ended so,
 // the newest first, limit at most.
 func (s storage) mainRuns(repo *model.Repo, limit int, statuses ...model.StatusValue) ([]*model.Pipeline, error) {
+	return s.mainPushes(repo, limit, builder.In("status", statuses), "id", "repo_id", "branch", "status", "created", "sender", "author", "parent")
+}
+
+// mainPushes are the last pipelines of pushes to the default branch of the repo
+// of which the condition is true, the newest first, limit at most.
+func (s storage) mainPushes(repo *model.Repo, limit int, cond builder.Cond, cols ...string) ([]*model.Pipeline, error) {
 	if repo.Branch == "" {
 		return nil, nil
 	}
-	sess := s.engine.Cols("id", "repo_id", "branch", "status", "created", "sender", "author", "parent").
-		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventPush, "branch": repo.Branch}.And(builder.In("status", statuses)))
+	sess := s.engine.Cols(cols...).
+		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventPush, "branch": repo.Branch}.And(cond))
 	order := "id DESC"
 	switch s.engine.Dialect().URI().DBType {
 	case schemas.MYSQL:

@@ -108,7 +108,24 @@ type PipelineView struct {
 	// Checkout are the other repositories the workflows check out, at the
 	// revisions the server resolved when the pipeline was created.
 	Checkout []CheckoutView `json:"checkout,omitempty"`
+	// PathScope is what the path filters of a push to the default branch
+	// counted beside its own changed files, if anything: more ran than those
+	// files ask for.
+	PathScope *PathScopeView `json:"path_scope,omitempty"`
 } //	@name	PipelineView
+
+// PathScopeView tells why the path filters of a pipeline matched more than the
+// changed files of its push.
+type PathScopeView struct {
+	// Since are the numbers of the pipelines of the earlier pushes to the
+	// branch whose changed files counted, the oldest first: none passed since.
+	Since []int64 `json:"since,omitempty"`
+	// Everything is set when the filters matched whatever changed: no push
+	// passed among the last 50 pipelines (too_many_pipelines), more than 5000
+	// files changed since one did (too_many_files), or not all changed files
+	// are known (files_unknown). More may come.
+	Everything string `json:"everything,omitempty"`
+} //	@name	PathScopeView
 
 // CheckoutView is a repository a pipeline checks out beside its own, at
 // the revision the server resolved when the pipeline was created; every
@@ -346,6 +363,9 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 	if p.PullRequest != "" {
 		// a forge links the pull request of a pull request pipeline
 		v.PullRequestURL = p.ForgeURL
+	}
+	if s := p.PathScope; s != nil && (len(s.Since) > 0 || s.Everything != "") {
+		v.PathScope = &PathScopeView{Since: s.Since, Everything: string(s.Everything)}
 	}
 	for _, c := range p.Checkout {
 		if c == nil {

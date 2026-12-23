@@ -85,6 +85,9 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	pipeline.Status = model.StatusCreated
 	pipeline.Version = version.String()
 	setApprovalState(repo, pipeline)
+	if scopesPaths(repo, pipeline) {
+		pipeline.PathScope = &model.PathScope{FilesUnknown: pipeline.FilesUnknown}
+	}
 	err = _store.CreatePipeline(pipeline)
 	if err != nil {
 		msg := fmt.Errorf("failed to save pipeline for %s", repo.FullName)
@@ -93,6 +96,10 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	}
 	if options.onStored != nil {
 		options.onStored(pipeline)
+	}
+	if err := settlePathScope(_store, repo, pipeline); err != nil {
+		log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to tell what the path filters of a pipeline count")
+		return nil, updatePipelineWithErr(ctx, _store, pipeline, repo, err)
 	}
 
 	// fetch the pipeline file from the forge

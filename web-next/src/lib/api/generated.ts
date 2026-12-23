@@ -581,6 +581,11 @@ export interface OutputsPage {
   outputs?: OutputSummary[];
 }
 
+export interface PathScopeView {
+  everything?: string;
+  since?: number[];
+}
+
 export interface PipelineErrorView {
   docs?: string;
   field?: string;
@@ -620,6 +625,7 @@ export interface PipelineSummary {
   finished_at?: string;
   id?: number;
   number?: number;
+  path_scope?: PathScopeView;
   pull_request?: string;
   pull_request_url?: string;
   repo?: string;
@@ -654,6 +660,7 @@ export interface PipelineView {
   finished_at?: string;
   id?: number;
   number?: number;
+  path_scope?: PathScopeView;
   pull_request?: string;
   pull_request_url?: string;
   repo?: string;

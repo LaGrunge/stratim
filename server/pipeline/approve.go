@@ -57,6 +57,11 @@ func Approve(ctx context.Context, store store.Store, currentPipeline *model.Pipe
 	// must already be pending when the new workflows are persisted.
 	currentPipeline.Status = model.StatusPending
 
+	if err := LoadOpenPushes(store, currentPipeline); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot approve a pipeline")
+		return nil, err
+	}
+
 	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, forge, store, currentPipeline, user, repo, yamls, nil, true)
 	if handleParseErrors(currentPipeline, parseErr) {
 		if err := updatePipelineWithErr(ctx, store, currentPipeline, repo, parseErr); err != nil {

@@ -9816,6 +9816,63 @@ const docTemplate = `{
                 }
             }
         },
+        "PathScope": {
+            "type": "object",
+            "properties": {
+                "everything": {
+                    "description": "Everything is why the filters match whatever changed, if they do.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathsEverything"
+                        }
+                    ]
+                },
+                "files_unknown": {
+                    "description": "FilesUnknown: the forge did not tell all changed files of the push.",
+                    "type": "boolean"
+                },
+                "push": {
+                    "description": "Push is the number of the pipeline of the push itself, of a restart: it\nhas the files and the scope of that one. 0 is the pipeline itself.",
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "Since are the numbers of the earlier pushes counted, the oldest first.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "PathScopeView": {
+            "type": "object",
+            "properties": {
+                "everything": {
+                    "description": "Everything is set when the filters matched whatever changed: no push\npassed among the last 50 pipelines (too_many_pipelines), more than 5000\nfiles changed since one did (too_many_files), or not all changed files\nare known (files_unknown). More may come.",
+                    "type": "string"
+                },
+                "since": {
+                    "description": "Since are the numbers of the pipelines of the earlier pushes to the\nbranch whose changed files counted, the oldest first: none passed since.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "PathsEverything": {
+            "type": "string",
+            "enum": [
+                "too_many_pipelines",
+                "too_many_files",
+                "files_unknown"
+            ],
+            "x-enum-varnames": [
+                "PathsTooManyPipelines",
+                "PathsTooManyFiles",
+                "PathsFilesUnknown"
+            ]
+        },
         "Perm": {
             "type": "object",
             "properties": {
@@ -9935,6 +9992,14 @@ const docTemplate = `{
                 "partial_restart": {
                     "description": "set if the pipeline only reruns the failed workflows of its parent",
                     "type": "boolean"
+                },
+                "path_scope": {
+                    "description": "PathScope is what its path filters count beside ChangedFiles, of a push to\nthe default branch; nil for others.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathScope"
+                        }
+                    ]
                 },
                 "pr_draft": {
                     "type": "boolean"
@@ -10181,6 +10246,14 @@ const docTemplate = `{
                 "number": {
                     "type": "integer"
                 },
+                "path_scope": {
+                    "description": "PathScope is what the path filters of a push to the default branch\ncounted beside its own changed files, if anything: more ran than those\nfiles ask for.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathScopeView"
+                        }
+                    ]
+                },
                 "pull_request": {
                     "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
                     "type": "string"
@@ -10305,6 +10378,14 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                },
+                "path_scope": {
+                    "description": "PathScope is what the path filters of a push to the default branch\ncounted beside its own changed files, if anything: more ran than those\nfiles ask for.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathScopeView"
+                        }
+                    ]
                 },
                 "pull_request": {
                     "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
@@ -12757,6 +12838,14 @@ const docTemplate = `{
                 "milestone": {
                     "type": "string"
                 },
+                "open_pushes": {
+                    "description": "OpenPushes are the changes before the commit that no pipeline of the\ndefault branch passed with: path filters count them too.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/metadata.OpenPushes"
+                        }
+                    ]
+                },
                 "ref": {
                     "type": "string"
                 },
@@ -12833,6 +12922,31 @@ const docTemplate = `{
                 },
                 "workflow": {
                     "$ref": "#/definitions/metadata.Workflow"
+                }
+            }
+        },
+        "metadata.OpenPushes": {
+            "type": "object",
+            "properties": {
+                "changed_files": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "everything": {
+                    "description": "Everything matches every path filter.",
+                    "type": "boolean"
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "no_files": {
+                    "description": "NoFiles: one of the pushes changed no file.",
+                    "type": "boolean"
                 }
             }
         },

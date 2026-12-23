@@ -536,6 +536,11 @@ func GetPipelineMetadata(c *gin.Context) {
 		return
 	}
 
+	if err := pipeline.LoadOpenPushes(_store, currentPipeline); err != nil {
+		handleDBError(c, err)
+		return
+	}
+
 	m := metadata.NewServerMetadata(forge, repo, currentPipeline, prevPipeline, server.Config.Server.Host).GetWorkflowMetadata(nil)
 	c.JSON(http.StatusOK, m)
 }

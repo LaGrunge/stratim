@@ -695,9 +695,9 @@ func (s storage) UpdatePipeline(pipeline *model.Pipeline) error {
 	// the errors are kept as the column holds them, on MariaDB too
 	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
 	return retryWrite(func() error {
-		// the checkout has its own writer, PipelineCheckoutUpdate: a copy
-		// read before it was stored must not clear it
-		return wrapUpdate(s.engine.ID(pipeline.ID).AllCols().Omit("checkout").Update(pipeline))
+		// the checkout and the path scope have their own writers: a copy read
+		// before they were stored must not clear them
+		return wrapUpdate(s.engine.ID(pipeline.ID).AllCols().Omit("checkout", "path_scope").Update(pipeline))
 	})
 }
 
