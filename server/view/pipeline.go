@@ -221,6 +221,8 @@ type WorkflowView struct {
 	StartedAt  string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// Waiting tells why no agent takes it, if none of those connected is able to.
+	Waiting string `json:"waiting,omitempty"`
 	// Agent is the agent that runs it or ran it, once one took it.
 	Agent *AgentView `json:"agent,omitempty"`
 	// Stopping: its pipeline was canceled and it has not ended yet: its agent
@@ -287,6 +289,10 @@ type PipelineSummary struct {
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
+	// Inputs are the outputs of other steps its steps have as input, those in
+	// their workspace anyway not: at most MaxSummaryInputs. The step tells all of
+	// its own.
+	Inputs []StepInput `json:"inputs,omitempty"`
 } //	@name	PipelineSummary
 
 // WaiterView is a pipeline that waits for workflows of another.
@@ -369,6 +375,8 @@ type pipelineInputs struct {
 	// agents are the names of the agents of its workflows, by id: none for a
 	// user not to be told them.
 	agents map[int64]string
+	// waiting tells why no agent takes a workflow, by id: see waitingOf.
+	waiting map[int64]string
 	// restarts is how its workflows that did not pass stand, by its id: see
 	// restartsOf.
 	restarts map[int64]restarts.State
@@ -465,7 +473,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
 			ID: w.ID, PID: w.PID, Name: w.Name, Variant: variantOf(w.Environ), Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
-			Error: cut(w.Error), SupersededBy: restarted.In[w.ID], Steps: make([]StepView, 0, len(w.Children)),
+			Error: cut(w.Error), Waiting: in.waiting[w.ID], SupersededBy: restarted.In[w.ID], Steps: make([]StepView, 0, len(w.Children)),
 		}
 		if w.AgentID > 0 {
 			wv.Agent = &AgentView{ID: w.AgentID, Name: in.agents[w.AgentID]}

@@ -257,7 +257,7 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 		}
 	}
 	if sum != nil {
-		for _, line := range slices.Concat(agentLines(sum.Workflows, env.Now), restartLines(sum)) {
+		for _, line := range slices.Concat(agentLines(sum.Workflows, env.Now), restartLines(sum), inputLines(sum)) {
 			o.linef("%s", line)
 		}
 	}

@@ -182,6 +182,8 @@ type WorkflowView struct {
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
 	Error      string    `json:"error,omitempty"`
+	// Waiting tells why no agent takes it, if none of those connected is able to.
+	Waiting string `json:"waiting,omitempty"`
 	// Agent is the agent that runs it or ran it, once one took it.
 	Agent *AgentView `json:"agent,omitempty"`
 	// Stopping: its pipeline was canceled, at StoppingSince, and its agent has
@@ -234,6 +236,8 @@ type PipelineSummary struct {
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
+	// Inputs are the outputs of other steps its steps have as input.
+	Inputs []StepInput `json:"inputs,omitempty"`
 }
 
 // WaiterView is a pipeline that waits for workflows of another.
@@ -336,4 +340,31 @@ func (c *client) PipelineFind(opt PipelineFindOptions) (*PipelinePage, error) {
 func (c *client) PipelineSummary(pipelineID int64) (*PipelineSummary, error) {
 	out := new(PipelineSummary)
 	return out, c.get(fmt.Sprintf(pathPipelineV2, c.addr, pipelineID), out)
+}
+
+// StepInput is an input of a step: an output of another whose files it has before
+// it starts.
+type StepInput struct {
+	StepID int64  `json:"step_id"`
+	Name   string `json:"name"`
+	// State is pending, local, delivered or failed; Reason tells why it failed.
+	State     string    `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	From      InputFrom `json:"from"`
+	Path      string    `json:"path,omitempty"`
+	FileCount int       `json:"file_count"`
+	Size      int64     `json:"size"`
+	SHA256    string    `json:"sha256,omitempty"`
+	TookMS    int64     `json:"took_ms,omitempty"`
+	CreatedAt string    `json:"created_at"`
+}
+
+// InputFrom is the step that made the files of an input.
+type InputFrom struct {
+	PipelineID     int64  `json:"pipeline_id,omitempty"`
+	PipelineNumber int64  `json:"pipeline_number,omitempty"`
+	Workflow       string `json:"workflow"`
+	StepID         int64  `json:"step_id,omitempty"`
+	Step           string `json:"step"`
+	Attempt        int    `json:"attempt,omitempty"`
 }

@@ -7086,6 +7086,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/steps/{step_id}/inputs": {
+            "get": {
+                "description": "The outputs of other steps whose files the step has before it starts, each with the step that made it\nand what became of it. There are none before the agent of the step asked for them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the inputs of a step",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InputsPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/steps/{step_id}/log": {
             "get": {
                 "description": "Up to lines lines of the step's log from the line from on, and at most max_bytes bytes of them,\nwithout escape sequences, each with its number as the UI shows it and its time in seconds since\nthe step started. A negative from counts from the end: -100 starts 100 lines before it. With grep\nor regex only the lines that match are given, and context lines before and after each. around\ngives the lines around a line instead: line:N, or cause, the first cause explain finds at a line\n(the end of the log if none is). next is the line to ask from for the next window, and stopped_by\ntells what ended the window; there is neither at the end of the log. The lines are text of the\nlog: the window is marked untrusted.",
@@ -7827,6 +7885,13 @@ const docTemplate = `{
             "properties": {
                 "backend": {
                     "type": "string"
+                },
+                "capabilities": {
+                    "description": "Capabilities are what the agent told it is able to as it connected, as\ninputs: a workflow that requires one is given to no agent without.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "capacity": {
                     "type": "integer"
@@ -9433,6 +9498,41 @@ const docTemplate = `{
                 }
             }
         },
+        "InputFrom": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "pipeline_number": {
+                    "description": "PipelineNumber is that of an earlier pipeline if a restart took the workflow\nover from it.",
+                    "type": "integer"
+                },
+                "step": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
+        "InputsPage": {
+            "type": "object",
+            "properties": {
+                "inputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepInput"
+                    }
+                }
+            }
+        },
         "LogEntry": {
             "type": "object",
             "properties": {
@@ -10625,6 +10725,13 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "inputs": {
+                    "description": "Inputs are the outputs of other steps its steps have as input, those in\ntheir workspace anyway not: at most MaxSummaryInputs. The step tells all of\nits own.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepInput"
+                    }
                 },
                 "number": {
                     "type": "integer"
@@ -12658,6 +12765,50 @@ const docTemplate = `{
                 }
             }
         },
+        "StepInput": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "from": {
+                    "$ref": "#/definitions/InputFrom"
+                },
+                "name": {
+                    "description": "Name is that of the output.",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is the directory the files are put in, relative to the base of the\nworkspace; none for that itself, or local ones.",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason tells why it failed.",
+                    "type": "string"
+                },
+                "sha256": {
+                    "description": "SHA256 is that of the output: the same files have the same.",
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "State is pending, until its agent has the files, local for files that are\nin the workspace already, delivered, or failed: the step does not start\nthen.",
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "took_ms": {
+                    "description": "TookMS is how long the agent took to get the files.",
+                    "type": "integer"
+                }
+            }
+        },
         "StepTestsSummary": {
             "type": "object",
             "properties": {
@@ -12859,6 +13010,13 @@ const docTemplate = `{
                 },
                 "repo_id": {
                     "type": "integer"
+                },
+                "requires": {
+                    "description": "Requires are the capabilities an agent has to have to get it, see\nrpc.Filter.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "run_on": {
                     "type": "array",
@@ -13291,6 +13449,10 @@ const docTemplate = `{
                 },
                 "variant": {
                     "description": "Variant tells one of a matrix from the others of its name, as\n\"GO=1.26 OS=linux\", cut to 200 characters.",
+                    "type": "string"
+                },
+                "waiting": {
+                    "description": "Waiting tells why no agent takes it, if none of those connected is able to.",
                     "type": "string"
                 }
             }
@@ -13852,6 +14014,13 @@ const docTemplate = `{
                 },
                 "repo_id": {
                     "type": "integer"
+                },
+                "requires": {
+                    "description": "Requires are the capabilities an agent has to have to get it, see\nrpc.Filter.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "run_on": {
                     "type": "array",

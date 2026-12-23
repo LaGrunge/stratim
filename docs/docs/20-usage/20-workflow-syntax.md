@@ -640,6 +640,26 @@ steps:
 
 They are kept too if the step fails or is canceled. See [outputs](./71-outputs.md).
 
+### `inputs`
+
+The outputs of other steps whose files the step needs, of the same workflow as `<step>/<output>`, or of another one:
+
+```yaml
+steps:
+  - name: test
+    image: debian:stable-slim
+    commands:
+      - ./run-tests.sh
+    inputs:
+      - build/packages
+      - workflow: docs
+        step: render
+        output: html
+        path: site
+```
+
+The step and the workflow depend on those they have inputs of. See [inputs](./71-outputs.md#inputs).
+
 ### `directory`
 
 Using `directory`, you can set a subdirectory of your repository or an absolute path inside the Docker container in which your commands will run.

@@ -377,6 +377,19 @@ export interface HeadView {
   state?: string;
 }
 
+export interface InputFrom {
+  attempt?: number;
+  pipeline_id?: number;
+  pipeline_number?: number;
+  step?: string;
+  step_id?: number;
+  workflow?: string;
+}
+
+export interface InputsPage {
+  inputs?: StepInput[];
+}
+
 export interface LogLine {
   n?: number;
   text?: string;
@@ -642,6 +655,7 @@ export interface PipelineSummary {
   failed_steps?: StepView[];
   finished_at?: string;
   id?: number;
+  inputs?: StepInput[];
   number?: number;
   path_scope?: PathScopeView;
   pull_request?: string;
@@ -1046,6 +1060,20 @@ export interface StepExplanation {
   whole?: boolean;
 }
 
+export interface StepInput {
+  created_at?: string;
+  file_count?: number;
+  from?: InputFrom;
+  name?: string;
+  path?: string;
+  reason?: string;
+  sha256?: string;
+  size?: number;
+  state?: string;
+  step_id?: number;
+  took_ms?: number;
+}
+
 export interface StepTestsSummary {
   disabled?: number;
   duration_ms?: number;
@@ -1192,6 +1220,7 @@ export interface WorkflowView {
   stopping_since?: string;
   superseded_by?: number;
   variant?: string;
+  waiting?: string;
 }
 
 export interface CauseLine {
@@ -1503,6 +1532,15 @@ export interface Paths {
       header: never;
       body: never;
       response: StepExplanation;
+    };
+  };
+  '/v2/steps/{step_id}/inputs': {
+    get: {
+      path: { step_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: InputsPage;
     };
   };
   '/v2/steps/{step_id}/log': {

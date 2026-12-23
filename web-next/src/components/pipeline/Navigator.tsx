@@ -313,6 +313,7 @@ const WorkflowNode = memo(function WorkflowNode({
         {r.wf.variant && <span className="var"> {r.wf.variant}</span>}
       </span>
       {r.wf.stopping && <span className="tag">stopping</span>}
+      {r.wf.waiting && <span className="tag">no agent</span>}
       {r.wf.superseded_by && <span className="tag">restarted in #{r.wf.superseded_by}</span>}
       <span className="cnt">
         {done} of {total}

@@ -1,0 +1,99 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+type inputRows struct {
+	store.Store
+	agents []*model.Agent
+	inputs []*model.StepInput
+	err    error
+	reads  int
+}
+
+func (r *inputRows) AgentsConnected(int64) ([]*model.Agent, error) { r.reads++; return r.agents, r.err }
+
+func (r *inputRows) InputsOfPipeline(int64) ([]*model.StepInput, error) {
+	r.reads++
+	return r.inputs, r.err
+}
+
+// A workflow no agent is able to take tells so, once it waits for nothing else.
+func TestWaitingOf(t *testing.T) {
+	needs := func(state model.StatusValue, dependsOn ...string) *model.Workflow {
+		return &model.Workflow{ID: 2, Name: "test", State: state, DependsOn: dependsOn, Requires: []string{"inputs"}}
+	}
+	old, able := &model.Agent{ID: 1}, &model.Agent{ID: 2, Capabilities: []string{"inputs"}}
+	const why = "no agent with inputs: of the 1 connected none is able to, they may be of an older version"
+	for name, c := range map[string]struct {
+		workflows []*model.Workflow
+		agents    []*model.Agent
+		want      string
+		reads     int
+	}{
+		"none is able":        {[]*model.Workflow{needs(model.StatusPending)}, []*model.Agent{old}, why, 1},
+		"one is":              {[]*model.Workflow{needs(model.StatusPending)}, []*model.Agent{old, able}, "", 1},
+		"no agent at all":     {[]*model.Workflow{needs(model.StatusPending)}, nil, "", 1},
+		"it runs":             {[]*model.Workflow{needs(model.StatusRunning)}, []*model.Agent{old}, "", 0},
+		"it requires nothing": {[]*model.Workflow{{ID: 2, State: model.StatusPending}}, []*model.Agent{old}, "", 0},
+		"waits for another": {
+			[]*model.Workflow{{ID: 1, Name: "pkg", State: model.StatusRunning}, needs(model.StatusPending, "pkg")}, []*model.Agent{old}, "", 0,
+		},
+		"the other ended": {
+			[]*model.Workflow{{ID: 1, Name: "pkg", State: model.StatusSuccess}, needs(model.StatusPending, "pkg")}, []*model.Agent{old}, why, 1,
+		},
+	} {
+		rows := &inputRows{agents: c.agents}
+		assert.Equal(t, c.want, waitingOf(rows, &model.Pipeline{Workflows: c.workflows}, time.Now())[2], name)
+		assert.Equal(t, c.reads, rows.reads, name)
+	}
+	p := &model.Pipeline{Workflows: []*model.Workflow{needs(model.StatusPending)}}
+	assert.Empty(t, waitingOf(&inputRows{err: errors.New("away")}, p, time.Now()), "the summary is told all the same")
+	sum := newSummary(&model.Repo{}, p, pipelineInputs{waiting: map[int64]string{2: why}}, 0)
+	assert.Equal(t, why, sum.Workflows[0].Waiting)
+}
+
+func TestSummaryInputs(t *testing.T) {
+	some := &model.Pipeline{Workflows: []*model.Workflow{{}, {Requires: []string{"inputs"}}}}
+	rows := &inputRows{inputs: []*model.StepInput{{Name: "local", State: model.InputLocal}}}
+	for range MaxSummaryInputs + 1 {
+		rows.inputs = append(rows.inputs, &model.StepInput{
+			StepID: 5, Name: "p", State: model.InputDelivered, FromWorkflow: "pkg", FromStep: "build", FromPipeline: 7, FromPipelineID: 70, FromStepID: 3, FromAttempt: 1,
+			Files: 2, Size: 9, Digest: "d", TookMS: 4, Path: "src", Created: 1,
+		})
+	}
+	got := summaryInputs(rows, some)
+	assert.Len(t, got, MaxSummaryInputs)
+	assert.Equal(t, StepInput{
+		StepID: 5, Name: "p", State: "delivered", From: InputFrom{PipelineID: 70, PipelineNumber: 7, Workflow: "pkg", StepID: 3, Step: "build", Attempt: 1},
+		Path: "src", Count: 2, Size: 9, SHA256: "d", TookMS: 4, Created: TimeAt(1),
+	}, got[0])
+
+	rows.reads = 0
+	assert.Empty(t, summaryInputs(rows, &model.Pipeline{Workflows: []*model.Workflow{{}}}))
+	assert.Zero(t, rows.reads, "of a pipeline without any")
+	rows.err = errors.New("away")
+	assert.Empty(t, summaryInputs(rows, some))
+}
