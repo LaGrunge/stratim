@@ -33,7 +33,7 @@ func TestInputsUnmarshal(t *testing.T) {
 shared: &one build/logs
 inputs:
   - build/packages
-  - docs/all/html # the step is docs/all
+  - { step: docs/all, output: html }
   - *one
   - { step: build, output: packages, workflow: pkg, path: ../pkg }
 `), &c))
@@ -50,6 +50,9 @@ inputs:
 		"inputs: build/packages":                        "line 1: inputs is a list of <step>/<output>",
 		"inputs: { build: packages }":                   "line 1: inputs is a list",
 		"inputs: [ packages ]":                          `line 1: input "packages" is no <step>/<output>`,
+		"inputs: [ docs/all/html ]":                     `input "docs/all/html" is no <step>/<output>: use a map`,
+		"inputs: [ 'pkg:tool@main/latest-good' ]":       `input "pkg:tool@main/latest-good" is no <step>/<output>: use a map`,
+		"inputs: [ build@main/p ]":                      "is no <step>/<output>: use a map",
 		"inputs: [ [ a/b ] ]":                           "line 1: an input is <step>/<output> or a map",
 		"inputs: [ { step: [a], output: b } ]":          "line 1: an input is <step>/<output> or a map",
 		"inputs: [" + strings.Repeat("a/b, ", 51) + "]": "line 1: a step has 51 inputs, more than 50",

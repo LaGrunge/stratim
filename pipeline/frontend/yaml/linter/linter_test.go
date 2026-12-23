@@ -384,8 +384,8 @@ func TestLintErrors(t *testing.T) {
 			want: "input \"build/p\" is of the step itself",
 		},
 		{
-			from: "steps: [ { name: build, image: golang, outputs: { p: a/p } }, { name: build, image: golang }, { name: test, image: golang, inputs: [ build/p ] } ]",
-			want: "input \"build/p\": more than one step has the name",
+			from: "steps: [ { name: build, image: golang, outputs: { q: a/p } }, { name: build, image: golang }, { name: test, image: golang, inputs: [ build/p ] } ]",
+			want: "input \"build/p\": the step has no such output",
 		},
 		{
 			from: "steps: { logs: { image: golang, on_finish: true, outputs: { p: a/p } }, test: { image: golang, inputs: [ logs/p ] } }",

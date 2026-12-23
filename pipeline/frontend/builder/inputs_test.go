@@ -61,7 +61,7 @@ func TestInputsDependOn(t *testing.T) {
 	items, err := buildInputs(t, "pkg", pkgWorkflow, "test", testWorkflow, "both", "depends_on: [{ name: pkg, optional: true }]\n"+testWorkflow)
 	require.NoError(t, err)
 	require.Len(t, items, 3)
-	assert.Equal(t, constraint.DependsOn{{Name: "pkg"}}, items["test"].DependsOn)
+	assert.Equal(t, constraint.DependsOn{{Name: "pkg", Implied: true}}, items["test"].DependsOn)
 	assert.Equal(t, constraint.DependsOn{{Name: "pkg", Optional: true}}, items["both"].DependsOn, "as it says itself")
 	assert.Empty(t, items["pkg"].DependsOn)
 
@@ -80,6 +80,55 @@ steps:
 	require.NoError(t, err)
 	assert.Len(t, items, 1)
 	assert.Contains(t, items, "lint")
+}
+
+// TestInputsOfAStepLeftOut: a step the config has run, but that is not compiled, as
+// it ran before, has its outputs all the same.
+func TestInputsOfAStepLeftOut(t *testing.T) {
+	t.Parallel()
+	items, err := buildInputs(t, "pkg", "steps: [{ name: build, image: a, commands: [x], outputs: { p: a/p } }, { name: lint, image: a, commands: [x] }, { name: old, image: a, commands: [x], when: { event: tag } }]\n", "test", testWorkflow)
+	require.NoError(t, err)
+	pkg := items["pkg"]
+	assert.Equal(t, []SelectedStep{{Name: "build", Outputs: []string{"p"}}, {Name: "lint"}}, pkg.Steps)
+	pkg.Config.Stages = pkg.Config.Stages[1:] // without build
+	assert.NoError(t, resolveInputs([]*Item{pkg, items["test"]}))
+}
+
+// TestInputWorkflowsAsCompiled: what a workflow that is not compiled depends on is
+// what it does compiled, whatever variables its conditions have.
+func TestInputWorkflowsAsCompiled(t *testing.T) {
+	t.Parallel()
+	for _, evaluate := range []string{
+		`CI_COMMIT_BRANCH == "main"`, `CI_COMMIT_BRANCH == "other"`, `GLOBAL == "g"`, `GLOBAL == "x"`, `arch == "arm"`, `arch == "amd"`, `MORE == "m"`, `NONE == ""`,
+	} {
+		b := inputsBuilder("pkg", pkgWorkflow, "test", "matrix: { arch: [arm] }\nsteps: [{ name: unit, image: a, commands: [x] }, { name: test, image: a, commands: [x], when: { evaluate: '"+evaluate+"' }, inputs: [{ workflow: pkg, step: build, output: p }] }]\n")
+		b.Envs, b.AdditionalEnvs = map[string]string{"GLOBAL": "g"}, map[string]string{"MORE": "m"}
+		all, err := b.Build()
+		require.False(t, pipeline_errors.HasBlockingErrors(err), "%s: %v", evaluate, err)
+		b.SelectedWorkflow = "test"
+		read, err := b.Build() // reads what the test workflow depends on alone
+		require.False(t, pipeline_errors.HasBlockingErrors(err), "%s: %v", evaluate, err)
+		needs := 0
+		for _, item := range all {
+			needs += len(item.DependsOn)
+		}
+		assert.Len(t, read, 1+needs, evaluate)
+	}
+}
+
+func TestInputsCycle(t *testing.T) {
+	t.Parallel()
+	back := func(more, name string) string {
+		return more + "steps: [{ name: build, image: a, commands: [x], outputs: { p: a/p }, inputs: [{ workflow: " + name + ", step: build, output: p }] }]\n"
+	}
+	_, err := buildInputs(t, "pkg", back("", "test"), "test", back("", "pkg"))
+	assert.ErrorContains(t, err, "workflows wait for each other, by depends_on or inputs, and none can start: pkg -> test -> pkg")
+	_, err = buildInputs(t, "pkg", "depends_on: [mid]\n"+pkgWorkflow, "mid", "depends_on: [test]\n"+pkgWorkflow, "test", back("", "pkg"))
+	assert.ErrorContains(t, err, "mid -> test -> pkg -> mid")
+	_, err = buildInputs(t, "a", "depends_on: [b]\n"+pkgWorkflow, "b", "depends_on: [a]\n"+pkgWorkflow)
+	assert.ErrorContains(t, err, "a -> b -> a")
+	_, err = buildInputs(t, "pkg", pkgWorkflow, "a", back("", "pkg"), "b", back("depends_on: [a]\n", "pkg"))
+	assert.NoError(t, err)
 }
 
 func TestInputsSelected(t *testing.T) {

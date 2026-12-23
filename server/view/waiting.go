@@ -15,27 +15,32 @@
 package view
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // agentSilentAfter is how long an agent, which reports its health every ten
 // seconds, may be silent and still be taken for one connected.
 const agentSilentAfter = 2 * time.Minute
 
-// waitingOf tells of the workflows that none of the agents connected is able to
-// take what they wait for, by id. Without any agent, as before one is started for
-// them, nothing is told. The agents are read only if a workflow that could start
-// requires something of its agent.
-func waitingOf(s store.Store, p *model.Pipeline, now time.Time) map[int64]string {
-	var waiting map[int64]string
+// waitingOf tells of the workflows whose labels fit agents that are connected, of
+// which none is able to do what they need, by id. If none has the labels, as before
+// one is started for them, nothing is told. The agents are read only if a workflow
+// that could start requires something of its agent, and the tasks, for the labels,
+// only if not every agent is able to.
+func waitingOf(s store.Store, p *model.Pipeline, now time.Time) map[int64]*Waiting {
+	var waiting map[int64]*Waiting
 	var agents []*model.Agent
 	for _, w := range p.Workflows {
 		if w.State != model.StatusPending || len(w.Requires) == 0 || waitsForOthers(p, w) {
@@ -47,11 +52,25 @@ func waitingOf(s store.Store, p *model.Pipeline, now time.Time) map[int64]string
 				log.Warn().Err(err).Msg("view: cannot read which agents are connected")
 				return nil
 			}
-			waiting = make(map[int64]string)
+			waiting = make(map[int64]*Waiting)
 		}
-		if len(agents) > 0 && !slices.ContainsFunc(agents, func(a *model.Agent) bool { return len(model.Lacks(w.Requires, a.Capabilities)) == 0 }) {
-			waiting[w.ID] = fmt.Sprintf("no agent with %s: of the %d connected none is able to, they may be of an older version",
-				strings.Join(w.Requires, ", "), len(agents))
+		able := func(a *model.Agent) bool { return len(model.Lacks(w.Requires, a.Capabilities)) == 0 }
+		if !slices.ContainsFunc(agents, func(a *model.Agent) bool { return !able(a) }) {
+			continue
+		}
+		task, err := s.TaskGet(strconv.FormatInt(w.ID, 10))
+		if err != nil {
+			if !errors.Is(err, types.ErrRecordNotExist) { // else an agent took it just now
+				log.Warn().Err(err).Int64("workflow", w.ID).Msg("view: cannot read the task")
+			}
+			continue
+		}
+		fit := slices.DeleteFunc(slices.Clone(agents), func(a *model.Agent) bool { return !scheduler.LabelsFit(task, a) })
+		if len(fit) > 0 && !slices.ContainsFunc(fit, able) {
+			waiting[w.ID] = &Waiting{Reason: WaitingNoCapableAgent, Message: fmt.Sprintf(
+				"no agent with %s: of the %d connected with its labels none is able to, they may be of an older version",
+				strings.Join(w.Requires, ", "), len(fit),
+			)}
 		}
 	}
 	return waiting

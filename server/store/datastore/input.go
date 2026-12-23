@@ -60,10 +60,18 @@ func (s storage) InputsKeep(ctx context.Context, stepID int64, attempt int, inpu
 			return err
 		}
 		for _, in := range inputs {
-			if slices.ContainsFunc(had, func(h *model.StepInput) bool { return h.Position == in.Position }) {
+			in.ID = 0 // of a try before
+			if i := slices.IndexFunc(had, func(h *model.StepInput) bool { return h.Position == in.Position }); i >= 0 {
+				if had[i].State != model.InputWaiting {
+					continue
+				}
+				in.ID, in.Created = had[i].ID, had[i].Created
+				if _, err := sess.ID(in.ID).AllCols().Update(in); err != nil {
+					return err
+				}
+				had[i] = in
 				continue
 			}
-			in.ID = 0 // of a try before
 			if err := wrapInsert(sess.Insert(in)); err != nil {
 				return err
 			}
@@ -105,7 +113,7 @@ func (s storage) InputsSettle(ctx context.Context, stepID int64, attempt int, re
 // inputsAttemptOver has the inputs of the steps of a workflow, which are locked,
 // as before the attempt that ended: those of other workflows stay tied to their
 // outputs, those of this one, which makes them again, and those that failed are
-// looked for anew.
+// looked for anew, as are those still waited for.
 func inputsAttemptOver(sess *xorm.Session, steps []*model.Step) error {
 	ids := make([]int64, len(steps))
 	for i, step := range steps {
@@ -118,7 +126,8 @@ func inputsAttemptOver(sess *xorm.Session, steps []*model.Step) error {
 		}
 		for _, in := range found {
 			var err error
-			if in.State == model.InputLocal || in.State == model.InputFailed || slices.Contains(ids, in.FromStepID) {
+			anew := in.State == model.InputLocal || in.State == model.InputWaiting || in.State == model.InputFailed
+			if anew || slices.Contains(ids, in.FromStepID) {
 				_, err = sess.ID(in.ID).Delete(new(model.StepInput))
 			} else {
 				_, err = sess.ID(in.ID).Cols("state", "reason", "took_ms").Update(&model.StepInput{State: model.InputPending})

@@ -182,8 +182,8 @@ type WorkflowView struct {
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
 	Error      string    `json:"error,omitempty"`
-	// Waiting tells why no agent takes it, if none of those connected is able to.
-	Waiting string `json:"waiting,omitempty"`
+	// Waiting tells why it does not start, if that is more than its turn.
+	Waiting *Waiting `json:"waiting,omitempty"`
 	// Agent is the agent that runs it or ran it, once one took it.
 	Agent *AgentView `json:"agent,omitempty"`
 	// Stopping: its pipeline was canceled, at StoppingSince, and its agent has
@@ -193,6 +193,15 @@ type WorkflowView struct {
 	// SupersededBy is the number of the pipeline that restarted it, if one did.
 	SupersededBy int64      `json:"superseded_by,omitempty"`
 	Steps        []StepView `json:"steps"`
+}
+
+// Waiting is why a workflow does not start.
+type Waiting struct {
+	// Reason is no_capable_agent if none of the agents connected is able to do
+	// what it needs. There may be more reasons later.
+	Reason string `json:"reason"`
+	// Message tells more, for people.
+	Message string `json:"message"`
 }
 
 // ReusedView is a workflow a restart of the failed ones took over from the

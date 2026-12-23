@@ -16,21 +16,25 @@ package rpc
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 )
 
 // newInputsEnv has the step of the env declare inputs: logs of the step build of
@@ -168,5 +172,27 @@ func TestCapabilitiesOfAnAgent(t *testing.T) {
 		agent, err := env.store.AgentFind(env.mine.ID)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, capabilities, agent.Capabilities)
+		env.next(env.mine, capabilities...)
+		assert.ElementsMatch(t, capabilities, env.polled.Capabilities)
 	}
 }
+
+// An agent that asks for a file and reads nothing of it does not keep others from
+// theirs.
+func TestInputGetIdle(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	s := &OutputsServer{idle: time.Millisecond}
+	assert.ErrorIs(t, s.sendPart(t.Context(), stuckStream{block: block}, []byte("x")), outputs.ErrSlow)
+	s.idle = time.Minute
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(nil)
+	assert.ErrorIs(t, s.sendPart(ctx, stuckStream{block: block}, []byte("x")), context.Canceled)
+}
+
+type stuckStream struct {
+	grpc.ServerStreamingServer[proto.InputGetResponse]
+	block chan struct{}
+}
+
+func (s stuckStream) Send(*proto.InputGetResponse) error { <-s.block; return nil }

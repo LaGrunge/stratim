@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -85,6 +86,9 @@ func (s *RPC) storedInputs(workflowID, stepUUID string) ([]*outputs.Input, error
 	}
 	return nil, nil
 }
+
+// errGetIdle is an agent that does not read what it asked for, and has others wait.
+var errGetIdle = fmt.Errorf("%w: the agent read nothing for too long", outputs.ErrSlow)
 
 // Inputs implements proto.StratimOutputsServer.
 func (s *OutputsServer) Inputs(c context.Context, req *proto.InputsRequest) (*proto.InputsResponse, error) {
@@ -166,7 +170,7 @@ func (s *OutputsServer) inputGet(ctx context.Context, req *proto.InputGetRequest
 		part := make([]byte, inputChunk)
 		n, err := io.ReadFull(file, part)
 		if n > 0 {
-			if err := stream.Send(&proto.InputGetResponse{Data: part[:n]}); err != nil {
+			if err := s.sendPart(ctx, stream, part[:n]); err != nil {
 				return err
 			}
 		}
@@ -178,6 +182,23 @@ func (s *OutputsServer) inputGet(ctx context.Context, req *proto.InputGetRequest
 		case err != nil:
 			return err
 		}
+	}
+}
+
+// sendPart sends a part, unless the agent takes none for too long. The stream ends
+// then, and with it what still sends.
+func (s *OutputsServer) sendPart(ctx context.Context, stream grpc.ServerStreamingServer[proto.InputGetResponse], part []byte) error {
+	sent := make(chan error, 1)
+	go func() { sent <- stream.Send(&proto.InputGetResponse{Data: part}) }()
+	timer := time.NewTimer(s.idle)
+	defer timer.Stop()
+	select {
+	case err := <-sent:
+		return err
+	case <-timer.C:
+		return errGetIdle
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

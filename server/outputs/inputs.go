@@ -27,6 +27,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -64,7 +65,8 @@ var ErrNoFiles = errors.New("the files of the input are not kept any more")
 
 // Inputs tells where the inputs of the step are from, each kept from then on:
 // asked again it is the same. An output its agent still sends it waits for, but
-// not long: it gives its name then, and no inputs.
+// not long: it gives its name then, and no inputs. That it is waited for is kept
+// for people to see.
 func (s *Service) Inputs(ctx context.Context, step Step) (inputs []*model.StepInput, waitsFor string, err error) {
 	if !step.Workflow.Running() {
 		return nil, "", fmt.Errorf("%w: its workflow ended", ErrOver)
@@ -85,14 +87,19 @@ func (s *Service) Inputs(ctx context.Context, step Step) (inputs []*model.StepIn
 	}
 	timeout := time.NewTimer(inputHold)
 	defer timeout.Stop()
+	look := &looker{Service: s, step: step, steps: ran.New(s.steps), outputs: make(map[int64][]*model.StepOutput)}
 	for {
-		found, waitsFor, err := s.lookForInputs(step, declared, had)
+		found, waitsFor, err := look.inputs(declared, had)
 		if err != nil {
 			return nil, "", err
 		}
+		if len(found) > 0 || waitsFor == "" {
+			if had, err = s.store.InputsKeep(ctx, step.ID, step.Attempt, found); err != nil {
+				return nil, "", overOf(err)
+			}
+		}
 		if waitsFor == "" {
-			inputs, err := s.store.InputsKeep(ctx, step.ID, step.Attempt, found)
-			return inputs, "", overOf(err)
+			return had, "", nil
 		}
 		select {
 		case <-ctx.Done():
@@ -164,38 +171,64 @@ func (s *Service) lack(o *model.StepOutput) string {
 	return ""
 }
 
-// lookForInputs finds those of the declared inputs the step has not yet. If one
-// has to be waited for it gives its name.
-func (s *Service) lookForInputs(step Step, declared []*Input, had []*model.StepInput) (found []*model.StepInput, waitsFor string, err error) {
-	look := looker{Service: s, step: step, steps: make(map[int64][]*model.Step)}
-	for i, in := range declared {
-		if slices.ContainsFunc(had, func(h *model.StepInput) bool { return h.Position == i }) {
-			continue
-		}
-		row, waits, err := look.input(in)
-		if err != nil {
-			return nil, "", err
-		}
-		if waits {
-			return nil, fmt.Sprintf("%s/%s of workflow %s", in.Step, in.Output, row.FromWorkflow), nil
-		}
-		row.Position = i
-		found = append(found, row)
-	}
-	return found, "", nil
-}
-
-// looker looks for the inputs of a step, reading once what several are of.
+// looker looks for the inputs of a step, reading once what several are of and
+// again what is waited for.
 type looker struct {
 	*Service
 	step      Step
 	workflows []*model.Workflow
-	steps     map[int64][]*model.Step
+	steps     *ran.Steps
+	outputs   map[int64][]*model.StepOutput // by the step
 }
 
-func (l *looker) input(in *Input) (row *model.StepInput, waits bool, err error) {
+// inputs finds those of the declared inputs the step has not yet, or waits for. It
+// gives those that are not as they were, and the name of the first to wait for.
+func (l *looker) inputs(declared []*Input, had []*model.StepInput) (found []*model.StepInput, waitsFor string, err error) {
+	waiting := make(map[int64]bool) // the steps whose outputs are read again
+	for i, in := range declared {
+		var was *model.StepInput
+		if at := slices.IndexFunc(had, func(h *model.StepInput) bool { return h.Position == i }); at >= 0 {
+			if was = had[at]; was.State != model.InputWaiting {
+				continue
+			}
+		}
+		row, err := l.input(in)
+		if err != nil {
+			return nil, "", err
+		}
+		row.Position = i
+		if row.State == model.InputWaiting {
+			waiting[row.FromStepID] = true
+			if waitsFor == "" {
+				waitsFor = fmt.Sprintf("%s/%s of workflow %s", in.Step, in.Output, row.FromWorkflow)
+			}
+			if was != nil {
+				continue
+			}
+		}
+		found = append(found, row)
+	}
+	for step := range waiting {
+		delete(l.outputs, step)
+	}
+	return found, waitsFor, nil
+}
+
+func (l *looker) outputsOf(step int64) ([]*model.StepOutput, error) {
+	if outputs, read := l.outputs[step]; read {
+		return outputs, nil
+	}
+	outputs, err := l.store.OutputsOfStep(step)
+	if err == nil {
+		l.outputs[step] = outputs
+	}
+	return outputs, err
+}
+
+// input finds an input. One whose files are still sent has the state waiting.
+func (l *looker) input(in *Input) (*model.StepInput, error) {
 	now := l.now()
-	row = &model.StepInput{
+	row := &model.StepInput{
 		PipelineID: l.step.PipelineID, StepID: l.step.ID, Name: in.Output, FromWorkflow: in.Workflow, FromStep: in.Step,
 		State: model.InputFailed, Created: now.Unix(), Updated: now.Unix(),
 	}
@@ -204,26 +237,27 @@ func (l *looker) input(in *Input) (row *model.StepInput, waits bool, err error) 
 	}
 	workflow, number, reason, err := l.workflow(in)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	row.FromPipeline = number
 	if workflow == nil {
 		row.Reason = reason
-		return row, false, nil
+		return row, nil
 	}
-	row.FromPipelineID = workflow.PipelineID
-	from, err := l.stepOf(workflow, in.Step)
+	from, err := l.steps.Find(workflow, number, in.Step)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if from == nil {
+		row.FromPipelineID = workflow.PipelineID
 		row.Reason = "the workflow ran without the step"
-		return row, false, nil
+		return row, nil
 	}
+	row.FromPipelineID, row.FromPipeline = from.PipelineID, from.PipelineNumber
 	row.FromStepID, row.FromAttempt = from.ID, from.Attempt
-	outputs, err := l.store.OutputsOfStep(from.ID)
+	outputs, err := l.outputsOf(from.ID)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var o *model.StepOutput
 	for _, made := range outputs {
@@ -236,27 +270,28 @@ func (l *looker) input(in *Input) (row *model.StepInput, waits bool, err error) 
 		if o != nil {
 			row.OutputID = o.ID
 		}
-		return row, false, nil
+		return row, nil
 	}
 	switch {
 	case from.State == model.StatusSkipped || from.State == model.StatusCanceled:
 		row.Reason = "the step did not run"
-		return row, false, nil
+		return row, nil
 	case o == nil:
 		row.Reason = "the server was not told of it"
-		return row, false, nil
+		return row, nil
 	case o.State == model.OutputPending:
 		ended := max(from.Finished, workflow.Finished)
 		if ended == 0 || now.Before(time.Unix(ended, 0).Add(inputWait)) {
-			return row, true, nil
+			row.State = model.InputWaiting
+			return row, nil
 		}
 		row.OutputID = o.ID
 		row.Reason = fmt.Sprintf("the agent of the step did not send its files within %d minutes", int(inputWait.Minutes()))
-		return row, false, nil
+		return row, nil
 	}
 	row.OutputID = o.ID
 	if row.Reason = l.lack(o); row.Reason != "" {
-		return row, false, nil
+		return row, nil
 	}
 	row.State = model.InputPending
 	row.Digest, row.Files, row.Size = o.Digest, o.Files, o.Size
@@ -267,7 +302,7 @@ func (l *looker) input(in *Input) (row *model.StepInput, waits bool, err error) 
 	case !o.FromBase:
 		row.Path = in.Dir
 	}
-	return row, false, nil
+	return row, nil
 }
 
 // workflow gives the workflow an input is of, as it ran, and the number of its
@@ -305,25 +340,6 @@ func (l *looker) workflow(in *Input) (w *model.Workflow, number int64, reason st
 		return w, r.PipelineNumber, "", err
 	}
 	return nil, 0, "the workflow did not run in this pipeline", nil
-}
-
-// stepOf is the step of the name of a workflow, as it ran, nil if it has none.
-// Which one that is, is told here alone.
-func (l *looker) stepOf(w *model.Workflow, name string) (*model.Step, error) {
-	steps, read := l.steps[w.ID]
-	if !read {
-		var err error
-		if steps, err = l.Service.steps.StepListFromWorkflowFind(w); err != nil {
-			return nil, err
-		}
-		l.steps[w.ID] = steps
-	}
-	for _, step := range steps {
-		if step.Name == name && step.Type != model.StepTypeClone && step.Type != model.StepTypeService {
-			return step, nil
-		}
-	}
-	return nil, nil //nolint:nilnil // see above
 }
 
 // InputFile is a file of an input. Its Link reads it for a while, and is as
@@ -371,6 +387,9 @@ func (s *Service) InputFiles(ctx context.Context, step Step, position int, after
 
 // inputSet gives an input of the step whose files may be read, and their set.
 func (s *Service) inputSet(step Step, position int) (*model.StepInput, int64, error) {
+	if !step.Workflow.Running() {
+		return nil, 0, fmt.Errorf("%w: its workflow ended", ErrOver)
+	}
 	inputs, err := s.store.InputsOfStep(step.ID)
 	if err != nil {
 		return nil, 0, err

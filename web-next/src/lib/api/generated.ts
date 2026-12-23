@@ -1180,6 +1180,11 @@ export interface WaiterView {
   workflows?: string[];
 }
 
+export interface Waiting {
+  message?: string;
+  reason?: string;
+}
+
 export interface Whoami {
   bot?: BotToken;
   csrf?: string;
@@ -1220,7 +1225,7 @@ export interface WorkflowView {
   stopping_since?: string;
   superseded_by?: number;
   variant?: string;
-  waiting?: string;
+  waiting?: Waiting;
 }
 
 export interface CauseLine {

@@ -24,10 +24,11 @@ import (
 
 func TestInputLines(t *testing.T) {
 	sum := &view.PipelineSummary{
-		Workflows: []view.WorkflowView{{Name: "mtr", Waiting: "no agent with inputs", Steps: []view.StepView{{ID: 1, Name: "test"}}}},
+		Workflows: []view.WorkflowView{{Name: "mtr", Waiting: &view.Waiting{Reason: view.WaitingNoCapableAgent, Message: "no agent with inputs"}, Steps: []view.StepView{{ID: 1, Name: "test"}}}},
 		Inputs: []view.StepInput{
 			{StepID: 1, Name: "packages", State: "delivered", SHA256: "c41d5e6f7a8b9c0d1e2f", From: view.InputFrom{PipelineNumber: 27, Workflow: "pkg", Step: "build"}},
 			{StepID: 1, Name: "packages", State: "pending", SHA256: "c41d5e6f7a8b9c0d1e2f", From: view.InputFrom{PipelineNumber: 27, Workflow: "pkg", Step: "build"}},
+			{StepID: 1, Name: "cores", State: "waiting", From: view.InputFrom{PipelineNumber: 27, Workflow: "pkg", Step: "build"}},
 			{StepID: 1, Name: "logs", State: "failed", Reason: "its files expired", From: view.InputFrom{Workflow: "pkg", Step: "build"}},
 		},
 	}
@@ -35,6 +36,7 @@ func TestInputLines(t *testing.T) {
 		"waiting: mtr: no agent with inputs",
 		"inputs of mtr/test: packages sha256:" + short("c41d5e6f7a8b9c0d1e2f") + " from #27 pkg/build",
 		"inputs of mtr/test: packages sha256:" + short("c41d5e6f7a8b9c0d1e2f") + " from #27 pkg/build, not there yet",
+		"inputs of mtr/test: cores of pkg/build: the step waits for its files, which are still sent",
 		"inputs of mtr/test: logs of pkg/build failed: its files expired",
 	}, inputLines(sum))
 	for range maxInputs {
@@ -42,6 +44,6 @@ func TestInputLines(t *testing.T) {
 	}
 	lines := inputLines(sum)
 	assert.Len(t, lines, maxInputs+2)
-	assert.Equal(t, "and 3 more inputs", lines[len(lines)-1])
+	assert.Equal(t, "and 4 more inputs", lines[len(lines)-1])
 	assert.Empty(t, inputLines(&view.PipelineSummary{}))
 }

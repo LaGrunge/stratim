@@ -18,10 +18,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
@@ -80,28 +82,35 @@ func resolveInput(items []*Item, item *Item, in *backend_types.Input) error {
 	if from == nil {
 		return fmt.Errorf("none of the %d of its matrix has the variables of this workflow", named)
 	}
-	var step *backend_types.Step
-	for _, stage := range from.Config.Stages {
-		for _, s := range stage.Steps {
-			if s.Name != in.Step || s.Type == backend_types.StepTypeClone || s.Type == backend_types.StepTypeService {
-				continue
-			}
-			if step != nil {
-				return errors.New("more than one step has the name")
-			}
-			step = s
+	var step *SelectedStep
+	for i := range from.Steps {
+		if from.Steps[i].Name != in.Step {
+			continue
 		}
+		if step != nil {
+			return errors.New("more than one step has the name")
+		}
+		step = &from.Steps[i]
 	}
 	if step == nil {
 		return errors.New("it has no such step, or its conditions leave it out")
 	}
-	for _, o := range step.Outputs {
-		if o.Name == in.Output {
-			in.Environ = from.Workflow.Environ
-			return nil
+	if !slices.Contains(step.Outputs, in.Output) {
+		return errors.New("the step has no such output")
+	}
+	in.Environ = from.Workflow.Environ
+	return nil
+}
+
+func selectedSteps(selected []*yaml_types.Container) []SelectedStep {
+	steps := make([]SelectedStep, len(selected))
+	for i, step := range selected {
+		steps[i].Name = step.Name
+		for _, o := range step.Outputs {
+			steps[i].Outputs = append(steps[i].Outputs, o.Name)
 		}
 	}
-	return errors.New("the step has no such output")
+	return steps
 }
 
 // compiledInputWorkflows are the other workflows the steps that run have inputs of.
@@ -122,11 +131,7 @@ func compiledInputWorkflows(config *backend_types.Config) (names []string) {
 // its steps that are to run as far as their conditions tell.
 func inputWorkflows(workflow *yaml_types.Workflow, meta metadata.Metadata, environ map[string]string, ignoreEvaluate bool) (names []string) {
 	for _, step := range workflow.Steps.ContainerList {
-		match := step.When.Match
-		if ignoreEvaluate {
-			match = step.When.MatchIgnoringEvaluate
-		}
-		if runs, err := match(meta, false, environ); err == nil && !runs {
+		if runs, err := compiler.Selects(step, meta, environ, ignoreEvaluate); err == nil && !runs {
 			continue
 		}
 		for _, in := range step.Inputs {
@@ -145,10 +150,49 @@ func dependOnInputs(on constraint.DependsOn, workflows []string, optional bool) 
 	on = slices.Clip(on)
 	for _, name := range workflows {
 		if !slices.ContainsFunc(on, func(d constraint.Dependency) bool { return d.Name == name }) {
-			on = append(on, constraint.Dependency{Name: name, Optional: optional})
+			on = append(on, constraint.Dependency{Name: name, Optional: optional, Implied: true})
 		}
 	}
 	return on
+}
+
+// checkCycles tells of workflows none of which could start, as each waits for
+// another of them. One with inputs need not say that it waits.
+func checkCycles(items []*Item) error {
+	on := make(map[string][]string)
+	for _, item := range items {
+		on[item.Workflow.Name] = append(on[item.Workflow.Name], item.DependsOn.Names()...)
+	}
+	for _, item := range items {
+		for _, dep := range item.DependsOn {
+			if way := wayTo(on, dep.Name, item.Workflow.Name, make(map[string]bool)); way != nil {
+				return &pipeline_errors.PipelineError{
+					Type: pipeline_errors.PipelineErrorTypeCompiler,
+					Message: fmt.Sprintf("workflows wait for each other, by depends_on or inputs, and none can start: %s",
+						strings.Join(append([]string{item.Workflow.Name}, way...), " -> ")),
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// wayTo are the workflows from one to another by what each depends on, nil if there
+// is no way.
+func wayTo(on map[string][]string, from, to string, seen map[string]bool) []string {
+	if from == to {
+		return []string{to}
+	}
+	seen[from] = true
+	for _, next := range on[from] {
+		if seen[next] {
+			continue
+		}
+		if way := wayTo(on, next, to, seen); way != nil {
+			return append([]string{from}, way...)
+		}
+	}
+	return nil
 }
 
 // checkInputWorkflows tells of inputs of workflows the config does not have at all:

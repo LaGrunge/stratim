@@ -51,12 +51,24 @@ steps:
 	require.NoError(t, err)
 	assert.Equal(t, [][]string{{"build"}, {"test"}}, stageNames(config))
 
+	// two steps of the name, of which one runs
+	_, err = compileString(t, `
+skip_clone: true
+workspace: { base: /w, path: a }
+steps:
+  - { name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }
+  - { name: build, image: b, commands: [x], outputs: { p: a/p } }
+  - { name: test, image: a, commands: [x], inputs: [build/p] }
+`)
+	require.NoError(t, err)
+
 	for steps, want := range map[string]error{
-		`[{ name: test, image: a, commands: [x], inputs: [build/p] }, { name: build, image: a, commands: [x], outputs: { p: a/p } }]`:                                     new(ErrStepInputOrder),
-		`[{ name: test, image: a, commands: [x], inputs: [build/p] }]`:                                                                                                    new(ErrStepMissingDependency),
-		`[{ name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }, { name: test, image: a, commands: [x], inputs: [build/p] }]`:               new(ErrStepFilteredDependency),
-		`[{ name: logs, image: a, commands: [x], on_finish: true, outputs: { p: a/p } }, { name: test, image: a, commands: [x], inputs: [logs/p] }]`:                      new(ErrStepDependsOnFinalizer),
-		`[{ name: test, image: a, commands: [x], inputs: [build/p], depends_on: [] }, { name: build, image: a, commands: [x], outputs: { p: a/p }, depends_on: [test] }]`: new(ErrStepDependencyCycle),
+		`[{ name: build, image: a, commands: [x], outputs: { p: a/p } }, { name: build, image: b, commands: [x] }, { name: test, image: a, commands: [x], inputs: [build/p] }]`: new(ErrStepInputAmbiguous),
+		`[{ name: test, image: a, commands: [x], inputs: [build/p] }, { name: build, image: a, commands: [x], outputs: { p: a/p } }]`:                                           new(ErrStepInputOrder),
+		`[{ name: test, image: a, commands: [x], inputs: [build/p] }]`:                                                                                                          new(ErrStepMissingDependency),
+		`[{ name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }, { name: test, image: a, commands: [x], inputs: [build/p] }]`:                     new(ErrStepFilteredDependency),
+		`[{ name: logs, image: a, commands: [x], on_finish: true, outputs: { p: a/p } }, { name: test, image: a, commands: [x], inputs: [logs/p] }]`:                            new(ErrStepDependsOnFinalizer),
+		`[{ name: test, image: a, commands: [x], inputs: [build/p], depends_on: [] }, { name: build, image: a, commands: [x], outputs: { p: a/p }, depends_on: [test] }]`:       new(ErrStepDependencyCycle),
 	} {
 		_, err := compileString(t, "skip_clone: true\nworkspace: { base: /w, path: a }\nsteps: "+steps)
 		assert.IsType(t, want, err, steps)

@@ -20,6 +20,8 @@ import "go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 type InputState string
 
 const (
+	// InputWaiting: the agent of the step that made its files still sends them.
+	InputWaiting InputState = "waiting"
 	// InputPending: it is known where its files are, the agent did not tell that
 	// the step has them.
 	InputPending InputState = proto.InputPending

@@ -31,6 +31,13 @@ type inputRows struct {
 	inputs []*model.StepInput
 	err    error
 	reads  int
+	labels map[string]string
+	tasks  int
+}
+
+func (r *inputRows) TaskGet(id string) (*model.Task, error) {
+	r.tasks++
+	return &model.Task{ID: id, Labels: r.labels}, nil
 }
 
 func (r *inputRows) AgentsConnected(int64) ([]*model.Agent, error) { r.reads++; return r.agents, r.err }
@@ -46,7 +53,7 @@ func TestWaitingOf(t *testing.T) {
 		return &model.Workflow{ID: 2, Name: "test", State: state, DependsOn: dependsOn, Requires: []string{"inputs"}}
 	}
 	old, able := &model.Agent{ID: 1}, &model.Agent{ID: 2, Capabilities: []string{"inputs"}}
-	const why = "no agent with inputs: of the 1 connected none is able to, they may be of an older version"
+	const why = "no agent with inputs: of the 1 connected with its labels none is able to, they may be of an older version"
 	for name, c := range map[string]struct {
 		workflows []*model.Workflow
 		agents    []*model.Agent
@@ -66,13 +73,39 @@ func TestWaitingOf(t *testing.T) {
 		},
 	} {
 		rows := &inputRows{agents: c.agents}
-		assert.Equal(t, c.want, waitingOf(rows, &model.Pipeline{Workflows: c.workflows}, time.Now())[2], name)
+		var want *Waiting
+		if c.want != "" {
+			want = &Waiting{Reason: WaitingNoCapableAgent, Message: c.want}
+		}
+		assert.Equal(t, want, waitingOf(rows, &model.Pipeline{Workflows: c.workflows}, time.Now())[2], name)
 		assert.Equal(t, c.reads, rows.reads, name)
 	}
 	p := &model.Pipeline{Workflows: []*model.Workflow{needs(model.StatusPending)}}
 	assert.Empty(t, waitingOf(&inputRows{err: errors.New("away")}, p, time.Now()), "the summary is told all the same")
-	sum := newSummary(&model.Repo{}, p, pipelineInputs{waiting: map[int64]string{2: why}}, 0)
-	assert.Equal(t, why, sum.Workflows[0].Waiting)
+	sum := newSummary(&model.Repo{}, p, pipelineInputs{waiting: map[int64]*Waiting{2: {Message: why}}}, 0)
+	assert.Equal(t, why, sum.Workflows[0].Waiting.Message)
+}
+
+// Only the agents with the labels of a workflow count.
+func TestWaitingOfLabels(t *testing.T) {
+	p := &model.Pipeline{Workflows: []*model.Workflow{{ID: 2, State: model.StatusPending, Requires: []string{"inputs"}}}}
+	agent := func(platform string, capabilities ...string) *model.Agent {
+		return &model.Agent{OrgID: model.IDNotSet, Platform: platform, Capabilities: capabilities}
+	}
+	for name, c := range map[string]struct {
+		agents []*model.Agent
+		tells  bool
+		tasks  int
+	}{
+		"the old one has them":     {[]*model.Agent{agent("arm64"), agent("amd64", "inputs")}, true, 1},
+		"the able one has them":    {[]*model.Agent{agent("amd64"), agent("arm64", "inputs")}, false, 1},
+		"none has them":            {[]*model.Agent{agent("amd64")}, false, 1},
+		"all are able: not looked": {[]*model.Agent{agent("amd64", "inputs")}, false, 0},
+	} {
+		rows := &inputRows{agents: c.agents, labels: map[string]string{"platform": "arm64"}}
+		assert.Equal(t, c.tells, waitingOf(rows, p, time.Now())[2] != nil, name)
+		assert.Equal(t, c.tasks, rows.tasks, name)
+	}
 }
 
 func TestSummaryInputs(t *testing.T) {
@@ -90,6 +123,11 @@ func TestSummaryInputs(t *testing.T) {
 		StepID: 5, Name: "p", State: "delivered", From: InputFrom{PipelineID: 70, PipelineNumber: 7, Workflow: "pkg", StepID: 3, Step: "build", Attempt: 1},
 		Path: "src", Count: 2, Size: 9, SHA256: "d", TookMS: 4, Created: TimeAt(1),
 	}, got[0])
+
+	rows.inputs = append(rows.inputs, &model.StepInput{Name: "w", State: model.InputWaiting}, &model.StepInput{Name: "f", State: model.InputFailed})
+	got = summaryInputs(rows, some)
+	assert.Len(t, got, MaxSummaryInputs)
+	assert.Equal(t, []string{"f", "w", "p"}, []string{got[0].Name, got[1].Name, got[2].Name}, "why a step does not start is not cut")
 
 	rows.reads = 0
 	assert.Empty(t, summaryInputs(rows, &model.Pipeline{Workflows: []*model.Workflow{{}}}))

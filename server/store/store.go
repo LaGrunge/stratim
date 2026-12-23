@@ -848,7 +848,8 @@ type OutputStore interface {
 	InputsOfStep(stepID int64) ([]*model.StepInput, error)
 	InputsOfPipeline(pipelineID int64) ([]*model.StepInput, error)
 	// InputsKeep keeps those of the inputs of the attempt of the step that it
-	// does not have, by their positions, and gives all it has then:
+	// does not have, by their positions, or has as waiting, and gives all it has
+	// then:
 	// types.ErrStepAttemptOver if the step is at another attempt,
 	// types.ErrRecordNotExist without one.
 	InputsKeep(ctx context.Context, stepID int64, attempt int, inputs []*model.StepInput) ([]*model.StepInput, error)

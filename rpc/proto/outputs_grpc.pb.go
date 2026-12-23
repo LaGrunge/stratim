@@ -65,8 +65,8 @@ const (
 // too slowly, and PERMISSION_DENIED a repo that is not the agent's.
 //
 // An agent that also delivers the inputs of steps, the outputs of others, tells
-// so with "inputs". Before a step starts that has some not in the workspace it
-// asks Inputs, again while that tells to wait; gets the files InputFiles tells
+// so with "inputs". Before a step starts that has some it asks Inputs, again
+// while that tells to wait; gets the files InputFiles tells
 // of; and tells of them with InputsDone. If it cannot, the step is not started.
 // NOT_FOUND is a file, or are files, not there any more: the message tells the
 // user why.
@@ -222,8 +222,8 @@ func (c *stratimOutputsClient) InputsDone(ctx context.Context, in *InputsDoneReq
 // too slowly, and PERMISSION_DENIED a repo that is not the agent's.
 //
 // An agent that also delivers the inputs of steps, the outputs of others, tells
-// so with "inputs". Before a step starts that has some not in the workspace it
-// asks Inputs, again while that tells to wait; gets the files InputFiles tells
+// so with "inputs". Before a step starts that has some it asks Inputs, again
+// while that tells to wait; gets the files InputFiles tells
 // of; and tells of them with InputsDone. If it cannot, the step is not started.
 // NOT_FOUND is a file, or are files, not there any more: the message tells the
 // user why.

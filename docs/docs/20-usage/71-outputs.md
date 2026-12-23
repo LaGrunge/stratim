@@ -112,7 +112,7 @@ steps:
         output: packages
 ```
 
-An input of the same workflow is written shortly as `<step>/<output>`:
+An input of the same workflow is written shortly as `<step>/<output>`, unless the name of the step has a `/`, `:` or `@`:
 
 ```yaml
 inputs:
@@ -126,16 +126,16 @@ inputs:
 | `workflow` | the workflow of the step, if it is another one                                                                                   |
 | `path`     | the directory the files are put in, relative to the working directory of the workflow; without it, they are where they were left |
 
-- **The order follows by itself.** A workflow with an input of another one [depends on](./25-workflows.md#flow-control) it, as if `depends_on` had it, and does not run if that one does not. A step depends on the step of its input in the same way if the steps of its workflow use [`depends_on`](./20-workflow-syntax.md#depends_on); if they run one after another, the one with the output has to be before it.
+- **The files are there before the step starts.** You need not order the workflows yourself with [`depends_on`](./25-workflows.md#flow-control), and a workflow with an input of one that does not run does not run either. If `depends_on` has that one as `optional`, the pipeline does not start instead: give the step with the input the same `when` as that workflow then. For now a workflow starts once those it has inputs of ended; rely on the files, not on that. A step runs after the one of its input if the steps of its workflow use [`depends_on`](./20-workflow-syntax.md#depends_on); if they run one after another, the one with the output has to be before it.
 - **Of a [matrix](./30-matrix-workflows.md)** the input is of the one workflow whose variables have the same values as those this workflow has under the same names. If there is none, or more than one, the pipeline tells so and does not start.
-- **Without `path`** an input of the same workflow is where its step left it: nothing is copied. With one, the files are put there with their own paths, as `pkg/build/a.deb` for `path: pkg`. The directory has to be in the [workspace](./20-workflow-syntax.md#workspace).
-- **If a file cannot be had the step does not run**, and fails with the reason: the output was empty, was left out by its `when`, or could not be kept. Give an output others need a `when` that fits.
+- **Without `path`** an input of the same workflow is where its step left it: nothing is copied nor checked, and the step starts with what is there. With one, the files are put there with their own paths, as `pkg/build/a.deb` for `path: pkg`. The directory has to be in the [workspace](./20-workflow-syntax.md#workspace).
+- **If files that are to be brought cannot be had the step does not run**, and fails with the reason: the output was empty, was left out by its `when`, or could not be kept. Give an output others need a `when` that fits.
 - **Expired files are not made again.** The step fails and tells when they expired. Restart the whole pipeline then, as a restart of the failed workflows only takes the same files again. A longer `keep` of the output prevents it.
 - **A restart of the failed workflows** gives them the files of the workflows that passed, from the pipeline those ran in.
 
 A step has 50 inputs at most. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have any.
 
-Only an agent that is able to bring files gets a workflow with such inputs. While none of the connected agents is, the workflow stays pending and `waiting` of the workflow in the [API](./95-events-api.md#inputs-of-steps) tells so. `woodpecker-cli exec` has only the files that are in the workspace anyway, and refuses the others.
+Only an agent that is able to bring files gets a workflow with such inputs. While none of the connected agents that have the labels of the workflow is, it stays pending and `waiting` of the workflow in the [API](./95-events-api.md#inputs-of-steps) tells so. `woodpecker-cli exec` has only the files that are in the workspace anyway, and refuses the others.
 
 ## Limits
 

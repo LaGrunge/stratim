@@ -30,7 +30,13 @@ func orderByInputs(steps, before []*dagCompilerStep, stepNames, finalizers map[s
 	for i, step := range steps {
 		for _, in := range step.step.Inputs {
 			named := func(s *dagCompilerStep) bool { return s.name == in.Step }
-			if in.Workflow != "" || slices.ContainsFunc(before, named) {
+			if in.Workflow != "" {
+				continue
+			}
+			if countOf(steps, named)+countOf(before, named) > 1 {
+				return &ErrStepInputAmbiguous{name: step.name, from: in.Step}
+			}
+			if slices.ContainsFunc(before, named) {
 				continue
 			}
 			if _, isFinalizer := finalizers[in.Step]; isFinalizer {
@@ -52,6 +58,15 @@ func orderByInputs(steps, before []*dagCompilerStep, stepNames, finalizers map[s
 	return nil
 }
 
+func countOf(steps []*dagCompilerStep, is func(*dagCompilerStep) bool) (n int) {
+	for _, s := range steps {
+		if is(s) {
+			n++
+		}
+	}
+	return n
+}
+
 // dependOn is the dependencies with that on the step, which has to be there.
 func dependOn(on constraint.DependsOn, name string) constraint.DependsOn {
 	for i := range on {
@@ -61,5 +76,5 @@ func dependOn(on constraint.DependsOn, name string) constraint.DependsOn {
 			return on
 		}
 	}
-	return append(slices.Clip(on), constraint.Dependency{Name: name})
+	return append(slices.Clip(on), constraint.Dependency{Name: name, Implied: true})
 }

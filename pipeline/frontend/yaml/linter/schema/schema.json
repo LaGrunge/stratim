@@ -695,7 +695,7 @@
         "oneOf": [
           {
             "type": "string",
-            "pattern": "^.+/[a-z0-9][a-z0-9._-]*$"
+            "pattern": "^[^/:@]+/[a-z0-9][a-z0-9._-]*$"
           },
           {
             "type": "object",
@@ -714,7 +714,7 @@
                 "maxLength": 64
               },
               "workflow": {
-                "description": "The workflow of the step, if it is another one: it has to be in depends_on of this workflow.",
+                "description": "The workflow of the step, if it is another one. It need not be in depends_on: this workflow does not start its step without the files.",
                 "type": "string",
                 "minLength": 1
               },

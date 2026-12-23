@@ -312,11 +312,16 @@ export function workflowKind(w: Workflow): Kind {
   return kindOf(w.status) === 'run' ? 'run' : 'pend';
 }
 
+/** None of the connected agents is able to do what the workflow needs. */
+export function noAgent(w: Pick<Workflow, 'waiting'>): boolean {
+  return w.waiting?.reason === 'no_capable_agent';
+}
+
 /** Where a workflow runs or ran, whether its agent is still stopping it, or why none takes it: '' when there is nothing to tell. */
 export function agentNote(w: Pick<Workflow, 'agent' | 'stopping' | 'waiting'>): string {
   const agent = w.agent && (w.agent.name || `#${w.agent.id}`);
   if (w.stopping) return agent ? `Canceled: agent ${agent} is stopping it` : 'Canceled: waiting for it to stop';
-  return agent ? `Agent ${agent}` : w.waiting ? `Waits: ${w.waiting}` : '';
+  return agent ? `Agent ${agent}` : w.waiting ? `Waits: ${w.waiting.message}` : '';
 }
 
 /**

@@ -15,6 +15,8 @@
 package view
 
 import (
+	"slices"
+
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -31,9 +33,10 @@ type StepInput struct {
 	StepID int64 `json:"step_id"`
 	// Name is that of the output.
 	Name string `json:"name"`
-	// State is pending, until its agent has the files, local for files that are
-	// in the workspace already, delivered, or failed: the step does not start
-	// then.
+	// State is waiting while the files are still sent by the agent of the step
+	// that made them, pending until the agent of this one has them, local for
+	// files that are in the workspace already, delivered, or failed: the step does
+	// not start then.
 	State string `json:"state"`
 	// Reason tells why it failed.
 	Reason string    `json:"reason,omitempty"`
@@ -85,8 +88,21 @@ func InputsOf(rows []*model.StepInput) []StepInput {
 	return inputs
 }
 
+// inputRank has what a reader looks for first: a failed input is why its step did
+// not start, one not there yet why it does not.
+func inputRank(in *model.StepInput) int {
+	switch in.State {
+	case model.InputFailed:
+		return 0
+	case model.InputWaiting, model.InputPending:
+		return 1
+	}
+	return 2 //nolint:mnd
+}
+
 // summaryInputs are the inputs of the steps of a pipeline that are not in the
-// workspace of the step. They are read only if a workflow has any.
+// workspace of the step, those that failed first, then those not there yet. They
+// are read only if a workflow has any.
 func summaryInputs(s store.Store, p *model.Pipeline) []StepInput {
 	some := false
 	for _, w := range p.Workflows {
@@ -102,9 +118,10 @@ func summaryInputs(s store.Store, p *model.Pipeline) []StepInput {
 	}
 	told := make([]*model.StepInput, 0, len(rows))
 	for _, in := range rows {
-		if in.State != model.InputLocal && len(told) < MaxSummaryInputs {
+		if in.State != model.InputLocal {
 			told = append(told, in)
 		}
 	}
-	return InputsOf(told)
+	slices.SortStableFunc(told, func(a, b *model.StepInput) int { return inputRank(a) - inputRank(b) })
+	return InputsOf(told[:min(len(told), MaxSummaryInputs)])
 }

@@ -31,13 +31,16 @@ const maxInputs = 6
 //	waiting: mtr: no agent with inputs: ...
 //	inputs of mtr/test: packages sha256:c41d5e6f7a8b from #27 pkg/build
 //	inputs of mtr/test: packages of pkg/build failed: its files expired on ...
+//	inputs of mtr/test: packages of pkg/build: the step waits for its files, ...
+//
+// Those that failed are the first.
 func inputLines(sum *view.PipelineSummary) []string {
 	var lines []string
 	steps := make(map[int64]string)
 	for i := range sum.Workflows {
 		w := &sum.Workflows[i]
-		if w.Waiting != "" && len(lines) < maxAgentWorkflows {
-			lines = append(lines, fmt.Sprintf("waiting: %s: %s", nameOf(w.Name, w.Variant), w.Waiting))
+		if w.Waiting != nil && len(lines) < maxAgentWorkflows {
+			lines = append(lines, fmt.Sprintf("waiting: %s: %s", nameOf(w.Name, w.Variant), w.Waiting.Message))
 		}
 		for _, s := range w.Steps {
 			steps[s.ID] = oneLine(w.Name) + "/" + oneLine(s.Name)
@@ -51,9 +54,12 @@ func inputLines(sum *view.PipelineSummary) []string {
 		in := &sum.Inputs[i]
 		line := fmt.Sprintf("inputs of %s: %s", steps[in.StepID], in.Name)
 		from := oneLine(in.From.Workflow) + "/" + oneLine(in.From.Step)
-		if in.State == string(model.InputFailed) {
+		switch in.State {
+		case string(model.InputFailed):
 			line += fmt.Sprintf(" of %s failed: %s", from, oneLine(in.Reason))
-		} else {
+		case string(model.InputWaiting):
+			line += fmt.Sprintf(" of %s: the step waits for its files, which are still sent", from)
+		default:
 			line += fmt.Sprintf(" sha256:%s from #%d %s", short(in.SHA256), in.From.PipelineNumber, from)
 			if in.State == string(model.InputPending) {
 				line += ", not there yet"

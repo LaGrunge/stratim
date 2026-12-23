@@ -16,6 +16,9 @@ package linter
 
 import (
 	"fmt"
+	"path"
+	"slices"
+	"strings"
 
 	"go.uber.org/multierr"
 
@@ -55,10 +58,16 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 	return linterErr
 }
 
+// workflowName is the name of the workflow of a config: the server gives that as the
+// file, the command line the name of the file. See jsonnet.WorkflowName.
+func workflowName(file string) string {
+	return strings.TrimPrefix(strings.TrimSuffix(strings.TrimSuffix(path.Base(file), ".yml"), ".yaml"), ".")
+}
+
 // lintInputFrom tells what is wrong with where an input is from.
 func lintInputFrom(config *WorkflowConfig, c *types.Container, in *types.Input) error {
 	if in.Workflow != "" {
-		if in.Workflow == config.File {
+		if in.Workflow == workflowName(config.File) {
 			return fmt.Errorf("input %q is of this workflow: leave `workflow` out", in)
 		}
 		return nil // the builder knows the others
@@ -66,26 +75,18 @@ func lintInputFrom(config *WorkflowConfig, c *types.Container, in *types.Input) 
 	if in.Step == c.Name {
 		return fmt.Errorf("input %q is of the step itself", in)
 	}
-	var from *types.Container
+	// several may have the name if one of them runs: the compiler knows which
+	err := fmt.Errorf("input %q: there is no such step", in)
 	for _, step := range config.Workflow.Steps.ContainerList {
-		if step.Name != in.Step {
-			continue
-		}
-		if from != nil {
-			return fmt.Errorf("input %q: more than one step has the name", in)
-		}
-		from = step
-	}
-	switch {
-	case from == nil:
-		return fmt.Errorf("input %q: there is no such step", in)
-	case from.OnFinish && !c.OnFinish:
-		return fmt.Errorf("input %q: an `on_finish` step runs after all other steps", in)
-	}
-	for _, o := range from.Outputs {
-		if o.Name == in.Output {
+		switch {
+		case step.Name != in.Step:
+		case step.OnFinish && !c.OnFinish:
+			err = fmt.Errorf("input %q: an `on_finish` step runs after all other steps", in)
+		case !slices.ContainsFunc(step.Outputs, func(o *types.Output) bool { return o.Name == in.Output }):
+			err = fmt.Errorf("input %q: the step has no such output", in)
+		default:
 			return nil
 		}
 	}
-	return fmt.Errorf("input %q: the step has no such output", in)
+	return err
 }

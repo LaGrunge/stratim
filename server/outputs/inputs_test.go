@@ -28,6 +28,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 func (l links) SignGet(_ context.Context, key string, opts blob.SignGetOptions) (blob.SignedURL, error) {
@@ -276,7 +277,9 @@ func TestInputsWaitForTheirFiles(t *testing.T) {
 		assert.Equal(t, "build/packages of workflow pkg", waitsFor)
 		rows, err := env.store.InputsOfStep(env.to.ID)
 		require.NoError(t, err)
-		assert.Empty(t, rows)
+		require.Len(t, rows, 1, "people see that it waits")
+		assert.Equal(t, model.InputWaiting, rows[0].State)
+		assert.Equal(t, env.from.ID, rows[0].FromStepID)
 	})
 
 	ended := *env.from.Step
@@ -288,6 +291,66 @@ func TestInputsWaitForTheirFiles(t *testing.T) {
 	assert.Contains(t, env.ask()[0].Reason, "did not send its files within 10 minutes")
 }
 
+// countedStore counts what waiting for inputs reads.
+type countedStore struct {
+	store.OutputStore
+	outputs, keeps int
+}
+
+func (s *countedStore) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
+	s.outputs++
+	return s.OutputStore.OutputsOfStep(id)
+}
+
+func (s *countedStore) InputsKeep(ctx context.Context, step int64, attempt int, inputs []*model.StepInput) ([]*model.StepInput, error) {
+	s.keeps++
+	return s.OutputStore.InputsKeep(ctx, step, attempt, inputs)
+}
+
+type countedSteps struct {
+	Steps
+	workflows, steps int
+}
+
+func (s *countedSteps) WorkflowList(p *model.Pipeline) ([]*model.Workflow, error) {
+	s.workflows++
+	return s.Steps.WorkflowList(p)
+}
+
+func (s *countedSteps) StepListFromWorkflowFind(w *model.Workflow) ([]*model.Step, error) {
+	s.steps++
+	return s.Steps.StepListFromWorkflowFind(w)
+}
+
+// While a step waits, only what may have changed is read again, once for all its
+// inputs; what comes meanwhile ends the wait.
+func TestInputsWaitReadsLittle(t *testing.T) {
+	env := newInputsEnv(t, directory(t))
+	var many []*Input
+	for i := range 20 {
+		in := env.input("packages")
+		in.Path = fmt.Sprint("p", i)
+		many = append(many, in)
+	}
+	env.has(many...)
+	synctest.Test(t, func(t *testing.T) {
+		env.at = time.Now()
+		counted, steps := &countedStore{OutputStore: env.Service.store}, &countedSteps{Steps: env.steps}
+		env.Service.store, env.steps = counted, steps
+		_, waitsFor, err := env.Inputs(t.Context(), env.to)
+		require.NoError(t, err)
+		assert.NotEmpty(t, waitsFor)
+		assert.LessOrEqual(t, counted.outputs, 21, "once a look")
+		assert.Equal(t, []int{1, 1, 1}, []int{steps.workflows, steps.steps, counted.keeps})
+	})
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	inputs := env.ask()
+	require.Len(t, inputs, 20)
+	for _, in := range inputs {
+		assert.Equal(t, model.InputPending, in.State)
+	}
+}
+
 func TestInputsOfAStepThatIsOver(t *testing.T) {
 	env := newInputsEnv(t, directory(t))
 	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
@@ -297,5 +360,60 @@ func TestInputsOfAStepThatIsOver(t *testing.T) {
 	env.to.Attempt = 1
 	env.to.Workflow.State = model.StatusSuccess
 	_, _, err = env.Inputs(t.Context(), env.to)
+	assert.ErrorIs(t, err, ErrOver)
+}
+
+// The files of a step are those of the attempt that counts, not of one before.
+func TestInputsOfTheAttemptThatCounts(t *testing.T) {
+	env := newInputsEnv(t, directory(t))
+	env.publish(keptOf("packages", [2]string{"a", "lost"}), "lost")
+	_, err := env.store.WorkflowAttemptEnd(env.from.Workflow.ID, 1, model.AttemptAgentLost)
+	require.NoError(t, err)
+	inputs := env.ask()
+	assert.Equal(t, model.InputFailed, inputs[0].State, "none of that one yet")
+	assert.Zero(t, inputs[0].OutputID)
+}
+
+func TestInputsOfAStepThatDidNotRun(t *testing.T) {
+	for _, state := range []model.StatusValue{model.StatusSkipped, model.StatusCanceled} {
+		env := newInputsEnv(t, directory(t))
+		step := *env.from.Step
+		step.State = state
+		_, err := env.store.StepReport(&step, model.StatusRunning)
+		require.NoError(t, err)
+		assert.Equal(t, "the step did not run", env.ask()[0].Reason, state)
+	}
+}
+
+// Each turn is given back, also if the file cannot be opened.
+func TestOpenInputGivesItsTurnBack(t *testing.T) {
+	blobs := directory(t)
+	env := newInputsEnv(t, blobs)
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	env.ask()
+	env.gets.wait = time.Second
+	for range GetsOfAgent + 1 {
+		assert.Equal(t, "x", env.contentOf(0, "a", 0))
+	}
+	files, _, err := env.InputFiles(t.Context(), env.to, 0, 0)
+	require.NoError(t, err)
+	require.NoError(t, blobs.Delete(t.Context(), files[0].Key))
+	for range GetsOfAgent + 1 {
+		_, _, err := env.OpenInput(t.Context(), env.to, 0, "a", 0)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrBusy)
+	}
+}
+
+func TestInputsAreNotReadAfterTheWorkflow(t *testing.T) {
+	env := newInputsEnv(t, linked(t))
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	env.ask()
+	_, _, err := env.InputFiles(t.Context(), env.to, 0, 0)
+	require.NoError(t, err)
+	env.to.Workflow.State = model.StatusKilled
+	_, _, err = env.InputFiles(t.Context(), env.to, 0, 0)
+	assert.ErrorIs(t, err, ErrOver)
+	_, _, err = env.OpenInput(t.Context(), env.to, 0, "a", 0)
 	assert.ErrorIs(t, err, ErrOver)
 }

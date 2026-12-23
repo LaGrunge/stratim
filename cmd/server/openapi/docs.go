@@ -12797,7 +12797,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "state": {
-                    "description": "State is pending, until its agent has the files, local for files that are\nin the workspace already, delivered, or failed: the step does not start\nthen.",
+                    "description": "State is waiting while the files are still sent by the agent of the step\nthat made them, pending until the agent of this one has them, local for\nfiles that are in the workspace already, delivered, or failed: the step does\nnot start then.",
                     "type": "string"
                 },
                 "step_id": {
@@ -13282,6 +13282,19 @@ const docTemplate = `{
                 }
             }
         },
+        "Waiting": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "description": "Message tells more, for people.",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason is no_capable_agent: none of the agents connected is able to do what\nit needs. There may be more reasons later.",
+                    "type": "string"
+                }
+            }
+        },
         "WebhookEvent": {
             "type": "string",
             "enum": [
@@ -13452,8 +13465,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waiting": {
-                    "description": "Waiting tells why no agent takes it, if none of those connected is able to.",
-                    "type": "string"
+                    "description": "Waiting tells why it does not start, if that is more than its turn.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Waiting"
+                        }
+                    ]
                 }
             }
         },

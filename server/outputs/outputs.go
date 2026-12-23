@@ -104,8 +104,9 @@ var (
 	ErrOver = errors.New("the outputs of the step are not taken any more")
 	// ErrGone is a blob that cannot be written: another is to be asked for.
 	ErrGone = errors.New("the blob is not to be written any more")
-	// ErrBusy is a Put whose turn did not come: it is tried again later.
-	ErrBusy = errors.New("too many files are being written")
+	// ErrBusy is a Put, or an OpenInput, whose turn did not come: it is tried
+	// again later.
+	ErrBusy = errors.New("too many files are being sent or read")
 	// ErrSlow is a Put that took too long for its size.
 	ErrSlow = errors.New("the file came too slowly")
 )

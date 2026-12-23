@@ -81,6 +81,24 @@ func TestInputsKeepAndSettle(t *testing.T) {
 	assert.ErrorIs(t, err, types.ErrRecordNotExist)
 }
 
+// One waited for is as it is found later, in its place.
+func TestInputsKeepWaiting(t *testing.T) {
+	env := newOutputEnv(t)
+	first, err := env.InputsKeep(t.Context(), env.step.ID, 1, []*model.StepInput{inputAt(env.step, 0, "a", model.InputWaiting), inputAt(env.step, 1, "b", model.InputPending)})
+	require.NoError(t, err)
+	id := first[0].ID
+	found := inputAt(env.step, 0, "a", model.InputPending)
+	found.Digest, found.Created = "d", 9
+	again, err := env.InputsKeep(t.Context(), env.step.ID, 1, []*model.StepInput{found, inputAt(env.step, 1, "c", model.InputPending)})
+	require.NoError(t, err)
+	rows, err := env.InputsOfStep(env.step.ID)
+	require.NoError(t, err)
+	assert.Equal(t, rows, again)
+	require.Len(t, rows, 2)
+	assert.Equal(t, []any{id, "d", int64(1), model.InputPending}, []any{rows[0].ID, rows[0].Digest, rows[0].Created, rows[0].State})
+	assert.Equal(t, "b", rows[1].Name)
+}
+
 func TestInputsKeepAtOnce(t *testing.T) {
 	env := newOutputEnv(t)
 	var calls []func()
@@ -108,7 +126,7 @@ func TestInputsOfTheNextAttempt(t *testing.T) {
 	own := inputAt(step, 3, "own", model.InputPending)
 	own.FromStepID = workflow.Children[0].ID
 	_, err := s.InputsKeep(t.Context(), step.ID, 1, []*model.StepInput{
-		inputAt(step, 0, "delivered", model.InputPending), inputAt(step, 1, "failed", model.InputFailed), inputAt(step, 2, "local", model.InputLocal), own,
+		inputAt(step, 0, "delivered", model.InputPending), inputAt(step, 1, "failed", model.InputFailed), inputAt(step, 2, "local", model.InputLocal), own, inputAt(step, 4, "waiting", model.InputWaiting),
 	})
 	require.NoError(t, err)
 	require.NoError(t, s.InputsSettle(t.Context(), step.ID, 1, []*model.InputResult{{Position: 0, State: model.InputDelivered, TookMS: 9}}, 5))

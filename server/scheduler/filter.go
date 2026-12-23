@@ -33,60 +33,92 @@ func createFilterFunc(agentID int64, agentFilter rpc.Filter) FilterFn {
 			return false, 0
 		}
 
-		// Create a copy of the labels for filtering to avoid modifying the original task
-		labels := maps.Clone(task.Labels)
+		return labelsFit(task, agentFilter.Labels)
+	}
+}
 
-		if requiredLabelsMissing(labels, agentFilter.Labels) {
+// LabelsFit tells whether a connected agent is given the task as far as its labels
+// and its organization tell. The host name an agent has as a label is not known
+// here: it is taken to be the one the task asks for.
+func LabelsFit(task *model.Task, agent *model.Agent) bool {
+	labels := maps.Clone(agent.CustomLabels)
+	if labels == nil {
+		labels = make(map[string]string)
+	}
+	for name, value := range map[string]string{
+		pipeline.LabelFilterHostname: task.Labels[pipeline.LabelFilterHostname],
+		pipeline.LabelFilterPlatform: agent.Platform,
+		pipeline.LabelFilterBackend:  agent.Backend,
+		pipeline.LabelFilterRepo:     "*",
+	} {
+		if _, custom := labels[name]; !custom {
+			labels[name] = value
+		}
+	}
+	enforced, err := agent.GetServerLabels()
+	if err != nil {
+		return false
+	}
+	maps.Copy(labels, enforced)
+	fit, _ := labelsFit(task, labels)
+	return fit
+}
+
+// labelsFit matches a task against the labels of an agent, and tells how well.
+func labelsFit(task *model.Task, agentLabels map[string]string) (bool, int) {
+	// Create a copy of the labels for filtering to avoid modifying the original task
+	labels := maps.Clone(task.Labels)
+
+	if requiredLabelsMissing(labels, agentLabels) {
+		return false, 0
+	}
+
+	// tasks of orgs requiring org agents only match agents of that exact org,
+	// the agent org-id label is always enforced by the server
+	if labels[pipeline.LabelOrgAgentsOnly] == "true" {
+		taskOrgID := labels[pipeline.LabelFilterOrg]
+		if taskOrgID == "" || agentLabels[pipeline.LabelFilterOrg] != taskOrgID {
 			return false, 0
 		}
-
-		// tasks of orgs requiring org agents only match agents of that exact org,
-		// the agent org-id label is always enforced by the server
-		if labels[pipeline.LabelOrgAgentsOnly] == "true" {
-			taskOrgID := labels[pipeline.LabelFilterOrg]
-			if taskOrgID == "" || agentFilter.Labels[pipeline.LabelFilterOrg] != taskOrgID {
-				return false, 0
-			}
-		}
-
-		// ignore internal labels for filtering
-		for k := range labels {
-			if strings.HasPrefix(k, pipeline.InternalLabelPrefix) {
-				delete(labels, k)
-			}
-		}
-
-		score := 0
-		for taskLabel, taskLabelValue := range labels {
-			// if a task label is empty it will be ignored
-			if taskLabelValue == "" {
-				continue
-			}
-
-			// all task labels are required to be present for an agent to match
-			agentLabelValue, ok := agentFilter.Labels[taskLabel]
-			if !ok {
-				// Check for required label
-				agentLabelValue, ok = agentFilter.Labels["!"+taskLabel]
-				if !ok {
-					return false, 0
-				}
-			}
-
-			switch agentLabelValue {
-			// if agent label has a wildcard
-			case "*":
-				score++
-			// if agent label has an exact match
-			case taskLabelValue:
-				score += 10
-			// agent doesn't match
-			default:
-				return false, 0
-			}
-		}
-		return true, score
 	}
+
+	// ignore internal labels for filtering
+	for k := range labels {
+		if strings.HasPrefix(k, pipeline.InternalLabelPrefix) {
+			delete(labels, k)
+		}
+	}
+
+	score := 0
+	for taskLabel, taskLabelValue := range labels {
+		// if a task label is empty it will be ignored
+		if taskLabelValue == "" {
+			continue
+		}
+
+		// all task labels are required to be present for an agent to match
+		agentLabelValue, ok := agentLabels[taskLabel]
+		if !ok {
+			// Check for required label
+			agentLabelValue, ok = agentLabels["!"+taskLabel]
+			if !ok {
+				return false, 0
+			}
+		}
+
+		switch agentLabelValue {
+		// if agent label has a wildcard
+		case "*":
+			score++
+		// if agent label has an exact match
+		case taskLabelValue:
+			score += 10
+		// agent doesn't match
+		default:
+			return false, 0
+		}
+	}
+	return true, score
 }
 
 func requiredLabelsMissing(taskLabels, agentLabels map[string]string) bool {

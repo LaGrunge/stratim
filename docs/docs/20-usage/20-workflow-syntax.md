@@ -658,7 +658,7 @@ steps:
         path: site
 ```
 
-The step and the workflow depend on those they have inputs of. See [inputs](./71-outputs.md#inputs).
+The files are there before the step starts. See [inputs](./71-outputs.md#inputs).
 
 ### `directory`
 

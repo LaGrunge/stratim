@@ -24,6 +24,27 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
+func TestLabelsFit(t *testing.T) {
+	task := func(labels ...string) *model.Task {
+		t := &model.Task{Labels: map[string]string{"repo": "a/b", "org-id": "3"}}
+		for i := 0; i < len(labels); i += 2 {
+			t.Labels[labels[i]] = labels[i+1]
+		}
+		return t
+	}
+	agent := &model.Agent{OrgID: model.IDNotSet, Platform: "linux/arm64", Backend: "docker", CustomLabels: map[string]string{"gpu": "yes"}}
+	assert.True(t, LabelsFit(task(), agent))
+	assert.True(t, LabelsFit(task("platform", "linux/arm64", "backend", "docker", "gpu", "yes"), agent))
+	assert.True(t, LabelsFit(task("hostname", "box"), agent), "which one it has is not known")
+	assert.False(t, LabelsFit(task("platform", "linux/amd64"), agent))
+	assert.False(t, LabelsFit(task("disk", "big"), agent))
+	assert.False(t, LabelsFit(task(), &model.Agent{OrgID: 4}), "of another organization")
+	assert.True(t, LabelsFit(task(), &model.Agent{OrgID: 3}))
+	assert.False(t, LabelsFit(task(), &model.Agent{OrgID: model.IDNotSet, Filters: map[string]string{"repo": "a/c"}}))
+	assert.False(t, LabelsFit(task(), &model.Agent{OrgID: model.IDNotSet, CustomLabels: map[string]string{"!gpu": "yes"}}))
+	assert.Equal(t, map[string]string{"gpu": "yes"}, agent.CustomLabels)
+}
+
 func TestCreateFilterFunc(t *testing.T) {
 	tests := []struct {
 		name        string

@@ -5834,6 +5834,17 @@
         }
       }
     },
+    "Waiting": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "Whoami": {
       "type": "object",
       "properties": {
@@ -5954,7 +5965,11 @@
           "type": "string"
         },
         "waiting": {
-          "type": "string"
+          "allOf": [
+            {
+              "$ref": "#/definitions/Waiting"
+            }
+          ]
         }
       }
     },

@@ -28,7 +28,8 @@ import (
 const maxInputs = 50
 
 // Input is an output of another step whose files a step has before it starts.
-// In a config it is <step>/<output>, or a map with these.
+// In a config it is <step>/<output>, neither with a slash and the step without
+// a colon or an @, or a map with these.
 type Input struct {
 	Step   string `yaml:"step"`
 	Output string `yaml:"output"`
@@ -59,12 +60,13 @@ func (in *Inputs) UnmarshalYAML(value *yaml.Node) error {
 		input := new(Input)
 		switch node.Kind {
 		case yaml.ScalarNode:
-			// a step may have a slash in its name, an output has none
-			i := strings.LastIndexByte(node.Value, '/')
-			if i < 0 {
-				return fmt.Errorf("line %d: input %q is no <step>/<output>", node.Line, node.Value)
+			// no more than that, so that more can get a meaning: a step whose name
+			// has such a character is named in the map
+			step, output, both := strings.Cut(node.Value, "/")
+			if !both || strings.ContainsAny(step, ":@") || strings.Contains(output, "/") {
+				return fmt.Errorf("line %d: input %q is no <step>/<output>: use a map with step and output if a name has a /, : or @", node.Line, node.Value)
 			}
-			input.Step, input.Output = node.Value[:i], node.Value[i+1:]
+			input.Step, input.Output = step, output
 		case yaml.MappingNode:
 			if err := node.Decode(input); err != nil {
 				return fmt.Errorf("line %d: an input is <step>/<output> or a map with step, output, workflow and path: %w", node.Line, err)

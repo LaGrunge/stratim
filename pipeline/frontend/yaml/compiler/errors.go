@@ -114,3 +114,18 @@ func (*ErrStepDependencyCycle) Is(target error) bool {
 	_, ok := target.(*ErrStepDependencyCycle)
 	return ok
 }
+
+// ErrStepInputAmbiguous is an input of a step whose name more than one step that
+// runs has.
+type ErrStepInputAmbiguous struct {
+	name, from string
+}
+
+func (err *ErrStepInputAmbiguous) Error() string {
+	return fmt.Sprintf("step '%s' has an input of step '%s', and more than one step that runs has the name", err.name, err.from)
+}
+
+func (*ErrStepInputAmbiguous) Is(target error) bool {
+	_, ok := target.(*ErrStepInputAmbiguous)
+	return ok
+}

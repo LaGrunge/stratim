@@ -87,7 +87,9 @@ describe('agentNote', () => {
     expect(agentNote({ agent: { id: 4 } })).toBe('Agent #4');
     expect(agentNote({ agent: { id: 4 }, stopping: true })).toBe('Canceled: agent #4 is stopping it');
     expect(agentNote({ stopping: true })).toBe('Canceled: waiting for it to stop');
-    expect(agentNote({ waiting: 'no agent with inputs' })).toBe('Waits: no agent with inputs');
+    expect(agentNote({ waiting: { reason: 'no_capable_agent', message: 'no agent with inputs' } })).toBe(
+      'Waits: no agent with inputs',
+    );
   });
 });
 
