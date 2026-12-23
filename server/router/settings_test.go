@@ -71,6 +71,8 @@ func TestSettingsRights(t *testing.T) {
 		require.NoError(t, env.store.PermUpsert(perm))
 		headers[name] = personalAuth(t, user)
 	}
+	// an admin's bot token, which changes nothing all the same
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix()}))
 	headers["bot"] = http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
 
 	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
