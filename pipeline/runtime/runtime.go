@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/tracing"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
 )
@@ -52,6 +53,8 @@ type Runtime struct {
 
 	// outputs keeps the files of the steps that have outputs. Nil if none are.
 	outputs OutputKeeper
+	// files is the backend as one that gives files. Nil if it is none.
+	files snapshot.Backend
 
 	uploadWait sync.WaitGroup
 
@@ -70,11 +73,14 @@ type Runtime struct {
 	finalizers map[*backend_types.Step]struct{}
 	// finalCtx is the context the finalizers run in, set when they start.
 	finalCtx atomic.Pointer[context.Context]
+	// keeping is the time the outputs of finalizers took.
+	keeping keepingTime
 	// finalDeadline is when the finalizers' time is up, in unix nanoseconds:
-	// zero for none, set when they start.
+	// zero for none, set when they start. It is later by the time of keeping,
+	// see finalTime.
 	finalDeadline atomic.Int64
 	// finalHardDeadline is when the finalizers' context ends, their time
-	// and its grace up, in unix nanoseconds: zero for none.
+	// and its grace up, in unix nanoseconds: zero for none. See finalTime too.
 	finalHardDeadline atomic.Int64
 	// finalizeGrace replaces the const of the name when set; only tests do.
 	finalizeGrace time.Duration
@@ -105,6 +111,7 @@ func New(spec *backend_types.Config, backend backend_types.Backend, opts ...Opti
 	r.description = make(map[string]string)
 	r.spec = spec
 	r.engine = backend
+	r.files, _ = backend.(snapshot.Backend)
 	r.ctx = context.Background()
 	r.taskUUID = ulid.Make().String()
 	r.tracer = tracing.NoOpTracer

@@ -16,13 +16,25 @@
 
 package snapshot
 
-import "syscall"
+import (
+	"runtime"
+	"syscall"
+)
+
+// tmpfsMagic is the type of a file system in memory on Linux; other systems
+// give other numbers.
+const tmpfsMagic = 0x01021994
 
 // diskFree is what who is not root may use of the disk dir is on.
-func diskFree(dir string) (int64, error) {
+func diskStat(dir string) (DiskStat, error) {
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(dir, &disk); err != nil {
-		return 0, err
+		return DiskStat{}, err
 	}
-	return int64(disk.Bavail) * int64(disk.Bsize), nil //nolint:unconvert,gosec // of other types on other systems // cspell:words Bavail
+	//nolint:unconvert,gosec // of other types on other systems // cspell:words Bavail tmpfs
+	size, blocks := int64(disk.Bsize), int64(disk.Blocks)
+	return DiskStat{
+		Free: int64(disk.Bavail) * size, Total: blocks * size, //nolint:gosec // the same
+		Memory: runtime.GOOS == "linux" && uint64(disk.Type) == tmpfsMagic, //nolint:gosec // the same
+	}, nil
 }

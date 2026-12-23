@@ -134,3 +134,49 @@ func TestSnapshotStaysInWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// TestSnapshotOfLink: a link in place of the root of an output is told of, not
+// followed, whatever else is asked for.
+func TestSnapshotOfLink(t *testing.T) {
+	for _, glob := range []string{"link/*", "link", "link/x", "in/link/*", "link/**/x"} {
+		got := filesOf(t, func(workspace, _ string) {
+			write(t, filepath.Join(workspace, "real/x"))
+			require.NoError(t, os.Mkdir(filepath.Join(workspace, "in"), 0o700))
+			require.NoError(t, os.Symlink("real", filepath.Join(workspace, "link")))
+			require.NoError(t, os.Symlink("../real", filepath.Join(workspace, "in/link")))
+		}, &types.Output{Name: "a", Paths: []string{glob}})["a"]
+		assert.Empty(t, got.Failed, glob)
+		assert.Empty(t, got.Files, glob)
+		assert.Equal(t, 1, got.Links, glob)
+	}
+}
+
+// TestSnapshotUnreadable: files and directories nobody may read do no harm to
+// the outputs that do not want them.
+func TestSnapshotUnreadable(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may read all")
+	}
+	got := filesOf(t, func(workspace, _ string) {
+		for _, name := range []string{"d/a.log", "d/secret", "d/priv/x", "plain", "d/bad\xff"} {
+			write(t, filepath.Join(workspace, name))
+		}
+		for _, name := range []string{"d/secret", "d/priv", "d/bad\xff"} {
+			path := filepath.Join(workspace, name)
+			require.NoError(t, os.Chmod(path, 0))
+			t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
+		}
+	},
+		&types.Output{Name: "logs", Paths: []string{"d/*.log"}},
+		&types.Output{Name: "without", Paths: []string{"d", "!d/priv", "!d/secret"}},
+		&types.Output{Name: "secret", Paths: []string{"d/secret"}},
+		&types.Output{Name: "priv", Paths: []string{"d/priv/*"}},
+		&types.Output{Name: "plain", Paths: []string{"plain/sub/*"}},
+	)
+	assert.Equal(t, []string{"d/a.log"}, pathsOf(got["logs"]))
+	assert.Equal(t, []string{"d/a.log"}, pathsOf(got["without"]))
+	assert.Equal(t, "d/bad?", got["without"].FirstOther)
+	assert.Equal(t, "d/secret could not be read: permission denied", got["secret"].Failed)
+	assert.Equal(t, "d/priv could not be read: permission denied", got["priv"].Failed)
+	assert.Empty(t, got["plain"].Failed, "nothing is there")
+}

@@ -17,10 +17,9 @@ package local
 import (
 	"context"
 	"errors"
-	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"path"
 	"syscall"
 	"unicode/utf8"
 
@@ -49,9 +48,9 @@ func (e *local) Snapshot(ctx context.Context, _ *types.Step, taskUUID string, re
 }
 
 func readRoot(workspace *os.Root, root string, visit snapshot.Visit) error {
-	// a link on the way is told of, as is one the walk starts with
-	for i := range len(root) {
-		if root[i] != '/' {
+	// a link on the way is told of, as is one in place of the root
+	for i := 0; i <= len(root); i++ {
+		if i < len(root) && root[i] != '/' {
 			continue
 		}
 		if info, err := workspace.Lstat(root[:i]); err == nil && info.Mode()&fs.ModeSymlink != 0 {
@@ -61,41 +60,43 @@ func readRoot(workspace *os.Root, root string, visit snapshot.Visit) error {
 	}
 	return fs.WalkDir(workspace.FS(), root, func(name string, entry fs.DirEntry, err error) error {
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 			return nil // or gone since
-		case err != nil && !utf8.ValidString(name):
-			// a directory of a name that is no text is not listed
-			if _, err := visit(snapshot.Entry{Path: name, Mode: fs.ModeDir}); err != nil {
+		case err != nil:
+			dir := snapshot.Entry{Path: name, Mode: fs.ModeDir, Err: withoutPath(err)}
+			if !utf8.ValidString(name) {
+				dir.Err = nil // of a name that is no text, it is not listed
+			}
+			if _, err := visit(dir); err != nil {
 				return err
 			}
 			return fs.SkipDir
-		case err != nil:
-			return err
 		case entry.IsDir():
 			return nil
-		case !entry.Type().IsRegular():
-			_, err := visit(snapshot.Entry{Path: name, Mode: entry.Type()})
-			return err
 		}
-		return readFile(workspace, name, visit)
+		_, err = visit(snapshot.Entry{Path: name, Mode: entry.Type(), Open: func(e *snapshot.Entry) (io.Closer, error) {
+			return openFile(workspace, name, e)
+		}})
+		return err
 	})
 }
 
-func readFile(workspace *os.Root, name string, visit snapshot.Visit) error {
+// openFile opens a file that is wanted.
+func openFile(workspace *os.Root, name string, e *snapshot.Entry) (io.Closer, error) {
 	// a pipe put in its place meanwhile is not waited for
 	f, err := workspace.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("%s: %w", path.Base(name), withoutPath(err))
-	}
-	defer f.Close()
-	info, err := f.Stat()
 	if err != nil {
-		return err
+		return nil, withoutPath(err)
 	}
-	_, err = visit(snapshot.Entry{Path: name, Mode: info.Mode(), Size: info.Size(), Content: f})
-	return err
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = snapshot.ErrChanged
+	}
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	e.Mode, e.Size, e.Content = info.Mode(), info.Size(), f
+	return f, nil
 }
 
 // withoutPath is the error without the path of the workspace on this machine.

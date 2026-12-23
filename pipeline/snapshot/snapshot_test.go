@@ -15,6 +15,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -22,10 +23,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,7 +41,7 @@ var wide = Limits{StepBytes: 100, FileBytes: 50, Files: 10, PathBytes: 40, Paths
 
 func testDisk(t *testing.T) *Disk {
 	d := NewDisk(t.TempDir(), 1000*mib)
-	d.free = func(string) (int64, error) { return minFree + 1000*mib, nil }
+	d.stat = func(string) (DiskStat, error) { return DiskStat{Free: minFree + 1000*mib}, nil }
 	return d
 }
 
@@ -131,6 +134,7 @@ func TestCopyLeavesOut(t *testing.T) {
 	assert.Equal(t, 2, got[0].Links)
 	assert.Equal(t, "a/l1", got[0].FirstLink)
 	assert.Equal(t, 6, got[0].Others)
+	assert.Equal(t, "a/pipe", got[0].FirstOther)
 	assert.Empty(t, got[1].Files)
 	assert.Equal(t, 1, got[1].Links, "a link on the way to it")
 	assert.Equal(t, "var", got[1].FirstLink)
@@ -149,7 +153,7 @@ func TestCopyLimits(t *testing.T) {
 		"files":  {func(l *Limits) { l.Files = 3 }, nil, "the step may keep 3 files at most: pack them into one"},
 		"paths":  {func(l *Limits) { l.PathsBytes = 25 }, nil, "too long together"},
 		"budget": {nil, func(d *Disk) { d.max = 10 }, "the agent has room for 10 B of files not sent yet, and 9 B are taken"},
-		"free":   {nil, func(d *Disk) { d.free = func(string) (int64, error) { return minFree + 5, nil } }, "the disk of the agent has only 2.0 GiB left"},
+		"free":   {nil, func(d *Disk) { d.stat = func(string) (DiskStat, error) { return DiskStat{Free: minFree + 5}, nil } }, "the disk of the agent has only 2.0 GiB left"},
 	} {
 		limits, disk := wide, testDisk(t)
 		if tt.limits != nil {
@@ -159,7 +163,7 @@ func TestCopyLimits(t *testing.T) {
 			tt.disk(disk)
 		}
 		got := take(t, disk, limits, outputsOf("small=small", "big=big"), visits(
-			text("small/a", "1"), text("big/a", "123456"), text("small/b", "2"), text("big/b", "123456"), text("big/c", "1"), text("small/c", "3"),
+			text("small/a", "1"), text("big/a", "123456"), text("small/b", "2"), text("big/b", "abcdef"), text("big/c", "1"), text("small/c", "3"),
 		))
 		assert.Contains(t, got[1].Failed, tt.want, name)
 		assert.Empty(t, got[1].Files, name)
@@ -230,7 +234,7 @@ func TestDisk(t *testing.T) {
 	assert.NoError(t, NewDisk(t.TempDir(), 1).Check())
 	assert.Error(t, NewDisk(filepath.Join(t.TempDir(), "none"), 1).Check())
 	d := NewDisk(t.TempDir(), 1)
-	d.free = func(string) (int64, error) { return 0, errors.ErrUnsupported }
+	d.stat = func(string) (DiskStat, error) { return DiskStat{}, errors.ErrUnsupported }
 	assert.NoError(t, d.take(1), "free space that is not known is no reason")
 	assert.Error(t, d.take(1))
 }
@@ -239,5 +243,168 @@ func TestBytes(t *testing.T) {
 	t.Parallel()
 	for n, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1024: "1.0 KiB", 3 << 29: "1.5 GiB", 5 << 40: "5.0 TiB", 5 << 50: "5120.0 TiB"} {
 		assert.Equal(t, want, Bytes(n))
+	}
+}
+
+// TestCopyCountsContentsOnce: a content counts once against the limit of the
+// step, whatever files of whatever outputs have it.
+func TestCopyCountsContentsOnce(t *testing.T) {
+	t.Parallel()
+	limits := wide
+	limits.StepBytes = 10
+	got := take(t, testDisk(t), limits, outputsOf("all=a", "some=a/x*", "more=b"), visits(
+		text("a/x1", "12345678"), text("a/x2", "12345678"), text("a/y", "yy"), text("b/x", "12345678"),
+	))
+	for _, r := range got {
+		assert.Empty(t, r.Failed, r.Output.Name)
+	}
+	assert.Len(t, got[0].Files, 3)
+	assert.Len(t, got[1].Files, 2)
+	assert.Equal(t, got[0].Files[0].SHA256, got[2].Files[0].SHA256)
+
+	got = take(t, testDisk(t), limits, outputsOf("a=a", "b=b"), visits(text("a/x", "12345678"), text("b/x", "87654321")))
+	assert.Empty(t, got[0].Failed)
+	assert.Equal(t, "the step may keep 10 B at most, and b/x was too much", got[1].Failed, "of the same size only")
+}
+
+// TestCopyGivesRoomBack: an output that fails has no part in the limit of the
+// step, nor in the room of the agent.
+func TestCopyGivesRoomBack(t *testing.T) {
+	t.Parallel()
+	limits, disk := wide, testDisk(t)
+	limits.StepBytes, limits.FileBytes = 100*mib, 100*mib
+	s, err := Copy(t.Context(), Request{Outputs: outputsOf("first=first", "kept=kept", "last=last"), Limits: limits, Disk: disk}, visits(
+		text("first/a", strings.Repeat("a", 5*mib)), text("kept/a", strings.Repeat("k", mib)), text("first/b", strings.Repeat("b", 5*mib)),
+		text("last/a", strings.Repeat("l", 5*mib)), text("first/c", strings.Repeat("c", 95*mib)), text("last/b", strings.Repeat("m", 98*mib)), text("kept/b", strings.Repeat("n", mib)),
+	))
+	require.NoError(t, err)
+	defer s.Close()
+	results, err := s.Read(t.Context())
+	require.NoError(t, err)
+	assert.NotEmpty(t, results[0].Failed)
+	assert.NotEmpty(t, results[2].Failed)
+	require.Len(t, results[1].Files, 2)
+	for i, c := range []string{"k", "n"} {
+		read, err := io.ReadAll(results[1].Files[i].Open())
+		require.NoError(t, err)
+		assert.True(t, string(read) == strings.Repeat(c, mib), "the content of %s is whole", c)
+	}
+	if runtime.GOOS == "linux" {
+		assert.EqualValues(t, 2*mib, disk.used)
+	}
+}
+
+// TestCopyEndsRoot: nothing more is read once no output wants it.
+func TestCopyEndsRoot(t *testing.T) {
+	t.Parallel()
+	limits := wide
+	limits.Files = 3
+	seen := 0
+	got := take(t, testDisk(t), limits, outputsOf("a=a", "sub=a/sub"), func(_ context.Context, _ Root, visit Visit) error {
+		for i := range 1000 {
+			seen++
+			if _, err := visit(text("a/sub/"+strings.Repeat("x", i%30+1), "1")); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	assert.NotEmpty(t, got[0].Failed)
+	assert.NotEmpty(t, got[1].Failed)
+	assert.Less(t, seen, 6)
+}
+
+type noCloser struct{}
+
+func (noCloser) Close() error { return nil }
+
+// TestCopyUnreadable: what cannot be read fails the outputs that want it, not
+// the others, and a file nobody wants is not opened.
+func TestCopyUnreadable(t *testing.T) {
+	t.Parallel()
+	denied := func(path string) Entry {
+		return Entry{Path: path, Open: func(*Entry) (io.Closer, error) { return nil, fs.ErrPermission }}
+	}
+	got := take(t, testDisk(t), wide,
+		outputsOf("logs=d/*.log", "all=d !d/priv", "secret=d/s*\xff", "deep=d/**/*.x", "gone=d/gone", "braces=d/{a,b}/c"), visits(
+			Entry{Path: "d/a.log", Open: func(e *Entry) (io.Closer, error) {
+				e.Size, e.Content, e.Mode = 1, strings.NewReader("1"), 0o600
+				return noCloser{}, nil
+			}},
+			denied("d/secret\x1b[1m\xff"), Entry{Path: "d/priv", Mode: fs.ModeDir, Err: fs.ErrPermission},
+			Entry{Path: "d/gone", Open: func(*Entry) (io.Closer, error) { return nil, fs.ErrNotExist }},
+		))
+	assert.Equal(t, []string{"d/a.log"}, paths(got[0]))
+	assert.Empty(t, got[1].Failed, "a name that is no text is only left out")
+	assert.Equal(t, "d/secret?[1m?", got[1].FirstOther)
+	assert.Equal(t, "d/priv could not be read: permission denied", got[3].Failed)
+	assert.Empty(t, got[4].Failed)
+
+	got = take(t, testDisk(t), wide, outputsOf("bad=d/b", "good=d/a"), visits(denied("d/b"), text("d/a", "1")))
+	assert.Equal(t, "d/b could not be read: permission denied", got[0].Failed)
+	assert.Len(t, got[1].Files, 1)
+}
+
+func TestReach(t *testing.T) {
+	t.Parallel()
+	for glob, dirs := range map[string][2][]string{
+		"a/*.log":    {{"a", "."}, {"a/b", "b"}},
+		"a/**/*.log": {{"a", "a/b", "a/b/c"}, {"b"}},
+		"a":          {{"a", "a/b"}, {"b", "ab"}},
+		"a/*/c":      {{"a/b", "a/b/c", "a/b/c/d"}, {"a/b/d"}},
+	} {
+		g := globs{in: []string{glob}}
+		for _, dir := range dirs[0] {
+			assert.True(t, g.reach(dir), "%s in %s", glob, dir)
+		}
+		for _, dir := range dirs[1] {
+			assert.False(t, g.reach(dir), "%s in %s", glob, dir)
+		}
+		g.out = []string{"a/b"}
+		assert.False(t, g.reach("a/b/c"), glob)
+	}
+}
+
+func TestText(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "a?b?c?ü", Text("a\nb\x1bc\xffü"))
+	c := &copied{Limits: wide, results: []*Result{{}}}
+	c.fail(0, "x\xff\n")
+	assert.Equal(t, "x??", c.results[0].Failed)
+}
+
+func TestNoDisk(t *testing.T) {
+	t.Parallel()
+	reason := errors.New("this agent keeps no files")
+	_, err := Copy(t.Context(), Request{Outputs: outputsOf("a=a"), Limits: wide, Disk: NoDisk(reason)}, visits())
+	assert.Equal(t, reason, err)
+}
+
+func TestDefaultDisk(t *testing.T) {
+	t.Parallel()
+	d := NewDefaultDisk(t.TempDir(), 1<<60)
+	stat, err := diskStat(d.dir)
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("the system does not tell")
+	}
+	require.NoError(t, err)
+	assert.Equal(t, stat.Total/4, d.max)
+	assert.EqualValues(t, 1, NewDefaultDisk(t.TempDir(), 1).max)
+
+	for name, tt := range map[string]struct {
+		stat DiskStat
+		want []string
+	}{
+		"room":   {DiskStat{Free: 5 << 30}, []string{`"free":"5.0 GiB"`}},
+		"little": {DiskStat{Free: 1 << 30}, []string{`none are kept while less than 2.0 GiB`}},
+		"memory": {DiskStat{Free: 5 << 30, Memory: true}, []string{`the directory is in memory`}},
+	} {
+		var out bytes.Buffer
+		d.stat = func(string) (DiskStat, error) { return tt.stat, nil }
+		d.Log(zerolog.New(&out))
+		for _, want := range tt.want {
+			assert.Contains(t, out.String(), want, name)
+		}
+		assert.Equal(t, name != "room", strings.Contains(out.String(), `"warn"`), name)
 	}
 }

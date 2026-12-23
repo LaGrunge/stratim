@@ -1522,7 +1522,7 @@ Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pend
 - Name: `STRATIM_OUTPUTS_MAX_STEP_MIB`
 - Default: `5120`
 
-How much the outputs of one step may have, in MiB, also of what it only announced. An agent has to have as much disk space free for a while.
+How much the outputs of one step may have, in MiB, also of what it only announced. The same content counts once, whatever files have it. An agent has to have as much disk space free for a while.
 
 ---
 

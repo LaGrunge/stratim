@@ -352,7 +352,7 @@ func TestWhatIsRefused(t *testing.T) {
 		many.Files = append(many.Files, model.OutputFile{Path: fmt.Sprint(i), SHA256: sum(""), Mode: 0o644})
 	}
 	bigFile := func(path string) model.OutputFile {
-		return model.OutputFile{Path: path, SHA256: big.SHA256, Size: big.Size}
+		return model.OutputFile{Path: path, SHA256: sum(path), Size: big.Size}
 	}
 	for name, results := range map[string][]*model.OutputResult{
 		"an unknown state":     {{Name: "logs", State: "done"}},

@@ -19,4 +19,4 @@ package snapshot
 import "errors"
 
 // diskFree is not known here.
-func diskFree(string) (int64, error) { return 0, errors.ErrUnsupported }
+func diskStat(string) (DiskStat, error) { return DiskStat{}, errors.ErrUnsupported }
