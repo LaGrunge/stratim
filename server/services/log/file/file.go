@@ -238,7 +238,13 @@ func lastRecord(r io.ReaderAt, size int64) (recordLine, error) {
 		n := min(int64(tailChunk), pos)
 		pos -= n
 		chunk := make([]byte, n, int(n)+len(tail))
-		if _, err := r.ReadAt(chunk, pos); err != nil {
+		read, err := r.ReadAt(chunk, pos)
+		if errors.Is(err, io.EOF) {
+			// what an append left was cut off meanwhile: the end is here
+			tail, end = chunk[:read], -1
+			continue
+		}
+		if err != nil {
 			return recordLine{}, err
 		}
 		if end >= 0 {
@@ -279,6 +285,9 @@ func recordAfter(r io.ReaderAt, size, off int64) (int64, int, bool, error) {
 	if off > 0 {
 		var prev [1]byte
 		if _, err := r.ReadAt(prev[:], off-1); err != nil {
+			if errors.Is(err, io.EOF) { // cut off meanwhile, see lastRecord
+				err = nil
+			}
 			return 0, 0, false, err
 		}
 		if prev[0] != '\n' { // within a record: skip its rest

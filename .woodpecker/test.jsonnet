@@ -153,7 +153,9 @@ local afterVendor = { depends_on: ['vendor'] };
     // the 64 MiB a container has as /dev/shm
     'test-blob-s3': goStep([
       waitForS3,
-      'go test -race -timeout 120s -tags test ./server/blob/... ./server/outputs/... ./server/services/log/file',
+      'go test -race -timeout 120s -tags test ./server/blob/... ./server/outputs/...',
+      // apart: it fills the same disk
+      'go test -race -timeout 60s -tags test ./server/services/log/file',
       // agents that write by links
       "go test -race -timeout 300s -tags test -run '^TestOutputs' ./e2e/scenarios/",
     ], afterVendor {

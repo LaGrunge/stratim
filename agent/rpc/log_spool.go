@@ -15,10 +15,12 @@
 package rpc
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,13 +48,19 @@ const (
 	// its machine rebooted): longer than an agent waits for the server,
 	// every batch spilled touching it.
 	staleLogSpoolAge = 2 * DefaultConnectionRetryTimeout
+
+	// The wait before the lines that tell of lost ones are sent again, once the
+	// server could not store them.
+	lostRetryWait = 10 * time.Second
 )
 
 // Why lines are missing from a log, said in the line put in their place.
 const (
-	lostSpoolFull = "the agent's log buffer was full"
-	lostNotTaken  = "the server did not take them"
-	lostUnread    = "the agent could not read them back from disk"
+	lostSpoolFull  = "the agent's log buffer was full"
+	lostNotTaken   = "the server did not take them"
+	lostNotStored  = "the server could not store them"
+	lostServerFull = "the server had no room for them"
+	lostUnread     = "the agent could not read them back from disk"
 )
 
 // lineRange is the lines of one step a batch carries, first to last.
@@ -62,10 +70,24 @@ type lineRange struct {
 	first, last int32
 	count       int
 	time        int64
+	why         string // they are lost, "" if they are not
 }
 
-// spoolItem is one batch of log entries to send, or a flush: a mark the
-// sender closes flushed at, once everything before it was sent.
+// logPatience is how long the flushes of a workflow still wait for lines that the
+// server answers it cannot store. It is the sender's.
+type logPatience struct{ left time.Duration }
+
+// logFlush waits for the lines queued before it. The sender closes sent once they
+// were sent, or given up.
+type logFlush struct {
+	sent chan struct{}
+	// gone is closed once nobody waits any more.
+	gone     <-chan struct{}
+	since    time.Time
+	patience *logPatience
+}
+
+// spoolItem is one batch of log entries to send, or a flush.
 type spoolItem struct {
 	entries []*proto.LogEntry // nil while on disk
 	path    string            // where the batch waits, if on disk
@@ -73,8 +95,19 @@ type spoolItem struct {
 	ranges  []lineRange
 	// marks tells the batch is the lines put in place of lost ones: they are
 	// not replaced in turn.
-	marks   bool
-	flushed chan struct{}
+	marks bool
+	// before are lines lost before the batch, told with it.
+	before []lineRange
+	flush  *logFlush
+}
+
+// withMarks are the entries to send: those that tell of the lost lines go first,
+// as the server takes no line after a later one.
+func (i *spoolItem) withMarks() []*proto.LogEntry {
+	if len(i.before) == 0 {
+		return i.entries
+	}
+	return append(marksItem(i.before).entries, i.entries...)
 }
 
 // logSpool holds the log batches not sent yet, in order: the first ones in
@@ -94,6 +127,17 @@ type logSpool struct {
 	// closed is set once the spool is closed: batches pushed after are
 	// dropped, no directory made for them.
 	closed bool
+
+	// lost are the lines lost since the server took some last, one range for each
+	// step. They are told on their own, or, if the server could not store what
+	// tells so, with the next batch, and on their own again from lostRetry on.
+	lost      []lineRange
+	lostRetry time.Time
+	// refusedAt is when the server last told that it cannot store lines, zero if
+	// it has stored some since.
+	refusedAt time.Time
+	// flushed wakes a sender that pauses: somebody waits.
+	flushed chan struct{}
 }
 
 func newLogSpool(baseDir string, diskLimit int64) *logSpool {
@@ -106,6 +150,7 @@ func newLogSpool(baseDir string, diskLimit int64) *logSpool {
 		diskLimit: diskLimit,
 		baseDir:   baseDir,
 		ready:     make(chan struct{}, 1),
+		flushed:   make(chan struct{}, 1),
 	}
 }
 
@@ -121,36 +166,123 @@ func (s *logSpool) push(entries []*proto.LogEntry, size int) {
 	if s.memBytes+size > s.memLimit && len(s.items) > 0 {
 		if err := s.toDisk(item); err != nil {
 			log.Error().Err(err).Int("entries", len(entries)).Msg("log spool: dropping log lines")
-			item = marksItem(item.ranges, lostSpoolFull)
+			item = marksItem(because(item.ranges, lostSpoolFull))
 		}
 	}
-	s.add(item, false)
+	s.add(item)
 }
 
-// pushMarks queues, first, the lines put in place of the lines of ranges,
-// which were lost for why.
-func (s *logSpool) pushMarks(ranges []lineRange, why string) {
+// because has the ranges lost for why, unless they were lost before.
+func because(ranges []lineRange, why string) []lineRange {
+	lost := slices.Clone(ranges)
+	for i := range lost {
+		lost[i].why = cmp.Or(lost[i].why, why)
+	}
+	return lost
+}
+
+// lose has lines put in place of the lines of ranges, which were lost for why.
+func (s *logSpool) lose(ranges []lineRange, why string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.add(marksItem(ranges, why), true)
+	s.addLost(because(ranges, why))
 }
 
-// pushFlush queues a flush, closing done once all before it was sent.
-func (s *logSpool) pushFlush(done chan struct{}) {
+// notStored has the lines of an item lost for why, and those that were lost
+// before it, of which the server did not take the lines that tell so either.
+func (s *logSpool) notStored(item *spoolItem, why string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.add(&spoolItem{flushed: done}, false)
+	s.addLost(item.before)
+	s.addLost(because(item.ranges, why))
+	s.lostRetry = time.Now().Add(lostRetryWait)
 }
 
-func (s *logSpool) add(item *spoolItem, first bool) {
+func (s *logSpool) addLost(ranges []lineRange) {
+	for _, r := range ranges {
+		i := slices.IndexFunc(s.lost, func(l lineRange) bool { return l.step == r.step && l.attempt == r.attempt })
+		if i < 0 {
+			s.lost = append(s.lost, r)
+			continue
+		}
+		l := &s.lost[i]
+		l.first, l.last, l.time = min(l.first, r.first), max(l.last, r.last), max(l.time, r.time)
+		l.count += r.count
+	}
+}
+
+// stored tells that the server took a batch.
+func (s *logSpool) stored() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusedAt, s.lostRetry = time.Time{}, time.Time{}
+}
+
+// refused tells that the server could not store a batch, now. It gives how long
+// those who wait for it still do, the least of them, and whether anybody waits.
+func (s *logSpool) refused(now time.Time) (left time.Duration, waited bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// how long each workflow waited since it was told so before
+	spent := make(map[*logPatience]time.Duration)
+	for _, item := range s.items {
+		if item.flush == nil || isDone(item.flush.gone) {
+			continue
+		}
+		d := time.Duration(0)
+		if !s.refusedAt.IsZero() {
+			d = min(now.Sub(s.refusedAt), now.Sub(item.flush.since))
+		}
+		p := item.flush.patience
+		spent[p] = max(spent[p], d)
+	}
+	for p, d := range spent {
+		p.left -= d
+		if !waited || p.left < left {
+			left, waited = p.left, true
+		}
+	}
+	s.refusedAt = now
+	return left, waited
+}
+
+func isDone(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
+}
+
+// pause waits before a batch is sent again: less if somebody begins to wait
+// for it.
+func (s *logSpool) pause(ctx context.Context, wait time.Duration) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	case <-s.flushed:
+	}
+}
+
+// pushFlush queues a flush, told once all before it was sent.
+func (s *logSpool) pushFlush(flush *logFlush) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.add(&spoolItem{flush: flush})
+	select {
+	case s.flushed <- struct{}{}:
+	default:
+	}
+}
+
+func (s *logSpool) add(item *spoolItem) {
 	if item.entries != nil {
 		s.memBytes += item.size
 	}
-	if first {
-		s.items = append([]*spoolItem{item}, s.items...)
-	} else {
-		s.items = append(s.items, item)
-	}
+	s.items = append(s.items, item)
 	select {
 	case s.ready <- struct{}{}:
 	default:
@@ -188,33 +320,72 @@ func (s *logSpool) toDisk(item *spoolItem) error {
 }
 
 // next takes the first item, waiting for one until ctx is done; a batch
-// waiting on disk is read back. Nil once ctx is done.
+// waiting on disk is read back. What tells of lost lines goes before the others,
+// see lost. Nil once ctx is done.
 func (s *logSpool) next(ctx context.Context) *spoolItem {
 	for {
-		s.mu.Lock()
-		if len(s.items) > 0 {
-			item := s.items[0]
-			s.items[0] = nil
-			s.items = s.items[1:]
-			if item.path == "" {
-				s.memBytes -= item.size
-			} else {
-				s.diskBytes -= int64(item.size)
-			}
-			s.mu.Unlock()
+		item, retry := s.take()
+		if item != nil {
 			if item.path != "" {
+				before := item.before
 				item = readBack(item)
+				item.before = before
 			}
 			return item
 		}
-		s.mu.Unlock()
-
-		select {
-		case <-ctx.Done():
+		if !s.wait(ctx, retry) {
 			return nil
-		case <-s.ready:
 		}
 	}
+}
+
+// take takes the first item, if there is one. If not, retry is when there will be
+// one that tells of lost lines, zero if there are none.
+func (s *logSpool) take() (item *spoolItem, retry time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.lost) > 0 && !time.Now().Before(s.lostRetry) {
+		item = marksItem(s.lost)
+		s.lost = nil
+		return item, retry
+	}
+	if len(s.items) == 0 {
+		if len(s.lost) > 0 {
+			retry = s.lostRetry
+		}
+		return nil, retry
+	}
+	item = s.items[0]
+	s.items[0] = nil
+	s.items = s.items[1:]
+	if item.flush != nil {
+		return item, retry
+	}
+	if item.path == "" {
+		s.memBytes -= item.size
+	} else {
+		s.diskBytes -= int64(item.size)
+	}
+	item.before, s.lost = s.lost, nil
+	return item, retry
+}
+
+// wait waits for an item, or until retry unless that is zero; false once ctx is
+// done.
+func (s *logSpool) wait(ctx context.Context, retry time.Time) bool {
+	var due <-chan time.Time
+	if !retry.IsZero() {
+		timer := time.NewTimer(time.Until(retry))
+		defer timer.Stop()
+		due = timer.C
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-s.ready:
+	case <-due:
+	}
+	return true
 }
 
 // readBack reads the entries of item from its file, removing it; ones it
@@ -231,7 +402,7 @@ func readBack(item *spoolItem) *spoolItem {
 		}
 	}
 	log.Error().Err(err).Str("path", item.path).Msg("log spool: cannot read log lines back")
-	return marksItem(item.ranges, lostUnread)
+	return marksItem(because(item.ranges, lostUnread))
 }
 
 // close removes the spool's directory, with the batches waiting in it.
@@ -306,10 +477,10 @@ func rangesOf(entries []*proto.LogEntry) []lineRange {
 	return ranges
 }
 
-// marksItem is the lines put in place of the lines of ranges, lost for why:
+// marksItem is the lines put in place of the lines of ranges, which are lost:
 // one per step, as its last lost line, the first number the server still
 // takes (it drops lines up to the last it has).
-func marksItem(ranges []lineRange, why string) *spoolItem {
+func marksItem(ranges []lineRange) *spoolItem {
 	entries := make([]*proto.LogEntry, 0, len(ranges))
 	size := 0
 	for _, r := range ranges {
@@ -319,7 +490,7 @@ func marksItem(ranges []lineRange, why string) *spoolItem {
 			Line:     r.last,
 			Time:     r.time,
 			Type:     int32(rpc.LogEntryStdout),
-			Data:     fmt.Appendf(nil, "[stratim] %d log lines are missing here: %s", r.count, why),
+			Data:     fmt.Appendf(nil, "[stratim] %d log lines are missing here: %s", r.count, r.why),
 		}
 		entries = append(entries, e)
 		size += grpc_proto.Size(e)
