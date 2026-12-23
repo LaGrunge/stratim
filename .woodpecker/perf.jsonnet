@@ -16,12 +16,13 @@
 // within the pull request's gate fails the night, naming the measure and
 // the base. The server's gates have one run a side and budgets only: they
 // stay absolute at night.
+// cspell:words GOMODCACHE
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
 local mariadb = 'root@tcp(mariadb:3306)/perf_test?parseTime=true';
 local waitForMariadb = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep 1; done'";
-local base = ci.config(std.thisFile) + ['scripts/perf-*.sh', 'tools/perfreport/**'];
+local base = ci.config(std.thisFile) + [ci.retryScript, 'scripts/perf-*.sh', 'tools/perfreport/**'];
 
 // onPull(paths): a pull request that changes one of paths, or the gates
 local onPull(paths) = [s.when.pull_request() + { path: base + paths }];
@@ -32,6 +33,13 @@ local dummyWeb = ci.goStep('dummy-web', [
   'echo "test" > web/dist/index.html',
   'echo "test" > web-next/dist/index.html',
 ]);
+
+// the modules of the gates: the gates themselves are never run again
+local gateModules = ci.goModules('./e2e/perf/', 'test perf');
+
+// withModules(commands): commands of a step that is not the only one of its
+// workflow to run go: they share the modules, downloaded once
+local withModules(commands) = ['export GOMODCACHE="$CI_WORKSPACE/.go-mod"'] + commands;
 
 // report(section, dir, depends_on): the measures of dir in the pull
 // request's comment, whatever the gates said. A plugin built from main
@@ -87,7 +95,7 @@ local server = [
   // and migrations of a server on a store main filled
   'perf-server': workflow([
     dummyWeb,
-    ci.goStep('gates', [waitForMariadb, './scripts/perf-server.sh'], {
+    ci.goStep('gates', [gateModules, waitForMariadb, './scripts/perf-server.sh'], {
       environment: { STRATIM_E2E_DATASOURCE: mariadb, PERF_OUT: 'perf-out', PERF_SCALE: '${PERF_SCALE}' },
       depends_on: ['dummy-web'],
     }),
@@ -100,6 +108,7 @@ local server = [
   'perf-load': workflow([
     dummyWeb,
     ci.goStep('load', [
+      gateModules,
       waitForMariadb,
       "go test -tags 'test perf' ./e2e/perf/ -run '^TestPerfLoad$' -count=1 -timeout 30m -v",
     ], {
@@ -113,8 +122,8 @@ local server = [
   // the bases of the night
   'perf-bench': workflow(
     // the bases apart: the benchmarks never see the API's secrets
-    nightly(ci.goStep('base', ['./scripts/perf-bases.sh perf-bases']), 'perf-bench/nightly') + [
-      ci.goStep('bench', ['./scripts/perf-bench.sh'], {
+    nightly(ci.goStep('base', withModules([ci.goModules('./tools/perfreport/'), './scripts/perf-bases.sh perf-bases'])), 'perf-bench/nightly') + [
+      ci.goStep('bench', withModules(['./scripts/perf-bench.sh']), {
         environment: { PERF_OUT: 'perf-out', BASES_DIR: 'perf-bases' },
         depends_on: after('base'),
       }),
@@ -128,7 +137,7 @@ local server = [
   // at night those of the bases of the night
   'perf-ui': workflow(
     // the bases, for the Playwright image, which has no git
-    nightly(ci.goStep('base', ['./scripts/perf-bases.sh perf-bases']), 'perf-ui/nightly') + [
+    nightly(ci.goStep('base', withModules([ci.goModules('./tools/perfreport/'), './scripts/perf-bases.sh perf-bases'])), 'perf-ui/nightly') + [
       s.step('runs', ci.images.playwright, ci.pnpm(['./scripts/perf-ui.sh']), {
         environment: { PERF_OUT: 'perf-out', BASES_DIR: 'perf-bases' },
         depends_on: after('base'),
@@ -136,7 +145,7 @@ local server = [
       // -as-main: the speed of the agents varies (main's median at CPU ×4 was
       // 155 ms in one run, 175 ms in the next): a budget fails only what the
       // base keeps within it, and the comparison with the base the rest
-      ci.goStep('gate', ['go run ./tools/perfreport ui -as-main -runs perf-out/ui-runs -out perf-out'], {
+      ci.goStep('gate', withModules(['go run ./tools/perfreport ui -as-main -runs perf-out/ui-runs -out perf-out']), {
         depends_on: ['runs'],
       }),
     ] + report('ui', 'perf-out', after('base') + ['runs', 'gate']),

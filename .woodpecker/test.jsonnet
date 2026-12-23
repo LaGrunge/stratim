@@ -2,7 +2,7 @@
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
-local paths = ci.config(std.thisFile) + ci.paths.go;
+local paths = ci.config(std.thisFile) + [ci.retryScript] + ci.paths.go;
 local onChange = [{ path: paths }];  // any event the workflow runs on
 // what the blob store is made of, and what writes by its links
 local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'server/outputs/**', 'agent/outputs/**', 'pipeline/snapshot/**', 'e2e/**', 'go.*'] }];
@@ -22,14 +22,14 @@ local waitingTests = '^(' + std.join('|', [
   'TestStepStalled',
 ]) + ')';
 
-local goStep(commands, extra={}) = { image: ci.images.golang, commands: commands } + extra;
+local goStep(commands, extra={}) = ci.withGo({ image: ci.images.golang, commands: commands } + extra);
 local afterVendor = { depends_on: ['vendor'] };
 
 {
   when: [s.when.pull_request(), s.when.push('${CI_REPO_DEFAULT_BRANCH}') + { path: paths }],
 
   steps: ci.ordered({
-    vendor: goStep(['go mod vendor'], { when: { path: paths + ['.woodpecker/**'] } }),
+    vendor: goStep([ci.retry('go mod vendor')], { when: { path: paths + ['.woodpecker/**'] } }),
 
     'lint-pipeline': goStep([
       'go run go.woodpecker-ci.org/woodpecker/v3/cmd/cli lint',
@@ -51,7 +51,7 @@ local afterVendor = { depends_on: ['vendor'] };
       'echo "test" > web-next/dist/index.html',
     ], { when: onChange }),
 
-    lint: afterVendor { image: ci.images.golangciLint, commands: ['make lint'], when: onPullRequest },
+    lint: ci.withGo(afterVendor { image: ci.images.golangciLint, commands: ['make lint'], when: onPullRequest }),
 
     'check-openapi': goStep([
       'make generate-openapi',
@@ -60,7 +60,7 @@ local afterVendor = { depends_on: ['vendor'] };
     ], afterVendor { when: onPullRequest }),
 
     'lint-license-header': goStep([
-      'make install-addlicense',  // cspell:words addlicense
+      ci.retry('make install-addlicense'),  // cspell:words addlicense
       // plugins/clone and plugins/s3 started as Drone plugins and carry their
       // own Apache-2.0 LICENSE; a "Woodpecker Authors" header would misstate
       // who holds the copyright.

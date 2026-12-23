@@ -5,8 +5,11 @@ crons:
       PERF_SCALE: full
 steps:
 - commands:
+  - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
+  - ./.woodpecker/retry.sh go list -deps -test -tags 'test' ./tools/perfreport/ >/dev/null
   - ./scripts/perf-bases.sh perf-bases
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     PERF_CRON: perf-ui/nightly
     PERF_NIGHT: "1"
     STRATIM_API_TOKEN:
@@ -19,7 +22,11 @@ steps:
   - event:
     - cron
 - commands:
+  - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
+  - ./.woodpecker/retry.sh go list -deps -test -tags 'test' ./tools/perfreport/ >/dev/null
   - ./scripts/perf-bases.sh perf-bases
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: base
   when:
@@ -41,9 +48,12 @@ steps:
   image: mcr.microsoft.com/playwright:v1.65.1-noble
   name: runs
 - commands:
+  - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
   - go run ./tools/perfreport ui -as-main -runs perf-out/ui-runs -out perf-out
   depends_on:
   - runs
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: gate
 - depends_on:
@@ -92,6 +102,7 @@ when:
   - .woodpecker/perf.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
+  - .woodpecker/retry.sh
   - scripts/perf-*.sh
   - tools/perfreport/**
   - web-next/**

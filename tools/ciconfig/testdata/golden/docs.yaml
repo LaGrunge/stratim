@@ -16,6 +16,7 @@ steps:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -35,12 +36,15 @@ steps:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - docs/**
     - cli/**
     - cmd/cli/**
     - server/api/**
 - commands:
-  - make generate-docs
+  - ./.woodpecker/retry.sh make generate-docs
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: build-cli
   when:
@@ -52,6 +56,7 @@ steps:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -74,6 +79,7 @@ steps:
     - .woodpecker/docs.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - docs/**
     - cli/**
     - cmd/cli/**
@@ -89,6 +95,7 @@ when:
   - .woodpecker/docs.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
+  - .woodpecker/retry.sh
   - docs/**
   - cli/**
   - cmd/cli/**
