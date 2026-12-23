@@ -14,6 +14,7 @@
 
 // The four themes: two dark, two light, a cold and a warm of each.
 import { Icon } from '../glyphs';
+import { Pop } from '../Sheet';
 import { usePopover } from '../../lib/hooks';
 import { setTheme, THEME_LABEL, THEMES, useTheme, type Theme } from '../../lib/prefs';
 import { APP_BASE } from '../../lib/base';
@@ -43,7 +44,7 @@ export function ThemeMenu() {
         <Icon name="theme" />
       </button>
       {open && (
-        <div className="pop up end" role="menu" aria-label="Theme">
+        <Pop className="up end" onClose={() => setOpen(false)} role="menu" name="Theme">
           <div className="pop-h">Theme</div>
           {THEMES.map((t) => (
             <button
@@ -68,7 +69,7 @@ export function ThemeMenu() {
             <span className="pop-t">Open the old UI</span>
             <Icon name="ext" size={14} />
           </a>
-        </div>
+        </Pop>
       )}
     </div>
   );

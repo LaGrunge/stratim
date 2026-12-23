@@ -20,6 +20,12 @@ import { myMoves } from '../../lib/model/moves';
 import { loadSnapshot } from '../../lib/snapshot';
 import { useChosenScope } from '../../lib/prefs';
 
+export interface RailCounts {
+  moves: number;
+  open: number;
+  red: number;
+}
+
 /**
  * The counts on the rail: the user's moves (Actions), the open pull requests
  * of everybody (Pull requests) and the red heads (Main). The same queries as
@@ -29,7 +35,7 @@ import { useChosenScope } from '../../lib/prefs';
  * is not kept current, so the newest answer in the cache tells: each counts
  * all the open ones.
  */
-export function useRailCounts(): { moves: number; open: number; red: number } {
+export function useRailCounts(): RailCounts {
   const ready = useAfterPaint();
   const repo = useChosenScope() ?? [];
   const me = useMe() ?? loadSnapshot<string>('me')?.data;

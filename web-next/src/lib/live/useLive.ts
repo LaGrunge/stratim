@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from '@tanstack/react-router';
 import type { LiveState, LiveStream } from './stream';
 
@@ -25,4 +25,35 @@ export function useLive(): LiveStream {
 export function useLiveState(): LiveState {
   const live = useLive();
   return useSyncExternalStore(live.subscribe, live.state);
+}
+
+/** The browser tries a lost stream again by itself and does not tell for how long: this long is a loss. */
+const LOST_MS = 5000;
+
+/** Whether the connection is lost: told till the stream is back, not anew at each try. */
+export function useLost(): boolean {
+  const state = useLiveState();
+  const [lost, setLost] = useState(false);
+  const had = useRef(false);
+  useEffect(() => {
+    if (state !== 'connecting') {
+      had.current ||= state === 'live';
+      setLost(state === 'down');
+    } else if (had.current) {
+      const t = setTimeout(() => setLost(true), LOST_MS);
+      return () => clearTimeout(t);
+    }
+  }, [state]);
+  useEffect(() => {
+    const off = () => setLost(true);
+    // a stream that did not notice is still there
+    const on = () => setLost(state !== 'live');
+    window.addEventListener('offline', off);
+    window.addEventListener('online', on);
+    return () => {
+      window.removeEventListener('offline', off);
+      window.removeEventListener('online', on);
+    };
+  }, [state]);
+  return lost;
 }

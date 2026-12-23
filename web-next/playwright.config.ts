@@ -31,8 +31,16 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     viewport: { width: 1920, height: 1080 },
-    browserName: 'chromium',
   },
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    // tells of the history in another order
+    { name: 'firefox', use: { browserName: 'firefox' }, testMatch: 'back.spec.ts' },
+    // an iPhone's; it needs packages of the system, which the image of CI has
+    ...(CI
+      ? [{ name: 'webkit', use: { browserName: 'webkit' as const }, testMatch: /(back|phone|phone-lists)\.spec\.ts/ }]
+      : []),
+  ],
   webServer: {
     // built here (in CI by the step itself), with the marks the tests read: never a stale or
     // unmarked build; in dist-fixtures/, so that dist/ stays the one the server embeds

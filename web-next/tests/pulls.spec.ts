@@ -374,7 +374,7 @@ test('the runs that cannot be read say so, and are asked for again', async ({ pa
   await open(page);
   await page.getByTestId('pull-3312').locator('.xp').click();
   const runs = page.getByTestId('pull-runs');
-  await expect(runs).toContainText('They could not be read. it broke');
+  await expect(runs).toContainText('They could not be read. It broke.');
   await expect(page.getByTestId('pull-checks').locator('.ln')).toHaveCount(6);
   down = false;
   await runs.getByRole('button', { name: 'Try again' }).click();
@@ -521,7 +521,7 @@ test.describe('nothing to list', () => {
     await page.goto('/pulls');
     await expect(page.getByTestId('pulls-loading')).toBeVisible();
     await expect(none(page)).toContainText('The pull requests could not be read');
-    await expect(none(page)).toContainText('it broke');
+    await expect(none(page)).toContainText('It broke.');
     down = false;
     await none(page).getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('pull-3312')).toBeVisible();

@@ -16,8 +16,9 @@ import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
 import { DEFAULT_DAYS } from '../lib/model/reportQuery';
 import { validateFlakesSearch } from '../lib/model/flakesQuery';
-import { askedRepos, openReport } from '../lib/routeData';
+import { askedRepos, loadScreen, openReport } from '../lib/routeData';
 import { FlakesPage } from '../components/flakes/FlakesPage';
+import narrow from '../components/flakes/FlakesPhone.css?url';
 
 // The steps that failed and passed on the same code; the filters, the view and the step opened in the URL.
 export const Route = createFileRoute('/flakes')({
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/flakes')({
     void openReport(queryClient, q.flakes({ repo: repo ?? askedRepos(), days, workflow, manual }));
     const { step } = validateFlakesSearch(location.search);
     if (step) void queryClient.prefetchQuery(q.flakyStep(step, { days, manual }));
+    return loadScreen(narrow);
   },
   // a step opened, or a view, is of the same report
   shouldReload: ({ cause }) => cause !== 'stay',

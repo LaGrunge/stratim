@@ -15,7 +15,9 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { HttpError, q } from '../lib/api/client';
 import { posInt } from '../lib/model/pipelineSearch';
+import { loadScreen } from '../lib/routeData';
 import { PullPage } from '../components/pull/PullPage';
+import narrow from '../components/pull/PullPhone.css?url';
 
 // A pull request: its commits and their attempts, the checks of each, and why
 // the head is red (PR page v0, CI only).
@@ -23,12 +25,14 @@ export const Route = createFileRoute('/r/$owner/$repo/pull/$number')({
   loader: async ({ context, params }) => {
     const number = posInt(params.number);
     if (number === undefined) throw notFound();
+    const css = loadScreen(narrow);
     try {
       await context.queryClient.ensureQueryData(q.pull(`${params.owner}/${params.repo}`, number));
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) throw notFound();
       throw e;
     }
+    await css;
     return { number };
   },
   component: PullPage,

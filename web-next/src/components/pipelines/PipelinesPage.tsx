@@ -16,12 +16,13 @@
 // then Running and Queued and a card a day, newest first, loading older
 // pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { q } from '../../lib/api/client';
 import type { PipelinesQuery } from '../../lib/api/types';
 import { useClock, useMe, typing } from '../../lib/hooks';
+import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import {
   listCounts,
@@ -37,9 +38,12 @@ import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
 import { useSameTagged } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
+import { Unread } from '../Unread';
+import { pipelineRow } from '../rowSizes';
 import { ShowScope } from '../filters/OnlyRepos';
 import { FilterBar } from './FilterBar';
 import { PipelineRow } from './PipelineRow';
+import narrow from './PipelinesPhone.css?url';
 import './PipelinesPage.css';
 
 const route = getRouteApi('/pipelines');
@@ -58,9 +62,22 @@ export function PipelinesPage() {
   const live = useLive();
   const query = listQuery(search, scope, me);
   const list = useInfiniteQuery({ ...q.pipelines(query ?? NO_QUERY), enabled: query !== undefined });
+  const who = useQuery({ ...q.whoami(), enabled: false });
+  // what the list waits for is read before it: the login, the user's repositories
+  const unread: { error: Error | null; retry: () => void } =
+    query !== undefined
+      ? { error: list.error, retry: () => void list.refetch() }
+      : search.scope === 'mine' && who.error
+        ? { error: who.error, retry: () => void who.refetch() }
+        : scopeState;
+  const waits =
+    query === undefined &&
+    ((search.repo === undefined && scopeState.auto && !scopeState.mine) || (search.scope === 'mine' && !who.data));
   const now = useClock(30_000);
   const href = useRouterState({ select: (s) => s.location.pathname + s.location.searchStr });
   const filterRef = useRef<HTMLButtonElement>(null);
+  const phone = useLayout() === 'phone';
+  const styled = useStyled(narrow);
 
   const firstEvent = list.data?.pages[0]?.event_id;
   useEffect(() => {
@@ -108,21 +125,20 @@ export function PipelinesPage() {
           <span>filter</span>
         </div>
       </div>
-      <FilterBar search={search} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
-      {query === undefined && search.scope !== 'mine' ? (
+      <FilterBar css={narrow} search={search} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
+      {unread.error ? (
+        <Unread title="The pipelines could not be read." error={unread.error} onRetry={unread.retry}>
+          <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
+        </Unread>
+      ) : query === undefined && !waits && search.scope !== 'mine' ? (
         <div className="pls-empty">
           <b>No repositories in scope.</b> {scopeState.auto ? 'You have no active repositories yet. ' : ''}Add one with
-          the repository switcher at the bottom of the rail.
-        </div>
-      ) : list.isError ? (
-        <div className="pls-empty">
-          <b>The pipelines could not be read.</b> {list.error.message}{' '}
-          <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
+          the repository switcher {phone ? 'under More' : 'at the bottom of the rail'}.
         </div>
       ) : (
         <ListBody
           rows={rows}
-          loading={list.isLoading}
+          loading={waits || list.isLoading || !styled}
           view={JSON.stringify([search, query])}
           accentRepo={(search.repo ?? scope)[0]}
           names={names}
@@ -159,7 +175,7 @@ function Skeleton() {
   );
 }
 
-const estimate = (r: ListRow | undefined) =>
+const estimate = (r: ListRow | undefined, { row, more }: { row: number; more: number }) =>
   !r
     ? 60
     : r.t === 'head'
@@ -168,9 +184,7 @@ const estimate = (r: ListRow | undefined) =>
         : 36
       : r.t === 'tail'
         ? 64
-        : r.p.failed_steps?.length || r.p.error
-          ? 82
-          : 61;
+        : row + (r.p.failed_steps?.length || r.p.error ? more : 0);
 
 /** Stays while other repositories are read: its keys work, and the selection is kept. */
 function ListBody({
@@ -197,10 +211,11 @@ function ListBody({
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const [sel, setSel] = useState<number | undefined>();
+  const size = pipelineRow(useLayout());
   const v = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => estimate(rows[i]),
+    estimateSize: (i) => estimate(rows[i], size),
     getItemKey: (i) => rows[i]!.key,
     overscan: 8,
   });
@@ -248,7 +263,7 @@ function ListBody({
   }, [rows, loading, sel, v, navigate, onFilter]);
 
   return (
-    <div className="pls-body" ref={scroller} data-testid="list-scroll">
+    <div className="pls-body ph-full" ref={scroller} data-testid="list-scroll">
       {loading ? (
         <Skeleton />
       ) : (

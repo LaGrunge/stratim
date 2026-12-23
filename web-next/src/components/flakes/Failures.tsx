@@ -17,6 +17,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { q, type StepDays } from '../../lib/api/client';
 import { dayName } from '../../lib/format';
+import { reasonOf } from '../../lib/reason';
 import {
   failuresSaid,
   failuresStamp,
@@ -96,7 +97,7 @@ export function Failures({ r, days, day, onDay }: { r: StepReport; days: StepDay
       )}
       {error && !isFetching && (isFetchNextPageError || !kept) && (
         <p className="rp-old" role="alert">
-          {isFetchNextPageError ? 'More' : 'The'} failures could not be read: {error.message}.{' '}
+          {isFetchNextPageError ? 'More' : 'The'} failures could not be read: {reasonOf(error)}{' '}
           <button type="button" onClick={() => (isFetchNextPageError ? next() : void refetch())}>
             Try again
           </button>
