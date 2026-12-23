@@ -300,7 +300,7 @@ func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, rea
 	session.SetBotAuditReason(b.c, audit)
 	// a client that sends a restart again gets the pipeline the first made,
 	// unless another workflow failed since: that one is not restarted yet
-	key := func(pl *model.Pipeline) (string, error) {
+	key := func(pl *model.Pipeline) (string, error) { //nolint:contextcheck // the store has the context of the request
 		if !failedOnly {
 			return fmt.Sprintf("mcp-restart/%d/all", id), nil
 		}
