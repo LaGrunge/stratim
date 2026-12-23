@@ -232,7 +232,7 @@ func TestTimeoutIsCounted(t *testing.T) {
 
 // orphan writes the log as an object that is not used, as a database restored
 // from before it was sealed knows it.
-func (e *env) orphan(from, n int) *model.LogObject {
+func (e *env) orphan(n int) *model.LogObject {
 	e.t.Helper()
 	storeID, err := blob.ID(e.t.Context(), e.blobs)
 	require.NoError(e.t, err)
@@ -241,7 +241,7 @@ func (e *env) orphan(from, n int) *model.LogObject {
 	}
 	require.NoError(e.t, e.db.LogObjectCreate(e.t.Context(), object))
 	_, err = Seal(e.t.Context(), e.blobs, object.Key, func(_ context.Context, fn func(*model.LogEntry) error) error {
-		for _, entry := range lines(e.step, from, n) {
+		for _, entry := range lines(e.step, 0, n) {
 			if err := fn(entry); err != nil {
 				return err
 			}
@@ -259,7 +259,7 @@ func TestSweepAfterARestore(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			e := newEnv(t, kind)
 			e.opts.Enabled = false
-			object := e.orphan(0, 1000)
+			object := e.orphan(1000)
 			require.NoError(t, e.Sweep(t.Context()))
 			assert.Nil(t, e.object(), "it may be being written")
 			e.now = e.now.Add(pendingFor + time.Hour)
@@ -276,7 +276,7 @@ func TestSweepAfterARestore(t *testing.T) {
 	t.Run("the log is in the log store", func(t *testing.T) {
 		e := newEnv(t, "file")
 		e.add(0, 1000)
-		e.orphan(0, 1000)
+		e.orphan(1000)
 		e.now = e.now.Add(pendingFor + time.Hour)
 		require.NoError(t, e.Sweep(t.Context()))
 		assert.Nil(t, e.object())
@@ -286,7 +286,7 @@ func TestSweepAfterARestore(t *testing.T) {
 
 	t.Run("an object that is cut off", func(t *testing.T) {
 		e := newEnv(t, "file")
-		object := e.orphan(0, 1000)
+		object := e.orphan(1000)
 		_, err := e.blobs.Store.Put(t.Context(), object.Key, bytesOf(100), 100, blob.PutOptions{})
 		require.NoError(t, err)
 		e.now = e.now.Add(pendingFor + time.Hour)
@@ -298,7 +298,7 @@ func TestSweepAfterARestore(t *testing.T) {
 	t.Run("it is not to sweep", func(t *testing.T) {
 		e := newEnv(t, "file")
 		e.opts.NoSweep = true
-		object := e.orphan(0, 10)
+		object := e.orphan(10)
 		require.NoError(t, e.db.LogObjectDrop(t.Context(), object.ID))
 		e.now = e.now.Add(pendingFor + time.Hour)
 		require.NoError(t, e.Sweep(t.Context()))

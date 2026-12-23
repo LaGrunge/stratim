@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	// scanTicks is every how many sweeps the scan is queued: each hour.
+	// The scan is queued with every scanTicks-th sweep: each hour.
 	scanTicks = 6
 	scanBatch = 1000
 	// A step that ended less than scanAfter ago is left to its own jobs: they wait
@@ -35,7 +35,7 @@ const (
 	// A step that ended longer ago than scanFor is not looked at any more.
 	scanFor = 7 * 24 * time.Hour
 
-	// progressKey is where the server config has the progress of the scan.
+	// The key of the progress of the scan in the server config.
 	progressKey = "log-seal-scan"
 )
 

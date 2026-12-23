@@ -172,7 +172,7 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 	}
 	return &Sealer{
 		store: store, logs: logs, blobs: blobs, opts: opts,
-		mismatches: map[string]int{}, stay: map[string]bool{},
+		mismatches: make(map[string]int), stay: make(map[string]bool),
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
 			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial.",

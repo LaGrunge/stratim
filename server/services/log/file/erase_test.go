@@ -15,8 +15,8 @@
 package file
 
 import (
-	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -57,11 +57,11 @@ func TestLogEraseWhileAnotherServerAppends(t *testing.T) {
 	one, other := newTestLogs(t, dir), newTestLogs(t, dir)
 	step := &model.Step{ID: 1}
 	const total = 4000
-	ctx, stop := context.WithCancelCause(t.Context())
+	var done atomic.Bool
 	var wg sync.WaitGroup
 	erasedLines := 0
 	wg.Go(func() {
-		for ctx.Err() == nil {
+		for !done.Load() {
 			kept, err := other.LogKept(t.Context(), step)
 			if !assert.NoError(t, err) {
 				return
@@ -74,7 +74,7 @@ func TestLogEraseWhileAnotherServerAppends(t *testing.T) {
 	for i := range total {
 		require.NoError(t, one.LogAppend(t.Context(), step, entriesOf(i, 1)))
 	}
-	stop(nil)
+	done.Store(true)
 	wg.Wait()
 	left, err := one.LogKept(t.Context(), step)
 	require.NoError(t, err)
