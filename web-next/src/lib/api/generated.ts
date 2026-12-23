@@ -540,6 +540,45 @@ export interface MetaWait {
   until?: string[];
 }
 
+export interface OutputFile {
+  mode?: string;
+  path?: string;
+  sha256?: string;
+  size?: number;
+}
+
+export interface OutputPage {
+  attempt?: number;
+  created_at?: string;
+  expires_at?: string;
+  file_count?: number;
+  files?: OutputFile[];
+  name?: string;
+  next?: string;
+  reason?: string;
+  sha256?: string;
+  size?: number;
+  state?: string;
+  step_id?: number;
+}
+
+export interface OutputSummary {
+  attempt?: number;
+  created_at?: string;
+  expires_at?: string;
+  file_count?: number;
+  name?: string;
+  reason?: string;
+  sha256?: string;
+  size?: number;
+  state?: string;
+  step_id?: number;
+}
+
+export interface OutputsPage {
+  outputs?: OutputSummary[];
+}
+
 export interface PipelineErrorView {
   docs?: string;
   field?: string;
@@ -1241,6 +1280,15 @@ export interface Paths {
       response: PipelineSummary;
     };
   };
+  '/v2/pipelines/{pipeline_id}/outputs': {
+    get: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: OutputsPage;
+    };
+  };
   '/v2/pipelines/{pipeline_id}/restart': {
     post: {
       path: { pipeline_id: number };
@@ -1347,6 +1395,33 @@ export interface Paths {
       header: never;
       body: never;
       response: LogMeta;
+    };
+  };
+  '/v2/steps/{step_id}/outputs': {
+    get: {
+      path: { step_id: number };
+      query: { attempt?: number };
+      header: never;
+      body: never;
+      response: OutputsPage;
+    };
+  };
+  '/v2/steps/{step_id}/outputs/{output}': {
+    get: {
+      path: { step_id: number; output: string };
+      query: { attempt?: number; cursor?: string; limit?: number };
+      header: never;
+      body: never;
+      response: OutputPage;
+    };
+  };
+  '/v2/steps/{step_id}/outputs/{output}/files/{path}': {
+    get: {
+      path: { step_id: number; output: string; path: string };
+      query: { attempt?: number };
+      header: never;
+      body: never;
+      response: unknown;
     };
   };
   '/v2/steps/{step_id}/tests': {
