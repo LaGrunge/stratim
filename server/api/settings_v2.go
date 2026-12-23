@@ -266,7 +266,7 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) bool {
 		abortV2f(c, view.Invalid, "body: want a JSON object of settings")
 		return false
 	}
-	if err := patch.Validate(); err != nil {
+	if err := patch.Validate(of.Level); err != nil {
 		abortV2f(c, view.Invalid, "%s", err)
 		return false
 	}

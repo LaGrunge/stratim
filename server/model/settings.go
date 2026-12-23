@@ -67,6 +67,9 @@ const SettingReviewBeforeMerge = "review_before_merge"
 // by their key.
 type setting struct {
 	key string
+	// levels are those it may be set at, none for every one: elsewhere a write is
+	// refused, and what is stored all the same does not hold
+	levels []SettingsLevel
 	// read takes the value of a level, the error telling what is wanted
 	read func(s *Settings, value json.RawMessage) error
 	// inherit takes from a level farther away what s does not set
@@ -108,6 +111,10 @@ type PullAround struct {
 	MainOwner string
 	// Settings are those of its repo, inherited ones too.
 	Settings Settings
+}
+
+func (s *setting) setAt(level SettingsLevel) bool {
+	return len(s.levels) == 0 || slices.Contains(s.levels, level)
 }
 
 func settingOf(key string) *setting {
@@ -153,7 +160,9 @@ func InheritLevels(levels []LevelSettings) Settings {
 	var s Settings
 	for i := range levels {
 		for j := range settings {
-			settings[j].inherit(&s, &levels[i].Settings)
+			if settings[j].setAt(levels[i].Level) {
+				settings[j].inherit(&s, &levels[i].Settings)
+			}
 		}
 	}
 	return s
@@ -163,8 +172,9 @@ func InheritLevels(levels []LevelSettings) Settings {
 // inherited again. Those not in it stay.
 type SettingsPatch map[string]json.RawMessage
 
-// Validate tells what is wrong with the first, by key, that cannot be taken.
-func (p SettingsPatch) Validate() error {
+// Validate tells what is wrong with the first, by key, that cannot be taken at
+// the level.
+func (p SettingsPatch) Validate(level SettingsLevel) error {
 	keys := make([]string, 0, len(p))
 	for key := range p {
 		keys = append(keys, key)
@@ -174,6 +184,9 @@ func (p SettingsPatch) Validate() error {
 		of := settingOf(key)
 		if of == nil {
 			return fmt.Errorf("%.100q: no such setting, there are: %s", key, strings.Join(SettingKeys(), ", "))
+		}
+		if !of.setAt(level) {
+			return fmt.Errorf("%s: is not set at the level %s, only at: %s", key, level, joinLevels(of.levels))
 		}
 		if isNull(p[key]) {
 			continue
@@ -215,6 +228,14 @@ func (p SettingsPatch) Apply(stored string) (string, error) {
 	}
 	next, err := json.Marshal(values)
 	return string(next), err
+}
+
+func joinLevels(levels []SettingsLevel) string {
+	names := make([]string, len(levels))
+	for i, level := range levels {
+		names[i] = string(level)
+	}
+	return strings.Join(names, ", ")
 }
 
 func isNull(value json.RawMessage) bool {

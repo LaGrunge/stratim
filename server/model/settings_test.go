@@ -64,13 +64,13 @@ func TestInheritLevels(t *testing.T) {
 }
 
 func TestSettingsPatch(t *testing.T) {
-	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`"required"`)}.Validate())
-	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Validate())
-	assert.NoError(t, SettingsPatch{}.Validate())
+	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`"required"`)}.Validate(SettingsRepo))
+	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Validate(SettingsRepo))
+	assert.NoError(t, SettingsPatch{}.Validate(SettingsRepo))
 	for _, value := range []string{`""`, `"Required"`, `true`, `["required"]`, `{}`} {
-		assert.ErrorContains(t, SettingsPatch{SettingReviewBeforeMerge: []byte(value)}.Validate(), "review_before_merge: want", value)
+		assert.ErrorContains(t, SettingsPatch{SettingReviewBeforeMerge: []byte(value)}.Validate(SettingsRepo), "review_before_merge: want", value)
 	}
-	assert.ErrorContains(t, SettingsPatch{"Review_Before_Merge": []byte(`null`)}.Validate(), "no such setting, there are: review_before_merge")
+	assert.ErrorContains(t, SettingsPatch{"Review_Before_Merge": []byte(`null`)}.Validate(SettingsRepo), "no such setting, there are: review_before_merge")
 
 	assert.True(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Judges())
 	assert.False(t, SettingsPatch{}.Judges())
@@ -87,4 +87,27 @@ func TestSettingsPatch(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tt.want, got, tt.stored)
 	}
+}
+
+// TestSettingsLevels: a setting of some levels only is refused at the others, a
+// null too, and does not hold where it is stored there all the same.
+func TestSettingsLevels(t *testing.T) {
+	was := settings
+	t.Cleanup(func() { settings = was })
+	for _, level := range []SettingsLevel{SettingsRepo, SettingsOrg, SettingsServer} {
+		assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`"required"`)}.Validate(level), "at every level")
+	}
+
+	ofRepo := was[0]
+	ofRepo.levels = []SettingsLevel{SettingsRepo}
+	settings = []setting{ofRepo}
+	for _, value := range []string{`"not_required"`, "null"} {
+		patch := SettingsPatch{SettingReviewBeforeMerge: []byte(value)}
+		assert.NoError(t, patch.Validate(SettingsRepo))
+		assert.EqualError(t, patch.Validate(SettingsOrg), "review_before_merge: is not set at the level org, only at: repo")
+		assert.Error(t, patch.Validate(SettingsServer))
+	}
+	free := Settings{ReviewBeforeMerge: ReviewNotRequired}
+	assert.Zero(t, InheritLevels([]LevelSettings{{Level: SettingsRepo}, {Level: SettingsOrg, Settings: free}}))
+	assert.Equal(t, free, InheritLevels([]LevelSettings{{Level: SettingsRepo, Settings: free}, {Level: SettingsOrg}}))
 }
