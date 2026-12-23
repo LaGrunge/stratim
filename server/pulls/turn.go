@@ -33,7 +33,7 @@ import (
 const flipsAtOnce = 100
 
 // turnOf is what the row waits for at now, by the rules of Classify and the
-// settings of its repo: zero of one that is not open.
+// settings of its repo, with the tickets it names: zero of one that is not open.
 func turnOf(row *model.Pull, settings model.SettingsInForce, reviews bool, now time.Time) model.PullTurn {
 	if row.State != model.PullOpen {
 		return model.PullTurn{}
@@ -44,6 +44,7 @@ func turnOf(row *model.Pull, settings model.SettingsInForce, reviews bool, now t
 	return model.PullTurn{
 		Group: v.Group, MoverRole: v.Role, Movers: v.Movers, Orphan: v.Orphan, WaitingSince: v.Since,
 		Also: v.Also, Tasks: v.Tasks, Reviews: f.Reviews, Unreviewed: v.Unreviewed, FlipAt: v.FlipAt,
+		Tickets: settings.Tickets(row.Title, row.HeadRef),
 	}
 }
 

@@ -141,7 +141,19 @@ func (env *Env) pullLine(o *out, p *view.PullView, named bool) {
 	if p.ReviewsStale {
 		b.WriteString(" · reviews outdated")
 	}
+	if len(p.Tickets) > 0 {
+		b.WriteString(" · " + ticketsText(p.Tickets))
+	}
 	o.linef("#%d %s | %s", p.Number, b.String(), oneLine(p.Title))
+}
+
+// ticketsText is the keys of tickets with their addresses, which this server made.
+func ticketsText(tickets []view.TicketView) string {
+	told := make([]string, len(tickets))
+	for i, t := range tickets {
+		told[i] = t.Key + " " + t.URL
+	}
+	return "tickets " + strings.Join(told, ", ")
 }
 
 // lasts is how long ago the time was.

@@ -16,6 +16,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -170,6 +171,9 @@ func PatchOrgSettingsV2(c *gin.Context) {
 type SettingsPatch struct {
 	// ReviewBeforeMerge is required, not_required or null.
 	ReviewBeforeMerge *string `extensions:"x-nullable" json:"review_before_merge,omitempty"`
+	// Trackers are changed one by one, by the prefix of their tickets: one left out
+	// stays, null has it inherited again. Null for all has all inherited.
+	Trackers map[string]*view.TrackerView `extensions:"x-nullable" json:"trackers,omitempty"`
 } //	@name	SettingsPatch
 
 func settingsID(c *gin.Context, param string) (int64, bool) {
@@ -225,7 +229,12 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) bool {
 	if len(patch) == 0 {
 		return true
 	}
-	if err := store.FromContext(c).SettingsPatch(of, patch); err != nil {
+	err = store.FromContext(c).SettingsPatch(of, patch)
+	if refused, ok := errors.AsType[*model.SettingError](err); ok {
+		abortV2f(c, view.Invalid, "%s", refused)
+		return false
+	}
+	if err != nil {
 		writeV2Error(c, notFoundOr(err))
 		return false
 	}

@@ -240,6 +240,9 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 	}
 	o.linef("%s", header(p, env.Now))
 	o.linef("%s · %s · %s", p.Repo, counts(p), p.URL)
+	if len(p.Tickets) > 0 {
+		o.linef("%s", ticketsText(p.Tickets))
+	}
 	if p.SupersededBy != 0 {
 		o.linef("superseded: all that did not pass here was restarted, go on with pipeline %d #%d", p.SupersededByID, p.SupersededBy)
 	}

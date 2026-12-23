@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -54,11 +55,15 @@ const (
 // means, even an empty one, is never that it is inherited.
 type Settings struct {
 	ReviewBeforeMerge *ReviewRule
+	// Trackers are by the prefix of their tickets.
+	Trackers map[string]Tracker
 }
 
 // SettingsInForce are the settings that hold, by ResolveSettings.
 type SettingsInForce struct {
 	ReviewBeforeMerge SettingInForce[ReviewRule]
+	// Trackers are by the prefix of their tickets, one that a level turned off too.
+	Trackers map[string]SettingInForce[Tracker]
 }
 
 // SettingInForce is a setting that holds.
@@ -89,7 +94,31 @@ type LevelSettings struct {
 func ResolveSettings(levels []LevelSettings) SettingsInForce {
 	return SettingsInForce{
 		ReviewBeforeMerge: nearest(levels, ReviewRequired, func(s *Settings) *ReviewRule { return s.ReviewBeforeMerge }),
+		Trackers:          nearestEntries(levels, Tracker{Off: true}, func(s *Settings) map[string]Tracker { return s.Trackers }),
 	}
+}
+
+// nearestEntries is a setting that is a list: each entry is that of the nearest
+// level that sets it.
+func nearestEntries[T any](levels []LevelSettings, byDefault T, of func(*Settings) map[string]T) map[string]SettingInForce[T] {
+	var is map[string]SettingInForce[T]
+	for i := range levels {
+		for key := range of(&levels[i].Settings) {
+			if _, ok := is[key]; ok {
+				continue
+			}
+			if is == nil {
+				is = make(map[string]SettingInForce[T])
+			}
+			is[key] = nearest(levels, byDefault, func(s *Settings) *T {
+				if entry, ok := of(s)[key]; ok {
+					return &entry
+				}
+				return nil
+			})
+		}
+	}
+	return is
 }
 
 // nearest is the setting of the nearest level that sets it.
@@ -104,8 +133,17 @@ func nearest[T any](levels []LevelSettings, byDefault T, of func(*Settings) *T) 
 	return is
 }
 
-// SettingReviewBeforeMerge is the key of Settings.ReviewBeforeMerge.
-const SettingReviewBeforeMerge = "review_before_merge"
+const (
+	// SettingReviewBeforeMerge is the key of Settings.ReviewBeforeMerge.
+	SettingReviewBeforeMerge = "review_before_merge"
+	// SettingTrackers is the key of Settings.Trackers.
+	SettingTrackers = "trackers"
+)
+
+// SettingError is what is wrong with a change of the settings.
+type SettingError struct{ err error }
+
+func (e *SettingError) Error() string { return e.err.Error() }
 
 // setting is how one of Settings is checked, stored and read. A setting that is a
 // list is an object of its entries by the key they are merged by, never an array:
@@ -121,14 +159,16 @@ type setting struct {
 	validate func(value json.RawMessage) error
 	// load takes what is stored, as far as it can be read, and tells what was not
 	load func(s *Settings, value json.RawMessage) error
-	// merge is what is stored once a change is written, nil for nothing
-	merge func(stored, change json.RawMessage) json.RawMessage
+	// merge is what is stored once a change is written, nil for nothing. The
+	// change may be refused for what is stored with it.
+	merge func(stored, change json.RawMessage) (json.RawMessage, error)
 	// judges: what the open pull requests wait for follows from it
 	judges bool
 }
 
 var settings = []setting{
 	oneOf(SettingReviewBeforeMerge, true, func(s *Settings) **ReviewRule { return &s.ReviewBeforeMerge }, ReviewRequired, ReviewNotRequired),
+	trackersSetting(),
 }
 
 // oneOf is a setting of one of the values.
@@ -160,11 +200,43 @@ func oneOf[T ~string](key string, judges bool, field func(*Settings) **T, values
 }
 
 // replace is the merge of a setting of a single value.
-func replace(_, change json.RawMessage) json.RawMessage {
+func replace(_, change json.RawMessage) (json.RawMessage, error) {
 	if isNull(change) {
-		return nil
+		return nil, nil
 	}
-	return change
+	return change, nil
+}
+
+// mergeEntries is the merge of a setting that is a list, of limit entries at
+// most. What a newer server stored of an entry not in the change stays.
+func mergeEntries(limit int) func(stored, change json.RawMessage) (json.RawMessage, error) {
+	return func(stored, change json.RawMessage) (json.RawMessage, error) {
+		if isNull(change) {
+			return nil, nil
+		}
+		var entries, changed map[string]json.RawMessage
+		if err := json.Unmarshal(change, &changed); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(stored, &entries) // what is no object holds nothing to keep
+		if entries == nil {
+			entries = make(map[string]json.RawMessage, len(changed))
+		}
+		for key, entry := range changed {
+			if isNull(entry) {
+				delete(entries, key)
+			} else {
+				entries[key] = entry
+			}
+		}
+		switch {
+		case len(entries) == 0:
+			return nil, nil
+		case len(entries) > limit:
+			return nil, fmt.Errorf("want %d at most", limit)
+		}
+		return json.Marshal(entries)
+	}
 }
 
 // PullAround is what else than its row a pull request is judged by.
@@ -227,12 +299,7 @@ type SettingsPatch map[string]json.RawMessage
 
 // Validate tells what is wrong with the first, by key, that cannot be taken.
 func (p SettingsPatch) Validate() error {
-	keys := make([]string, 0, len(p))
-	for key := range p {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
+	for _, key := range sortedKeys(p) {
 		of := settingOf(key)
 		if of == nil {
 			return fmt.Errorf("%.100q: no such setting, there are: %s", key, strings.Join(SettingKeys(), ", "))
@@ -270,7 +337,11 @@ func (p SettingsPatch) Apply(stored string) (string, error) {
 		if of := settingOf(key); of != nil {
 			merge = of.merge
 		}
-		if next := merge(values[key], change); next != nil {
+		next, err := merge(values[key], change)
+		if err != nil {
+			return "", &SettingError{fmt.Errorf("%s: %w", key, err)}
+		}
+		if next != nil {
 			values[key] = next
 		} else {
 			delete(values, key)
@@ -282,6 +353,8 @@ func (p SettingsPatch) Apply(stored string) (string, error) {
 	next, err := json.Marshal(values)
 	return string(next), err
 }
+
+func sortedKeys[M ~map[string]V, V any](m M) []string { return slices.Sorted(maps.Keys(m)) }
 
 func isNull(value json.RawMessage) bool {
 	value = bytes.TrimSpace(value)

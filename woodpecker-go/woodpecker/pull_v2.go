@@ -31,20 +31,21 @@ const (
 // PullView is a pull request with the CI of its head commit: the twin
 // of the server's view.PullView.
 type PullView struct {
-	Repo         string `json:"repo"`
-	RepoID       int64  `json:"repo_id"`
-	Number       int64  `json:"number"`
-	Title        string `json:"title"`
-	Author       string `json:"author,omitempty"`
-	AuthorAvatar string `json:"author_avatar,omitempty"`
-	AuthorBot    bool   `json:"author_bot,omitempty"`
-	Draft        bool   `json:"draft"`
-	SourceBranch string `json:"source_branch,omitempty"`
-	TargetBranch string `json:"target_branch,omitempty"`
-	HeadSHA      string `json:"head_sha,omitempty"`
-	URL          string `json:"url,omitempty"`
-	CreatedAt    string `json:"created_at,omitempty"`
-	UpdatedAt    string `json:"updated_at,omitempty"`
+	Repo         string   `json:"repo"`
+	RepoID       int64    `json:"repo_id"`
+	Number       int64    `json:"number"`
+	Title        string   `json:"title"`
+	Tickets      []Ticket `json:"tickets,omitempty"`
+	Author       string   `json:"author,omitempty"`
+	AuthorAvatar string   `json:"author_avatar,omitempty"`
+	AuthorBot    bool     `json:"author_bot,omitempty"`
+	Draft        bool     `json:"draft"`
+	SourceBranch string   `json:"source_branch,omitempty"`
+	TargetBranch string   `json:"target_branch,omitempty"`
+	HeadSHA      string   `json:"head_sha,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	CreatedAt    string   `json:"created_at,omitempty"`
+	UpdatedAt    string   `json:"updated_at,omitempty"`
 	// State is open, closed or merged, or unknown when only its pipelines
 	// tell of it. Those of a list are open.
 	State string `json:"state,omitempty"`
