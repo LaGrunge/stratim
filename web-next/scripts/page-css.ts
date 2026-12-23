@@ -27,11 +27,11 @@ export const SCREENS: Record<string, string> = {
   actions: 'act',
   flakes: 'fk',
   main: 'mn',
+  notfound: 'lost',
   pipeline: 'ppl',
   pipelines: 'pls',
   pull: 'pull',
   pulls: 'pulls',
-  soon: 'soon',
   stats: 'stats',
   team: 'team',
 };

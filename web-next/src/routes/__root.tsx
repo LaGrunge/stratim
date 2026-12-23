@@ -15,7 +15,7 @@
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
 import type { RouterCtx } from '../lib/context';
 import { Shell } from '../components/shell/Shell';
-import { Soon } from '../components/soon/Soon';
+import { NotFound } from '../components/notfound/NotFound';
 
 export const Route = createRootRouteWithContext<RouterCtx>()({
   component: () => (
@@ -23,5 +23,5 @@ export const Route = createRootRouteWithContext<RouterCtx>()({
       <Outlet />
     </Shell>
   ),
-  notFoundComponent: () => <Soon section="missing" />,
+  notFoundComponent: NotFound,
 });
