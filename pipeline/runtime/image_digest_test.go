@@ -64,15 +64,14 @@ func TestCompleteStepImageDigest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				engine := mocks.NewMockBackend(t)
-				engine.EXPECT().WaitStep(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-					func(ctx context.Context, _ *backend_types.Step, _ string) (*backend_types.State, error) {
-						select {
-						case <-time.After(runs):
-							return &backend_types.State{Exited: true}, nil
-						case <-ctx.Done():
-							return nil, ctx.Err()
-						}
-					})
+				engine.EXPECT().WaitStep(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ *backend_types.Step, _ string) (*backend_types.State, error) {
+					select {
+					case <-time.After(runs):
+						return &backend_types.State{Exited: true}, nil
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				})
 				engine.EXPECT().DestroyStep(mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				images := &slowImages{Backend: engine, takes: c.takes}
 				ctx, cancel := context.WithCancelCause(t.Context())
