@@ -619,6 +619,11 @@ func TestStores(t *testing.T) {
 		assert.False(t, final())
 		time.Sleep(time.Hour)
 		assert.False(t, final(), "nobody asked it since")
+
+		s = &stores{wait: 2 * time.Second}
+		assert.NotErrorIs(t, s.failed("c", time.Now(), err), backoff.ErrPermanent)
+		time.Sleep(retryPause)
+		assert.ErrorIs(t, s.failed("c", time.Now(), err), backoff.ErrPermanent, "a pause between tries is longer than the wait")
 	})
 	warned := make(map[string]int)
 	for line := range strings.Lines(out.String()) {
@@ -627,7 +632,7 @@ func TestStores(t *testing.T) {
 		assert.Equal(t, "warn", told.Level)
 		warned[told.Host]++
 	}
-	assert.Equal(t, map[string]int{"a": 3, "b": 1}, warned, "once until it answers, or was not asked for long")
+	assert.Equal(t, map[string]int{"a": 3, "b": 1, "c": 1}, warned, "once until it answers, or was not asked for long")
 }
 
 // TestAgentStops: the server and the log are told that the files are not kept.

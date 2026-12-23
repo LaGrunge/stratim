@@ -281,10 +281,14 @@ func (t *tries) again(err error) error {
 	return backoff.Permanent(err)
 }
 
+// retryPause is about the longest time between two tries; chance makes one half
+// as long again at most.
+const retryPause = 30 * time.Second
+
 // retry does what may work a while later until it does, or ctx is done.
 func retry[T any](ctx context.Context, name string, do func() (T, error)) (T, error) {
 	wait := backoff.NewExponentialBackOff()
-	wait.InitialInterval, wait.MaxInterval = time.Second, 30*time.Second //nolint:mnd
+	wait.InitialInterval, wait.MaxInterval = time.Second, retryPause
 	res, err := backoff.Retry(ctx, do, backoff.WithBackOff(wait), backoff.WithMaxElapsedTime(0),
 		backoff.WithNotify(func(err error, next time.Duration) {
 			log.Debug().Err(err).Dur("retry_in", next).Msgf("outputs: %s", name)
@@ -541,7 +545,7 @@ func (s *stores) failed(host string, began time.Time, err error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.failing[host]
-	if f == nil || began.Sub(f.last) > s.wait { // nobody asked it for long
+	if f == nil || began.Sub(f.last) > s.wait+2*retryPause { // nobody asked it for long, a pause between tries is none
 		if s.failing == nil {
 			s.failing = make(map[string]*failing)
 		}
