@@ -174,6 +174,19 @@ type PullSync struct {
 	// Reads counts the reads that began, the number of the last: what an
 	// earlier one writes since is refused.
 	Reads int64 `xorm:"NOT NULL DEFAULT 0 'read_no'"`
+	// ClosedSyncedAt is when the read of those that ended began that last told
+	// all of them, 0 until one did. One takes several reads of the open ones:
+	// ClosedBeganAt is when that under way began, ClosedPage the last of its
+	// pages read; both 0 when none is.
+	ClosedSyncedAt int64 `xorm:"NOT NULL DEFAULT 0 'closed_synced_at'"`
+	ClosedBeganAt  int64 `xorm:"NOT NULL DEFAULT 0 'closed_began_at'"`
+	ClosedPage     int   `xorm:"NOT NULL DEFAULT 0 'closed_page'"`
+	// ClosedRetryAt is when those are asked for again after the forge failed to
+	// tell them.
+	ClosedRetryAt int64 `xorm:"NOT NULL DEFAULT 0 'closed_retry_at'"`
+	// HistoryReadAt is when the reviews of all those that ended were first
+	// known, 0 until then.
+	HistoryReadAt int64 `xorm:"NOT NULL DEFAULT 0 'history_read_at'"`
 }
 
 // TableName returns the database table name for xorm.

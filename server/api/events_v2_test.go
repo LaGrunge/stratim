@@ -143,6 +143,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	env.views = views
 	bots.Handle(v2, http.MethodGet, "/pulls", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pulls/*path", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
+	bots.Handle(v2, http.MethodGet, "/people", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PeopleV2(views))
 	bots.Handle(v2, http.MethodGet, "/heads", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), HeadsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PipelinesV2(views))
 	bots.Handle(v2, http.MethodGet, "/flakes", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), FlakesV2(views))

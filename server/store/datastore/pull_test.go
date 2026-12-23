@@ -36,7 +36,7 @@ import (
 func newPullStore(t *testing.T) (*storage, *model.Repo) {
 	t.Helper()
 	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm),
-		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak),
+		new(model.Registry), new(model.Redirection), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
 	t.Cleanup(closer)
@@ -324,7 +324,7 @@ func TestPullsOfMovedRepo(t *testing.T) {
 	store, repo := newPullStore(t)
 	other := newPullRepo(t, store, "b", true)
 	for _, r := range []*model.Repo{repo, other} {
-		_, err := savePull(store, r, &model.Pull{Number: 1, State: model.PullOpen}, 0)
+		_, err := savePull(store, r, &model.Pull{Number: 1, State: model.PullOpen, Author: "anna"}, 0)
 		require.NoError(t, err)
 		_, err = store.PullSyncSave(r, &model.PullSync{SeededAt: 1})
 		require.NoError(t, err)
@@ -393,7 +393,7 @@ func TestPullsOfDeletedRepo(t *testing.T) {
 	store, repo := newPullStore(t)
 	other := newPullRepo(t, store, "b", true)
 	for _, r := range []*model.Repo{repo, other} {
-		saved, err := savePull(store, r, &model.Pull{Number: 1, State: model.PullOpen}, 0)
+		saved, err := savePull(store, r, &model.Pull{Number: 1, State: model.PullOpen, Author: "anna"}, 0)
 		require.NoError(t, err)
 		require.True(t, saved)
 		_, err = store.PullSyncSave(r, &model.PullSync{SeededAt: 1})
@@ -407,7 +407,7 @@ func TestPullsOfDeletedRepo(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, store.DeleteRepo(repo))
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson)} {
 		n, err := store.engine.Count(bean)
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, n, "%T", bean)

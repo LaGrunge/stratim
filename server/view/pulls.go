@@ -154,7 +154,9 @@ type RepoError struct {
 	// they are listed still, as last read; reviews_stale when only their
 	// reviews, or whether they merge, are as they were a while ago, the forge not
 	// telling (of one alone its reviews_stale tells); inactive when the repo is
-	// not active: its pull requests are not read.
+	// not active: its pull requests are not read. history_reading, of people
+	// only: those that ended are still being read, who took part in no other is
+	// left out until then.
 	Code string `json:"code"`
 } //	@name	RepoError
 
