@@ -506,6 +506,8 @@ A `push` to the default branch is compared with the files of the push and with t
 - GitHub and Bitbucket tell a force push. GitLab, Gitea, Forgejo and Bitbucket Data Center do not: there the files count that the forge lists for it, not those of the commits it dropped. Bitbucket tells the files of the last commit only, so a push of several commits runs everything.
 - A workflow whose `path` matched but whose `evaluate` was false is not run for these files later, once the push passed without it: for files that must be tested use `path` alone, without `evaluate`.
 
+On a default branch with frequent pushes, leave `push` out of [Cancel previous pipelines](./75-project-settings.md#cancel-previous-pipelines), so that a push can finish: each runs the unfinished workflows of the one it cancels too, and may be canceled by the next in turn.
+
 The page of the pipeline tells under _Path filters_ which pushes were counted. `CI_PIPELINE_FILES` stays the list of the push itself. Pushes to other branches are compared with their own files only.
 
 For pipelines without file changes (empty commits), you can use `on_empty` to set whether this condition should be **true** _(default)_ or **false** in these cases.

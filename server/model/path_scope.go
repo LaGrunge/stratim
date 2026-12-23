@@ -103,6 +103,9 @@ type push struct {
 	// passed: a pipeline of it did, or a restart, whose filters counted all that
 	// changed before it; scoped: it is known what is before it.
 	passed, scoped, filesUnknown bool
+	// placed: it is known where it is among the others: not of one whose first
+	// pipeline is a restart, as that came later.
+	placed bool
 }
 
 // pushesOf are the pushes of the pipelines and of those without one, by commit,
@@ -112,7 +115,7 @@ func pushesOf(pipelines []*Pipeline, unrun []*UnrunPush) (byCommit map[string]*p
 	of := func(commit string, created int64) *push {
 		p := byCommit[commit]
 		if p == nil {
-			p = &push{created: created}
+			p = &push{created: created, placed: true}
 			byCommit[commit] = p
 			newest = append(newest, p)
 		}
@@ -121,7 +124,9 @@ func pushesOf(pipelines []*Pipeline, unrun []*UnrunPush) (byCommit map[string]*p
 	}
 	// the oldest pipeline of a commit is that of the push, the others restart it
 	for _, pl := range slices.Backward(pipelines) {
+		known := byCommit[pl.Commit] != nil
 		p := of(pl.Commit, pl.Created)
+		p.placed = known && p.placed || !known && pl.Parent == 0
 		s := pl.PathScope
 		if s == nil {
 			continue // made while its filters counted its own files only
@@ -197,6 +202,9 @@ func ScopePaths(own PathScope, before []*Pipeline, unrun []*UnrunPush) *PathScop
 			// of a forge that does not tell it
 			p = newest[next]
 			next++
+			if !p.placed {
+				return everything(missing) // there may be others between
+			}
 		case missing == PathsTooManyPipelines:
 			return everything(missing)
 		default:

@@ -35,7 +35,7 @@ func (s storage) PushesBefore(repo *model.Repo, p *model.Pipeline, limit int) ([
 		// the numbers of a repo have an index, and the order of its ids
 		cond, order = builder.Lt{"number": p.Number}, "number DESC"
 	}
-	return s.mainPushes(repo, limit, order, cond, "id", "number", "commit", "created", "status", "selected_workflow", "path_scope")
+	return s.mainPushes(repo, limit, order, cond, "id", "number", "parent", "commit", "created", "status", "selected_workflow", "path_scope")
 }
 
 func (s storage) PushesChanges(repoID int64, numbers ...int64) ([]*model.Pipeline, error) {

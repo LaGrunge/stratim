@@ -33,7 +33,7 @@ func pushed(number int64, status StatusValue, before ...string) *Pipeline {
 }
 
 func restartOf(number int64, of *Pipeline, status StatusValue) *Pipeline {
-	return &Pipeline{Number: number, Created: number, Commit: of.Commit, Status: status, PathScope: of.PathScope}
+	return &Pipeline{Number: number, Parent: of.Number, Created: number, Commit: of.Commit, Status: status, PathScope: of.PathScope}
 }
 
 const newBranch = "0000000000000000000000000000000000000000"
@@ -85,6 +85,9 @@ func TestScopePaths(t *testing.T) {
 
 		{"a forge that does not tell", []*Pipeline{with(pushed(1, green), untold), with(pushed(2, red), untold), with(pushed(4, red), untold)}, []*UnrunPush{{ID: 7, Commit: "s", Created: 3}}, "", PathScope{Since: []int64{2, 4}, Unrun: []int64{7}}},
 		{"a forge that does not tell, a restart passed", []*Pipeline{with(pushed(1, red), untold), with(pushed(2, red), untold), restartOf(3, with(pushed(1, red), untold), green)}, nil, "", since(2)},
+		{"a forge that does not tell, the push restarted deleted", []*Pipeline{with(pushed(2, red), untold), restartOf(3, with(pushed(1, red), untold), green)}, nil, "", why(PathsFilesUnknown)},
+		{"a forge that does not tell, that one before others", []*Pipeline{with(pushed(2, red), untold), restartOf(3, with(pushed(1, red), untold), green), with(pushed(4, green), untold), with(pushed(5, red), untold)}, nil, "", since(5)},
+		{"the push restarted deleted, the restart passed", []*Pipeline{pushed(2, red), restartOf(3, pushed(1, red), green)}, nil, "c2", since(2)},
 		{"a forge that does not tell, none passed", []*Pipeline{with(pushed(1, red), untold)}, nil, "", why(PathsNonePassed)},
 		{"a forge that does not tell, in one second", []*Pipeline{with(pushed(1, green), untold)}, []*UnrunPush{{ID: 7, Commit: "s", Created: 1}}, "", PathScope{Unrun: []int64{7}}},
 	} {
@@ -110,6 +113,13 @@ func TestScopePathsLimit(t *testing.T) {
 	assert.Len(t, scope("c51", append(red(2, MaxOpenPushes), pushed(1, StatusSuccess))).Since, MaxOpenPushes)
 	assert.Equal(t, tooMany("c52"), scope("c52", red(2, MaxOpenPushes+1)))
 	assert.Equal(t, tooMany(""), scope("", red(2, MaxOpenPushes+1)[:MaxOpenPushes+1]))
+	// the push a restart is of is not among them: where it was is not known
+	untold := red(9, MaxOpenPushes)
+	for _, p := range untold {
+		p.PathScope = &PathScope{}
+	}
+	old := &Pipeline{Number: 1, Commit: "c1", PathScope: &PathScope{}}
+	assert.Equal(t, tooMany(""), scope("", append([]*Pipeline{restartOf(60, old, StatusSuccess)}, untold...)))
 	// one without a pipeline is one of them
 	assert.Equal(t, tooMany("s"), scope("s", append(red(2, MaxOpenPushes), pushed(1, StatusSuccess)), &UnrunPush{ID: 7, Commit: "s", Before: "c51"}))
 }

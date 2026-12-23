@@ -34,7 +34,7 @@ func TestPushesBefore(t *testing.T) {
 		return p
 	}
 	red := create(&model.Pipeline{
-		RepoID: repo.ID, Event: model.EventPush, Branch: "main", Commit: "abc", Status: model.StatusFailure, Message: "a", ChangedFiles: []string{"a.go"},
+		RepoID: repo.ID, Event: model.EventPush, Branch: "main", Commit: "abc", Parent: 7, Status: model.StatusFailure, Message: "a", ChangedFiles: []string{"a.go"},
 		PathScope: &model.PathScope{FilesUnknown: true},
 	})
 	for _, p := range []model.Pipeline{
@@ -58,7 +58,7 @@ func TestPushesBefore(t *testing.T) {
 		p.Created = 0
 	}
 	assert.Equal(t, &model.Pipeline{ID: unscoped.ID, Number: unscoped.Number, Status: model.StatusSuccess, SelectedWorkflow: "web"}, before[0])
-	assert.Equal(t, &model.Pipeline{ID: red.ID, Number: red.Number, Commit: "abc", Status: model.StatusFailure, PathScope: &model.PathScope{FilesUnknown: true}}, before[1])
+	assert.Equal(t, &model.Pipeline{ID: red.ID, Number: red.Number, Parent: 7, Commit: "abc", Status: model.StatusFailure, PathScope: &model.PathScope{FilesUnknown: true}}, before[1])
 	before, err = store.PushesBefore(repo, self, 1)
 	require.NoError(t, err)
 	assert.Len(t, before, 1)
