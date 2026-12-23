@@ -20,14 +20,13 @@ import { memo, useEffect, useRef } from 'react';
 import type { Cause, PipelineSummary, Reused, Step, Workflow } from '../../lib/api/types';
 import {
   agentNote,
-  clock,
   lastPassed,
-  spanSeconds,
   stepKind,
   stepSeconds,
   workflowKind,
   type AttentionGroup,
 } from '../../lib/model/pipeline';
+import { clock, spanSeconds } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import { hasPipelineErrors } from '../../lib/model/pipelineErrors';

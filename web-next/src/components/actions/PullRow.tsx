@@ -19,7 +19,7 @@ import { memo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
-import { human, splitTicket, STATUS_WORD } from '../../lib/model/pipeline';
+import { human, splitTicket, STATUS_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { causeLink, pullLink, runLink } from '../../lib/links';
 import { BUCKET_META, type MoveTone } from '../../lib/model/moves';

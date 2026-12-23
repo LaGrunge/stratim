@@ -17,7 +17,9 @@
 import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
-import { ago, countSteps, human, runPhrase, spanSeconds } from '../../lib/model/pipeline';
+import { countSteps, runPhrase } from '../../lib/model/pipeline';
+import { ago } from '../../lib/model/days';
+import { human, spanSeconds } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import { Began } from '../Began';

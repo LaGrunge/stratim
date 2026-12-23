@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, keys } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
-import { num } from '../../lib/model/pipeline';
+import { num } from '../../lib/model/words';
 import { Glyph, Icon } from '../glyphs';
 
 export function TestsEntry({ p, onOpen }: { p: PipelineSummary; onOpen: (stepId: number) => void }) {

@@ -17,7 +17,7 @@
 // and disabled, each in the order of the log), a filter by name, and
 // whether the log is still being read.
 import type { TestCounts, TestResult, TestRun, TestsPage, TestStatus } from '../api/types';
-import { human, num } from './pipeline';
+import { human, num } from './words';
 
 /** The statuses the tab lists, in the order it lists them. */
 export const LISTED: readonly TestStatus[] = ['failed', 'flaky', 'skipped', 'disabled'];

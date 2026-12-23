@@ -25,7 +25,7 @@ import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
-import { clock } from '../../lib/model/pipeline';
+import { clock } from '../../lib/model/words';
 import { sameTagged } from '../../lib/model/kind';
 import { shortAge } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';

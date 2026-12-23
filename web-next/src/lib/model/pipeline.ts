@@ -14,33 +14,12 @@
 
 // What the pipeline page derives from a summary: status kinds, counts, the
 // groups that need attention and the rows of the navigator tree.
-import type { Cause, Pipeline, PipelineSummary, Status, Step, Workflow } from '../api/types';
+import type { Cause, Pipeline, PipelineSummary, Step, Workflow } from '../api/types';
 import { kindOf, TERMINAL, type Kind } from './kind';
+import { human, spanSeconds } from './words';
 
 export const stepKind = (s: Step): Kind =>
   s.ignored && kindOf(s.status) === 'fail' ? 'ok' : kindOf(s.status, s.attempts);
-
-/** The words of the kinds: alone, as a label, and inside a sentence or a count. */
-const WORDS: Record<Kind, { label: string; said: string }> = {
-  ok: { label: 'Passed', said: 'passed' },
-  fail: { label: 'Failed', said: 'failed' },
-  run: { label: 'Running', said: 'running' },
-  pend: { label: 'Pending', said: 'waiting' },
-  skip: { label: 'Skipped', said: 'skipped' },
-  killed: { label: 'Killed', said: 'stopped' },
-  flaky: { label: 'Passed on retry', said: 'passed on retry' },
-  unknown: { label: 'Unknown', said: 'unknown' },
-};
-const wordsOf = (w: 'label' | 'said') =>
-  Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, v[w]])) as Record<Kind, string>;
-
-export const STATUS_WORD = wordsOf('label');
-export const KIND_WORD = wordsOf('said');
-
-/** The word for a status: an unknown one is shown as the server names it. */
-export function statusWord(status: Status, kind: Kind): string {
-  return kind === 'unknown' ? status : STATUS_WORD[kind];
-}
 
 export interface Counts {
   fail: number;
@@ -86,50 +65,6 @@ export function stepSeconds(s: Step, now: number): number | undefined {
   if (s.duration_s !== undefined) return s.duration_s;
   if (s.started_at && s.status === 'running') return Math.max(0, Math.round((now - Date.parse(s.started_at)) / 1000));
   return undefined;
-}
-
-export function spanSeconds(from?: string, to?: string, now = Date.now()): number | undefined {
-  if (!from) return undefined;
-  const end = to ? Date.parse(to) : now;
-  return Math.max(0, Math.round((end - Date.parse(from)) / 1000));
-}
-
-/** 6:41, 47:12, 1:02:03 */
-export function clock(seconds: number | undefined): string {
-  if (seconds === undefined || !Number.isFinite(seconds)) return '';
-  const s = Math.max(0, Math.round(seconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  const ss = String(sec).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
-}
-
-/** 47m 12s */
-export function human(seconds: number | undefined): string {
-  if (seconds === undefined || !Number.isFinite(seconds)) return '';
-  const s = Math.max(0, Math.round(seconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h) return `${h}h ${m}m`;
-  if (m) return `${m}m ${sec}s`;
-  return `${sec}s`;
-}
-
-export function ago(iso: string | undefined, now: number): string {
-  if (!iso) return '';
-  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
-
-/** 18402 → "18 402": thin-space groups, as the mockups write line numbers. */
-export function num(n: number): string {
-  // not toLocaleString: its first call loads ICU data, 30 ms on a slow CPU
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
 }
 
 // ---------- run order ----------
@@ -394,11 +329,4 @@ export function moveCursor(rows: readonly TreeRow[], key: string | undefined, de
   const from = at < 0 ? (delta > 0 ? -1 : 0) : at;
   const to = Math.min(rows.length - 1, Math.max(0, from + delta));
   return rows[to]!.key;
-}
-
-/** MCOL-5512 Fix join… → ["MCOL-5512", "Fix join…"] */
-export function splitTicket(title: string | undefined): [string, string] {
-  const t = title ?? '';
-  const m = /^([A-Z][A-Z0-9]+-\d+)[:\s]+(.*)$/.exec(t);
-  return m ? [m[1]!, m[2]!] : ['', t];
 }

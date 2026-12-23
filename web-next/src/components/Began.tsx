@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { agoLong, hhmm } from '../lib/model/pipelineList';
+import { agoLong, hhmm } from '../lib/model/days';
 import { began } from '../lib/time';
 
 /** When a run began, or was queued: first in the short lists of runs, as in Pipelines. */
