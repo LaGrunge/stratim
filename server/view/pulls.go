@@ -21,8 +21,11 @@ package view
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -160,29 +163,73 @@ type PullList struct {
 	Items  []PullView  `json:"items"`
 	Counts PullCounts  `json:"counts"`
 	Errors []RepoError `json:"errors,omitempty"`
+	// ReviewersSilentAfterS is how long, in seconds, reviewers who were asked
+	// may be silent before the group is reviewers_silent.
+	ReviewersSilentAfterS int64 `json:"reviewers_silent_after_s"`
 	// EventID is the event the list is as it was after.
 	EventID int64 `json:"event_id"`
 } //	@name	PullList
 
-// ETag tells whether the list changed, not with its event.
-func (l *PullList) ETag() string {
-	c := *l
-	c.EventID = 0
-	c.Items = slices.Clone(l.Items)
-	for i := range c.Items {
-		c.Items[i].SyncedAt, c.Items[i].ReviewsReadAt = "", ""
+// Encode gives the list as JSON, and its ETag, which tells whether it changed:
+// not with its event, nor with when the forge was asked. It is of many rows:
+// they are encoded once for both.
+func (l *PullList) Encode() (data []byte, etag string, err error) {
+	const none = `{"items":[]`
+	frame := *l
+	frame.Items, frame.EventID = []PullView{}, 0
+	tagged, err := json.Marshal(frame)
+	if err != nil {
+		return nil, "", err
 	}
-	return ETagOf(c)
+	sum := sha256.New()
+	sum.Write(tagged)
+	data = append(data, none[:len(none)-1]...)
+	for i := range l.Items {
+		item := l.Items[i]
+		asked, err := json.Marshal(struct {
+			SyncedAt      string `json:"synced_at,omitempty"`
+			ReviewsReadAt string `json:"reviews_read_at,omitempty"`
+		}{item.SyncedAt, item.ReviewsReadAt})
+		if err != nil {
+			return nil, "", err
+		}
+		item.SyncedAt, item.ReviewsReadAt = "", ""
+		row, err := json.Marshal(&item)
+		if err != nil {
+			return nil, "", err
+		}
+		sum.Write(row)
+		if i == 0 {
+			data = slices.Grow(data, (len(row)+len(asked))*len(l.Items)) // about as long each
+		} else {
+			data = append(data, ',')
+		}
+		if len(asked) > len("{}") {
+			// one object of both
+			row = append(row[:len(row)-1], ',')
+			row = append(row, asked[1:]...)
+		}
+		data = append(data, row...)
+	}
+	frame.EventID = l.EventID
+	rest, err := json.Marshal(frame)
+	if err != nil {
+		return nil, "", err
+	}
+	data = append(data, rest[len(none)-1:]...)
+	return data, weakETag(sum.Sum(nil)), nil
 }
 
 // PullQuery asks for the open pull requests of repos.
 type PullQuery struct {
 	// Repos are the repos by id or full name; none for the user's own.
 	Repos []string
-	// Author is the forge login of an author; "" for every author.
+	// Author is the forge login of an author, in any case and also as @login;
+	// "" for every author.
 	Author string
 	// Person is the forge login of who they are to concern: the author, who has
-	// the move, owes a review or awaits an answer; "" for all.
+	// the move, owes a review or awaits an answer, given as Author; "" for all.
+	// Who may approve pipelines is not known: none is found for it.
 	Person string
 	// Numbers are those listed, MaxPullNumbers at most; none for all. One of
 	// them not listed is not open.
@@ -321,7 +368,8 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	if err != nil {
 		return nil, err
 	}
-	list := &PullList{Items: []PullView{}, EventID: eventID}
+	q.Author, q.Person = loginOf(q.Author), loginOf(q.Person)
+	list := &PullList{Items: []PullView{}, ReviewersSilentAfterS: int64(pulls.SilentAfter / time.Second), EventID: eventID}
 	type row struct {
 		repo *model.Repo
 		of   *repoPulls
@@ -357,7 +405,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.head))
-			if (q.Author == "" || r.pull.Author == q.Author) && (q.Person == "" || concerns(r.pull, q.Person)) &&
+			if (q.Author == "" || strings.EqualFold(r.pull.Author, q.Author)) && (q.Person == "" || concerns(r.pull, q.Person)) &&
 				(len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {
 				rows = append(rows, row{repo: repo, of: rp, pullRow: r})
 			}
@@ -501,7 +549,7 @@ func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullVie
 	}
 	v := PullView{
 		Repo: repo.FullName, RepoID: repo.ID, Number: pr.Number,
-		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, AuthorBot: pr.AuthorBot, Draft: pr.Draft,
+		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, AuthorBot: pr.ByBot(), Draft: pr.Draft,
 		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
 		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)), PullReviewView: newPullReviewView(pr),

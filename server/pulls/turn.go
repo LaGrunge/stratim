@@ -18,6 +18,7 @@ package pulls
 // clock, and by the CI of the default branch.
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -36,55 +37,74 @@ func turnOf(row *model.Pull, reviews bool, now time.Time) model.PullTurn {
 	if row.State != model.PullOpen {
 		return model.PullTurn{}
 	}
-	v := Classify(FactsOf(row, reviews), now)
+	f := FactsOf(row, reviews)
+	v := Classify(f, now)
 	return model.PullTurn{
 		Group: v.Group, MoverRole: v.Role, Movers: v.Movers, Orphan: v.Orphan, WaitingSince: v.Since,
-		Also: v.Also, Tasks: v.Tasks, FlipAt: v.FlipAt,
+		Also: v.Also, Tasks: v.Tasks, Reviews: f.Reviews, FlipAt: v.FlipAt,
 	}
 }
 
 // flip writes what the pull requests wait for whose time came: a reviewer that
-// was silent for too long, an author that sleeps.
-func (s *Reader) flip() {
+// was silent for too long, an author that sleeps. What the store fails to take is
+// left to the next one.
+func (s *Reader) flip(ctx context.Context) {
 	due, err := s.store.PullsFlipping(s.now().Unix(), flipsAtOnce)
 	if err != nil {
 		log.Error().Err(err).Msg("pulls: cannot list the pull requests that wait for something else by now")
 		return
 	}
 	repos := make(map[int64]*model.Repo)
-	for _, row := range due {
-		repo, ok := repos[row.RepoID]
-		if !ok {
-			if repo, err = s.store.GetRepo(row.RepoID); err != nil {
-				log.Error().Err(err).Int64("repo", row.RepoID).Msg("pulls: cannot read the repo of a pull request")
-				repo = nil
-			}
+	for i, row := range due {
+		if ctx.Err() != nil {
+			return
+		}
+		repo := repos[row.RepoID]
+		if repo == nil {
+			repo, err = s.store.GetRepo(row.RepoID)
 			repos[row.RepoID] = repo
 		}
-		if repo == nil {
-			continue
+		if err == nil {
+			_, err = s.writer.Apply(repo, row.Number, nil, unchanged)
 		}
-		if _, err := s.writer.Apply(repo, row.Number, nil, unchanged); err != nil {
-			log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write what a pull request waits for")
+		if err != nil {
+			log.Error().Err(err).Int("left", len(due)-i).Msg("pulls: cannot write what the pull requests wait for by now")
+			return
 		}
 	}
 }
 
-// mainEnded takes the end of a run of the default branch of a repo: its red pull
-// requests may wait for another then. Run judges them.
+// ofMain tells whether the pipeline is a run of the default branch of the repo.
+func ofMain(repo *model.Repo, p *model.Pipeline) bool {
+	return p.Event == model.EventPush && p.Branch == repo.Branch
+}
+
+// mainEnded takes that the last runs of the default branch of a repo are others,
+// one ended or is deleted: its red pull requests may wait for another then. Run
+// judges them.
 func (s *Reader) mainEnded(repoID int64) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.ended[repoID] = true
-	s.mu.Unlock()
-	select {
-	case s.kick <- struct{}{}:
-	default:
+}
+
+// runEnded judges the pull requests of the repos of mainEnded, until ctx ends.
+func (s *Reader) runEnded(ctx context.Context) {
+	tick := time.NewTicker(sweepEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.judgeEnded(ctx)
+		}
 	}
 }
 
-// judgeEnded judges the pull requests of the repos whose default branch had a
-// run end.
-func (s *Reader) judgeEnded() {
+// judgeEnded judges those of the repos of mainEnded: the next one those that
+// failed, again.
+func (s *Reader) judgeEnded(ctx context.Context) {
 	s.mu.Lock()
 	ended := s.ended
 	s.ended = make(map[int64]bool)
@@ -92,34 +112,25 @@ func (s *Reader) judgeEnded() {
 	for id := range ended {
 		repo, err := s.store.GetRepo(id)
 		if err == nil {
-			err = s.refold(repo)
+			err = s.refold(ctx, repo)
 		}
-		if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-			// judged with the next read of its pull requests
+		if err == nil || errors.Is(err, types.ErrRecordNotExist) {
+			continue
+		}
+		s.mainEnded(id)
+		if ctx.Err() == nil {
 			log.Error().Err(err).Int64("repo", id).Msg("pulls: cannot write what the pull requests of a repo wait for")
 		}
 	}
 }
 
-// mainMatters are the numbers of those whose MainOwner may be another than they
-// have: that have one, or are red into a default branch that is broken.
-func (s *Reader) mainMatters(repo *model.Repo, open []*model.Pull) (map[int64]bool, error) {
-	owned, red := make(map[int64]bool), make(map[int64]bool)
-	for _, row := range open {
-		if row.MainOwner != "" {
-			owned[row.Number] = true
-		}
-		if row.MainOwner != "" || row.BaseRef == repo.Branch && row.HeadStatus.Failed() {
-			red[row.Number] = true
-		}
-	}
-	if len(red) == 0 {
-		return nil, nil
-	}
-	if broken, err := s.store.PullMainBroken(repo); err != nil || broken {
-		return red, err
-	}
-	return owned, nil
+// judgeMain tells how the default branch of the repo is broken, nil when it is
+// not, and keeps that for the writes of its pull requests: one at a time, so that
+// what is kept is of the last runs.
+func (s *Reader) judgeMain(repo *model.Repo) (*model.MainBreak, error) {
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
+	return s.store.PullMainJudge(repo)
 }
 
 // headPassed has the forge asked soon whether the pull request, whose head

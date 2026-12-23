@@ -4144,6 +4144,9 @@
           "items": {
             "$ref": "#/definitions/PullView"
           }
+        },
+        "reviewers_silent_after_s": {
+          "type": "integer"
         }
       }
     },
@@ -4271,6 +4274,9 @@
           "items": {
             "$ref": "#/definitions/PullReviewer"
           }
+        },
+        "reviews": {
+          "type": "string"
         },
         "reviews_read_at": {
           "type": "string"

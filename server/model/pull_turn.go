@@ -32,6 +32,8 @@ type PullTurn struct {
 	Also []PullTag `xorm:"json 'also'"`
 	// Tasks are the reviews owed, also while the move is another's.
 	Tasks []PullTask `xorm:"json 'tasks'"`
+	// Reviews is whether its reviews are known.
+	Reviews PullReviews `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'reviews'"`
 	// FlipAt is when that is another though nothing changed, 0 for never.
 	FlipAt int64 `xorm:"NOT NULL DEFAULT 0 INDEX(pull_flip) 'flip_at'"`
 }
@@ -46,5 +48,5 @@ type PullTask struct {
 // Equal tells whether both tell the same.
 func (t *PullTurn) Equal(o *PullTurn) bool {
 	return t.Group == o.Group && t.MoverRole == o.MoverRole && t.Orphan == o.Orphan && t.WaitingSince == o.WaitingSince &&
-		t.FlipAt == o.FlipAt && slices.Equal(t.Movers, o.Movers) && slices.Equal(t.Also, o.Also) && slices.Equal(t.Tasks, o.Tasks)
+		t.Reviews == o.Reviews && t.FlipAt == o.FlipAt && slices.Equal(t.Movers, o.Movers) && slices.Equal(t.Also, o.Also) && slices.Equal(t.Tasks, o.Tasks)
 }

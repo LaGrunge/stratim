@@ -320,12 +320,12 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. Of GitHub it also tells who reviews them, the open threads, and whether they merge.
 
-| Parameter | Meaning                                                                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them                                        |
-| `author`  | the forge login of the author: only their pull requests are listed, the counts are of all                                                                     |
-| `person`  | a forge login: only the pull requests they have to do with, as the author, who has the move, who owes a review or who awaits an answer; the counts are of all |
-| `number`  | only the open pull requests with one of these numbers, 100 at most; the counts are of all                                                                     |
+| Parameter | Meaning                                                                                                                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them                                                                                                                                                               |
+| `author`  | the forge login of the author, in any case and also as `@login`: only their pull requests are listed, the counts are of all                                                                                                                                                          |
+| `person`  | a forge login, given as `author` is: only the pull requests they have to do with, as the author, who has the move, who owes a review or who awaits an answer; the counts are of all. Who may approve pipelines is not known by login: `ci_blocked` ones are found for nobody by that |
+| `number`  | only the open pull requests with one of these numbers, 100 at most; the counts are of all                                                                                                                                                                                            |
 
 ```json
 {
@@ -350,12 +350,11 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
           "team": false,
           "requested": false,
           "state": "approved",
-          "reviewed_at": "2026-12-01T09:40:00Z",
-          "task": "re_review",
-          "task_since": "2026-12-01T10:01:00Z"
+          "reviewed_at": "2026-12-01T09:40:00Z"
         },
         { "login": "owner/storage", "team": true, "requested": true }
       ],
+      "reviews": "read",
       "reviews_read_at": "2026-12-01T10:02:14Z",
       "threads_open": 2,
       "mergeable": "no",
@@ -378,6 +377,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
     }
   ],
   "counts": { "fix_ci": 1, "rerun_ci": 0, "approve": 0, "running": 2, "green": 3, "total": 6 },
+  "reviewers_silent_after_s": 172800,
   "event_id": 1793934000000041
 }
 ```
@@ -392,26 +392,26 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
 | `green`    | succeeded                                                |
 
-`reviewers` are who was asked for a review or gave one, neither bots nor the author; `state` is `approved`, `changes_requested`, `commented` or `dismissed`, absent before a review. `threads_open` are the threads on the code that are not resolved, the last word not the author's; absent while they are not known. `mergeable` is `yes`, `no` or `unknown`, which it is for a moment after each push to the head or the base; `conflict_since` and `behind_since` stay through that until the pull request is known not to be so any more. `merge_state` is `ready`, `behind` (it needs the newest commits of its base), `blocked` by a rule of the base, `conflicts` or `unknown`. `reviews_read_at` is when the forge last told the reviewers and the threads, up to a day ago when nothing told of a change since; it is absent while they are not read, and for forges that are not asked for reviews. It says nothing of `mergeable` and `merge_state`, which are asked apart.
+`reviewers` are who was asked for a review or gave one, neither bots nor the author; `state` is `approved`, `changes_requested`, `commented` or `dismissed`, absent before a review. `threads_open` are the threads on the code that are not resolved, the last word not the author's; absent while they are not known. `mergeable` is `yes`, `no` or `unknown`, which it is for a moment after each push to the head or the base; `conflict_since` and `behind_since` stay through that until the pull request is known not to be so any more. `merge_state` is `ready`, `behind` (it needs the newest commits of its base), `blocked` by a rule of the base, `conflicts` or `unknown`. `reviews` tells of an open one whether that is known: `read`, `unread` when it will be read, `unsupported` when its forge is not asked for reviews. `reviews_read_at` is when the forge last told the reviewers and the threads, up to a day ago when nothing told of a change since; it is absent while they are not read, and for forges that are not asked for reviews. It says nothing of `mergeable` and `merge_state`, which are asked apart.
 
 `reviews_stale` is `true` on a pull request whose reviews, or whether it merges, are told as they were 15 minutes ago or before though they changed or may have. `author_bot` is `true` when the author is a bot.
 
 ### Whose move
 
-What each open pull request waits for is worked out as it, its review or its CI changes, and kept with it. `group` is what it waits for, each in one; `mover_role` is who has the move, `movers` their logins, `waiting_since` since when.
+What each open pull request waits for is worked out as it, its review or its CI changes, and kept with it. `group` is what it waits for, each in one; `mover_role` is who has the move, `movers` their logins, `waiting_since` since when it waits for them: not since before the move became theirs, nor before the pull request was last reopened.
 
 | `group`            | It waits                                                                    | `mover_role` |
 | ------------------ | --------------------------------------------------------------------------- | ------------ |
 | `main_red`         | for the default branch: it is red only on steps that fails too              | `main_owner` |
 | `ready_red`        | for its red CI to be fixed                                                  | `author`     |
 | `draft_red`        | the same, a draft                                                           | `author`     |
-| `ci_blocked`       | for its pipeline to be approved                                             | `admin`      |
+| `ci_blocked`       | for its pipeline to be approved, a draft too                                | `admin`      |
 | `no_ci`            | for a pipeline: none has a verdict on its head commit                       | `author`     |
 | `draft_no_ci`      | the same, a draft                                                           | `author`     |
 | `draft_green`      | to be marked as ready                                                       | `author`     |
 | `dormant`          | for its author, for two weeks                                               | `author`     |
 | `dnm`              | for nothing: its title tells not to merge it                                | `none`       |
-| `pending`          | for its review to be read                                                   | `none`       |
+| `reviews_unread`   | for its reviews to be read                                                  | `none`       |
 | `retarget`         | for another base: the branch it is stacked on is gone                       | `author`     |
 | `conflicts`        | for its conflicts to be resolved                                            | `author`     |
 | `ci_only`          | for nothing CI knows: that is green, and the forge tells nothing of reviews | `none`       |
@@ -422,13 +422,13 @@ What each open pull request waits for is worked out as it, its review or its CI 
 | `no_reviewer`      | for a reviewer to be asked                                                  | `author`     |
 | `reviewers_silent` | for a reviewer to be asked again: none answered for two days                | `author`     |
 | `awaiting_review`  | for a review                                                                | `reviewer`   |
-| `waiting`          | for its CI to end, or the forge to tell whether it merges                   | `none`       |
+| `in_progress`      | for its CI to end, or the forge to tell whether it merges                   | `none`       |
 
-`also` are the obstacles the group does not tell of: `open_threads`, `conflicts`, `behind`, `stale` (the last pipeline ran on an older commit), `no_reviewer`, `base_gone` and `dormant`. `orphan` is why nobody will ever make the move, `movers` then being empty: `no_author` (their account is deleted), `bot_author`, `no_main_owner`, `no_reviewer` or `parked`. More groups, roles, tags and reasons may come: take one you do not know as it is.
+`also` are the obstacles the group does not tell of: `open_threads`, `conflicts`, `behind`, `ci_outdated` (the last pipeline ran on an older commit), `no_reviewer`, `base_gone` and `dormant`. `orphan` is why nobody will ever make the move, `movers` then being empty: `no_author` (their account is deleted), `bot_author`, `no_main_owner`, `no_reviewer` or `parked`. More groups, roles, tags and reasons may come: take one you do not know as it is.
 
-A reviewer who owes a review has a `task`: `review`, the first, or `re_review`, another, as the author moved since theirs or asked for one, since `task_since`; also while the move is another's. `unanswered` are those whose question, comment or request for changes the author has yet to answer, `since` the first of these. All of it is absent of a pull request that is not open, and until it is first told, moments after the server starts.
+A reviewer who owes a review has a `task`: `review`, the first, or `re_review`, another, as the author moved since theirs or asked for one, since `task_since`. It is told also while the move is another's, where a review can be given: in `awaiting_review`, `reviewers_silent`, `awaiting_author`, the three `approved_…`, `in_progress` and `main_red`, and in `dormant` and `dnm` as if it were not that. No review is owed of a draft, nor before the CI is mended, a pipeline is approved, or a conflict is resolved. A team that is asked is nobody's own turn: it is among the `reviewers` with `team`, has no `task`, and a pull request of which only a team is asked is in `no_reviewer`. `reviewers_silent_after_s` of the list is how many seconds a reviewer may be silent before the group is `reviewers_silent`. `unanswered` are those whose question, comment or request for changes the author has yet to answer, `since` the first of these. All of it is absent of a pull request that is not open, and until it is first told, moments after the server starts.
 
-The default branch is broken when its last run failed and one before it, since the last green one, failed one of the same steps; its owner is who pushed there last. A red pull request into it waits for that when every step it failed fails there too and its pipeline was made after the last green run. A single red run does not tell.
+The default branch is broken when its last run failed and one before it, since the last green one, failed one of the same steps; its owner is who pushed there last, but for bots. A red pull request into it waits for that when every step it failed fails there too and its pipeline was made after the last green run. A single red run does not tell.
 
 The reviews are read moments after a webhook tells of one, and once a day; whether the pull requests merge also every 5 minutes. For that the server adds the events `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread` and `issue_comment` to the webhook of a repository that lacks them, and changes nothing else of it. Where the owner's token may not do so, a review is read as the pull request is next seen to have changed, and one with threads every 30 minutes.
 

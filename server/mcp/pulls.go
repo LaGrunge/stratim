@@ -18,10 +18,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -51,7 +53,7 @@ func callPulls(_ context.Context, env *Env, args json.RawMessage) (string, error
 		return "", err
 	}
 	a.Repo = cmp.Or(a.Repo, env.Defaults().Repo)
-	q := view.PullQuery{Person: strings.TrimPrefix(string(a.Person), "@")}
+	q := view.PullQuery{Person: string(a.Person)}
 	if a.Repo != "" {
 		q.Repos = []string{a.Repo}
 	}
@@ -77,7 +79,8 @@ func callPulls(_ context.Context, env *Env, args json.RawMessage) (string, error
 		return cmp.Compare(x.WaitingSince, y.WaitingSince)
 	})
 	var o out
-	where := "your repos"
+	// more are not looked at
+	where := fmt.Sprintf("your repos, the %d most recently active at most", view.MaxRepos)
 	if a.Repo != "" {
 		where = oneLine(a.Repo)
 	}
@@ -107,6 +110,8 @@ func (env *Env) pullLine(o *out, p *view.PullView, named bool) {
 		b.WriteString(" · nobody will move it: " + p.Orphan)
 	case len(p.Movers) > 0:
 		b.WriteString(" · move of " + p.MoverRole + " " + oneLine(strings.Join(p.Movers, ", ")))
+	case p.MoverRole == string(model.PullRoleNone):
+		b.WriteString(" · nobody's move")
 	case p.MoverRole != "":
 		b.WriteString(" · move of " + p.MoverRole)
 	}

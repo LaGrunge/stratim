@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -43,6 +44,9 @@ const (
 	// user's permissions.
 	maxBoardQueries = 3
 )
+
+// noForge is a forge that tells nothing.
+func noForge(*model.Repo) (forge.Forge, error) { return nil, nil }
 
 // boardTables are the tables a request served by the board does not read.
 var boardTables = []string{"pipelines", "workflows", "steps", "step_causes", "crons", "pulls", "pull_syncs"}
@@ -86,7 +90,7 @@ func readsKept(statements []string) []string {
 // observeHead tells the change of a pipeline as the scheduler does (cmd/server):
 // the CI of its pull request is written before its event.
 func (env *eventsV2Env) observeHead(repo *model.Repo, p *model.Pipeline) {
-	pulls.NewHeadObserver(pulls.New(env.store, nil, pulls.NewWriter(env.store, env.hub, nil))).Observe(repo, p)
+	pulls.NewHeadObserver(pulls.New(env.store, noForge, pulls.NewWriter(env.store, noForge, env.hub, nil))).Observe(repo, p)
 	env.hub.Observe(repo, p)
 }
 

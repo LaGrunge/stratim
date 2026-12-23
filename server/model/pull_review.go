@@ -27,6 +27,8 @@ type PullReviewer struct {
 	// last was.
 	Requested   bool  `json:"requested,omitempty"`
 	RequestedAt int64 `json:"requested_at,omitempty"`
+	// WithdrawnAt is when the last request was withdrawn, 0 when it was not.
+	WithdrawnAt int64 `json:"withdrawn_at,omitempty"`
 	// State is their verdict, empty without one, StateAt the review that gave
 	// it, ReviewedAt their last.
 	State      PullReviewState `json:"state,omitempty"`

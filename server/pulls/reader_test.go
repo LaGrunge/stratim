@@ -223,7 +223,7 @@ func newFixture(t *testing.T, f *readerForge) *fixture {
 		fx.forge = f.fakeForge
 		theForge = f
 	}
-	fx.Reader = New(st, func(*model.Repo) (forge.Forge, error) { return theForge, nil }, NewWriter(st, nil, func(id int64) {
+	fx.Reader = New(st, func(*model.Repo) (forge.Forge, error) { return theForge, nil }, NewWriter(st, fx.itsForge, nil, func(id int64) {
 		assert.Equal(t, repo.ID, id)
 		fx.changed++
 	}))
@@ -231,6 +231,9 @@ func newFixture(t *testing.T, f *readerForge) *fixture {
 	fx.writer.now = fx.now
 	return fx
 }
+
+// itsForge is the forge of the fixture as it is by now.
+func (fx *fixture) itsForge(repo *model.Repo) (forge.Forge, error) { return fx.forgeOf(repo) }
 
 // read reads the repo once it is due, telling whether it changed.
 func (fx *fixture) read(t *testing.T) bool {
@@ -525,7 +528,7 @@ func TestTwoServers(t *testing.T) {
 	ctx, stop := context.WithCancelCause(t.Context())
 	var wg sync.WaitGroup
 	for range 2 {
-		s := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
+		s := New(fx.store, fx.forgeOf, NewWriter(fx.store, fx.itsForge, nil, nil))
 		runner, err := jobs.New(fx.store, jobs.Options{Poll: 5 * time.Millisecond})
 		require.NoError(t, err)
 		require.NoError(t, s.Register(runner, nil))
@@ -555,7 +558,7 @@ func TestApplyStale(t *testing.T) {
 	row := fx.pull(t, 1)
 	apply := func(row *model.Pull, told *forge_types.PullRequest) (bool, int) {
 		n := 0
-		changed, err := NewWriter(fx.store, nil, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
+		changed, err := NewWriter(fx.store, fx.itsForge, nil, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
 		require.NoError(t, err)
 		return changed, n
 	}
@@ -682,7 +685,7 @@ func TestLimitKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, reset.Unix(), fx.status(t).DueAt)
 	calls := fx.forge.calls
-	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
+	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, fx.itsForge, nil, nil))
 	restarted.now = fx.now
 	for range 5 {
 		fx.at = fx.at.Add(5 * time.Minute)
@@ -887,7 +890,7 @@ func TestAskedByNumber(t *testing.T) {
 	fx.read(t)
 	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
 	f.listErr = nil
-	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
+	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, fx.itsForge, nil, nil))
 	restarted.now = fx.now
 	fx.at = fx.at.Add(syncEveryMax)
 	_, err := restarted.Sync(t.Context(), fx.repo.ID)

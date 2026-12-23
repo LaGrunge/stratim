@@ -6371,7 +6371,7 @@ const docTemplate = `{
         },
         "/v2/pulls": {
             "get": {
-                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. Of each it is told what it waits for and since when, and who has the move (group,\nwaiting_since, mover_role, movers), as judged when it, its review or its CI last changed. author keeps those\nof one forge login, person those a login has to do with: the author, who has the move, owes a review or\nawaits an answer. number keeps those with one of the numbers; the counts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
+                "description": "The open pull requests of the repos given, or of the user's repos (20 at most), as the server keeps\nthem, read from their forges in the background, each with the newest pipeline on its head commit and\nthe bucket its CI puts it in: fix_ci, rerun_ci, approve, running or green. Sorted by bucket, then the\nlongest waiting first. Of each it is told what it waits for and since when, and who has the move (group,\nwaiting_since, mover_role, movers), as judged when it, its review or its CI last changed. author keeps those\nof one forge login, person those a login has to do with: the author, who has the move, owes a review or\nawaits an answer; who may approve pipelines is not known by login. Both in any case of the letters,\nand also as @login. number keeps those with one of the numbers; the counts are of all. A repo whose pull\nrequests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of\na list that did not change, 304: synced_at alone does not change it.",
                 "produces": [
                     "application/json"
                 ],
@@ -10471,6 +10471,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/PullView"
                     }
+                },
+                "reviewers_silent_after_s": {
+                    "description": "ReviewersSilentAfterS is how long, in seconds, reviewers who were asked\nmay be silent before the group is reviewers_silent.",
+                    "type": "integer"
                 }
             }
         },
@@ -10539,7 +10543,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "task": {
-                    "description": "Task is what they owe while it is open: review, their first, or re_review,\nanother; none when they owe none. It is told also while the move is\nanother's.",
+                    "description": "Task is what they owe while it is open: review, their first, or re_review,\nanother; none when they owe none. It is told also while the move is\nanother's, but not while a review can not be given yet, as of a draft or\nwith a red CI. A team owes none.",
                     "type": "string"
                 },
                 "task_since": {
@@ -10570,7 +10574,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "also": {
-                    "description": "Also are the other obstacles: open_threads, conflicts, behind, stale (the\nlast pipeline ran on an older head), no_reviewer, base_gone, dormant.",
+                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_reviewer,\nbase_gone, dormant.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -10609,7 +10613,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "group": {
-                    "description": "Group is what it waits for, each in one: main_red, draft_red, ready_red,\nci_blocked, no_ci, draft_green, draft_no_ci, dormant, dnm, pending,\nretarget, conflicts, ci_only, approved_behind, approved_merge,\napproved_blocked, awaiting_author, no_reviewer, reviewers_silent,\nawaiting_review or waiting. More may come.",
+                    "description": "Group is what it waits for, each in one: main_red, draft_red, ready_red,\nci_blocked, no_ci, draft_green, draft_no_ci, dormant, dnm,\nreviews_unread, retarget, conflicts, ci_only, approved_behind, approved_merge,\napproved_blocked, awaiting_author, no_reviewer, reviewers_silent,\nawaiting_review or in_progress. More may come.",
                     "type": "string"
                 },
                 "head": {
@@ -10663,6 +10667,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/PullReviewer"
                     }
                 },
+                "reviews": {
+                    "description": "Reviews is of an open one whether its reviews are known: read, unread\nwhen they will be read, or unsupported when its forge does not tell of\nthem.",
+                    "type": "string"
+                },
                 "reviews_read_at": {
                     "description": "ReviewsReadAt is when the forge last told Reviewers and ThreadsOpen, up to\na day ago when nothing told of a change since; empty when they are not\nknown. Whether it merges is asked apart. A new one alone does not change an\nETag.",
                     "type": "string"
@@ -10712,7 +10720,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waiting_since": {
-                    "description": "WaitingSince is since when it waits for that.",
+                    "description": "WaitingSince is since when it waits for that, of those who have the move\nnow: not since before it became theirs, nor before it was last reopened.",
                     "type": "string"
                 },
                 "workflows": {

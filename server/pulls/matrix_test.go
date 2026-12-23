@@ -122,12 +122,12 @@ func situationOf(f *Facts, at int64) situation {
 	add(model.PullGroupMainRed, red && f.MainRed, false)
 	add(model.PullGroupDraftRed, red && !f.MainRed && f.Draft, false)
 	add(model.PullGroupReadyRed, red && !f.MainRed && !f.Draft, false)
-	add(model.PullGroupCIBlocked, blocked && !f.Draft, false)
+	add(model.PullGroupCIBlocked, blocked, false)
 	add(model.PullGroupNoCI, none && !f.Draft, false)
 	add(model.PullGroupDraftGreen, f.Draft && green && !f.DNM, long(ciAt))
 	add(model.PullGroupDraftNoCI, f.Draft && none, long(ciAt))
-	add(model.PullGroupDNM, f.DNM && (ready || f.Draft && (green || running || blocked)), long(0))
-	add(model.PullGroupPending, ready && !f.DNM && f.Reviews == ReviewsUnread, false)
+	add(model.PullGroupDNM, f.DNM && (ready || f.Draft && (green || running)), long(0))
+	add(model.PullGroupReviewsUnread, ready && !f.DNM && f.Reviews == ReviewsUnread, false)
 	add(model.PullGroupRetarget, open && f.BaseGone, long(approvedAt, wordAt, f.BaseGoneSince))
 	add(model.PullGroupConflicts, open && !f.BaseGone && f.Mergeable == model.PullMergeableNo,
 		long(approvedAt, wordAt, f.ConflictSince))
@@ -140,9 +140,8 @@ func situationOf(f *Facts, at int64) situation {
 	add(model.PullGroupNoReviewer, reviewed && !anyReviewer, long(f.LastPush, f.ReadySince, f.WithdrawnAt))
 	add(model.PullGroupReviewersSilent, silent, long(awaitedAt+2*day+1))
 	add(model.PullGroupAwaitingReview, reviewed && len(s.awaits) > 0 && !silent, false)
-	add(model.PullGroupWaiting, approved && !behind && (running || unknown) || sound && !read && running, false)
-	add(model.PullGroupWaiting, f.Draft && !f.DNM && running, false)
-	add(model.PullGroupWaiting, f.Draft && !f.DNM && blocked, long(0))
+	add(model.PullGroupInProgress, approved && !behind && (running || unknown) || sound && !read && running, false)
+	add(model.PullGroupInProgress, f.Draft && !f.DNM && running, false)
 	return s
 }
 
@@ -168,13 +167,13 @@ func drains(f *Facts, v *Verdict, s *situation, at int64) string {
 		switch {
 		case v.Group == model.PullGroupCIOnly && f.Reviews == ReviewsUnsupported:
 			return "the forge tells no more"
-		case f.Reviews == ReviewsUnread && (v.Group == model.PullGroupPending || v.Group == model.PullGroupDNM):
+		case f.Reviews == ReviewsUnread && (v.Group == model.PullGroupReviewsUnread || v.Group == model.PullGroupDNM):
 			return "the review is being read"
 		case f.Reviews == ReviewsUnsupported && v.Group == model.PullGroupDNM:
 			return "parked, and the forge tells no more"
-		case v.Group == model.PullGroupWaiting && (f.CI == CIRunning || f.CI == CIBlocked):
+		case v.Group == model.PullGroupInProgress && f.CI == CIRunning:
 			return "CI runs"
-		case v.Group == model.PullGroupWaiting &&
+		case v.Group == model.PullGroupInProgress &&
 			(f.Mergeable == model.PullMergeableUnknown || f.MergeState == model.PullMergeStateUnknown):
 			return "the forge computes"
 		case v.Group == model.PullGroupDNM && at-f.LastAuthor <= 14*day &&
@@ -322,7 +321,7 @@ func TestMatrix(t *testing.T) {
 										f := Facts{
 											Author: "author", Draft: draft, DNM: dnm, CI: ci, Stale: stale,
 											HeadFinished: now - 4*day, MainRed: mainRed, MainOwner: "merger", BaseGone: gone,
-											Mergeable: merge.mergeable, MergeState: merge.state, Updated: now - 3*day,
+											Mergeable: merge.mergeable, MergeState: merge.state, Updated: now - 3*day, Reviews: ReviewsUnread,
 										}
 										if ci == CIGreen {
 											f.HeadFinished = now - 19*day
@@ -390,10 +389,10 @@ func TestGroupsHaveOneRuleEach(t *testing.T) {
 	for _, g := range []model.PullGroup{
 		model.PullGroupMainRed, model.PullGroupDraftRed, model.PullGroupReadyRed, model.PullGroupCIBlocked,
 		model.PullGroupNoCI, model.PullGroupDraftGreen, model.PullGroupDraftNoCI, model.PullGroupDormant,
-		model.PullGroupDNM, model.PullGroupPending, model.PullGroupRetarget, model.PullGroupConflicts,
+		model.PullGroupDNM, model.PullGroupReviewsUnread, model.PullGroupRetarget, model.PullGroupConflicts,
 		model.PullGroupCIOnly, model.PullGroupApprovedBehind, model.PullGroupApprovedMerge,
 		model.PullGroupApprovedBlocked, model.PullGroupAwaitingAuthor, model.PullGroupNoReviewer,
-		model.PullGroupReviewersSilent, model.PullGroupAwaitingReview, model.PullGroupWaiting,
+		model.PullGroupReviewersSilent, model.PullGroupAwaitingReview, model.PullGroupInProgress,
 	} {
 		assert.True(t, seen[g], g)
 		delete(seen, g)

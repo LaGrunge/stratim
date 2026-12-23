@@ -281,8 +281,9 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	if err != nil {
 		return fmt.Errorf("could not setup service manager: %w", err)
 	}
-	server.Config.Services.Pulls = pulls.New(s, server.Config.Services.Manager.ForgeFromRepo,
-		pulls.NewWriter(s, server.Config.Services.Events, server.Config.Services.Board.Changed))
+	forgeOf := server.Config.Services.Manager.ForgeFromRepo
+	server.Config.Services.Pulls = pulls.New(s, forgeOf,
+		pulls.NewWriter(s, forgeOf, server.Config.Services.Events, server.Config.Services.Board.Changed))
 	// the watchdog after the hub: a step.started comes before its step.stalled;
 	// the CI of a pull request before it: the event is told of a row that has it
 	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, taskQueue, pubsub,

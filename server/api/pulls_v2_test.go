@@ -73,7 +73,8 @@ func (env *eventsV2Env) syncPulls(t *testing.T, ended map[int64]*forge_types.Pul
 	if env.views.Board != nil {
 		changed = env.views.Board.Changed
 	}
-	syncer := pulls.New(env.store, func(*model.Repo) (forge.Forge, error) { return f, nil }, pulls.NewWriter(env.store, nil, changed))
+	forgeOf := func(*model.Repo) (forge.Forge, error) { return f, nil }
+	syncer := pulls.New(env.store, forgeOf, pulls.NewWriter(env.store, forgeOf, nil, changed))
 	repos, err := env.store.RepoListAll(true, &model.ListOptionsWithAll{All: true})
 	require.NoError(t, err)
 	for _, repo := range repos {
@@ -461,7 +462,7 @@ func TestPullsV2Turn(t *testing.T) {
 	turn := model.PullTurn{
 		Group: model.PullGroupAwaitingReview, MoverRole: model.PullRoleReviewer, Movers: []string{"Bert"}, WaitingSince: 60,
 		Also: []model.PullTag{model.PullTagBehind}, Tasks: []model.PullTask{{Login: "Bert", Kind: model.PullTaskReReview, Since: 60}, {Login: "carl", Kind: model.PullTaskReview}},
-		FlipAt: now + 60,
+		Reviews: model.PullReviewsRead, FlipAt: now + 60,
 	}
 	env.keepPull(t, model.Pull{
 		Number: 3, State: model.PullOpen, Title: "Kept", Author: "anna", ReviewOf: 5, ReviewReadAt: now, PullTurn: turn,
@@ -473,8 +474,8 @@ func TestPullsV2Turn(t *testing.T) {
 		},
 	}, now)
 	env.keepPull(t, model.Pull{
-		Number: 4, State: model.PullOpen, Title: "Bump", Author: "dep[bot]", AuthorBot: true,
-		Group: model.PullGroupReadyRed, MoverRole: model.PullRoleAuthor, Orphan: model.PullOrphanBotAuthor, WaitingSince: 40,
+		Number: 4, State: model.PullOpen, Title: "Bump", Author: "dep[bot]",
+		Reviews: model.PullReviewsUnread, Group: model.PullGroupReadyRed, MoverRole: model.PullRoleAuthor, Orphan: model.PullOrphanBotAuthor, WaitingSince: 40,
 	}, now)
 	env.keepPull(t, model.Pull{Number: 5, State: model.PullMerged, Title: "Ended", Author: "anna", PullTurn: turn}, now)
 	env.withBoard(t)
@@ -489,18 +490,23 @@ func TestPullsV2Turn(t *testing.T) {
 		tasks[r.Login] = [2]string{r.Task, r.TaskSince}
 	}
 	assert.Equal(t, map[string][2]string{"Bert": {"re_review", view.TimeAt(60)}, "carl": {"review", ""}, "fred": {}}, tasks)
-	assert.Zero(t, fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/5").Pull.PullTurnView, "it waits for nothing")
+	ended := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/5").Pull
+	assert.Zero(t, ended.PullTurnView, "it waits for nothing")
+	assert.Empty(t, ended.Reviews)
 
 	numbers := func(query string) (numbers []int64) {
 		list := fetchJSON[view.PullList](t, env, "/api/v2/pulls?"+query)
 		assert.Equal(t, 2, list.Counts.Total)
+		assert.EqualValues(t, 2*24*60*60, list.ReviewersSilentAfterS)
 		for _, p := range list.Items {
 			numbers = append(numbers, p.Number)
 			if p.Number == 3 {
 				assert.Equal(t, pull.PullTurnView, p.PullTurnView)
 				assert.False(t, p.AuthorBot)
+				assert.Equal(t, "read", p.Reviews)
 			} else {
-				assert.True(t, p.AuthorBot)
+				assert.True(t, p.AuthorBot, "by its name")
+				assert.Equal(t, "unread", p.Reviews)
 				assert.Equal(t, "bot_author", p.Orphan)
 			}
 		}
@@ -508,9 +514,10 @@ func TestPullsV2Turn(t *testing.T) {
 		return numbers
 	}
 	assert.Equal(t, []int64{3, 4}, numbers(""))
-	for _, login := range []string{"anna", "bert", "carl", "eve", "FRED"} {
+	for _, login := range []string{"anna", "bert", "carl", "eve", "FRED", "@bert", "%20Bert%20"} {
 		assert.Equal(t, []int64{3}, numbers("person="+login), login)
 	}
+	assert.Equal(t, []int64{3}, numbers("author=@ANNA"))
 	assert.Empty(t, numbers("person=dora"))
 	assert.Empty(t, numbers("person=eve&author=dep[bot]"))
 }
@@ -867,7 +874,7 @@ func TestPullsV2AvatarOfAnotherPusher(t *testing.T) {
 // list and the page tell of the one before, with the same number of attempts.
 func TestPullsV2DeletedPipeline(t *testing.T) {
 	env := newEventsV2Env(t)
-	reader := pulls.New(env.store, nil, pulls.NewWriter(env.store, env.hub, nil))
+	reader := pulls.New(env.store, noForge, pulls.NewWriter(env.store, noForge, env.hub, nil))
 	was := server.Config.Services.Pulls
 	server.Config.Services.Pulls = reader
 	t.Cleanup(func() { server.Config.Services.Pulls = was })

@@ -15,7 +15,10 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -26,23 +29,39 @@ const MainBreakRuns = 20
 // MainBreak is a default branch that is broken: its last run is red, and one
 // before it since it was green failed one of the same steps. A single red run
 // may be a flake.
+//
+// It is kept of each repo whose default branch is broken, of the others nothing.
 type MainBreak struct {
+	RepoID int64 `xorm:"pk 'repo_id'"`
 	// Owner is who is to repair it, who pushed to it last: not always who broke
 	// it, but somebody.
-	Owner string
-	// Since is when its last green run was made, or the oldest read: a pipeline
+	Owner string `xorm:"NOT NULL VARCHAR(255) 'owner'"`
+	// GreenAt is when its last green run was made, 0 when none was: a pipeline
 	// made before may have had none of it.
-	Since int64
-	// Failed are the steps its last run failed, by FailedStep.Key.
-	Failed map[string]bool
+	GreenAt int64 `xorm:"NOT NULL DEFAULT 0 'green_at'"`
+	// Failed are the steps its last run failed, by FailedStep.Key, in order.
+	Failed []string `xorm:"json LONGTEXT 'failed'"`
+}
+
+// TableName returns the database table name for xorm.
+func (MainBreak) TableName() string {
+	return "main_breaks"
+}
+
+// Equal tells whether both tell the same; nil is a branch that is not broken.
+func (b *MainBreak) Equal(o *MainBreak) bool {
+	if b == nil || o == nil {
+		return b == o
+	}
+	return b.RepoID == o.RepoID && b.Owner == o.Owner && b.GreenAt == o.GreenAt && slices.Equal(b.Failed, o.Failed)
 }
 
 // FailedStep is a step that failed, and not one whose failure is ignored.
 type FailedStep struct {
-	PipelineID int64             `xorm:"'pipeline_id'"`
-	Workflow   string            `xorm:"'workflow'"`
-	Environ    map[string]string `xorm:"json 'environ'"`
-	Step       string            `xorm:"'step'"`
+	PipelineID int64
+	Workflow   string
+	Environ    map[string]string
+	Step       string
 }
 
 // Key names the step alike in every pipeline, by its workflow, of a matrix the
@@ -51,16 +70,15 @@ func (s *FailedStep) Key() string {
 	return fmt.Sprintf("%q %q %q", s.Workflow, s.Environ, s.Step)
 }
 
-// FailedByPipeline are the keys of the steps by their pipelines.
-func FailedByPipeline(steps []*FailedStep) map[int64]map[string]bool {
-	failed := make(map[int64]map[string]bool)
-	for _, s := range steps {
-		if failed[s.PipelineID] == nil {
-			failed[s.PipelineID] = make(map[string]bool)
-		}
-		failed[s.PipelineID][s.Key()] = true
+// FailedSteps are the keys of the steps pipelines failed, by their ids.
+type FailedSteps map[int64]map[string]bool
+
+// Add takes a step.
+func (f FailedSteps) Add(s *FailedStep) {
+	if f[s.PipelineID] == nil {
+		f[s.PipelineID] = make(map[string]bool)
 	}
-	return failed
+	f[s.PipelineID][s.Key()] = true
 }
 
 // RedRuns are the runs since the last green one, of those that ended green or
@@ -77,27 +95,27 @@ func RedRuns(runs []*Pipeline) []*Pipeline {
 // NewMainBreak tells how a default branch is broken by its last runs that
 // ended green or red, the newest first, MainBreakRuns at most, and the steps
 // each of its RedRuns failed: nil when it is not, or nobody is to repair it.
-func NewMainBreak(runs []*Pipeline, failed map[int64]map[string]bool) *MainBreak {
+// GreenAt is 0 when all of them are red.
+func NewMainBreak(runs []*Pipeline, failed FailedSteps) *MainBreak {
 	red := RedRuns(runs)
 	if len(red) < 2 { //nolint:mnd
 		return nil
 	}
-	b := &MainBreak{Failed: failed[red[0].ID]}
+	last := failed[red[0].ID]
+	b := &MainBreak{RepoID: red[0].RepoID, Failed: slices.Sorted(maps.Keys(last))}
 	if len(red) < len(runs) {
-		b.Since = runs[len(red)].Created
-	} else if len(runs) == MainBreakRuns {
-		b.Since = runs[len(runs)-1].Created
+		b.GreenAt = runs[len(red)].Created
 	}
 	confirmed := false
 	for i, p := range red {
 		if i > 0 {
 			for step := range failed[p.ID] {
-				confirmed = confirmed || b.Failed[step]
+				confirmed = confirmed || last[step]
 			}
 		}
 		// a restart is no push, and a bot repairs nothing
-		if b.Owner == "" && p.Parent == 0 && !strings.HasSuffix(p.Sender, "[bot]") {
-			b.Owner = p.Sender
+		if by := cmp.Or(p.Sender, p.Author); b.Owner == "" && p.Parent == 0 && !IsBot(by) {
+			b.Owner = by
 		}
 	}
 	if !confirmed || b.Owner == "" {
@@ -106,16 +124,28 @@ func NewMainBreak(runs []*Pipeline, failed map[int64]map[string]bool) *MainBreak
 	return b
 }
 
-// Explains tells whether a red pipeline failed only what the default branch
-// fails too, in a run that may have had that of it.
-func (b *MainBreak) Explains(p *Pipeline, failed map[string]bool) bool {
-	if b == nil || len(failed) == 0 || p.Created <= b.Since {
-		return false
+// MayBlameMain tells whether the default branch of the repo may be why the pull
+// request is red.
+func (p *Pull) MayBlameMain(repo *Repo) bool {
+	return p.State == PullOpen && p.BaseRef != "" && p.BaseRef == repo.Branch && p.HeadStatus.Failed()
+}
+
+// OwnerFor is who is to repair the default branch for the pull request to pass,
+// one that MayBlameMain: it failed only steps, given by their keys, that the
+// branch fails too, in a pipeline that may have had that of it. Else empty.
+func (b *MainBreak) OwnerFor(p *Pull, failed map[string]bool) string {
+	if b == nil || len(failed) == 0 || p.HeadCreatedAt <= b.GreenAt {
+		return ""
 	}
 	for step := range failed {
-		if !b.Failed[step] {
-			return false
+		if _, of := slices.BinarySearch(b.Failed, step); !of {
+			return ""
 		}
 	}
-	return true
+	return b.Owner
+}
+
+// IsBot tells whether the login is one a forge gives its bots.
+func IsBot(login string) bool {
+	return strings.HasSuffix(login, "[bot]")
 }

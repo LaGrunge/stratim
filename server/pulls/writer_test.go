@@ -34,7 +34,7 @@ func (fx *fixture) hooked(told *forge_types.PullRequest) {
 
 func openPR(at int64, head string) *forge_types.PullRequest {
 	p := pr(1, at, "one")
-	p.HeadSHA, p.TargetBranch, p.CreatedAt = head, "main", 10
+	p.Author, p.HeadSHA, p.TargetBranch, p.CreatedAt = "anna", head, "main", 10
 	return &forge_types.PullRequest{PullRequest: *p, State: model.PullOpen, BaseRepoID: "r1"}
 }
 
@@ -161,7 +161,7 @@ func TestPullUpdated(t *testing.T) {
 	fx, _ := newPagedFixture(t)
 	hub := events.NewHub(events.Options{})
 	var repos []int64
-	fx.writer = NewWriter(fx.store, hub, func(id int64) { repos = append(repos, id) })
+	fx.writer = NewWriter(fx.store, fx.itsForge, hub, func(id int64) { repos = append(repos, id) })
 	sub, _ := hub.Subscribe(events.Filter{}, events.Cursor{})
 	defer sub.Close()
 	told := func() (got []events.Event) {
@@ -271,6 +271,9 @@ func TestShown(t *testing.T) {
 		"verdict":        {func(p *model.Pull) { p.Reviewers[0].State = model.PullReviewApproved }, true},
 		"reviewer asked": {func(p *model.Pull) { p.Reviewers = nil }, true},
 		"answered":       {func(p *model.Pull) { p.Reviewers[0].AnsweredAt = 9 }, false},
+		"CI runs":        {func(p *model.Pull) { p.HeadStatus, p.HeadCreatedAt, p.HeadFinishedAt = model.StatusRunning, 8, 9 }, false},
+		"main broken":    {func(p *model.Pull) { p.MainOwner, p.MainOwnerAt = "dora", 9 }, false}, // but what it waits for then
+		"told of review": {func(p *model.Pull) { p.Reviews = model.PullReviewsRead }, true},
 	} {
 		is := base()
 		tt.change(is)

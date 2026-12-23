@@ -159,18 +159,17 @@ type Reader struct {
 	now      func() time.Time
 
 	mu sync.Mutex
-	// ended are the repos whose default branch had a run end, to be judged; kick
-	// tells there is one
+	// ended are the repos whose default branch had a run end, to be judged
 	ended map[int64]bool
-	kick  chan struct{}
+	// mainMu is held while a default branch is judged
+	mainMu sync.Mutex
 }
 
-// New makes a Reader that writes with writer, which learns from it whose forges
-// tell of reviews.
+// New makes a Reader that writes with writer.
 func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer *Writer) *Reader {
-	s := &Reader{
+	return &Reader{
 		store: st, forgeOf: forgeOf, writer: writer, now: time.Now,
-		ended: make(map[int64]bool), kick: make(chan struct{}, 1),
+		ended: make(map[int64]bool),
 		reads: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "woodpecker",
 			Name:      "pull_reads_total",
@@ -182,10 +181,6 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 			Help:      "Reads of the reviews of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
 		}, []string{"outcome"}),
 	}
-	if writer != nil {
-		writer.tellsReviews = s.tellsReviews
-	}
-	return s
 }
 
 type payload struct {
@@ -217,19 +212,21 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 // for as time passes, until ctx ends. What a server that stopped did not write is
 // first.
 func (s *Reader) Run(ctx context.Context) {
+	var ended sync.WaitGroup
+	defer ended.Wait()
+	// apart: the reads and the timer of the other repos do not wait for it
+	ended.Go(func() { s.runEnded(ctx) })
 	s.refoldAll(ctx)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
 		s.sweep()
 		s.sweepReviews()
-		s.flip()
-		s.judgeEnded()
+		s.flip(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		case <-s.kick:
 		}
 	}
 }
@@ -668,7 +665,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 		// the part read is kept; it tells nothing of the others
 		return outcome{failed: failed}, nil
 	}
-	if err := s.refold(repo); err != nil {
+	if err := s.refold(ctx, repo); err != nil {
 		return out, err
 	}
 	out.listed = true

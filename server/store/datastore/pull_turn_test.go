@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 )
@@ -61,7 +62,7 @@ func TestPullMainOwner(t *testing.T) {
 	require.NoError(t, store.UpdateRepo(repo))
 	same := func(*model.Pull) bool { return false }
 	main := func(at int64, sender string, status model.StatusValue, steps ...string) {
-		failingRun(t, store, model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main", Ref: "refs/heads/main", Sender: sender, Finished: at}, status, steps...)
+		failingRun(t, store, model.Pipeline{RepoID: repo.ID, Event: model.EventPush, Branch: "main", Ref: "refs/heads/main", Sender: sender, Author: "hugo", Finished: at}, status, steps...)
 	}
 	pull := func(number, at int64, base string, steps ...string) {
 		sha := fmt.Sprint("sha", number)
@@ -69,20 +70,20 @@ func TestPullMainOwner(t *testing.T) {
 		require.NoError(t, err)
 		failingRun(t, store, model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Branch: base, PullRequest: fmt.Sprint(number), Commit: sha, Finished: at}, model.StatusFailure, steps...)
 	}
-	owners := func() (owners []string) {
-		for number := int64(1); number <= 6; number++ {
-			_, _, err := store.PullApply(repo, number, 0, same, nil)
-			require.NoError(t, err)
-			row, err := store.PullFind(repo.ID, number)
-			require.NoError(t, err)
-			owners = append(owners, row.MainOwner)
-		}
-		return owners
-	}
-	broken := func() bool {
-		b, err := store.PullMainBroken(repo)
+	judge := func() *model.MainBreak {
+		b, err := store.PullMainJudge(repo)
 		require.NoError(t, err)
 		return b
+	}
+	owners := func() (owners []string) {
+		for number := int64(1); number <= 6; number++ {
+			_, _, err := store.PullApply(repo, number, 0, same, func(_ *model.Pull, mainOwner string) bool {
+				owners = append(owners, mainOwner)
+				return false
+			})
+			require.NoError(t, err)
+		}
+		return owners
 	}
 	nobody := make([]string, 6)
 
@@ -94,28 +95,64 @@ func TestPullMainOwner(t *testing.T) {
 	pull(5, 200, "main") // failed no step: its config is wrong
 	pull(6, 200, "main", "unit", "e2e")
 	main(110, "bert", model.StatusFailure, "unit", "e2e")
-	assert.False(t, broken(), "may be a flake")
+	assert.Nil(t, judge(), "may be a flake")
 	assert.Equal(t, nobody, owners())
 
 	main(120, "carl", model.StatusFailure, "other")
-	assert.False(t, broken(), "red twice, of no same step")
+	assert.Nil(t, judge(), "red twice, of no same step")
 
 	main(130, "dora", model.StatusFailure, "unit", "e2e")
 	main(140, "eve", model.StatusKilled)
 	main(150, "eve", model.StatusRunning)
-	assert.True(t, broken())
-	sess := store.engine.NewSession()
-	defer sess.Close()
-	b, _, err := store.mainBreak(sess, repo, nil)
-	require.NoError(t, err)
+	assert.Equal(t, nobody, owners(), "not judged since")
 	unit := model.FailedStep{Workflow: "test", Environ: map[string]string{"db": "maria", "arch": "arm"}, Step: "unit"}
-	assert.True(t, b.Failed[unit.Key()], "%v", b.Failed)
-	assert.Len(t, b.Failed, 2)
+	e2e := unit
+	e2e.Step = "e2e"
+	assert.Equal(t, &model.MainBreak{RepoID: repo.ID, Owner: "dora", GreenAt: 100, Failed: []string{e2e.Key(), unit.Key()}}, judge())
+	judge()
 	assert.Equal(t, []string{"dora", "", "", "", "", "dora"}, owners(), "neither stopped nor running tells")
 
-	main(160, "fred", model.StatusSuccess)
-	assert.False(t, broken())
+	main(155, "gina", model.StatusFailure, "unit")
+	judge()
+	assert.Equal(t, []string{"gina", "", "", "", "", ""}, owners())
+
+	for i := range int64(model.MainBreakRuns) {
+		main(156+i, "", model.StatusFailure, "unit")
+	}
+	assert.EqualValues(t, 100, judge().GreenAt, "before those read")
+	assert.Equal(t, []string{"hugo", "", "", "", "", ""}, owners(), "nobody sent it")
+
+	main(200, "fred", model.StatusSuccess)
+	assert.Nil(t, judge())
 	assert.Equal(t, nobody, owners())
+	n, err := store.engine.Count(new(model.MainBreak))
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}
+
+// TestPullMainJudgeOf: only the runs of the pushes to the default branch by its
+// very name tell whether it is broken.
+func TestPullMainJudgeOf(t *testing.T) {
+	store, repo := newPullStore(t)
+	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
+	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
+	other := newPullRepo(t, store, "b", true)
+	for i, p := range []model.Pipeline{
+		{RepoID: repo.ID, Event: model.EventPush, Branch: "Main"},
+		{RepoID: repo.ID, Event: model.EventCron, Branch: "main"},
+		{RepoID: other.ID, Event: model.EventPush, Branch: "main"},
+	} {
+		for range 2 {
+			p.Sender, p.Finished = "bert", int64(i+1)
+			failingRun(t, store, p, model.StatusFailure, "unit")
+		}
+	}
+	for branch, broken := range map[string]bool{"": false, "main": false, "Main": true} {
+		repo.Branch = branch
+		b, err := store.PullMainJudge(repo)
+		require.NoError(t, err)
+		assert.Equal(t, broken, b != nil, branch)
+	}
 }
 
 // TestPullHeadStale: one on whose head nothing ran, though it did on an older
@@ -180,6 +217,13 @@ func TestPullTurnStored(t *testing.T) {
 	orphans, err := store.PullOrphans()
 	require.NoError(t, err)
 	assert.Equal(t, map[model.PullOrphan]int64{model.PullOrphanBotAuthor: 2}, orphans)
+
+	repo.IsActive = false
+	require.NoError(t, store.UpdateRepo(repo))
+	assert.Empty(t, numbers(100, 9), "nobody reads them any more")
+	orphans, err = store.PullOrphans()
+	require.NoError(t, err)
+	assert.Empty(t, orphans)
 }
 
 // TestPullMergeHeld: what was known of whether one merges is held through a push
@@ -214,7 +258,7 @@ func TestPullTurnAtOnce(t *testing.T) {
 	store, repo := newPullStore(t)
 	repo.Branch = "main"
 	require.NoError(t, store.UpdateRepo(repo))
-	writer := pulls.NewWriter(store, nil, func(int64) {})
+	writer := pulls.NewWriter(store, func(*model.Repo) (forge.Forge, error) { return nil, nil }, nil, func(int64) {})
 	now := time.Now().Unix()
 	for i := range int64(20) {
 		number := i + 1

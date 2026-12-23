@@ -520,7 +520,11 @@ func ETagOf(v any) string {
 		return ""
 	}
 	sum := sha256.Sum256(data)
-	// weak: the same answer, compressed or not
+	return weakETag(sum[:])
+}
+
+// weakETag is the ETag of a sum. Weak: the same answer, compressed or not.
+func weakETag(sum []byte) string {
 	return `W/"` + hex.EncodeToString(sum[:16]) + `"`
 }
 

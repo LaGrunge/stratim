@@ -32,7 +32,7 @@ type User struct {
 
 // person tells whether it is somebody who can review and answer.
 func (u User) person() bool {
-	return u.Login != "" && !u.Bot && !strings.HasSuffix(u.Login, "[bot]")
+	return u.Login != "" && !u.Bot && !model.IsBot(u.Login)
 }
 
 // EventKind is what an event of a timeline tells.
@@ -185,12 +185,14 @@ func Fold(r Review, now time.Time) (Activity, []string) {
 				authorMoved(at, false)
 			}
 		case EventRequested:
-			people.of(e.Subject.Login).RequestedAt = at
+			p := people.of(e.Subject.Login)
+			p.RequestedAt, p.WithdrawnAt = at, 0
 			if byAuthor {
 				authorMoved(at, false) // an answer to who is asked, see settle
 			}
 		case EventUnrequested:
-			people.of(e.Subject.Login).RequestedAt = 0
+			p := people.of(e.Subject.Login)
+			p.RequestedAt, p.WithdrawnAt = 0, at
 			if e.Subject.person() {
 				a.WithdrawnAt = max(a.WithdrawnAt, at)
 			}
@@ -220,7 +222,8 @@ func Fold(r Review, now time.Time) (Activity, []string) {
 	}
 	for _, u := range r.Requested {
 		if u.person() && !sameLogin(u.Login, r.Author) {
-			people.of(u.Login).Requested = true
+			p := people.of(u.Login)
+			p.Requested, p.WithdrawnAt = true, 0
 		}
 	}
 	for _, t := range r.Threads {

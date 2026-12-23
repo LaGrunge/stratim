@@ -19,16 +19,17 @@ import (
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 )
 
 // PullTurnView is what an open pull request waits for: nothing of another, nor
 // before that is first told.
 type PullTurnView struct {
 	// Group is what it waits for, each in one: main_red, draft_red, ready_red,
-	// ci_blocked, no_ci, draft_green, draft_no_ci, dormant, dnm, pending,
-	// retarget, conflicts, ci_only, approved_behind, approved_merge,
+	// ci_blocked, no_ci, draft_green, draft_no_ci, dormant, dnm,
+	// reviews_unread, retarget, conflicts, ci_only, approved_behind, approved_merge,
 	// approved_blocked, awaiting_author, no_reviewer, reviewers_silent,
-	// awaiting_review or waiting. More may come.
+	// awaiting_review or in_progress. More may come.
 	Group string `json:"group,omitempty"`
 	// MoverRole is who has the move: author, reviewer, admin (who may approve
 	// pipelines), main_owner (who is to repair the default branch), or none
@@ -37,10 +38,12 @@ type PullTurnView struct {
 	// Movers are the logins of those who have the move: none of admin and none,
 	// nor when Orphan is told.
 	Movers []string `json:"movers,omitempty"`
-	// WaitingSince is since when it waits for that.
+	// WaitingSince is since when it waits for that, of those who have the move
+	// now: not since before it became theirs, nor before it was last reopened.
 	WaitingSince string `json:"waiting_since,omitempty"`
-	// Also are the other obstacles: open_threads, conflicts, behind, stale (the
-	// last pipeline ran on an older head), no_reviewer, base_gone, dormant.
+	// Also are the other obstacles: open_threads, conflicts, behind,
+	// ci_outdated (the last pipeline ran on an older head), no_reviewer,
+	// base_gone, dormant.
 	Also []string `json:"also,omitempty"`
 	// Orphan is why nobody will ever move it: no_author, bot_author,
 	// no_main_owner, no_reviewer or parked.
@@ -69,23 +72,15 @@ func newPullTurnView(pr *model.Pull) PullTurnView {
 	for _, tag := range pr.Also {
 		v.Also = append(v.Also, string(tag))
 	}
-	for _, r := range unanswered(pr) {
+	for _, r := range pulls.Unanswered(pr) {
 		v.Unanswered = append(v.Unanswered, PullUnanswered{Login: r.Login, Avatar: r.Avatar, Since: TimeAt(r.UnansweredSince)})
 	}
 	return v
 }
 
-// unanswered are the reviewers whose word waits for the author, the longest
-// waiting first.
-func unanswered(pr *model.Pull) []model.PullReviewer {
-	var waiting []model.PullReviewer
-	for _, r := range pr.Reviewers {
-		if r.UnansweredSince != 0 && r.Login != "" && !strings.EqualFold(r.Login, pr.Author) {
-			waiting = append(waiting, r)
-		}
-	}
-	slices.SortStableFunc(waiting, func(a, b model.PullReviewer) int { return int(a.UnansweredSince - b.UnansweredSince) })
-	return waiting
+// loginOf is a forge login as asked for: also as @login.
+func loginOf(asked string) string {
+	return strings.TrimPrefix(strings.TrimSpace(asked), "@")
 }
 
 // concerns tells whether an open pull request is of the person with the login:
@@ -94,5 +89,5 @@ func concerns(pr *model.Pull, login string) bool {
 	is := func(other string) bool { return strings.EqualFold(login, other) }
 	return is(pr.Author) || slices.ContainsFunc(pr.Movers, is) ||
 		slices.ContainsFunc(pr.Tasks, func(t model.PullTask) bool { return is(t.Login) }) ||
-		slices.ContainsFunc(unanswered(pr), func(r model.PullReviewer) bool { return is(r.Login) })
+		slices.ContainsFunc(pulls.Unanswered(pr), func(r model.PullReviewer) bool { return is(r.Login) })
 }

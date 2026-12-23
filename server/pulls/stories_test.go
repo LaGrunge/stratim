@@ -296,7 +296,7 @@ var stories = map[string]story{
 		but: func(f *Facts, _ *Review) {
 			f.Mergeable, f.MergeState = model.PullMergeableUnknown, model.PullMergeStateBehind
 		},
-		group: model.PullGroupWaiting,
+		group: model.PullGroupInProgress,
 	},
 
 	// 16: what only looks like a report or a command
@@ -438,12 +438,12 @@ var storiesOfReviewers = map[string]story{
 	"an old draft whose pipeline runs": {
 		happened: []Event{pushed(days(21), ann)},
 		but:      func(f *Facts, _ *Review) { f.Draft, f.CI = true, CIRunning },
-		group:    model.PullGroupWaiting,
+		group:    model.PullGroupInProgress,
 	},
 	"an old draft whose pipeline nobody approved": {
 		happened: []Event{pushed(days(21), ann)},
 		but:      func(f *Facts, _ *Review) { f.Draft, f.CI = true, CIBlocked },
-		group:    model.PullGroupDormant, movers: []string{"ann"}, since: days(21),
+		group:    model.PullGroupCIBlocked, since: days(5),
 	},
 	"bo approved, then cy found that it loses data": {
 		happened: []Event{
@@ -682,6 +682,54 @@ var storiesOfReviewers = map[string]story{
 		happened: []Event{pushed(days(20), ann), {Kind: EventDraft, At: days(1), Actor: maxim}},
 		but:      func(f *Facts, _ *Review) { f.Draft, f.HeadFinished = true, days(19) },
 		group:    model.PullGroupDormant, movers: []string{"ann"}, since: days(19),
+	},
+	"bo had a question ann answered, and is not asked any more": {
+		happened: []Event{
+			pushed(days(9), ann), reviewed(days(8), bo, model.PullReviewCommented, "why?"), said(days(7), ann, "so"), asked(days(7), ann, bo),
+			{Kind: EventUnrequested, At: days(2), Actor: ann, Subject: bo},
+		},
+		group: model.PullGroupNoReviewer, movers: []string{"ann"}, since: days(2),
+	},
+	"bo wants changes ann made, and is not asked any more": {
+		happened: []Event{
+			pushed(days(9), ann), reviewed(days(8), bo, model.PullReviewChangesRequested, "no"), pushed(days(7), ann), asked(days(7), ann, bo),
+			{Kind: EventUnrequested, At: days(2), Actor: ann, Subject: bo},
+		},
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(7),
+	},
+	"bo approved, and it was opened again yesterday": {
+		happened: []Event{pushed(days(30), ann), reviewed(days(28), bo, model.PullReviewApproved, "")},
+		but:      func(f *Facts, _ *Review) { f.Reopened = days(1) },
+		group:    model.PullGroupApprovedMerge, movers: []string{"ann"}, since: days(1),
+	},
+	"bo was asked long ago, and it was opened again yesterday": {
+		happened: []Event{pushed(days(30), ann), asked(days(29), ann, bo)}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.Reopened = days(1) },
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(1),
+	},
+	"red for ten days, main for two": {
+		happened: []Event{pushed(days(11), ann)},
+		but: func(f *Facts, _ *Review) {
+			f.CI, f.HeadFinished, f.MainRed, f.MainOwner, f.MainOwnerAt = CIRed, days(10), true, "max", days(2)
+		},
+		group: model.PullGroupMainRed, movers: []string{"max"}, since: days(2), also: []model.PullTag{model.PullTagNoReviewer},
+	},
+	"red for ten days, main is green since yesterday": {
+		happened: []Event{pushed(days(11), ann)},
+		but:      func(f *Facts, _ *Review) { f.CI, f.HeadFinished, f.MainOwnerAt = CIRed, days(10), days(1) },
+		group:    model.PullGroupReadyRed, movers: []string{"ann"}, since: days(1), also: []model.PullTag{model.PullTagNoReviewer},
+	},
+	"red, a team is asked": {
+		happened: []Event{pushed(days(3), ann)},
+		but:      func(f *Facts, _ *Review) { f.CI, f.HeadFinished, f.TeamAsked = CIRed, days(2), true },
+		group:    model.PullGroupReadyRed, movers: []string{"ann"}, since: days(2),
+	},
+	"in conflict and behind": {
+		happened: []Event{pushed(days(3), ann), reviewed(days(2), bo, model.PullReviewApproved, "")},
+		but: func(f *Facts, _ *Review) {
+			f.Mergeable, f.MergeState, f.ConflictSince = model.PullMergeableNo, model.PullMergeStateBehind, days(1)
+		},
+		group: model.PullGroupConflicts, movers: []string{"ann"}, since: days(1),
 	},
 	"max asked bo and took it back two days ago": {
 		happened: []Event{

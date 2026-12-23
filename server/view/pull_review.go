@@ -24,6 +24,10 @@ import (
 // PullReviewView is what the forge tells of a pull request beside its CI:
 // nothing where a forge does not tell, or was not asked yet.
 type PullReviewView struct {
+	// Reviews is of an open one whether its reviews are known: read, unread
+	// when they will be read, or unsupported when its forge does not tell of
+	// them.
+	Reviews string `json:"reviews,omitempty"`
 	// Reviewers are who was asked for a review or gave one, neither bots nor
 	// the author: who requests changes first, then who approved, who only
 	// commented, who has yet to review, and the teams.
@@ -69,7 +73,8 @@ type PullReviewer struct {
 	ReviewedAt string `json:"reviewed_at,omitempty"`
 	// Task is what they owe while it is open: review, their first, or re_review,
 	// another; none when they owe none. It is told also while the move is
-	// another's.
+	// another's, but not while a review can not be given yet, as of a draft or
+	// with a red CI. A team owes none.
 	Task string `json:"task,omitempty"`
 	// TaskSince is since when they owe it.
 	TaskSince string `json:"task_since,omitempty"`
@@ -89,6 +94,9 @@ func newPullReviewView(pr *model.Pull) PullReviewView {
 	if pr.State == model.PullOpen && told {
 		v.Mergeable, v.MergeState = string(pr.Mergeable), string(pr.MergeState)
 		v.ConflictSince, v.BehindSince = TimeAt(pr.ConflictSince), TimeAt(pr.BehindSince)
+	}
+	if pr.State == model.PullOpen {
+		v.Reviews = string(pr.Reviews)
 	}
 	if pr.ReviewOf == 0 {
 		return v

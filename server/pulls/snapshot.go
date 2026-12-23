@@ -102,7 +102,7 @@ func (s *snapshot) write(row *model.Pull) (threads []*model.PullThread, ok bool)
 	row.Reviewers = nil
 	for _, r := range a.Reviewers {
 		row.Reviewers = append(row.Reviewers, model.PullReviewer{
-			Login: r.Login, Avatar: avatars[loginKey(r.Login)], Requested: r.Requested, RequestedAt: r.RequestedAt,
+			Login: r.Login, Avatar: avatars[loginKey(r.Login)], Requested: r.Requested, RequestedAt: r.RequestedAt, WithdrawnAt: r.WithdrawnAt,
 			State: r.State, StateAt: r.StateAt, ReviewedAt: r.ReviewedAt,
 			UnansweredSince: r.UnansweredSince, AnsweredAt: r.AnsweredAt,
 		})
@@ -251,11 +251,12 @@ func mergeable(row *model.Pull, told *forge_types.PullMerge, began, now time.Tim
 // judges by. Without reviews its forge does not tell of any.
 func FactsOf(row *model.Pull, reviews bool) Facts {
 	f := Facts{
-		Author: row.Author, AuthorBot: row.AuthorBot, Draft: row.Draft, DNM: DoNotMerge(row.Title),
-		CI: CINone, HeadFinished: row.HeadFinishedAt, Stale: row.HeadStale, MainRed: row.MainOwner != "", MainOwner: row.MainOwner,
+		Author: row.Author, AuthorBot: row.ByBot(), Draft: row.Draft, DNM: DoNotMerge(row.Title),
+		CI: CINone, HeadFinished: row.HeadFinishedAt, HeadCreated: row.HeadCreatedAt, Stale: row.HeadStale,
+		MainRed: row.MainOwner != "", MainOwner: row.MainOwner, MainOwnerAt: row.MainOwnerAt,
 		BaseGone: row.BaseGoneSince != 0, BaseGoneSince: row.BaseGoneSince,
 		Mergeable: row.Mergeable, MergeState: row.MergeState, ConflictSince: row.ConflictSince,
-		BehindSince: row.BehindSince, Updated: row.ForgeUpdatedAt, Was: row.Group, WasSince: row.WaitingSince,
+		BehindSince: row.BehindSince, Updated: row.ForgeUpdatedAt, Reopened: row.ReopenedAt, Was: row.Group, WasSince: row.WaitingSince,
 	}
 	if row.HeadPipelineID != 0 {
 		f.CI = CIOf(row.HeadStatus)
@@ -268,6 +269,7 @@ func FactsOf(row *model.Pull, reviews bool) Facts {
 			f.Mergeable = model.PullMergeableNo
 		}
 	}
+	f.Reviews = ReviewsUnread
 	switch {
 	case row.ReviewOf != 0:
 		f.Reviews = ReviewsRead
@@ -277,9 +279,11 @@ func FactsOf(row *model.Pull, reviews bool) Facts {
 	f.LastPush, f.LastAuthor, f.ReadySince, f.WithdrawnAt = row.LastPushAt, row.LastAuthorAt, row.ReadySince, row.WithdrawnAt
 	f.Threads, f.OpenThreads = row.Threads, row.OpenThreads
 	for _, r := range row.Reviewers {
-		if !r.Team {
+		if r.Team {
+			f.TeamAsked = f.TeamAsked || r.Requested
+		} else {
 			f.Reviewers = append(f.Reviewers, Reviewer{
-				Login: r.Login, Requested: r.Requested, RequestedAt: r.RequestedAt, State: r.State, ReviewedAt: r.ReviewedAt,
+				Login: r.Login, Requested: r.Requested, RequestedAt: r.RequestedAt, WithdrawnAt: r.WithdrawnAt, State: r.State, ReviewedAt: r.ReviewedAt,
 				StateAt: r.StateAt, UnansweredSince: r.UnansweredSince, AnsweredAt: r.AnsweredAt,
 			})
 		}

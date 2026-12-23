@@ -354,7 +354,7 @@ func (env *ServerEnv) startPulls(ctx context.Context, t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithCancelCause(ctx)
 	env.Board = view.NewBoard(env.Events, env.Store)
-	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, pulls.NewWriter(env.Store, env.Events, env.Board.Changed))
+	env.Pulls = pulls.New(env.Store, env.Manager.ForgeFromRepo, pulls.NewWriter(env.Store, env.Manager.ForgeFromRepo, env.Events, env.Board.Changed))
 	env.heads.Store(pulls.NewHeadObserver(env.Pulls))
 	env.Pulls.UpdateHooks(server.Config.Server.WebhookHost)
 	runner, err := jobs.New(env.Store, jobs.Options{Poll: inboxPoll})

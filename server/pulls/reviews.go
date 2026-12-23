@@ -90,15 +90,17 @@ func (s *Reader) UpdateHooks(link string) { s.hookLink = link }
 
 // tellsReviews tells whether the forge of the repo tells of reviews.
 func (s *Reader) tellsReviews(repo *model.Repo) bool {
-	if s.forgeOf == nil {
-		return false
-	}
-	f, err := s.forgeOf(repo)
+	tells, _ := tellReviews(s.forgeOf, repo) // the reads of the repo tell the error
+	return tells
+}
+
+func tellReviews(forgeOf func(*model.Repo) (forge.Forge, error), repo *model.Repo) (bool, error) {
+	f, err := forgeOf(repo)
 	if err != nil {
-		return false // the reads of the repo tell
+		return false, err
 	}
 	_, ok := f.(forge.PullSnapshotter)
-	return ok
+	return ok, nil
 }
 
 // askReviews has the reviews of the repo read after the delay.

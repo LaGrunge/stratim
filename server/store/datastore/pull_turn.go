@@ -15,31 +15,35 @@
 package datastore
 
 import (
+	"slices"
+
 	"xorm.io/builder"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 // PullsFlipping gives the open pull requests that wait for something else at
-// now (unix seconds) though nothing changed, the longest due first, limit at
-// most: their repos, numbers and nothing else.
+// now (unix seconds) though nothing changed, of the active repos, the longest
+// due first, limit at most: their repos, numbers and nothing else.
 func (s storage) PullsFlipping(now int64, limit int) ([]*model.Pull, error) {
 	rows := []*model.Pull{}
-	err := s.engine.Cols("repo_id", "number").
-		Where("state = ? AND flip_at > 0 AND flip_at <= ?", model.PullOpen, now).
-		Asc("flip_at", "id").Limit(limit).Find(&rows)
+	err := s.engine.Table("pulls").Select("pulls.repo_id, pulls.number").Join("INNER", "repos", "repos.id = pulls.repo_id").
+		Where("pulls.state = ? AND pulls.flip_at > 0 AND pulls.flip_at <= ?", model.PullOpen, now).And(builder.Eq{"repos.active": true}).
+		Asc("pulls.flip_at", "pulls.id").Limit(limit).Find(&rows)
 	return rows, err
 }
 
-// PullOrphans counts the open pull requests nobody will move, by why.
+// PullOrphans counts the open pull requests of the active repos that nobody
+// will move, by why.
 func (s storage) PullOrphans() (map[model.PullOrphan]int64, error) {
 	var rows []struct {
 		Orphan model.PullOrphan `xorm:"'orphan'"`
 		N      int64            `xorm:"'n'"`
 	}
-	err := s.engine.Table("pulls").Select("orphan, COUNT(*) AS n").
-		Where("state = ? AND orphan <> ''", model.PullOpen).GroupBy("orphan").Find(&rows)
+	err := s.engine.Table("pulls").Select("pulls.orphan, COUNT(*) AS n").Join("INNER", "repos", "repos.id = pulls.repo_id").
+		Where("pulls.state = ? AND pulls.orphan <> ''", model.PullOpen).And(builder.Eq{"repos.active": true}).GroupBy("pulls.orphan").Find(&rows)
 	counts := make(map[model.PullOrphan]int64, len(rows))
 	for _, row := range rows {
 		counts[row.Orphan] = row.N
@@ -47,61 +51,154 @@ func (s storage) PullOrphans() (map[model.PullOrphan]int64, error) {
 	return counts, err
 }
 
-// PullMainBroken tells whether the default branch of the repo is broken, as
-// model.MainBreak has it.
-func (s storage) PullMainBroken(repo *model.Repo) (bool, error) {
+// PullMainJudge tells how the default branch of the repo is broken by its last
+// runs, nil when it is not, and keeps that for the writes of its pull requests.
+// The runs are read before the transaction: of two at once the last wins.
+func (s storage) PullMainJudge(repo *model.Repo) (*model.MainBreak, error) {
+	is, err := s.mainBreak(repo)
+	if err != nil {
+		return nil, err
+	}
 	sess := s.engine.NewSession()
 	defer sess.Close()
-	b, _, err := s.mainBreak(sess, repo, nil)
-	return b != nil, err
+	if was, err := keptBreak(sess, repo.ID); err != nil || is.Equal(was) {
+		return is, err
+	}
+	return is, retryWrite(func() error {
+		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
+			if _, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.MainBreak)); err != nil || is == nil {
+				return lockErr(err)
+			}
+			_, err := sess.Insert(is)
+			return wrapInsert(0, err)
+		})
+	})
 }
 
-// mainOwner is who is to repair the default branch of the repo when the red
-// pipeline failed only what that fails too, else empty.
-func (s storage) mainOwner(sess *xorm.Session, repo *model.Repo, p *model.Pipeline) (string, error) {
-	b, failed, err := s.mainBreak(sess, repo, p)
-	if err != nil || !b.Explains(p, failed) {
+// keptBreak is how the default branch of the repo was last told to be broken,
+// nil when it is not.
+func keptBreak(sess *xorm.Session, repoID int64) (*model.MainBreak, error) {
+	b := new(model.MainBreak)
+	if broken, err := sess.Where("repo_id = ?", repoID).Get(b); err != nil || !broken {
+		return nil, err
+	}
+	return b, nil
+}
+
+// mainOwner is who is to repair the default branch of the repo for the pull
+// request to pass, else empty.
+func mainOwner(sess *xorm.Session, repo *model.Repo, row *model.Pull) (string, error) {
+	if !row.MayBlameMain(repo) {
+		return "", nil
+	}
+	b, err := keptBreak(sess, repo.ID)
+	if err != nil || b == nil {
 		return "", err
 	}
-	return b.Owner, nil
+	failed, err := failedSteps(sess, row.HeadPipelineID)
+	if err != nil {
+		return "", err
+	}
+	return b.OwnerFor(row, failed[row.HeadPipelineID]), nil
 }
 
-// mainBreak tells how the default branch of the repo is broken, nil when it is
-// not, and then the keys of the steps the pipeline failed, unless nil.
-func (s storage) mainBreak(sess *xorm.Session, repo *model.Repo, p *model.Pipeline) (*model.MainBreak, map[string]bool, error) {
-	if repo.Branch == "" {
-		return nil, nil, nil
-	}
-	var runs []*model.Pipeline
-	if err := sess.Cols("id", "status", "created", "sender", "parent").
-		Where(s.pipelineCond(repo.ID, &model.PipelineQuery{Branch: repo.Branch, Events: []model.WebhookEvent{model.EventPush}, Statuses: ranStatuses})).
-		Desc("id").Limit(model.MainBreakRuns).Find(&runs); err != nil {
-		return nil, nil, err
+func (s storage) mainBreak(repo *model.Repo) (*model.MainBreak, error) {
+	runs, err := s.mainRuns(repo, model.MainBreakRuns, ranStatuses...)
+	if err != nil {
+		return nil, err
 	}
 	red := model.RedRuns(runs)
 	if len(red) < 2 { //nolint:mnd // one may be a flake
-		return nil, nil, nil
+		return nil, nil
 	}
-	ids := make([]int64, 0, len(red)+1)
-	for _, r := range red {
-		ids = append(ids, r.ID)
+	ids := make([]int64, len(red))
+	for i, r := range red {
+		ids[i] = r.ID
 	}
-	if p != nil {
-		ids = append(ids, p.ID)
+	failed, err := s.PullFailedSteps(ids...)
+	if err != nil {
+		return nil, err
 	}
-	var steps []*model.FailedStep
-	if err := sess.Table("steps").Select("steps.pipeline_id, workflows.name AS workflow, workflows.environ, steps.name AS step").
-		Join("INNER", "workflows", "workflows.pipeline_id = steps.pipeline_id AND workflows.pid = steps.ppid").
-		Where(builder.In("steps.pipeline_id", ids).And(builder.In("steps.state", failedStatuses)).And(builder.Expr("COALESCE(steps.failure, '') <> ?", model.FailureIgnore))).
-		Find(&steps); err != nil {
-		return nil, nil, err
-	}
-	failed := model.FailedByPipeline(steps)
 	b := model.NewMainBreak(runs, failed)
-	if p == nil {
-		return b, nil, nil
+	if b != nil && len(red) == len(runs) {
+		green, err := s.mainRuns(repo, 1, model.StatusSuccess)
+		if err != nil {
+			return nil, err
+		}
+		if len(green) > 0 {
+			b.GreenAt = green[0].Created
+		}
 	}
-	return b, failed[p.ID], nil
+	return b, nil
+}
+
+// mainRuns are the last runs of the default branch of the repo that ended so,
+// the newest first, limit at most.
+func (s storage) mainRuns(repo *model.Repo, limit int, statuses ...model.StatusValue) ([]*model.Pipeline, error) {
+	if repo.Branch == "" {
+		return nil, nil
+	}
+	sess := s.engine.Cols("id", "repo_id", "status", "created", "sender", "author", "parent").
+		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventPush, "branch": repo.Branch}.And(builder.In("status", statuses)))
+	order := "id DESC"
+	switch s.engine.Dialect().URI().DBType {
+	case schemas.MYSQL:
+		// the index has them ordered by id. Its statistics may have it read the
+		// pipelines of all repos by id instead, and its collation finds Main for
+		// main
+		sess = sess.IndexHint("FORCE", "", "IDX_pipelines_pipelines_repo_event_branch").And("branch = CAST(? AS BINARY)", repo.Branch)
+	case schemas.POSTGRES:
+		// so would it, whose index has no order by id: all of the branch are
+		// read then, and sorted
+		order = anyID + " DESC"
+	}
+	var runs []*model.Pipeline
+	return runs, sess.OrderBy(order).Limit(limit).Find(&runs)
+}
+
+// PullFailedSteps are the steps the pipelines failed, but for those whose
+// failure is ignored.
+func (s storage) PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error) {
+	sess := s.engine.NewSession()
+	defer sess.Close()
+	return failedSteps(sess, pipelineIDs...)
+}
+
+// failedSteps is PullFailedSteps in a session. The steps and the workflows are
+// read each by the pipelines alone: joined, a database may read all steps of a
+// pipeline for each of its workflows.
+func failedSteps(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, error) {
+	const idsAtOnce = 100
+	failed := make(model.FailedSteps)
+	for ids := range slices.Chunk(pipelineIDs, idsAtOnce) {
+		var steps []*model.Step
+		if err := sess.Cols("pipeline_id", "ppid", "name").
+			Where(builder.In("pipeline_id", ids).And(builder.In("state", failedStatuses)).And(builder.Expr("COALESCE(failure, '') <> ?", model.FailureIgnore))).
+			Find(&steps); err != nil {
+			return nil, err
+		}
+		if len(steps) == 0 {
+			continue
+		}
+		var workflows []*model.Workflow
+		if err := sess.Cols("pipeline_id", "pid", "name", "environ").In("pipeline_id", ids).Find(&workflows); err != nil {
+			return nil, err
+		}
+		type key struct {
+			pipelineID int64
+			pid        int
+		}
+		of := make(map[key]*model.Workflow, len(workflows))
+		for _, w := range workflows {
+			of[key{w.PipelineID, w.PID}] = w
+		}
+		for _, step := range steps {
+			if w := of[key{step.PipelineID, step.PPID}]; w != nil {
+				failed.Add(&model.FailedStep{PipelineID: step.PipelineID, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
+			}
+		}
+	}
+	return failed, nil
 }
 
 var (

@@ -15,6 +15,7 @@
 package api
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -32,7 +33,8 @@ import (
 //	@Description	longest waiting first. Of each it is told what it waits for and since when, and who has the move (group,
 //	@Description	waiting_since, mover_role, movers), as judged when it, its review or its CI last changed. author keeps those
 //	@Description	of one forge login, person those a login has to do with: the author, who has the move, owes a review or
-//	@Description	awaits an answer. number keeps those with one of the numbers; the counts are of all. A repo whose pull
+//	@Description	awaits an answer; who may approve pipelines is not known by login. Both in any case of the letters,
+//	@Description	and also as @login. number keeps those with one of the numbers; the counts are of all. A repo whose pull
 //	@Description	requests were not read yet, or not for a while, is told in errors. With If-None-Match and the ETag of
 //	@Description	a list that did not change, 304: synced_at alone does not change it.
 //	@Router			/v2/pulls [get]
@@ -64,8 +66,15 @@ func PullsV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, err)
 			return
 		}
+		data, etag, err := list.Encode()
+		if err != nil {
+			writeV2Error(c, fmt.Errorf("encode the pull requests: %w", err))
+			return
+		}
 		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
-		writeTagged(c, list, list.ETag())
+		if !has(c, etag) {
+			writeJSON(c, data)
+		}
 	}
 }
 

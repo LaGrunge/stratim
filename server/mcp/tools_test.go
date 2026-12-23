@@ -827,13 +827,16 @@ func TestPulls(t *testing.T) {
 	asked.Unanswered = []view.PullUnanswered{{Login: "anna", Since: since(26 * time.Hour)}}
 	bot := view.PullView{Repo: "lagrunge/stratim", Number: 9, Title: "Bump", Author: "dep[bot]", PullTurnView: turn("ready_red", "author", time.Hour)}
 	bot.Orphan = "bot_author"
+	runs := view.PullView{Repo: "lagrunge/stratim", Number: 10, Title: "Cache", Author: "anna", PullTurnView: turn("in_progress", "none", time.Minute)}
 	h.backend.pulls = &view.PullList{
-		Items:  []view.PullView{{Repo: "lagrunge/stratim", Number: 6, Title: "New"}, bot, owed, asked},
-		Counts: view.PullCounts{Total: 5}, Errors: []view.RepoError{{Repo: "lagrunge/stratim", Code: "stale"}},
+		Items:  []view.PullView{{Repo: "lagrunge/stratim", Number: 6, Title: "New"}, runs, bot, owed, asked},
+		Counts: view.PullCounts{Total: 6}, Errors: []view.RepoError{{Repo: "lagrunge/stratim", Code: "stale"}},
 	}
 	golden(t, "pulls", h.ok("ci_pulls", map[string]any{"repo": "lagrunge/stratim", "person": "@bert"}), 250)
-	assert.Equal(t, view.PullQuery{Repos: []string{"lagrunge/stratim"}, Person: "bert"}, h.backend.pullsQuery)
-	assert.Contains(t, h.ok("ci_pulls", nil), "#8 lagrunge/stratim awaiting_author")
+	assert.Equal(t, view.PullQuery{Repos: []string{"lagrunge/stratim"}, Person: "@bert"}, h.backend.pullsQuery)
+	all := h.ok("ci_pulls", nil)
+	assert.Contains(t, all, "#8 lagrunge/stratim awaiting_author")
+	assert.Contains(t, all, "your repos, the 20 most recently active at most")
 
 	for _, args := range []map[string]any{{"pr": 0, "repo": "a/b"}, {"pr": 7}, {"who": "bert"}} {
 		_, isError := h.call("ci_pulls", args)

@@ -130,19 +130,32 @@ const EventIDHeader = "X-Stratim-Event-ID"
 // writeTagged answers v as JSON with its ETag, or 304 to a client that has
 // it already. A client asks again before it uses what it has.
 func writeTagged(c *gin.Context, v any, etag string) {
-	c.Header("Cache-Control", "private, no-cache")
-	if etag != "" {
-		c.Header("ETag", etag)
-		if matches(c.GetHeader("If-None-Match"), etag) {
-			c.Status(http.StatusNotModified)
-			return
-		}
+	if has(c, etag) {
+		return
 	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		writeV2Error(c, fmt.Errorf("encode an answer: %w", err))
 		return
 	}
+	writeJSON(c, data)
+}
+
+// has answers 304 to a client that has the answer with the ETag already.
+func has(c *gin.Context, etag string) bool {
+	c.Header("Cache-Control", "private, no-cache")
+	if etag == "" {
+		return false
+	}
+	c.Header("ETag", etag)
+	if !matches(c.GetHeader("If-None-Match"), etag) {
+		return false
+	}
+	c.Status(http.StatusNotModified)
+	return true
+}
+
+func writeJSON(c *gin.Context, data []byte) {
 	c.Data(http.StatusOK, "application/json; charset=utf-8", data)
 }
 

@@ -78,7 +78,7 @@ func fromRow(line string) (f Facts, status model.StatusValue, v Verdict) {
 	status = model.StatusValue(text(c[2]))
 	f = Facts{
 		Author: "author", Draft: is(0), DNM: is(1), CI: CIOf(status), Stale: is(3), MainRed: is(4), MainOwner: "merger",
-		HeadFinished: ago(c[5]), BaseGone: is(6), Mergeable: model.PullMergeable(c[7]), Updated: ago(c[10]),
+		HeadFinished: ago(c[5]), HeadCreated: ago(c[5]), BaseGone: is(6), Mergeable: model.PullMergeable(c[7]), Updated: ago(c[10]),
 		MergeState: map[string]model.PullMergeState{
 			"clean": model.PullMergeStateReady, "unstable": model.PullMergeStateReady, "has_hooks": model.PullMergeStateReady,
 			"behind": model.PullMergeStateBehind, "blocked": model.PullMergeStateBlocked,
@@ -118,14 +118,18 @@ func fromRow(line string) (f Facts, status model.StatusValue, v Verdict) {
 	}
 
 	v = Verdict{Group: model.PullGroup(c[18]), Since: ago(c[20])}
-	if v.Group == "draft_noci" {
-		v.Group = model.PullGroupDraftNoCI
+	renamed := map[model.PullGroup]model.PullGroup{
+		"draft_noci": model.PullGroupDraftNoCI, "waiting": model.PullGroupInProgress, "pending": model.PullGroupReviewsUnread,
 	}
+	v.Group = cmp.Or(renamed[v.Group], v.Group)
 	for _, task := range list(19) {
 		p := strings.Split(task, ":")
 		v.Tasks = append(v.Tasks, Task{Login: p[0], Kind: model.PullTaskKind(p[1]), Since: ago(p[2])})
 	}
 	for _, tag := range list(22) {
+		if tag == "stale" {
+			tag = string(model.PullTagCIOutdated)
+		}
 		v.Also = append(v.Also, model.PullTag(tag))
 	}
 	return f, status, v
@@ -156,7 +160,7 @@ func forgetTag(v *Verdict, forget model.PullTag) {
 // goesToMerge tells whether a verdict is of an approved pull request.
 func goesToMerge(v *Verdict) bool {
 	return slices.Contains([]model.PullGroup{
-		model.PullGroupApprovedBehind, model.PullGroupApprovedMerge, model.PullGroupApprovedBlocked, model.PullGroupWaiting,
+		model.PullGroupApprovedBehind, model.PullGroupApprovedMerge, model.PullGroupApprovedBlocked, model.PullGroupInProgress,
 	}, v.Group)
 }
 
@@ -174,6 +178,10 @@ var departures = []departure{
 		func(f *Facts, _ model.StatusValue, _ *Verdict) bool {
 			return f.Stale && (f.Draft || f.CI == CIRed || f.CI == CIBlocked)
 		}, nil,
+	},
+	{
+		"a draft whose pipeline is to be approved waits for who approves it",
+		func(f *Facts, _ model.StatusValue, _ *Verdict) bool { return f.Draft && f.CI == CIBlocked }, nil,
 	},
 	{
 		"dormant is who has had the move for 14 days, not who last moved then",
@@ -281,7 +289,7 @@ var departures = []departure{
 	{
 		"it waits for CI since that began to run, not since the last change of any kind",
 		func(f *Facts, _ model.StatusValue, recorded *Verdict) bool {
-			return recorded.Group == model.PullGroupWaiting && (f.CI == CIRunning || f.CI == CIBlocked)
+			return recorded.Group == model.PullGroupInProgress && f.CI == CIRunning
 		}, forgetSince,
 	},
 	{
@@ -421,6 +429,9 @@ func (row *activityRow) check(t *testing.T, line string, departed map[string]int
 		}
 	}
 	got.WithdrawnAt = 0 // it does not tell
+	for i := range got.Reviewers {
+		got.Reviewers[i].WithdrawnAt = 0
+	}
 	assert.Equal(t, want, got, line)
 }
 

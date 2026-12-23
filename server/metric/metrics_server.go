@@ -93,7 +93,7 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 	pullOrphans := promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "woodpecker",
 		Name:      "pull_orphans",
-		Help:      "Open pull requests nobody will ever move, by why.",
+		Help:      "Open pull requests of active repos nobody will ever move, by why: no_author, bot_author, no_main_owner, no_reviewer or parked.",
 	}, []string{"reason"})
 
 	if detailedMetricsEnabled {
@@ -162,9 +162,8 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 
 			orphans, orphansErr := _store.PullOrphans()
 			if orphansErr == nil {
-				pullOrphans.Reset() // of a reason there is none of any more
-				for reason, n := range orphans {
-					pullOrphans.WithLabelValues(string(reason)).Set(float64(n))
+				for _, reason := range model.PullOrphans() {
+					pullOrphans.WithLabelValues(string(reason)).Set(float64(orphans[reason]))
 				}
 			}
 

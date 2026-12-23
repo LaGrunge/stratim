@@ -15,7 +15,9 @@
 package pulls
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 
@@ -29,10 +31,14 @@ import (
 func unchanged(*model.Pull) bool { return false }
 
 // Refold writes the CI of the pull request the pipeline was of, once it is
-// deleted: another may be its newest now.
+// deleted: another may be its newest now. One of the default branch may have been
+// why that is broken.
 func (s *Reader) Refold(repo *model.Repo, deleted *model.Pipeline) {
 	number := deleted.PullNumber()
 	if number == 0 {
+		if ofMain(repo, deleted) {
+			s.mainEnded(repo.ID)
+		}
 		return
 	}
 	if _, err := s.writer.Apply(repo, number, nil, unchanged); err != nil {
@@ -61,7 +67,7 @@ func NewHeadObserver(reader *Reader) *HeadObserver {
 func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	number := pipeline.PullNumber()
 	if number == 0 {
-		if pipeline.Event == model.EventPush && pipeline.Branch == repo.Branch && pipeline.Status.IsDone() {
+		if ofMain(repo, pipeline) && pipeline.Status.IsDone() {
 			o.reader.mainEnded(repo.ID)
 		}
 		return
@@ -101,14 +107,19 @@ func (s *Reader) refoldAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.refold(repo); err != nil {
+		if err := s.refold(ctx, repo); err != nil {
 			log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write the CI of the pull requests of a repo")
 		}
 	}
 }
 
-// refold is refoldAll of one repo, in four reads when all rows are right.
-func (s *Reader) refold(repo *model.Repo) error {
+// refold is refoldAll of one repo, in five reads when all rows are right and its
+// default branch is not broken. A row that fails does not stop the others.
+func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
+	broken, err := s.judgeMain(repo)
+	if err != nil {
+		return err
+	}
 	open, err := s.store.PullsOpen(repo.ID)
 	if err != nil || len(open) == 0 {
 		return err
@@ -117,19 +128,41 @@ func (s *Reader) refold(repo *model.Repo) error {
 	if err != nil {
 		return err
 	}
-	judge, err := s.mainMatters(repo, open)
+	var (
+		next   = make([]model.Pull, len(open))
+		folded = make([]bool, len(open))
+		red    []int64
+	)
+	for i, row := range open {
+		h := heads[row.Number]
+		next[i] = *row
+		folded[i] = next[i].FoldHead(h.newest, h.attempts)
+		if broken != nil && next[i].MayBlameMain(repo) {
+			red = append(red, next[i].HeadPipelineID)
+		}
+	}
+	failed, err := s.store.PullFailedSteps(red...)
 	if err != nil {
 		return err
 	}
 	settle := s.writer.settle(repo)
-	for _, row := range open {
-		h, next := heads[row.Number], *row
-		if !next.FoldHead(h.newest, h.attempts) && !settle(&next) && !judge[row.Number] {
+	var first error
+	left := 0
+	for i := range next {
+		row := &next[i]
+		if !folded[i] && !settle(row, broken.OwnerFor(row, failed[row.HeadPipelineID])) {
 			continue
 		}
-		if _, err := s.writer.Apply(repo, row.Number, nil, unchanged); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if _, err := s.writer.Apply(repo, row.Number, nil, unchanged); err != nil {
+			first = cmp.Or(first, err)
+			left++
+		}
+	}
+	if first != nil {
+		return fmt.Errorf("%d pull requests are not written, the first: %w", left, first)
 	}
 	return nil
 }

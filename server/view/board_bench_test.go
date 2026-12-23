@@ -18,7 +18,6 @@ package view
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -149,8 +148,7 @@ func benchmarkPulls(b *testing.B, repos, open int) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			_ = list.ETag()
-			if _, err := json.Marshal(list); err != nil {
+			if _, _, err := list.Encode(); err != nil {
 				b.Fatal(err)
 			}
 			took = append(took, time.Since(start))

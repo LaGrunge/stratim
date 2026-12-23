@@ -47,19 +47,20 @@ func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 // use the store. Of a read, unless 0, it is types.ErrPullReadOver once a later
 // one began.
 //
-// Then settle, unless nil, is called on the whole row, its CI too, for
-// what follows from it, also when nothing else changed: it tells whether it
-// changed the row, and is held to the same.
+// Then settle, unless nil, is called on the whole row, its CI too, and with who
+// is to repair the default branch for it to pass, for what follows from it, also
+// when nothing else changed: it tells whether it changed the row, and is held to
+// the same.
 //
 // It gives the row as it was and as it is; nil when nothing was written, as
 // for a repo that is gone or is of another repo of the forge now.
-func (s storage) PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error) {
+func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, string) bool) (was, is *model.Pull, err error) {
 	return s.pullApply(repo, number, read, change, settle, nil)
 }
 
 // pullApply is PullApply, with after, unless nil, run in the same transaction
 // once the row is written.
-func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
+func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, string) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
 	err = retryWrite(func() error {
 		was, is = nil, nil
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
@@ -83,11 +84,18 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle 
 				return nil
 			}
 			row.ID, row.RepoID, row.Number, row.Rev = before.ID, repo.ID, number, before.Rev+1
-			folded, err := s.foldHead(sess, repo, &row)
+			folded, err := s.foldHead(sess, &row)
 			if err != nil {
 				return err
 			}
-			settled := settle != nil && settle(&row)
+			settled := false
+			if settle != nil {
+				owner, err := mainOwner(sess, repo, &row)
+				if err != nil {
+					return lockErr(err)
+				}
+				settled = settle(&row, owner)
+			}
 			if !changed && !folded && !settled {
 				return nil
 			}
@@ -113,10 +121,9 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change, settle 
 
 // foldHead reads the CI of the head of the row: the pipelines of the pull
 // request on its head commit; those on the newest commit that has any while the
-// forge tells no head. Without one, whether others ran on older commits; of a
-// red one, who is to repair the default branch when that fails the same. It
+// forge tells no head. Without one, whether others ran on older commits. It
 // tells whether any of it is new.
-func (s storage) foldHead(sess *xorm.Session, repo *model.Repo, row *model.Pull) (bool, error) {
+func (s storage) foldHead(sess *xorm.Session, row *model.Pull) (bool, error) {
 	q := &model.PipelineQuery{PullRequest: strconv.FormatInt(row.Number, 10), Events: model.PullHeadEvents}
 	if row.HeadSHA != "" {
 		q.Commits = []string{row.HeadSHA}
@@ -128,17 +135,11 @@ func (s storage) foldHead(sess *xorm.Session, repo *model.Repo, row *model.Pull)
 		return false, lockErr(err)
 	}
 	var changed, stale bool
-	mainOwner := ""
 	if exist {
 		q.Commits = []string{head.Commit}
 		n, err := sess.Where(s.pipelineCond(row.RepoID, q)).Count(new(model.Pipeline))
 		if err != nil {
 			return false, lockErr(err)
-		}
-		if row.State == model.PullOpen && row.BaseRef == repo.Branch && head.Status.Failed() {
-			if mainOwner, err = s.mainOwner(sess, repo, head); err != nil {
-				return false, lockErr(err)
-			}
 		}
 		changed = row.FoldHead(head, int(n))
 	} else {
@@ -150,8 +151,8 @@ func (s storage) foldHead(sess *xorm.Session, repo *model.Repo, row *model.Pull)
 		}
 		changed = row.FoldHead(nil, 0)
 	}
-	changed = changed || row.HeadStale != stale || row.MainOwner != mainOwner
-	row.HeadStale, row.MainOwner = stale, mainOwner
+	changed = changed || row.HeadStale != stale
+	row.HeadStale = stale
 	return changed, nil
 }
 
@@ -482,7 +483,7 @@ func (s storage) PullDownClear(userID int64) error {
 
 // deletePulls deletes what is kept of the pull requests of the repo.
 func deletePulls(sess *xorm.Session, repoID int64) error {
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}

@@ -49,8 +49,11 @@ type PullView struct {
 	State string `json:"state,omitempty"`
 	// SyncedAt is when its forge last told of it.
 	SyncedAt string `json:"synced_at,omitempty"`
-	// Reviewers are who was asked for a review or gave one; ReviewsReadAt is
-	// when its forge was last asked for them, empty when they are not known.
+	// Reviews is of an open one whether its reviews are known: read, unread or
+	// unsupported by its forge. Reviewers are who was asked for a review or gave
+	// one; ReviewsReadAt is when its forge was last asked for them, empty when
+	// they are not known.
+	Reviews       string         `json:"reviews,omitempty"`
 	Reviewers     []PullReviewer `json:"reviewers,omitempty"`
 	ReviewsReadAt string         `json:"reviews_read_at,omitempty"`
 	// ThreadsOpen are the threads on its code that wait for the author; nil when
@@ -130,10 +133,13 @@ type RepoError struct {
 
 // PullList are the open pull requests of repos.
 type PullList struct {
-	Items   []PullView  `json:"items"`
-	Counts  PullCounts  `json:"counts"`
-	Errors  []RepoError `json:"errors,omitempty"`
-	EventID int64       `json:"event_id"`
+	Items  []PullView  `json:"items"`
+	Counts PullCounts  `json:"counts"`
+	Errors []RepoError `json:"errors,omitempty"`
+	// ReviewersSilentAfterS is how long, in seconds, reviewers may be silent
+	// before the group is reviewers_silent.
+	ReviewersSilentAfterS int64 `json:"reviewers_silent_after_s"`
+	EventID               int64 `json:"event_id"`
 }
 
 // PullDetail is a pull request with its pipelines grouped by commit.

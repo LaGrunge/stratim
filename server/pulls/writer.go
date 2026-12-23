@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -40,21 +41,25 @@ type Writer struct {
 	now     func() time.Time
 	// read is the read whose writes they are, as store.PullSyncBegin numbered
 	// it, 0 for none
-	read int64
-	// tellsReviews tells whether the forge of the repo tells of reviews, nil for
-	// none that does; New sets it
-	tellsReviews func(*model.Repo) bool
+	read    int64
+	forgeOf func(*model.Repo) (forge.Forge, error)
 }
 
 // settle is the last step of every write of a pull request of the repo: what it
-// waits for, as follows from the whole row, its CI too. As the change of Apply
-// it may be called again.
-func (w *Writer) settle(repo *model.Repo) func(*model.Pull) bool {
+// waits for, as follows from the whole row, its CI too, and from who is to repair
+// the default branch for it to pass. As the change of Apply it may be called again.
+func (w *Writer) settle(repo *model.Repo) func(row *model.Pull, mainOwner string) bool {
 	// not in the transaction: it may read the store
-	reviews := w.tellsReviews != nil && w.tellsReviews(repo)
-	return func(row *model.Pull) bool {
-		turn := turnOf(row, reviews, w.now())
-		changed := !turn.Equal(&row.PullTurn)
+	tells, err := tellReviews(w.forgeOf, repo)
+	return func(row *model.Pull, mainOwner string) bool {
+		changed := row.MainOwner != mainOwner
+		if changed {
+			row.MainOwner, row.MainOwnerAt = mainOwner, w.now().Unix()
+		}
+		// a forge that is not known just now tells what it did before
+		tells := tells || err != nil && row.Reviews != model.PullReviewsUnsupported
+		turn := turnOf(row, tells, w.now())
+		changed = changed || !turn.Equal(&row.PullTurn)
 		row.PullTurn = turn
 		return changed
 	}
@@ -68,11 +73,12 @@ func (w *Writer) during(read int64) *Writer {
 	return &of
 }
 
-// NewWriter makes a Writer. It gives hub an event of each pull request that
-// changed, and tells changed the repo of what changed with no event: how far
-// its rows follow the forge. Either may be nil.
-func NewWriter(st store.PullStore, hub *events.Hub, changed func(repoID int64)) *Writer {
-	return &Writer{store: st, hub: hub, changed: changed, now: time.Now}
+// NewWriter makes a Writer. What a pull request waits for depends on whether the
+// forge of its repo tells of reviews, so it asks forgeOf. It gives hub an event
+// of each pull request that changed, and tells changed the repo of what changed
+// with no event: how far its rows follow the forge. Either may be nil.
+func NewWriter(st store.PullStore, forgeOf func(*model.Repo) (forge.Forge, error), hub *events.Hub, changed func(repoID int64)) *Writer {
+	return &Writer{store: st, forgeOf: forgeOf, hub: hub, changed: changed, now: time.Now}
 }
 
 // Apply has change change the pull request of the repo with the number and
@@ -128,7 +134,7 @@ func shown(was, is *model.Pull) bool {
 	seen := func(p *model.Pull) model.Pull {
 		s := *p
 		s.ID, s.Rev, s.SyncedAt, s.UnlistedAt = 0, 0, 0, 0
-		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt = 0, 0, 0
+		s.LastPushAt, s.LastAuthorAt, s.HeadFinishedAt, s.HeadCreatedAt, s.ReopenedAt = 0, 0, 0, 0, 0
 		if s.HeadStatus != model.StatusBlocked {
 			s.HeadStatus = ""
 		}
@@ -138,7 +144,7 @@ func shown(was, is *model.Pull) bool {
 		s.MergeHeld = ""
 		s.HeadPushedAt, s.MergeResetAt, s.BaseGoneSince = 0, 0, 0
 		// what it waits for is seen, not what that follows from nor until when
-		s.HeadStale, s.MainOwner, s.FlipAt = false, "", 0
+		s.HeadStale, s.MainOwner, s.MainOwnerAt, s.FlipAt = false, "", 0, 0
 		s.ReadySince, s.WithdrawnAt, s.Threads = 0, 0, 0
 		// that it was read is seen once: before, nothing is told of its review
 		s.ReviewOf, s.ReviewReadAt, s.ReviewAskedAt = min(s.ReviewOf, 1), 0, 0
@@ -253,6 +259,9 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 			}
 			if told.State == model.PullOpen {
 				row.OpenSince = now.Unix()
+				if row.Rev != 0 {
+					row.ReopenedAt = now.Unix()
+				}
 			}
 			row.State, changed = told.State, true
 		}

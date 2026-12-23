@@ -15,6 +15,8 @@
 package pulls
 
 import (
+	"context"
+	"errors"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -22,8 +24,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 func (fx *fixture) group(t *testing.T) model.PullGroup {
@@ -53,12 +57,13 @@ func TestTurnStored(t *testing.T) {
 	fx.read(t)
 	assert.Equal(t, model.PullGroupNoCI, fx.group(t))
 	fx.ran(t, model.StatusSuccess)
-	assert.Equal(t, model.PullGroupPending, fx.group(t), "its review is not read")
+	assert.Equal(t, model.PullGroupReviewsUnread, fx.group(t), "its review is not read")
+	assert.Equal(t, ReviewsUnread, fx.pull(t, 1).Reviews)
 	fx.after(t, 0)
 	row := fx.pull(t, 1)
 	assert.Equal(t, model.PullTurn{
 		Group: model.PullGroupAwaitingReview, MoverRole: model.PullRoleReviewer, Movers: []string{"carl"}, WaitingSince: asked,
-		Tasks: []model.PullTask{{Login: "carl", Kind: model.PullTaskReview, Since: asked}}, FlipAt: asked + 2*day + 1,
+		Tasks: []model.PullTask{{Login: "carl", Kind: model.PullTaskReview, Since: asked}}, Reviews: ReviewsRead, FlipAt: asked + 2*day + 1,
 	}, row.PullTurn)
 
 	// a push to its base makes unknown whether it merges, not what it waits for
@@ -71,14 +76,14 @@ func TestTurnStored(t *testing.T) {
 	assert.Equal(t, was, fx.pull(t, 1).PullTurn)
 
 	// the time alone
-	fx.flip()
+	fx.flip(t.Context())
 	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev, "not due")
 	fx.at = time.Unix(row.FlipAt, 0)
-	fx.flip()
+	fx.flip(t.Context())
 	row = fx.pull(t, 1)
 	assert.Equal(t, model.PullGroupReviewersSilent, row.Group)
 	assert.Greater(t, row.FlipAt, fx.at.Unix())
-	fx.flip()
+	fx.flip(t.Context())
 	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev, "once")
 
 	fx.ran(t, model.StatusFailure)
@@ -110,7 +115,7 @@ func TestTurnOfMain(t *testing.T) {
 	fx.repo.Branch = "main"
 	require.NoError(t, fx.store.UpdateRepo(fx.repo))
 	observer := NewHeadObserver(fx.Reader)
-	run := func(p model.Pipeline, status model.StatusValue) {
+	run := func(p model.Pipeline, status model.StatusValue) *model.Pipeline {
 		t.Helper()
 		p.RepoID, p.Status, p.Finished = fx.repo.ID, status, 9
 		require.NoError(t, fx.store.CreatePipeline(&p))
@@ -119,26 +124,189 @@ func TestTurnOfMain(t *testing.T) {
 			Children: []*model.Step{{UUID: p.Commit + string(status), PipelineID: p.ID, PID: 2, PPID: 1, Name: "unit", State: status, Failure: model.FailureFail}},
 		}}))
 		observer.Observe(fx.repo, &p)
-		fx.judgeEnded()
+		fx.judgeEnded(t.Context())
+		return &p
 	}
-	main := func(sender, commit string, status model.StatusValue) {
+	main := func(sender, commit string, status model.StatusValue) *model.Pipeline {
 		t.Helper()
-		run(model.Pipeline{Event: model.EventPush, Branch: "main", Ref: "refs/heads/main", Sender: sender, Commit: commit}, status)
+		return run(model.Pipeline{Event: model.EventPush, Branch: "main", Ref: "refs/heads/main", Sender: sender, Commit: commit}, status)
 	}
-	red := openPR(10, "a")
-	red.TargetBranch = "main"
-	fx.hooked(red)
+	waits := func(group model.PullGroup, mover string, since int64) {
+		t.Helper()
+		row := fx.pull(t, 1)
+		assert.Equal(t, []any{group, []string{mover}, since}, []any{row.Group, row.Movers, row.WaitingSince})
+	}
+	later := func() int64 {
+		fx.at = fx.at.Add(time.Hour)
+		return fx.at.Unix()
+	}
+	fx.hooked(openPR(10, "a"))
 	run(model.Pipeline{Event: model.EventPull, PullRequest: "1", Ref: "refs/pull/1/head", Commit: "a", Branch: "main"}, model.StatusFailure)
-	assert.Equal(t, model.PullGroupReadyRed, fx.group(t))
+	waits(model.PullGroupReadyRed, "anna", 9)
 	main("bert", "m1", model.StatusFailure)
-	assert.Equal(t, model.PullGroupReadyRed, fx.group(t))
+	waits(model.PullGroupReadyRed, "anna", 9)
+	since := later()
 	main("carl", "m2", model.StatusFailure)
+	waits(model.PullGroupMainRed, "carl", since)
+	assert.Equal(t, model.PullRoleMainOwner, fx.pull(t, 1).MoverRole)
+	later()
+	main("carl", "m3", model.StatusFailure)
+	waits(model.PullGroupMainRed, "carl", since)
+	since = later()
+	main("dora", "m4", model.StatusFailure)
+	waits(model.PullGroupMainRed, "dora", since)
+	since = later()
+	green := main("dora", "m5", model.StatusSuccess)
+	waits(model.PullGroupReadyRed, "anna", since)
+
+	// deleted: it is broken again
+	since = later()
+	require.NoError(t, fx.store.DeletePipeline(green))
+	fx.Refold(fx.repo, green)
+	fx.judgeEnded(t.Context())
+	waits(model.PullGroupMainRed, "dora", since)
+
+	// pushed to, it is not for the owner of the branch any more
+	fx.hooked(openPR(20, "b"))
+	assert.Equal(t, model.PullGroupNoCI, fx.group(t))
+}
+
+// failingStore fails to write the pull requests with the numbers.
+type failingStore struct {
+	store.PullStore
+	fail  map[int64]bool
+	tried []int64
+}
+
+func (s *failingStore) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, string) bool) (was, is *model.Pull, err error) {
+	s.tried = append(s.tried, number)
+	if s.fail[number] {
+		return nil, nil, errors.New("locked")
+	}
+	return s.PullStore.PullApply(repo, number, read, change, settle)
+}
+
+// TestTurnFails: a pull request the store fails to write does not stop the
+// others of a repo, and they are judged again; the timer stops at it.
+func TestTurnFails(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	for number := range int64(3) {
+		require.NoError(t, savePull(fx.store, fx.repo, &model.Pull{Number: number + 1, State: model.PullOpen, Author: "anna", HeadSHA: "h"}))
+	}
+	st := &failingStore{PullStore: fx.store, fail: map[int64]bool{2: true}}
+	fx.writer.store = st
+	fx.mainEnded(fx.repo.ID)
+	fx.judgeEnded(t.Context())
+	groups := func() (groups []model.PullGroup) {
+		for number := range int64(3) {
+			groups = append(groups, fx.pull(t, number+1).Group)
+		}
+		return groups
+	}
+	assert.Equal(t, []model.PullGroup{model.PullGroupNoCI, "", model.PullGroupNoCI}, groups())
+	st.fail = nil
+	fx.judgeEnded(t.Context())
+	assert.Equal(t, []model.PullGroup{model.PullGroupNoCI, model.PullGroupNoCI, model.PullGroupNoCI}, groups())
+	st.tried = nil
+	fx.judgeEnded(t.Context())
+	assert.Empty(t, st.tried, "judged")
+
+	for number := range int64(3) {
+		row := fx.pull(t, number+1)
+		row.FlipAt = number + 1
+		require.NoError(t, savePull(fx.store, fx.repo, row))
+	}
+	st.fail = map[int64]bool{2: true}
+	fx.flip(t.Context())
+	assert.Equal(t, []int64{1, 2}, st.tried)
+	st.tried = nil
+	over, stop := context.WithCancelCause(t.Context())
+	stop(nil)
+	fx.flip(over)
+	assert.Empty(t, st.tried)
+}
+
+// TestReopened: one that is opened again waits since then, not since before it
+// was closed.
+func TestReopened(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	s := f.told(1, 1000)
+	s.Events = []forge_types.PullEvent{{Kind: forge_types.PullEventReview, At: fx.at.Unix(), Actor: user("bert"), State: model.PullReviewApproved}}
+	fx.read(t)
+	fx.ran(t, model.StatusSuccess)
+	fx.after(t, 0)
+	assert.Equal(t, model.PullGroupApprovedMerge, fx.group(t))
+	assert.Zero(t, fx.pull(t, 1).ReopenedAt)
+
+	opened := openPR(fx.at.Unix(), "h")
+	opened.Author = "anna"
+	closed := *opened
+	closed.State, closed.ClosedAt = model.PullClosed, fx.at.Unix()
+	fx.hooked(&closed)
+	assert.Empty(t, fx.group(t))
+	fx.at = fx.at.Add(20 * 24 * time.Hour)
+	opened.UpdatedAt = fx.at.Unix()
+	fx.hooked(opened)
 	row := fx.pull(t, 1)
-	assert.Equal(t, []any{model.PullGroupMainRed, model.PullRoleMainOwner, []string{"carl"}}, []any{row.Group, row.MoverRole, row.Movers})
-	main("dora", "m3", model.StatusFailure)
-	assert.Equal(t, []string{"dora"}, fx.pull(t, 1).Movers)
-	main("dora", "m4", model.StatusSuccess)
-	assert.Equal(t, model.PullGroupReadyRed, fx.group(t))
+	assert.Equal(t, []any{model.PullGroupApprovedMerge, fx.at.Unix()}, []any{row.Group, row.WaitingSince})
+	assert.Equal(t, fx.at.Unix()+14*day+1, row.FlipAt)
+}
+
+// TestTurnForgeUnknown: while it is not known which forge a repo is of, what it
+// was told to tell of reviews holds.
+func TestTurnForgeUnknown(t *testing.T) {
+	for _, tells := range []bool{true, false} {
+		var fx *fixture
+		if tells {
+			fx, _ = newReviewFixture(t)
+		} else {
+			fx, _ = newPagedFixture(t)
+		}
+		fx.hooked(openPR(10, "h"))
+		fx.ran(t, model.StatusSuccess)
+		row := fx.pull(t, 1)
+		want := ReviewsUnsupported
+		if tells {
+			want = ReviewsUnread
+		}
+		assert.Equal(t, want, row.Reviews)
+		fx.forgeOf = func(*model.Repo) (forge.Forge, error) { return nil, errors.New("no database") }
+		changed, err := fx.writer.Apply(fx.repo, 1, nil, unchanged)
+		require.NoError(t, err)
+		assert.False(t, changed)
+	}
+}
+
+// TestTurnOfBot: a bot has no move, also where the forge does not tell it is
+// one but by its name.
+func TestTurnOfBot(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	told := openPR(10, "h")
+	told.Author = "renovate[bot]"
+	fx.hooked(told)
+	fx.ran(t, model.StatusFailure)
+	row := fx.pull(t, 1)
+	assert.Equal(t, []any{model.PullGroupReadyRed, []string(nil), model.PullOrphanBotAuthor}, []any{row.Group, row.Movers, row.Orphan})
+}
+
+// TestTurnInProgress: it waits for its pipeline since that was made, also once
+// it starts.
+func TestTurnInProgress(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	fx.hooked(openPR(10, "h"))
+	p := &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventPull, PullRequest: "1", Commit: "h", Status: model.StatusPending}
+	require.NoError(t, fx.store.CreatePipeline(p))
+	observer := NewHeadObserver(fx.Reader)
+	observer.Observe(fx.repo, p)
+	row := fx.pull(t, 1)
+	assert.Equal(t, []any{model.PullGroupInProgress, p.Created}, []any{row.Group, row.WaitingSince})
+	p.Status, p.Started = model.StatusRunning, p.Created+30
+	require.NoError(t, fx.store.UpdatePipeline(p))
+	observer.Observe(fx.repo, p)
+	is := fx.pull(t, 1)
+	assert.Equal(t, model.StatusRunning, is.HeadStatus)
+	assert.Equal(t, p.Created, is.WaitingSince)
+	assert.False(t, shown(row, is), "the pipeline tells it")
 }
 
 // TestBlockedThenGreen: the forge is asked again whether a pull request may be

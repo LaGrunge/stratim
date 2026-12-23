@@ -706,6 +706,7 @@ export interface PullList {
   errors?: RepoError[];
   event_id?: number;
   items?: PullView[];
+  reviewers_silent_after_s?: number;
 }
 
 export interface PullReviewer {
@@ -748,6 +749,7 @@ export interface PullView {
   repo?: string;
   repo_id?: number;
   reviewers?: PullReviewer[];
+  reviews?: string;
   reviews_read_at?: string;
   reviews_stale?: boolean;
   since?: string;
