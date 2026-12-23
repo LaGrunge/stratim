@@ -24,6 +24,7 @@ import { kindOf } from '../../lib/model/kind';
 import { causeLink, pullLink, runLink } from '../../lib/links';
 import { BUCKET_META, type MoveTone } from '../../lib/model/moves';
 import { headLine, nextMove } from '../../lib/model/pulls';
+import { isReady, readyWhy } from '../../lib/model/ready';
 import { shortAge } from '../../lib/time';
 import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
@@ -305,6 +306,12 @@ function Move({
         </a>
       );
     default:
+      if (isReady(p))
+        return (
+          <span className="who ok rdy" title={readyWhy(p)} data-testid="ready">
+            {m.label}
+          </span>
+        );
       return (
         <span className={'who' + (p.bucket === 'running' ? ' run' : p.bucket === 'green' ? ' ok' : '')}>{m.label}</span>
       );

@@ -332,6 +332,9 @@
   .act .pr .who.ok {
     color: var(--ok-ink);
   }
+  .act .pr .who.rdy {
+    font-weight: 600;
+  }
   .act .pr .who.err {
     color: var(--fail-ink);
   }

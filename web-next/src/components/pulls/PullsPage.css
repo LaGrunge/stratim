@@ -287,6 +287,11 @@
     font-weight: 600;
     flex: none;
   }
+  .pulls .it .s .rdy {
+    color: var(--ok-ink);
+    font-weight: 600;
+    flex: none;
+  }
   .pulls .it .s .bad {
     color: var(--fail-ink);
     font-weight: 600;
