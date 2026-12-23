@@ -305,7 +305,7 @@ func (s *orderStore) PullsOpen(repoID int64) ([]*model.Pull, error) {
 func TestJudgeReadsSettingsFirst(t *testing.T) {
 	fx, _ := newReviewFixture(t)
 	order := &orderStore{Store: fx.store}
-	fx.Reader.store = order
+	fx.store = order
 	require.NoError(t, fx.refold(t.Context(), fx.repo))
 	assert.Equal(t, []string{"settings", "rows"}, order.read)
 }
