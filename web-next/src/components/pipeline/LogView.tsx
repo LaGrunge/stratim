@@ -36,7 +36,18 @@ import { useQueries } from '@tanstack/react-query';
 import { LOG_PAGE, q } from '../../lib/api/client';
 import type { LogLine } from '../../lib/api/types';
 import type { LineRange } from '../../lib/model/pipelineSearch';
-import { atEnd, isAtEnd, lineAt, moved, PAD, ROW, settle, type Log, type Place } from '../../lib/model/logScroll';
+import {
+  atEnd,
+  isAtEnd,
+  lineAt,
+  moved,
+  PAD,
+  ROW,
+  settle,
+  whole,
+  type Log,
+  type Place,
+} from '../../lib/model/logScroll';
 import { num } from '../../lib/model/words';
 import { useDrag } from '../../lib/drag';
 import { paint, type Matcher } from '../../lib/paint';
@@ -104,15 +115,22 @@ export function LogView({
   const spot = Math.round(height * (compact ? 0.25 : 0.4));
   /** What keeps its place as rows change their height and the window its size, till the user moves or picks a line. */
   const hold = useRef<number | 'end' | undefined>(follow ? 'end' : start - 1);
+  /** The line picked last: what comes with it, under the log or over it, does not hide it. */
+  const picked = useRef<number | undefined>(undefined);
   const held = (now: Place): Place =>
     hold.current === undefined
-      ? settle(now, log)
+      ? picked.current === undefined
+        ? settle(now, log)
+        : whole(settle(now, log), picked.current, log)
       : hold.current === 'end'
         ? atEnd(log)
         : settle({ line: hold.current, y: spot }, log);
   const [at, setAt] = useState<Place>(() => held({ line: 0, y: PAD }));
   const atRef = useRef(at);
   atRef.current = at;
+
+  const onDrag = useRef<(dx: number, dy: number) => void>(() => {});
+  const stopGlide = useDrag(boxRef, (dx, dy) => onDrag.current(dx, dy));
 
   useLayoutEffect(() => {
     const el = boxRef.current!;
@@ -127,10 +145,13 @@ export function LogView({
   }, []);
   // following: the tail stays in view as lines come
   useLayoutEffect(() => {
-    if (follow) hold.current = 'end';
+    if (follow) {
+      hold.current = 'end';
+      stopGlide();
+    }
     // turned off; a step that ended is left at its end, which its last lines come to
     else if (running && hold.current === 'end') hold.current = undefined;
-  }, [follow, running, lineCount]);
+  }, [follow, running, lineCount, stopGlide]);
   // the place again, once the real heights are known: before it is painted
   const flowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -151,9 +172,10 @@ export function LogView({
   });
 
   /** A move by the user: up, or anywhere but the end, stops following. */
-  const moveTo = useCallback(
+  const glideTo = useCallback(
     (to: Place, keep?: number | 'end') => {
       hold.current = keep;
+      picked.current = undefined;
       // moves come faster than they are drawn
       atRef.current = to;
       setAt(to);
@@ -161,10 +183,19 @@ export function LogView({
     },
     [follow, log, onFollow],
   );
+  /** By anything but the finger, whose glide it ends. */
+  const moveTo = useCallback(
+    (to: Place, keep?: number | 'end') => {
+      stopGlide();
+      glideTo(to, keep);
+    },
+    [stopGlide, glideTo],
+  );
   // the lines stay under the pointer: the next click is meant for one of them
   const pick = useCallback(
     (n: number, extend: boolean) => {
       if (hold.current !== 'end') hold.current = undefined;
+      picked.current = n - 1;
       onLine(n, extend);
     },
     [onLine],
@@ -193,8 +224,8 @@ export function LogView({
     aside.current = x;
     boxRef.current!.style.setProperty('--aside', `${-x}px`);
   };
-  useDrag(boxRef, (dx, dy) => {
-    if (dy) return moveBy(dy);
+  onDrag.current = (dx, dy) => {
+    if (dy) return glideTo(moved(atRef.current, dy, log));
     if (wrap) return;
     // as far as the longest line in view goes; one gone beyond that by its own length stays
     let most = 0;
@@ -204,7 +235,7 @@ export function LogView({
       most = Math.max(most, Math.ceil(text.getBoundingClientRect().width) - x.clientWidth);
     }
     goAside(Math.max(0, Math.min(Math.max(most, dx < 0 ? aside.current : 0), aside.current + dx)));
-  });
+  };
   useEffect(() => goAside(0), [wrap]);
 
   const onKey = (e: React.KeyboardEvent) => {

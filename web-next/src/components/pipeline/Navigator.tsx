@@ -119,9 +119,12 @@ export function Navigator({
   );
 
   useEffect(() => {
+    // a sheet keeps its keys to itself, and closes by Esc
+    const sheet = scrollRef.current?.closest('dialog');
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {
+        if (sheet) return;
         if (typing(e)) (e.target as HTMLElement).blur();
         else onClose();
         return;
@@ -144,8 +147,9 @@ export function Navigator({
         filterRef.current?.focus();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const from: Pick<Window, 'addEventListener' | 'removeEventListener'> = sheet ?? window;
+    from.addEventListener('keydown', onKey as EventListener);
+    return () => from.removeEventListener('keydown', onKey as EventListener);
   }, [rows, v, activate, onClose, cursorKey]);
 
   const items = v.getVirtualItems();
@@ -207,6 +211,8 @@ export function Navigator({
         className="tsc"
         ref={scrollRef}
         role="tree"
+        // in a sheet its keys are ready at once
+        data-first={narrow || undefined}
         aria-label="Workflows and their steps"
         tabIndex={0}
         aria-activedescendant={items.some((it) => it.index === cursor) ? 'tree-' + cursorKey : undefined}

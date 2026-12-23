@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { atEnd, isAtEnd, lineAt, moved, PAD, ROW, settle, type Log } from './logScroll';
+import { atEnd, isAtEnd, lineAt, moved, PAD, ROW, settle, whole, type Log } from './logScroll';
 
 const flat = (lines: number, height = 220): Log => ({ lines, height, high: () => ROW });
 /** Each fifth line takes ten rows, more than the window has. */
@@ -62,6 +62,19 @@ describe('the place in a log', () => {
       expect(atEnd(flat(lines))).toEqual({ line: 0, y: PAD });
       expect(moved({ line: 0, y: PAD }, 100, flat(lines))).toEqual({ line: 0, y: PAD });
     }
+  });
+
+  it('shows a line cut at the foot whole, and moves for no other', () => {
+    const log = flat(1000);
+    const at = settle({ line: 100, y: -4 }, log);
+    const foot = lineAt(at, log.height - 1, log);
+    const to = whole(at, foot, log);
+    expect(to.y + (foot - to.line + 1) * ROW).toBe(log.height);
+    expect(whole(to, foot, log)).toEqual(to);
+    for (const line of [99, 100, 105]) expect(whole(at, line, log)).toEqual(at);
+    // one higher than the window is shown from its top
+    const high: Log = { ...log, high: (i) => (i === 110 ? 5000 : ROW) };
+    expect(whole(settle({ line: 105, y: 0 }, high), 110, high)).toEqual({ line: 110, y: 0 });
   });
 
   it('of millions of lines does not go over them all', () => {

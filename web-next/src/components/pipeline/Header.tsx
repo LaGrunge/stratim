@@ -401,6 +401,12 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
 /** In place of the Cancel button: "Cancel pipeline? Yes / No"; Esc is No. */
 function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void; onNo: () => void }) {
   const noRef = useRef<HTMLButtonElement>(null);
+  // it takes the place of Cancel: the second tap of two on that is no answer
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 500);
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     noRef.current?.focus();
     const key = (e: KeyboardEvent) => {
@@ -423,7 +429,7 @@ function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void
           </span>
         )}
       </span>
-      <button className="btn sm danger" onClick={onYes} data-testid="cancel-yes">
+      <button className="btn sm danger" onClick={onYes} disabled={!ready} data-testid="cancel-yes">
         Yes, cancel
       </button>
       <button className="btn sm" ref={noRef} onClick={onNo}>

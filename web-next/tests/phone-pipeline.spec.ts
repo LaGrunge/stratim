@@ -155,6 +155,30 @@ test('the question before a cancel is in the bar, with who waits, and both answe
   }
 });
 
+test('two quick taps on Cancel ask, and cancel nothing', async ({ page }) => {
+  let sent = 0;
+  await page.route('**/cancel', (route) => {
+    sent++;
+    return route.abort();
+  });
+  for (const width of [430, 390, 320]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto(P4519);
+    const cancel = (await page.getByTestId('cancel').boundingBox())!;
+    await page.getByTestId('cancel').tap();
+    const yes = page.getByTestId('cancel-yes');
+    const { x, y, width: w, height: h } = (await yes.boundingBox())!;
+    // what of it lies where Cancel was
+    const at = Math.min(cancel.x + cancel.width, x + w) - 2;
+    await page.touchscreen.tap(at, y + h / 2);
+    await page.waitForTimeout(100);
+    expect([width, sent]).toEqual([width, 0]);
+    await expect(yes).toBeEnabled();
+  }
+  await page.getByTestId('cancel-yes').tap();
+  await expect.poll(() => sent).toBe(1);
+});
+
 test('long lines go on in the next row, unless told otherwise, and that is kept', async ({ page }) => {
   await openStep(page);
   const { wide, high, gap } = await rows(page);
@@ -250,6 +274,46 @@ test.describe('under a finger', () => {
     await expect(page).toHaveURL(/[?&]L=\d+$/);
   });
 
+  test('what leads elsewhere ends the glide: Cause, Follow', async ({ page }) => {
+    await openStep(page);
+    for (const wait of [60, 300]) {
+      await (await finger(page, line([200, 300], [200, 700], 5))).leave();
+      await page.waitForTimeout(wait);
+      await page.getByRole('button', { name: 'Cause', exact: true }).tap();
+      await page.waitForTimeout(1000);
+      await expect(hit(page)).toBeInViewport({ ratio: 1 });
+    }
+    await page.goto(`${P4519}?step=${stepOf(9119, 1, 35)}`);
+    const follow = page.getByTestId('follow');
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await (await finger(page, line([200, 300], [200, 700], 5))).leave();
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await follow.tap();
+    await page.waitForTimeout(1000);
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('of a window of any width moves the log', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await openStep(page);
+    const from = await topOf(page, CAUSE);
+    const { x, y } = (await log(page).boundingBox())!;
+    const f = await finger(page, line([x + 200, y + 100], [x + 200, y + 250]));
+    await expect.poll(async () => Math.abs((await topOf(page, CAUSE)) - from - 150)).toBeLessThanOrEqual(1);
+    await f.leave();
+  });
+
+  test('after a drag the first click of a mouse picks a line', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await openStep(page);
+    const { x, y } = (await log(page).boundingBox())!;
+    const f = await finger(page, line([x + 200, y + 100], [x + 200, y + 160]));
+    await page.waitForTimeout(150);
+    await f.leave();
+    await page.mouse.click(x + 30, y + 150);
+    await expect(page).toHaveURL(/[?&]L=\d+$/);
+  });
+
   test('sideways it shows the rest of the lines that do not wrap, as far as they go', async ({ page }) => {
     await openStep(page);
     await page.getByTestId('wrap').tap();
@@ -306,6 +370,18 @@ test('a tap picks a line, Extend and another tap a range; both have a link', asy
   await page.locator(`.ln[data-n="${CAUSE}"]`).tap();
   await page.getByRole('button', { name: 'Clear the selection' }).tap();
   await expect(page).not.toHaveURL(/L=/);
+});
+
+test('a line picked at the foot of the log stays in view, over the bar that comes with it', async ({ page }) => {
+  await openStep(page);
+  const { y, height } = (await log(page).boundingBox())!;
+  await page.touchscreen.tap(200, y + height - 4);
+  await expect(page.getByTestId('selection')).toBeVisible();
+  await expect(page.locator('.ln.sel')).toBeInViewport({ ratio: 1 });
+  const cut = await page
+    .locator('.ln.sel')
+    .evaluate((e) => e.getBoundingClientRect().bottom - e.closest('.log')!.getBoundingClientRect().bottom);
+  expect(cut).toBeLessThanOrEqual(0.5);
 });
 
 test('Cause, Errors and the search lead through the log', async ({ page }) => {
@@ -446,6 +522,37 @@ test('Back from a step is the pipeline, however many steps were looked at, and t
   await expect(page).toHaveURL(P4518);
 });
 
+test('Back is the pipeline, then up, for one who came by a link to a step and looked at others', async ({ page }) => {
+  await openStep(page);
+  for (const name of ['unit-tests', 'smoke']) {
+    await page.getByRole('button', { name: 'Steps', exact: true }).tap();
+    await steps(page).getByPlaceholder('Filter steps by name').fill(name);
+    await steps(page).locator('.ts', { hasText: name }).first().tap();
+    await expect(steps(page)).toHaveCount(0);
+    await expect(page.locator('.ph h1')).toContainText(name);
+  }
+  await page.getByRole('button', { name: 'Back to the pipeline' }).tap();
+  await expect(page).toHaveURL(P4518);
+  await page.getByRole('button', { name: 'Back', exact: true }).tap();
+  await expect(page).toHaveURL(/\/pull\/3312$/);
+});
+
+test('the choice to wrap is kept for the tab without a storage', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new Error('none');
+      },
+    }),
+  );
+  await openStep(page);
+  await page.getByTestId('wrap').tap();
+  await page.getByRole('button', { name: 'Steps', exact: true }).tap();
+  await steps(page).locator('.ts:not(.sel)').first().tap();
+  await expect(steps(page)).toHaveCount(0);
+  await expect(page.getByTestId('wrap')).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('the tests of a step: the name, the runs and the log of a test fit', async ({ page }) => {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 740 });
@@ -492,5 +599,50 @@ test.describe('on its side', () => {
     const before = (await log(page).boundingBox())!.height;
     await page.getByRole('button', { name: 'Show the log alone' }).tap();
     expect((await log(page).boundingBox())!.height).toBeGreaterThan(before + 40);
+  });
+});
+
+test.describe('a narrow window of a computer', () => {
+  test.use({ viewport: { width: 1000, height: 800 }, isMobile: false, hasTouch: false });
+
+  test('the text of the log is selected with the mouse', async ({ page }) => {
+    await openStep(page);
+    const { x, y } = (await hit(page).locator('.x').boundingBox())!;
+    await page.mouse.move(x + 4, y + 11);
+    await page.mouse.down();
+    await page.mouse.move(x + 200, y + 11, { steps: 4 });
+    await page.mouse.up();
+    expect((await page.evaluate(() => getSelection()!.toString())).length).toBeGreaterThan(10);
+  });
+
+  test('the keys of the tree work in its sheet', async ({ page }) => {
+    await openStep(page);
+    const tree = page.getByRole('button', { name: /bugfixes/ });
+    await tree.click();
+    await expect(steps(page).getByRole('tree')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('k');
+    await page.keyboard.press('k');
+    await page.keyboard.press('Enter');
+    await expect(steps(page)).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`step=${MTR - 1}$`));
+    // Esc closes the sheet, not the step
+    await tree.or(page.locator('button.ti')).first().click();
+    await expect(steps(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(steps(page)).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`step=${MTR - 1}$`));
+  });
+
+  test('the sheet of the steps does not come back with the width', async ({ page }) => {
+    await openStep(page);
+    await page.getByRole('button', { name: /bugfixes/ }).click();
+    await expect(steps(page)).toBeVisible();
+    await page.setViewportSize({ width: 1300, height: 800 });
+    await expect(page.getByRole('tree')).toBeVisible();
+    await expect(steps(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect(page.locator('button.ti')).toBeVisible();
+    await expect(steps(page)).toHaveCount(0);
   });
 });

@@ -14,7 +14,7 @@
 
 // A finger that drags what has no scrolling element (the log of a step), and
 // lets it glide on. The mouse is left alone: it has a wheel, and selects text.
-import { useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 /** Less than this is a tap. */
 const SLOP = 6;
@@ -24,10 +24,14 @@ const STILL = 0.03;
 /** The finger rested before it left: no glide. */
 const REST_MS = 60;
 
-/** Tells of the move of the content, in whole pixels, right and down for more than 0. */
-export function useDrag(ref: RefObject<HTMLElement | null>, onMove: (dx: number, dy: number) => void): void {
+/**
+ * Tells of the move of the content, in whole pixels, right and down for more
+ * than 0. Gives what stops a glide: for whoever moves the content otherwise.
+ */
+export function useDrag(ref: RefObject<HTMLElement | null>, onMove: (dx: number, dy: number) => void): () => void {
   const move = useRef(onMove);
   move.current = onMove;
+  const halt = useRef(() => {});
   useEffect(() => {
     const el = ref.current!;
     let id: number | undefined;
@@ -51,11 +55,18 @@ export function useDrag(ref: RefObject<HTMLElement | null>, onMove: (dx: number,
       frame = Math.abs(speed) > STILL ? requestAnimationFrame(glide(now)) : 0;
     };
 
-    const down = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || !e.isPrimary) return;
-      caught = frame !== 0;
+    const still = () => {
       cancelAnimationFrame(frame);
       frame = 0;
+    };
+    halt.current = still;
+
+    const down = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
+      // no click comes after a long drag: the next one, of a mouse, is not its end
+      caught = frame !== 0 && e.pointerType !== 'mouse';
+      still();
+      if (e.pointerType === 'mouse') return;
       [id, x, y, t, speed, part, way] = [e.pointerId, e.clientX, e.clientY, e.timeStamp, 0, 0, undefined];
     };
     const drag = (e: PointerEvent) => {
@@ -88,10 +99,16 @@ export function useDrag(ref: RefObject<HTMLElement | null>, onMove: (dx: number,
     el.addEventListener('pointermove', drag, on);
     el.addEventListener('pointerup', up, on);
     el.addEventListener('pointercancel', up, on);
+    // else the browser takes it for a glide of its own, and gives no click to the tap that comes in it
+    el.addEventListener('touchmove', (e) => e.touches.length === 1 && e.cancelable && e.preventDefault(), {
+      ...on,
+      passive: false,
+    });
     el.addEventListener('click', click, { ...on, capture: true });
     return () => {
       stop.abort();
-      cancelAnimationFrame(frame);
+      still();
     };
   }, [ref]);
+  return useCallback(() => halt.current(), []);
 }

@@ -249,14 +249,18 @@ export function StepPanel({
   );
 }
 
+/** Kept for the tab too, which may have no storage. */
+let wrapChosen = load('stratim.wrap');
+
 /** Whether long lines go on in the next row: on a phone they do until told otherwise. The choice is kept. */
 function useWrap(phone: boolean): [boolean, (on: boolean) => void] {
-  const [chosen, setChosen] = useState(() => load('stratim.wrap'));
+  const [chosen, setChosen] = useState(wrapChosen);
   return [
     chosen ? chosen === 'on' : phone,
     (on) => {
-      setChosen(on ? 'on' : 'off');
-      save('stratim.wrap', on ? 'on' : 'off');
+      wrapChosen = on ? 'on' : 'off';
+      setChosen(wrapChosen);
+      save('stratim.wrap', wrapChosen);
     },
   ];
 }

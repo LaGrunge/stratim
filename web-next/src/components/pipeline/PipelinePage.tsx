@@ -45,6 +45,8 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     /** of a step: where in the history the pipeline's page was that it was opened from */
     over?: number;
+    /** of a step opened from one that has no such page before it: where the first of them is */
+    first?: number;
   }
 }
 
@@ -144,6 +146,9 @@ function PipelineView({
   const phone = layout === 'phone';
   /** a narrow window: the tree is open, in a sheet */
   const [tree, setTree] = useState(false);
+  useEffect(() => {
+    if (layout === 'wide') setTree(false);
+  }, [layout]);
   const [warnings, setWarnings] = useState(false);
   const toggleWarnings = useCallback(() => setWarnings((w) => !w), []);
 
@@ -156,7 +161,11 @@ function PipelineView({
   const toStep = useCallback(
     (search: PipelineSearch) =>
       // it keeps where in the history the page without a step is
-      void navigate({ search, state: (s) => ({ over: inStep ? s.over : s.__TSR_index }) }),
+      void navigate({
+        search,
+        state: ({ over, first, __TSR_index: at }) =>
+          !inStep ? { over: at } : over === undefined ? { first: first ?? at } : { over },
+      }),
     [navigate, inStep],
   );
   const openStep = useCallback(
@@ -169,10 +178,18 @@ function PipelineView({
   );
   const openTests = useCallback((stepId: number) => toStep({ step: stepId, tab: 'tests' }), [toStep]);
   const close = useCallback(() => {
-    const { over, __TSR_index: at } = history.location.state;
+    const { over, first, __TSR_index: at } = history.location.state;
+    const toPage = () => void navigate({ search: {}, replace: phone });
     // a phone has Back on the page too: there it leads on, not into the step again
     if (phone && over !== undefined && at !== undefined) history.go(over - at);
-    else void navigate({ search: {}, replace: phone });
+    else if (phone && first !== undefined && at !== undefined && first < at) {
+      // the page takes the place of the first of the steps
+      const off = history.subscribe(() => {
+        off();
+        toPage();
+      });
+      history.go(first - at);
+    } else toPage();
   }, [navigate, history, phone]);
   const files = useOutputs(p);
   const openFiles = useCallback((stepId: number) => toStep({ step: stepId, tab: 'files' }), [toStep]);

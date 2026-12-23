@@ -60,6 +60,15 @@ export const moved = (at: Place, by: number, log: Log): Place => settle({ line: 
 /** With the last line at the bottom. */
 export const atEnd = (log: Log): Place => settle({ line: log.lines - 1, y: -log.high(log.lines - 1) }, log);
 
+/** With a line that is cut at the foot of the window whole: moved no more than that takes. */
+export function whole(at: Place, line: number, log: Log): Place {
+  if (line < at.line) return at;
+  let top = at.y;
+  for (let i = at.line; i < line; i++) top += log.high(i);
+  const cut = Math.min(top, top + log.high(line) - log.height);
+  return cut > 0 ? moved(at, cut, log) : at;
+}
+
 export const isAtEnd = (at: Place, log: Log): boolean => {
   const end = atEnd(log);
   return at.line === end.line ? at.y <= end.y : at.line > end.line;
