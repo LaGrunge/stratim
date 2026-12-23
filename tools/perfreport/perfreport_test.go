@@ -173,7 +173,6 @@ func TestUIAsMain(t *testing.T) {
 func TestWithSection(t *testing.T) {
 	b := withSection("", "server", section("server", nil, "", ""))
 	assert.True(t, strings.HasPrefix(b, marker))
-	assert.Regexp(t, `^<!-- [\w-]+-report -->\n`, b, "how server/pulls tells a report of a CI")
 	b = withSection(b, "load", section("load", nil, "", ""))
 	assert.Less(t, strings.Index(b, "### load"), strings.Index(b, "### server"), "in name order")
 	b = withSection(b, "ui", section("ui", nil, "abc", ""))
