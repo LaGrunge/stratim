@@ -407,9 +407,32 @@ test.describe('under a finger', () => {
     await (await finger(page, line([350, 500], [30, 500], 4))).leave();
     expect(await aside()).toBe(most);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await (await finger(page, line([30, 500], [380, 500], 4))).leave();
+    // back to whole lines and to cut ones again: from their start
     await page.getByTestId('wrap').tap();
-    expect(await aside()).toBeGreaterThan(-20);
+    await page.getByTestId('wrap').tap();
+    expect(await aside()).toBeCloseTo(0);
+  });
+
+  test('a second finger, and one the browser took away, move nothing', async ({ page }) => {
+    await openStep(page);
+    await expect(page.locator('.ln.wait')).toHaveCount(0);
+    const at = await topOf(page, CAUSE);
+    await log(page).evaluate((el) => {
+      // of no real finger, to be captured
+      el.setPointerCapture = () => {};
+      const tell = (type: string, pointerId: number, isPrimary: boolean, clientY: number) =>
+        el.dispatchEvent(
+          new PointerEvent(type, { pointerId, isPrimary, clientX: 200, clientY, pointerType: 'touch', bubbles: true }),
+        );
+      tell('pointerdown', 71, true, 500);
+      tell('pointerdown', 72, false, 400);
+      for (let y = 410; y < 500; y += 10) tell('pointermove', 72, false, y);
+      tell('pointerup', 72, false, 500);
+      tell('pointercancel', 71, true, 500);
+      for (let y = 510; y < 600; y += 10) tell('pointermove', 71, true, y);
+    });
+    await page.waitForTimeout(200);
+    expect(await topOf(page, CAUSE)).toBe(at);
   });
 
   test('a long log under a finger is quick with lines that wrap', async ({ page }) => {
@@ -465,7 +488,7 @@ test('a line picked at the foot of the log stays in view, over the bar that come
   expect(cut).toBeLessThanOrEqual(0.5);
 });
 
-test('Cause, Errors and the search lead through the log', async ({ page }) => {
+test('Cause and the search lead through the log', async ({ page }) => {
   await openStep(page);
   const map = (await page.getByTestId('minimap').boundingBox())!;
   await page.touchscreen.tap(map.x + 9, map.y + map.height / 2);
@@ -491,6 +514,44 @@ test('the search can be told to be a regex before a word is in it', async ({ pag
   await expect(page.getByTestId('regex-toggle')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('grep')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Steps', exact: true })).toBeHidden();
+});
+
+test('Errors lead from one line that looks like an error to the next', async ({ page }) => {
+  const at = async () => Number(/L=(\d+)$/.exec(page.url())?.[1]);
+  await page.goto(`${P4518}?step=${MTR}&L=2000000`);
+  await page.locator('.ln.sel').waitFor();
+  await page.getByTestId('errors').tap();
+  await expect.poll(at).toBeGreaterThan(2_000_000);
+  const first = await at();
+  await expect(page.locator(`.ln.sel[data-n="${first}"]`)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('log-note')).toContainText('error-like line');
+  await page.getByTestId('next-match').tap();
+  await expect.poll(at).toBeGreaterThan(first);
+});
+
+test('one who comes by a link to a line has the log, not the bar of the lines', async ({ page }) => {
+  await page.goto(`${P4518}?step=${MTR}&L=${CAUSE - 2}`);
+  await expect(page.locator('.ln.sel')).toBeInViewport();
+  await page.getByTestId('crash-files').waitFor();
+  await expect(page.getByTestId('selection')).toHaveCount(0);
+  await page.touchscreen.tap(150, (await page.locator('.ln.sel').boundingBox())!.y + 40);
+  await expect(page.getByTestId('selection')).toBeVisible();
+});
+
+test('the names of a matrix are told to their end', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const name = 'matrix 0 DISTRO=ubuntu24.04 ARCH=arm64 COMPILER=clang-18';
+  await page.route('**/api/v2/pipelines/9118', async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    p.workflows[0].name = name;
+    for (const s of p.workflows[0].steps) s.workflow = name;
+    await route.fulfill({ response: res, json: p });
+  });
+  await page.goto(P4518);
+  const nm = page.locator('.wf .nm').first();
+  await expect(nm).toHaveText(name);
+  expect(await nm.evaluate((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight])).toEqual([0, 0]);
 });
 
 test('Errors are gone through in one line of tools, and left by the same button', async ({ page }) => {
@@ -554,6 +615,9 @@ test('on its side: the search has room, and the text of a line picks it', async 
   const text = (await page.locator(`.ln[data-n="${CAUSE - 1}"] .x`).boundingBox())!;
   await page.touchscreen.tap(text.x + 60, text.y + 11);
   await expect(page).toHaveURL(new RegExp(`L=${CAUSE - 1}$`));
+  // the tree has the little height there is
+  await page.getByRole('button', { name: /bugfixes/ }).tap();
+  await expect(steps(page).getByRole('button', { name: /^Needs attention/ })).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('the keyboard covers nothing that is needed: the search stays over it, the log is lower', async ({ page }) => {
@@ -563,6 +627,12 @@ test('the keyboard covers nothing that is needed: the search stays over it, the 
     Object.defineProperty(VisualViewport.prototype, 'height', {
       get(this: VisualViewport) {
         return height ?? (real.get!.call(this) as number);
+      },
+    });
+    const scale = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'scale')!;
+    Object.defineProperty(VisualViewport.prototype, 'scale', {
+      get(this: VisualViewport) {
+        return (window as unknown as { __scale?: number }).__scale ?? (scale.get!.call(this) as number);
       },
     });
     (window as unknown as { __keyboard: (h?: number) => void }).__keyboard = (h) => {
@@ -582,6 +652,11 @@ test('the keyboard covers nothing that is needed: the search stays over it, the 
   await expect(hit(page)).toBeInViewport({ ratio: 1 });
   await keyboard();
   await expect.poll(async () => (await log(page).boundingBox())!.height).toBe(before);
+  // zoomed in with two fingers, what is seen is lower too, and no keyboard is there
+  await page.evaluate(() => ((window as unknown as { __scale: number }).__scale = 2));
+  await keyboard(422);
+  await page.waitForTimeout(100);
+  expect((await log(page).boundingBox())!.height).toBe(before);
 });
 
 /** Lines come to the logs, as many as told of the state of their step. */
@@ -675,7 +750,15 @@ test('Back from a step is the pipeline, however many steps were looked at, and t
   await expect(page).toHaveURL(P4518);
 });
 
-test('Back is the pipeline, then up, for one who came by a link to a step and looked at others', async ({ page }) => {
+test('Back is the pipeline, then up, for one who came by a link to a step', async ({ page }) => {
+  await openStep(page);
+  await page.getByRole('button', { name: 'Back to the pipeline' }).tap();
+  await expect(page).toHaveURL(P4518);
+  await page.getByRole('button', { name: 'Back', exact: true }).tap();
+  await expect(page).toHaveURL(/\/pull\/3312$/);
+});
+
+test('and for one who looked at others from there', async ({ page }) => {
   await openStep(page);
   for (const name of ['unit-tests', 'smoke']) {
     await page.getByRole('button', { name: 'Steps', exact: true }).tap();
