@@ -231,6 +231,11 @@ func TestJudgeLevels(t *testing.T) {
 	assert.Equal(t, 5, fx.judged(t), "the server, and the active repos")
 	assert.Equal(t, []model.PullGroup{asks, asks, "", free}, groups())
 
+	// one that was turned off since its job was queued stays as it was
+	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsRepo, ID: off.ID}))
+	assert.Equal(t, 1, fx.judged(t))
+	assert.Empty(t, groups()[2])
+
 	// in another organization it inherits from that; any write tells
 	inherits.OrgID = another.ID
 	require.NoError(t, fx.store.UpdateRepo(inherits))

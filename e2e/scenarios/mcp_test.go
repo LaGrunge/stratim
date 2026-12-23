@@ -197,16 +197,17 @@ func TestMCPFailedPR(t *testing.T) {
 		"status":    {nil, fmt.Sprintf("pipeline %d #%d", created.ID, created.Number), 0},
 		"pipelines": {[]string{"limit=2"}, repo.FullName + ", newest first:", 0},
 		// a red pipeline: exit 2
-		"wait":    {[]string{"pipeline=" + pid, "timeout_s=5"}, "END failure", 2},
-		"explain": {[]string{"step=" + sid}, "gtest", 0},
-		"tests":   {[]string{"pipeline=#" + pid}, "pipeline " + pid, 0},
-		"flakes":  {[]string{"days=14"}, repo.FullName + " · ", 0},
-		"pulls":   {[]string{"person=anna"}, repo.FullName + " · ", 0},
-		"log":     {[]string{"step=" + sid, "lines=3", "grep=FAILED"}, fmt.Sprintf("step %d failure", stepID), 0},
-		"restart": {[]string{"pipeline=" + pid, "failed_only=true", "reason=e2e"}, "restarted the failed workflows of pipeline", 0},
-		"cancel":  {nil, "canceled pipeline", 0},
-		"repos":   {[]string{"limit=5"}, repo.FullName, 0},
-		"health":  {nil, "objectives in the last", 0},
+		"wait":     {[]string{"pipeline=" + pid, "timeout_s=5"}, "END failure", 2},
+		"explain":  {[]string{"step=" + sid}, "gtest", 0},
+		"tests":    {[]string{"pipeline=#" + pid}, "pipeline " + pid, 0},
+		"flakes":   {[]string{"days=14"}, repo.FullName + " · ", 0},
+		"pulls":    {[]string{"person=anna"}, repo.FullName + " · ", 0},
+		"log":      {[]string{"step=" + sid, "lines=3", "grep=FAILED"}, fmt.Sprintf("step %d failure", stepID), 0},
+		"restart":  {[]string{"pipeline=" + pid, "failed_only=true", "reason=e2e"}, "restarted the failed workflows of pipeline", 0},
+		"cancel":   {nil, "canceled pipeline", 0},
+		"settings": {nil, "review_before_merge: required · the default", 0},
+		"repos":    {[]string{"limit=5"}, repo.FullName, 0},
+		"health":   {nil, "objectives in the last", 0},
 	}
 	restarted := ""
 	called := make([]string, 0, len(tools))
