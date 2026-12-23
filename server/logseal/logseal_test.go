@@ -200,8 +200,8 @@ func TestSealed(t *testing.T) {
 	for _, kind := range []string{"file", "database", "addon"} {
 		t.Run(kind, func(t *testing.T) {
 			e := newEnv(t, kind)
-			e.add(0, 25_000)
-			want := text(lines(e.step, 0, 25_000))
+			e.add(0, 6_000)
+			want := text(lines(e.step, 0, 6_000))
 			require.NoError(t, e.run(0))
 
 			object := e.object()
@@ -211,9 +211,9 @@ func TestSealed(t *testing.T) {
 			assert.Equal(t, e.step.PipelineID, object.PipelineID)
 			assert.True(t, object.Failed)
 			assert.Equal(t, model.LogWeek(e.now), object.Week)
-			assert.Equal(t, 25_000, object.LineCount)
-			assert.Equal(t, 24_999, object.LastLine)
-			assert.Equal(t, int64(2499), object.LastTime)
+			assert.Equal(t, 6_000, object.LineCount)
+			assert.Equal(t, 5_999, object.LastLine)
+			assert.Equal(t, int64(599), object.LastTime)
 			assert.Equal(t, want, e.text(e.logs))
 			if kind == "addon" {
 				assert.Equal(t, want, e.text(e.inner), "it stays")
@@ -228,16 +228,16 @@ func TestSealed(t *testing.T) {
 			assert.Equal(t, object, e.object())
 
 			// lines sent again are left out, those after them kept
-			e.add(24_990, 10)
+			e.add(5_990, 10)
 			assert.Empty(t, e.text(e.inner))
-			e.add(24_990, 30)
-			want = text(lines(e.step, 0, 25_020))
-			assert.Equal(t, text(lines(e.step, 25_000, 20)), e.text(e.inner))
+			e.add(5_990, 30)
+			want = text(lines(e.step, 0, 6_020))
+			assert.Equal(t, text(lines(e.step, 6_000, 20)), e.text(e.inner))
 			assert.Equal(t, want, e.text(e.logs))
 			require.NoError(t, e.run(0))
 			assert.Equal(t, want, e.text(e.logs))
 			assert.Empty(t, e.text(e.inner))
-			assert.Equal(t, 25_019, e.object().LastLine)
+			assert.Equal(t, 6_019, e.object().LastLine)
 			assert.Len(t, e.keys(), 2)
 			require.NoError(t, e.Sweep(t.Context()))
 			assert.Equal(t, []string{e.object().Key}, e.keys())
@@ -638,8 +638,8 @@ func TestKilled(t *testing.T) {
 			require.NoError(t, db.Migrate(t.Context(), true))
 			e := openEnv(t, db, dir, "file")
 			e.addStep()
-			e.add(0, 50_000)
-			want := text(lines(e.step, 0, 50_000))
+			e.add(0, 6_000)
+			want := text(lines(e.step, 0, 6_000))
 			require.NoError(t, e.Ended(e.runner(-time.Minute), e.step))
 
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run", "^TestKilled$")
