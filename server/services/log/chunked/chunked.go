@@ -40,6 +40,9 @@ import (
 // ErrLost is a log whose object is not where it was written.
 var ErrLost = errors.New("the log is not in the blob store any more")
 
+// errNewer stops a read of the wrapped store whose lines an object has by now.
+var errNewer = errors.New("the lines are in an object")
+
 // Objects tells which logs are objects, as store.LogObjectStore does.
 type Objects interface {
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
@@ -90,7 +93,8 @@ func (l *Store) LogStreamFrom(ctx context.Context, step *model.Step, from int, f
 // stream gives the lines of the object, if there is one, and then what rest
 // has after them. While it reads, an object may be sealed, and the lines it has
 // be deleted where rest reads them, or the object before it be deleted: so in
-// the end it looks whether there is another one, and goes on with that.
+// the end, and where rest leaves lines out, it looks whether there is another
+// one, and goes on with that.
 func (l *Store) stream(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error,
 	rest func(from int, fn func(*model.LogEntry) error) error,
 ) error {
@@ -102,6 +106,19 @@ func (l *Store) stream(ctx context.Context, step *model.Step, from int, fn func(
 	count := func(entry *model.LogEntry) error {
 		from = max(from, entry.Line+1)
 		return fn(entry)
+	}
+	var newer *model.LogObject
+	next := func(entry *model.LogEntry) error {
+		if entry.Line > from {
+			var err error
+			if newer, err = l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true); err != nil {
+				return err
+			}
+			if newer != nil && (object == nil || newer.ID != object.ID) && newer.LastLine >= from {
+				return errNewer
+			}
+		}
+		return count(entry)
 	}
 	for {
 		var lost error
@@ -115,21 +132,25 @@ func (l *Store) stream(ctx context.Context, step *model.Step, from int, fn func(
 			}
 		}
 		if lost == nil {
-			if err := rest(from, count); err != nil {
+			switch err := rest(from, next); {
+			case errors.Is(err, errNewer):
+				object = newer
+				continue
+			case err != nil:
 				return err
 			}
 		}
-		next, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
+		latest, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
 		if err != nil {
 			return err
 		}
-		if next == nil || object != nil && next.ID == object.ID {
+		if latest == nil || object != nil && latest.ID == object.ID {
 			return lost
 		}
-		if lost == nil && next.LastLine < from {
+		if lost == nil && latest.LastLine < from {
 			return nil
 		}
-		object = next
+		object = latest
 	}
 }
 
