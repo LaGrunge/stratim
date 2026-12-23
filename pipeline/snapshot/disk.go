@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"os"
 	"sync"
+
+	"github.com/rs/zerolog"
 )
 
 // minFree is what is left free of the disk: the builds of the agent may need
@@ -31,11 +33,21 @@ type Disk struct {
 	dir string
 	max int64
 
+	// refused is why no files are kept there, nil if they are.
+	refused error
+
 	mu   sync.Mutex
 	used int64
-	// free gives the free space of the disk, minFree what is left of it.
-	free    func(dir string) (int64, error)
+	// stat tells of the disk, minFree is what is left free of it.
+	stat    func(dir string) (DiskStat, error)
 	minFree int64
+}
+
+// DiskStat is what the system tells of a disk.
+type DiskStat struct {
+	Free, Total int64
+	// Memory tells that its files take memory.
+	Memory bool
 }
 
 // NewDisk takes at most maxBytes in dir, the system's directory for temporary
@@ -44,7 +56,39 @@ func NewDisk(dir string, maxBytes int64) *Disk {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	return &Disk{dir: dir, max: maxBytes, free: diskFree, minFree: minFree}
+	return &Disk{dir: dir, max: maxBytes, stat: diskStat, minFree: minFree}
+}
+
+// NoDisk keeps nothing, for the reason.
+func NoDisk(reason error) *Disk { return &Disk{refused: reason} }
+
+// defaultShare is the part of its disk a Disk takes at most by default.
+const defaultShare = 4
+
+// NewDefaultDisk is NewDisk with at most maxBytes, and no more than a quarter of
+// the disk.
+func NewDefaultDisk(dir string, maxBytes int64) *Disk {
+	d := NewDisk(dir, maxBytes)
+	if stat, err := d.stat(d.dir); err == nil {
+		d.max = min(d.max, stat.Total/defaultShare)
+	}
+	return d
+}
+
+// Log tells of the disk, and what may be wrong with it.
+func (d *Disk) Log(logger zerolog.Logger) {
+	stat, err := d.stat(d.dir)
+	if err != nil {
+		logger.Info().Str("dir", d.dir).Str("most", Bytes(d.max)).Msg("outputs: files wait here until they are sent")
+		return
+	}
+	logger.Info().Str("dir", d.dir).Str("most", Bytes(d.max)).Str("free", Bytes(stat.Free)).Msg("outputs: files wait here until they are sent")
+	if stat.Free < d.minFree {
+		logger.Warn().Str("dir", d.dir).Str("free", Bytes(stat.Free)).Msgf("outputs: none are kept while less than %s of the disk are free", Bytes(d.minFree))
+	}
+	if stat.Memory {
+		logger.Warn().Str("dir", d.dir).Msg("outputs: the directory is in memory, which the files take until they are sent")
+	}
 }
 
 // Check tells whether files can be written there.
@@ -93,9 +137,9 @@ func (d *Disk) give(n int64) {
 // left tells whether enough of the disk is free once n bytes are written. Where
 // that is not known it is.
 func (d *Disk) left(n int64) error {
-	free, err := d.free(d.dir)
-	if err == nil && free-n < d.minFree {
-		return fmt.Errorf("the disk of the agent has only %s left", Bytes(free))
+	stat, err := d.stat(d.dir)
+	if err == nil && stat.Free-n < d.minFree {
+		return fmt.Errorf("the disk of the agent has only %s left", Bytes(stat.Free))
 	}
 	return nil
 }

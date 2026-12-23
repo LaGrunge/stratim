@@ -48,9 +48,9 @@ func (o *told) add(what string) {
 // filesBackend tells how its steps are ended.
 type filesBackend struct {
 	types.Backend
-	files snapshot.Backend
-	told  *told
-	fail  error
+	files          snapshot.Backend
+	told           *told
+	fail, stopFail error
 }
 
 func newFilesBackend(o *told) *filesBackend {
@@ -61,7 +61,7 @@ func newFilesBackend(o *told) *filesBackend {
 
 func (b *filesBackend) StopStep(_ context.Context, step *types.Step, _ string) error {
 	b.told.add("stop " + step.Name)
-	return nil
+	return b.stopFail
 }
 
 func (b *filesBackend) Snapshot(ctx context.Context, step *types.Step, taskUUID string, req snapshot.Request) (snapshot.Snapshot, error) {
@@ -82,8 +82,11 @@ type slowKeeper struct {
 	time time.Duration
 }
 
-func (k slowKeeper) Keep(ctx context.Context, step *types.Step, succeeded bool) {
-	time.Sleep(k.time)
+func (k slowKeeper) Keep(ctx context.Context, step *types.Step, files snapshot.Backend, succeeded bool) {
+	select {
+	case <-time.After(k.time):
+	case <-ctx.Done():
+	}
 	outcome := "failed"
 	if succeeded {
 		outcome = "succeeded"
@@ -91,7 +94,14 @@ func (k slowKeeper) Keep(ctx context.Context, step *types.Step, succeeded bool) 
 	if ctx.Err() != nil {
 		outcome += ", too late"
 	}
+	if files == nil {
+		outcome += ", without files"
+	}
 	k.told.add("keep " + step.Name + " " + outcome)
+}
+
+func (k slowKeeper) Lost(step *types.Step, err error) {
+	k.told.add("lost " + step.Name + ": " + err.Error())
 }
 
 func withOutput(step *types.Step) {
@@ -125,7 +135,7 @@ func TestStepOutputs(t *testing.T) {
 		{Steps: []*types.Step{cmdStep("test", withOutput, fails)}},
 		{Steps: []*types.Step{cmdStep("never", withOutput)}},
 	}}, newFilesBackend(o), WithTracer(tellingTracer(t, o, finished)), WithLogger(newTestLogger(t)),
-		WithOutputs(slowKeeper{o, 1100 * time.Millisecond}))
+		WithOutputs(slowKeeper{o, 2100 * time.Millisecond}))
 
 	require.NoError(t, r.Run(t.Context()))
 	assert.Error(t, r.Err())
@@ -136,6 +146,7 @@ func TestStepOutputs(t *testing.T) {
 	}, o.what[:10])
 	assert.NotContains(t, o.what, "keep never succeeded")
 	assert.LessOrEqual(t, finished["test"], int64(1), "without the time its files took")
+	assert.GreaterOrEqual(t, finished["test"], int64(0), "its end is told")
 }
 
 // TestStepOutputsChangeNothing: a step does not fail for what follows its end.
@@ -172,4 +183,90 @@ func TestStepOutputsOfCanceled(t *testing.T) {
 			assert.Equal(t, []string{"stop build", "keep build failed", "destroy build"}, o.what)
 		})
 	}
+}
+
+// TestStepOutputsLost: of a step that ran and could not be ended it is told
+// that its files are lost, of one that did not start nothing.
+func TestStepOutputsLost(t *testing.T) {
+	t.Parallel()
+	o := new(told)
+	backend := newFilesBackend(o)
+	backend.stopFail = errors.New("the daemon is gone")
+	failsToStart := func(step *types.Step) { step.Environment[dummy.EnvKeyStepStartFail] = "true" }
+	failsToTail := func(step *types.Step) { step.Environment[dummy.EnvKeyStepTailFail] = "true" }
+	for name, tt := range map[string]struct {
+		step *types.Step
+		want []string
+	}{
+		"stop":  {cmdStep("a", withOutput), []string{"stop a", "lost a: the daemon is gone"}},
+		"start": {cmdStep("b", withOutput, failsToStart), nil},
+		"tail":  {cmdStep("c", withOutput, failsToTail), []string{"lost c: expected fail to read"}},
+	} {
+		o.what = nil
+		r := New(&types.Config{Stages: []*types.Stage{{Steps: []*types.Step{tt.step}}}},
+			backend, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)), WithOutputs(slowKeeper{told: o}))
+		_ = r.Run(t.Context())
+		assert.Error(t, r.Err(), name)
+		require.Len(t, o.what, len(tt.want), name)
+		for i, want := range tt.want {
+			assert.Contains(t, o.what[i], want, name)
+		}
+	}
+}
+
+// plainBackend gives no files.
+type plainBackend struct {
+	types.Backend
+	told *told
+}
+
+func (b plainBackend) DestroyStep(ctx context.Context, step *types.Step, taskUUID string) error {
+	b.told.add("destroy " + step.Name)
+	return b.Backend.DestroyStep(ctx, step, taskUUID)
+}
+
+func TestStepOutputsWithoutFiles(t *testing.T) {
+	t.Parallel()
+	o := new(told)
+	r := New(&types.Config{Stages: []*types.Stage{{Steps: []*types.Step{cmdStep("a", withOutput)}}}},
+		plainBackend{dummy.New(), o}, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)), WithOutputs(slowKeeper{told: o}))
+	require.NoError(t, r.Run(t.Context()))
+	assert.Equal(t, []string{"destroy a", "keep a succeeded, without files"}, o.what)
+}
+
+// TestFinalizersOutputs: the time the outputs of a finalizer take is not that
+// of the finalizers after it.
+func TestFinalizersOutputs(t *testing.T) {
+	t.Parallel()
+	o := new(told)
+	r := New(&types.Config{
+		FinalizeTimeout: time.Second,
+		Stages: []*types.Stage{
+			{Steps: []*types.Step{cmdStep("build")}},
+			{Finalizer: true, Steps: []*types.Step{cmdStep("first", withOutput)}},
+			{Finalizer: true, Steps: []*types.Step{cmdStep("second")}},
+		},
+	}, newFilesBackend(o), WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)),
+		WithOutputs(slowKeeper{o, 2 * time.Second}))
+	r.finalizeGrace = 200 * time.Millisecond
+	began := time.Now()
+	require.NoError(t, r.Run(t.Context()))
+	assert.NoError(t, r.Err())
+	assert.Contains(t, o.what, "destroy second", "it ran")
+	assert.GreaterOrEqual(t, r.FinalizeDeadline().Sub(began), 3200*time.Millisecond, "the lease is held as much longer")
+
+	r.keeping.past = time.Hour
+	assert.Equal(t, maxKeepingTime, r.keeping.total())
+}
+
+// TestStepOutputsKilled: a second cancel ends the taking of files.
+func TestStepOutputsKilled(t *testing.T) {
+	t.Parallel()
+	o := new(told)
+	kill, killed := context.WithCancelCause(t.Context())
+	time.AfterFunc(200*time.Millisecond, func() { killed(errors.New("canceled again")) })
+	r := New(&types.Config{Stages: []*types.Stage{{Steps: []*types.Step{cmdStep("a", withOutput)}}}}, newFilesBackend(o),
+		WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)), WithKillSignal(kill), WithOutputs(slowKeeper{o, time.Minute}))
+	require.NoError(t, r.Run(t.Context()))
+	assert.Equal(t, []string{"stop a", "keep a succeeded, too late", "destroy a"}, o.what)
 }

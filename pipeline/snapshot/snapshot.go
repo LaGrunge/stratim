@@ -21,7 +21,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 )
@@ -74,11 +77,11 @@ type Result struct {
 	Files  []*File
 	// Failed tells why it cannot be kept, "" if it can: it has no files then.
 	Failed string
-	// Links are how many symbolic links were left out, FirstLink one of them,
-	// and Others how many other things: pipes, sockets, and files whose name is
-	// no plain text.
-	Links, Others int
-	FirstLink     string
+	// Links are how many symbolic links were left out, and Others how many other
+	// things: pipes, sockets, and files whose name a server does not take. The
+	// first of each is told, as Text.
+	Links, Others         int
+	FirstLink, FirstOther string
 }
 
 // Size is that of all files.
@@ -98,14 +101,30 @@ type File struct {
 	Size   int64
 	SHA256 []byte
 
-	from   io.ReaderAt
-	offset int64
-	refs   int
+	from io.ReaderAt
+	*content
 }
 
 // Open reads the content, until the snapshot is closed. It may be opened more
 // than once at a time.
 func (f *File) Open() *io.SectionReader { return io.NewSectionReader(f.from, f.offset, f.Size) }
+
+// Text is text for a log or a message, whatever a name in it has: of one line,
+// and valid UTF-8.
+func Text(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
+}
+
+// CheckPath tells whether a server keeps a file with the path: a relative one,
+// split by slashes, without "." or "..", of text that can be shown.
+func CheckPath(p string) bool {
+	return utf8.ValidString(p) && !strings.ContainsFunc(p, unicode.IsControl) && !strings.Contains(p, `\`) && p != "." && fs.ValidPath(p)
+}
 
 // Bytes is a number of bytes for people to read.
 func Bytes(n int64) string {

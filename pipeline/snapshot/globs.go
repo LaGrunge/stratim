@@ -74,6 +74,28 @@ func covers(glob, path string) bool {
 	return doublestar.MatchUnvalidated(glob, path) || doublestar.MatchUnvalidated(glob+"/**", path)
 }
 
+// reach tells whether files in the directory may be wanted.
+func (g globs) reach(dir string) bool {
+	return !slices.ContainsFunc(g.out, func(glob string) bool { return covers(glob, dir) }) &&
+		slices.ContainsFunc(g.in, func(glob string) bool { return reaches(glob, dir) })
+}
+
+func reaches(glob, dir string) bool {
+	if dir == "." || strings.Contains(glob, "{") {
+		return true // braces may have slashes: not looked at more closely
+	}
+	parts := strings.Split(glob, "/")
+	for i, name := range strings.Split(dir, "/") {
+		if i == len(parts) || parts[i] == "**" {
+			return true
+		}
+		if !doublestar.MatchUnvalidated(parts[i], name) {
+			return false
+		}
+	}
+	return true
+}
+
 // roots are where the files of the output are looked for.
 func (g globs) roots() []Root {
 	roots := make([]Root, len(g.in))
