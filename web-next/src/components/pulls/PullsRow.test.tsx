@@ -393,7 +393,7 @@ describe('what a row opens into', () => {
       },
     );
     const t = text(html(now, { open: true, detail, lost: true }));
-    expect(t).toContain('these are as last read. it broke Try again');
+    expect(t).toContain('these are as last read. It broke. Try again');
     expect(t).toContain('Checks 1 failed · 1 running arm mtr 2:05 pkg running');
     expect(t).toMatch(/# ?6/);
   });

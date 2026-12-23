@@ -1,0 +1,133 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Main in a narrow window: the strip has a line of its own, the width of its row. */
+@layer phone {
+  .mn .hr .st a {
+    position: relative;
+  }
+  .mn .hr .st a::after {
+    content: '';
+    position: absolute;
+    inset: -12px -4px;
+  }
+  .mn .hr .strip {
+    touch-action: manipulation;
+  }
+  .mn .hr .sb {
+    width: calc((100% - 87px) / 30);
+  }
+  .mn .mn-r {
+    padding-top: 0;
+  }
+
+  @media (700px <= width < 1000px) {
+    .mn .hr {
+      grid-template-columns: 22px minmax(0, 1fr) 180px 150px;
+    }
+    .mn .hr .nw {
+      grid-area: 1 / 4;
+    }
+    .mn .hr .strip {
+      grid-area: 2 / 2 / auto / 5;
+    }
+    .mn .hr .cz {
+      grid-area: 3 / 2 / auto / 5;
+      min-width: 0;
+    }
+  }
+
+  @media (width < 700px) {
+    .mn .hr {
+      grid-template-columns: 22px 1fr auto;
+      gap: 6px 12px;
+      align-items: start;
+      padding: 14px;
+    }
+    .mn .hr > .g {
+      margin-top: 1px;
+    }
+    .mn .hr .nm {
+      grid-area: 1 / 2 / auto / 4;
+    }
+    .mn .hr .nm .s {
+      flex-wrap: wrap;
+    }
+    .mn .hr .st {
+      grid-area: 2 / 2;
+      min-width: auto;
+    }
+    .mn .hr .st small {
+      overflow-wrap: anywhere;
+    }
+    .mn .hr .nw {
+      grid-area: 2 / 3;
+      text-align: right;
+      white-space: normal;
+    }
+    /* the smallest: the newest run has a line of its own */
+    @media (width < 360px) {
+      .mn .hr .st {
+        grid-area: 2 / 2 / auto / -1;
+      }
+      .mn .hr .nw {
+        grid-area: 3 / 2 / auto / -1;
+        flex-flow: row wrap;
+        gap: 0 12px;
+      }
+    }
+    /* taller than its bars: all of it is what a finger aims at */
+    .mn .hr .strip {
+      grid-column: 1 / -1;
+      min-height: 48px;
+    }
+    .mn .hr .cz {
+      grid-column: 1 / -1;
+      min-width: 0;
+      flex-wrap: wrap;
+      gap: 0 8px;
+      white-space: normal;
+    }
+    .mn .hr .cz .path {
+      flex: 0 1 auto;
+      max-width: calc(100% - 80px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mn .hr .cz .why {
+      flex: 1 0 100%;
+      --lines: 3;
+    }
+    .mn .hr .cz .lg {
+      margin-left: 0;
+    }
+    .mn .mn-r .ns {
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      padding: 8px 14px;
+    }
+    .mn .sk .hr {
+      min-height: 150px;
+    }
+    .mn .sk .hr i {
+      grid-column: 2 / -1;
+    }
+    .mn .sk .hr > .o {
+      grid-column: 1;
+    }
+  }
+}

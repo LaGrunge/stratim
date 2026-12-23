@@ -13,10 +13,11 @@
 // limitations under the License.
 
 import { fileURLToPath } from 'node:url';
-import { builtParts } from './scripts/size-parts.ts';
+import { builtParts, builtSheets } from './scripts/size-parts.ts';
 
 const ASSETS = 'dist/assets';
-const parts = builtParts(fileURLToPath(new URL('dist', import.meta.url)));
+const dist = fileURLToPath(new URL('dist', import.meta.url));
+const parts = builtParts(dist);
 const names = (files) => files.map((f) => f.replace(/-[\w-]{8}\.\w+$/, '')).join(', ');
 /** Over it, the name says where the budget is, and what it is of. */
 const check = (kind, { chunk, budget }, files, limit) => ({
@@ -29,6 +30,12 @@ const check = (kind, { chunk, budget }, files, limit) => ({
 export default [
   ...parts.map((p) => check('JS', p, p.js, p.budget.js)),
   ...parts.filter((p) => p.css.length).map((p) => check('CSS', p, p.css, p.budget.css)),
+  ...builtSheets(dist).map(({ file, name, css }) => ({
+    name: `CSS in a narrow window: ${name} (gzip); NARROW_BUDGETS of scripts/size-parts.ts`,
+    path: `${ASSETS}/${file}`,
+    gzip: true,
+    limit: `${css} KB`,
+  })),
   {
     name: 'Fonts (woff2, latin subsets)',
     path: 'dist/fonts/*.woff2',

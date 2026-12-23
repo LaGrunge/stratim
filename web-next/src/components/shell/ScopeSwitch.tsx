@@ -18,6 +18,7 @@
 import { useState } from 'react';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
+import { Pop } from '../Sheet';
 import { usePopover } from '../../lib/hooks';
 import { setScope as chooseScope } from '../../lib/prefs';
 import { useScope } from '../../lib/scope';
@@ -80,7 +81,7 @@ export function ScopeSwitch() {
         </i>
       </button>
       {open && (
-        <div className="pop up" role="dialog" aria-label="Repositories in scope">
+        <Pop className="up" onClose={() => setOpen(false)} role="dialog" name="Repositories in scope">
           <div className="pop-h">Repositories in scope</div>
           <button
             type="button"
@@ -137,7 +138,7 @@ export function ScopeSwitch() {
               Add
             </button>
           </form>
-        </div>
+        </Pop>
       )}
     </div>
   );

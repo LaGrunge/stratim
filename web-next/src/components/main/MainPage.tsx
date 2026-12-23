@@ -23,6 +23,7 @@ import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
+import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
@@ -34,6 +35,8 @@ import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { Strip } from '../heads/Strip';
+import { Unread } from '../Unread';
+import narrow from './MainPhone.css?url';
 import './MainPage.css';
 
 const headKey = (h: HeadView) => `${h.repo}/${h.kind}/${h.name}`;
@@ -51,6 +54,7 @@ export function MainPage() {
   const repo = useChosenScope() ?? askedRepos();
   const headsQ = useQuery(q.heads(repo));
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+  const styled = useStyled(narrow);
   const live = useLive();
   const now = useClock(30_000);
   const navigate = useNavigate();
@@ -107,16 +111,16 @@ export function MainPage() {
       <div className="cols2 mn-cols">
         <div className="mn-l">
           <div className="sec-h">
-            <h2>
-              Default branches and crons <span className="c">{items.length}</span>
-            </h2>
+            <h2>Default branches and crons {headsQ.data && <span className="c">{items.length}</span>}</h2>
             <span className="hint">last 30 runs · height is duration · newest on the right</span>
           </div>
           {headsQ.isError && !hasData ? (
-            <div className="mn-empty">
-              <b>The branches could not be read.</b> {headsQ.error.message}
-            </div>
-          ) : !hasData ? (
+            <Unread
+              title="The branches could not be read."
+              error={headsQ.error}
+              onRetry={() => void headsQ.refetch()}
+            />
+          ) : !hasData || !styled ? (
             <Skeleton />
           ) : !items.length ? (
             <div className="mn-empty">No repositories in scope have a default branch with runs.</div>
@@ -236,7 +240,7 @@ function HeadRow({
           <span className="mono path">
             {cause.workflow} › {cause.name}
           </span>
-          <span className="why">
+          <span className="why ph-clamp">
             {cause.cause ? cause.cause.title : `exit ${cause.exit_code ?? '?'}, cause not known yet`}
           </span>
           {(h.failed_steps?.length ?? 0) > 1 && (

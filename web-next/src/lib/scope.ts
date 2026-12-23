@@ -28,6 +28,9 @@ export interface ScopeState {
   auto: boolean;
   /** the user's repositories, once read */
   mine: Repo[] | undefined;
+  /** why they could not be read */
+  error: Error | null;
+  retry: () => void;
 }
 
 /**
@@ -38,8 +41,14 @@ export interface ScopeState {
  */
 export function useScope({ auto = true, list = false }: { auto?: boolean; list?: boolean } = {}): ScopeState {
   const chosen = useChosenScope();
-  const { data } = useQuery({ ...q.repos(), enabled: (auto && chosen === null) || list, retry: false });
-  return { repos: chosen ?? autoScope(data), auto: chosen === null, mine: data?.items };
+  const { data, error, refetch } = useQuery({ ...q.repos(), enabled: (auto && chosen === null) || list, retry: false });
+  return {
+    repos: chosen ?? autoScope(data),
+    auto: chosen === null,
+    mine: data?.items,
+    error,
+    retry: () => void refetch(),
+  };
 }
 
 /** The repositories in scope for a route's loader: the user's are read first when none are chosen. */

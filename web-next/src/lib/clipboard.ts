@@ -28,7 +28,8 @@ export async function copyText(text: string): Promise<void> {
   ta.setAttribute('readonly', '');
   ta.style.position = 'fixed';
   ta.style.opacity = '0';
-  document.body.appendChild(ta);
+  // under an open sheet nothing can be selected
+  ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(ta);
   ta.select();
   const ok = document.execCommand('copy');
   ta.remove();

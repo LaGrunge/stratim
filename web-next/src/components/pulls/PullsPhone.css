@@ -1,0 +1,297 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Pull requests in a narrow window. On a phone a row is its person, and under the picture the state and what it is of. */
+@layer phone {
+  .pulls .tb {
+    height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+  .pulls .tabs {
+    height: 56px;
+  }
+  .pulls .tabs-l {
+    flex: 1;
+  }
+  .pulls .srt {
+    flex: none;
+  }
+  .pulls .tb:focus-visible {
+    outline-offset: -3px;
+  }
+  .pulls .srt .fl {
+    height: 44px;
+  }
+  .pulls .pop-i {
+    min-height: 48px;
+    font-size: 15px;
+  }
+  .pulls .it .xp {
+    width: 44px;
+    height: 44px;
+  }
+  /* it is cut off, and so would be an area for the finger over it: a border that is not seen is that */
+  .pulls .it .tt {
+    margin-block: -12px;
+    border-block: 12px solid transparent;
+  }
+  .pulls .ln {
+    height: 44px;
+  }
+  .pulls .cz .y {
+    margin-top: 6px;
+    line-height: 32px;
+  }
+  .pulls .rw {
+    grid-template-columns: 64px 18px 84px minmax(0, 1fr) 136px 114px 46px 44px;
+  }
+
+  @media (700px <= width < 1000px) {
+    .pulls .rw {
+      grid-template-columns: 64px 18px 84px minmax(0, 1fr) 46px 44px;
+    }
+    /* the branch and the checks, which the details have, give their room to the title */
+    .pulls .it :is(.br, .br + div),
+    .pulls .cols > :is(:nth-child(5), :nth-child(6)) {
+      display: none;
+    }
+    .pulls .it .s > span:not([class]) {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pulls .sk .t {
+      grid-column: 4 / -1;
+    }
+  }
+
+  @media (width < 700px) {
+    .pulls .filter-bar {
+      padding-bottom: 10px;
+    }
+    .pulls .filter-bar .pop-anchor {
+      flex: 1 1 0;
+    }
+    .pulls .filter-bar .pop-anchor .fl {
+      width: 100%;
+      padding: 0 8px 0 10px;
+      gap: 6px;
+      font-size: 13.5px;
+    }
+    .pulls .fl .ic:first-child {
+      display: none;
+    }
+    .pulls .filter-bar .fl .ic:last-child {
+      margin-left: auto;
+    }
+    /* room for the words instead */
+    @media (360px <= width < 380px) {
+      .pulls .filter-bar .fl .ic:last-child {
+        display: none;
+      }
+    }
+    .pulls .fb-only {
+      order: 8;
+      flex: 1 0 100%;
+    }
+    .pulls .sc {
+      padding-bottom: 20px;
+    }
+    .pulls .tabs {
+      padding: 0 2px 0 6px;
+    }
+    .pulls .tabs-l {
+      border-right: 1px solid var(--line);
+    }
+    .pulls .srt .fl {
+      gap: 6px;
+      padding: 0 8px;
+      font-size: 0;
+    }
+    .pulls .srt .fl b {
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .pulls .cols {
+      display: none;
+    }
+    /* no room for the names of the filters, nor for since when beside who */
+    @media (width < 360px) {
+      .pulls .filter-bar .fl .nm {
+        display: none;
+      }
+    }
+
+    .pulls .rw {
+      grid-template-columns: 36px minmax(3em, auto) auto 1fr auto 44px;
+      gap: 2px 10px;
+      padding: 10px 4px 12px 14px;
+    }
+    /* the picture, the name and since when are parts of the row itself */
+    .pulls .it .rw :is(.au, .wo, .un) {
+      display: contents;
+    }
+    .pulls .it .au .av {
+      grid-area: 1 / 1;
+    }
+    .pulls .it .rw > .au > .av {
+      width: 36px !important;
+      height: 36px !important;
+    }
+    .pulls .it .wo .nm {
+      display: block;
+      grid-area: 1 / 2;
+    }
+    .pulls .it .wo .ag {
+      display: block;
+      grid-area: 1 / 3;
+    }
+    @media (width < 360px) {
+      .pulls .it .wo .nm {
+        grid-area: 1 / 2 / auto / 5;
+        align-self: start;
+      }
+      .pulls .it .wo .ag {
+        grid-area: 1 / 2 / auto / 5;
+        align-self: end;
+      }
+    }
+    .pulls .it .rw > .id {
+      grid-area: 1 / 5;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .pulls .it .rw > .xp {
+      grid-area: 1 / 6;
+    }
+    .pulls .it .rw > .g {
+      grid-area: 2 / 1;
+      place-self: start center;
+      margin-top: 3px;
+    }
+    .pulls .it .m {
+      grid-area: 2 / 2 / auto / -1;
+      padding-right: 10px;
+    }
+    .pulls .it .br {
+      grid-area: 3 / 2 / auto / 6;
+      display: flex;
+      gap: 6px;
+      min-width: 0;
+      margin-top: 4px;
+      font-size: 13px;
+      color: var(--ink3);
+    }
+    .pulls .it .br .to {
+      flex: 0 1 auto;
+      min-width: 40%;
+      margin: 0;
+    }
+    /* as wide as they are many, up to the edge of the arrow */
+    .pulls .it .rv {
+      grid-area: 4 / 2 / auto / -1;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    /* the checks and the commit are in the details */
+    .pulls .it .rw > :is(.r, .br + div) {
+      display: none;
+    }
+    .pulls .it .a {
+      flex-wrap: wrap;
+      gap: 0 8px;
+      font-size: 15px;
+      line-height: 21px;
+      white-space: normal;
+    }
+    .pulls .it .s {
+      flex-wrap: wrap;
+      gap: 0 7px;
+      line-height: 20px;
+      white-space: normal;
+    }
+    .pulls .it .s .repo-n {
+      max-width: 100%;
+    }
+    .pulls .it .s .why {
+      flex: 1 0 100%;
+    }
+    .pulls .it .s .path {
+      max-width: 100%;
+      white-space: nowrap;
+    }
+    .pulls .it .s .repo-n ~ .pb {
+      display: block;
+    }
+
+    .pulls .xd,
+    .pulls .xd.two,
+    .pulls .xd:not(.two) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .pulls .xd > section,
+    .pulls .xd > section:first-child,
+    .pulls .xd:not(.two) > section:is(:first-child, :nth-child(2)) {
+      padding: 14px;
+      border: 0;
+      border-top: 1px solid var(--line);
+    }
+    .pulls .xd > section:first-child,
+    .pulls .xd:not(.two) > section:first-child {
+      border-top: 0;
+    }
+    .pulls .ln.rn {
+      grid-template-columns: 12px 46px minmax(0, 1fr) auto 28px;
+    }
+    .pulls .xf {
+      flex-wrap: wrap;
+      padding: 12px 14px;
+    }
+    .pulls .xf > span:first-child {
+      flex: 1 0 100%;
+    }
+    .pulls .xf .sp {
+      display: none;
+    }
+    .pulls .xf .btn {
+      flex: 1;
+    }
+    .pulls .note {
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding: 10px 14px;
+    }
+    .pulls .note > span {
+      flex: 1;
+    }
+    .pulls .none {
+      padding: 48px 16px;
+    }
+    .pulls .none .acts {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .pulls .sk .rw {
+      min-height: 150px;
+      align-content: start;
+      gap: 14px 10px;
+    }
+    .pulls .sk .t {
+      grid-area: 2 / 2 / auto / -1;
+    }
+  }
+}

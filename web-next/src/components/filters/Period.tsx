@@ -14,6 +14,7 @@
 
 // The filter of the reports by days: how many.
 import { Icon } from '../glyphs';
+import { Pop } from '../Sheet';
 import { Trigger } from './Trigger';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
@@ -34,7 +35,7 @@ export function Period({ days, onChange }: { days: number; onChange: (days: numb
         btnRef={button}
       />
       {open && (
-        <div className="pop" role="dialog" aria-label="Period">
+        <Pop onClose={() => setOpen(false)} role="dialog" name="Period">
           {PERIODS.map((d) => (
             <button
               key={d}
@@ -53,7 +54,7 @@ export function Period({ days, onChange }: { days: number; onChange: (days: numb
               {d === days && <Icon name="check" size={14} />}
             </button>
           ))}
-        </div>
+        </Pop>
       )}
     </div>
   );

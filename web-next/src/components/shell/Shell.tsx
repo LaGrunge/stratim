@@ -16,88 +16,23 @@
 // screens, the repositories in scope, the user and the theme) and the main
 // column.
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
-import { Icon, type IconName } from '../glyphs';
-import { useLiveState } from '../../lib/live/useLive';
+import { useRouterState } from '@tanstack/react-router';
+import { Icon } from '../glyphs';
+import { useLiveState, useLost } from '../../lib/live/useLive';
 import { useMe, useMyAvatar, typing } from '../../lib/hooks';
 import { APP_BASE, ROUTER_BASE } from '../../lib/base';
 import { useRailCounts } from './railCounts';
 import { ScopeSwitch } from './ScopeSwitch';
 import { ThemeMenu } from './ThemeMenu';
 import { Avatar } from '../avatar';
+import { Close, Sheet } from '../Sheet';
+import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
+import { COUNTED, currentScreen, IN_BAR, isBuilt, NAV, NavLink } from './nav';
+import { TabBar } from './TabBar';
 import './Shell.css';
 
 const JumpTo = lazy(() => import('./JumpTo'));
-
-export interface NavItem {
-  to: string;
-  label: string;
-  icon: IconName;
-}
-
-/** The screens, in the rail's order (UI-DECISIONS §1). Actions is the home page. */
-export const NAV: NavItem[] = [
-  { to: '/', label: 'Actions', icon: 'actions' },
-  { to: '/pulls', label: 'Pull requests', icon: 'pr' },
-  { to: '/main', label: 'Main', icon: 'main' },
-  { to: '/pipelines', label: 'Pipelines', icon: 'pipes' },
-  { to: '/flakes', label: 'Flakes', icon: 'flakes' },
-  { to: '/stats', label: 'Stats', icon: 'stats' },
-  { to: '/team', label: 'Team', icon: 'team' },
-];
-
-/** The screens built so far, by their own routes; the others through /$section. */
-const BUILT = ['/', '/pulls', '/main', '/pipelines', '/flakes', '/stats'] as const;
-export const isBuilt = (path: string): path is (typeof BUILT)[number] => (BUILT as readonly string[]).includes(path);
-
-/** A link to a screen. */
-export function NavLink({
-  item,
-  on,
-  children,
-  className,
-  onClick,
-  title,
-  'aria-label': name,
-}: {
-  item: NavItem;
-  on?: boolean;
-  children: ReactNode;
-  className?: string;
-  onClick?: () => void;
-  title?: string;
-  'aria-label'?: string;
-}) {
-  const cls = [className, on ? 'on' : ''].filter(Boolean).join(' ') || undefined;
-  const common = {
-    className: cls,
-    'aria-current': on ? ('page' as const) : undefined,
-    onClick,
-    title,
-    'aria-label': name,
-  };
-  const { to } = item;
-  if (isBuilt(to))
-    return (
-      <Link to={to} {...common}>
-        {children}
-      </Link>
-    );
-  return (
-    <Link to="/$section" params={{ section: item.to.slice(1) }} preload={false} {...common}>
-      {children}
-    </Link>
-  );
-}
-
-/** The screen a path belongs to: a pipeline to Pipelines, a pull request to Pull requests. */
-export function currentScreen(path: string, base: string): string {
-  const p = path.startsWith(base) ? '/' + path.slice(base.length).replace(/^\/+/, '') : path;
-  if (p.includes('/pull/')) return '/pulls';
-  if (p.startsWith('/r/')) return '/pipelines';
-  return '/' + (p.split('/').filter(Boolean)[0] ?? '');
-}
 
 export function Shell({ children }: { children: ReactNode }) {
   const live = useLiveState();
@@ -105,10 +40,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const avatar = useMyAvatar();
   const narrow = useRail() === 'narrow';
   const [jump, setJump] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const layout = useLayout();
+  const phone = layout === 'phone';
+  // turned on its side it has the rail: the menu does not come back by itself
+  if (menu && !phone) setMenu(false);
+  const lost = useLost() && phone;
   const path = useRouterState({ select: (s) => s.location.pathname });
   const current = currentScreen(path, ROUTER_BASE);
   const counts = useRailCounts();
-  const count: Record<string, number> = { '/': counts.moves, '/pulls': counts.open, '/main': counts.red };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -127,85 +67,112 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  return (
-    <div className="app">
-      <aside className="rail">
-        <div className="brand">
-          <img src={APP_BASE + 'logo.svg'} width={48} height={48} alt="" data-testid="logo" />
-          <span className="lbl">Stratim</span>
-          <span className={'live ' + live} title={'Event stream: ' + live} data-testid="live">
-            <i />
-            <span className="lbl">{live === 'live' ? 'live' : live === 'down' ? 'offline' : 'connecting'}</span>
-          </span>
-        </div>
-        <button
-          className="cmd"
-          type="button"
-          onClick={() => setJump(true)}
-          aria-keyshortcuts="Control+K /"
-          aria-label="Jump to…"
-          title={narrow ? 'Jump to… (Ctrl K)' : undefined}
-          data-testid="jump"
-        >
-          <Icon name="search" size={15} />
-          <span className="lbl">Jump to…</span>
-          <kbd className="lbl">Ctrl K</kbd>
-        </button>
-        <nav aria-label="Main">
-          {NAV.map((n) => (
+  // no entry leads to a screen that is not there yet; a phone has the first ones in its bar
+  const screens = layout === 'wide' ? NAV : NAV.slice(phone ? IN_BAR : 0).filter((n) => isBuilt(n.to));
+  const rail = (
+    <>
+      <div className="brand">
+        <img src={APP_BASE + 'logo.svg'} width={48} height={48} alt="" data-testid="logo" />
+        <span className="lbl">Stratim</span>
+        <span className={'live ' + live} title={'Event stream: ' + live} data-testid="live">
+          <i />
+          <span className="lbl">{lost || live === 'down' ? 'offline' : live}</span>
+        </span>
+        {phone && <Close onClick={() => setMenu(false)} />}
+      </div>
+      <button
+        className="cmd"
+        type="button"
+        onClick={() => {
+          setMenu(false);
+          setJump(true);
+        }}
+        aria-keyshortcuts="Control+K /"
+        aria-label="Jump to…"
+        title={narrow ? 'Jump to… (Ctrl K)' : undefined}
+        data-testid="jump"
+      >
+        <Icon name="search" size={15} />
+        <span className="lbl">Jump to…</span>
+        <kbd className="lbl">Ctrl K</kbd>
+      </button>
+      <nav aria-label="Main">
+        {screens.map((n) => {
+          const { of, tone, title } = COUNTED[n.to] ?? {};
+          const c = of && counts[of];
+          return (
             <NavLink
               key={n.to}
               item={n}
               on={n.to === current}
+              onClick={() => setMenu(false)}
               title={narrow ? n.label : undefined}
               // without its label a count alone would name it
-              aria-label={narrow ? [n.label, count[n.to] || ''].join(' ').trim() : undefined}
+              aria-label={narrow ? [n.label, c || ''].join(' ').trim() : undefined}
             >
               <Icon name={n.icon} />
               <span className="lbl">{n.label}</span>
-              {n.to === '/' && counts.moves > 0 && (
-                <span className="n mine" title="Moves that are yours: fix CI, rerun CI">
-                  {counts.moves}
-                </span>
-              )}
-              {n.to === '/pulls' && counts.open > 0 && (
-                <span className="n" title="Open pull requests, everybody's">
-                  {counts.open}
-                </span>
-              )}
-              {n.to === '/main' && counts.red > 0 && (
-                <span className="n alert" title="Default branches and crons that are red">
-                  <i />
-                  {counts.red}
+              {!!c && (
+                <span className={'n' + tone} title={title}>
+                  {of === 'red' && <i />}
+                  {c}
                 </span>
               )}
             </NavLink>
-          ))}
-        </nav>
-        <div className="bot">
-          <ScopeSwitch />
-          <div className="me">
-            <Avatar login={me} me={me} src={avatar} />
-            <span className="login lbl">{me ?? ''}</span>
-            <ThemeMenu />
-            <button
-              type="button"
-              className="btn sm icon quiet rail-toggle"
-              title={narrow ? 'Widen the rail' : 'Narrow the rail'}
-              aria-label={narrow ? 'Widen the rail' : 'Narrow the rail'}
-              aria-pressed={narrow}
-              onClick={() => setRail(narrow ? 'wide' : 'narrow')}
-              data-testid="rail-toggle"
-            >
-              <Icon name="collapse" />
-            </button>
-          </div>
+          );
+        })}
+      </nav>
+      <div className="bot">
+        <ScopeSwitch />
+        <div className="me">
+          <Avatar login={me} me={me} src={avatar} />
+          <span className="login lbl">{me ?? ''}</span>
+          <ThemeMenu />
+          <button
+            type="button"
+            className="btn sm icon quiet rail-toggle"
+            title={narrow ? 'Widen the rail' : 'Narrow the rail'}
+            aria-label={narrow ? 'Widen the rail' : 'Narrow the rail'}
+            aria-pressed={narrow}
+            onClick={() => setRail(narrow ? 'wide' : 'narrow')}
+            data-testid="rail-toggle"
+          >
+            <Icon name="collapse" />
+          </button>
         </div>
-      </aside>
-      <main className="page">{children}</main>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="app">
+      {!phone && <aside className="rail">{rail}</aside>}
+      <main className="page">
+        {lost && (
+          <p className="off" role="status">
+            <Icon name="x" size={14} />
+            <span>
+              <b>No connection.</b> The page may be out of date.
+            </span>
+          </p>
+        )}
+        {children}
+      </main>
+      {phone && <TabBar current={current} counts={counts} menu={menu} onMenu={() => setMenu(true)} />}
+      {menu && (
+        <Sheet className="rail" aria-label="Menu" onClose={() => setMenu(false)}>
+          {rail}
+        </Sheet>
+      )}
       {jump && (
         <Suspense fallback={null}>
-          <JumpTo onClose={() => setJump(false)} />
+          <JumpTo
+            onClose={() => {
+              setJump(false);
+              // Safari has given the focus of the menu it is opened from to nothing
+              if (phone) document.querySelector<HTMLElement>('.tabbar button')?.focus();
+            }}
+          />
         </Suspense>
       )}
     </div>

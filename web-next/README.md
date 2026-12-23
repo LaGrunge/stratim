@@ -221,8 +221,14 @@ The JS and the CSS have a budget for what every page loads, and one for each scr
 those it shares with other screens. They are in `scripts/size-parts.ts`; a new screen fails `pnpm size` until
 it has its own.
 
+What a phone or a tablet (up to 1179px) needs besides is in the `*Phone.css` files, in the layer `phone`: the frame's is
+loaded by `index.html`, a screen's by the loader of its route (`loadScreen`), both with a media query, so a wide window
+waits for neither. A narrow one waits for a screen's 0.4 s, then shows its title and a skeleton. They have budgets of
+their own there. The frame's file has no rule of a single screen; the build checks this, and the widths (`page-css.ts`).
+
 Both `size` and `test:budgets` build first, so they never measure a stale `dist/`. The first
-`pnpm test:budgets` needs `pnpm exec playwright install chromium`. Each test prints
+`pnpm test:budgets` needs `pnpm exec playwright install chromium firefox`: the steps of the history (`back.spec.ts`)
+run in both, and in CI the tests of a phone run in WebKit too. Each test prints
 `BUDGET <name> <value> (budget <limit>)`. The app sets the User Timing marks the tests read
 (`src/lib/perf.ts`) only in the build for them (`pnpm build:fixtures`, `VITE_PERF_MARKS=1`, base
 `/`, in `dist-fixtures/`); a normal build has none.
@@ -245,11 +251,16 @@ node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porc
 | `src/lib/live/apply.ts`  | applying events to a summary (pure)                                                 |
 | `src/lib/live/lists.ts`  | keeping the cached lists current from the events                                    |
 | `src/lib/model/`         | the pipeline page's model; the list's filters, sections, selection                  |
+| `src/lib/layout.ts`      | phone, tablet or wide, by the width; the CSS of narrow windows                      |
+| `src/lib/reason.ts`      | why a read failed, as a sentence                                                    |
+| `src/lib/sheets.ts`      | Back closes what is open over a page of a phone                                     |
 | `src/styles/global.css`  | the four themes as CSS variables, Tailwind layers, base and atoms                   |
 | `public/`                | the logo; Golos Text and Inconsolata (width 110), latin subsets, OFL                |
 | `fixtures/`              | the fixture server and its synthetic data (two repositories, a week)                |
 | `scripts/gen-types.ts`   | the generator of the API types                                                      |
-| `scripts/page-css.ts`    | the check of the build: the CSS of a screen begins with the screen's root class     |
+| `scripts/page-css.ts`    | the check of the build: a screen's CSS begins with its root class, the frame's not  |
 | `src/**/*.test.ts`       | the unit tests (Vitest)                                                             |
 | `tests/budgets.spec.ts`  | the budget tests (Playwright)                                                       |
+| `tests/back.spec.ts`     | the Back button of a phone with a sheet, Jump to or a filter open                   |
+| `tests/phone*.spec.ts`   | the frame and the lists on a phone and a tablet                                     |
 | `tests/styles.spec.ts`   | every screen looks the same whatever was open before it                             |

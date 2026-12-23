@@ -45,10 +45,12 @@ export function Trigger({
       aria-expanded={open}
       aria-haspopup="dialog"
       onClick={onClick}
+      // a small window has no room for its name
+      aria-label={`${label} ${shown}`}
       data-filter={label.toLowerCase()}
     >
       {glyph ? <Glyph kind="ok" size={12} /> : icon ? <Icon name={icon} size={15} /> : null}
-      {label} <b>{shown}</b>
+      <span className="nm">{label}</span> <b>{shown}</b>
       <Icon name="chev-d" size={12} />
     </button>
   );

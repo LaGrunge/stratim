@@ -27,6 +27,7 @@ import { MAX_LISTED_CHECKS, type PullItem } from '../../lib/model/pullList';
 import { type PullState } from '../../lib/model/pullsSearch';
 import { causeGroups, runWord, stopError, type HeadLine } from '../../lib/model/pulls';
 import { shortAge, shortAgo } from '../../lib/time';
+import { reasonOf } from '../../lib/reason';
 import { Glyph, Icon } from '../glyphs';
 
 const MAX_RUNS = 6;
@@ -54,7 +55,7 @@ export function PullDetails({ it, now }: { it: PullItem; now: number }) {
         repo={p.repo}
         d={detail.data}
         now={now}
-        error={detail.isError ? detail.error.message : undefined}
+        error={detail.isError ? reasonOf(detail.error) : undefined}
         retry={() => void detail.refetch()}
       />
       <div className="xf">

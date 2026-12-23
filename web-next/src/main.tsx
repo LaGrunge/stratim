@@ -24,6 +24,7 @@ import { createListLive } from './lib/live/lists';
 import { createRollupLive } from './lib/live/rollups';
 import { createLiveStream } from './lib/live/stream';
 import { mark } from './lib/perf';
+import { watchSheets } from './lib/sheets';
 
 // the app's code starts: the budget of a page painted from a snapshot is timed from here
 mark('app:start');
@@ -55,6 +56,8 @@ const live = createLiveStream({
   },
 });
 
+// it hears of a step in the history before the router, as it captures; older browsers go by the order alone
+watchSheets(() => router.history.location);
 const router = createAppRouter(queryClient, live);
 
 createRoot(document.getElementById('root')!).render(
