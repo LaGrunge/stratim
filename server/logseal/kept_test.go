@@ -180,8 +180,8 @@ func TestOtherJobsRun(t *testing.T) {
 	db := datastore.NewTestStore(t)
 	runner, err := jobs.New(db, jobs.Options{Poll: 10 * time.Millisecond})
 	require.NoError(t, err)
-	started := make(chan struct{}, 20)
-	s := New(&blockedStore{hookedStore{Store: db}, started}, nil, nil, Options{Enabled: true, Workers: 16})
+	started, release := make(chan struct{}, 20), make(chan struct{})
+	s := New(&blockedStore{hookedStore{Store: db}, started, release}, nil, nil, Options{Enabled: true, Workers: 16})
 	require.NoError(t, s.Register(runner, nil))
 	ran := make(chan struct{})
 	require.NoError(t, runner.Handle("other", func(context.Context, jobs.Job) error { close(ran); return nil }, jobs.KindOptions{}))
@@ -202,19 +202,20 @@ func TestOtherJobsRun(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Error("no worker is left")
 	}
+	close(release)
 	stop(nil)
 	<-done
 }
 
-// blockedStore holds whoever loads a step until the test ends.
+// blockedStore holds whoever loads a step until release is closed.
 type blockedStore struct {
 	hookedStore
-	started chan struct{}
+	started, release chan struct{}
 }
 
 func (s *blockedStore) StepLoad(int64, int64) (*model.Step, error) {
 	s.started <- struct{}{}
-	time.Sleep(time.Second)
+	<-s.release
 	return nil, context.Canceled
 }
 
