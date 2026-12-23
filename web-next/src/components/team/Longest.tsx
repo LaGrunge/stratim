@@ -19,8 +19,9 @@ import { Link } from '@tanstack/react-router';
 import { useMore } from '../../lib/focus';
 import { pullLink } from '../../lib/links';
 import type { LongWait } from '../../lib/model/team';
+import { idOf } from '../../lib/model/teamRows';
 import { RepoTag } from '../RepoTag';
-import { Age, idOf, Names, useKept } from './parts';
+import { Age, Names, useKept } from './parts';
 
 const WHO: Record<string, string> = {
   admin: 'an admin of the repository can approve it',

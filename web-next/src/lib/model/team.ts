@@ -23,33 +23,39 @@ import type { MoveTone } from './moves';
 export type Slot = 'review' | 'fix' | 'sort' | 'merge';
 const SLOTS: Slot[] = ['review', 'fix', 'sort', 'merge'];
 
-export interface Move {
+/**
+ * Something that waits for somebody: a review that is owed, the move of the
+ * pull request, whoever has it, or the answer its author owes who asked.
+ */
+export interface Stand {
   p: PullView;
+  of: 'review' | 'move' | 'answer';
+  since: string | undefined;
+}
+
+export interface Move extends Stand {
   slot: Slot;
   tone: MoveTone;
   /** Review again */
   verb: string;
   /** after a number: 2 to review */
   words: string;
-  since: string | undefined;
 }
 
-export interface Wait {
-  p: PullView;
+export interface Wait extends Stand {
   /**
    * person: on is who; admin: whoever may approve a run; ci: it runs; unread:
    * what it waits for is not known yet; nobody: nobody will move it; rest: it
    * waits for nothing that is known
    */
   kind: 'person' | 'admin' | 'ci' | 'unread' | 'nobody' | 'rest';
-  on: string;
+  on?: Person;
   /** what it waits for of them: re-review */
   what: string;
-  since: string | undefined;
 }
 
 export interface Person {
-  /** the login in lower case: a forge keeps the case of one, and takes any */
+  /** personKey */
   key: string;
   login: string;
   avatar: string | undefined;
@@ -59,7 +65,7 @@ export interface Person {
 }
 
 export interface Team {
-  /** who has an open pull request or a move, and the user: they first, the others by name */
+  /** who has an open pull request, a move or a wait, and the user: they first, the others by name */
   people: Person[];
   /** the others, by name */
   free: Person[];
@@ -77,7 +83,14 @@ export interface Team {
 /** How long a reviewer may be silent when the server does not tell. */
 export const SILENT_AFTER_S = 2 * 86_400;
 
-export const keyOf = (login: string) => login.toLowerCase();
+/**
+ * Who a login is of. A forge keeps the case of one, and takes any. The same
+ * login on two forges may be of two people: they are one here as long as the
+ * pull requests do not tell the forge of a login, and then nothing else is to
+ * leave it out.
+ */
+export const personKey = (login: string, forgeId?: number) =>
+  (forgeId === undefined ? '' : forgeId + ':') + login.toLowerCase();
 
 type Own = [tone: MoveTone, slot: Slot, verb: string, words: string, why: string];
 const RED: Own = ['bad', 'fix', 'Fix CI', 'to fix', 'CI failed'];
@@ -128,6 +141,7 @@ export const nobodyWhy = (p: PullView) => (p.orphan ? (NOBODY[p.orphan] ?? human
 export function moveOf(p: PullView): Move {
   const move = (tone: MoveTone, verb: string, slot: Slot = 'sort'): Move => ({
     p,
+    of: slot === 'review' ? 'review' : 'move',
     slot,
     tone,
     verb,
@@ -153,23 +167,25 @@ export function moveOf(p: PullView): Move {
 export const whyOf = (p: PullView): string =>
   p.mover_role === 'author' || p.mover_role === 'main_owner' ? ownOf(p)[4] : '';
 
-export const asleep = (p: PullView) => p.group === 'dormant';
-
-/** Whether a wait for it can be too long: nobody waits for a draft, nor for what is not to be merged. */
-const inEarnest = (p: PullView) => !p.draft && p.group !== 'dnm';
-
-/** Whether it waits too long since then, of the silence the server allows. */
-export function isLong(p: PullView, since: string | undefined, now: number, after = SILENT_AFTER_S): boolean {
-  return inEarnest(p) && !!since && now - Date.parse(since) > after * 1000;
-}
+/**
+ * Whether its author has been silent for weeks: told as its group, or beside
+ * it where CI has the first word.
+ */
+export const asleep = (p: PullView) => p.group === 'dormant' || !!p.also?.includes('dormant');
 
 /**
- * The same of a move. A reminder is not late, the review it is for is; and one
- * whose author has been silent for weeks waits for nobody.
+ * Whether it waits too long: longer than the silence the server allows. This
+ * alone tells so, wherever a wait is shown. Nobody waits for a draft, nor for
+ * what is not to be merged. A review that is owed is late whoever has the
+ * move; the move is not while it is nobody's or its author is asleep, nor is a
+ * reminder, but the review it is for; an answer is while it is the move.
  */
-export const isLate = (m: Move, now: number, after?: number) =>
-  (m.slot === 'review' || !['reviewers_silent', 'dormant'].includes(m.p.group ?? '')) &&
-  isLong(m.p, m.since, now, after);
+export function isLate({ p, of, since }: Stand, now: number, after = SILENT_AFTER_S): boolean {
+  if (p.draft || p.group === 'dnm' || !since || now - Date.parse(since) <= after * 1000) return false;
+  if (of === 'review') return true;
+  if (of === 'answer' && p.group !== 'awaiting_author') return false;
+  return !!p.mover_role && p.mover_role !== 'none' && p.group !== 'reviewers_silent' && !asleep(p);
+}
 
 const byTime = (a: { since: string | undefined }, b: { since: string | undefined }) =>
   (a.since ?? '~') < (b.since ?? '~') ? -1 : (a.since ?? '~') > (b.since ?? '~') ? 1 : 0;
@@ -182,7 +198,7 @@ export function teamOf(
 ): Team {
   const by = new Map<string, Person>();
   const person = (login: string, avatar?: string): Person => {
-    const key = keyOf(login);
+    const key = personKey(login);
     let p = by.get(key);
     if (!p) by.set(key, (p = { key, login, avatar, pulls: [], moves: [], waits: [] }));
     p.avatar ??= avatar || undefined;
@@ -202,8 +218,8 @@ export function teamOf(
     author?.pulls.push(p);
     if (p.author_bot) bots.push(p);
     else if (p.orphan) nobody.push(p);
-    const waits = (kind: Wait['kind'], on = '', what = '', since = p.waiting_since) =>
-      author?.waits.push({ p, kind, on, what, since });
+    const waits = (kind: Wait['kind'], what = '', on?: Person) =>
+      author?.waits.push({ p, of: 'move', kind, on, what, since: p.waiting_since });
 
     // the reviews that are owed, also while the move is another's
     for (const r of p.reviewers ?? []) {
@@ -211,17 +227,30 @@ export function teamOf(
       if (!r.task || !who) continue;
       const again = r.task === 're_review';
       const verb = again ? 'Review again' : 'Review';
-      who.moves.push({ p, slot: 'review', tone: 'acc', verb, words: 'to review', since: r.task_since });
-      waits('person', who.login, again ? 're-review' : 'review', r.task_since);
+      const review = { p, of: 'review' as const, since: r.task_since };
+      who.moves.push({ ...review, slot: 'review', tone: 'acc', verb, words: 'to review' });
+      author?.waits.push({ ...review, kind: 'person', on: who, what: again ? 're-review' : 'review' });
     }
 
-    if (p.mover_role === 'admin') waits('admin', '', 'to approve');
+    // who asked the author something waits for them, also while the move is another
+    for (const r of p.unanswered ?? [])
+      if (author && r.login)
+        person(r.login, r.avatar).waits.push({
+          p,
+          of: 'answer',
+          kind: 'person',
+          on: author,
+          what: 'answer',
+          since: r.since,
+        });
+
+    if (p.mover_role === 'admin') waits('admin', 'to approve');
     else if (p.mover_role !== 'reviewer')
       for (const login of p.movers ?? []) {
         const who = person(login);
         const [tone, slot, verb, words] = ownOf(p);
-        who.moves.push({ p, slot, tone, verb, words, since: p.waiting_since });
-        if (who !== author) waits('person', who.login, p.mover_role === 'main_owner' ? 'fix the base' : 'a move');
+        who.moves.push({ p, of: 'move', slot, tone, verb, words, since: p.waiting_since });
+        if (who !== author) waits('person', p.mover_role === 'main_owner' ? 'fix the base' : 'move', who);
       }
 
     if (!p.group || p.group === 'reviews_unread') waits('unread');
@@ -236,7 +265,7 @@ export function teamOf(
     p.waits.sort((a, b) => Number(a.kind !== 'person') - Number(b.kind !== 'person') || byTime(a, b));
   }
   all.sort((a, b) => Number(b === mine) - Number(a === mine) || byName(a, b));
-  const busy = (p: Person) => !!pulls.length && (p === mine || !!(p.pulls.length || p.moves.length));
+  const busy = (p: Person) => !!pulls.length && (p === mine || !!(p.pulls.length || p.moves.length || p.waits.length));
   return {
     people: all.filter(busy),
     free: all.filter((p) => !busy(p)),
@@ -253,30 +282,29 @@ export interface LongWait extends Move {
   who: string[] | 'admin' | 'bot' | 'nobody';
 }
 
-/** The pull requests that wait too long, the longest first; each once. */
-export function longWaits(pulls: readonly PullView[], now: number, after?: number): LongWait[] {
-  const out: LongWait[] = [];
-  for (const p of pulls) {
-    const owed = (p.reviewers ?? []).filter((r) => r.task && !r.team);
-    const reviews =
-      owed.length > 0 && (p.mover_role === 'reviewer' || ['reviewers_silent', 'dormant'].includes(p.group!));
-    if (!p.mover_role || p.mover_role === 'none' || (asleep(p) && !reviews)) continue;
-    const m = reviews ? { ...moveOf(p), tone: 'acc' as const, slot: 'review' as const, verb: 'Review' } : moveOf(p);
-    if (reviews) m.since = owed.map((r) => r.task_since).sort()[0];
-    if (!isLong(p, m.since, now, after)) continue;
-    const who = reviews
-      ? owed.map((r) => r.login)
-      : p.mover_role === 'admin'
-        ? 'admin'
-        : p.movers?.length
-          ? p.movers
-          : p.author_bot
-            ? 'bot'
-            : 'nobody';
-    out.push({ ...m, who });
-  }
-  return out.sort(byTime);
+/** What of a pull request waits too long, the longest: a review of it that is owed, or its move. */
+export function longWait(p: PullView, now: number, after?: number): LongWait | undefined {
+  const owed = (p.reviewers ?? []).filter((r) => r.task && !r.team);
+  const move = moveOf(p);
+  const all: Move[] = owed.map((r) => ({
+    ...move,
+    of: 'review',
+    slot: 'review',
+    tone: 'acc',
+    verb: 'Review',
+    since: r.task_since,
+  }));
+  if (move.of !== 'review' || !owed.length) all.push(move);
+  const m = all.filter((x) => isLate(x, now, after)).sort(byTime)[0];
+  if (!m) return undefined;
+  if (m.of === 'review' && owed.length) return { ...m, who: owed.map((r) => r.login) };
+  if (p.mover_role === 'admin') return { ...m, who: 'admin' };
+  return { ...m, who: p.movers?.length ? p.movers : p.author_bot ? 'bot' : 'nobody' };
 }
+
+/** The pull requests that wait too long, the longest first; each once. */
+export const longWaits = (pulls: readonly PullView[], now: number, after?: number): LongWait[] =>
+  pulls.flatMap((p) => longWait(p, now, after) ?? []).sort(byTime);
 
 /** The one to tell the age of: the oldest of those that are late, else the oldest. */
 export function oldest<T extends { since: string | undefined }>(all: readonly T[], late: (x: T) => boolean): T {
@@ -286,11 +314,12 @@ export function oldest<T extends { since: string | undefined }>(all: readonly T[
   });
 }
 
+/** Whether it is to repair the base branch, which is of everybody and no one's pull request. */
+export const isBase = (m: Move) => m.slot === 'fix' && m.p.mover_role === 'main_owner';
+
 /** How many things there are to do: a red base branch is one, however many pull requests wait for it. */
 export const countOf = (moves: readonly Move[]): number =>
-  new Set(
-    moves.map(({ p, slot }) => (slot === 'fix' && p.mover_role === 'main_owner' ? `${p.repo}:${p.target_branch}` : p)),
-  ).size;
+  new Set(moves.map((m) => (isBase(m) ? `${m.p.repo}:${m.p.target_branch}` : m.p))).size;
 
 /** 2 to review, 1 no reviewer; of several things: 3 to sort out */
 export function phrase(moves: readonly Move[]): string {
@@ -303,14 +332,14 @@ export interface WaitGroup {
   /** person:anna, ci */
   key: string;
   kind: Wait['kind'];
-  on: string;
+  on?: Person;
   waits: Wait[];
 }
 
 export function groupWaits(waits: readonly Wait[]): WaitGroup[] {
   const by = new Map<string, WaitGroup>();
   for (const w of waits) {
-    const key = w.kind === 'person' ? 'person:' + keyOf(w.on) : w.kind;
+    const key = w.on ? 'person:' + w.on.key : w.kind;
     const g = by.get(key);
     if (g) g.waits.push(w);
     else by.set(key, { key, kind: w.kind, on: w.on, waits: [w] });

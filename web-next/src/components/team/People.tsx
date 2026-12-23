@@ -18,9 +18,10 @@
 import { memo, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { nobodyWhy, type Person } from '../../lib/model/team';
+import { waitedFor } from '../../lib/model/teamRows';
 import { Icon } from '../glyphs';
 import { Details, PullsDetails } from './Details';
-import { BOTS, Dots, Face, Hole, Name, NOBODY, Token, tokensOf, WaitToken, type ViewProps } from './parts';
+import { BOTS, Dots, Face, Hole, Name, NOBODY, Token, WaitToken, type ViewProps } from './parts';
 
 /** From here on one number stands for the rest of them. */
 const SHOWN = 4;
@@ -159,7 +160,7 @@ function Left({ p, unread }: { p: Person; unread: boolean }) {
 }
 
 function Right({ p }: { p: Person }) {
-  const all = tokensOf(p);
+  const all = waitedFor(p);
   if (!all.length) return null;
   const more = (from: number) => all.length > from && <span className={'mo from' + from}>+{all.length - from}</span>;
   return (

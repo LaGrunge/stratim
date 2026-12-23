@@ -123,6 +123,8 @@ interface Made {
   revs?: { login: string; task?: 'review' | 're_review'; state?: string }[];
   cause?: [string, string];
   owner?: string;
+  /** beside its group */
+  also?: string[];
 }
 const review = (...logins: string[]) => logins.map((login) => ({ login, task: 'review' as const }));
 const said = (login: string, state = 'approved') => ({ login, state });
@@ -428,6 +430,18 @@ const EDGE: Made[] = [
     group: 'main_red',
     since: 7,
     owner: LONG2,
+    // who broke the base is asked for a review of it too
+    revs: review(LONG2, 'oskar-lind'),
+  },
+  {
+    repo: COL,
+    n: 5155,
+    title: 'Given up half way',
+    author: 'yuki-arai',
+    ci: RED,
+    group: 'ready_red',
+    since: 33 * D,
+    also: ['dormant'],
   },
   { repo: COL, n: 5154, title: 'An old thought', author: 'yuki-arai', ci: OK, group: 'dormant', since: 30 * D },
 ];
@@ -588,6 +602,7 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
   return {
     ...q,
     ...turn(q, p.group, at, p.owner),
+    also: p.also,
     unanswered:
       p.group === 'awaiting_author'
         ? p.revs?.map((r) => ({ login: r.login, avatar: picture(r.login), since: at }))

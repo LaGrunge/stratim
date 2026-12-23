@@ -15,7 +15,7 @@
 import { expect, it } from 'vitest';
 import type { PullView } from '../api/types';
 import { teamOf } from './team';
-import { ADMIN, crossings, rowsOf, threadsOf, untangle, waiting } from './waits';
+import { ADMIN, crossings, rowsOf, threadsOf, unasked, untangle, waiting } from './waits';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const ago = (h: number) => new Date(NOW - h * 3600_000).toISOString();
@@ -51,6 +51,32 @@ it('a thread is of two people, with all that waits between them', () => {
 it('who waits for what is not read yet is on the map without a thread', () => {
   const t = teamOf([{ ...pull(1, 'a', 1), group: 'reviews_unread', mover_role: 'none' }], undefined, undefined);
   expect(waiting(t.people, threadsOf(t.people, NOW))).toEqual(['a']);
+});
+
+it('who asked the author has a thread to them, and what an admin is to do is late as in a row', () => {
+  const asks = {
+    ...pull(1, 'a', 60),
+    group: 'awaiting_author',
+    mover_role: 'author',
+    movers: ['a'],
+    unanswered: [{ login: 'b', since: ago(60) }],
+  };
+  const run = { ...pull(2, 'c', 60), group: 'ci_blocked', mover_role: 'admin' };
+  const t = teamOf([asks, run], undefined, undefined);
+  const threads = threadsOf(t.people, NOW);
+  expect(threads.map((x) => [x.from.key, x.to, x.waits[0]!.what, x.long])).toEqual([
+    ['b', 'a', 'answer', true],
+    ['c', ADMIN, 'to approve', true],
+  ]);
+  expect(unasked(t.people, threads)).toEqual([]);
+});
+
+it('a move no other person waits for is one’s own, a reminder is not', () => {
+  const merge = { ...pull(1, 'a', 1), group: 'approved_merge', mover_role: 'author', movers: ['a'] };
+  const remind = { ...pull(2, 'b', 60, 'c'), group: 'reviewers_silent', mover_role: 'author', movers: ['b'] };
+  const t = teamOf([merge, remind], undefined, 'me');
+  // the user, with nothing at all, is there too
+  expect(unasked(t.people, threadsOf(t.people, NOW)).map((p) => p.key)).toEqual(['me', 'a']);
 });
 
 it('fewer threads cross than by name', () => {

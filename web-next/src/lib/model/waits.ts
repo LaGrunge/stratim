@@ -15,7 +15,7 @@
 // The map of who waits for whom: a thread from each person who waits to each
 // who can move it, and the places of both so that few threads cross. A place
 // tells who waits next to it and nothing else: it is no order of merit.
-import { groupWaits, isLong, oldest, type Person, type Wait } from './team';
+import { groupWaits, isLate, oldest, type Person, type Wait } from './team';
 
 /** The place of the admins of the repositories, who have no name. */
 export const ADMIN = '*admin';
@@ -33,9 +33,9 @@ export function threadsOf(people: readonly Person[], now: number, after?: number
   return people.flatMap((from) =>
     groupWaits(from.waits).flatMap((g) => {
       if (g.kind !== 'person' && g.kind !== 'admin') return [];
-      const late = (w: Wait) => isLong(w.p, w.since, now, after);
+      const late = (w: Wait) => isLate(w, now, after);
       const o = oldest(g.waits, late);
-      const to = g.kind === 'admin' ? ADMIN : g.key.slice('person:'.length);
+      const to = g.on?.key ?? ADMIN;
       return [{ from, to, waits: g.waits, since: o.since, long: late(o) }];
     }),
   );
@@ -46,6 +46,20 @@ export const waiting = (people: readonly Person[], threads: readonly Thread[]): 
   const from = new Set(threads.map((t) => t.from.key));
   return people.filter((p) => from.has(p.key) || p.waits.some((w) => w.kind === 'unread')).map((p) => p.key);
 };
+
+/**
+ * Whose moves no other person waits for, and who has nothing to do nor to wait
+ * for. A reminder is none: it says what the thread to the reviewer does.
+ */
+export function unasked(people: readonly Person[], threads: readonly Thread[]): Person[] {
+  const [from, to] = [new Set(threads.map((t) => t.from.key)), new Set(threads.map((t) => t.to))];
+  return people.filter(
+    (p) =>
+      !to.has(p.key) &&
+      (p.moves.some((m) => m.p.group !== 'reviewers_silent') ||
+        (!from.has(p.key) && !p.waits.some((w) => w.kind === 'unread'))),
+  );
+}
 
 type Ends = readonly { from: number; to: string }[];
 

@@ -14,7 +14,19 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PullView } from '../api/types';
-import { groupWaits, isLate, longWaits, moveOf, nobodyWhy, oldest, phrase, teamOf, waitsByPull, whyOf } from './team';
+import {
+  groupWaits,
+  isLate,
+  longWaits,
+  moveOf,
+  nobodyWhy,
+  oldest,
+  personKey,
+  phrase,
+  teamOf,
+  waitsByPull,
+  whyOf,
+} from './team';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const ago = (h: number) => new Date(NOW - h * 3600_000).toISOString().replace('.000', '');
@@ -62,7 +74,7 @@ describe('who has the move and who waits for whom', () => {
     expect(of(t, 'oskar').moves.map((m) => m.verb)).toEqual(['Review']);
     expect(of(t, 'tomasz').moves.map((m) => m.verb)).toEqual(['Review again']);
     expect(of(t, 'dagny').moves).toEqual([]);
-    expect(of(t, 'dagny').waits.map((w) => [w.kind, w.on, w.what])).toEqual([
+    expect(of(t, 'dagny').waits.map((w) => [w.kind, w.on?.login, w.what])).toEqual([
       ['person', 'oskar', 'review'],
       ['person', 'tomasz', 're-review'],
     ]);
@@ -71,7 +83,7 @@ describe('who has the move and who waits for whom', () => {
   it('a review is owed also while the move is the author’s', () => {
     const t = team([pull('dagny', 'reviewers_silent', 'author', { reviewers: [owes('oskar', 60)] })]);
     expect(phrase(of(t, 'dagny').moves)).toBe('1 to remind');
-    expect(of(t, 'dagny').waits.map((w) => w.on)).toEqual(['oskar']);
+    expect(of(t, 'dagny').waits.map((w) => w.on?.login)).toEqual(['oskar']);
     expect(phrase(of(t, 'oskar').moves)).toBe('1 to review');
   });
 
@@ -81,7 +93,7 @@ describe('who has the move and who waits for whom', () => {
     const t = team([red('dagny'), red('ines'), red('oskar')]);
     expect(phrase(of(t, 'oskar').moves)).toBe('1 to fix');
     expect(of(t, 'oskar').waits).toEqual([]);
-    expect(of(t, 'dagny').waits.map((w) => [w.on, w.what])).toEqual([['oskar', 'fix the base']]);
+    expect(of(t, 'dagny').waits.map((w) => [w.on?.login, w.what])).toEqual([['oskar', 'fix the base']]);
   });
 
   it('an admin has no name, a run nobody’s move, and what is not read is not nothing', () => {
@@ -150,12 +162,45 @@ describe('who has the move and who waits for whom', () => {
     expect(t.people.map((p) => p.login)).toEqual(['dagny', 'ines', 'kim', 'lea']);
     expect(whyOf(of(t, 'dagny').moves[0]!.p)).toBe('only a team was asked to review it');
     expect([of(t, 'ines').moves[0]!.verb, whyOf(of(t, 'ines').moves[0]!.p)]).toEqual(['Move it', 'needs label']);
-    expect(of(t, 'kim').waits[0]!.on).toBe('lea');
+    expect(of(t, 'kim').waits[0]!.on?.login).toBe('lea');
   });
 
   it('a head without a run is run, one whose run was stopped is run again', () => {
     expect(moveOf(pull('a', 'no_ci', 'author')).verb).toBe('Run CI');
     expect(moveOf(pull('a', 'draft_no_ci', 'author', { head: {} as never })).verb).toBe('Rerun CI');
+  });
+});
+
+describe('who waits for an answer', () => {
+  const asked = (group: string, extra: Partial<PullView> = {}) =>
+    pull('dagny', group, 'author', {
+      waiting_since: ago(60),
+      unanswered: [
+        { login: 'oskar', since: ago(60) },
+        { login: 'ines', since: ago(3) },
+      ],
+      ...extra,
+    });
+
+  it('each who asked waits for the author, since they did', () => {
+    const t = team([asked('awaiting_author')]);
+    const [oskar, ines] = [of(t, 'oskar').waits, of(t, 'ines').waits];
+    expect(oskar.map((w) => [w.kind, w.on?.login, w.what, w.since])).toEqual([['person', 'dagny', 'answer', ago(60)]]);
+    expect(phrase(of(t, 'dagny').moves)).toBe('1 to answer');
+    expect([isLate(oskar[0]!, NOW), isLate(ines[0]!, NOW)]).toEqual([true, false]);
+    // who only asked is not free
+    expect(t.free).toEqual([]);
+  });
+
+  it('also while the author has another thing to do first: then the wait is not marked', () => {
+    const t = team([asked('ready_red', { waiting_since: ago(1) })]);
+    expect(phrase(of(t, 'dagny').moves)).toBe('1 to fix');
+    expect(of(t, 'oskar').waits.map((w) => isLate(w, NOW))).toEqual([false]);
+    expect(longWaits([asked('ready_red', { waiting_since: ago(1) })], NOW)).toEqual([]);
+  });
+
+  it('a bot is waited for by nobody', () => {
+    expect(of(team([asked('awaiting_author', { author_bot: true })]), 'oskar')).toBeUndefined();
   });
 });
 
@@ -191,6 +236,42 @@ describe('what waits too long', () => {
     expect(long(pull('a', 'dormant', 'author', { ...old, reviewers: [owes('b', 900)] }))).toHaveLength(1);
   });
 
+  it('nor what its author left, where CI has the first word: that is told beside the group', () => {
+    const left = { waiting_since: ago(800), also: ['dormant'] };
+    for (const group of ['ready_red', 'no_ci', 'ci_blocked', 'main_red']) {
+      const p = pull('a', group, group === 'ci_blocked' ? 'admin' : 'author', left);
+      expect(long(p), group).toEqual([]);
+      expect(isLate(moveOf(p), NOW), group).toBe(false);
+    }
+    expect(long(pull('a', 'ready_red', 'author', { ...left, also: ['open_threads'] }))).toHaveLength(1);
+  });
+
+  // the row, the thread and the list of the longest all ask the same
+  it.each(['in_progress:none', 'approved_merge:author', 'awaiting_author:author', 'main_red:main_owner'])(
+    'a review that is owed is late whoever has the move: %s',
+    (of) => {
+      const [group, role] = of.split(':') as [string, string];
+      const p = pull('dagny', group, role, { reviewers: [owes('oskar', 144)], waiting_since: ago(1) });
+      expect(long(p)).toEqual([['Review', ['oskar'], ago(144)]]);
+      const t = team([p]);
+      expect(t.people.find((x) => x.login === 'oskar')!.moves.some((m) => isLate(m, NOW))).toBe(true);
+      expect(t.people.find((x) => x.login === 'dagny')!.waits.some((w) => isLate(w, NOW))).toBe(true);
+    },
+  );
+
+  it('of a review and a move that are both late the one that waits longer', () => {
+    const merge = (review: number) =>
+      pull('dagny', 'approved_merge', 'author', { reviewers: [owes('oskar', review)], waiting_since: ago(100) });
+    expect(long(merge(60))).toEqual([['Merge', ['dagny'], ago(100)]]);
+    expect(long(merge(144))).toEqual([['Review', ['oskar'], ago(144)]]);
+  });
+
+  it('nothing is late while nobody has the move', () => {
+    const p = pull('b[bot]', 'ci_only', 'none', { waiting_since: ago(120), author_bot: true });
+    expect(long(p)).toEqual([]);
+    expect(isLate(moveOf(p), NOW)).toBe(false);
+  });
+
   it('the age told is of the oldest that is late, else of the oldest', () => {
     const [a, b, c] = [{ since: ago(90) }, { since: ago(50) }, { since: undefined }];
     expect(oldest([c, b, a], () => false)).toBe(a);
@@ -211,4 +292,10 @@ it('phrases: by what there is to do, several things in one', () => {
 it('one pull request that waits for two is one line', () => {
   const t = team([review('a', ['b', 1], ['c', 2]), review('a', ['b', 3])]);
   expect(waitsByPull(of(t, 'a').waits).map((w) => w.length)).toEqual([1, 2]);
+});
+
+it('a login is one person in any case; on another forge it may be another', () => {
+  expect(personKey('Dagny')).toBe(personKey('DAGNY'));
+  expect(personKey('Dagny', 1)).toBe(personKey('dagny', 1));
+  expect(personKey('dagny', 1)).not.toBe(personKey('dagny', 2));
 });

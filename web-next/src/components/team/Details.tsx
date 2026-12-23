@@ -15,15 +15,16 @@
 // What a person opens into: the pull requests that are theirs to move, and
 // those of theirs that wait for others, each with why.
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { pullLink } from '../../lib/links';
 import { firstCause } from '../../lib/model/firstCause';
-import { keyOf, moveOf, nobodyWhy, whyOf, type Move, type Person, type Wait } from '../../lib/model/team';
+import { nobodyWhy, oldest, personKey, whyOf, type Move, type Person, type Wait } from '../../lib/model/team';
+import { linesOf, MANY, tasksOf } from '../../lib/model/teamRows';
 import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
-import { Age, BOTS, linesOf, MANY, Names, useLate, useTold, type ViewProps } from './parts';
+import { Age, BOTS, Names, useLate, useTold, type ViewProps } from './parts';
 
 function Line({
   id,
@@ -88,7 +89,7 @@ const owing = (p: PullView) => (p.reviewers ?? []).filter((r) => r.task && !r.te
 function OfMove({ m, who }: { m: Move; who: Person }) {
   const { p } = m;
   if (m.slot === 'review') {
-    const others = owing(p).filter((l) => keyOf(l) !== who.key);
+    const others = owing(p).filter((l) => personKey(l) !== who.key);
     return (
       <>
         {p.author_bot || !p.author ? (
@@ -129,20 +130,14 @@ function OfMove({ m, who }: { m: Move; who: Person }) {
 
 function OfWaits({ waits }: { waits: Wait[] }) {
   const { p, kind } = waits[0]!;
-  const people = waits.filter((w) => w.kind === 'person');
-  if (people.length)
-    return (
-      <>
-        <Names logins={people.map((w) => w.on)} />
-        {why(
-          people.every((w) => w.what.endsWith('review'))
-            ? people.some((w) => w.what !== 'review')
-              ? 'to review again'
-              : 'to review'
-            : 'to ' + people[0]!.what,
-        )}
-      </>
-    );
+  const tasks = tasksOf(waits);
+  if (tasks.length)
+    return tasks.map(({ to, who }) => (
+      <Fragment key={to}>
+        <Names logins={who.map((x) => x.login)} />
+        {why(to)}
+      </Fragment>
+    ));
   if (kind === 'ci')
     return p.bucket === 'running' ? (
       <>
@@ -174,7 +169,7 @@ function Rest({ of, whole, onWhole }: { of: number } & Omit<Shown, 'sel'>) {
 export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread: boolean } & Shown) {
   const { me } = useTold();
   const late = useLate();
-  const mine = !!me && p.key === keyOf(me);
+  const mine = !!me && p.key === personKey(me);
   const [moves, waits] = linesOf(p);
   const most = whole ? undefined : MANY;
   return (
@@ -182,26 +177,22 @@ export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread:
       <section>
         <h3>{mine ? 'Your move' : 'Their move'}</h3>
         {moves!.slice(0, most).map(({ key, m }) => (
-          <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={<Age since={m!.since} long={late.move(m!)} />}>
+          <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={<Age since={m!.since} long={late.is(m!)} />}>
             <OfMove m={m!} who={p} />
           </Line>
         ))}
         <Rest of={moves!.length} whole={whole} onWhole={onWhole} />
         {!moves!.length && (
-          <p className="q">
-            {unread
-              ? 'Nothing that is known: the reviews are not read yet.'
-              : `Nothing: nobody waits for ${mine ? 'you' : p.login}.`}
-          </p>
+          <p className="q">{unread ? 'Nothing that is known: the reviews are not read yet.' : 'Nothing right now.'}</p>
         )}
       </section>
       <section>
         <h3>{mine ? 'You wait for' : 'They wait for'}</h3>
         {waits!.slice(0, most).map(({ key, ws }) => {
-          const w = ws!.find(late.wait) ?? ws![0]!;
+          const w = oldest(ws!, late.is);
           const known = w.kind !== 'unread' && w.kind !== 'rest';
           return (
-            <Line key={key} id={key} sel={sel} p={w.p} age={known && <Age since={w.since} long={late.wait(w)} />}>
+            <Line key={key} id={key} sel={sel} p={w.p} age={known && <Age since={w.since} long={late.is(w)} />}>
               <OfWaits waits={ws!} />
             </Line>
           );
@@ -230,10 +221,10 @@ export function PullsDetails({ of, pulls, sel, whole, onWhole }: { of: string; p
         {linesOf(of, pulls)[0]!
           .slice(0, whole ? undefined : MANY)
           .map(({ key, p }) => {
-            const m = moveOf(p);
+            const { m, long } = late.pull(p);
             const owed = owing(p);
             return (
-              <Line key={key} id={key} sel={sel} p={p} verb={m} age={<Age since={m.since} long={late.move(m)} />}>
+              <Line key={key} id={key} sel={sel} p={p} verb={m} age={<Age since={m.since} long={long} />}>
                 {of !== BOTS ? (
                   <>
                     {p.author && <Names logins={[p.author]} />}

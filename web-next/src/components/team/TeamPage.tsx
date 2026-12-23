@@ -28,7 +28,8 @@ import { pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { repoName } from '../../lib/model/kind';
 import { isWhole, listNames, listTroubles } from '../../lib/model/pullList';
-import { keyOf, longWaits, teamOf, type Person, type Team } from '../../lib/model/team';
+import { longWaits, personKey, teamOf, type Person, type Team } from '../../lib/model/team';
+import { linesOf, MANY } from '../../lib/model/teamRows';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { reasonOf } from '../../lib/reason';
@@ -42,7 +43,7 @@ import { ScreenTitle } from '../Sign';
 import { Unread } from '../Unread';
 import { Details, PullsDetails } from './Details';
 import { Longest } from './Longest';
-import { BOTS, Dots, Face, Hole, linesOf, MANY, Name, NOBODY, TeamContext, useKept, type Told } from './parts';
+import { BOTS, Dots, Face, Hole, Name, NOBODY, TeamContext, useKept, type Told } from './parts';
 import { People } from './People';
 import { loadView, saveView, VIEWS, type View } from './view';
 import { Waits } from './Waits';
@@ -353,7 +354,7 @@ function Body({
   const after = list.reviewers_silent_after_s;
   const context = useMemo<Told>(() => {
     const by = new Map([...team.people, ...team.free].map((p) => [p.key, p]));
-    return { me, now, after, person: (login) => by.get(keyOf(login)) };
+    return { me, now, after, person: (login) => by.get(personKey(login)) };
   }, [team, me, now, after]);
   const unread = team.unread === team.total;
   const props = {

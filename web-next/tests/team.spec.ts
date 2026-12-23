@@ -14,7 +14,7 @@
 
 // Team against the fixture server: the two views and the address, a person
 // opened, the keys, what is not known, changes that move nobody, and a phone.
-// cspell:ignore arai dagny elin hohenfels kavya maximiliane oberstein oskar ruud tomasz yuki
+// cspell:ignore arai bartholomaeus dagny emeka hohenfels kavya maximiliane konstantinopolsky oberstein oskar ruud tomasz yuki
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
@@ -92,6 +92,22 @@ test('bots and what nobody will move are told by themselves', async ({ page }) =
   await expect(page.locator('main')).not.toContainText(/\w_\w/);
 });
 
+test('one that waits for reviews and for its base tells who is to do which', async ({ page }) => {
+  await team(page, 'mode=edge');
+  await open(page);
+  await person(page, 'q').locator('.xp').click();
+  const line = page.locator('.dt .ln', { hasText: '#5153' });
+  await expect(line.locator('.s > .nmi > span:last-child, .s > .why')).toHaveText([
+    'bartholomaeus-konstantinopolsky',
+    'oskar-lind',
+    'to review',
+    'bartholomaeus-konstantinopolsky',
+    'to fix the base',
+  ]);
+  // what its author left is no long wait
+  await expect(page.locator('.long')).not.toContainText('#5155');
+});
+
 test('the view is kept in the address, and the one chosen last on the device', async ({ page }) => {
   await open(page, '/team');
   await expect(page).toHaveURL('/team?view=people');
@@ -113,8 +129,8 @@ test('a thread from each who waits to each who can move it', async ({ page }) =>
   await open(page, '/team?view=waits');
   await expect(page.locator('.map .c.r .nd')).toHaveCount(4);
   const waiting = await order(page, '.map .nd.l');
-  expect(waiting).toEqual(['astrid-vale', 'dagny', 'jonas-wilde', 'kavya-rn', 'yuki-arai']);
-  await expect(page.locator('.map path')).toHaveCount(7);
+  expect(waiting).toEqual(['astrid-vale', 'dagny', 'ines-corte', 'jonas-wilde', 'kavya-rn', 'yuki-arai']);
+  await expect(page.locator('.map path')).toHaveCount(8);
   await expect(page.locator('.map path.long')).toHaveCount(4);
   // each end is at the middle of its card
   const off = await page.evaluate(() => {
@@ -138,6 +154,10 @@ test('a thread from each who waits to each who can move it', async ({ page }) =>
   await person(page, 'dagny').first().hover();
   await expect(page.locator('.map path.mine')).toHaveCount(2);
   await expect(page.locator('.map .lb')).toHaveText(['review6d', 'review6d']);
+  // who asked the author something waits as well
+  await person(page, 'ines-corte').first().hover();
+  await expect(page.locator('.map .lb')).toHaveText('answer1d');
+  await person(page, 'dagny').first().hover();
   // told in words to who does not see the threads
   await expect(page.locator('.map .nd.l[data-person="dagny"] .vh')).toContainText(
     'dagny waits for oskar-lind: review #5102, 6 days.',
@@ -199,9 +219,9 @@ test('among many a person is found by name', async ({ page }) => {
   await view(page, 'Waits').click();
   await expect(page.locator('.map .r .nd')).toHaveCount(1);
   await page.locator('.map .r .nd').hover();
-  await page.getByLabel('Find a person').fill('elin');
+  await page.getByLabel('Find a person').fill('emeka');
   await expect(page.getByText('They wait for nobody, and nobody for them.')).toBeVisible();
-  await expect(page.locator('.own [data-person="elin-frost"]')).toBeVisible();
+  await expect(page.locator('.own [data-person="emeka-obi"]')).toBeVisible();
   await page.getByLabel('Find a person').fill('nobody at all');
   await expect(page.getByText('Nobody here is called that.')).toBeVisible();
 });

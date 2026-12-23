@@ -19,20 +19,19 @@ import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { kindOf, type Kind } from '../../lib/model/kind';
 import {
-  countOf,
-  groupWaits,
   isLate,
-  isLong,
-  keyOf,
+  longWait,
   moveOf,
   oldest,
+  personKey,
   phrase,
-  waitsByPull,
   type Move,
   type Person,
+  type Stand,
   type Wait,
   type WaitGroup,
 } from '../../lib/model/team';
+import { mixed, moveLines, pullsOf, whatOf } from '../../lib/model/teamRows';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon, type IconName } from '../glyphs';
@@ -75,7 +74,7 @@ export function Hole({ size = 28, icon = 'more' }: { size?: number; icon?: IconN
 /** The login; the user's own by the word for it. */
 export function useName(): (login: string) => string {
   const { me } = useTold();
-  return (login) => (me && keyOf(login) === keyOf(me) ? 'you' : login);
+  return (login) => (me && personKey(login) === personKey(me) ? 'you' : login);
 }
 
 export function Names({ logins, size = 16 }: { logins: readonly string[]; size?: number }) {
@@ -96,7 +95,7 @@ export function Name({ login }: { login: string }) {
       <span className="nm" title={login}>
         {login}
       </span>
-      {me && keyOf(login) === keyOf(me) && <span className="you">you</span>}
+      {me && personKey(login) === personKey(me) && <span className="you">you</span>}
     </>
   );
 }
@@ -135,9 +134,13 @@ const uniq = (all: readonly string[]) => [...new Set(all)];
 export const useLate = () => {
   const { now, after } = useTold();
   return {
-    move: (m: Move) => isLate(m, now, after),
-    pull: (p: PullView) => isLate(moveOf(p), now, after),
-    wait: (w: Wait) => w.kind === 'person' && isLong(w.p, w.since, now, after),
+    /** a move or a wait */
+    is: (x: Stand) => isLate(x, now, after),
+    /** of a pull request what waits too long, else its move */
+    pull: (p: PullView): { m: Move; long: boolean } => {
+      const m = longWait(p, now, after);
+      return { m: m ?? moveOf(p), long: !!m };
+    },
   };
 };
 
@@ -145,7 +148,7 @@ export const useLate = () => {
 export function Token({ moves, own }: { moves: readonly Move[]; own?: string }) {
   const late = useLate();
   if (!moves.length) return null;
-  const o = oldest(moves, late.move);
+  const o = oldest(moves, late.is);
   const who = moves[0]!.slot === 'review' ? uniq(moves.map((m) => m.p.author ?? '').filter(Boolean)) : [];
   const tones = uniq(moves.map((m) => m.tone));
   return (
@@ -154,7 +157,7 @@ export function Token({ moves, own }: { moves: readonly Move[]; own?: string }) 
         {(own === 'all' ? tones : tones.slice(0, 1)).map((t) => (
           <i key={t} className={'sq tn-' + t} />
         ))}
-        {own === 'all' ? `${countOf(moves)} in own PRs` : phrase(moves)}
+        {own === 'all' ? mixed(moves) : phrase(moves)}
       </span>
       <span className="u">
         {who.length > 0 && (
@@ -164,21 +167,10 @@ export function Token({ moves, own }: { moves: readonly Move[]; own?: string }) 
             ))}
           </span>
         )}
-        <Age since={o.since} long={late.move(o)} />
+        <Age since={o.since} long={late.is(o)} />
       </span>
     </span>
   );
-}
-
-/** What is waited for of somebody, in two words: review, 3 reviews, 2 PRs */
-export function whatOf(waits: readonly Wait[]): string {
-  const what = uniq(waits.map((w) => w.what));
-  if (waits.length === 1) return what[0]!;
-  return what.every((w) => w.endsWith('review'))
-    ? `${waits.length} reviews`
-    : what.length === 1 && what[0] === 'fix the base'
-      ? what[0]
-      : `${waits.length} PRs`;
 }
 
 const HOLES: Record<string, { icon: ReactNode; label: string; what: (n: number) => string }> = {
@@ -196,41 +188,34 @@ const HOLES: Record<string, { icon: ReactNode; label: string; what: (n: number) 
 export function WaitToken({ g, n }: { g: WaitGroup; n: number }) {
   const late = useLate();
   const name = useName();
-  const o = oldest(g.waits, late.wait);
+  const o = oldest(g.waits, late.is);
   const hole = HOLES[g.kind];
   return (
     <span className={`wt w${n}`}>
-      {hole ? (
-        <span className="hole" aria-hidden="true">
-          {hole.icon}
-        </span>
+      {g.on ? (
+        <Face login={g.on.login} size={22} />
       ) : (
-        <Face login={g.on} size={22} />
+        <span className="hole" aria-hidden="true">
+          {hole?.icon}
+        </span>
       )}
       <span className="x">
-        <span className="l" title={hole ? undefined : g.on}>
-          {hole ? hole.label : name(g.on)}
+        <span className="l" title={g.on?.login}>
+          {g.on ? name(g.on.login) : hole?.label}
         </span>
         <span className="u">
-          {hole ? hole.what(g.waits.length) : whatOf(g.waits)}
-          {g.kind !== 'unread' && <Age since={o.since} long={late.wait(o)} />}
+          {hole ? hole.what(pullsOf(g.waits)) : whatOf(g.waits)}
+          {g.kind !== 'unread' && <Age since={o.since} long={late.is(o)} />}
         </span>
       </span>
     </span>
   );
 }
 
-/** Those they wait for, as the tokens of a row; what waits for nothing is told in the details only. */
-export const tokensOf = (p: Person) => groupWaits(p.waits.filter((w) => w.kind !== 'rest'));
-
-/** Their moves in two short lines: the reviews, then what is in their own pull requests, a failed CI by itself. */
+/** Their moves in two short lines. */
 export function Moves({ p }: { p: Person }) {
   const late = useLate();
-  const of = (f: (m: Move) => boolean) => p.moves.filter(f);
-  const fix = of((m) => m.slot === 'fix');
-  const rest = of((m) => m.slot !== 'fix' && m.slot !== 'review');
-  const lines = [of((m) => m.slot === 'review'), fix, rest].filter((x) => x.length);
-  if (lines.length > 2) lines.splice(1, 2, [...fix, ...rest]);
+  const lines = moveLines(p.moves);
   const quiet = (icon: ReactNode, text: string) => (
     <span className="mvs">
       <span className="mv i3">
@@ -246,42 +231,18 @@ export function Moves({ p }: { p: Person }) {
   }
   return (
     <span className="mvs">
-      {lines.map((ms, i) => {
-        const o = oldest(ms, late.move);
-        const mixed = uniq(ms.map((m) => m.slot)).length > 1;
+      {lines.map(({ moves, words }, i) => {
+        const o = oldest(moves, late.is);
         return (
-          <span key={i} className={'mv tn-' + ms[0]!.tone}>
+          <span key={i} className={'mv tn-' + moves[0]!.tone}>
             <i className="sq" />
-            {mixed ? `${countOf(ms)} in own PRs` : phrase(ms)}
-            <Age since={o.since} long={late.move(o)} />
+            {words}
+            <Age since={o.since} long={late.is(o)} />
           </span>
         );
       })}
     </span>
   );
-}
-
-export const idOf = (p: PullView) => `${p.repo}#${p.number}`;
-const moveKey = (key: string, m: Move) => `${key}/m:${idOf(m.p)}:${m.slot}`;
-const waitKey = (key: string, w: Wait) => `${key}/w:${idOf(w.p)}`;
-const lineKey = (key: string, p: PullView) => `${key}/${idOf(p)}`;
-
-/** So many lines of a side are shown until all are asked for. */
-export const MANY = 20;
-export interface Lines {
-  key: string;
-  p: PullView;
-  m?: Move;
-  ws?: Wait[];
-}
-
-/** What a row opens into, by the keys the cursor goes over: of a person their moves and their waits. */
-export function linesOf(of: Person | string, pulls: readonly PullView[] = []): Lines[][] {
-  if (typeof of === 'string') return [pulls.map((p) => ({ key: lineKey(of, p), p }))];
-  return [
-    of.moves.map((m) => ({ key: moveKey(of.key, m), p: m.p, m })),
-    waitsByPull(of.waits).map((ws) => ({ key: waitKey(of.key, ws[0]!), p: ws[0]!.p, ws })),
-  ];
 }
 
 /**

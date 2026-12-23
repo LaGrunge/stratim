@@ -18,7 +18,8 @@
 import { useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from 'react';
 import { count } from '../../lib/format';
 import { oldest, type Person } from '../../lib/model/team';
-import { ADMIN, rowsOf, threadsOf, waiting, type Thread } from '../../lib/model/waits';
+import { whatOf } from '../../lib/model/teamRows';
+import { ADMIN, rowsOf, threadsOf, unasked, waiting, type Thread } from '../../lib/model/waits';
 import {
   Age,
   BOTS,
@@ -31,7 +32,6 @@ import {
   useLate,
   useName,
   useTold,
-  whatOf,
   type ViewProps,
 } from './parts';
 
@@ -98,7 +98,7 @@ function useWords() {
   const name = useName();
   return (t: Thread, to: string) => {
     const from = name(t.from.login);
-    const on = t.waits.map((w) => '#' + w.p.number).join(', ');
+    const on = [...new Set(t.waits.map((w) => '#' + w.p.number))].join(', ');
     return `${from} ${from === 'you' ? 'wait' : 'waits'} for ${to}: ${whatOf(t.waits)} ${on}, ${told(t.since, now)}.`;
   };
 }
@@ -351,21 +351,17 @@ function Own(v: WithThreads) {
   const card = useCard(v);
   const late = useLate();
   const by = new Map(people.map((p) => [p.key, p]));
-  const to = new Set(threads.map((t) => t.to));
-  const waits = new Set(threads.map((t) => t.from.key));
-  // a reminder says what a thread does
-  const own = (p: Person) =>
-    p.moves.some((m) => m.p.group !== 'reviewers_silent') ||
-    (!waits.has(p.key) && !p.waits.some((w) => w.kind === 'unread'));
-  const ideal = people.filter((p) => found(p.key) && !to.has(p.key) && own(p)).map((p) => p.key);
+  const ideal = unasked(people, threads)
+    .map((p) => p.key)
+    .filter(found);
   const keys = useKept(ideal, held, found);
   const shown = keys.flatMap((k) => by.get(k) ?? []);
   if (!shown.length && !bots.length && !nobody.length) return null;
   const pulls = (key: string, title: string, all: ViewProps['bots']) => {
     if (!all.length) return null;
-    const o = oldest(
-      all.map((p) => ({ p, since: p.waiting_since })),
-      (x) => late.pull(x.p),
+    const { m, long } = oldest(
+      all.map((p) => late.pull(p)).map((x) => ({ ...x, since: x.m.since })),
+      (x) => x.long,
     );
     return (
       <button {...card(key)}>
@@ -375,7 +371,7 @@ function Own(v: WithThreads) {
         </span>
         <span className="mvs">
           <span className="mv i2">
-            {count(all.length, 'PR')} <Age since={o.since} long={late.pull(o.p)} />
+            {count(all.length, 'PR')} <Age since={m.since} long={long} />
           </span>
         </span>
       </button>
