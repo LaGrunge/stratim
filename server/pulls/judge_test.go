@@ -52,6 +52,7 @@ func TestReviewNotRequired(t *testing.T) {
 		"nobody asked":     {func(*Facts) {}, model.PullGroupApprovedMerge, now - 3*day, true},
 		"required":         {func(f *Facts) { f.ReviewNotRequired = false }, model.PullGroupNoReviewer, now - 4*day, false},
 		"ready only later": {func(f *Facts) { f.ReadySince = now - 2*day }, model.PullGroupApprovedMerge, now - 2*day, true},
+		"no push known":    {func(f *Facts) { f.LastPush = 0 }, model.PullGroupApprovedMerge, now - 3*day, true},
 		"behind its base": {func(f *Facts) {
 			f.MergeState, f.BehindSince = model.PullMergeStateBehind, now-day
 		}, model.PullGroupApprovedBehind, now - day, true},

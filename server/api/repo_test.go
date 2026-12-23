@@ -150,8 +150,18 @@ func TestMoveRepoUpdatesOrg(t *testing.T) {
 		mockForge.On("Deactivate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
 		mockForge.On("Activate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
 
+		reader := pulls.New(s, nil, nil)
+		runner, err := jobs.New(s, jobs.Options{})
+		require.NoError(t, err)
+		require.NoError(t, reader.Register(runner, nil))
+		server.Config.Services.Pulls = reader
+		defer func() { server.Config.Services.Pulls = nil }()
+
 		code, body := move(t, user, repo, "newcorp/rocket")
 		require.Equal(t, http.StatusNoContent, code, body)
+		judged, err := s.JobsOfKind(pulls.JudgeJobKind)
+		require.NoError(t, err)
+		assert.Len(t, judged, 1, "it inherits the settings of another org")
 
 		stored, err := s.GetRepo(repo.ID)
 		require.NoError(t, err)

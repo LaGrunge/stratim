@@ -767,7 +767,7 @@ func reviewedAt(f *Facts) int64 {
 // other review was asked for any more.
 func approvedAt(f *Facts) int64 {
 	approved := reviewedAt(f)
-	if approved == 0 {
+	if approved == 0 && !f.unreviewed() {
 		return 0
 	}
 	return max(approved, f.HeadFinished, f.WithdrawnAt)
