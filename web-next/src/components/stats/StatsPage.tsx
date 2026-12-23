@@ -23,17 +23,20 @@ import { useShortcuts } from '../../lib/hooks';
 import { readStats } from '../../lib/model/stats';
 import { DEFAULT_DAYS } from '../../lib/model/reportQuery';
 import type { StatsSearch } from '../../lib/model/statsQuery';
-import { useChosenScope } from '../../lib/prefs';
+import { getStatsMap, setStatsMap, useChosenScope, useStatsMap } from '../../lib/prefs';
 import { useReport } from '../../lib/useReport';
 import { OnlyRepos } from '../filters/OnlyRepos';
 import { Period } from '../filters/Period';
 import { ReportBody } from '../Report';
 import { ScreenTitle } from '../Sign';
 import { StatsView } from './StatsView';
+import { readMap } from './Where';
 import narrow from './StatsPhone.css?url';
 import './StatsPage.css';
 
 const route = getRouteApi('/stats');
+// beside the numbers, not after them
+if (getStatsMap()) void readMap();
 
 const TALL = '(min-height: 1001px)';
 function subscribeTall(l: () => void) {
@@ -49,8 +52,10 @@ export function StatsPage() {
   const days = search.days ?? DEFAULT_DAYS;
   const report = useReport('stats', q.stats({ repo: search.repo ?? scope ?? [], days }), readStats);
   const tall = useSyncExternalStore(subscribeTall, () => window.matchMedia(TALL).matches);
+  const map = useStatsMap();
   const onSearch = (patch: Partial<StatsSearch>) =>
-    void navigate({ search: (was) => ({ ...was, ...patch }), replace: true });
+    // how deep one is in the map goes with what is open, not with the period
+    void navigate({ search: (was) => ({ ...was, ...patch }), state: 'open' in patch ? {} : true, replace: true });
   // the row opened is of the repositories before
   const scopeKey = scope?.join();
   const wasScope = useRef(scopeKey);
@@ -78,10 +83,12 @@ export function StatsPage() {
           <span>move</span>
           <kbd>↵</kbd>
           <span>open</span>
+          <kbd>v</kbd>
+          <span>list or map</span>
         </div>
       </header>
       <ReportBody report={report} what="The statistics" css={narrow} loading={<Skeleton />} className="st-body">
-        {(s) => <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />}
+        {(s) => <StatsView s={s} search={search} onSearch={onSearch} tall={tall} map={map} onMap={setStatsMap} />}
       </ReportBody>
     </div>
   );

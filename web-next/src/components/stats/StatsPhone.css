@@ -16,12 +16,19 @@
 
 /* Stats in a narrow window: its columns one under another, a table goes sideways in its card. */
 @layer phone {
+  /* a word of the chart that sticks out does not make the page go sideways */
+  .stats .ans {
+    overflow: hidden;
+  }
   .stats .st-cols {
     grid-template-columns: minmax(0, 1fr);
   }
   .stats .sec-h,
   .stats .sec-h .end {
     flex-wrap: wrap;
+  }
+  .stats .sec-h > .segs {
+    margin-left: auto;
   }
   .stats .card:has(> .tb-h) {
     overflow-x: auto;

@@ -1,0 +1,392 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Where the time goes as a map. The motion is of CSS alone, so that a change halfway goes on from where the cells are. */
+@layer components {
+  .stats .tm {
+    --calm: color-mix(in srgb, var(--line2) 48%, var(--s1));
+    --grew: color-mix(in srgb, var(--accent) 38%, var(--s1));
+    --glide: 0.56s;
+    --ease: cubic-bezier(0.65, 0, 0.35, 1);
+    padding-bottom: 10px;
+  }
+  :root:is([data-theme='porcelain'], [data-theme='linen']) .stats .tm {
+    --calm: var(--s3);
+    --grew: color-mix(in srgb, var(--accent) 42%, var(--s1));
+  }
+
+  /* where one is, and the ways out */
+  .stats .tm-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    white-space: nowrap;
+  }
+  .stats .tm-h b {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stats .tm-w {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .stats .tm-h nav {
+    display: contents;
+  }
+  .stats :is(nav + *, .tm-b + .tm-b, .tm-w + b)::before {
+    content: '/';
+    /* not a part of the name of a button */
+    content: '/' / '';
+    font-weight: 400;
+    color: var(--ink3);
+  }
+  .stats .tm-h > b::before {
+    margin-right: 8px;
+  }
+  .stats .tm-b {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 32px;
+    color: var(--run-ink);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .stats .tm-b span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stats .tm-b:hover span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .stats .tm-b .ic {
+    transform: rotate(180deg);
+  }
+  .stats .tm-h .end {
+    margin-left: auto;
+    padding-left: 12px;
+    color: var(--ink3);
+    font-size: 13px;
+  }
+  .stats .tm-h .end b {
+    color: var(--ink);
+  }
+
+  .stats .tm-m {
+    position: relative;
+    margin: 0 10.5px;
+    overflow: hidden;
+    transition: height var(--glide) var(--ease);
+  }
+  .stats .tm-c {
+    --bg: var(--calm);
+    position: absolute;
+    contain: strict;
+    border-radius: 6px;
+    background: var(--bg);
+    /* apart from those it glides over */
+    box-shadow: 0 0 0 1.5px var(--s1);
+    text-align: left;
+    cursor: pointer;
+    transition-property: left, top, width, height, opacity, background-color, scale;
+    transition-duration: var(--glide);
+    transition-timing-function: var(--ease);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .stats .tm-m.in .tm-c {
+    @starting-style {
+      scale: 0.3;
+    }
+  }
+  .stats .tm-c.grew {
+    --bg: var(--grew);
+  }
+  .stats .tm-c.flat {
+    cursor: default;
+  }
+  /* the smaller ones: a frame, as it is no row itself */
+  .stats .tm-c.rest {
+    --bg: var(--s1);
+  }
+  .stats .tm-c.gone {
+    opacity: 0;
+    transition-duration: 0.2s;
+  }
+  /* they would tell of the numbers that are now */
+  .stats .gone .tm-l {
+    display: none;
+  }
+  .stats .tm-c::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .stats .tm-c.rest::after {
+    box-shadow: inset 0 0 0 1px var(--line2);
+  }
+  .stats .tm-c:hover::after {
+    box-shadow: inset 0 0 0 1px var(--ink3);
+  }
+  .stats .tm-c.on::after {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .stats .tm-c:focus-visible {
+    outline: 0;
+  }
+  .stats .tm-c:focus-visible::after {
+    box-shadow:
+      inset 0 0 0 2px var(--ink),
+      inset 0 0 0 4px var(--s1);
+  }
+
+  /* the superseded part: its share of the cell, from the foot up. A tile, as */
+  /* Firefox smears a repeating gradient over a wide low box */
+  .stats .tm-x {
+    --l: color-mix(in srgb, var(--ink2) 60%, transparent);
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--part);
+    border-top: 1px solid var(--l);
+    background: linear-gradient(135deg, var(--l) 0 12%, transparent 12% 50%, var(--l) 50% 62%, transparent 62%) 0 0 /
+      8px 8px;
+    transition-property: height, opacity;
+    transition-duration: var(--glide);
+    transition-timing-function: var(--ease);
+  }
+  /* all of it is */
+  .stats .sup .tm-x {
+    border-top-color: transparent;
+    opacity: 0.4;
+  }
+
+  /* on the colour of its cell, so that no hatching runs behind the words */
+  .stats .tm-l {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: 100%;
+    max-height: 100%;
+    padding: 7px 9px 6px;
+    border-radius: 6px 0;
+    background: inherit;
+    line-height: 19px;
+    overflow: hidden;
+  }
+  .stats .tm-c.big .tm-l {
+    padding: 11px 14px 10px;
+  }
+  .stats .tm-l.tiny {
+    display: flex;
+    gap: 7px;
+    padding: 2px 5px;
+    font: 600 13px/16px var(--sans);
+    white-space: nowrap;
+  }
+  .stats .tm-l.tiny span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* the words of another level come once its cell is nearly there */
+  .stats :is(.tm-l, .late) {
+    transition: opacity 0.22s 0.36s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .stats .tm-n {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .stats .tm-n.one {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .stats .tm-n > * {
+    display: inline;
+  }
+  .stats .tm-n b {
+    font-weight: 600;
+  }
+  .stats .tm-n .mono {
+    font-size: 13.5px;
+  }
+  .stats .tm-n .ic {
+    display: inline-block;
+    vertical-align: -3px;
+    margin-right: 7px;
+  }
+  .stats .tm-c .tag {
+    margin-right: 3px;
+    padding: 1px 5px;
+    background: color-mix(in srgb, var(--s1) 62%, transparent);
+    color: var(--ink);
+  }
+  .stats :is(.tm-v, .tm-s) {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    white-space: nowrap;
+    color: var(--ink2);
+  }
+  .stats .tm-v b {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .stats .big .tm-v b {
+    font-size: 28px;
+    line-height: 36px;
+    letter-spacing: -0.02em;
+  }
+  .stats .grew :is(.tm-v, .tm-s) {
+    color: var(--ink);
+  }
+  .stats .tm-g {
+    flex: none;
+    align-self: center;
+    width: 9px;
+    height: 8px;
+    border-radius: 0;
+    background: var(--ink);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  .stats .tm-k {
+    margin: 0;
+    padding: 6px 16px 0;
+  }
+  .stats .tm-kg {
+    width: 17px;
+    height: 15px;
+    display: grid;
+    place-items: center;
+    background: var(--grew);
+  }
+  .stats .tm .dc-tip {
+    max-width: 330px;
+  }
+  .stats .tm .dc-tip .hd {
+    color: var(--ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+  }
+  .stats .tm .dc-tip b {
+    white-space: nowrap;
+  }
+
+  /* what a finger is on, in BottomTip */
+  .stats.tm-card header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .stats.tm-card header b {
+    flex: 1;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .stats.tm-card dl {
+    padding-right: 8px;
+    line-height: 26px;
+  }
+  .stats.tm-card dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .stats.tm-card dt {
+    color: var(--ink2);
+  }
+  .stats.tm-card dd {
+    font-weight: 600;
+  }
+  .stats.tm-card .pri {
+    margin: 10px 6px 4px 0;
+    justify-content: center;
+  }
+
+  .stats .tm-m.still,
+  .stats .still :is(.tm-c, .tm-x, .tm-l) {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stats :is(.tm-m, .tm-c, .tm-x, .tm-l, .late) {
+      transition: none;
+    }
+  }
+}
+
+/* In a narrow window. Here, not in StatsPhone.css: who has the list does not load it. */
+@layer phone {
+  @media (width < 1180px) {
+    .stats .tm-b {
+      min-height: 44px;
+    }
+  }
+  @media (width < 700px) {
+    .stats .tm-h {
+      flex-wrap: wrap;
+      gap: 0 8px;
+      padding: 0 14px;
+    }
+    /* the ways out have a line, where one is another */
+    .stats .tm-h nav {
+      display: flex;
+      flex: 1 0 100%;
+      gap: 8px;
+    }
+    .stats nav + *::before {
+      content: none;
+    }
+    .stats .tm-h.in {
+      padding-bottom: 8px;
+    }
+    .stats .tm-of {
+      display: none;
+    }
+    .stats .tm-h.in > :is(b, .tm-w) {
+      flex: 1 1 100px;
+    }
+    .stats .tm-h b {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .stats .tm-m {
+      margin: 0 6.5px;
+    }
+    .stats .tm-k {
+      padding: 8px 14px 0;
+      flex-wrap: wrap;
+      gap: 2px 18px;
+    }
+  }
+}
