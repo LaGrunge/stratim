@@ -51,6 +51,9 @@ func settlePathScope(_store store.Store, repo *model.Repo, p *model.Pipeline) er
 // LoadOpenPushes reads the changes of the path scope of the pipeline, if it has
 // one. Pushes deleted since have the filters match whatever changed.
 func LoadOpenPushes(_store store.Store, p *model.Pipeline) error {
+	if p.Event != model.EventPush {
+		p.PathScope = nil // the push is being deployed: path filters do not apply
+	}
 	if p.PathScope == nil || p.OpenPushes != nil {
 		return nil
 	}
