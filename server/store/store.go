@@ -493,21 +493,36 @@ type PullStore interface {
 	// gives the row as it was and as it is; nil when nothing was written, as
 	// for a repo that is gone or is of another repo of the forge now.
 	//
-	// Then settle, unless nil, is called on the whole row, its CI too,
-	// for what follows from it, also when nothing else changed: it tells whether
-	// it changed the row, and is held to the same.
-	PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error)
+	// Then settle, unless nil, is called on the whole row, its CI too, and
+	// with who is to repair the default branch for it to pass, as PullMainJudge
+	// last had it, for what follows from it, also when nothing else changed: it
+	// tells whether it changed the row, and is held to the same.
+	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(row *model.Pull, mainOwner string) bool) (was, is *model.Pull, err error)
 	// PullApplyReview is PullApply of a read of the review of a pull request,
 	// which stores its threads too: those change gives in place of those kept,
 	// which stay when it gives nil.
-	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull) bool) (was, is *model.Pull, err error)
+	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(row *model.Pull, mainOwner string) bool) (was, is *model.Pull, err error)
 	// PullThreads gives the threads kept of the pull requests of the repo with
 	// the numbers, by pull request in the order the forge told them.
 	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
 	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
-	// pull requests of the repo into it, whether they merge is unknown since. It
-	// counts them.
+	// pull requests of the repo into it, whether they merge is unknown since,
+	// what was known of it held: what they wait for stays. It counts them.
 	PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error)
+	// PullsFlipping gives the open pull requests that wait for something else
+	// at now though nothing changed (FlipAt), of the active repos, the longest
+	// due first, limit at most: their repos, numbers and nothing else.
+	PullsFlipping(now int64, limit int) ([]*model.Pull, error)
+	// PullOrphans counts the open pull requests of the active repos that
+	// nobody will move, by why.
+	PullOrphans() (map[model.PullOrphan]int64, error)
+	// PullMainJudge tells how the default branch of the repo is broken by its
+	// last runs, nil when it is not, and keeps that for the writes of its pull
+	// requests.
+	PullMainJudge(repo *model.Repo) (*model.MainBreak, error)
+	// PullFailedSteps are the steps the pipelines failed, but for those whose
+	// failure is ignored.
+	PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error)
 	// PullDelete deletes the row, unless its forge told of it anew since it was
 	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)

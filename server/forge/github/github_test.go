@@ -875,3 +875,13 @@ func TestBranchHead(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, limited.Reset.IsZero(), "no header, no reset")
 }
+
+// A pull request of an account that is deleted has no author.
+func TestPullRequestOfGhost(t *testing.T) {
+	pr := &github.PullRequest{Number: new(7), State: new("open"), User: &github.User{Login: new("ghost"), AvatarURL: new("pic")}}
+	told := toPullRequest(pr)
+	assert.Empty(t, told.Author)
+	assert.Empty(t, told.AuthorAvatar)
+	pr.User.Login = new("ghosts")
+	assert.Equal(t, "ghosts", toPullRequest(pr).Author)
+}

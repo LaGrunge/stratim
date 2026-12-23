@@ -21,8 +21,11 @@ package view
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -77,6 +80,8 @@ type PullView struct {
 	// AuthorAvatar is the URL of the author's picture: the forge's, else
 	// that of the head pipeline's author.
 	AuthorAvatar string `json:"author_avatar,omitempty"`
+	// AuthorBot: the author is a bot, which answers nobody.
+	AuthorBot    bool   `json:"author_bot,omitempty"`
 	Draft        bool   `json:"draft"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
@@ -94,6 +99,7 @@ type PullView struct {
 	// alone does not change an ETag.
 	SyncedAt string `json:"synced_at,omitempty"`
 	PullReviewView
+	PullTurnView
 	Bucket Bucket `json:"bucket"`
 	// Since is when it came to its bucket: when its head pipeline finished,
 	// or was made; when it was updated if no pipeline ran on its head.
@@ -146,9 +152,9 @@ type RepoError struct {
 	// a moment; forge_unavailable when they were never read, its forge not
 	// answering; stale when they, or some of them, were not read for a while:
 	// they are listed still, as last read; reviews_stale when only their
-	// reviews, or whether they merge, are as they were a while ago, or the forge
-	// does not know for as long whether one merges; inactive when the repo is not
-	// active: its pull requests are not read.
+	// reviews, or whether they merge, are as they were a while ago, the forge not
+	// telling (of one alone its reviews_stale tells); inactive when the repo is
+	// not active: its pull requests are not read.
 	Code string `json:"code"`
 } //	@name	RepoError
 
@@ -157,27 +163,74 @@ type PullList struct {
 	Items  []PullView  `json:"items"`
 	Counts PullCounts  `json:"counts"`
 	Errors []RepoError `json:"errors,omitempty"`
+	// ReviewersSilentAfterS is how long, in seconds, reviewers who were asked
+	// may be silent before the group is reviewers_silent.
+	ReviewersSilentAfterS int64 `json:"reviewers_silent_after_s"`
 	// EventID is the event the list is as it was after.
 	EventID int64 `json:"event_id"`
 } //	@name	PullList
 
-// ETag tells whether the list changed, not with its event.
-func (l *PullList) ETag() string {
-	c := *l
-	c.EventID = 0
-	c.Items = slices.Clone(l.Items)
-	for i := range c.Items {
-		c.Items[i].SyncedAt, c.Items[i].ReviewsReadAt = "", ""
+// Encode gives the list as JSON, and its ETag, which tells whether it changed:
+// not with its event, nor with when the forge was asked. It is of many rows:
+// they are encoded once for both.
+func (l *PullList) Encode() (data []byte, etag string, err error) {
+	const none = `{"items":[]`
+	frame := *l
+	frame.Items, frame.EventID = []PullView{}, 0
+	tagged, err := json.Marshal(frame)
+	if err != nil {
+		return nil, "", err
 	}
-	return ETagOf(c)
+	sum := sha256.New()
+	sum.Write(tagged)
+	data = append(data, none[:len(none)-1]...)
+	for i := range l.Items {
+		item := l.Items[i]
+		asked, err := json.Marshal(struct {
+			SyncedAt      string `json:"synced_at,omitempty"`
+			ReviewsReadAt string `json:"reviews_read_at,omitempty"`
+		}{item.SyncedAt, item.ReviewsReadAt})
+		if err != nil {
+			return nil, "", err
+		}
+		item.SyncedAt, item.ReviewsReadAt = "", ""
+		row, err := json.Marshal(&item)
+		if err != nil {
+			return nil, "", err
+		}
+		sum.Write(row)
+		if i == 0 {
+			data = slices.Grow(data, (len(row)+len(asked))*len(l.Items)) // about as long each
+		} else {
+			data = append(data, ',')
+		}
+		if len(asked) > len("{}") {
+			// one object of both
+			row = append(row[:len(row)-1], ',')
+			row = append(row, asked[1:]...)
+		}
+		data = append(data, row...)
+	}
+	frame.EventID = l.EventID
+	rest, err := json.Marshal(frame)
+	if err != nil {
+		return nil, "", err
+	}
+	data = append(data, rest[len(none)-1:]...)
+	return data, weakETag(sum.Sum(nil)), nil
 }
 
 // PullQuery asks for the open pull requests of repos.
 type PullQuery struct {
 	// Repos are the repos by id or full name; none for the user's own.
 	Repos []string
-	// Author is the forge login of an author; "" for every author.
+	// Author is the forge login of an author, in any case and also as @login;
+	// "" for every author.
 	Author string
+	// Person is the forge login of who they are to concern: the author, who has
+	// the move, owes a review or awaits an answer, given as Author; "" for all.
+	// Who may approve pipelines is not known: none is found for it.
+	Person string
 	// Numbers are those listed, MaxPullNumbers at most; none for all. One of
 	// them not listed is not open.
 	Numbers []int64
@@ -213,7 +266,8 @@ func (rp *repoPulls) trouble(repo *model.Repo, now time.Time) pulls.Trouble {
 	}) {
 		return pulls.Stale
 	}
-	if t == "" && slices.ContainsFunc(rp.rows, func(r pullRow) bool { return pulls.ReviewsAreStale(rp.reviews, r.pull, now) }) {
+	if t == "" && pulls.ReviewReadsAreStale(rp.reviews, now) &&
+		slices.ContainsFunc(rp.rows, func(r pullRow) bool { return pulls.ReviewsAreStale(rp.reviews, r.pull, now) }) {
 		return pulls.ReviewsStale
 	}
 	return t
@@ -314,11 +368,11 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 	if err != nil {
 		return nil, err
 	}
-	list := &PullList{Items: []PullView{}, EventID: eventID}
+	q.Author, q.Person = loginOf(q.Author), loginOf(q.Person)
+	list := &PullList{Items: []PullView{}, ReviewersSilentAfterS: int64(pulls.SilentAfter / time.Second), EventID: eventID}
 	type row struct {
-		repo   *model.Repo
-		sync   *model.PullSync
-		causes Causes
+		repo *model.Repo
+		of   *repoPulls
 		pullRow
 	}
 	var rows []row
@@ -351,8 +405,9 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		}
 		for _, r := range rp.rows {
 			list.Counts.add(bucketOf(r.head))
-			if (q.Author == "" || r.pull.Author == q.Author) && (len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {
-				rows = append(rows, row{repo: repo, sync: rp.sync, causes: rp.causes, pullRow: r})
+			if (q.Author == "" || strings.EqualFold(r.pull.Author, q.Author)) && (q.Person == "" || concerns(r.pull, q.Person)) &&
+				(len(q.Numbers) == 0 || slices.Contains(q.Numbers, r.pull.Number)) {
+				rows = append(rows, row{repo: repo, of: rp, pullRow: r})
 			}
 		}
 	}
@@ -362,8 +417,9 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 		if _, ok := linksOf[r.repo.ID]; !ok {
 			linksOf[r.repo.ID] = s.links(r.repo)
 		}
-		in.links, in.causes = linksOf[r.repo.ID], r.causes
-		v := newPullView(r.repo, r.pull, r.sync)
+		in.links, in.causes = linksOf[r.repo.ID], r.of.causes
+		v := newPullView(r.repo, r.pull, r.of.sync)
+		v.ReviewsStale = pulls.ReviewsAreStale(r.of.reviews, r.pull, now)
 		v.Attempt = r.n
 		v.Bucket = bucketOf(r.head)
 		v.Since = TimeAt(r.pull.ForgeUpdatedAt)
@@ -491,11 +547,15 @@ func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullVie
 	if !repo.IsActive && pr.State == model.PullOpen {
 		state = PullStateUnknown
 	}
-	return PullView{
+	v := PullView{
 		Repo: repo.FullName, RepoID: repo.ID, Number: pr.Number,
-		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, Draft: pr.Draft,
+		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, AuthorBot: pr.ByBot(), Draft: pr.Draft,
 		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
 		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)), PullReviewView: newPullReviewView(pr),
 	}
+	if repo.IsActive {
+		v.PullTurnView = newPullTurnView(pr)
+	}
+	return v
 }

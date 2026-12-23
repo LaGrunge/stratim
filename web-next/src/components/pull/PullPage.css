@@ -107,12 +107,6 @@
     color: var(--ink2);
     font-size: 13.5px;
   }
-  .pull .bl.b-note {
-    color: var(--ink3);
-  }
-  .pull .bl.b-note .x span {
-    color: var(--ink3);
-  }
   .pull .btn.cause {
     --c: var(--fail);
     color: var(--fail-ink);

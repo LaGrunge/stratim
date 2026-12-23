@@ -90,6 +90,11 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 		Name:      "pull_repos_behind",
 		Help:      "Active repos whose pull requests were never read from the forge, or not lately.",
 	})
+	pullOrphans := promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "woodpecker",
+		Name:      "pull_orphans",
+		Help:      "Open pull requests of active repos nobody will ever move, by why: no_author, bot_author, no_main_owner, no_reviewer or parked.",
+	}, []string{"reason"})
 
 	if detailedMetricsEnabled {
 		FailurePipelineStepInfoCount = promauto.NewCounterVec(
@@ -155,7 +160,14 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 				pullsBehind.Set(float64(behind))
 			}
 
-			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr, behindErr); err != nil {
+			orphans, orphansErr := _store.PullOrphans()
+			if orphansErr == nil {
+				for _, reason := range model.PullOrphans() {
+					pullOrphans.WithLabelValues(string(reason)).Set(float64(orphans[reason]))
+				}
+			}
+
+			if err := errors.Join(repoErr, userErr, pipelineErr, jobsErr, behindErr, orphansErr); err != nil {
 				log.Error().Err(err).Msg("could not update store information for metrics")
 			}
 

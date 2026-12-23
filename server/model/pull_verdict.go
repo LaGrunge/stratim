@@ -29,7 +29,8 @@ const (
 	PullGroupReadyRed PullGroup = "ready_red"
 	// PullGroupCIBlocked: the pipeline waits for an approval.
 	PullGroupCIBlocked PullGroup = "ci_blocked"
-	// PullGroupNoCI: CI has no verdict on the head commit.
+	// PullGroupNoCI: CI has no verdict on the head commit. One for which none is
+	// expected is in the group of its review, see PullTagNoCI.
 	PullGroupNoCI PullGroup = "no_ci"
 	// PullGroupDraftGreen: a draft whose CI is green.
 	PullGroupDraftGreen PullGroup = "draft_green"
@@ -39,8 +40,8 @@ const (
 	PullGroupDormant PullGroup = "dormant"
 	// PullGroupDNM: marked as not to be merged.
 	PullGroupDNM PullGroup = "dnm"
-	// PullGroupPending: its review is not read yet.
-	PullGroupPending PullGroup = "pending"
+	// PullGroupReviewsUnread: its reviews are not read yet.
+	PullGroupReviewsUnread PullGroup = "reviews_unread"
 	// PullGroupRetarget: the branch it is stacked on is gone.
 	PullGroupRetarget PullGroup = "retarget"
 	// PullGroupConflicts: it conflicts with its base.
@@ -61,8 +62,8 @@ const (
 	PullGroupReviewersSilent PullGroup = "reviewers_silent"
 	// PullGroupAwaitingReview: a reviewer is to review.
 	PullGroupAwaitingReview PullGroup = "awaiting_review"
-	// PullGroupWaiting: CI runs, or the forge computes whether it merges.
-	PullGroupWaiting PullGroup = "waiting"
+	// PullGroupInProgress: CI runs, or the forge computes whether it merges.
+	PullGroupInProgress PullGroup = "in_progress"
 )
 
 // PullRole is who has the move.
@@ -80,7 +81,7 @@ const (
 )
 
 // PullTag is an obstacle the group of a pull request does not tell of. The
-// tags no_reviewer, conflicts and dormant say what the groups of that name
+// tags no_ci, no_reviewer, conflicts and dormant say what the groups of that name
 // do; a pull request has never both.
 type PullTag string
 
@@ -88,8 +89,10 @@ const (
 	PullTagOpenThreads PullTag = "open_threads"
 	PullTagConflicts   PullTag = "conflicts"
 	PullTagBehind      PullTag = "behind"
-	// PullTagStale: the last pipeline ran on an older head.
-	PullTagStale      PullTag = "stale"
+	// PullTagCIOutdated: the last pipeline ran on an older head.
+	PullTagCIOutdated PullTag = "ci_outdated"
+	// PullTagNoCI: no pipeline ran for it, and none is waited for any more.
+	PullTagNoCI       PullTag = "no_ci"
 	PullTagNoReviewer PullTag = "no_reviewer"
 	PullTagBaseGone   PullTag = "base_gone"
 	PullTagDormant    PullTag = "dormant"
@@ -104,6 +107,17 @@ const (
 	// PullTaskReReview: the author moved since their review, asked for
 	// another, or it gave no verdict.
 	PullTaskReReview PullTaskKind = "re_review"
+)
+
+// PullReviews is whether the reviews of a pull request are known.
+type PullReviews string
+
+const (
+	// PullReviewsUnread: they will be read.
+	PullReviewsUnread PullReviews = "unread"
+	PullReviewsRead   PullReviews = "read"
+	// PullReviewsUnsupported: its forge does not tell of them.
+	PullReviewsUnsupported PullReviews = "unsupported"
 )
 
 // PullReviewState is the verdict of a reviewer.
@@ -159,3 +173,8 @@ const (
 	// PullOrphanParked: it is parked, and nothing tells since when.
 	PullOrphanParked PullOrphan = "parked"
 )
+
+// PullOrphans are all reasons.
+func PullOrphans() []PullOrphan {
+	return []PullOrphan{PullOrphanNoAuthor, PullOrphanBotAuthor, PullOrphanNoMainOwner, PullOrphanNoReviewer, PullOrphanParked}
+}

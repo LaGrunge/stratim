@@ -184,7 +184,7 @@ func TestUnknownMergeStateWaits(t *testing.T) {
 	assert.Equal(t, model.PullGroupApprovedMerge, classifyAt(f, now).Group)
 	for _, state := range []model.PullMergeState{"", model.PullMergeStateUnknown, "unheard"} {
 		f.MergeState = state
-		assert.Equal(t, model.PullGroupWaiting, classifyAt(f, now).Group, state)
+		assert.Equal(t, model.PullGroupInProgress, classifyAt(f, now).Group, state)
 	}
 }
 
@@ -196,7 +196,7 @@ func TestReviewsUnsupported(t *testing.T) {
 		want   model.PullGroup
 	}{
 		"green":        {func(*Facts) {}, model.PullGroupCIOnly},
-		"running":      {func(f *Facts) { f.CI = CIRunning }, model.PullGroupWaiting},
+		"running":      {func(f *Facts) { f.CI = CIRunning }, model.PullGroupInProgress},
 		"red":          {func(f *Facts) { f.CI = CIRed }, model.PullGroupReadyRed},
 		"no pipeline":  {func(f *Facts) { f.CI = CINone }, model.PullGroupNoCI},
 		"conflicts":    {func(f *Facts) { f.Mergeable = model.PullMergeableNo }, model.PullGroupConflicts},
@@ -230,7 +230,7 @@ func TestStalePipelineHasNoVerdict(t *testing.T) {
 func TestNoFacts(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, Verdict{Group: model.PullGroupNoCI, Role: model.PullRoleAuthor, Orphan: model.PullOrphanNoAuthor}, Classify(Facts{}, time.Time{}))
-	assert.Equal(t, Verdict{Group: model.PullGroupPending, Role: model.PullRoleNone}, classifyAt(Facts{CI: CIGreen}, now))
+	assert.Equal(t, Verdict{Group: model.PullGroupReviewsUnread, Role: model.PullRoleNone}, classifyAt(Facts{CI: CIGreen}, now))
 }
 
 // Of a review that is not read, nothing counts, whatever is given.
@@ -239,7 +239,7 @@ func TestReviewNotRead(t *testing.T) {
 	f := inReview()
 	f.Reviews, f.LastAuthor, f.OpenThreads = ReviewsUnread, now-20*day, 3
 	f.Reviewers[0].UnansweredSince = now
-	assert.Equal(t, Verdict{Group: model.PullGroupPending, Role: model.PullRoleNone, Since: f.Updated}, classifyAt(f, now))
+	assert.Equal(t, Verdict{Group: model.PullGroupReviewsUnread, Role: model.PullRoleNone, Since: f.Updated}, classifyAt(f, now))
 }
 
 func TestAuthorAsReviewer(t *testing.T) {

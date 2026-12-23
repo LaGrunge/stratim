@@ -223,13 +223,17 @@ func newFixture(t *testing.T, f *readerForge) *fixture {
 		fx.forge = f.fakeForge
 		theForge = f
 	}
-	fx.Reader = New(st, func(*model.Repo) (forge.Forge, error) { return theForge, nil }, NewWriter(st, nil, func(id int64) {
+	fx.Reader = New(st, func(*model.Repo) (forge.Forge, error) { return theForge, nil }, NewWriter(st, fx.itsForge, nil, func(id int64) {
 		assert.Equal(t, repo.ID, id)
 		fx.changed++
 	}))
 	fx.now = func() time.Time { return fx.at }
+	fx.writer.now = fx.now
 	return fx
 }
+
+// itsForge is the forge of the fixture as it is by now.
+func (fx *fixture) itsForge(repo *model.Repo) (forge.Forge, error) { return fx.forgeOf(repo) }
 
 // read reads the repo once it is due, telling whether it changed.
 func (fx *fixture) read(t *testing.T) bool {
@@ -524,7 +528,7 @@ func TestTwoServers(t *testing.T) {
 	ctx, stop := context.WithCancelCause(t.Context())
 	var wg sync.WaitGroup
 	for range 2 {
-		s := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
+		s := New(fx.store, fx.forgeOf, NewWriter(fx.store, fx.itsForge, nil, nil))
 		runner, err := jobs.New(fx.store, jobs.Options{Poll: 5 * time.Millisecond})
 		require.NoError(t, err)
 		require.NoError(t, s.Register(runner, nil))
@@ -554,7 +558,7 @@ func TestApplyStale(t *testing.T) {
 	row := fx.pull(t, 1)
 	apply := func(row *model.Pull, told *forge_types.PullRequest) (bool, int) {
 		n := 0
-		changed, err := NewWriter(fx.store, nil, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
+		changed, err := NewWriter(fx.store, fx.itsForge, nil, func(int64) { n++ }).Apply(fx.repo, 1, row, merge(told, fx.at))
 		require.NoError(t, err)
 		return changed, n
 	}
@@ -681,7 +685,7 @@ func TestLimitKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, reset.Unix(), fx.status(t).DueAt)
 	calls := fx.forge.calls
-	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
+	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, fx.itsForge, nil, nil))
 	restarted.now = fx.now
 	for range 5 {
 		fx.at = fx.at.Add(5 * time.Minute)
@@ -886,7 +890,7 @@ func TestAskedByNumber(t *testing.T) {
 	fx.read(t)
 	assert.Equal(t, model.PullClosed, fx.pull(t, 1).State)
 	f.listErr = nil
-	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, nil, nil))
+	restarted := New(fx.store, fx.forgeOf, NewWriter(fx.store, fx.itsForge, nil, nil))
 	restarted.now = fx.now
 	fx.at = fx.at.Add(syncEveryMax)
 	_, err := restarted.Sync(t.Context(), fx.repo.ID)
@@ -979,6 +983,7 @@ func TestPartialList(t *testing.T) {
 	fx.read(t)
 	want := *whole
 	want.Title, want.Rev, want.SyncedAt = "renamed", 2, fx.at.Unix()
+	want.PullTurn = turnOf(&want, false, fx.at)
 	assert.Equal(t, &want, fx.pull(t, 1))
 
 	fx.forge.set()
@@ -1010,17 +1015,20 @@ func TestEveryField(t *testing.T) {
 		fx.forge.set(&pr)
 		assert.True(t, fx.read(t))
 		got := fx.pull(t, 1)
-		assert.Equal(t, &model.Pull{
+		want := &model.Pull{
 			ID: got.ID, RepoID: fx.repo.ID, Number: 1, State: model.PullOpen, Title: pr.Title, Author: pr.Author, AuthorAvatar: pr.AuthorAvatar,
 			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, BaseRef: pr.TargetBranch,
 			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
 			// opened, then pushed to twice
-			LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],
+			ReadySince: []int64{0, 11, 11}[i], LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],
 			HeadPushedAt: []int64{0, 11, 11}[i],
 			Mergeable:    model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
 			OpenSince:    time.Unix(1_800_000_000, 0).Add(syncEveryMax).Unix(),
 			MergeResetAt: []int64{0, fx.at.Unix(), fx.at.Unix()}[i],
-		}, got)
+		}
+		want.PullTurn = turnOf(want, false, fx.at)
+		assert.NotEmpty(t, want.Group)
+		assert.Equal(t, want, got)
 	}
 }
 

@@ -58,6 +58,9 @@ type fakeBackend struct {
 	// flakes are the flaky steps told, and flakesQuery what was asked last
 	flakes      *view.FlakesReport
 	flakesQuery view.FlakesQuery
+	// pulls are the open pull requests told, and pullsQuery what was asked last
+	pulls      *view.PullList
+	pullsQuery view.PullQuery
 	// flakedStep is the run of a step a brief tells of
 	flakedStep int64
 	// workflows are the workflows of each pipeline
@@ -239,6 +242,11 @@ func (b *fakeBackend) WaitCommit(ctx context.Context, repo, commit string, until
 	}
 	r.Decide(until)
 	return r, nil
+}
+
+func (b *fakeBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
+	b.pullsQuery = q
+	return b.pulls, nil
 }
 
 func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {

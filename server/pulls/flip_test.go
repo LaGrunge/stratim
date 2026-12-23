@@ -60,12 +60,14 @@ func anyFacts(r *rand.Rand) Facts {
 	f := Facts{
 		Author: pick(r, "author", "author", "author", ""), AuthorBot: r.IntN(5) == 0, Draft: r.IntN(4) == 0, DNM: r.IntN(4) == 0,
 		CI:    pick(r, CIGreen, CIGreen, CIGreen, CIRed, CIRunning, CIBlocked, CINone, "", "other"),
-		Stale: r.IntN(5) == 0, HeadFinished: at(), MainRed: flip(), MainOwner: pick(r, "merger", ""),
+		Stale: r.IntN(5) == 0, HeadFinished: at(), HeadCreated: at(), MainRed: flip(), MainOwner: pick(r, "merger", ""), MainOwnerAt: at() * int64(r.IntN(2)),
+		Opened: at(), Reopened: at() * int64(r.IntN(2)), TeamAsked: flip(), NoRun: r.IntN(4) == 0,
 		BaseGone: r.IntN(5) == 0, Mergeable: pick(r, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableNo, model.PullMergeableUnknown, ""),
 		MergeState: pick(r, "", model.PullMergeStateReady, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateConflicts), Reviews: pick(r, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsUnread, ReviewsUnsupported), Updated: at(),
 	}
 	f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince = at(), at(), at(), at(), at()
-	f.OpenThreads, f.WithdrawnAt = r.IntN(2), at()
+	f.OpenThreads, f.WithdrawnAt, f.BehindSince = r.IntN(2), at(), at()
+	f.Was, f.WasSince = pick(r, model.PullGroupInProgress, model.PullGroupReviewsUnread, model.PullGroupDNM, ""), at()
 	for _, login := range []string{"r1", "R2", "Author", ""} {
 		if flip() {
 			continue
@@ -73,7 +75,7 @@ func anyFacts(r *rand.Rand) Facts {
 		f.Reviewers = append(f.Reviewers, Reviewer{
 			Login: login, Requested: flip(), RequestedAt: at(),
 			State:      pick(r, "", "", model.PullReviewApproved, model.PullReviewChangesRequested, model.PullReviewCommented, model.PullReviewDismissed),
-			ReviewedAt: at(), StateAt: at(), AnsweredAt: at(), UnansweredSince: at() * int64(r.IntN(4)/3),
+			ReviewedAt: at(), StateAt: at(), AnsweredAt: at(), WithdrawnAt: at() * int64(r.IntN(2)), UnansweredSince: at() * int64(r.IntN(4)/3),
 		})
 	}
 	return f
@@ -83,14 +85,14 @@ func anyFacts(r *rand.Rand) Facts {
 // looked at any fact, and some between.
 func timesAround(r *rand.Rand, f *Facts) []int64 {
 	facts := []int64{
-		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.WithdrawnAt, f.Updated,
+		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.WithdrawnAt, f.Updated, f.Opened, f.Reopened, f.MainOwnerAt,
 	}
 	for _, reviewer := range f.Reviewers {
 		facts = append(facts, reviewer.RequestedAt, reviewer.ReviewedAt, reviewer.StateAt, reviewer.AnsweredAt, reviewer.UnansweredSince)
 	}
 	var times []int64
 	for _, fact := range facts {
-		for _, after := range []int64{0, 2 * day, 14 * day} {
+		for _, after := range []int64{0, 10 * 60, 2 * day, 14 * day} {
 			for off := range int64(4) {
 				times = append(times, fact+after+off-1)
 			}
@@ -137,6 +139,9 @@ func TestFlipAt(t *testing.T) {
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupReviewersSilent, model.PullGroupDormant}])
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupDNM, model.PullGroupDormant}])
 	assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupReadyRed, model.PullGroupReadyRed}], "only Also changes")
+	if !measured() { // too rare for a sample
+		assert.NotZero(t, flips[[2]model.PullGroup{model.PullGroupNoCI, model.PullGroupApprovedMerge}])
+	}
 }
 
 // TestAnyFacts holds for facts of any kind: they are in a group, somebody
@@ -161,7 +166,7 @@ func TestAnyFacts(t *testing.T) {
 			want = model.PullOrphanBotAuthor
 		case v.Role == model.PullRoleMainOwner && f.MainOwner == "":
 			want = model.PullOrphanNoMainOwner
-		case v.Group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.LastAuthor == 0:
+		case v.Group == model.PullGroupDNM && f.Reviews == ReviewsRead && f.LastAuthor == 0 && f.Reopened == 0:
 			want = model.PullOrphanParked
 		}
 		require.Equal(t, want, v.Orphan, "%+v", f)

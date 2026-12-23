@@ -14,8 +14,7 @@
 
 // The pull request page v0 (mockup H/pull), CI only: what CI says of the
 // head, the checks of every attempt of every commit, why the head is red,
-// the commits and the pipelines. Reviews, threads and merge state arrive with
-// the PR sync (U5).
+// the commits and the pipelines.
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
@@ -286,7 +285,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
   );
 }
 
-/** What CI says of the head, as a merge box line; the rest of the box waits for the PR sync. */
+/** What CI says of the head, as a merge box line. */
 function Blocker({ d, matrix, onCause }: { d: PullDetail; matrix: Matrix; onCause?: () => void }) {
   const p = d.pull;
   const line = blockerLine(p, matrix);
@@ -314,12 +313,6 @@ function Blocker({ d, matrix, onCause }: { d: PullDetail; matrix: Matrix; onCaus
             <kbd>c</kbd>
           </button>
         )}
-      </div>
-      <div className="bl b-note">
-        <Icon name="pr" size={14} />
-        <div className="x">
-          <span>Reviews, open threads and the merge state arrive with the PR sync.</span>
-        </div>
       </div>
     </div>
   );

@@ -53,7 +53,8 @@ const (
 	// StepResumed is a stalled step that wrote to its log again.
 	StepResumed PipelineEventType = "step.resumed"
 	// PullUpdated is a pull request that changed: it was opened, pushed to,
-	// renamed, closed or merged, or its CI changed. It is of no pipeline.
+	// renamed, closed or merged, or its CI, its review or what it waits for
+	// changed. It is of no pipeline.
 	PullUpdated PipelineEventType = "pr.updated"
 )
 
@@ -158,6 +159,10 @@ type PipelineEvent struct {
 	StepID     int64  `json:"step_id,omitempty"`
 	// Pull is the number of the pull request of pr.updated.
 	Pull int64 `json:"pull,omitempty"`
+	// Group is what an open pull request waits for after pr.updated, MoverRole
+	// who has the move, as PullView tells them.
+	Group     string `json:"group,omitempty"`
+	MoverRole string `json:"mover_role,omitempty"`
 	// Attempt is which run of the step it is, on a step event, or of the
 	// workflow, from 2 on: left out for the first. The two are counted apart,
 	// and may differ: a step event is of its workflow by WorkflowID.

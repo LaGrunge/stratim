@@ -437,8 +437,15 @@ func toPullRequest(pr *github.PullRequest) *forge_types.PullRequest {
 	case pr.GetState() == "open":
 		told.State = model.PullOpen
 	}
+	if told.Author == ghost {
+		told.Author, told.AuthorAvatar = "", ""
+	}
 	return told
 }
+
+// ghost is the account the REST API and the webhooks tell in place of a deleted
+// one; the GraphQL API tells none.
+const ghost = "ghost"
 
 // unixOf is a time GitHub tells in unix seconds, 0 when it told none.
 func unixOf(t github.Timestamp) int64 {

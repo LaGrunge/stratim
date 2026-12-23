@@ -15,7 +15,9 @@
 package pulls
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 
@@ -29,10 +31,14 @@ import (
 func unchanged(*model.Pull) bool { return false }
 
 // Refold writes the CI of the pull request the pipeline was of, once it is
-// deleted: another may be its newest now.
+// deleted: another may be its newest now. One of the default branch may have been
+// why that is broken.
 func (s *Reader) Refold(repo *model.Repo, deleted *model.Pipeline) {
 	number := deleted.PullNumber()
 	if number == 0 {
+		if ofMain(repo, deleted) {
+			s.mainEnded(repo.ID)
+		}
 		return
 	}
 	if _, err := s.writer.Apply(repo, number, nil, unchanged); err != nil {
@@ -44,22 +50,26 @@ func (s *Reader) Refold(repo *model.Repo, deleted *model.Pipeline) {
 // It is to observe a pipeline before the hub of the events does: the row has
 // the change before anybody is told of it.
 type HeadObserver struct {
-	writer *Writer
+	reader *Reader
 
 	mu sync.Mutex
 	// status are the pipelines that did not end, as last written
 	status map[int64]model.StatusValue
 }
 
-// NewHeadObserver makes a HeadObserver that writes with writer.
-func NewHeadObserver(writer *Writer) *HeadObserver {
-	return &HeadObserver{writer: writer, status: make(map[int64]model.StatusValue)}
+// NewHeadObserver makes a HeadObserver that writes as reader does, and tells it
+// what else the end of a pipeline changes.
+func NewHeadObserver(reader *Reader) *HeadObserver {
+	return &HeadObserver{reader: reader, status: make(map[int64]model.StatusValue)}
 }
 
 // Observe takes the next snapshot of a pipeline, stored already.
 func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	number := pipeline.PullNumber()
 	if number == 0 {
+		if ofMain(repo, pipeline) && pipeline.Status.IsDone() {
+			o.reader.mainEnded(repo.ID)
+		}
 		return
 	}
 	o.mu.Lock()
@@ -68,10 +78,13 @@ func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	if same {
 		return // a step of it changed
 	}
-	if _, err := o.writer.Apply(repo, number, nil, unchanged); err != nil {
+	if _, err := o.reader.writer.Apply(repo, number, nil, unchanged); err != nil {
 		// written with the next change of it, or read of the forge
 		log.Error().Err(err).Str("repo", repo.FullName).Int64("pipeline", pipeline.ID).Msg("pulls: cannot write the CI of a pull request")
 		return
+	}
+	if pipeline.Status == model.StatusSuccess {
+		o.reader.headPassed(repo, number)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -82,8 +95,8 @@ func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	}
 }
 
-// refoldAll writes the CI of the open pull requests of the active repos where
-// the rows have another.
+// refoldAll writes the CI of the open pull requests of the active repos, and what
+// they wait for, where the rows have another.
 func (s *Reader) refoldAll(ctx context.Context) {
 	repos, err := s.store.RepoListAll(true, &model.ListOptionsWithAll{All: true})
 	if err != nil {
@@ -94,14 +107,19 @@ func (s *Reader) refoldAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.refold(repo); err != nil {
+		if err := s.refold(ctx, repo); err != nil {
 			log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write the CI of the pull requests of a repo")
 		}
 	}
 }
 
-// refold is refoldAll of one repo, in three reads when all rows are right.
-func (s *Reader) refold(repo *model.Repo) error {
+// refold is refoldAll of one repo, in five reads when all rows are right and its
+// default branch is not broken. A row that fails does not stop the others.
+func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
+	broken, err := s.judgeMain(repo)
+	if err != nil {
+		return err
+	}
 	open, err := s.store.PullsOpen(repo.ID)
 	if err != nil || len(open) == 0 {
 		return err
@@ -110,14 +128,41 @@ func (s *Reader) refold(repo *model.Repo) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range open {
+	var (
+		next   = make([]model.Pull, len(open))
+		folded = make([]bool, len(open))
+		red    []int64
+	)
+	for i, row := range open {
 		h := heads[row.Number]
-		if next := *row; !next.FoldHead(h.newest, h.attempts) {
+		next[i] = *row
+		folded[i] = next[i].FoldHead(h.newest, h.attempts)
+		if broken != nil && next[i].MayBlameMain(repo) {
+			red = append(red, next[i].HeadPipelineID)
+		}
+	}
+	failed, err := s.store.PullFailedSteps(red...)
+	if err != nil {
+		return err
+	}
+	settle := s.writer.settle(repo)
+	var first error
+	left := 0
+	for i := range next {
+		row := &next[i]
+		if !folded[i] && !settle(row, broken.OwnerFor(row, failed[row.HeadPipelineID])) {
 			continue
 		}
-		if _, err := s.writer.Apply(repo, row.Number, nil, unchanged); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if _, err := s.writer.Apply(repo, row.Number, nil, unchanged); err != nil {
+			first = cmp.Or(first, err)
+			left++
+		}
+	}
+	if first != nil {
+		return fmt.Errorf("%d pull requests are not written, the first: %w", left, first)
 	}
 	return nil
 }

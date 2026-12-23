@@ -38,12 +38,6 @@
     color: var(--ink);
     font-weight: 600;
   }
-  .act .act-ci {
-    color: var(--ink3);
-    font-size: 13px;
-    margin: 2px 0 6px;
-    flex: none;
-  }
   .act .act-cols {
     grid-template-columns: minmax(0, 1fr) clamp(330px, 26vw, 480px);
   }

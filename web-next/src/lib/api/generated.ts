@@ -116,8 +116,10 @@ export interface Event {
   cause?: EventCause;
   duration_s?: number;
   exit_code?: number;
+  group?: string;
   id?: number;
   ignored?: boolean;
+  mover_role?: string;
   pipeline_id?: number;
   pipeline_number?: number;
   pull?: number;
@@ -704,6 +706,7 @@ export interface PullList {
   errors?: RepoError[];
   event_id?: number;
   items?: PullView[];
+  reviewers_silent_after_s?: number;
 }
 
 export interface PullReviewer {
@@ -712,27 +715,43 @@ export interface PullReviewer {
   requested?: boolean;
   reviewed_at?: string;
   state?: string;
+  task?: string;
+  task_since?: string;
   team?: boolean;
 }
 
+export interface PullUnanswered {
+  avatar?: string;
+  login?: string;
+  since?: string;
+}
+
 export interface PullView {
+  also?: string[];
   attempt?: number;
   author?: string;
   author_avatar?: string;
+  author_bot?: boolean;
   behind_since?: string;
   bucket?: Bucket;
   conflict_since?: string;
   created_at?: string;
   draft?: boolean;
+  group?: string;
   head?: PipelineView;
   head_sha?: string;
   merge_state?: string;
   mergeable?: string;
+  mover_role?: string;
+  movers?: string[];
   number?: number;
+  orphan?: string;
   repo?: string;
   repo_id?: number;
   reviewers?: PullReviewer[];
+  reviews?: string;
   reviews_read_at?: string;
+  reviews_stale?: boolean;
   since?: string;
   source_branch?: string;
   state?: string;
@@ -740,8 +759,10 @@ export interface PullView {
   target_branch?: string;
   threads_open?: number;
   title?: string;
+  unanswered?: PullUnanswered[];
   updated_at?: string;
   url?: string;
+  waiting_since?: string;
   workflows?: WorkflowChip[];
 }
 
@@ -1319,7 +1340,7 @@ export interface Paths {
   '/v2/pulls': {
     get: {
       path: never;
-      query: { repo?: string; author?: string; number?: string };
+      query: { repo?: string; author?: string; person?: string; number?: string };
       header: never;
       body: never;
       response: PullList;

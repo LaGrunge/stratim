@@ -397,7 +397,7 @@ func TestReviewGone(t *testing.T) {
 	require.Len(t, asks, 1)
 	row := fx.pull(t, 1)
 	assert.Zero(t, row.ReviewOf, "nothing was told of its review")
-	assert.Equal(t, ReviewsUnread, FactsOf(row, true).Reviews)
+	assert.Equal(t, ReviewsUnread, row.Reviews)
 	fx.after(t, askRetry/2)
 	assert.Len(t, f.read, 1)
 

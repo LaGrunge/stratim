@@ -318,7 +318,7 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 			// the pull requests of a repo that is another now are read at once
 			runner, err := jobs.New(s, jobs.Options{})
 			require.NoError(t, err)
-			reader := pulls.New(s, nil, pulls.NewWriter(s, nil, nil))
+			reader := pulls.New(s, noForge, pulls.NewWriter(s, noForge, nil, nil))
 			require.NoError(t, reader.Register(runner, nil))
 			server.Config.Services.Pulls = reader
 			t.Cleanup(func() {

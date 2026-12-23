@@ -464,6 +464,13 @@ woodpecker_pipeline_total_count 1025
 # HELP woodpecker_pending_steps Total number of pending pipeline steps.
 # TYPE woodpecker_pending_steps gauge
 woodpecker_pending_steps 0
+# HELP woodpecker_pull_orphans Open pull requests of active repos nobody will ever move, by why: no_author, bot_author, no_main_owner, no_reviewer or parked.
+# TYPE woodpecker_pull_orphans gauge
+woodpecker_pull_orphans{reason="bot_author"} 1
+woodpecker_pull_orphans{reason="no_author"} 0
+woodpecker_pull_orphans{reason="no_main_owner"} 0
+woodpecker_pull_orphans{reason="no_reviewer"} 0
+woodpecker_pull_orphans{reason="parked"} 0
 # HELP woodpecker_repo_count Total number of repos.
 # TYPE woodpecker_repo_count gauge
 woodpecker_repo_count 9

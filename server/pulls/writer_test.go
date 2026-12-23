@@ -34,7 +34,7 @@ func (fx *fixture) hooked(told *forge_types.PullRequest) {
 
 func openPR(at int64, head string) *forge_types.PullRequest {
 	p := pr(1, at, "one")
-	p.HeadSHA, p.TargetBranch, p.CreatedAt = head, "main", 10
+	p.Author, p.HeadSHA, p.TargetBranch, p.CreatedAt = "anna", head, "main", 10
 	return &forge_types.PullRequest{PullRequest: *p, State: model.PullOpen, BaseRepoID: "r1"}
 }
 
@@ -161,7 +161,7 @@ func TestPullUpdated(t *testing.T) {
 	fx, _ := newPagedFixture(t)
 	hub := events.NewHub(events.Options{})
 	var repos []int64
-	fx.writer = NewWriter(fx.store, hub, func(id int64) { repos = append(repos, id) })
+	fx.writer = NewWriter(fx.store, fx.itsForge, hub, func(id int64) { repos = append(repos, id) })
 	sub, _ := hub.Subscribe(events.Filter{}, events.Cursor{})
 	defer sub.Close()
 	told := func() (got []events.Event) {
@@ -194,7 +194,7 @@ func TestPullUpdated(t *testing.T) {
 
 	p := &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventPull, PullRequest: "1", Ref: "refs/pull/1/head", Commit: "a", Status: model.StatusRunning}
 	require.NoError(t, fx.store.CreatePipeline(p))
-	observer := NewHeadObserver(fx.writer)
+	observer := NewHeadObserver(fx.Reader)
 	observer.Observe(fx.repo, p)
 	assert.Len(t, told(), 1)
 	assert.Equal(t, model.StatusRunning, fx.pull(t, 1).HeadStatus)
@@ -204,8 +204,10 @@ func TestPullUpdated(t *testing.T) {
 	p.Status, p.Finished = model.StatusSuccess, 77
 	require.NoError(t, fx.store.UpdatePipeline(p))
 	observer.Observe(fx.repo, p)
-	assert.Empty(t, told(), "the event of the pipeline tells that")
-	assert.Equal(t, []int64{fx.repo.ID, fx.repo.ID}, repos)
+	got = told()
+	require.Len(t, got, 1, "it waits for something else")
+	assert.Equal(t, []string{"ci_only", "none"}, []string{got[0].Group, got[0].MoverRole})
+	assert.Equal(t, "pull request #1 changed: open, ci_only", got[0].Summary)
 	row := fx.pull(t, 1)
 	assert.Equal(t, model.StatusSuccess, row.HeadStatus)
 	assert.EqualValues(t, 77, row.HeadFinishedAt)
@@ -269,6 +271,9 @@ func TestShown(t *testing.T) {
 		"verdict":        {func(p *model.Pull) { p.Reviewers[0].State = model.PullReviewApproved }, true},
 		"reviewer asked": {func(p *model.Pull) { p.Reviewers = nil }, true},
 		"answered":       {func(p *model.Pull) { p.Reviewers[0].AnsweredAt = 9 }, false},
+		"CI runs":        {func(p *model.Pull) { p.HeadStatus, p.HeadCreatedAt, p.HeadFinishedAt = model.StatusRunning, 8, 9 }, false},
+		"main broken":    {func(p *model.Pull) { p.MainOwner, p.MainOwnerAt = "dora", 9 }, false}, // but what it waits for then
+		"told of review": {func(p *model.Pull) { p.Reviews = model.PullReviewsRead }, true},
 	} {
 		is := base()
 		tt.change(is)
@@ -314,7 +319,7 @@ func TestHeadsAsFolded(t *testing.T) {
 		_, err := fx.writer.Apply(fx.repo, row.Number, nil, unchanged)
 		require.NoError(t, err)
 		folded := fx.pull(t, row.Number)
-		row.Rev = folded.Rev
+		row.Rev, row.PullTurn, row.HeadStale = folded.Rev, folded.PullTurn, folded.HeadStale
 		assert.Equal(t, folded, row, "pull request %d", row.Number)
 		attempts[row.Number] = row.Attempts
 	}

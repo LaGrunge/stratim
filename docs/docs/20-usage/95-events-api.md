@@ -61,6 +61,7 @@ Every event is one line of JSON of at most 512 bytes; a `step.explained` with it
 | `workflow`, `workflow_id` | the workflow, on workflow and step events; the workflows of a matrix share a name and differ in their ids  |
 | `step`, `step_id`         | the step, on step events                                                                                   |
 | `pull`                    | the number of the pull request, on `pr.updated` and on the events of a pipeline of one                     |
+| `group`, `mover_role`     | on `pr.updated` of an open one, what it waits for and who has the move, see [Whose move](#whose-move)      |
 | `attempt`                 | on workflow and step events, which run of it this is, from `2` on; left out for the first: see below       |
 | `status`                  | the status of what the event is about after it                                                             |
 | `exit_code`               | on the end of a step that started                                                                          |
@@ -91,7 +92,7 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 | `step.resumed`      | a stalled step wrote again             | notice                                                                                                    |
 | `pr.updated`        | a pull request changed                 | notice                                                                                                    |
 
-A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that its reviewers changed, their verdicts, its open threads, or that it conflicts with its base or is behind it, or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
+A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that its reviewers changed, their verdicts, its open threads, or that it conflicts with its base or is behind it, or that it waits for something else or for somebody else ([`group`](#whose-move)), or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
 
 A step that started and ended between two updates of the server gives `step.finished` without `step.started`. Every step that ends gives an event, a skipped one too (at `debug`): a [summary](#pipelines-and-their-summaries) brought up to date with the events after it ends as the pipeline did.
 
@@ -319,11 +320,12 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. Of GitHub it also tells who reviews them, the open threads, and whether they merge.
 
-| Parameter | Meaning                                                                                                                |
-| --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them |
-| `author`  | the forge login of the author: only their pull requests are listed, the counts are of all                              |
-| `number`  | only the open pull requests with one of these numbers, 100 at most; the counts are of all                              |
+| Parameter | Meaning                                                                                                                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `repo`    | the ids or full names of the repositories, 20 at most; none for the user's repositories, as `/api/v2/repos` lists them                                                                                                                                                               |
+| `author`  | the forge login of the author, in any case and also as `@login`: only their pull requests are listed, the counts are of all                                                                                                                                                          |
+| `person`  | a forge login, given as `author` is: only the pull requests they have to do with, as the author, who has the move, who owes a review or who awaits an answer; the counts are of all. Who may approve pipelines is not known by login: `ci_blocked` ones are found for nobody by that |
+| `number`  | only the open pull requests with one of these numbers, 100 at most; the counts are of all                                                                                                                                                                                            |
 
 ```json
 {
@@ -352,11 +354,18 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
         },
         { "login": "owner/storage", "team": true, "requested": true }
       ],
+      "reviews": "read",
       "reviews_read_at": "2026-12-01T10:02:14Z",
       "threads_open": 2,
       "mergeable": "no",
       "merge_state": "conflicts",
       "conflict_since": "2026-12-01T08:12:00Z",
+      "group": "ready_red",
+      "mover_role": "author",
+      "movers": ["leonid"],
+      "waiting_since": "2026-12-01T10:02:11Z",
+      "also": ["open_threads", "conflicts"],
+      "unanswered": [{ "login": "boris", "since": "2026-12-01T09:12:00Z" }],
       "bucket": "fix_ci",
       "since": "2026-12-01T10:02:11Z",
       "attempt": 2,
@@ -368,6 +377,7 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
     }
   ],
   "counts": { "fix_ci": 1, "rerun_ci": 0, "approve": 0, "running": 2, "green": 3, "total": 6 },
+  "reviewers_silent_after_s": 172800,
   "event_id": 1793934000000041
 }
 ```
@@ -382,11 +392,49 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 | `rerun_ci` | is missing, or was killed, canceled, declined or skipped |
 | `green`    | succeeded                                                |
 
-`reviewers` are who was asked for a review or gave one, neither bots nor the author; `state` is `approved`, `changes_requested`, `commented` or `dismissed`, absent before a review. `threads_open` are the threads on the code that are not resolved, the last word not the author's; absent while they are not known. `mergeable` is `yes`, `no` or `unknown`, which it is for a moment after each push to the head or the base; `conflict_since` and `behind_since` stay through that until the pull request is known not to be so any more. `merge_state` is `ready`, `behind` (it needs the newest commits of its base), `blocked` by a rule of the base, `conflicts` or `unknown`. `reviews_read_at` is when the forge last told the reviewers and the threads, up to a day ago when nothing told of a change since; it is absent while they are not read, and for forges that are not asked for reviews. It says nothing of `mergeable` and `merge_state`, which are asked apart.
+`reviewers` are who was asked for a review or gave one, neither bots nor the author; `state` is `approved`, `changes_requested`, `commented` or `dismissed`, absent before a review. `threads_open` are the threads on the code that are not resolved, the last word not the author's; absent while they are not known. `mergeable` is `yes`, `no` or `unknown`, which it is for a moment after each push to the head or the base; `conflict_since` and `behind_since` stay through that until the pull request is known not to be so any more. `merge_state` is `ready`, `behind` (it needs the newest commits of its base), `blocked` by a rule of the base, `conflicts` or `unknown`. `reviews` tells of an open one whether that is known: `read`, `unread` when it will be read, `unsupported` when its forge is not asked for reviews. `reviews_read_at` is when the forge last told the reviewers and the threads, up to a day ago when nothing told of a change since; it is absent while they are not read, and for forges that are not asked for reviews. It says nothing of `mergeable` and `merge_state`, which are asked apart.
+
+`reviews_stale` is `true` on a pull request whose reviews, or whether it merges, are told as they were 15 minutes ago or before though they changed or may have. `author_bot` is `true` when the author is a bot.
+
+### Whose move
+
+What each open pull request waits for is worked out as it, its review or its CI changes, and kept with it. `group` is what it waits for, each in one; `mover_role` is who has the move, `movers` their logins, `waiting_since` since when it waits for them: not since before the move became theirs, nor before the pull request was last reopened.
+
+| `group`            | It waits                                                                    | `mover_role` |
+| ------------------ | --------------------------------------------------------------------------- | ------------ |
+| `main_red`         | for the default branch: it is red only on steps that fails too              | `main_owner` |
+| `ready_red`        | for its red CI to be fixed                                                  | `author`     |
+| `draft_red`        | the same, a draft                                                           | `author`     |
+| `ci_blocked`       | for its pipeline to be approved, a draft too                                | `admin`      |
+| `no_ci`            | for a pipeline: none has a verdict on its head commit                       | `author`     |
+| `draft_no_ci`      | the same, a draft                                                           | `author`     |
+| `draft_green`      | to be marked as ready                                                       | `author`     |
+| `dormant`          | for its author, for two weeks                                               | `author`     |
+| `dnm`              | for nothing: its title tells not to merge it                                | `none`       |
+| `reviews_unread`   | for its reviews to be read                                                  | `none`       |
+| `retarget`         | for another base: the branch it is stacked on is gone                       | `author`     |
+| `conflicts`        | for its conflicts to be resolved                                            | `author`     |
+| `ci_only`          | for nothing CI knows: that is green, and the forge tells nothing of reviews | `none`       |
+| `approved_behind`  | for the newest commits of its base, approved                                | `author`     |
+| `approved_merge`   | to be merged                                                                | `author`     |
+| `approved_blocked` | for what else a rule of its base wants, approved                            | `author`     |
+| `awaiting_author`  | for an answer to its reviewers                                              | `author`     |
+| `no_reviewer`      | for a reviewer to be asked                                                  | `author`     |
+| `reviewers_silent` | for a reviewer to be asked again: none answered for two days                | `author`     |
+| `awaiting_review`  | for a review                                                                | `reviewer`   |
+| `in_progress`      | for its CI to end, or the forge to tell whether it merges                   | `none`       |
+
+`also` are the obstacles the group does not tell of: `open_threads`, `conflicts`, `behind`, `ci_outdated` (the last pipeline ran on an older commit), `no_ci` (none ran at all), `no_reviewer`, `base_gone` and `dormant`. `orphan` is why nobody will ever make the move, `movers` then being empty: `no_author` (their account is deleted), `bot_author`, `no_main_owner`, `no_reviewer` or `parked`. More groups, roles, tags and reasons may come: take one you do not know as it is.
+
+A reviewer who owes a review has a `task`: `review`, the first, or `re_review`, another, as the author moved since theirs or asked for one, since `task_since`. It is told also while the move is another's, where a review can be given: in `awaiting_review`, `reviewers_silent`, `awaiting_author`, the three `approved_…`, `in_progress` and `main_red`, and in `dormant` and `dnm` as if it were not that. No review is owed of a draft, nor before the CI is mended, a pipeline is approved, or a conflict is resolved. A team that is asked is nobody's own turn: it is among the `reviewers` with `team`, has no `task`, and a pull request of which only a team is asked is in `no_reviewer`. `reviewers_silent_after_s` of the list is how many seconds a reviewer may be silent before the group is `reviewers_silent`. `unanswered` are those whose question, comment or request for changes the author has yet to answer, `since` the first of these. All of it is absent of a pull request that is not open, and until it is first told, moments after the server starts.
+
+The default branch is broken when its last run failed and one before it, since the last green one, failed one of the same steps; its owner is who pushed there last, but for bots. A red pull request into it waits for that when every step it failed fails there too and its pipeline was made after the last green run, or, with none green among the last 1000, after the oldest of these. A single red run does not tell.
+
+A pull request that is ready waits 10 minutes for a pipeline, in `no_ci`: after its last push, or after it was opened, made ready or opened again if that was later. With none by then none is expected, as in a repository that runs none for pull requests or after a change its workflows skip: it then waits for its review or to be merged like a green one, with `no_ci` or `ci_outdated` in `also`. One whose pipeline was killed or canceled stays in `no_ci`.
 
 The reviews are read moments after a webhook tells of one, and once a day; whether the pull requests merge also every 5 minutes. For that the server adds the events `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread` and `issue_comment` to the webhook of a repository that lacks them, and changes nothing else of it. Where the owner's token may not do so, a review is read as the pull request is next seen to have changed, and one with threads every 30 minutes.
 
-The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads all open ones in the background, every minute, or every 5 minutes when the webhooks of the forge tell what changed, as those of GitHub do (less often when the repositories of one owner, whose token is used, take more than 20 calls of the forge together; every 10 minutes at the least) and a webhook of a pull request changes it at once, or has it read at once when the forge tells no more, unless the forge limits the token or does not answer: then once it takes calls again. `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes, or with a pull request the forge has not told of for as long, with `stale`, its pull requests still listed as last read; one of which only the reviews, or whether the pull requests merge, are told as they were 15 minutes ago or before, as the forge fails to tell or limits the token, or whether one merges is not known for as long, with `reviews_stale`; one that is not active with `inactive`, its pull requests not read and not listed; the others are still listed.
+The list is in the order of the buckets, then the longest waiting first: `since` is when the head pipeline finished (or was made), or when the pull request was updated if no pipeline ran on its head. `workflows` are those of `head`, the worst first, 12 at most. No request waits for a forge: the server keeps the pull requests of every active repository in its database, also across restarts. It reads all open ones in the background, every minute, or every 5 minutes when the webhooks of the forge tell what changed, as those of GitHub do (less often when the repositories of one owner, whose token is used, take more than 20 calls of the forge together; every 10 minutes at the least) and a webhook of a pull request changes it at once, or has it read at once when the forge tells no more, unless the forge limits the token or does not answer: then once it takes calls again. `synced_at` is when the forge last told of one. A repository whose pull requests are read for the first time, once after it is activated, is named in `errors` with the code `warming` (ask again in a moment); one that was never read as its forge does not answer with `forge_unavailable` (`{"repo": "owner/name", "code": "forge_unavailable"}`); one not read for 15 minutes, or with a pull request the forge has not told of for as long, with `stale`, its pull requests still listed as last read; one of which only the reviews, or whether the pull requests merge, are told as they were 15 minutes ago or before, as the forge fails to tell or limits the token, with `reviews_stale`; one that is not active with `inactive`, its pull requests not read and not listed; the others are still listed.
 
 `GET /api/v2/pulls/{owner}/{name}/{number}` tells of one pull request with its newest 60 pipelines, grouped by commit. The owner may hold slashes, as GitLab's groups do (`/api/v2/pulls/group/subgroup/name/12`):
 

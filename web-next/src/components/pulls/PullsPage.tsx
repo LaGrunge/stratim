@@ -13,9 +13,8 @@
 // limitations under the License.
 
 // Pull requests v0: the open pull requests of everybody in one table, the
-// states of their CI as its tabs, a row opening into why it is red. CI only:
-// reviews and whose move it is arrive with the PR sync (U5). One answer of
-// the server feeds it; the search, the menus, the counts and the order are
+// states of their CI as its tabs, a row opening into why it is red. CI only.
+// One answer of the server feeds it; the search, the menus, the counts and the order are
 // told here. Virtualised; j/k move, Enter opens, e unfolds, f searches.
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';

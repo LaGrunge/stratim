@@ -31,7 +31,7 @@ type Pull struct {
 	ID     int64     `xorm:"pk autoincr 'id'"`
 	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) 'repo_id'"`
 	Number int64     `xorm:"NOT NULL UNIQUE(pull_number) 'number'"`
-	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) 'state'"`
+	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) INDEX(pull_flip) 'state'"`
 	Title  string    `xorm:"TEXT 'title'"`
 	// Author is the forge login of who opened it; AuthorAvatar the URL of
 	// their picture.
@@ -65,6 +65,9 @@ type Pull struct {
 	// MergeResetAt is since when, by the server's clock, that is unknown: of a
 	// push or of when the forge first told it computes it; 0 when it is known.
 	MergeResetAt int64 `xorm:"NOT NULL DEFAULT 0 'merge_reset_at'"`
+	// MergeHeld is, while that is unknown, the MergeState last known of this
+	// head: a push to the base seldom changes it. Empty once it was pushed to.
+	MergeHeld PullMergeState `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'merge_held'"`
 	// ConflictSince is when it was first seen to conflict with its base, 0 once
 	// it is known not to: what is unknown leaves it. BaseGoneSince is when its
 	// base was first seen deleted, 0 when it is there. BehindSince is as
@@ -74,11 +77,20 @@ type Pull struct {
 	BaseGoneSince int64 `xorm:"NOT NULL DEFAULT 0 'base_gone_since'"`
 	// HeadPipelineID is the newest pipeline of it on its head, 0 for none,
 	// HeadStatus its status and HeadFinishedAt when it finished, else started,
-	// else was made; Attempts counts those on its head. See FoldHead.
+	// else was made, HeadCreatedAt when it was made; Attempts counts those on its
+	// head. See FoldHead.
 	HeadPipelineID int64       `xorm:"NOT NULL DEFAULT 0 'head_pipeline_id'"`
 	HeadStatus     StatusValue `xorm:"NOT NULL VARCHAR(20) DEFAULT '' 'head_status'"`
 	HeadFinishedAt int64       `xorm:"NOT NULL DEFAULT 0 'head_finished_at'"`
+	HeadCreatedAt  int64       `xorm:"NOT NULL DEFAULT 0 'head_created_at'"`
 	Attempts       int         `xorm:"NOT NULL DEFAULT 0 'attempts'"`
+	// HeadStale: no pipeline ran on its head, one did on an older one.
+	HeadStale bool `xorm:"NOT NULL DEFAULT false 'head_stale'"`
+	// MainOwner is who is to repair the default branch, when CI is red only on
+	// what that fails too, else empty. See MainBreak. MainOwnerAt is since when
+	// that is so, by the server's clock, 0 when it always was nobody.
+	MainOwner   string `xorm:"NOT NULL VARCHAR(255) DEFAULT '' 'main_owner'"`
+	MainOwnerAt int64  `xorm:"NOT NULL DEFAULT 0 'main_owner_at'"`
 	// AuthorBot: the author is a bot.
 	AuthorBot bool `xorm:"NOT NULL DEFAULT false 'author_bot'"`
 	// HeadPushedAt is when its head was pushed, by the forge's clock, no earlier
@@ -105,6 +117,10 @@ type Pull struct {
 	ReviewRetryAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_retry_at'"`
 	// OpenSince is since when the server keeps it as open, by its own clock.
 	OpenSince int64 `xorm:"NOT NULL DEFAULT 0 'open_since'"`
+	// ReopenedAt is when it was last opened again, 0 when it never was.
+	ReopenedAt int64 `xorm:"NOT NULL DEFAULT 0 'reopened_at'"`
+	// PullTurn is what it waits for while it is open, zero else.
+	PullTurn `xorm:"extends"`
 	// SyncedAt is when the row was last written of what the forge told.
 	SyncedAt int64 `xorm:"'synced_at'"`
 	// UnlistedAt is, of one open that the last list of the open ones left
@@ -119,17 +135,20 @@ func (Pull) TableName() string {
 	return "pulls"
 }
 
+// ByBot tells whether its author is a bot, also before its forge told so.
+func (p *Pull) ByBot() bool { return p.AuthorBot || IsBot(p.Author) }
+
 // FoldHead takes the newest pipeline on its head, nil for none, and how many
 // ran there. It tells whether that is new.
 func (p *Pull) FoldHead(head *Pipeline, attempts int) bool {
 	was := *p
-	p.HeadPipelineID, p.HeadStatus, p.HeadFinishedAt, p.Attempts = 0, "", 0, 0
+	p.HeadPipelineID, p.HeadStatus, p.HeadFinishedAt, p.HeadCreatedAt, p.Attempts = 0, "", 0, 0, 0
 	if head != nil {
-		p.HeadPipelineID, p.HeadStatus, p.Attempts = head.ID, head.Status, attempts
+		p.HeadPipelineID, p.HeadStatus, p.HeadCreatedAt, p.Attempts = head.ID, head.Status, head.Created, attempts
 		p.HeadFinishedAt = cmp.Or(head.Finished, head.Started, head.Created)
 	}
 	return p.HeadPipelineID != was.HeadPipelineID || p.HeadStatus != was.HeadStatus ||
-		p.HeadFinishedAt != was.HeadFinishedAt || p.Attempts != was.Attempts
+		p.HeadFinishedAt != was.HeadFinishedAt || p.HeadCreatedAt != was.HeadCreatedAt || p.Attempts != was.Attempts
 }
 
 // PullSync tells how far the pull requests of a repo follow its forge. Times

@@ -36,6 +36,7 @@ type PullView struct {
 	Title        string `json:"title"`
 	Author       string `json:"author,omitempty"`
 	AuthorAvatar string `json:"author_avatar,omitempty"`
+	AuthorBot    bool   `json:"author_bot,omitempty"`
 	Draft        bool   `json:"draft"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
@@ -48,8 +49,11 @@ type PullView struct {
 	State string `json:"state,omitempty"`
 	// SyncedAt is when its forge last told of it.
 	SyncedAt string `json:"synced_at,omitempty"`
-	// Reviewers are who was asked for a review or gave one; ReviewsReadAt is
-	// when its forge was last asked for them, empty when they are not known.
+	// Reviews is of an open one whether its reviews are known: read, unread or
+	// unsupported by its forge. Reviewers are who was asked for a review or gave
+	// one; ReviewsReadAt is when its forge was last asked for them, empty when
+	// they are not known.
+	Reviews       string         `json:"reviews,omitempty"`
 	Reviewers     []PullReviewer `json:"reviewers,omitempty"`
 	ReviewsReadAt string         `json:"reviews_read_at,omitempty"`
 	// ThreadsOpen are the threads on its code that wait for the author; nil when
@@ -62,6 +66,20 @@ type PullView struct {
 	MergeState    string `json:"merge_state,omitempty"`
 	ConflictSince string `json:"conflict_since,omitempty"`
 	BehindSince   string `json:"behind_since,omitempty"`
+	// ReviewsStale: the reviews and whether it merges are as they were a while
+	// ago.
+	ReviewsStale bool `json:"reviews_stale,omitempty"`
+	// Group is what it waits for while it is open, since WaitingSince; MoverRole
+	// is author, reviewer, admin, main_owner or none, Movers their logins. Also
+	// are the other obstacles, Orphan is why nobody will ever move it.
+	Group        string   `json:"group,omitempty"`
+	MoverRole    string   `json:"mover_role,omitempty"`
+	Movers       []string `json:"movers,omitempty"`
+	WaitingSince string   `json:"waiting_since,omitempty"`
+	Also         []string `json:"also,omitempty"`
+	Orphan       string   `json:"orphan,omitempty"`
+	// Unanswered are those whose word the author has yet to answer.
+	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`
@@ -72,6 +90,7 @@ type PullView struct {
 
 // PullReviewer is a reviewer of a pull request, or a team that is asked. State
 // is approved, changes_requested, commented or dismissed, empty before a review.
+// Task is the review they owe since TaskSince: review, re_review or none.
 type PullReviewer struct {
 	Login      string `json:"login"`
 	Avatar     string `json:"avatar,omitempty"`
@@ -79,6 +98,15 @@ type PullReviewer struct {
 	Requested  bool   `json:"requested"`
 	State      string `json:"state,omitempty"`
 	ReviewedAt string `json:"reviewed_at,omitempty"`
+	Task       string `json:"task,omitempty"`
+	TaskSince  string `json:"task_since,omitempty"`
+}
+
+// PullUnanswered is somebody who waits since Since for an answer of the author.
+type PullUnanswered struct {
+	Login  string `json:"login"`
+	Avatar string `json:"avatar,omitempty"`
+	Since  string `json:"since"`
 }
 
 // WorkflowChip is a workflow by its name and status.
@@ -105,10 +133,13 @@ type RepoError struct {
 
 // PullList are the open pull requests of repos.
 type PullList struct {
-	Items   []PullView  `json:"items"`
-	Counts  PullCounts  `json:"counts"`
-	Errors  []RepoError `json:"errors,omitempty"`
-	EventID int64       `json:"event_id"`
+	Items  []PullView  `json:"items"`
+	Counts PullCounts  `json:"counts"`
+	Errors []RepoError `json:"errors,omitempty"`
+	// ReviewersSilentAfterS is how long, in seconds, reviewers may be silent
+	// before the group is reviewers_silent.
+	ReviewersSilentAfterS int64 `json:"reviewers_silent_after_s"`
+	EventID               int64 `json:"event_id"`
 }
 
 // PullDetail is a pull request with its pipelines grouped by commit.
@@ -196,10 +227,12 @@ type HeadList struct {
 }
 
 // PullsOptions select the pull requests listed: of Repos (the user's own
-// when none), of Author (a forge login) when set, with one of Numbers when any.
+// when none), of Author (a forge login) when set, those Person (one too) has to
+// do with when set, with one of Numbers when any.
 type PullsOptions struct {
 	Repos   []string
 	Author  string
+	Person  string
 	Numbers []int64
 }
 
@@ -216,6 +249,9 @@ func (c *client) Pulls(opt PullsOptions) (*PullList, error) {
 	}
 	if opt.Author != "" {
 		query.Set("author", opt.Author)
+	}
+	if opt.Person != "" {
+		query.Set("person", opt.Person)
 	}
 	for _, number := range opt.Numbers {
 		query.Add("number", strconv.FormatInt(number, 10))

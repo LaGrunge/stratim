@@ -75,7 +75,8 @@ func TestPullMergeOfBeforeBasePush(t *testing.T) {
 			require.NoError(t, err)
 
 			f := &mergeForge{snapshot: ready, merge: conflicts, inSnapshot: func() {}, inMerging: func() {}}
-			reader := pulls.New(store, func(*model.Repo) (forge.Forge, error) { return f, nil }, pulls.NewWriter(store, nil, func(int64) {}))
+			forgeOf := func(*model.Repo) (forge.Forge, error) { return f, nil }
+			reader := pulls.New(store, forgeOf, pulls.NewWriter(store, forgeOf, nil, func(int64) {}))
 			push := func() { reader.BasePushed(repo, "main") }
 			switch during {
 			case "the snapshot":

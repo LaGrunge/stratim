@@ -808,6 +808,48 @@ func TestFlakes(t *testing.T) {
 	assert.Equal(t, "# Flaky CI step 31, 14 days, true\nMCP: ci_flakes flaky_step=31", h.ok("ci_flakes", map[string]any{"flaky_step": 31, "days": 14, "manual": true}))
 }
 
+// The open pull requests with whose move it is, the longest waiting first.
+func TestPulls(t *testing.T) {
+	h := newHarness(t)
+	since := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	turn := func(group, role string, d time.Duration, movers ...string) view.PullTurnView {
+		return view.PullTurnView{Group: group, MoverRole: role, Movers: movers, WaitingSince: since(d)}
+	}
+	owed := view.PullView{
+		Repo: "lagrunge/stratim", Number: 7, Title: "Join\nfix", Author: "anna", PullTurnView: turn("awaiting_review", "reviewer", 2*time.Hour, "bert"),
+		Reviewers: []view.PullReviewer{{Login: "bert", Task: "re_review", TaskSince: since(2 * time.Hour)}, {Login: "carl", State: "approved"}},
+	}
+	owed.Also = []string{"behind"}
+	asked := view.PullView{
+		Repo: "lagrunge/stratim", Number: 8, Title: "Sort", Author: "bert", PullTurnView: turn("awaiting_author", "author", 26*time.Hour, "bert"),
+		ReviewsStale: true,
+	}
+	asked.Unanswered = []view.PullUnanswered{{Login: "anna", Since: since(26 * time.Hour)}}
+	bot := view.PullView{Repo: "lagrunge/stratim", Number: 9, Title: "Bump", Author: "dep[bot]", PullTurnView: turn("ready_red", "author", time.Hour)}
+	bot.Orphan = "bot_author"
+	runs := view.PullView{Repo: "lagrunge/stratim", Number: 10, Title: "Cache", Author: "anna", PullTurnView: turn("in_progress", "none", time.Minute)}
+	h.backend.pulls = &view.PullList{
+		Items:  []view.PullView{{Repo: "lagrunge/stratim", Number: 6, Title: "New"}, runs, bot, owed, asked},
+		Counts: view.PullCounts{Total: 6}, Errors: []view.RepoError{{Repo: "lagrunge/stratim", Code: "stale"}},
+	}
+	golden(t, "pulls", h.ok("ci_pulls", map[string]any{"repo": "lagrunge/stratim", "person": "@bert"}), 250)
+	assert.Equal(t, view.PullQuery{Repos: []string{"lagrunge/stratim"}, Person: "@bert"}, h.backend.pullsQuery)
+	all := h.ok("ci_pulls", nil)
+	assert.Contains(t, all, "#8 lagrunge/stratim awaiting_author")
+	assert.Contains(t, all, "your repos, the 20 most recently active at most")
+
+	for _, args := range []map[string]any{{"pr": 0, "repo": "a/b"}, {"pr": 7}, {"who": "bert"}} {
+		_, isError := h.call("ci_pulls", args)
+		assert.True(t, isError, args)
+	}
+	h.defaults = Defaults{Repo: "lagrunge/stratim"}
+	h.ok("ci_pulls", map[string]any{"pr": "#7"})
+	assert.Equal(t, view.PullQuery{Repos: []string{"lagrunge/stratim"}, Numbers: []int64{7}}, h.backend.pullsQuery)
+
+	h.backend.pulls = &view.PullList{Items: make([]view.PullView, pullsListed+2)}
+	assert.Contains(t, h.ok("ci_pulls", nil), "not listed, waiting for less: 2")
+}
+
 // The calls a brief names are of tools there are, with arguments they take.
 func TestFlakyBriefTools(t *testing.T) {
 	h := newHarness(t)

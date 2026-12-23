@@ -33,7 +33,7 @@ import (
 // requests.
 var countedTables = []string{
 	"stats_pipelines", "stats_days", "flake_workflows", "flake_series", "flake_steps", "flake_failures", "flake_days", "flake_repo_days",
-	"flake_codes", "flake_left", "pulls", "pull_syncs", "pull_asks",
+	"flake_codes", "flake_left", "pulls", "pull_syncs", "pull_asks", "main_breaks",
 }
 
 // countedRepo is a repo with runs counted: of more days, codes and steps than
@@ -74,6 +74,7 @@ func countedRepo(t *testing.T, s *storage, name string, big bool) *model.Repo {
 	insertRows(t, s, pipelines)
 	insertRows(t, s, days)
 	insertRows(t, s, []*model.FlakeLeft{{RepoID: repo.ID, Pipelines: 1}})
+	insertRows(t, s, []*model.MainBreak{{RepoID: repo.ID}})
 	writePull(t, s, repo, 1)
 	return repo
 }

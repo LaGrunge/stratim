@@ -24,6 +24,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -156,12 +157,20 @@ type Reader struct {
 	// as they are
 	hookLink string
 	now      func() time.Time
+
+	mu sync.Mutex
+	// ended are the repos whose default branch had a run end, to be judged
+	ended map[int64]bool
+	// mains has a mutex of each repo, by id, held while its default branch is
+	// judged
+	mains sync.Map
 }
 
 // New makes a Reader that writes with writer.
 func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer *Writer) *Reader {
 	return &Reader{
 		store: st, forgeOf: forgeOf, writer: writer, now: time.Now,
+		ended: make(map[int64]bool),
 		reads: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "woodpecker",
 			Name:      "pull_reads_total",
@@ -200,15 +209,21 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 	})
 }
 
-// Run queues the reads of the repos due, until ctx ends. The CI a server that
-// stopped did not write is first.
+// Run queues the reads of the repos due, and writes what the pull requests wait
+// for as time passes, until ctx ends. What a server that stopped did not write is
+// first.
 func (s *Reader) Run(ctx context.Context) {
+	var ended sync.WaitGroup
+	defer ended.Wait()
+	// apart: the reads and the timer of the other repos do not wait for it
+	ended.Go(func() { s.runEnded(ctx) })
 	s.refoldAll(ctx)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
 		s.sweep()
 		s.sweepReviews()
+		s.flip(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -651,7 +666,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 		// the part read is kept; it tells nothing of the others
 		return outcome{failed: failed}, nil
 	}
-	if err := s.refold(repo); err != nil {
+	if err := s.refold(ctx, repo); err != nil {
 		return out, err
 	}
 	out.listed = true
