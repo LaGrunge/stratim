@@ -16,9 +16,18 @@
 
 /* Stats in a narrow window: its columns one under another, a table goes sideways in its card. */
 @layer phone {
-  /* a word of the chart that sticks out does not make the page go sideways */
-  .stats .ans {
-    overflow: hidden;
+  /* the times of a long sentence go on in the next line */
+  .stats .ans .nb {
+    white-space: normal;
+  }
+  .stats .ans .dc-lg {
+    flex-wrap: wrap;
+  }
+  @media (width < 380px) {
+    /* the number over the words, or they are a column of single ones */
+    .stats .ans-t {
+      display: block;
+    }
   }
   .stats .st-cols {
     grid-template-columns: minmax(0, 1fr);

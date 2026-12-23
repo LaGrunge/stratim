@@ -90,6 +90,35 @@ test('an event is chosen by a tap, and not by another', async ({ page }) => {
   await expect(card(page)).toHaveCount(0);
 });
 
+test('at 320 px the times of the answer are whole: they go on in the next line', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page);
+  const cut = await page.locator('.ans').evaluate((ans) => {
+    const all = [...ans.querySelectorAll('.nb, .ans-m b, .ans-m .mono')];
+    // where what holds them ends, inside of its edge
+    const right = ans.querySelector('.ans-w')!.getBoundingClientRect().right + 1;
+    return [all.length > 2, ...all.filter((e) => e.getBoundingClientRect().right > right).map((e) => e.textContent)];
+  });
+  expect(cut).toEqual([true]);
+  // nor is a word of the chart over another or out of the card
+  const over = await page.locator('.ans').evaluate((ans) => {
+    const card = ans.getBoundingClientRect();
+    const all = [...ans.querySelectorAll('svg text, .dc-lg > span')].map(
+      (t) => [t.textContent, t.getBoundingClientRect()] as const,
+    );
+    return all.flatMap(([text, a], i) => [
+      ...(a.right > card.right ? [`${text} sticks out`] : []),
+      ...all
+        .slice(i + 1)
+        .filter(([, b]) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5)
+        .filter(([, b]) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2)
+        .map(([other]) => `${text} is over ${other}`),
+    ]);
+  });
+  expect(over).toEqual([]);
+  await expect(page.locator('.ans')).toContainText('was 6m 51s');
+});
+
 for (const [width, height] of [
   [320, 640],
   [360, 800],

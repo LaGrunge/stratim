@@ -208,7 +208,7 @@ const Bars = memo(function Bars({
       {weeks.map((k) => {
         const at = { dates, week: k, last: k.first === last, format };
         return axis ? (
-          <Over key={k.first} {...at} x={left(k.first) + inset} foot={H - 6} many={many} />
+          <Over key={k.first} {...at} x={left(k.first) + inset} foot={H - 6} brief={many || slot * WEEK < 110} />
         ) : (
           <Under key={k.first} {...at} x={left(k.first)} room={slot * WEEK} foot={foot} />
         );
@@ -252,8 +252,8 @@ interface CaptionProps {
 const ofDays = (k: Week) => (k.days && k.days < WEEK ? `in ${k.days}d` : '');
 
 /** The sum of a week over it, and its days under it: with an axis. */
-function Over({ dates, week: k, last, format, x, foot, many }: CaptionProps & { many: boolean }) {
-  const words = ofDays(k) || (k.days && last && !many ? 'last 7 days' : '');
+function Over({ dates, week: k, last, format, x, foot, brief }: CaptionProps & { brief: boolean }) {
+  const words = ofDays(k) || (k.days && last && !brief ? 'last 7 days' : '');
   return (
     <g>
       <text className="w" x={x} y="14">
@@ -261,7 +261,7 @@ function Over({ dates, week: k, last, format, x, foot, many }: CaptionProps & { 
         {words && ' ' + words}
       </text>
       <text x={x} y={foot}>
-        {many ? dayName(dates[k.first]!) : daysOf(dates[k.first]!, dates[k.first + WEEK - 1]!)}
+        {brief ? dayName(dates[k.first]!) : daysOf(dates[k.first]!, dates[k.first + WEEK - 1]!)}
       </text>
     </g>
   );
