@@ -16,3 +16,5 @@ func main() {
   })
 }
 ```
+
+A backend that also implements `ImageDigester` of the same package tells in which image a step ran.
