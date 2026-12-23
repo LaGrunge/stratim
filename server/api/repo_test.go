@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -279,6 +280,56 @@ func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 		_, err := s.GetRepo(repo.ID)
 		assert.NoError(t, err)
 	})
+}
+
+// The crons of a repo owe no run once it is disabled, and enabled again it does
+// not run what was due meanwhile.
+func TestCronsOfDisabledRepo(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "u", Hash: "userhash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "42", Owner: "acme", Name: "rocket", FullName: "acme/rocket", UserID: user.ID, IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	now := time.Now().Unix()
+	overdue := &model.Cron{RepoID: repo.ID, Name: "overdue", Schedule: "@daily", Enabled: true, NextExec: now - 1000, DueAt: 1000, RetryAt: 1100, RetryUntil: 1700}
+	ahead := &model.Cron{RepoID: repo.ID, Name: "ahead", Schedule: "@daily", Enabled: true, NextExec: now + 1000}
+	require.NoError(t, s.CronCreate(overdue))
+	require.NoError(t, s.CronCreate(ahead))
+	read := func(c *model.Cron) *model.Cron {
+		got, err := s.CronFind(repo, c.ID)
+		require.NoError(t, err)
+		return got
+	}
+
+	mockForge := moveRepoForge(t)
+	mockForge.On("Deactivate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
+	tc := newTestContext(t, s)
+	withUser(user)(tc)
+	withRepo(repo, &model.Perm{Admin: true})(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1", nil)
+	DeleteRepo(tc.Ctx)
+	require.Equal(t, http.StatusOK, tc.Ctx.Writer.Status())
+	assert.Zero(t, read(overdue).DueAt)
+	assert.Equal(t, now-1000, read(overdue).NextExec)
+
+	mgr := manager_mocks.NewMockManager(t)
+	mgr.On("ForgeFromUser", user).Return(mockForge, nil)
+	server.Config.Services.Manager = mgr
+	server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
+	mockForge.On("Repo", mock.Anything, user, model.ForgeRemoteID("42"), "", "").Return(&model.Repo{
+		ForgeRemoteID: "42", Owner: "acme", Name: "rocket", FullName: "acme/rocket", Perm: &model.Perm{Admin: true},
+	}, nil)
+	mockForge.On("Org", mock.Anything, user, "acme").Return(&model.Org{Name: "acme"}, nil).Maybe()
+	mockForge.On("Activate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
+	tc = newTestContext(t, s)
+	withUser(user)(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/repos?forge_remote_id=42", nil)
+	PostRepo(tc.Ctx)
+	require.Equal(t, http.StatusOK, tc.Ctx.Writer.Status(), tc.Recorder.Body.String())
+	assert.Greater(t, read(overdue).NextExec, now)
+	assert.Equal(t, now+1000, read(ahead).NextExec)
 }
 
 func TestRepairRepoRotatesWebhookSecret(t *testing.T) {

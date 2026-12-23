@@ -237,14 +237,21 @@ func (g *GitLab) getProject(ctx context.Context, client *gitlab.Client, forgeRem
 		if err != nil && resp != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(err, forge_types.ErrRepoNotFound)
 		}
-		return repo, err
+		return repo, tokenRefused(resp, err)
 	}
 
 	repo, resp, err := client.Projects.GetProject(fmt.Sprintf("%s/%s", owner, name), nil, gitlab.WithContext(ctx))
 	if err != nil && resp != nil && resp.StatusCode == http.StatusNotFound {
 		return nil, errors.Join(err, forge_types.ErrRepoNotFound)
 	}
-	return repo, err
+	return repo, tokenRefused(resp, err)
+}
+
+func tokenRefused(resp *gitlab.Response, err error) error {
+	if resp == nil || resp.Response == nil {
+		return err
+	}
+	return common.TokenRefused(resp.StatusCode, err)
 }
 
 func (g *GitLab) getInheritedProjectMember(ctx context.Context, client *gitlab.Client, forgeRemoteID model.ForgeRemoteID, owner, name string, userID int64) (*gitlab.ProjectMember, error) {
@@ -709,7 +716,7 @@ func (g *GitLab) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
 		}
-		return nil, err
+		return nil, tokenRefused(resp, err)
 	}
 
 	return &model.Commit{

@@ -9375,6 +9375,27 @@ const docTemplate = `{
                 }
             }
         },
+        "HeadMissed": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "description": "At is when it was due.",
+                    "type": "string"
+                },
+                "code": {
+                    "description": "Code is why: forge, token, repo, branch, owner, store, no_config, filtered,\nschedule, stopped, or late when the server has not tried yet. More may come.",
+                    "type": "string"
+                },
+                "retry_at": {
+                    "description": "RetryAt is when it is tried again; none when it is given up.",
+                    "type": "string"
+                },
+                "text": {
+                    "description": "Text says so in words.",
+                    "type": "string"
+                }
+            }
+        },
         "HeadView": {
             "type": "object",
             "properties": {
@@ -9394,6 +9415,14 @@ const docTemplate = `{
                 },
                 "last_green": {
                     "$ref": "#/definitions/PipelineRef"
+                },
+                "missed": {
+                    "description": "Missed is the last run of a cron that could not start, until one does.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/HeadMissed"
+                        }
+                    ]
                 },
                 "name": {
                     "description": "Name is the branch's or the cron's.",

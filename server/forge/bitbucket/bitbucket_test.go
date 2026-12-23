@@ -160,6 +160,9 @@ func TestBitbucket(t *testing.T) {
 	_, err = c.BranchHead(ctx, fakeUser, fakeRepo, "branch_broken")
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, types.ErrBranchNotFound, "a 500 is not a branch not found")
+	assert.NotErrorIs(t, err, types.ErrTokenRefused)
+	_, refused := c.BranchHead(ctx, fakeUser, fakeRepo, "branch_refused")
+	assert.ErrorIs(t, refused, types.ErrTokenRefused)
 	assert.NotErrorIs(t, err, types.ErrRateLimited)
 
 	listOpts := model.ListOptions{

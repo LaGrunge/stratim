@@ -1306,6 +1306,33 @@ func TestListOnly(t *testing.T) {
 	assert.Equal(t, []string{"build", "deploy", "lint", "prod-only"}, names, "should list workflows gated by evaluate, but not by other conditions")
 }
 
+// ListSteps leaves out a workflow no step of which could run.
+func TestListSteps(t *testing.T) {
+	t.Parallel()
+
+	m := &testMetadata{pipelineEvent: "cron"}
+	yaml := func(name, when string) *YamlFile {
+		return &YamlFile{Name: name, Data: []byte("skip_clone: true\nsteps: [{name: a, image: a, commands: [a], when: " + when + "}]\n")}
+	}
+	b := PipelineBuilder{
+		GetWorkflowMetadata: m.GetWorkflowMetadata,
+		RepoTrusted:         &metadata.TrustedConfiguration{},
+		Yamls:               []*YamlFile{yaml("push", "{event: push}"), yaml("cron", "{event: cron}"), yaml("tonight", "{event: cron, evaluate: 'false'}")},
+		ListOnly:            true,
+	}
+	names := func() (names []string) {
+		items, err := b.Build()
+		assert.False(t, errors.HasBlockingErrors(err))
+		for _, item := range items {
+			names = append(names, item.Workflow.Name)
+		}
+		return names
+	}
+	assert.Equal(t, []string{"cron", "push", "tonight"}, names())
+	b.ListSteps = true
+	assert.Equal(t, []string{"cron", "tonight"}, names())
+}
+
 func TestSelectedWorkflowNotFound(t *testing.T) {
 	t.Parallel()
 
