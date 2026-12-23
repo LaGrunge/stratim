@@ -36,7 +36,7 @@ import './StatsPage.css';
 
 const route = getRouteApi('/stats');
 // beside the numbers, not after them
-if (getStatsMap()) void readMap();
+if (getStatsMap()) void readMap().catch(() => undefined);
 
 const TALL = '(min-height: 1001px)';
 function subscribeTall(l: () => void) {
@@ -62,7 +62,8 @@ export function StatsPage() {
   useEffect(() => {
     if (wasScope.current === scopeKey) return;
     wasScope.current = scopeKey;
-    if (search.open !== undefined) onSearch({ open: undefined });
+    // and so is how deep one is in the map
+    onSearch({ open: undefined });
   });
   useShortcuts({
     j: () => moveRow(1),

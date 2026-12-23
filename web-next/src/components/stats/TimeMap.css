@@ -71,6 +71,9 @@
     font-weight: 500;
     cursor: pointer;
   }
+  .stats .tm-b.back {
+    flex: none;
+  }
   .stats .tm-b span {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -221,7 +224,8 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: var(--lines);
     overflow: hidden;
-    overflow-wrap: anywhere;
+    /* a word longer than the cell */
+    text-overflow: ellipsis;
   }
   .stats .tm-n.one {
     display: block;
@@ -378,7 +382,6 @@
     }
     .stats .tm-h b {
       white-space: normal;
-      overflow-wrap: anywhere;
     }
     .stats .tm-m {
       margin: 0 6.5px;

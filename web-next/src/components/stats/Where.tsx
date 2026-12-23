@@ -15,7 +15,7 @@
 // Where the time goes: the agent time by workflow, event or architecture,
 // the most first. A workflow opens its steps, read then; a row that is open
 // is told apart in the chart above.
-import { lazy, Suspense, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Icon } from '../glyphs';
 import { q } from '../../lib/api/client';
@@ -32,19 +32,46 @@ import { Segments } from '../Segments';
 import { How } from './How';
 import { Stale } from '../Report';
 import { Change, EVENT_ICON } from './parts';
+import type { TimeMapProps } from './TimeMap';
 
 /** The steps listed at once; the rest behind a line that sums them. */
 const STEPS = 7;
 
 /** The map has code of its own, read when it is first shown: most look at the list. */
-export const readMap = () => import('./TimeMap').catch(() => ({ default: NoMap }));
-const TimeMap = lazy(readMap);
+let TimeMap: typeof import('./TimeMap').default | undefined;
+export const readMap = () => import('./TimeMap').then((m) => void (TimeMap = m.default));
 
-const NoMap = () => (
-  <p className="card tb-e" role="alert">
-    The map could not be loaded. The list has the same numbers.
-  </p>
-);
+type Code = 'here' | 'away' | 'none';
+
+/** The map once its code is there. A read that failed is not kept: it is tried again when the map is shown again, or asked for. */
+function MapOf(props: TimeMapProps) {
+  const [code, setCode] = useState<Code>(TimeMap ? 'here' : 'away');
+  const [focused, setFocused] = useState(props.focused);
+  useEffect(() => {
+    if (code !== 'away') return;
+    let on = true;
+    const then = (c: Code) => () => on && setCode(c);
+    readMap().then(then('here'), then('none'));
+    return () => void (on = false);
+  }, [code]);
+  if (code === 'here' && TimeMap) return <TimeMap {...props} focused={focused} />;
+  if (code === 'away') return <div className="card tm-wait" aria-busy="true" />;
+  return (
+    <p className="card tb-e" role="alert">
+      The map could not be loaded. The list has the same numbers.{' '}
+      <button
+        type="button"
+        className="lnk"
+        onClick={() => {
+          setFocused(props.open ?? '');
+          setCode('away');
+        }}
+      >
+        Try again
+      </button>
+    </p>
+  );
+}
 
 const HEAD: Record<Cut, string> = { workflow: 'Workflow', event: 'Started by', arch: 'Architecture' };
 
@@ -96,7 +123,22 @@ export function Where({ s, by, superseded, map, open, limit, onCut, onMode, onOp
   const was = useRef(map);
   const switched = useRef(false);
   if (was.current !== map) switched.current = true;
-  useShortcuts({ v: () => onMap(!map) });
+  // the row with the focus is gone with its view: on to the same one in the other
+  const body = useRef<HTMLDivElement>(null);
+  const held = useRef<string>(undefined);
+  useShortcuts({
+    v: () => {
+      const now = document.activeElement;
+      const key = (now as HTMLElement | null)?.dataset.row;
+      if (body.current?.contains(now)) held.current = (rows.some((r) => r.key === key) ? key : open) ?? '';
+      onMap(!map);
+    },
+  });
+  useLayoutEffect(() => {
+    if (!map && held.current !== undefined) focusRow(held.current);
+    // the map has it by now, as `focused`
+    held.current = undefined;
+  }, [map]);
   return (
     <>
       <div className="sec-h">
@@ -134,59 +176,59 @@ export function Where({ s, by, superseded, map, open, limit, onCut, onMode, onOp
           />
         </div>
       </div>
-      {map && rows.length > 0 ? (
-        <Suspense fallback={<div className="card tm-wait" aria-busy="true" />}>
-          <TimeMap {...{ s, rows, by, superseded, open, onOpen }} switched={switched.current} />
-        </Suspense>
-      ) : (
-        <div className="card tb" data-testid="where" ref={box}>
-          <div className="tb-h" aria-hidden="true">
-            <span />
-            <span>{HEAD[by]}</span>
-            <span>{superseded ? 'Superseded time' : 'Agent time'}</span>
-            <span />
-            <span className="r x">Runs</span>
-            <span className="x">{workflows && !superseded ? `${n} days` : ''}</span>
-            <span className="r">{superseded ? 'Of its time' : workflows ? 'Median' : 'Share'}</span>
-            <span className="r">Change</span>
+      <div ref={body}>
+        {map && rows.length > 0 ? (
+          <MapOf {...{ s, rows, by, superseded, open, onOpen }} switched={switched.current} focused={held.current} />
+        ) : (
+          <div className="card tb" data-testid="where" ref={box}>
+            <div className="tb-h" aria-hidden="true">
+              <span />
+              <span>{HEAD[by]}</span>
+              <span>{superseded ? 'Superseded time' : 'Agent time'}</span>
+              <span />
+              <span className="r x">Runs</span>
+              <span className="x">{workflows && !superseded ? `${n} days` : ''}</span>
+              <span className="r">{superseded ? 'Of its time' : workflows ? 'Median' : 'Share'}</span>
+              <span className="r">Change</span>
+            </div>
+            {!rows.length && (
+              <p className="tb-e">
+                {superseded ? `Nothing was superseded in ${daysSaid(s)}.` : `No workflow ran in ${daysSaid(s)}.`}
+              </p>
+            )}
+            {shown.map((r) => {
+              const on = r.key === open;
+              return (
+                <div key={r.key}>
+                  <button
+                    type="button"
+                    className={'tr' + (on ? ' on' : '')}
+                    aria-expanded={workflows ? on : undefined}
+                    aria-pressed={workflows ? undefined : on}
+                    onClick={() => onOpen(on ? undefined : r.key)}
+                    data-row={r.key}
+                  >
+                    {workflows ? <Icon name="chev-r" size={14} /> : <span />}
+                    <span className="nm" title={r.repo ? `${r.repo} · ${r.name}` : r.name}>
+                      {r.repo !== undefined && <RepoTag repo={r.repo} />}
+                      {by === 'event' && <Icon name={EVENT_ICON[r.key] ?? 'pipes'} />}
+                      <b>{r.name}</b>
+                    </span>
+                    <Cells r={r} max={max} superseded={superseded} whole={whole} counted={s.counted} />
+                  </button>
+                  {on && workflows && <Steps row={r} days={n} superseded={superseded} />}
+                </div>
+              );
+            })}
+            {rest.length > 0 && (
+              <button type="button" className="more" onClick={() => showAll(shown.length)} data-testid="more-workflows">
+                <Icon name="chev-d" size={14} />
+                {count(rest.length, 'more workflow')} <span className="i3">{hours(sum(rest, superseded))}</span>
+              </button>
+            )}
           </div>
-          {!rows.length && (
-            <p className="tb-e">
-              {superseded ? `Nothing was superseded in ${daysSaid(s)}.` : `No workflow ran in ${daysSaid(s)}.`}
-            </p>
-          )}
-          {shown.map((r) => {
-            const on = r.key === open;
-            return (
-              <div key={r.key}>
-                <button
-                  type="button"
-                  className={'tr' + (on ? ' on' : '')}
-                  aria-expanded={workflows ? on : undefined}
-                  aria-pressed={workflows ? undefined : on}
-                  onClick={() => onOpen(on ? undefined : r.key)}
-                  data-row={r.key}
-                >
-                  {workflows ? <Icon name="chev-r" size={14} /> : <span />}
-                  <span className="nm" title={r.repo ? `${r.repo} · ${r.name}` : r.name}>
-                    {r.repo !== undefined && <RepoTag repo={r.repo} />}
-                    {by === 'event' && <Icon name={EVENT_ICON[r.key] ?? 'pipes'} />}
-                    <b>{r.name}</b>
-                  </span>
-                  <Cells r={r} max={max} superseded={superseded} whole={whole} counted={s.counted} />
-                </button>
-                {on && workflows && <Steps row={r} days={n} superseded={superseded} />}
-              </div>
-            );
-          })}
-          {rest.length > 0 && (
-            <button type="button" className="more" onClick={() => showAll(shown.length)} data-testid="more-workflows">
-              <Icon name="chev-d" size={14} />
-              {count(rest.length, 'more workflow')} <span className="i3">{hours(sum(rest, superseded))}</span>
-            </button>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </>
   );
 }

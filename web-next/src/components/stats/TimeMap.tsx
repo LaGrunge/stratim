@@ -38,7 +38,7 @@ import { count, hours, long } from '../../lib/format';
 import { useShortcuts } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
 import { more, readSteps, SAME, slower, type Row, type Said, type Stats } from '../../lib/model/stats';
-import type { Cut } from '../../lib/model/statsQuery';
+import type { Cut, StatsSearch } from '../../lib/model/statsQuery';
 import { beside, grew, layOut, placed, type Box, type Places } from '../../lib/model/treemap';
 import { daysSaid, lastWeeks, sum } from '../../lib/model/weeks';
 import { reasonOf } from '../../lib/reason';
@@ -162,10 +162,12 @@ export interface TimeMapProps {
   open?: string;
   /** it was switched to by hand: its cells grow in */
   switched: boolean;
+  /** the row that had the focus in the list */
+  focused?: string;
   onOpen: (key: string | undefined) => void;
 }
 
-export default function TimeMap({ s, rows, by, superseded, open, switched, onOpen }: TimeMapProps) {
+export default function TimeMap({ s, rows, by, superseded, open, switched, focused, onOpen }: TimeMapProps) {
   const qc = useQueryClient();
   const phone = useLayout() === 'phone';
   const workflows = by === 'workflow';
@@ -246,28 +248,39 @@ export default function TimeMap({ s, rows, by, superseded, open, switched, onOpe
   }, [inside, level]);
 
   // ---- the ways in and out
-  /** Gone on from here: what had the focus may be gone by now. */
-  const moved = useRef(false);
-  const { history } = useRouter();
+  /** Gone on from here, and what had the focus then: it may be gone once the cells are there. */
+  const moved = useRef<{ from: Element | null } | undefined>(focused === undefined ? undefined : { from: null });
+  const router = useRouter();
   const navigate = route.useNavigate();
-  const depth = under + (opened ? 1 : 0) + low;
+  // as deep as is drawn: of fewer rows than there were, none may be too small
+  const above = opened ? under : Math.min(under, deep);
+  const lower = inside ? Math.min(low, deep) : low;
+  const depth = above + (opened ? 1 : 0) + lower;
   const go = (to: string | undefined, small: Way['small'], ups: number, replace: boolean) =>
     void navigate({ search: (was) => ({ ...was, open: to }), state: { map: { small, ups } } as object, replace });
   // while the steps are read another workflow may be pressed: that one instead
   const into = (to: string | undefined, small: Way['small']) => {
     const instead = !!opened && !inside;
-    moved.current = true;
+    moved.current = { from: document.activeElement };
     go(to, small, (way?.ups ?? 0) + (instead ? 0 : 1), instead);
   };
   const out = (levels: number, to: string | undefined, small: Way['small']) => {
-    moved.current = true;
-    if ((way?.ups ?? 0) >= levels) history.go(-levels);
-    else go(to, small, 0, true);
+    moved.current = { from: document.activeElement };
+    if ((way?.ups ?? 0) < levels) return go(to, small, 0, true);
+    // the entry is of when one went in: the period or the mode chosen since then stay
+    const search = { ...(router.latestLocation.search as StatsSearch), open: to };
+    const heard = router.history.subscribe(({ location, action }) => {
+      heard();
+      if (action.type === 'PUSH' || action.type === 'REPLACE') return;
+      const ups = (location.state as { map?: Way }).map?.ups ?? 0;
+      void navigate({ search, state: { map: { small, ups } } as object, replace: true });
+    });
+    router.history.go(-levels);
   };
   const up = () => {
-    if (low) out(1, open, [under, low - 1]);
+    if (lower) out(1, open, [under, lower - 1]);
     else if (opened) out(1, undefined, [under, 0]);
-    else out(1, undefined, [under - 1, 0]);
+    else out(1, undefined, [above - 1, 0]);
   };
 
   // ---- the focus: one stop of Tab, the arrows go to the cell beside
@@ -282,15 +295,20 @@ export default function TimeMap({ s, rows, by, superseded, open, switched, onOpe
     setAt(c.item.key);
     box.current?.querySelector<HTMLElement>(`[data-id="${c.id}"]`)?.focus();
   };
-  const last = useRef({ name, depth, key: '' });
+  // from the list by the key: on to the same row
+  const last = useRef({ name: '', depth: Infinity, key: focused });
   useLayoutEffect(() => {
+    if (!cells.length) return;
     const was = last.current;
-    last.current = { name, depth, key: low || (!opened && deep) ? SMALLER : (opened?.key ?? '') };
+    last.current = { name, depth, key: lower || (!opened && deep) ? SMALLER : (opened?.key ?? '') };
     if (was.name === name) return;
     setTip(undefined);
     setCard(undefined);
-    if (!moved.current && !box.current?.contains(document.activeElement)) return;
-    moved.current = false;
+    const now = document.activeElement;
+    const gone = moved.current && (now === moved.current.from || !now || now === document.body);
+    moved.current = undefined;
+    // the steps may come late: not from where one has gone meanwhile
+    if (!gone && !box.current?.contains(now)) return;
     // out again: to the cell that led in
     focus(
       depth < was.depth
@@ -370,16 +388,16 @@ export default function TimeMap({ s, rows, by, superseded, open, switched, onOpe
             <Crumb back onClick={() => out(depth, undefined, [0, 0])}>
               All {plural}
             </Crumb>
-            {opened && under > 0 && <Crumb onClick={() => out(1 + low, undefined, [under, 0])}>Smaller ones</Crumb>}
+            {opened && under > 0 && <Crumb onClick={() => out(1 + lower, undefined, [under, 0])}>Smaller ones</Crumb>}
           </nav>
         )}
         {opened && (
           <span className="tm-w">
             <RepoTag repo={opened.repo!} />
             {inside && deep ? (
-              <Crumb onClick={() => out(low, open, [under, 0])}>{opened.name}</Crumb>
+              <Crumb onClick={() => out(lower, open, [under, 0])}>{opened.name}</Crumb>
             ) : (
-              <b title={opened.name}>{opened.name}</b>
+              <b title={opened.name}>{broken(opened.name)}</b>
             )}
           </span>
         )}
@@ -577,9 +595,9 @@ interface CellProps extends Drawn {
   icon: boolean;
 }
 
-/** A name that may go on in the next line after a / or a _ too, as after a hyphen. */
+/** A name that may go on in the next line after a /, a : or a _ too, as after a hyphen; nowhere else. */
 const broken = (name: string) =>
-  name.split(/(?<=[/_])/).map((part, i) => (
+  name.split(/(?<=[/_:])/).map((part, i) => (
     <Fragment key={i}>
       {i > 0 && <wbr />}
       {part}
@@ -718,7 +736,7 @@ function CellCard({ c, told, onClose, onOpen }: { c: Drawn; told: Told; onClose:
     <section className="stats tm-card" aria-label={title}>
       <header>
         {repo && <RepoTag repo={repo} />}
-        <b>{title}</b>
+        <b>{broken(title)}</b>
         <Close onClick={onClose} />
       </header>
       <dl role="status">

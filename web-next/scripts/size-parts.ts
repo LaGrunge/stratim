@@ -41,8 +41,8 @@ export const BUDGETS: Record<string, Budget> = {
   pipelines: { name: 'Pipelines', js: 22.1, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 40.3, css: 4.7 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
-  stats: { name: 'Stats', js: 20, css: 4.3 },
-  TimeMap: { name: 'the map of time in Stats', js: 7.2, css: 2.3, within: 'stats' },
+  stats: { name: 'Stats', js: 20.3, css: 4.3 },
+  TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
   _section: { name: 'a screen to come', js: 0.3 },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
@@ -60,7 +60,7 @@ export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   MainPhone: { name: 'Main', css: 0.6 },
   PipelinePhone: { name: 'a pipeline', css: 0.35 },
   PullPhone: { name: 'a pull request', css: 0.2 },
-  StatsPhone: { name: 'Stats', css: 0.2 },
+  StatsPhone: { name: 'Stats', css: 0.24 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
   PipelinesPhone: { name: 'Pipelines', css: 1 },
 };
@@ -104,14 +104,14 @@ const DYNAMIC = /\bimport\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g;
 
 /**
  * The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]), numbers of the list m.f;
- * import(`./x.js`).then(e=>e.t) when another chunk imports x too.
+ * import(`./x.js`).then(e=>e.t) when another chunk imports x too, or with a short then() of the code.
  */
 function cssWith(file: string, code: Readonly<Record<string, string>>): string[] {
   const css = new Set<string>();
   for (const from of Object.values(code)) {
     const list = JSON.parse(/\bm\.f\s*=\s*(\[[^\]]*\])/.exec(from)?.[1] ?? '[]') as string[];
     for (const m of from.matchAll(
-      /\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)(?:\.then\(\w+=>\w+\.\w+\))?\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g,
+      /\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)(?:\.then\([^()]*(?:\([^()]*\))?\))?\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g,
     ))
       if (m[1] === file)
         for (const n of m[2]!.split(',')) if (n && list[+n]?.endsWith('.css')) css.add(list[+n]!.replace(/^.*\//, ''));

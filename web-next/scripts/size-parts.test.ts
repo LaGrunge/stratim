@@ -70,6 +70,10 @@ describe('partsOf', () => {
     const parts = (code: Record<string, string>) => partsOf(code, [...CSS, 'map-44444444.css'], FIRST, budgets);
     const map = parts(build).find((p) => p.chunk === 'map')!;
     expect([...map.js, ...map.css]).toEqual(['map-FFFFFFFF.js', 'map-44444444.css']);
+    // and so when the code itself does something short with it
+    const then = build['stats-DDDDDDDD.js'].replace('js"),', 'js").then(e=>void(Q=e.default)),');
+    expect(then).not.toBe(build['stats-DDDDDDDD.js']);
+    expect(parts({ ...build, 'stats-DDDDDDDD.js': then }).find((p) => p.chunk === 'map')!.css).toEqual(map.css);
     const flakes = BUILD['flakes-CC-CC_CC.js'] + 'import("./map-FFFFFFFF.js")';
     expect(() => parts({ ...build, 'flakes-CC-CC_CC.js': flakes })).toThrow('flakes-CC-CC_CC.js loads it too');
   });

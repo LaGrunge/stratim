@@ -35,7 +35,7 @@ export const HOW: Record<Measure, (days: number) => [string, ...string[]]> = {
     `Agent time and runs of the ${days} days. A run of a workflow or an architecture is a workflow; a run of an event is a pipeline. Each variant of a matrix is a run of its own.`,
     `Median is how long a run that passed or failed took in the last 7 days; those stopped before their end tell no duration. The change is against the 7 days before, told from ${FROM} on; of agent time from 3% on.`,
     'A workflow has one median over all its architectures and variants: it changes too when more of the slow ones run.',
-    'On the map a cell is filled when it took 10% more than in the 7 days before, and by half a percent of all the time or more.',
+    'On the map a cell is filled when it took 10% more than in the 7 days before, and by half a percent of all the time or more. Very small ones are drawn larger than their time.',
     'Steps may run at once, so they need not add up to their workflow. Services, detached and skipped steps are left out.',
   ],
   verdict: () => [
