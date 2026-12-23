@@ -14,14 +14,14 @@
 
 // The pull requests that wait too long, the longest first: what each waits
 // for, and who can move it.
-import { useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMore } from '../../lib/focus';
 import { pullLink } from '../../lib/links';
+import { keepPlaces } from '../../lib/model/places';
 import type { LongWait } from '../../lib/model/team';
 import { idOf } from '../../lib/model/teamRows';
 import { RepoTag } from '../RepoTag';
-import { Age, Names, useKept } from './parts';
+import { Age, Names, useHeld, useLast } from './parts';
 
 const WHO: Record<string, string> = {
   admin: 'an admin of the repository can approve it',
@@ -31,10 +31,9 @@ const WHO: Record<string, string> = {
 
 export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; held: boolean; shown: number }) {
   const { all, box, more } = useMore<HTMLDivElement>('.lc');
-  const last = useRef(new Map<string, LongWait>());
   const now = new Map(waits.map((w) => [idOf(w.p), w]));
-  const keys = useKept([...now.keys()], held);
-  last.current = new Map(keys.map((k) => [k, (now.get(k) ?? last.current.get(k))!]));
+  const keys = useHeld([...now.keys()], keepPlaces, held);
+  const last = useLast(keys, now);
   if (!keys.length) return null;
   return (
     <section className="long" aria-label="Longest waits">
@@ -48,7 +47,7 @@ export function Longest({ waits, held, shown }: { waits: readonly LongWait[]; he
       </div>
       <div className="lg" ref={box}>
         {(all ? keys : keys.slice(0, shown)).map((k) => {
-          const w = last.current.get(k)!;
+          const w = last.get(k)!;
           const { p, who } = w;
           return (
             <Link key={k} {...pullLink(p.repo, p.number)} className={'lc' + (now.has(k) ? '' : ' gone')}>

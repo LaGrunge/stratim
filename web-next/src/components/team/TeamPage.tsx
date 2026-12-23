@@ -27,6 +27,7 @@ import { useLayout, useStyled } from '../../lib/layout';
 import { pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { repoName } from '../../lib/model/kind';
+import { keepPlaces } from '../../lib/model/places';
 import { isWhole, listNames, listTroubles } from '../../lib/model/pullList';
 import { longWaits, personKey, teamOf, type Person, type Team } from '../../lib/model/team';
 import { linesOf, MANY } from '../../lib/model/teamRows';
@@ -44,7 +45,7 @@ import { ScreenTitle } from '../Sign';
 import { Unread } from '../Unread';
 import { Details, PullsDetails } from './Details';
 import { Longest } from './Longest';
-import { BOTS, Dots, Face, Hole, Name, NOBODY, TeamContext, useKept, type Told } from './parts';
+import { BOTS, Dots, Face, Hole, Name, NOBODY, TeamContext, useHeld, useLast, type Told } from './parts';
 import { People } from './People';
 import { loadView, saveView, VIEWS, type View } from './view';
 import { Waits } from './Waits';
@@ -299,17 +300,14 @@ function Body({
 
   // ---- the people in their places
   const held = inside || open !== undefined;
-  const seen = useRef(new Map<string, Person>());
-  const keys = useKept(
+  const keys = useHeld<readonly string[]>(
     useMemo(() => team.people.map((p) => p.key), [team]),
+    keepPlaces,
     held,
   );
-  const people = useMemo(() => {
-    const by = new Map([...team.people, ...team.free].map((p) => [p.key, p]));
-    const all = keys.map((k) => by.get(k) ?? nobodyThere(seen.current.get(k)!));
-    seen.current = new Map(all.map((p) => [p.key, p]));
-    return all;
-  }, [team, keys]);
+  const by = useMemo(() => new Map([...team.people, ...team.free].map((p) => [p.key, p])), [team]);
+  const last = useLast(keys, by);
+  const people = useMemo(() => keys.map((k) => by.get(k) ?? nobodyThere(last.get(k)!)), [keys, by, last]);
   const free = team.free.filter((p) => !keys.includes(p.key));
   const found = useMemo(() => {
     const t = find.trim().toLowerCase();
@@ -385,10 +383,10 @@ function Body({
   });
 
   const after = list.reviewers_silent_after_s;
-  const context = useMemo<Told>(() => {
-    const by = new Map([...team.people, ...team.free].map((p) => [p.key, p]));
-    return { me, now, after, person: (login) => by.get(personKey(login)) };
-  }, [team, me, now, after]);
+  const context = useMemo<Told>(
+    () => ({ me, now, after, person: (login) => by.get(personKey(login)) }),
+    [by, me, now, after],
+  );
   const unread = team.unread === team.total;
   const props = {
     people,

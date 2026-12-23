@@ -15,10 +15,11 @@
 // Who waits for whom: a thread from each person who waits to each who can move
 // it. In a narrow window, where no thread would have a place, the same as a
 // list: each who can move something, and under them those who wait for it.
-import { useMemo, useRef, useState, type FocusEvent } from 'react';
+import { useMemo, useState, type FocusEvent } from 'react';
 import { count } from '../../lib/format';
 import { useLayout } from '../../lib/layout';
 import { oldest, type Person } from '../../lib/model/team';
+import { keepPlaces, keepRows } from '../../lib/model/places';
 import { whatOf } from '../../lib/model/teamRows';
 import { ADMIN, rowsOf, threadsOf, unasked, waiting, type Thread } from '../../lib/model/waits';
 import {
@@ -29,7 +30,7 @@ import {
   Moves,
   Name,
   NOBODY,
-  useKept,
+  useHeld,
   useLate,
   useName,
   useTold,
@@ -103,12 +104,13 @@ function ThreadMap(v: WithThreads) {
   const by = new Map(people.map((p) => [p.key, p]));
   const from = new Set(threads.map((t) => t.from.key));
   const ideal = waiting(people, threads).filter((k) => from.has(k) || found(k));
-  const left = useKept(ideal, held, found);
+  const left = useHeld(ideal, keepPlaces, held, found);
   const ends = threads.map((t) => ({ from: ideal.indexOf(t.from.key), to: t.to }));
   const key = JSON.stringify(ends);
   // the ends, by what they are: a list read again seldom has others
-  const rows = useKeptRows(
-    useMemo(() => rowsOf(ends, ideal.length), [key]),
+  const rows = useHeld(
+    useMemo<ReadonlyMap<string, number>>(() => rowsOf(ends, ideal.length), [key]),
+    keepRows,
     held,
     found,
   );
@@ -244,18 +246,6 @@ function Admin({ of }: { of: readonly Thread[] }) {
   );
 }
 
-/** The rows of the right side, kept as the places of the left one are (useKept). */
-function useKeptRows(ideal: ReadonlyMap<string, number>, held: boolean, of: unknown): ReadonlyMap<string, number> {
-  const kept = useRef(ideal);
-  const asked = useRef(of);
-  if (!held || asked.current !== of) kept.current = ideal;
-  else
-    for (const k of ideal.keys())
-      if (!kept.current.has(k)) kept.current = new Map(kept.current).set(k, Math.max(-1, ...kept.current.values()) + 1);
-  asked.current = of;
-  return kept.current;
-}
-
 /** The threads as a list. */
 function List(v: WithThreads) {
   const { people, found, threads, held } = v;
@@ -264,8 +254,9 @@ function List(v: WithThreads) {
   const name = useName();
   const by = new Map(people.map((p) => [p.key, p]));
   const to = new Set(threads.map((t) => t.to));
-  const keys = useKept(
+  const keys = useHeld(
     [...people.map((p) => p.key).filter((k) => to.has(k)), ...(to.has(ADMIN) ? [ADMIN] : [])],
+    keepPlaces,
     held,
     found,
   );
@@ -347,7 +338,7 @@ function Own(v: WithThreads) {
   const ideal = unasked(people, threads)
     .map((p) => p.key)
     .filter(found);
-  const keys = useKept(ideal, held, found);
+  const keys = useHeld(ideal, keepPlaces, held, found);
   const shown = keys.flatMap((k) => by.get(k) ?? []);
   if (!shown.length && !bots.length && !nobody.length) return null;
   const pulls = (key: string, title: string, all: ViewProps['bots']) => {

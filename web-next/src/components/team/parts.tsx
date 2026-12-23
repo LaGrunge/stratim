@@ -14,7 +14,7 @@
 
 // What both views of Team are made of: a person, how long something waits, and
 // moves and waits in a few words.
-import { createContext, useContext, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { kindOf, type Kind } from '../../lib/model/kind';
@@ -31,6 +31,7 @@ import {
   type Wait,
   type WaitGroup,
 } from '../../lib/model/team';
+import { keepLast } from '../../lib/model/places';
 import { mixed, moveLines, pullsOf, whatOf } from '../../lib/model/teamRows';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
@@ -245,21 +246,19 @@ export function Moves({ p }: { p: Person }) {
   );
 }
 
-/**
- * The places of things while somebody points at them or has one open: those
- * there stay where they are, also when they are gone, and what is new comes
- * last. Let go, or asked for others (of), they are as they should be.
- */
-export function useKept(ideal: readonly string[], held: boolean, of?: unknown): readonly string[] {
+/** What is kept (lib/model/places) while somebody points at it or has it open; let go, or asked for others (of), it is as it should be. */
+export function useHeld<T>(ideal: T, keep: (kept: T, ideal: T) => T, held: boolean, of?: unknown): T {
   const kept = useRef(ideal);
   const asked = useRef(of);
-  if (!held || asked.current !== of) kept.current = ideal;
-  else {
-    const more = ideal.filter((k) => !kept.current.includes(k));
-    if (more.length) kept.current = [...kept.current, ...more];
-  }
+  kept.current = held && asked.current === of ? keep(kept.current, ideal) : ideal;
   asked.current = of;
   return kept.current;
+}
+
+/** What stands at the places kept, also of what is gone. */
+export function useLast<T>(places: readonly string[], now: ReadonlyMap<string, T>): ReadonlyMap<string, T> {
+  const last = useRef<ReadonlyMap<string, T>>(new Map());
+  return useMemo(() => (last.current = keepLast(places, now, last.current)), [places, now]);
 }
 
 /** What the views are given. */
