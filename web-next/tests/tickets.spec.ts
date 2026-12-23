@@ -35,7 +35,7 @@ async function name(page: Page, keys: readonly string[], n?: number) {
   });
 }
 const FIVE = ['MCOL-5510', 'MCOL-5511', 'MCOL-5512', 'MCOL-5513', 'MCOL-5514'];
-const TWO = ['MCOL-5512', 'MDEV-34567'];
+const TWO = ['MCOL-5512', 'DOCS-34567'];
 /** as long as a key may be */
 const LONGEST = ['ENTERPRISE-1234567', 'PLATFORM42-7654321', 'MCOL-5512'];
 
