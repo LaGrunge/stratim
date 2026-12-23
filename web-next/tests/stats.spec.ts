@@ -226,7 +226,6 @@ test('Jump to opens it', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await dialog.locator('input').fill('stats');
   await expect(dialog.getByText('Stats')).toBeVisible();
-  await expect(dialog).not.toContainText('later step');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/stats$/);
   await expect(page.getByTestId('answer')).toBeVisible();

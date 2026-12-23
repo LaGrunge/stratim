@@ -69,27 +69,6 @@
     padding: 0 24px 20px;
     scrollbar-width: thin;
   }
-  .pulls .note {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 0 16px;
-    margin-bottom: 14px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    color: var(--ink2);
-    font-size: 13.5px;
-  }
-  .pulls .note b {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .pulls .note .lnk {
-    margin-left: auto;
-    white-space: nowrap;
-  }
-
   .pulls .tbl {
     border: 1px solid var(--line);
     border-top: 0;
@@ -413,8 +392,8 @@
     box-shadow: none;
     opacity: 0.6;
   }
-  .pulls .it .r1.team,
-  .pulls .it .r1.team .av {
+  .pulls .it .r1.group,
+  .pulls .it .r1.group .av {
     border-radius: 5px;
   }
   .pulls .it .r1 .g {
