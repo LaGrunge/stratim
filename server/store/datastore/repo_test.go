@@ -342,7 +342,7 @@ func TestRepoCrud(t *testing.T) {
 		new(model.Secret),
 		new(model.Registry),
 		new(model.Config),
-		new(model.Redirection),
+		new(model.Redirection), new(model.UnrunPush),
 		new(model.Workflow),
 		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject),
 		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
@@ -412,7 +412,7 @@ func TestRepoDelete(t *testing.T) {
 		new(model.Secret),
 		new(model.Registry),
 		new(model.Config),
-		new(model.Redirection),
+		new(model.Redirection), new(model.UnrunPush),
 		new(model.Workflow),
 		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject),
 		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
@@ -445,9 +445,10 @@ func TestRepoDelete(t *testing.T) {
 		}
 		require.NoError(t, wrapInsert(store.engine.Insert(&model.LogObject{PipelineID: pipeline.ID, StepID: pipeline.ID, Attempt: 1, Key: fmt.Sprint("logs/", pipeline.ID), State: model.LogObjectSealed})))
 	}
+	require.NoError(t, store.UnrunPushCreate(&model.UnrunPush{RepoID: repo.ID, Branch: "main", Commit: "a"}))
 	assert.NoError(t, store.DeleteRepo(&repo))
 
-	for _, bean := range []any{new(model.WorkflowAttempt), new(model.StepOutput)} {
+	for _, bean := range []any{new(model.WorkflowAttempt), new(model.StepOutput), new(model.UnrunPush)} {
 		n, err := store.engine.Count(bean)
 		require.NoError(t, err)
 		assert.Zero(t, n, "%T", bean)
@@ -470,7 +471,7 @@ func TestRepoDelete(t *testing.T) {
 func TestRepoRedirection(t *testing.T) {
 	store, closer := newTestStore(t,
 		new(model.Repo),
-		new(model.Redirection))
+		new(model.Redirection), new(model.UnrunPush))
 	defer closer()
 
 	repo := model.Repo{

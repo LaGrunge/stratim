@@ -27,12 +27,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
-	blob_file "go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logchunk"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
-	log_file "go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
+	service_log_file "go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 )
@@ -71,11 +71,11 @@ func (whole) ReadsWhole() bool { return true }
 func newEnv(t *testing.T, kind string) *env {
 	t.Helper()
 	e := &env{t: t, db: datastore.NewTestStore(t)}
-	blobs, err := blob_file.New(t.TempDir())
+	blobs, err := file.New(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = blobs.Close() })
 	e.blobs = blobs
-	e.inner, err = log_file.NewLogStore(t.TempDir())
+	e.inner, err = service_log_file.NewLogStore(t.TempDir())
 	require.NoError(t, err)
 	switch kind {
 	case "database":
@@ -188,7 +188,7 @@ func (e *env) read() []line {
 
 	last, err := e.logs.LogLastLine(e.t.Context(), e.step)
 	require.NoError(e.t, err)
-	meta, err := log.ReadMeta(e.t.Context(), e.logs.(log.FromStreamer), e.step)
+	meta, err := log.ReadMeta(e.t.Context(), e.logs, e.step)
 	require.NoError(e.t, err)
 	if len(all) == 0 {
 		require.Equal(e.t, -1, last)

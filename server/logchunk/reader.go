@@ -15,9 +15,9 @@
 package logchunk
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"hash/crc32"
 	"io"
 	"slices"
@@ -57,7 +57,7 @@ func FromBlob(store blob.Store, key string) Source {
 // may be kept and be used by several goroutines at once.
 //
 // Its errors are ErrCorrupt, ErrVersion, those of the source, and those of
-// what it is given to call or to write to.
+// what it is given to call.
 type Reader struct {
 	source Source
 	chunks []chunk
@@ -72,6 +72,10 @@ func Open(ctx context.Context, source Source, size int64) (*Reader, error) {
 	end, err := read(ctx, source, nil, max(0, size-endRead), int(min(size, endRead)))
 	if err != nil {
 		return nil, err
+	}
+	// that of a log without lines is read here only
+	if size <= endRead && string(end[:len(head)]) != head {
+		return nil, corrupt("no head")
 	}
 	n, err := footerSize(end)
 	if err != nil {
@@ -120,48 +124,13 @@ func (r *Reader) Lines(ctx context.Context, from, to int, fn func(*model.LogEntr
 	})
 }
 
-// LineAt gives the number of the first line with a time of t or later; -1
-// when there is none.
-func (r *Reader) LineAt(ctx context.Context, t int64) (int, error) {
-	line := -1
-	i := slices.IndexFunc(r.chunks, func(c chunk) bool { return c.maxTime >= t })
-	if i < 0 {
-		return line, nil
-	}
-	err := r.each(ctx, i, i+1, func(c *chunk, text, columns []byte) error {
-		return c.each(text, columns, func(entry *model.LogEntry) error {
-			if line < 0 && entry.Time >= t {
-				line = entry.Line
-			}
-			return nil
-		})
-	})
-	return line, err
-}
-
-// Text writes length bytes of the text of the log from offset on, that is
-// the data of its lines, each with a \n after it. What is past the end is
-// left out.
-func (r *Reader) Text(ctx context.Context, w io.Writer, offset, length int64) error {
-	if offset < 0 || length < 0 {
-		return fmt.Errorf("%w: %d bytes from %d on", blob.ErrInvalid, length, offset)
-	}
-	end := offset + min(length, max(0, r.sum.Text-offset))
-	i := sort.Search(len(r.chunks), func(i int) bool { return r.chunks[i].textAt+int64(r.chunks[i].text) > offset })
-	j := sort.Search(len(r.chunks), func(j int) bool { return r.chunks[j].textAt >= end })
-	return r.each(ctx, i, j, func(c *chunk, text, _ []byte) error {
-		_, err := w.Write(text[max(0, offset-c.textAt):min(int64(c.text), end-c.textAt)])
-		return err
-	})
-}
-
 // each reads the chunks from i on and before j, and calls fn on each with its
 // parts, which are fn's until it returns. It reads them by a few at a time, more
 // with each read: fn may stop soon, or take long, and the source is not to be
 // kept open for it.
 func (r *Reader) each(ctx context.Context, i, j int, fn func(c *chunk, text, columns []byte) error) error {
 	var packed, text, columns []byte
-	for most := firstRead; i < j; most = min(2*most, maxRead) {
+	for most := firstRead; i < j; most = min(most+most, maxRead) {
 		start, size := r.chunks[i].offset, r.chunks[i].size()
 		end := i + 1
 		for end < j && size+r.chunks[end].size() <= most {
@@ -246,6 +215,11 @@ func (c *chunk) each(text, columns []byte, fn func(*model.LogEntry) error) error
 	}
 	types := numbers
 	types.skip(c.lines)
+
+	if (bytes.IndexByte(text, escape) >= 0) != (c.flags&HasEscape != 0) ||
+		(bytes.Count(text, []byte{'\n'}) != c.lines) != (c.flags&HasNewline != 0) {
+		return bad()
+	}
 
 	entry := &model.LogEntry{}
 	line, t := c.first, c.minTime

@@ -72,5 +72,5 @@ func (LogObject) TableName() string { return "log_objects" }
 // LogWeek is the ISO week of the time in UTC, as 202652.
 func LogWeek(t time.Time) int {
 	year, week := t.UTC().ISOWeek()
-	return year*100 + week //nolint:mnd // two digits for the week
+	return year*100 + week
 }

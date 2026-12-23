@@ -74,6 +74,7 @@ func TestForgejoParser(t *testing.T) {
 				Email:        "6543@obermui.de",
 				ForgeURL:     "https://codeberg.org/meisam/woodpecktester/commit/28c3613ae62640216bea5e7dc71aa65356e4298b",
 				ChangedFiles: []string{".woodpecker/.check.yml"},
+				Before:       "0000000000000000000000000000000000000000",
 			},
 		},
 		{
@@ -99,6 +100,7 @@ func TestForgejoParser(t *testing.T) {
 			pipe: &model.Pipeline{
 				Author:       "gordon",
 				Event:        "push",
+				Before:       "4b2626259b5a97b6b4eab5e6cca66adb986b672b",
 				Commit:       "ef98532add3b2feb7a137426bba1248724367df5",
 				Branch:       "main",
 				Ref:          "refs/heads/main",
@@ -133,6 +135,7 @@ func TestForgejoParser(t *testing.T) {
 			pipe: &model.Pipeline{
 				Author:       "test-user",
 				Event:        "push",
+				Before:       "6efcf5b7c98f3e7a491675164b7a2e7acac27941",
 				Commit:       "29be01c073851cf0db0c6a466e396b725a670453",
 				Branch:       "main",
 				Ref:          "refs/heads/main",

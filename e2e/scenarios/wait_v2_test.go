@@ -111,6 +111,8 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 		StepsTotal: 3, StepsOK: 3, URL: result.Pipeline.URL,
 		// the linter's warnings of simpleSuccessYAML: it ran all the same
 		Warnings: 2,
+		// the first push to the default branch
+		PathScope: &view.PathScopeView{Everything: "none_passed"},
 	}, result.Pipeline)
 	assert.NotEmpty(t, result.Pipeline.FinishedAt)
 	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/r/%s/%s/p/1", env.Fixtures.Repo.Owner, env.Fixtures.Repo.Name))

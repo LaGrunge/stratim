@@ -79,18 +79,34 @@ func write(t testing.TB, log lines) ([]byte, Summary) {
 	return buf.Bytes(), sum
 }
 
-// object is a source that counts what is read of it.
+// object is a source that counts what is asked of it, and what of that was not
+// closed.
 type object struct {
 	b     []byte
 	reads int
 	bytes int64
+	open  int
+}
+
+type body struct {
+	io.Reader
+	of     *object
+	closed bool
+}
+
+func (b *body) Close() error {
+	if !b.closed {
+		b.of.open--
+	}
+	b.closed = true
+	return nil
 }
 
 func (o *object) source(_ context.Context, offset, length int64) (io.ReadCloser, error) {
 	o.reads++
 	o.bytes += length
-	r := io.NewSectionReader(bytes.NewReader(o.b), offset, length)
-	return io.NopCloser(r), nil
+	o.open++
+	return &body{Reader: io.NewSectionReader(bytes.NewReader(o.b), offset, length), of: o}, nil
 }
 
 func open(b []byte) (*Reader, error) {
@@ -137,8 +153,10 @@ func TestRoundTrip(t *testing.T) {
 		"longer than a chunk": text("a", long+long+long+"!", "", "b"),
 		"the longest line":    text("a", strings.Repeat("x", MaxLine), "b"),
 		"many chunks":         numbered(30_000),
-		"numbers left out":    {line(3, 0, "a"), line(4, 0, "b"), line(900, 1, "c"), line(math.MaxInt, 1, "d")},
+		"numbers left out":    {line(3, 0, "a"), line(4, 0, "b"), line(900, 1, "c"), line(math.MaxInt-1, 1, "d")},
 		"times that go back":  {line(0, 50, "a"), line(1, -3, "b"), line(2, 70, "c"), line(3, 50, "d")},
+		"times above 0":       {line(0, 40, "a"), line(1, 41, long), line(2, 45, long)},
+		"times below 0":       {line(0, -40, "a"), line(1, -41, long), line(2, -45, long)},
 		"times of any size":   {line(0, math.MaxInt64, "a"), line(1, math.MinInt64, "b"), line(2, 0, "c")},
 		"types of system lines": {
 			{Line: 0, Type: model.LogEntryStdout, Data: []byte("out")},
@@ -162,16 +180,21 @@ func TestRoundTrip(t *testing.T) {
 				last = log[len(log)-1].Line
 			}
 			assert.Equal(t, last, sum.LastLine)
+			least, most := int64(0), int64(0)
+			for i, entry := range log {
+				if i == 0 {
+					least, most = entry.Time, entry.Time
+				}
+				least, most = min(least, entry.Time), max(most, entry.Time)
+			}
+			assert.Equal(t, least, sum.MinTime)
+			assert.Equal(t, most, sum.MaxTime)
 
 			r, err := open(b)
 			require.NoError(t, err)
 			assert.Equal(t, sum, r.Summary())
 			got, err := readLines(r, 0, all)
 			require.NoError(t, err)
-			// Lines ends before the number `to`
-			if last == math.MaxInt {
-				log = log[:len(log)-1]
-			}
 			// not ObjectsAreEqual on 16 MiB: its diff would never end
 			require.Len(t, got, len(log))
 			for i := range log {
@@ -195,14 +218,14 @@ func TestReadsVersion1(t *testing.T) {
 
 // cspell:disable
 const version1Object = "" +
-	"534c470128b52ffd00000901002b206d616b650a1b5b33316d7265641b5b306d0a0a6f6e650a6d6f726520ff000a28b52ffd" +
-	"0000b10000060c000b00020001000101020301000102010001060128b52ffda0e19304009c00005030313233343536373839" +
-	"01540a0334f3ff0d5c0000000154001134fdff010002650000080a0154001133dd93ffff0128b52ffd0000410000e0a71200" +
-	"0001000128b52ffd400088009d0200b2830a10a0090007ca4ccb6e4a9df31d2064560153a6d8b66ddbfeff5f555525499254" +
-	"1083106c35053092030931a800be0e90d3d2011002c703ddadbb26251109c223878d18d8225cb146399810a19bfac80728b5" +
-	"2ffd0000c50000700607010002780001013200320401031002110dcaa1b10128b52ffd00007101002a1f2116040005000103" +
-	"1aceb8fa3c11e1a71208010100b20100003509ee395e2188036e330132026d0018dc24fe370000002e00000063e01037534c" +
-	"4501"
+	"534c470128b52ffd04000901002b206d616b650a1b5b33316d7265641b5b306d0a0a6f6e650a6d6f726520ff000ad02636ca" +
+	"28b52ffd0400b10000060c000b0002000100010102030100010201000106011bb7bf1c28b52ffda4e19304009c0000503031" +
+	"323334353637383901540a0334f3ff0d5c0000000154001134fdff010002650000080a0154001133dd93ffff014f51f3a728" +
+	"b52ffd0400410000e0a7120000010001d9e6989d28b52ffd440088009d0200b2830a10a0090007ca4ccb6e4a9df31d206456" +
+	"0153a6d8b66ddbfeff5f5555254992541083106c35053092030931a800be0e90d3d2011002c703ddadbb26251109c223878d" +
+	"18d8225cb146399810a19bfac80750abaa0e28b52ffd0400c50000700607010002780001013200320401031002110dcaa1b1" +
+	"01731b7b1828b52ffd04007101002e232116040005000103a8a553b54015e1a71208010100b2010000e21cdb53622588036e" +
+	"330132026d0056592ccaa6ac16333b0000002e000000534c4501ad4d3ca2"
 
 // cspell:enable
 
@@ -231,6 +254,17 @@ func TestFlags(t *testing.T) {
 	assert.Equal(t, HasEscape, flags(text("a", "\x1b[1mb")))
 	assert.Equal(t, HasNewline, flags(text("a\nb", "c")))
 	assert.Equal(t, HasEscape|HasNewline, flags(text("a\nb", "\x1b")))
+
+	// each chunk has its own
+	long := strings.Repeat("x", chunkText)
+	b, _ := write(t, text("\x1b"+long, long, "\n"+long, long))
+	r, err := open(b)
+	require.NoError(t, err)
+	var got []Flags
+	for _, c := range r.chunks {
+		got = append(got, c.flags)
+	}
+	assert.Equal(t, []Flags{HasEscape, 0, HasNewline, 0}, got)
 }
 
 // The agent cuts lines at MaxLogLineLength, then puts 8 stars in the place of
@@ -244,10 +278,11 @@ func TestWriterRefuses(t *testing.T) {
 		log  lines
 		want error
 	}{
-		"a line that is too long": {text("a", strings.Repeat("x", MaxLine+1)), ErrTooLarge},
-		"a number twice":          {lines{line(0, 0, "a"), line(0, 0, "a")}, ErrOrder},
-		"a number below":          {lines{line(5, 0, "a"), line(4, 0, "b")}, ErrOrder},
-		"a number below 0":        {lines{line(-1, 0, "a")}, ErrOrder},
+		"a line that is too long":  {text("a", strings.Repeat("x", MaxLine+1)), ErrTooLarge},
+		"the last number there is": {lines{line(0, 0, "a"), line(math.MaxInt, 0, "a")}, ErrTooLarge},
+		"a number twice":           {lines{line(0, 0, "a"), line(0, 0, "a")}, ErrOrder},
+		"a number below":           {lines{line(5, 0, "a"), line(4, 0, "b")}, ErrOrder},
+		"a number below 0":         {lines{line(-1, 0, "a")}, ErrOrder},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
@@ -303,6 +338,35 @@ func TestWriterTellsAFailedWrite(t *testing.T) {
 	}
 }
 
+// Who reads on until it has enough does not ask for all there is, and has no read
+// open meanwhile, however long it takes.
+func TestReadsByAFewChunks(t *testing.T) {
+	log := numbered(200_000)
+	b, sum := write(t, log)
+	require.Greater(t, sum.Size, int64(12*firstRead))
+	o := &object{b: b}
+	r, err := OpenCatalog(o.source, sum.Size, sum.Catalog)
+	require.NoError(t, err)
+
+	stop := errors.New("enough")
+	require.ErrorIs(t, r.Lines(t.Context(), 100_000, all, func(*model.LogEntry) error { return stop }), stop)
+	require.Equal(t, 1, o.reads)
+	require.LessOrEqual(t, o.bytes, int64(firstRead))
+
+	o.reads, o.bytes = 0, 0
+	n := 0
+	require.NoError(t, r.Lines(t.Context(), 0, all, func(*model.LogEntry) error {
+		if o.open != 0 {
+			return errors.New("a read is open")
+		}
+		n++
+		return nil
+	}))
+	require.Equal(t, len(log), n)
+	require.Equal(t, sum.Size-int64(len(sum.Catalog)), o.bytes, "each once")
+	require.LessOrEqual(t, o.reads, 7, "more with each read")
+}
+
 func TestLinesOfARange(t *testing.T) {
 	log := numbered(30_000)
 	for i, entry := range log {
@@ -344,58 +408,6 @@ func TestLinesOfARange(t *testing.T) {
 	})
 	require.ErrorIs(t, err, stop)
 	require.Equal(t, 1, n)
-}
-
-func TestLineAt(t *testing.T) {
-	log := numbered(30_000)
-	log[4000].Time = 9000 // one that is far ahead
-	b, _ := write(t, log)
-	r, err := open(b)
-	require.NoError(t, err)
-	for _, at := range []int64{-1, 0, 1, 500, 571, 572, 2000, 4285, 9000, 9001} {
-		want := -1
-		for _, entry := range log {
-			if entry.Time >= at {
-				want = entry.Line
-				break
-			}
-		}
-		got, err := r.LineAt(t.Context(), at)
-		require.NoError(t, err)
-		require.Equal(t, want, got, "at %d", at)
-	}
-}
-
-func TestText(t *testing.T) {
-	log := append(numbered(20_000), line(20_000, 0, "\xff\n\x00"), line(20_001, 0, ""))
-	b, sum := write(t, log)
-	r, err := open(b)
-	require.NoError(t, err)
-	want := textOf(log)
-	size := int64(len(want))
-	for _, q := range [][2]int64{
-		{0, size},
-		{0, 0},
-		{0, 1},
-		{size - 1, 1},
-		{size - 1, 50},
-		{size, 5},
-		{size + 9, 5},
-		{0, math.MaxInt64},
-		{17, math.MaxInt64},
-		{chunkText - 5, 10},
-		{chunkText - 100, 3 * chunkText},
-		{size / 2, 1000},
-	} {
-		var got bytes.Buffer
-		require.NoError(t, r.Text(t.Context(), &got, q[0], q[1]))
-		from := min(q[0], size)
-		require.True(t, bytes.Equal(want[from:from+min(q[1], size-from)], got.Bytes()), q)
-	}
-	require.EqualValues(t, size, sum.Text)
-	require.ErrorIs(t, r.Text(t.Context(), io.Discard, -1, 5), blob.ErrInvalid)
-	require.ErrorIs(t, r.Text(t.Context(), io.Discard, 0, -1), blob.ErrInvalid)
-	require.ErrorIs(t, r.Text(t.Context(), &full{}, 0, 5), errFull)
 }
 
 // Wherever an object is cut or one of its bits is another, that is told, and
@@ -446,6 +458,156 @@ func TestDamageIsTold(t *testing.T) {
 	require.ErrorIs(t, err, ErrCorrupt)
 }
 
+// one is an object of one chunk, whose checksums are right whatever it is.
+func one(t *testing.T, text, columns []byte, change func(c *chunk)) []byte {
+	t.Helper()
+	b := encoder().EncodeAll(text, []byte(head))
+	c := chunk{textZ: len(b) - len(head), text: len(text), columns: len(columns), lines: 3, first: 5, last: 9, minTime: 10, maxTime: 30, flags: HasEscape}
+	b = encoder().EncodeAll(columns, b)
+	c.columnsZ = len(b) - len(head) - c.textZ
+	c.crc = crc32.Checksum(b[len(head):], castagnoli)
+	if change != nil {
+		change(&c)
+	}
+	b, err := appendFooter(b, []chunk{c})
+	require.NoError(t, err)
+	return b
+}
+
+// One thing that is wrong at a time, with checksums that are right: what is
+// told of a chunk is what it has.
+func TestWhatDoesNotAgreeIsDamage(t *testing.T) {
+	text := []byte("a\n\x1bbc\n\n")
+	join := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+	var (
+		lengths = []byte{1, 3, 0}
+		times   = []byte{20, 20, 39} // zigzag: 10 more, 10 more, 20 less
+		numbers = []byte{0, 1, 1, 1, 3, 1}
+		types   = []byte{0, 3}
+		columns = join(lengths, times, numbers, types)
+	)
+	got, err := readAll(one(t, text, columns, nil))
+	require.NoError(t, err)
+	require.Equal(t, lines{line(5, 20, "a"), line(6, 30, "\x1bbc"), line(9, 10, "")}, got)
+
+	for name, change := range map[string]func(c *chunk){
+		"a smaller text packed":     func(c *chunk) { c.textZ-- },
+		"a larger text packed":      func(c *chunk) { c.textZ++ },
+		"the parts split elsewhere": func(c *chunk) { c.textZ--; c.columnsZ++ },
+		"smaller columns packed":    func(c *chunk) { c.columnsZ-- },
+		"larger columns packed":     func(c *chunk) { c.columnsZ++ },
+		"a shorter text":            func(c *chunk) { c.text-- },
+		"a longer text":             func(c *chunk) { c.text++ },
+		"shorter columns":           func(c *chunk) { c.columns-- },
+		"longer columns":            func(c *chunk) { c.columns++ },
+		"no lines":                  func(c *chunk) { c.lines = 0 },
+		"a line less":               func(c *chunk) { c.lines-- },
+		"a line more":               func(c *chunk) { c.lines++ },
+		"the first line before":     func(c *chunk) { c.first-- },
+		"the first line after":      func(c *chunk) { c.first++ },
+		"the last line before":      func(c *chunk) { c.last-- },
+		"the last line after":       func(c *chunk) { c.last++ },
+		"no number after the last":  func(c *chunk) { c.last = math.MaxInt },
+		"an earlier least time":     func(c *chunk) { c.minTime-- },
+		"a later least time":        func(c *chunk) { c.minTime++ },
+		"an earlier greatest time":  func(c *chunk) { c.maxTime-- },
+		"a later greatest time":     func(c *chunk) { c.maxTime++ },
+		"no ESC told":               func(c *chunk) { c.flags = 0 },
+		"a newline told":            func(c *chunk) { c.flags |= HasNewline },
+		"a flag of no version":      func(c *chunk) { c.flags |= 1 << 7 },
+		"another checksum":          func(c *chunk) { c.crc++ },
+	} {
+		_, err := readAll(one(t, text, columns, change))
+		require.ErrorIs(t, err, ErrCorrupt, name)
+	}
+	for name, columns := range map[string][]byte{
+		"a shorter line":             join([]byte{0, 3, 0}, times, numbers, types),
+		"a longer line":              join([]byte{2, 3, 0}, times, numbers, types),
+		"a line over the next one":   join([]byte{5, 0, 0}, times, numbers, types),
+		"a line past the text":       join([]byte{1, 3, 1}, times, numbers, types),
+		"a time before the least":    join(lengths, []byte{20, 20, 41}, numbers, types),
+		"a time after the greatest":  join(lengths, []byte{20, 22, 41}, numbers, types),
+		"the first number again":     join(lengths, times, []byte{1, 1, 0, 1, 3, 1}, types),
+		"a number twice":             join(lengths, times, []byte{0, 2, 4, 1}, types),
+		"a number past the last":     join(lengths, times, []byte{0, 1, 1, 1, 4, 1}, types),
+		"numbers of fewer lines":     join(lengths, times, []byte{0, 1, 1, 1}, types),
+		"numbers of more lines":      join(lengths, times, []byte{0, 1, 1, 1, 3, 2}, types),
+		"a run of none":              join(lengths, times, []byte{0, 1, 1, 1, 3, 0, 3, 1}, types),
+		"types of fewer lines":       join(lengths, times, numbers, []byte{0, 2}),
+		"types of more lines":        join(lengths, times, numbers, []byte{0, 4}),
+		"no types":                   join(lengths, times, numbers),
+		"something after the types":  join(columns, []byte{0}),
+		"a number that does not end": join(lengths, times, numbers, []byte{0, 0x83}),
+		"nothing":                    {},
+	} {
+		_, err := readAll(one(t, text, columns, nil))
+		require.ErrorIs(t, err, ErrCorrupt, name)
+	}
+
+	// the checksum of the chunk is of what is packed: that it unpacks to what was
+	// written only the one of zstd tells
+	b := one(t, []byte("a\n\x1bbc\n\n"), columns, nil)
+	at := bytes.Index(b, []byte("bc"))
+	require.Positive(t, at, "not packed, as it is short")
+	b[at]++
+	r, err := open(b)
+	require.NoError(t, err)
+	c := r.chunks[0]
+	b = b[:len(head)+c.size()]
+	c.crc = crc32.Checksum(b[len(head):], castagnoli)
+	b, err = appendFooter(b, []chunk{c})
+	require.NoError(t, err)
+	_, err = readAll(b)
+	require.ErrorIs(t, err, ErrCorrupt)
+}
+
+func TestHeadOfALogOfNoLines(t *testing.T) {
+	b, _ := write(t, nil)
+	_, err := open(b)
+	require.NoError(t, err)
+	b[0]++
+	_, err = open(b)
+	require.ErrorIs(t, err, ErrCorrupt)
+}
+
+// Whatever a read comes to, what it opened is closed.
+func TestSourceIsClosed(t *testing.T) {
+	b, sum := write(t, numbered(20_000))
+	broken := bytes.Clone(b)
+	broken[len(b)/2]++
+	stop := errors.New("enough")
+	for name, tt := range map[string]struct {
+		b    []byte
+		fn   func(cancel context.CancelCauseFunc) error
+		want error
+	}{
+		"to the end":  {b, func(context.CancelCauseFunc) error { return nil }, nil},
+		"broken":      {broken, func(context.CancelCauseFunc) error { return nil }, ErrCorrupt},
+		"cut":         {b[:len(b)/2], func(context.CancelCauseFunc) error { return nil }, ErrCorrupt},
+		"stopped":     {b, func(context.CancelCauseFunc) error { return stop }, stop},
+		"canceled":    {b, func(cancel context.CancelCauseFunc) error { cancel(nil); return nil }, context.Canceled},
+		"another one": {bytes.Repeat([]byte{1}, len(b)), func(context.CancelCauseFunc) error { return nil }, ErrCorrupt},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := &object{b: tt.b}
+			_, _ = Open(t.Context(), o.source, sum.Size)
+			require.Positive(t, o.reads)
+			require.Zero(t, o.open)
+			r, err := OpenCatalog(o.source, sum.Size, sum.Catalog)
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			err = r.Lines(ctx, 0, all, func(*model.LogEntry) error { return tt.fn(cancel) })
+			if tt.want == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.want)
+			}
+			require.Zero(t, o.open)
+		})
+	}
+}
+
 // An object may be made to look right and to be large: its checksums are, its
 // sizes are not. What is allocated is bounded by the limits, whatever it says.
 func TestAnObjectThatPretends(t *testing.T) {
@@ -463,10 +625,20 @@ func TestAnObjectThatPretends(t *testing.T) {
 		b := append([]byte(head), bomb...)
 		b = binary.LittleEndian.AppendUint32(b, packed)
 		b = binary.LittleEndian.AppendUint32(b, size)
-		b = binary.LittleEndian.AppendUint32(b, crc32.Checksum(b[len(head):], castagnoli))
-		return append(b, tailMark+"\x01"...)
+		b = append(b, tailMark+"\x01"...)
+		return binary.LittleEndian.AppendUint32(b, crc32.Checksum(b[len(head):], castagnoli))
 	}
 	catalog := uint32(len(bomb))
+	many := func(c chunk) []byte {
+		chunks := make([]chunk, 500_000)
+		for i := range chunks {
+			c.first, c.last = i, i
+			chunks[i] = c
+		}
+		b, err := appendFooter([]byte(head), chunks)
+		require.NoError(t, err)
+		return b
+	}
 	for name, tt := range map[string]struct {
 		b    []byte
 		most uint64
@@ -477,6 +649,8 @@ func TestAnObjectThatPretends(t *testing.T) {
 		"several lines longer than any":    {object(chunk{text: maxText + 1, columns: 6, lines: 2, last: 1}), 4 << 20},
 		"more lines than text":             {object(chunk{text: 5, columns: 6, lines: 6, last: 5}), 4 << 20},
 		"a catalog that unpacks to more":   {footer(catalog, maxCatalog), 12 << 20},
+		"chunks of no size":                {many(chunk{text: 1, columns: 6, lines: 1}), 12 << 20},
+		"more chunks than there is room":   {many(chunk{text: 1, columns: 6, lines: 1, textZ: 9, columnsZ: 9}), 12 << 20},
 		"a catalog larger than any":        {footer(catalog, maxCatalog+1), 4 << 20},
 		"a catalog of 4 GiB":               {footer(math.MaxUint32, math.MaxUint32), 4 << 20},
 		"a catalog larger than its object": {footer(maxCatalog, maxCatalog), 4 << 20},
@@ -494,9 +668,13 @@ func TestAnObjectThatPretends(t *testing.T) {
 }
 
 func TestAnotherVersion(t *testing.T) {
-	b, _ := write(t, text("a"))
-	b[len(b)-1] = 2
+	b, sum := write(t, text("a"))
+	b[len(b)-5] = 2
 	_, err := open(b)
+	require.ErrorIs(t, err, ErrCorrupt, "a bit that is another is no version")
+	footer := b[len(b)-len(sum.Catalog):]
+	binary.LittleEndian.PutUint32(footer[len(footer)-4:], crc32.Checksum(footer[:len(footer)-4], castagnoli))
+	_, err = open(b)
 	require.ErrorIs(t, err, ErrVersion)
 	require.NotErrorIs(t, err, ErrCorrupt)
 }
@@ -504,20 +682,27 @@ func TestAnotherVersion(t *testing.T) {
 // A store that fails is not taken for a log that is damaged.
 func TestAFailedReadIsNoDamage(t *testing.T) {
 	b, sum := write(t, numbered(20_000))
-	lost := errors.New("connection lost")
-	source := func(_ context.Context, offset, length int64) (io.ReadCloser, error) {
-		part := io.NewSectionReader(bytes.NewReader(b), offset, length/2)
-		return io.NopCloser(io.MultiReader(part, failing{lost})), nil
+	for _, lost := range []error{
+		errors.New("connection lost"),
+		// as net/http tells of a body that is shorter than it should be
+		io.ErrUnexpectedEOF,
+		fmt.Errorf("%w: %w", blob.ErrTemporary, io.ErrUnexpectedEOF),
+	} {
+		source := func(_ context.Context, offset, length int64) (io.ReadCloser, error) {
+			part := io.NewSectionReader(bytes.NewReader(b), offset, length/2)
+			return io.NopCloser(io.MultiReader(part, failing{lost})), nil
+		}
+		_, err := Open(t.Context(), source, sum.Size)
+		require.ErrorIs(t, err, lost)
+		require.NotErrorIs(t, err, ErrCorrupt)
+		r, err := OpenCatalog(source, sum.Size, sum.Catalog)
+		require.NoError(t, err)
+		_, err = readLines(r, 0, all)
+		require.ErrorIs(t, err, lost)
+		require.NotErrorIs(t, err, ErrCorrupt)
 	}
-	_, err := Open(t.Context(), source, sum.Size)
-	require.ErrorIs(t, err, lost)
-	r, err := OpenCatalog(source, sum.Size, sum.Catalog)
-	require.NoError(t, err)
-	_, err = readLines(r, 0, all)
-	require.ErrorIs(t, err, lost)
-	require.NotErrorIs(t, err, ErrCorrupt)
 
-	r, err = open(b)
+	r, err := open(b)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancelCause(t.Context())
 	n := 0

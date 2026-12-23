@@ -58,9 +58,7 @@ func FuzzOpen(f *testing.F) {
 			require.ErrorIs(t, err, ErrCorrupt)
 			return
 		}
-		var whole bytes.Buffer
-		require.NoError(t, r.Text(t.Context(), &whole, 0, math.MaxInt64))
-		require.Equal(t, textOf(got), append([]byte(nil), whole.Bytes()...))
+		require.Len(t, textOf(got), int(r.Summary().Text))
 		again, _ := write(t, got)
 		same, err := readAll(again)
 		require.NoError(t, err)
@@ -77,10 +75,10 @@ func FuzzCatalog(f *testing.F) {
 		catalog, err := unpack(sum.Catalog[:len(sum.Catalog)-tailSize], nil, size)
 		require.NoError(f, err)
 		require.NotEmpty(f, b)
-		f.Add(catalog)
+		f.Add(catalog, sum.Size-int64(len(sum.Catalog)))
 	}
-	f.Fuzz(func(t *testing.T, b []byte) {
-		chunks, end, err := readCatalog(b)
+	f.Fuzz(func(t *testing.T, b []byte, end int64) {
+		chunks, err := readCatalog(b, end)
 		if err != nil {
 			require.ErrorIs(t, err, ErrCorrupt)
 			return
@@ -116,10 +114,16 @@ func FuzzColumns(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, text, columns []byte, n, first, last int, least, most int64) {
 		// what the catalog has made sure of
-		if n < 1 || n > len(text) || first < 0 || last < first || last-first < n-1 || least > most {
+		if n < 1 || n > len(text) || first < 0 || last < first || last == math.MaxInt || last-first < n-1 || least > most {
 			return
 		}
 		c := &chunk{lines: n, first: first, last: last, minTime: least, maxTime: most}
+		if bytes.IndexByte(text, escape) >= 0 {
+			c.flags |= HasEscape
+		}
+		if bytes.Count(text, []byte{'\n'}) != n {
+			c.flags |= HasNewline
+		}
 		got, before := []byte{}, first-1
 		err := c.each(text, columns, func(entry *model.LogEntry) error {
 			require.Greater(t, entry.Line, before)

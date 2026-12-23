@@ -494,6 +494,22 @@ You can use [glob patterns](https://github.com/bmatcuk/doublestar#patterns) to m
 
 `pull_request` events always contain all changed files of the pull request **not** just the files from the last pushed commit.
 
+A `push` to the default branch is compared with the files of the push and with those of all pushes to it before that did not pass, back to the last one that did: what failed there, or was canceled by a newer push, runs again although the new push changes something else. So a green default branch is one all of whose changes were tested. `ignore_message` and `on_empty` count for those earlier pushes too. The rules in detail:
+
+- A push passed when its pipeline ended with `success`, or a restart of it did, also of its failed workflows only. One that failed, was canceled or declined, waits for an approval, had an error in its config, or still runs did not.
+- A pipeline that passed ends the count even if it ran only some workflows: it had counted all changes before it, so the others had none to run for.
+- A restart counts what the pipeline it restarts counted.
+- A push without a pipeline counts too: one skipped by its commit message (`[skip ci]`), or without a config. One that no workflow matched counts as passed. The last 100 of a repository are kept.
+- The pushes are followed from each to the commit the branch was at before it. One that is not known, because its webhook was lost or its pipeline was deleted, leaves a gap, and everything runs. A forge added by an addon does not tell that commit: there the pushes count in the order they came, and a gap does not show.
+- Everything matches, whatever changed, when no push passed in the last 50, when more than 5000 files changed since, when there is a gap, or when the files of a push are not all known: after a force push, or when the forge tells only a part of a long list.
+- Everything matches as well until the first push passes that counted all changes before it: on a new default branch, in a repository just activated, and after an update to the version with this rule.
+- GitHub and Bitbucket tell a force push. GitLab, Gitea, Forgejo and Bitbucket Data Center do not: there the files count that the forge lists for it, not those of the commits it dropped. Bitbucket tells the files of the last commit only, so a push of several commits runs everything.
+- A workflow whose `path` matched but whose `evaluate` was false is not run for these files later, once the push passed without it: for files that must be tested use `path` alone, without `evaluate`.
+
+A push to the default branch does not cancel the pipelines before it, so each can finish. A repository that asks for it ([Cancel previous pipelines](./75-project-settings.md#cancel-previous-pipelines)) pays for it here: a push also runs the workflows of the one it cancels, and with frequent pushes none of them may finish.
+
+The page of the pipeline tells under _Path filters_ which pushes were counted. `CI_PIPELINE_FILES` stays the list of the push itself. Pushes to other branches are compared with their own files only.
+
 For pipelines without file changes (empty commits), you can use `on_empty` to set whether this condition should be **true** _(default)_ or **false** in these cases.
 
 ```yaml
