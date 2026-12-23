@@ -115,6 +115,21 @@ describe('layOut', () => {
     expect(tiny!.w).toBeLessThan(75);
   });
 
+  it('none is drawn larger than one of a larger value, whatever is made larger to be hit', () => {
+    for (const [room, r] of Object.entries(ROOMS))
+      for (const words of [0, r.words])
+        for (let n = 3; n < 30; n++)
+          for (const by of [0.3, 0.5, 0.7, 0.8, 0.9, 0.97]) {
+            const values = [500, ...tail(n, by)];
+            const { own, boxes } = layOut(values, { ...r, words });
+            const drawn = [...values.slice(0, own), sum(values.slice(own))].slice(0, boxes.length);
+            const wrong = drawn.flatMap((a, i) =>
+              drawn.flatMap((b, j) => (a > b && area(boxes[i]!) < area(boxes[j]!) - 0.01 ? [[i, j]] : [])),
+            );
+            expect(wrong, `${room}, ${n} by ${by}, words ${words}`).toEqual([]);
+          }
+  });
+
   it('of many of one size none is hidden while each can be pressed; on a phone the map grows for it', () => {
     expect(layOut(equal(200), WIDE).own).toBe(200);
     const phone = layOut(equal(200), PHONE);

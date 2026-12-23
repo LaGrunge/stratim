@@ -107,7 +107,7 @@ const FEW = 12;
 /**
  * The cells of a level: the values, the largest first and none of them 0, in
  * a box. The areas are the values, but for a cell too thin to be hit: that
- * one gets the room it needs.
+ * one gets the room it needs, and none of a larger value less than it.
  */
 export function layOut(values: readonly number[], room: Room): Level {
   const { width } = room;
@@ -129,12 +129,15 @@ export function layOut(values: readonly number[], room: Room): Level {
   if (mostHidden(n) && n < FEW) n = Math.min(FEW, values.length);
   const drawn = values.slice(0, n);
   if (n < values.length) drawn.push(sum(values.slice(n)));
+  const least1st = drawn.map((v, i) => [v, i] as const).sort(([a], [b]) => a - b);
   const thin = Math.min(THIN, Math.sqrt((width * height) / drawn.length) * 0.6);
   let boxes = squarify(drawn, width, height);
   for (let tries = 40; tries && boxes.some((b) => thinness(b) < thin); tries--) {
     boxes.forEach((b, i) => {
       if (thinness(b) < thin) drawn[i] = Math.max(drawn[i]! * 1.2, total / 1000);
     });
+    let most = 0;
+    for (const [, i] of least1st) most = drawn[i] = Math.max(most, drawn[i]!);
     boxes = squarify(drawn, width, height);
   }
   return { own: n, boxes, height };
