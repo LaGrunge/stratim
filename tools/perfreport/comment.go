@@ -89,6 +89,9 @@ func num(v float64, unit string) string {
 func verdict(m metric.Metric) string {
 	switch {
 	case m.Excused() && !m.Regressed():
+		if m.Base != nil && *m.Base <= m.Budget {
+			return "over budget, within noise"
+		}
 		return "over budget as main"
 	case m.OverBudget() && !m.Excused():
 		return "**over budget**"

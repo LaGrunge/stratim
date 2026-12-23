@@ -1,0 +1,129 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package datastore
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"xorm.io/xorm"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+)
+
+// logObjectsTx has fn write about the logs of a step, which is locked: these
+// writes, the deletion of a log, and that of the step wait for each other. The
+// step is nil if there is none.
+func (s storage) logObjectsTx(ctx context.Context, stepID int64, fn func(sess *xorm.Session, step *model.Step) error) error {
+	return retryWriteCtx(ctx, func() error {
+		sess := s.engine.NewSession().Context(ctx)
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		if err := exec(sess, "UPDATE steps SET log_deleted = log_deleted WHERE id = ?", stepID); err != nil {
+			return lockErr(err)
+		}
+		step := new(model.Step)
+		exist, err := sess.ID(stepID).Cols("id", "attempt", "log_deleted").Get(step)
+		if err != nil {
+			return lockErr(err)
+		}
+		if !exist {
+			step = nil
+		}
+		if err := fn(sess, step); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
+func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) error {
+	object.Attempt = max(object.Attempt, 1)
+	return s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
+		switch {
+		case step == nil:
+			return fmt.Errorf("step %d: %w", object.StepID, types.ErrRecordNotExist)
+		case step.LogDeleted:
+			return fmt.Errorf("step %d: %w", object.StepID, types.ErrLogDeleted)
+		}
+		object.ID, object.State = 0, model.LogObjectPending
+		_, err := sess.Insert(object)
+		return err
+	})
+}
+
+func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (sealed bool, _ error) {
+	object.Attempt = max(object.Attempt, 1)
+	err := s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
+		sealed = false
+		var rows []*model.LogObject
+		if err := sess.Cols("id", "state", "last_line").Where("step_id = ? AND attempt = ? AND state <> ?",
+			object.StepID, object.Attempt, model.LogObjectDead).Asc("id").Find(&rows); err != nil {
+			return err
+		}
+		own := slices.IndexFunc(rows, func(o *model.LogObject) bool { return o.ID == object.ID })
+		if own < 0 {
+			return nil // the log was deleted meanwhile
+		}
+		if rows[own].State == model.LogObjectSealed {
+			sealed = true // before, of which the caller was not told
+			return nil
+		}
+		before := slices.IndexFunc(rows, func(o *model.LogObject) bool { return o.State == model.LogObjectSealed })
+		if step == nil || step.LogDeleted || before >= 0 && rows[before].LastLine > object.LastLine {
+			return logObjectsDie(sess, "id = ?", object.ID)
+		}
+		if before >= 0 {
+			if err := logObjectsDie(sess, "id = ?", rows[before].ID); err != nil {
+				return err
+			}
+		}
+		object.State = model.LogObjectSealed
+		_, err := sess.ID(object.ID).Cols("state", "week", "failed", "size", "raw_size", "line_count", "last_line", "last_time", "catalog").
+			Update(object)
+		sealed = err == nil
+		return err
+	})
+	return sealed && err == nil, err
+}
+
+func (s storage) LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error) {
+	sess := s.engine.Context(ctx).Where("step_id = ? AND attempt = ? AND state = ?", stepID, max(attempt, 1), model.LogObjectSealed)
+	if !catalog {
+		sess = sess.Omit("catalog")
+	}
+	object := new(model.LogObject)
+	exist, err := sess.Get(object)
+	if err != nil || !exist {
+		return nil, err
+	}
+	return object, nil
+}
+
+func (s storage) LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error {
+	return s.logObjectsTx(ctx, stepID, func(sess *xorm.Session, _ *model.Step) error {
+		return logObjectsDie(sess, "step_id = ? AND attempt = ?", stepID, max(attempt, 1))
+	})
+}
+
+// logObjectsDie marks the objects dead. Their rows stay, as they alone tell
+// the keys of what is to be deleted.
+func logObjectsDie(sess *xorm.Session, where string, args ...any) error {
+	return exec(sess, "UPDATE log_objects SET state = 'dead', catalog = NULL WHERE state <> 'dead' AND "+where, args...)
+}

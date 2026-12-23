@@ -15,6 +15,7 @@
 package explain
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -228,7 +229,10 @@ func (w *Windows) windowFromEnd(ctx context.Context, step *model.Step, q WindowQ
 			ring[0] = nil
 			ring = ring[1:]
 		}
-		ring = append(ring, entry)
+		// the entry is the store's again after this
+		line := *entry
+		line.Data = bytes.Clone(entry.Data)
+		ring = append(ring, &line)
 		return nil
 	})
 	if err != nil {

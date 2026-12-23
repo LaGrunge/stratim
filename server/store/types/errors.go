@@ -45,6 +45,9 @@ var (
 	// current one any more.
 	ErrStepAttemptOver = errors.New("the step runs again, this attempt of it is over")
 
+	// ErrLogDeleted is a step whose log was deleted: nothing of it is kept.
+	ErrLogDeleted = errors.New("the log of the step was deleted")
+
 	// ErrBlobLimit is a step that wants to write more than it may.
 	ErrBlobLimit = errors.New("the step has more to write than it may")
 
