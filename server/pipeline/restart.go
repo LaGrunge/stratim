@@ -82,14 +82,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		}
 		defer release()
 		lastPipeline, oldWorkflows, laterRuns = source.pipeline, source.workflows, source.laterRuns
-		states := make([]model.StatusValue, 0, len(oldWorkflows))
-		for _, wf := range oldWorkflows {
-			if wf.PipelineNumber != lastPipeline.Number && !wf.reused().Restartable(lastPipeline.Status) {
-				continue
-			}
-			states = append(states, wf.outcome())
-		}
-		if !model.CanRestartFailed(lastPipeline.Status, states) {
+		if !source.canRestart(source.counted()) {
 			if lastPipeline.ID != asked.ID {
 				return nil, &ErrConflict{Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
 					"cancel that one if it hangs, then restart them again", lastPipeline.ID, lastPipeline.Number)}

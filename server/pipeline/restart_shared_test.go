@@ -491,6 +491,33 @@ func TestRestartRequestOf(t *testing.T) {
 	isNew(of(p.original)) // nothing runs flaky any more
 }
 
+// A restart that ended red only by a workflow that awaits its rerun is not the
+// answer to another one: that one is allowed, and runs it.
+func TestRestartRequestOfAwaiting(t *testing.T) {
+	for _, state := range []model.StatusValue{model.StatusSkipped, model.StatusSuccess} {
+		p := newSharedPipelines(t, &model.ReusedWorkflow{Name: "after", State: state, AwaitsRerun: true})
+		end := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
+		of := func() *RestartRequest {
+			r, err := RestartRequestOf(p.store, p.repo, p.get(t, p.original))
+			require.NoError(t, err)
+			return r
+		}
+		runs := of()
+		require.NotNil(t, runs.Made)
+		assert.Equal(t, p.restarted.ID, runs.Made.ID, "it runs on")
+		p.end(t, end, p.restarted, p.rerun, model.StatusSuccess, 10)
+		p.end(t, end, p.original, p.slow, model.StatusSuccess, 20)
+		require.Equal(t, model.StatusFailure, p.get(t, p.restarted).Status)
+
+		source, err := findRestartSource(p.store, p.repo, p.get(t, p.original))
+		require.NoError(t, err)
+		assert.True(t, source.canRestart(source.counted()))
+		ended := of()
+		assert.Nil(t, ended.Made, state)
+		assert.NotEqual(t, runs.Key, ended.Key)
+	}
+}
+
 // A restart being set up, what it took over written and its workflows not yet,
 // does not end with the workflow it took over.
 func TestRestartWithoutWorkflowsYet(t *testing.T) {

@@ -98,6 +98,24 @@ func findRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pip
 	return source, nil
 }
 
+// counted are the workflows whose outcome counts for whether the pipeline can be
+// restarted, see model.ReusedWorkflow.Restartable.
+func (s *restartSource) counted() []ranWorkflow {
+	return slices.DeleteFunc(slices.Clone(s.workflows), func(wf ranWorkflow) bool {
+		return wf.PipelineNumber != s.pipeline.Number && !wf.reused().Restartable(s.pipeline.Status)
+	})
+}
+
+// canRestart tells whether the pipeline has something of the workflows to
+// restart.
+func (s *restartSource) canRestart(workflows []ranWorkflow) bool {
+	states := make([]model.StatusValue, 0, len(workflows))
+	for _, wf := range workflows {
+		states = append(states, wf.outcome())
+	}
+	return model.CanRestartFailed(s.pipeline.Status, states)
+}
+
 // RestartRequest tells what a restart of the failed workflows of a pipeline
 // would do now, to tell one asked again from another.
 type RestartRequest struct {
@@ -121,16 +139,18 @@ func RestartRequestOf(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 		last = source.later[n-1].ID
 	}
 	newest := restarts.Newest(source.later)
+	left := slices.DeleteFunc(source.counted(), func(wf ranWorkflow) bool {
+		return newest != nil && wf.SupersededBy != 0 && wf.SupersededBy <= newest.Number
+	})
 	var failed []int64
-	for _, wf := range source.workflows {
-		restarted := newest != nil && wf.SupersededBy != 0 && wf.SupersededBy <= newest.Number
-		if wf.State.IsFailure() && !restarted {
+	for _, wf := range left {
+		if wf.outcome().IsFailure() { // one that awaits its rerun did not pass either
 			failed = append(failed, wf.ID)
 		}
 	}
 	slices.Sort(failed)
 	r := &RestartRequest{Key: fmt.Sprintf("%d/%d/%x", source.pipeline.ID, last, sha256.Sum256(fmt.Append(nil, failed)))}
-	if len(failed) == 0 {
+	if len(failed) == 0 && !source.canRestart(left) {
 		r.Made = newest
 	}
 	return r, nil
