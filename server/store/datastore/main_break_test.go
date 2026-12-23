@@ -479,7 +479,7 @@ func TestMainBreakEndsBetween(t *testing.T) {
 		fx.push(fmt.Sprint("r", i), "bert", model.StatusFailure, "unit")
 	}
 	late := fx.push("late", "carl", model.StatusRunning)
-	last := fx.push("last", "dora", model.StatusFailure, "unit")
+	fx.push("last", "dora", model.StatusFailure, "unit")
 	hook := new(endsBetween)
 	fx.engine.AddHook(hook)
 	end := func(p *model.Pipeline) func() {
@@ -511,14 +511,14 @@ func TestMainBreakEndsBetween(t *testing.T) {
 	others("u")
 	fx.push("u", "bert", model.StatusFailure, "unit")
 	late = fx.push("late2", "carl", model.StatusRunning)
-	last = fx.push("last2", "dora", model.StatusFailure, "unit")
+	fx.push("last2", "dora", model.StatusFailure, "unit")
 	hook.end = end(late)
 	b = fx.judged()["main"]
 	require.Nil(t, hook.end)
 	assert.Equal(t, []any{"last2", "late2", false}, []any{b.Red.Commit, b.Green.Commit, b.Confirmed})
 	others("v")
 	fx.push("v", "bert", model.StatusFailure, "unit")
-	last = fx.push("last3", "dora", model.StatusFailure, "unit")
+	last := fx.push("last3", "dora", model.StatusFailure, "unit")
 	hook.end = end(last)
 	assert.NotPanics(t, func() { assert.Empty(t, fx.judged()) })
 	require.Nil(t, hook.end)
