@@ -77,7 +77,7 @@ export function LogView({
     [total, height],
   );
   const [top, setTop] = useState(() => (follow ? total : topFor(start)));
-  /** the height the start line was placed for, till the user moves */
+  /** the height the start line was placed for, till the user moves or picks a line */
   const placed = useRef<number | undefined>(600);
 
   useLayoutEffect(() => {
@@ -112,6 +112,15 @@ export function LogView({
       if (follow && next < total) onFollow?.(false);
     },
     [clamp, follow, total, onFollow],
+  );
+
+  // the lines stay under the pointer: the next click is meant for one of them
+  const pick = useCallback(
+    (n: number, extend: boolean) => {
+      placed.current = undefined;
+      onLine(n, extend);
+    },
+    [onLine],
   );
 
   // the wheel is applied once per frame however many events come
@@ -198,7 +207,7 @@ export function LogView({
         sel={inSel}
         edge={inSel ? (n === selection.from ? 1 : 0) | (n === selection.to ? 2 : 0) : 0}
         match={match}
-        onLine={onLine}
+        onLine={pick}
       />,
     );
   }
