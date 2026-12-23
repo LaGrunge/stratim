@@ -16,12 +16,28 @@
 
 /* Stats in a narrow window: its columns one under another, a table goes sideways in its card. */
 @layer phone {
+  /* the times of a long sentence go on in the next line */
+  .stats .ans .nb {
+    white-space: normal;
+  }
+  .stats .ans .dc-lg {
+    flex-wrap: wrap;
+  }
+  @media (width < 380px) {
+    /* the number over the words, or they are a column of single ones */
+    .stats .ans-t {
+      display: block;
+    }
+  }
   .stats .st-cols {
     grid-template-columns: minmax(0, 1fr);
   }
   .stats .sec-h,
   .stats .sec-h .end {
     flex-wrap: wrap;
+  }
+  .stats .sec-h > .segs {
+    margin-left: auto;
   }
   .stats .card:has(> .tb-h) {
     overflow-x: auto;

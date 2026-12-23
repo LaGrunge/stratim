@@ -288,6 +288,11 @@
     font-weight: 400;
   }
 
+  /* the place of the map while its code is read */
+  .stats .tm-wait {
+    height: 526px;
+  }
+
   /* the waits */
   .stats .st-r .card {
     overflow: visible;
