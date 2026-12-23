@@ -33,7 +33,7 @@ func attemptServers(t *testing.T) [2]*storage {
 	return statsServers(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.Task), new(model.Agent),
 		new(model.WorkflowAttempt), new(model.LogEntry), new(model.LogEntryRetried),
 		new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.ForgeStatus),
-		new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput),
+		new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput), new(model.LogObject),
 		new(model.PipelineConfig), new(model.Config))
 }
 

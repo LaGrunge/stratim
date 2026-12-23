@@ -130,8 +130,9 @@ func TestUI(t *testing.T) {
 }
 
 // TestUIAsMain: with -as-main a measure over its budget as main is (the
-// CI agent slow that run) passes, told so; over it where main is within it
-// fails, and so does a regression past main, over budget or not.
+// CI agent slow that run) passes, told so, and so does one over it by a
+// little noise; over it where main is within it fails, and so does a
+// regression past main, over budget or not.
 func TestUIAsMain(t *testing.T) {
 	dir := t.TempDir()
 	write := func(side string, values ...string) {
@@ -162,6 +163,33 @@ func TestUIAsMain(t *testing.T) {
 	m, err = run([]string{"120", "121", "119", "122", "120"}, []string{"135", "136", "134", "137", "135"})
 	require.ErrorIs(t, err, errFailed, "main within the budget, the pull request over it")
 	assert.False(t, m.Excused())
+
+	near := []string{"119", "137", "127", "124", "133"}
+	m, err = run(near, []string{"128", "141", "135", "122", "138"})
+	require.NoError(t, err, "main just within the budget, the pull request over it by noise")
+	assert.False(t, m.Significant)
+	assert.True(t, m.Excused())
+	assert.Equal(t, "over budget, within noise", verdict(m))
+
+	near = []string{"118", "145", "129", "121", "141"}
+	_, err = run(near, []string{"119", "146", "141", "120", "144"})
+	require.NoError(t, err, "within a tenth of main, 129, and of the budget")
+	for name, c := range map[string]struct{ main, pr []string }{
+		"over a tenth past the budget": {near, []string{"119", "150", "144", "120", "149"}},
+		"far from main":                {[]string{"90", "94", "95", "150", "152"}, []string{"138", "140", "142", "143", "145"}},
+		"too few runs of main to tell": {[]string{"124", "125", "126"}, []string{"133", "134", "135", "136", "137"}},
+	} {
+		m, err = run(c.main, c.pr)
+		require.ErrorIs(t, err, errFailed, name)
+		assert.False(t, m.Significant, name)
+	}
+	night := m
+	night.Base, night.Value, night.Budget = new(float64), 131, 130
+	*night.Base = 129
+	night.Spread, night.BaseSpread = &metric.Spread{N: 5}, &metric.Spread{N: 5}
+	assert.True(t, night.Excused())
+	night.BaseName = "anchor"
+	assert.False(t, night.Excused(), "a night tells small steps from noise")
 
 	m, err = run(slow, []string{"230", "235", "228", "240", "232"})
 	require.ErrorIs(t, err, errFailed, "a third slower than a slow main")

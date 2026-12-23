@@ -114,6 +114,7 @@ var allBeans = []any{
 	new(model.StepOutput),
 	new(model.WorkflowAttempt),
 	new(model.LogEntryRetried),
+	new(model.LogObject),
 	new(model.UnrunPush),
 }
 

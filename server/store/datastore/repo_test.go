@@ -344,7 +344,7 @@ func TestRepoCrud(t *testing.T) {
 		new(model.Config),
 		new(model.Redirection), new(model.UnrunPush),
 		new(model.Workflow),
-		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput),
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject),
 		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
@@ -414,7 +414,7 @@ func TestRepoDelete(t *testing.T) {
 		new(model.Config),
 		new(model.Redirection), new(model.UnrunPush),
 		new(model.Workflow),
-		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput),
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject),
 		new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),
 		new(model.FlakeDay), new(model.FlakeRepoDay), new(model.FlakeCode), new(model.FlakeLeft))
@@ -443,6 +443,7 @@ func TestRepoDelete(t *testing.T) {
 		for attempt := range 2 {
 			require.NoError(t, wrapInsert(store.engine.Insert(&model.StepOutput{PipelineID: pipeline.ID, StepID: pipeline.ID, Attempt: attempt + 1, Name: "a"})))
 		}
+		require.NoError(t, wrapInsert(store.engine.Insert(&model.LogObject{PipelineID: pipeline.ID, StepID: pipeline.ID, Attempt: 1, Key: fmt.Sprint("logs/", pipeline.ID), State: model.LogObjectSealed})))
 	}
 	require.NoError(t, store.UnrunPushCreate(&model.UnrunPush{RepoID: repo.ID, Branch: "main", Commit: "a"}))
 	assert.NoError(t, store.DeleteRepo(&repo))
@@ -452,6 +453,13 @@ func TestRepoDelete(t *testing.T) {
 		require.NoError(t, err)
 		assert.Zero(t, n, "%T", bean)
 	}
+	// those are still to be deleted from the store of blobs
+	sealed, err := store.engine.Where("state <> ?", model.LogObjectDead).Count(new(model.LogObject))
+	require.NoError(t, err)
+	assert.Zero(t, sealed)
+	dead, err := store.engine.Count(new(model.LogObject))
+	require.NoError(t, err)
+	assert.Positive(t, dead)
 	stepCount, err := store.engine.Count(new(model.Step))
 	assert.NoError(t, err)
 	assert.EqualValues(t, 0, stepCount)

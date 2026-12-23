@@ -413,6 +413,7 @@ type Store interface {
 	JobStore
 
 	OutputStore
+	LogObjectStore
 
 	PullStore
 
@@ -788,6 +789,26 @@ type StatsStore interface {
 	// StatsDays are the rows of the scope of the repos of the days from, up
 	// to but not to.
 	StatsDays(repoIDs []int64, scope string, from, to int64) ([]*model.StatsDay, error)
+}
+
+// LogObjectStore keeps which logs are objects of the store of blobs. A log is
+// that of an attempt of a step. As the rows of a pipeline are deleted, also with
+// its repo, those of its objects are marked dead.
+type LogObjectStore interface {
+	// LogObjectCreate keeps an object that is to be written, as pending. It
+	// gives types.ErrRecordNotExist if there is no such step, types.ErrLogDeleted
+	// if its log was deleted.
+	LogObjectCreate(ctx context.Context, object *model.LogObject) error
+	// LogObjectSeal tells that a pending object is written: the log is read
+	// from it from now on, and the one it was read from before is dead. It gives
+	// false, and the object is dead, if the log was deleted meanwhile, or the one
+	// before has later lines.
+	LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error)
+	// LogObjectFind gives the sealed object of a log, nil if it has none; its
+	// Catalog only if asked for.
+	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
+	// LogObjectsDelete marks those of a log dead, also those pending.
+	LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error
 }
 
 // OutputStore keeps the outputs of steps, the sets of their files and the
