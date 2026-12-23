@@ -377,6 +377,9 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, attempt int, state
 
 	err = s.publishStep(c, repo, currentPipeline, workflow)
 	if state.Exited && !transient.Is(err) { // else the agent reports again
+		if ended {
+			s.logOutputsNotKept(c, step)
+		}
 		s.stepFinished(c, step)
 	}
 	return err
