@@ -170,9 +170,9 @@ func (p *Pipeline) ReusedWorkflowNumbers() map[string]int64 {
 // of its workflows has workflows to restart on their own: it has a workflow
 // that failed, its others running on or not, or it was canceled (killed), none
 // of its workflows runs any more and one did not pass. One not started yet may
-// have taken over a workflow that failed. Restarting the failed
-// workflows reruns the ones that failed or were skipped, as a cancel skips the
-// ones not started yet; the ones running on are taken over.
+// have taken over a workflow that failed. Restarting the failed workflows
+// reruns the ones that failed or were skipped, as a cancel skips the ones not
+// started yet; the ones running on are taken over.
 func CanRestartFailed(status StatusValue, workflowStates []StatusValue) bool {
 	switch status {
 	case StatusBlocked, StatusCreated, StatusDeclined:

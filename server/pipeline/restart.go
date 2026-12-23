@@ -48,7 +48,7 @@ func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 // taken over, and the new pipeline ends once they ended too (WorkflowEnd).
 //
 // If its failed workflows were restarted before, the new pipeline is made out
-// of that restart (restartSource): it runs what failed since, and takes over
+// of that restart (findRestartSource): it runs what failed since, and takes over
 // what was restarted, never run twice.
 func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 	return restart(ctx, store, lastPipeline, user, repo, envs, true)
