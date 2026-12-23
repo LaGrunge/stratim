@@ -62,6 +62,30 @@ func TestMetadataFromContext(t *testing.T) {
 		})
 	})
 
+	t.Run("ChangedFilesAlone", func(t *testing.T) {
+		open := *sampleMetadata
+		open.Curr.Commit.OpenPushes = &metadata.OpenPushes{Everything: true}
+		tempFileName := createTempFile(t, &open)
+
+		flags := []cli.Flag{
+			&cli.StringFlag{Name: "metadata-file"},
+			&cli.StringFlag{Name: "pipeline-changed-files"},
+		}
+
+		runCommand(flags, func(c *cli.Command) {
+			_ = c.Set("metadata-file", tempFileName)
+			m, err := metadataFromContext(t.Context(), c, nil)
+			require.NoError(t, err)
+			assert.NotNil(t, m.Curr.Commit.OpenPushes)
+
+			_ = c.Set("pipeline-changed-files", "a.go")
+			m, err = metadataFromContext(t.Context(), c, nil)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"a.go"}, m.Curr.Commit.ChangedFiles)
+			assert.Nil(t, m.Curr.Commit.OpenPushes)
+		})
+	})
+
 	t.Run("OverrideFromFlags", func(t *testing.T) {
 		tempFileName := createTempFile(t, sampleMetadata)
 

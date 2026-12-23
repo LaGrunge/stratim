@@ -186,3 +186,14 @@ func TestGetWorkflowMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestMetadataOpenPushes(t *testing.T) {
+	of := func(open *model.OpenPushes) *metadata.OpenPushes {
+		p := &model.Pipeline{Event: model.EventPush, OpenPushes: open}
+		return NewServerMetadata(nil, &model.Repo{}, p, nil, "").GetWorkflowMetadata(nil).Curr.Commit.OpenPushes
+	}
+	assert.Nil(t, of(nil))
+	assert.Equal(t, &metadata.OpenPushes{Everything: true}, of(&model.OpenPushes{Everything: true}))
+	assert.Equal(t, &metadata.OpenPushes{ChangedFiles: []string{"a"}, NoFiles: true, Messages: []string{"m"}},
+		of(&model.OpenPushes{ChangedFiles: []string{"a"}, NoFiles: true, Messages: []string{"m"}}))
+}

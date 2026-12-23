@@ -34,6 +34,8 @@ type pushHook struct {
 	Repo *forgejo.Repository `json:"repository"`
 
 	Commits []forgejo.PayloadCommit `json:"commits"`
+	// TotalCommits are how many were pushed: Commits are the newest few.
+	TotalCommits int `json:"total_commits"`
 
 	HeadCommit forgejo.PayloadCommit `json:"head_commit"`
 
