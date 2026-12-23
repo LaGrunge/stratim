@@ -15,7 +15,7 @@
 // What a person opens into: the pull requests that are theirs to move, and
 // those of theirs that wait for others, each with why.
 import { Link } from '@tanstack/react-router';
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { pullLink } from '../../lib/links';
@@ -133,10 +133,10 @@ function OfWaits({ waits }: { waits: Wait[] }) {
   const tasks = tasksOf(waits);
   if (tasks.length)
     return tasks.map(({ to, who }) => (
-      <Fragment key={to}>
+      <span key={to} className="job">
         <Names logins={who.map((x) => x.login)} />
         {why(to)}
-      </Fragment>
+      </span>
     ));
   if (kind === 'ci')
     return p.bucket === 'running' ? (
@@ -160,7 +160,7 @@ type Shown = Pick<ViewProps, 'sel' | 'whole' | 'onWhole'>;
 function Rest({ of, whole, onWhole }: { of: number } & Omit<Shown, 'sel'>) {
   if (whole || of <= MANY) return null;
   return (
-    <button type="button" className="lnk rest" onClick={onWhole}>
+    <button type="button" className="lnk rest" onClick={(e) => onWhole(e.currentTarget)}>
       Show all {of}
     </button>
   );

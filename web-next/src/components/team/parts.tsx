@@ -278,6 +278,6 @@ export interface ViewProps {
   unread: boolean;
   /** more than MANY lines of who is open are shown */
   whole: boolean;
-  onWhole: () => void;
+  onWhole: (button: Element) => void;
   held: boolean;
 }

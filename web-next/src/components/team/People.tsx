@@ -82,7 +82,7 @@ const PersonRow = memo(function PersonRow({
   at: string | undefined;
   unread: boolean;
   whole: boolean;
-  onWhole: () => void;
+  onWhole: (button: Element) => void;
 }) {
   return (
     <Row
@@ -195,7 +195,7 @@ function Pulls({
   /** the line the cursor is on */
   at: string | undefined;
   whole: boolean;
-  onWhole: () => void;
+  onWhole: (button: Element) => void;
   children: ReactNode;
 }) {
   if (!pulls.length) return null;

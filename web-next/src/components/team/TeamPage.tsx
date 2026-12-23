@@ -33,7 +33,8 @@ import { linesOf, MANY } from '../../lib/model/teamRows';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { reasonOf } from '../../lib/reason';
-import { askedRepos, useKeep } from '../../lib/routeData';
+import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
+import { loadSnapshot, saveSnapshot } from '../../lib/snapshot';
 import { Find } from '../filters/Find';
 import { Glyph } from '../glyphs';
 import { ListNotes } from '../ListNotes';
@@ -63,8 +64,15 @@ export function TeamPage() {
   const repo = useChosenScope() ?? askedRepos();
   const pullsQ = useQuery({ ...q.pulls({ repo }), refetchInterval: pullsLeft });
   const peopleQ = useQuery(q.people(repo));
-  // the user is the first of the list: known before it is drawn
+  // the user is the first of the list: by the login of the last visit, else known before it is drawn
+  const [kept] = useState(() => loadSnapshot<string>('me')?.data ?? '');
   const whoQ = useQuery({ ...q.whoami(), retry: false });
+  const whoami = whoQ.data?.user?.login;
+  const me = whoami || kept || undefined;
+  useEffect(() => {
+    // another user than the one whose lists are kept: checkKeptLogin loads the page again
+    if (whoami && !checkKeptLogin(kept, whoami)) saveSnapshot('me', whoami);
+  }, [whoami, kept]);
   useRereadOnReturn(pullsQ);
   const list = pullsQ.data;
   useKeep(q.pulls({ repo }).queryKey, list && list.items.length <= MAX_KEPT ? list : undefined, pullsQ.dataUpdatedAt);
@@ -86,12 +94,11 @@ export function TeamPage() {
     show(v);
   };
 
-  const me = whoQ.data?.user?.login;
   const team = useMemo(() => list && teamOf(list.items, peopleQ.data, me), [list, peopleQ.data, me]);
   const now = useClock(30_000);
   const after = list?.reviewers_silent_after_s;
   const long = useMemo(() => longWaits(list?.items ?? [], now, after), [list, now, after]);
-  const ready = !!list && !whoQ.isPending && styled;
+  const ready = !!list && (!!me || !whoQ.isPending) && styled;
   // of repositories that are not read, how many there are is not known
   const told = ready && (isWhole(list) || list.items.length > 0);
   useLayoutEffect(() => {
@@ -276,7 +283,16 @@ function Body({
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<string>();
   const [whole, setWhole] = useState(false);
-  const onWhole = useCallback(() => setWhole(true), []);
+  /** the side whose button showed the rest: the focus goes on to the first line that did */
+  const cut = useRef<Element | null>(null);
+  const onWhole = useCallback((button: Element) => {
+    cut.current = button.closest('section');
+    setWhole(true);
+  }, []);
+  useLayoutEffect(() => {
+    if (whole) cut.current?.querySelectorAll<HTMLElement>('.ln')[MANY]?.focus();
+    cut.current = null;
+  }, [whole]);
   const [inside, setInside] = useState(false);
   /** a move of the cursor, not a change of the list, brings its row into view */
   const [moved, setMoved] = useState(0);
@@ -302,6 +318,8 @@ function Body({
 
   // ---- the cursor: over the rows, and the lines of the one that is open
   const pulls = { [BOTS]: team.bots, [NOBODY]: team.nobody } as Record<string, Team['bots']>;
+  // the row went with its last pull request: it holds no places
+  if (open !== undefined && pulls[open]?.length === 0) setOpen(undefined);
   const rows = [
     ...people.filter((p) => found(p.key)).map((p) => p.key),
     ...[BOTS, NOBODY].filter((k) => pulls[k]!.length),
@@ -314,8 +332,11 @@ function Body({
   const cursor = rows.flatMap((k) => (k === open ? [k, ...lines.map((l) => l.key)] : [k]));
   const { at, select, shortcuts } = useListCursor(cursor, '', () => setMoved((n) => n + 1));
   const sel = cursor[at];
+  /** what opened it, when the focus was there: it goes back to that */
+  const opener = useRef<Element | null>(null);
   const toggle = useCallback(
     (key: string) => {
+      opener.current = document.activeElement?.closest('[data-person]') ? document.activeElement : null;
       select(key);
       setOpen((o) => (o === key ? undefined : key));
       setWhole(false);
@@ -326,12 +347,24 @@ function Body({
   const fold = () => {
     if (open !== undefined) select(open);
     setOpen(undefined);
+    // a sheet gives it back by itself
+    if (!document.activeElement?.closest('.team :is(.dock, .dt)')) return;
+    const from = opener.current?.isConnected ? opener.current : undefined;
+    const row = document.querySelector(`.team :is(button[data-person="${open}"], [data-person="${open}"] .xp)`);
+    ((from ?? row) as HTMLElement | null)?.focus();
   };
   useEffect(() => {
     if (!moved) return;
-    const el = document.querySelector('.team :is(.ln.sel, .it.sel > .rw, .nd.sel)');
-    el?.scrollIntoView({ block: 'nearest' });
+    // the card of a chosen line is chosen as well, and comes before it
+    const el = ['.ln.sel', ':is(.it.sel > .rw, .nd.sel)'].map((of) => document.querySelector('.team ' + of));
+    (el[0] ?? el[1])?.scrollIntoView({ block: 'nearest' });
   }, [moved]);
+
+  // opened by a key from its card, the dock has the focus: it comes last in the page
+  const dock = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (open !== undefined && opener.current?.matches(':focus-visible')) dock.current?.focus({ preventScroll: true });
+  }, [open]);
 
   // a sheet over the page is of the view it was opened in
   const sheet = view === 'waits' && layout !== 'wide';
@@ -444,7 +477,7 @@ function Body({
             <div className="team of">{details}</div>
           </Sheet>
         ) : (
-          <section className="dock" aria-label={title}>
+          <section className="dock" aria-label={title} tabIndex={-1} ref={dock}>
             <div className="cur">
               {current ? (
                 <>

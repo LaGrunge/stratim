@@ -15,8 +15,9 @@
 // Who waits for whom: a thread from each person who waits to each who can move
 // it. In a narrow window, where no thread would have a place, the same as a
 // list: each who can move something, and under them those who wait for it.
-import { useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from 'react';
+import { useMemo, useRef, useState, type FocusEvent } from 'react';
 import { count } from '../../lib/format';
+import { useLayout } from '../../lib/layout';
 import { oldest, type Person } from '../../lib/model/team';
 import { whatOf } from '../../lib/model/teamRows';
 import { ADMIN, rowsOf, threadsOf, unasked, waiting, type Thread } from '../../lib/model/waits';
@@ -35,18 +36,6 @@ import {
   type ViewProps,
 } from './parts';
 
-/** A card of the map, with the space to the next. */
-const CARD = 44;
-const STEP = 50;
-
-// the map needs its three columns (TeamPhone.css has the same width)
-const map = globalThis.matchMedia?.('(width >= 1000px)');
-const onMap = (fn: () => void) => {
-  map?.addEventListener('change', fn);
-  return () => map?.removeEventListener('change', fn);
-};
-const useMap = () => useSyncExternalStore(onMap, () => map?.matches ?? true);
-
 /** A long time in words, for a screen reader. */
 function told(since: string | undefined, now: number): string {
   const m = Math.max(1, Math.round((now - Date.parse(since ?? '')) / 60_000)) || 1;
@@ -64,7 +53,7 @@ export function Waits(v: ViewProps) {
   // of who is searched for, both whom they wait for and who waits for them
   const threads = useMemo(() => all.filter((t) => found(t.from.key) || found(t.to)), [all, found]);
   const lost = people.filter((p) => found(p.key) && p.waits.some((w) => w.kind === 'unread')).map((p) => p.key);
-  const Threads = useMap() ? ThreadMap : List;
+  const Threads = useLayout() === 'wide' ? ThreadMap : List;
   return (
     <>
       {threads.length || lost.length ? (
@@ -133,8 +122,10 @@ function ThreadMap(v: WithThreads) {
     onFocus: (e: FocusEvent) => e.target.matches(':focus-visible') && setOver(k),
     onBlur: () => setOver(undefined),
   });
-  const y = (row: number) => row * STEP + CARD / 2;
-  const height = Math.max(left.length, ...[...rows.values()].map((r) => r + 1)) * STEP;
+  // each row is as high as the highest card needs it: a thread ends in the middle of its row
+  const height = Math.max(left.length, ...[...rows.values()].map((r) => r + 1));
+  const mid = (row: number) => row + 0.5;
+  const at = (row: number) => ({ gridRow: row + 1 });
   return (
     <>
       <div className="mh">
@@ -145,16 +136,19 @@ function ThreadMap(v: WithThreads) {
           Can move it <span>next to who waits</span>
         </h2>
       </div>
-      <div className={'map' + (hot && near.size ? ' hot' : '')} style={{ height }}>
+      <div
+        className={'map' + (hot && near.size ? ' hot' : '')}
+        style={{ gridTemplateRows: `repeat(${height}, minmax(50px, 1fr))` }}
+      >
         <div className="c">
-          {left.map((k) => {
+          {left.map((k, row) => {
             const p = by.get(k);
             const mine = threads.filter((t) => t.from.key === k);
             const unread = p?.waits.filter((w) => w.kind === 'unread').length ?? 0;
             const o = mine.length ? oldest(mine, (t) => t.long) : undefined;
             const pulls = new Set(mine.flatMap((t) => t.waits.map((w) => w.p))).size;
             return (
-              <button key={k} {...card(k, ' l' + cls(k))} {...on(k)}>
+              <button key={k} {...card(k, ' l' + cls(k))} style={at(row)} {...on(k)}>
                 {o && <Age since={o.since} long={o.long} />}
                 <span className="w">
                   {o
@@ -175,7 +169,7 @@ function ThreadMap(v: WithThreads) {
         <div className="th">
           <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
             {threads.map((t) => {
-              const [a, b] = [y(left.indexOf(t.from.key)), y(rows.get(t.to) ?? 0)];
+              const [a, b] = [mid(left.indexOf(t.from.key)), mid(rows.get(t.to) ?? 0)];
               return (
                 <path
                   key={t.from.key + '>' + t.to}
@@ -192,7 +186,7 @@ function ThreadMap(v: WithThreads) {
                 key={t.from.key + '>' + t.to}
                 className={'lb' + (out ? ' e' : '')}
                 aria-hidden="true"
-                style={{ top: y(out ? (rows.get(t.to) ?? 0) : left.indexOf(t.from.key)) - 11 }}
+                style={{ top: `${(mid(out ? (rows.get(t.to) ?? 0) : left.indexOf(t.from.key)) / height) * 100}%` }}
               >
                 {whatOf(t.waits)}
                 <Age since={t.since} long={t.long} />
@@ -202,19 +196,18 @@ function ThreadMap(v: WithThreads) {
         </div>
         <div className="c r">
           {[...rows].map(([k, row]) => {
-            const style: CSSProperties = { top: row * STEP };
             const mine = threads.filter((t) => t.to === k);
             const say = <span className="vh">{mine.map((t) => words(t, nameOf(k, by, name))).join(' ')}</span>;
             if (k === ADMIN)
               return (
-                <div key={k} className={'nd' + cls(k)} style={style} {...on(k)}>
+                <div key={k} className={'nd' + cls(k)} style={at(row)} {...on(k)}>
                   <Admin of={mine} />
                   {say}
                 </div>
               );
             const p = by.get(k);
             return (
-              <button key={k} {...card(k, cls(k))} style={style} {...on(k)}>
+              <button key={k} {...card(k, cls(k))} style={at(row)} {...on(k)}>
                 <Face login={p?.login ?? k} size={28} />
                 <span className="who">
                   <Name login={p?.login ?? k} />

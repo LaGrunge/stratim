@@ -412,7 +412,7 @@ test.describe('Team of 25 people with 600 pull requests', () => {
     );
     report('team-content-painted', content, 1500);
     console.log('  requests:', api.join(', '));
-    // whoami is asked for by the frame on every screen
+    // and who the user is, whose row is the first: only without a login of the last visit it is waited for
     expect(api.filter((a) => !a.endsWith('/whoami')).sort()).toEqual(['/api/v2/people', '/api/v2/pulls']);
     expect(content).toBeLessThan(1500);
   });

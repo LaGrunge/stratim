@@ -184,7 +184,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 18px;
+    min-height: 18px;
   }
   .team .dots .n {
     margin-left: 2px;
@@ -269,7 +269,7 @@
     position: sticky;
     top: -8px;
     z-index: 1;
-    height: 34px;
+    min-height: 34px;
     background: var(--s1);
     border-bottom: 1px solid var(--line);
     border-radius: 11px 11px 0 0;
@@ -345,7 +345,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    height: 18px;
+    min-height: 18px;
   }
   .team .tk .u {
     padding-left: 15px;
@@ -547,6 +547,19 @@
     color: var(--ink3);
     white-space: nowrap;
   }
+  /* who is to do what: two of them go under each other sooner than either is cut */
+  .team .ln .s:has(.job) {
+    flex-wrap: wrap;
+  }
+  .team .ln .job {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .team .ln .job .why {
+    flex: none;
+  }
   .team .ln .cl {
     flex: 0 1 auto;
     max-width: 50%;
@@ -613,19 +626,19 @@
     font: 400 13px/20px var(--sans);
     color: var(--ink3);
   }
+  /* a card and half the space to the next on each side: 50px (Waits.tsx) */
   .team .map .c {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
+    display: contents;
+  }
+  .team .map .nd {
+    grid-column: 1;
+    margin: 3px 0;
   }
   .team .map .r .nd {
-    position: absolute;
-    left: 0;
-    right: 0;
+    grid-column: 3;
   }
   .team .map .th {
+    grid-area: 1 / 2 / -1;
     position: relative;
     min-width: 0;
   }
@@ -662,10 +675,11 @@
   .team .map .lb {
     position: absolute;
     left: 12px;
+    transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 22px;
+    min-height: 22px;
     padding: 0 6px;
     background: var(--bg);
     font-size: 13px;
@@ -684,7 +698,7 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    height: 44px;
+    min-height: 44px;
     min-width: 0;
     padding: 0 12px;
     background: var(--s1);
@@ -725,14 +739,14 @@
     flex: none;
     display: flex;
     flex-direction: column;
-    width: 168px;
+    min-width: 168px;
     margin-left: auto;
   }
   .team .mv {
     display: flex;
     align-items: center;
     gap: 7px;
-    height: 20px;
+    min-height: 20px;
     font: 600 13px/18px var(--sans);
     color: var(--c-ink);
     white-space: nowrap;
@@ -853,7 +867,7 @@
       padding: 12px;
     }
     .team .mvs {
-      width: 150px;
+      min-width: 150px;
     }
   }
 }

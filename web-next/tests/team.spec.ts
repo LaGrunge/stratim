@@ -38,6 +38,33 @@ const sideways = (page: Page) =>
       .map((e) => `${e.className || e.tagName} ${e.scrollWidth} > ${e.clientWidth}`),
   );
 
+/** The threads an end of which is not at the middle of a card, by what is drawn. */
+const astray = (page: Page) =>
+  page.evaluate(() => {
+    const mids = (of: string) =>
+      [...document.querySelectorAll(of)].map((e) => {
+        const r = e.getBoundingClientRect();
+        return r.top + r.height / 2;
+      });
+    const [left, right] = [mids('.map .nd.l'), mids('.map .r .nd')];
+    return [...document.querySelectorAll<SVGPathElement>('.map path')].filter((p) => {
+      const [m, end] = [p.getScreenCTM()!, p.getPointAtLength(p.getTotalLength())];
+      const ends = [p.getPointAtLength(0), end].map((at) => at.matrixTransform(m).y);
+      const near = (all: number[], y: number) => all.some((x) => Math.abs(x - y) < 1.5);
+      return !near(left, ends[0]!) || !near(right, ends[1]!);
+    }).length;
+  });
+/** Text of 200 %, as a browser does it that makes only that larger. */
+const larger = (page: Page) =>
+  page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => !(e instanceof SVGElement));
+    const sizes = all.map((e) => [getComputedStyle(e).fontSize, getComputedStyle(e).lineHeight].map(parseFloat));
+    all.forEach((e, i) => {
+      e.style.fontSize = sizes[i]![0]! * 2 + 'px';
+      if (sizes[i]![1]) e.style.lineHeight = sizes[i]![1]! * 2 + 'px';
+    });
+  });
+
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
 test.beforeEach(async ({ page }) => {
@@ -97,7 +124,7 @@ test('one that waits for reviews and for its base tells who is to do which', asy
   await open(page);
   await person(page, 'q').locator('.xp').click();
   const line = page.locator('.dt .ln', { hasText: '#5153' });
-  await expect(line.locator('.s > .nmi > span:last-child, .s > .why')).toHaveText([
+  await expect(line.locator('.job .nmi > span:last-child, .job .why')).toHaveText([
     'bartholomaeus-konstantinopolsky',
     'oskar-lind',
     'to review',
@@ -105,7 +132,10 @@ test('one that waits for reviews and for its base tells who is to do which', asy
     'to fix the base',
   ]);
   // what its author left is no long wait
-  await expect(page.locator('.long')).not.toContainText('#5155');
+  const long = page.getByRole('region', { name: 'Longest waits' });
+  await long.getByRole('button', { name: /^Show all/ }).click();
+  await expect(long).toContainText('#5120');
+  await expect(long).not.toContainText('#5155');
 });
 
 test('the view is kept in the address, and the one chosen last on the device', async ({ page }) => {
@@ -132,25 +162,7 @@ test('a thread from each who waits to each who can move it', async ({ page }) =>
   expect(waiting).toEqual(['astrid-vale', 'dagny', 'ines-corte', 'jonas-wilde', 'kavya-rn', 'yuki-arai']);
   await expect(page.locator('.map path')).toHaveCount(8);
   await expect(page.locator('.map path.long')).toHaveCount(4);
-  // each end is at the middle of its card
-  const off = await page.evaluate(() => {
-    const mids = (of: string) =>
-      [...document.querySelectorAll(of)].map((e) => {
-        const r = e.getBoundingClientRect();
-        return r.top + r.height / 2;
-      });
-    const [left, right] = [mids('.map .nd.l'), mids('.map .r .nd')];
-    const top = document.querySelector('.map svg')!.getBoundingClientRect().top;
-    return [...document.querySelectorAll('.map path')].filter((p) => {
-      const n = p
-        .getAttribute('d')!
-        .match(/[\d.]+/g)!
-        .map(Number);
-      const near = (all: number[], y: number) => all.some((m) => Math.abs(m - top - y) < 1.5);
-      return !near(left, n[1]!) || !near(right, n.at(-2)!);
-    }).length;
-  });
-  expect(off).toBe(0);
+  expect(await astray(page)).toBe(0);
   await person(page, 'dagny').first().hover();
   await expect(page.locator('.map path.mine')).toHaveCount(2);
   await expect(page.locator('.map .lb')).toHaveText(['review6d', 'review6d']);
@@ -162,6 +174,93 @@ test('a thread from each who waits to each who can move it', async ({ page }) =>
   await expect(page.locator('.map .nd.l[data-person="dagny"] .vh')).toContainText(
     'dagny waits for oskar-lind: review #5102, 6 days.',
   );
+});
+
+for (const width of [1180, 1440])
+  test(`the threads end at their cards with text of 200 % at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await team(page, 'mode=edge');
+    await open(page, '/team?view=waits');
+    expect(await astray(page)).toBe(0);
+    await larger(page);
+    expect(await astray(page)).toBe(0);
+    const over = await page.evaluate(() =>
+      ['.map .nd.l', '.map .r .nd', '.own .nd'].flatMap((of) => {
+        const all = [...document.querySelectorAll(of)].map((e) => e.getBoundingClientRect());
+        return all.filter((a, i) =>
+          all.slice(i + 1).some((b) => a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right),
+        );
+      }),
+    );
+    expect(over).toEqual([]);
+    // nor do the texts of a card leave it
+    const out = await page.locator('.team .nd').evaluateAll(
+      (all) =>
+        all.filter((e) => {
+          const card = e.getBoundingClientRect();
+          return [...e.querySelectorAll('.mv, .nm, .age, .w')].some(
+            (x) => x.getBoundingClientRect().bottom > card.bottom,
+          );
+        }).length,
+    );
+    expect(out).toBe(0);
+  });
+
+for (const v of ['people', 'waits'])
+  test(`the cursor keeps its line in view in a long list: ${v}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await team(page, 'mode=edge');
+    await open(page, '/team?view=' + v);
+    await page.keyboard.press('j');
+    const who = 'maximiliane-von-hohenfels-oberstein-dev';
+    for (let i = 0; i < 12 && !(await page.locator(`.team .sel[data-person="${who}"]`).count()); i++)
+      await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    const lines = await page.locator('.dt .ln').count();
+    expect(lines).toBeGreaterThan(12);
+    for (let i = 0; i < lines; i++) {
+      await page.keyboard.press('j');
+      const line = page.locator('.dt .ln').nth(i);
+      await expect(line).toHaveClass(/ sel/);
+      // whole, in what scrolls it
+      const seen = await line.evaluate(
+        (e, of) => {
+          const [r, box] = [e.getBoundingClientRect(), e.closest(of)!.getBoundingClientRect()];
+          return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+        },
+        v === 'people' ? '.sc' : '.dock .in',
+      );
+      expect(seen, `line ${i + 1}`).toBe(true);
+    }
+  });
+
+test('the focus goes into the dock that a key opened, and back to its card', async ({ page }) => {
+  await open(page, '/team?view=waits');
+  const card = page.locator('.map .r [data-person="oskar-lind"]');
+  await page.keyboard.press('Tab');
+  await card.focus();
+  await page.keyboard.press('Enter');
+  const dock = page.getByRole('region', { name: 'oskar-lind' });
+  await expect(dock).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dock.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(dock.locator('.ln').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(card).toBeFocused();
+  // in the other view it is the row
+  await open(page);
+  const row = person(page, 'dagny').locator('.xp');
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.dt .ln').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
 });
 
 test('a person of the threads opens under them, and nothing moves', async ({ page }) => {
@@ -205,6 +304,37 @@ test('of very many pull requests the first are shown, until all are asked for', 
   await expect(page.locator('.dt .ln')).toHaveCount(20);
   await page.locator('.dt').getByRole('button', { name: 'Show all 30' }).click();
   await expect(page.locator('.dt .ln')).toHaveCount(30);
+  await expect(page.locator('.dt .ln').nth(20)).toBeFocused();
+});
+
+test('a row that goes with its last pull request holds no places', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await person(page, '*bots').locator('.xp').click();
+  await expect(page.locator('.dt .ln')).toHaveCount(2);
+  await page.mouse.move(5, 5);
+  await page.route(/\/api\/v2\/pulls(\?|$)/, async (r) => {
+    const response = await r.fetch();
+    const json = (await response.json()) as { items: { author: string }[] };
+    json.items = json.items.filter((p) => !p.author.endsWith('[bot]') && p.author !== 'yuki-arai');
+    await r.fulfill({ response, json });
+  });
+  await expect(async () => {
+    await page.clock.fastForward(61_000);
+    await expect(person(page, '*bots')).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  // who has nothing open any more has no row either
+  await expect(person(page, 'yuki-arai')).toHaveCount(0);
+  await expect(page.locator('.dt')).toHaveCount(0);
+});
+
+test('the kept lists are drawn before it is known again who the user is', async ({ page }) => {
+  await open(page);
+  await page.waitForTimeout(500);
+  await page.route(/\/whoami/, () => {});
+  await page.reload();
+  await expect(person(page, 'lagrunge').locator('.you')).toHaveText('you');
+  expect((await order(page, '.team .it'))[0]).toBe('lagrunge');
 });
 
 test('among many a person is found by name', async ({ page }) => {
