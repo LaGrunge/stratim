@@ -195,6 +195,7 @@ function outputsOf(p: PipelineSummary, now: number): Kept[] {
       file('odd/отчёт о прогоне.txt', 5300),
       file(`odd/${'a-very-long-name-that-goes-on-'.repeat(6)}end.log`, 40 * KB),
       file(`odd/${'deep/'.repeat(24)}inside.txt`, 12),
+      file('odd/photo\u202Egnp.exe', 7),
       file('odd/<script>alert(1)</script>.html', 80),
       file('odd/nobreaksatall' + 'x'.repeat(120), 99),
     ]);

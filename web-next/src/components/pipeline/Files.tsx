@@ -23,23 +23,25 @@ import type { Output, OutputFile, PipelineSummary, Step, TakenOver } from '../..
 import {
   baseName,
   bytes,
-  commonDir,
-  curlAll,
   curlOf,
-  fateOf,
   filesText,
-  findFiles,
-  groupRows,
   isKept,
-  outputRows,
   outputState,
   totals,
-  treeOf,
   untilText,
-  type Dir,
   type PipelineOutputs,
   type StepOutputs,
 } from '../../lib/model/outputs';
+import {
+  commonDir,
+  curlAll,
+  fateOf,
+  findFiles,
+  groupRows,
+  outputRows,
+  treeOf,
+  type Dir,
+} from '../../lib/model/outputFiles';
 import { getLayout } from '../../lib/layout';
 import { stepKind } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
@@ -63,7 +65,12 @@ function Command({ text, note }: { text: string; note: string }) {
   return (
     <div className="of-cmd">
       <pre tabIndex={0}>
-        <Path>{text}</Path>
+        {text.split('\n').map((line, i) => (
+          <Fragment key={i}>
+            {i > 0 && '\n'}
+            <Path>{line}</Path>
+          </Fragment>
+        ))}
       </pre>
       <Copy text={text} label="Copy" />
       <p>{note}</p>
