@@ -292,7 +292,7 @@ func outputsOfStep(c *gin.Context) ([]*model.StepOutput, error) {
 		return nil, err
 	}
 	if attempt == 0 {
-		attempt = outputs.Attempt(step)
+		attempt = step.Attempt
 	}
 	rows, err := store.FromContext(c).OutputsOfStep(id)
 	return slices.DeleteFunc(rows, func(o *model.StepOutput) bool { return o.Attempt != attempt }), err

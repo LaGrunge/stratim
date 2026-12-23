@@ -103,7 +103,7 @@ func newOutputsV2Env(t *testing.T, public bool) *outputsV2Env {
 func (env *outputsV2Env) keep(t *testing.T, step *model.Step, name string, keep time.Duration, paths ...string) {
 	t.Helper()
 	require.NoError(t, env.store.OutputsDeclare([]*model.StepOutput{{
-		PipelineID: step.PipelineID, StepID: step.ID, Attempt: 1, Name: name, State: model.OutputPending, Keep: int64(keep.Seconds()), Created: 1,
+		PipelineID: step.PipelineID, StepID: step.ID, Attempt: step.Attempt, Name: name, State: model.OutputPending, Keep: int64(keep.Seconds()), Created: 1,
 	}}))
 	if len(paths) == 0 {
 		return
@@ -112,15 +112,15 @@ func (env *outputsV2Env) keep(t *testing.T, step *model.Step, name string, keep 
 	require.NoError(t, err)
 	r := &model.OutputResult{Name: name, State: model.OutputKept, Digest: "d"}
 	for _, p := range paths {
-		key := fmt.Sprintf("outputs/%d-%x", step.ID, name+p)
+		key := fmt.Sprintf("outputs/%d-%d-%x", step.ID, step.Attempt, name+p)
 		written, err := env.blobs.Put(t.Context(), key, strings.NewReader(p), int64(len(p)), blob.PutOptions{})
 		require.NoError(t, err)
 		require.NoError(t, env.store.BlobsCreate([]*model.Blob{{
-			Key: key, SHA256: written.SHA256, Size: written.Size, RepoID: 1, StoreID: id, StepID: step.ID, State: model.BlobStored,
+			Key: key, SHA256: written.SHA256, Size: written.Size, RepoID: 1, StoreID: id, StepID: step.ID, Attempt: step.Attempt, State: model.BlobStored,
 		}}, model.BlobLimit{Files: 100, Size: 10000}))
 		r.Files = append(r.Files, model.OutputFile{Path: p, SHA256: written.SHA256, Size: written.Size, Mode: 0o644})
 	}
-	missing, err := env.store.OutputsPublish(t.Context(), model.BlobScope{StoreID: id, RepoID: 1, AnyRepo: true}, step.ID, 1, []*model.OutputResult{r}, time.Now().Unix())
+	missing, err := env.store.OutputsPublish(t.Context(), model.BlobScope{StoreID: id, RepoID: 1, AnyRepo: true}, step.ID, step.Attempt, []*model.OutputResult{r}, time.Now().Unix())
 	require.NoError(t, err)
 	require.Empty(t, missing)
 }
@@ -242,6 +242,41 @@ func TestOutputsV2Access(t *testing.T) {
 			}
 		}
 	}
+}
+
+// What an attempt kept before its agent was lost stays its own: the next one,
+// that has nothing yet, is not told to have it.
+func TestOutputsV2OfAttempts(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	env.keep(t, env.mine, "logs", time.Hour, "first")
+	workflow := &model.Workflow{PipelineID: env.mine.PipelineID, PID: env.mine.PPID, State: model.StatusRunning}
+	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{workflow}))
+	_, err := env.store.WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
+	require.NoError(t, err)
+	step, err := env.store.StepLoad(env.mine.PipelineID, env.mine.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2, step.Attempt)
+	env.keep(t, step, "logs", time.Hour)
+
+	outputs := func(path string) (states []string) {
+		status, body := env.get(t, path, true)
+		require.Equal(t, http.StatusOK, status, body)
+		var page view.OutputsPage
+		require.NoError(t, json.Unmarshal([]byte(body), &page))
+		for _, o := range page.Outputs {
+			states = append(states, fmt.Sprint(o.Attempt, " ", o.State))
+		}
+		return states
+	}
+	of := fmt.Sprintf("steps/%d/outputs", step.ID)
+	assert.Equal(t, []string{"2 pending"}, outputs(of))
+	assert.Equal(t, []string{"1 kept"}, outputs(of+"?attempt=1"))
+	assert.Equal(t, []string{"1 kept", "2 pending"}, outputs(fmt.Sprintf("pipelines/%d/outputs", step.PipelineID)))
+	status, _ := env.get(t, of+"/logs/files/first", true)
+	assert.Equal(t, http.StatusNotFound, status)
+	status, body := env.get(t, of+"/logs/files/first?attempt=1", true)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "first", body)
 }
 
 // A file is the one of the path that was asked for, however that is escaped.
