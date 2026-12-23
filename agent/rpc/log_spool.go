@@ -58,6 +58,7 @@ const (
 // lineRange is the lines of one step a batch carries, first to last.
 type lineRange struct {
 	step        string
+	attempt     int32
 	first, last int32
 	count       int
 	time        int64
@@ -283,12 +284,17 @@ func CheckLogSpoolDir(dir string) error {
 // carry.
 func rangesOf(entries []*proto.LogEntry) []lineRange {
 	var ranges []lineRange
-	index := make(map[string]int)
+	type run struct {
+		step    string
+		attempt int32
+	}
+	index := make(map[run]int)
 	for _, e := range entries {
-		i, ok := index[e.GetStepUuid()]
+		of := run{e.GetStepUuid(), e.GetAttempt()}
+		i, ok := index[of]
 		if !ok {
-			index[e.GetStepUuid()] = len(ranges)
-			ranges = append(ranges, lineRange{step: e.GetStepUuid(), first: e.GetLine(), last: e.GetLine(), count: 1, time: e.GetTime()})
+			index[of] = len(ranges)
+			ranges = append(ranges, lineRange{step: of.step, attempt: of.attempt, first: e.GetLine(), last: e.GetLine(), count: 1, time: e.GetTime()})
 			continue
 		}
 		r := &ranges[i]
@@ -309,6 +315,7 @@ func marksItem(ranges []lineRange, why string) *spoolItem {
 	for _, r := range ranges {
 		e := &proto.LogEntry{
 			StepUuid: r.step,
+			Attempt:  r.attempt,
 			Line:     r.last,
 			Time:     r.time,
 			Type:     int32(rpc.LogEntryStdout),

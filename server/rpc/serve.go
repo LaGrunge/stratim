@@ -76,7 +76,7 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 		grpc.StreamInterceptor(authorizer.StreamInterceptor),
 		grpc.ChainUnaryInterceptor(
 			timingInterceptor(time.Now),
-			unavailableOnTransientStoreError,
+			answerStoreErrors,
 			authorizer.UnaryInterceptor,
 			releaseOnShutdownInterceptor(grpcCtx),
 		),

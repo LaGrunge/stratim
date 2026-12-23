@@ -115,6 +115,7 @@ A pipeline or step that timed out reads as `failure` in `CI_PIPELINE_STATUS` and
 | `CI_PIPELINE_REUSED_WORKFLOWS`     | `config, runtime` | workflows a failed-workflows restart took over, as `name=pipeline` (matrix variants `name/N`; `%`, `,`, `=` in names percent-encoded)            | `build=12,test/1=12`                                                                                                            |
 |                                    |                   | **Current workflow**                                                                                                                             |                                                                                                                                 |
 | `CI_WORKFLOW_NAME`                 | `config, runtime` | workflow name                                                                                                                                    | `release`                                                                                                                       |
+| `CI_WORKFLOW_ATTEMPT`              | `runtime`         | which run of the workflow it is: `1`, one more each time it runs again as its agent was lost                                                     | `1`                                                                                                                             |
 |                                    |                   | **Current step**                                                                                                                                 |                                                                                                                                 |
 | `CI_STEP_NAME`                     | `runtime`         | step name                                                                                                                                        | `build package`                                                                                                                 |
 | `CI_STEP_TYPE`                     | `runtime`         | step type (`commands`, `plugin`, `service`, `clone` or `cache`)                                                                                  | `commands`                                                                                                                      |
@@ -166,6 +167,25 @@ A pipeline or step that timed out reads as `failure` in `CI_PIPELINE_STATUS` and
 | `CI_NETRC_USERNAME`                | `runtime`         | Credentials for private repos to be able to clone data. (Only available for specific images)                                                     |                                                                                                                                 |
 | `CI_NETRC_PASSWORD`                | `runtime`         | Credentials for private repos to be able to clone data. (Only available for specific images)                                                     |                                                                                                                                 |
 | `CI_NETRC_MACHINE`                 | `runtime`         | Credentials for private repos to be able to clone data. (Only available for specific images)                                                     |                                                                                                                                 |
+
+### Steps that publish and `CI_WORKFLOW_ATTEMPT`
+
+When an agent is lost, its workflow runs again from its start on another one, and a step may run a second time. The agent before may have finished the step already, or, cut off from the server but not from everything else, may still be at it: it stops once it reaches the server again, or after 30 minutes. If the agent itself died, the containers it left run on until they end, unless the machine is gone too or the workflow runs again on it, which removes them first. A step with an effect outside, such as a release, can look for what an earlier attempt left:
+
+```yaml
+steps:
+  - name: publish
+    image: alpine/curl
+    commands:
+      - |
+        if [ "$CI_WORKFLOW_ATTEMPT" -gt 1 ] && curl -fsI "https://example.com/releases/$CI_COMMIT_TAG" > /dev/null; then
+          echo "published by an earlier attempt"
+          exit 0
+        fi
+      - ./publish.sh
+```
+
+An agent of a version before this variable does not set it.
 
 ## Global environment variables
 

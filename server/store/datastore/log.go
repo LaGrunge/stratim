@@ -29,11 +29,20 @@ import (
 // Too large a value results in `pq: got XX parameters but PostgreSQL only supports 65535 parameters`.
 const pgBatchSize = 1000
 
+// logOf are the lines of the log of the attempt of the step: those of a first
+// one in a table of their own, that names no attempt.
+func logOf(sess *xorm.Session, step *model.Step) *xorm.Session {
+	if step.Attempt <= 1 {
+		return sess.Table(new(model.LogEntry)).Where("step_id = ?", step.ID)
+	}
+	return sess.Table(new(model.LogEntryRetried)).Where("step_id = ? AND attempt = ?", step.ID, step.Attempt)
+}
+
 // LogFind returns the log entries of a step in the order the agent produced
 // them, which is the order their line numbers carry.
 func (s storage) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntry, error) {
 	var logEntries []*model.LogEntry
-	return logEntries, s.engine.Context(ctx).Asc("line").Where("step_id = ?", step.ID).Find(&logEntries)
+	return logEntries, logOf(s.engine.Context(ctx), step).Asc("line").Find(&logEntries)
 }
 
 // LogStream sizes logStreamPage lines per query and loads their data in
@@ -75,7 +84,7 @@ func (s storage) LogStreamFrom(ctx context.Context, step *model.Step, from int, 
 // when it has none.
 func (s storage) LogLastLine(ctx context.Context, step *model.Step) (int, error) {
 	top := new(model.LogEntry)
-	has, err := s.engine.Context(ctx).Cols("line").Where("step_id = ?", step.ID).Desc("line").Get(top)
+	has, err := logOf(s.engine.Context(ctx), step).Cols("line").Desc("line").Get(top)
 	if err != nil || !has {
 		return -1, err
 	}
@@ -92,14 +101,14 @@ type logTotals struct {
 // the time of the last of them, without loading the data.
 func (s storage) LogMeta(ctx context.Context, step *model.Step) (service_log.Meta, error) {
 	var totals logTotals
-	has, err := s.engine.Context(ctx).Table(new(model.LogEntry)).
+	has, err := logOf(s.engine.Context(ctx), step).
 		Select("COALESCE(MAX(line), -1) AS last_line, COALESCE(SUM(LENGTH(data)), 0) AS data_size").
-		Where("step_id = ?", step.ID).Get(&totals)
+		Get(&totals)
 	if err != nil || !has || totals.Last < 0 {
 		return service_log.Meta{}, err
 	}
 	last := new(model.LogEntry)
-	if _, err := s.engine.Context(ctx).Cols("time").Where("step_id = ? AND line = ?", step.ID, totals.Last).Get(last); err != nil {
+	if _, err := logOf(s.engine.Context(ctx), step).Cols("time").And("line = ?", totals.Last).Get(last); err != nil {
 		return service_log.Meta{}, err
 	}
 	return service_log.Meta{Lines: totals.Last + 1, Bytes: totals.Size, Time: last.Time}, nil
@@ -121,9 +130,9 @@ func (s storage) logStream(ctx context.Context, step *model.Step, from int, fn f
 	last := from - 1
 	for page := firstPage; ; page = min(page<<1, pageLines) {
 		sizes = sizes[:0]
-		err := s.engine.Context(ctx).Table(new(model.LogEntry)).
+		err := logOf(s.engine.Context(ctx), step).
 			Select("line, COALESCE(LENGTH(data), 0) AS data_size").
-			Where("step_id = ? AND line > ? AND line <= ?", step.ID, last, top).
+			And("line > ? AND line <= ?", last, top).
 			Asc("line").Limit(page).Find(&sizes)
 		if err != nil {
 			return err
@@ -140,8 +149,8 @@ func (s storage) logStream(ctx context.Context, step *model.Step, from int, fn f
 				onBatch(from, to)
 			}
 			batch = batch[:0]
-			err := s.engine.Context(ctx).
-				Where("step_id = ? AND line >= ? AND line <= ?", step.ID, from, to).
+			err := logOf(s.engine.Context(ctx), step).
+				And("line >= ? AND line <= ?", from, to).
 				Asc("line").Find(&batch)
 			if err != nil {
 				return err
@@ -161,7 +170,7 @@ func (s storage) logStream(ctx context.Context, step *model.Step, from int, fn f
 	}
 }
 
-func (s storage) LogAppend(ctx context.Context, _ *model.Step, logEntries []*model.LogEntry) error {
+func (s storage) LogAppend(ctx context.Context, step *model.Step, logEntries []*model.LogEntry) error {
 	var errs error
 
 	// TODO: adapted from slices.Chunk(); switch to it in Go 1.23+
@@ -169,7 +178,11 @@ func (s storage) LogAppend(ctx context.Context, _ *model.Step, logEntries []*mod
 		end := min(pgBatchSize, len(logEntries[i:]))
 		chunk := logEntries[i : i+end]
 
-		if err := wrapInsert(s.engine.Context(ctx).Insert(chunk)); err != nil {
+		var rows any = chunk
+		if step.Attempt > 1 {
+			rows = retriedEntries(chunk, step.Attempt)
+		}
+		if err := wrapInsert(s.engine.Context(ctx).Insert(rows)); err != nil {
 			log.Error().Err(err).Msg("could not store log entries to db")
 			errs = errors.Join(errs, err)
 		}
@@ -178,15 +191,34 @@ func (s storage) LogAppend(ctx context.Context, _ *model.Step, logEntries []*mod
 	return errs
 }
 
+func retriedEntries(entries []*model.LogEntry, attempt int) []*model.LogEntryRetried {
+	retried := make([]*model.LogEntryRetried, 0, len(entries))
+	for _, e := range entries {
+		retried = append(retried, &model.LogEntryRetried{
+			StepID: e.StepID, Attempt: attempt, Line: e.Line, Time: e.Time, Data: e.Data, Type: e.Type,
+		})
+	}
+	return retried
+}
+
+// LogDelete deletes the log of the attempt of the step.
 func (s storage) LogDelete(ctx context.Context, step *model.Step) error {
 	return retryWriteCtx(ctx, func() error {
 		sess := s.engine.NewSession().Context(ctx)
 		defer sess.Close()
-		return logDelete(sess, step.ID)
+		var bean any = new(model.LogEntry)
+		if step.Attempt > 1 {
+			bean = new(model.LogEntryRetried)
+		}
+		return wrapUpdate(logOf(sess, step).Delete(bean))
 	})
 }
 
+// logDelete deletes the logs of all the attempts of the step.
 func logDelete(sess *xorm.Session, stepID int64) error {
+	if err := wrapUpdate(sess.Where("step_id = ?", stepID).Delete(new(model.LogEntryRetried))); err != nil {
+		return err
+	}
 	return wrapUpdate(sess.Where("step_id = ?", stepID).Delete(new(model.LogEntry)))
 }
 

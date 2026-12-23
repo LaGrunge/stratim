@@ -235,7 +235,8 @@ type LogEntry struct {
 	Line          int32                  `protobuf:"varint,3,opt,name=line,proto3" json:"line,omitempty"`
 	Type          int32                  `protobuf:"varint,4,opt,name=type,proto3" json:"type,omitempty"` // 0 = stdout, 1 = stderr, 2 = exit-code, 3 = metadata, 4 = progress
 	Data          []byte                 `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`
-	Taken         int64                  `protobuf:"varint,6,opt,name=taken,proto3" json:"taken,omitempty"` // when the agent took the line, unix milliseconds on its clock; 0 from an older agent
+	Taken         int64                  `protobuf:"varint,6,opt,name=taken,proto3" json:"taken,omitempty"`     // when the agent took the line, unix milliseconds on its clock; 0 from an older agent
+	Attempt       int32                  `protobuf:"varint,7,opt,name=attempt,proto3" json:"attempt,omitempty"` // of the workflow, see Workflow.attempt; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -312,6 +313,13 @@ func (x *LogEntry) GetTaken() int64 {
 	return 0
 }
 
+func (x *LogEntry) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type Filter struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Labels        map[string]string      `protobuf:"bytes,1,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -357,10 +365,14 @@ func (x *Filter) GetLabels() map[string]string {
 }
 
 type Workflow struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Timeout       int64                  `protobuf:"varint,2,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	Payload       []byte                 `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Timeout int64                  `protobuf:"varint,2,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	Payload []byte                 `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	// attempt is which run of the workflow it is, from 1: the agent names it in
+	// all it reports of it. A report of an attempt that is over is refused, and
+	// the agent stops it.
+	Attempt       int32 `protobuf:"varint,4,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -416,9 +428,20 @@ func (x *Workflow) GetPayload() []byte {
 	return nil
 }
 
+func (x *Workflow) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type NextRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Filter        *Filter                `protobuf:"bytes,1,opt,name=filter,proto3" json:"filter,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Filter *Filter                `protobuf:"bytes,1,opt,name=filter,proto3" json:"filter,omitempty"`
+	// attempts is set by an agent that names the attempt of a workflow in what
+	// it reports of it. One that does not is never given a workflow again that
+	// it held before.
+	Attempts      bool `protobuf:"varint,2,opt,name=attempts,proto3" json:"attempts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -460,10 +483,18 @@ func (x *NextRequest) GetFilter() *Filter {
 	return nil
 }
 
+func (x *NextRequest) GetAttempts() bool {
+	if x != nil {
+		return x.Attempts
+	}
+	return false
+}
+
 type InitRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	State         *WorkflowState         `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Attempt       int32                  `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"` // of the workflow; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -512,13 +543,21 @@ func (x *InitRequest) GetState() *WorkflowState {
 	return nil
 }
 
+func (x *InitRequest) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type WaitRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// after_cancel waits, once the agent was told the workflow is canceled,
 	// for its finalizers to be stopped too: a second cancel, or the server
 	// giving up on it.
-	AfterCancel   bool `protobuf:"varint,2,opt,name=after_cancel,json=afterCancel,proto3" json:"after_cancel,omitempty"`
+	AfterCancel   bool  `protobuf:"varint,2,opt,name=after_cancel,json=afterCancel,proto3" json:"after_cancel,omitempty"`
+	Attempt       int32 `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"` // of the workflow; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -567,10 +606,18 @@ func (x *WaitRequest) GetAfterCancel() bool {
 	return false
 }
 
+func (x *WaitRequest) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type DoneRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	State         *WorkflowState         `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Attempt       int32                  `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"` // of the workflow; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -619,6 +666,13 @@ func (x *DoneRequest) GetState() *WorkflowState {
 	return nil
 }
 
+func (x *DoneRequest) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type ExtendRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -627,6 +681,7 @@ type ExtendRequest struct {
 	// ended); unset when not known. A duration, not a time: the agent's clock
 	// and the server's may differ.
 	FinalizeLeftMs *int64 `protobuf:"varint,2,opt,name=finalize_left_ms,json=finalizeLeftMs,proto3,oneof" json:"finalize_left_ms,omitempty"`
+	Attempt        int32  `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"` // of the workflow; 0 from an older agent
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -675,10 +730,18 @@ func (x *ExtendRequest) GetFinalizeLeftMs() int64 {
 	return 0
 }
 
+func (x *ExtendRequest) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
 type UpdateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	State         *StepState             `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Attempt       int32                  `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"` // of the workflow; 0 from an older agent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -725,6 +788,13 @@ func (x *UpdateRequest) GetState() *StepState {
 		return x.State
 	}
 	return nil
+}
+
+func (x *UpdateRequest) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
 }
 
 type LogRequest struct {
@@ -1297,41 +1367,49 @@ const file_woodpecker_proto_rawDesc = "" +
 	"\bfinished\x18\x02 \x01(\x03R\bfinished\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12\x1a\n" +
 	"\bcanceled\x18\x04 \x01(\bR\bcanceled\x12\x1b\n" +
-	"\ttimed_out\x18\x05 \x01(\bR\btimedOut\"\x8d\x01\n" +
+	"\ttimed_out\x18\x05 \x01(\bR\btimedOut\"\xa7\x01\n" +
 	"\bLogEntry\x12\x1b\n" +
 	"\tstep_uuid\x18\x01 \x01(\tR\bstepUuid\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12\x12\n" +
 	"\x04line\x18\x03 \x01(\x05R\x04line\x12\x12\n" +
 	"\x04type\x18\x04 \x01(\x05R\x04type\x12\x12\n" +
 	"\x04data\x18\x05 \x01(\fR\x04data\x12\x14\n" +
-	"\x05taken\x18\x06 \x01(\x03R\x05taken\"v\n" +
+	"\x05taken\x18\x06 \x01(\x03R\x05taken\x12\x18\n" +
+	"\aattempt\x18\a \x01(\x05R\aattempt\"v\n" +
 	"\x06Filter\x121\n" +
 	"\x06labels\x18\x01 \x03(\v2\x19.proto.Filter.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"N\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"h\n" +
 	"\bWorkflow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\atimeout\x18\x02 \x01(\x03R\atimeout\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload\"4\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\x12\x18\n" +
+	"\aattempt\x18\x04 \x01(\x05R\aattempt\"P\n" +
 	"\vNextRequest\x12%\n" +
-	"\x06filter\x18\x01 \x01(\v2\r.proto.FilterR\x06filter\"I\n" +
+	"\x06filter\x18\x01 \x01(\v2\r.proto.FilterR\x06filter\x12\x1a\n" +
+	"\battempts\x18\x02 \x01(\bR\battempts\"c\n" +
 	"\vInitRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
-	"\x05state\x18\x02 \x01(\v2\x14.proto.WorkflowStateR\x05state\"@\n" +
+	"\x05state\x18\x02 \x01(\v2\x14.proto.WorkflowStateR\x05state\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\x05R\aattempt\"Z\n" +
 	"\vWaitRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
-	"\fafter_cancel\x18\x02 \x01(\bR\vafterCancel\"I\n" +
+	"\fafter_cancel\x18\x02 \x01(\bR\vafterCancel\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\x05R\aattempt\"c\n" +
 	"\vDoneRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
-	"\x05state\x18\x02 \x01(\v2\x14.proto.WorkflowStateR\x05state\"c\n" +
+	"\x05state\x18\x02 \x01(\v2\x14.proto.WorkflowStateR\x05state\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\x05R\aattempt\"}\n" +
 	"\rExtendRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
-	"\x10finalize_left_ms\x18\x02 \x01(\x03H\x00R\x0efinalizeLeftMs\x88\x01\x01B\x13\n" +
-	"\x11_finalize_left_ms\"G\n" +
+	"\x10finalize_left_ms\x18\x02 \x01(\x03H\x00R\x0efinalizeLeftMs\x88\x01\x01\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\x05R\aattemptB\x13\n" +
+	"\x11_finalize_left_ms\"a\n" +
 	"\rUpdateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
-	"\x05state\x18\x02 \x01(\v2\x10.proto.StepStateR\x05state\"Q\n" +
+	"\x05state\x18\x02 \x01(\v2\x10.proto.StepStateR\x05state\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\x05R\aattempt\"Q\n" +
 	"\n" +
 	"LogRequest\x12/\n" +
 	"\n" +

@@ -41,6 +41,10 @@ var (
 	// not theirs anymore.
 	ErrUserSecretChanged = errors.New("the secret of the user changed")
 
+	// ErrStepAttemptOver is a write about a run of a step that is not the
+	// current one any more.
+	ErrStepAttemptOver = errors.New("the step runs again, this attempt of it is over")
+
 	// ErrBlobLimit is a step that wants to write more than it may.
 	ErrBlobLimit = errors.New("the step has more to write than it may")
 

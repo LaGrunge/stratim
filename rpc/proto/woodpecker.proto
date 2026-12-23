@@ -69,6 +69,7 @@ message LogEntry {
   int32  type = 4; // 0 = stdout, 1 = stderr, 2 = exit-code, 3 = metadata, 4 = progress
   bytes  data = 5;
   int64  taken = 6; // when the agent took the line, unix milliseconds on its clock; 0 from an older agent
+  int32  attempt = 7; // of the workflow, see Workflow.attempt; 0 from an older agent
 }
 
 message Filter {
@@ -79,6 +80,10 @@ message Workflow {
   string id = 1;
   int64 timeout = 2;
   bytes payload = 3;
+  // attempt is which run of the workflow it is, from 1: the agent names it in
+  // all it reports of it. A report of an attempt that is over is refused, and
+  // the agent stops it.
+  int32 attempt = 4;
 }
 
 //
@@ -87,11 +92,16 @@ message Workflow {
 
 message NextRequest {
   Filter filter = 1;
+  // attempts is set by an agent that names the attempt of a workflow in what
+  // it reports of it. One that does not is never given a workflow again that
+  // it held before.
+  bool attempts = 2;
 }
 
 message InitRequest {
   string id = 1;
   WorkflowState state = 2;
+  int32 attempt = 3; // of the workflow; 0 from an older agent
 }
 
 message WaitRequest {
@@ -100,11 +110,13 @@ message WaitRequest {
   // for its finalizers to be stopped too: a second cancel, or the server
   // giving up on it.
   bool after_cancel = 2;
+  int32 attempt = 3; // of the workflow; 0 from an older agent
 }
 
 message DoneRequest {
   string id = 1;
   WorkflowState state = 2;
+  int32 attempt = 3; // of the workflow; 0 from an older agent
 }
 
 message ExtendRequest {
@@ -114,11 +126,13 @@ message ExtendRequest {
   // ended); unset when not known. A duration, not a time: the agent's clock
   // and the server's may differ.
   optional int64 finalize_left_ms = 2;
+  int32 attempt = 3; // of the workflow; 0 from an older agent
 }
 
 message UpdateRequest {
   string id = 1;
   StepState state = 2;
+  int32 attempt = 3; // of the workflow; 0 from an older agent
 }
 
 message LogRequest {

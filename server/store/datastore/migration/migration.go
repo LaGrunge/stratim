@@ -91,6 +91,8 @@ var allBeans = []any{
 	new(model.PullSync),
 	new(model.PullAsk),
 	new(model.PullLimit),
+	new(model.PullThread),
+	new(model.PullReviewSync),
 	new(model.StepTests),
 	new(model.TestResult),
 	new(model.StatsPipeline),
@@ -107,6 +109,8 @@ var allBeans = []any{
 	new(model.FileSet),
 	new(model.FileEntry),
 	new(model.StepOutput),
+	new(model.WorkflowAttempt),
+	new(model.LogEntryRetried),
 }
 
 // TODO: make xormigrate context aware

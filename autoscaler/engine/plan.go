@@ -55,8 +55,9 @@ func (a *Autoscaler) planScaling(pending, running []woodpecker.Task) []bucketDec
 		return nil
 	}
 
+	a.barred = a.barredAgents(buckets, pending)
 	states, unmatchedPending, unmatchedRunning := computeBucketStates(
-		buckets, pending, running, a.agents,
+		buckets, pending, running, a.capacity(),
 	)
 
 	if unmatchedPending > 0 {
@@ -82,10 +83,14 @@ func (a *Autoscaler) planScaling(pending, running []woodpecker.Task) []bucketDec
 
 	out := make([]bucketDecision, 0, len(states))
 	for i, s := range states {
-		if finalDeltas[i] == 0 {
+		freeSlots := 0
+		if len(a.barred) > 0 {
+			freeSlots = max(rawDeltas[i]-max(finalDeltas[i], 0), 0)
+		}
+		if finalDeltas[i] == 0 && freeSlots == 0 {
 			continue
 		}
-		out = append(out, bucketDecision{Bucket: s.Bucket, Delta: finalDeltas[i]})
+		out = append(out, bucketDecision{Bucket: s.Bucket, Delta: finalDeltas[i], FreeSlots: freeSlots})
 		log.Debug().
 			Str("platform", s.Bucket.Capability.Platform).
 			Str("backend", string(s.Bucket.Capability.Backend)).

@@ -118,6 +118,9 @@ const (
 	ForgeUnavailable Trouble = "forge_unavailable"
 	// Stale: they were not read for StaleAfter, and are told as they were.
 	Stale Trouble = "stale"
+	// ReviewsStale: a review that changed, or any, was not read for StaleAfter,
+	// nor whether they merge: that is told as it was.
+	ReviewsStale Trouble = "reviews_stale"
 )
 
 // TroubleOf is the trouble at now of a repo whose reads went as sync tells,
@@ -148,7 +151,11 @@ type Reader struct {
 	writer  *Writer
 	queue   jobs.Enqueuer
 	reads   *prometheus.CounterVec
-	now     func() time.Time
+	reviews *prometheus.CounterVec
+	// hookLink is where the webhooks of the repos go, empty for them to be left
+	// as they are
+	hookLink string
+	now      func() time.Time
 }
 
 // New makes a Reader that writes with writer.
@@ -159,6 +166,11 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 			Namespace: "woodpecker",
 			Name:      "pull_reads_total",
 			Help:      "Reads of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
+		}, []string{"outcome"}),
+		reviews: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "woodpecker",
+			Name:      "pull_review_reads_total",
+			Help:      "Reads of the reviews of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
 		}, []string{"outcome"}),
 	}
 }
@@ -172,9 +184,16 @@ type payload struct {
 func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer) error {
 	s.queue = runner
 	if registerer != nil {
-		if err := registerer.Register(s.reads); err != nil {
-			return err
+		for _, c := range []prometheus.Collector{s.reads, s.reviews} {
+			if err := registerer.Register(c); err != nil {
+				return err
+			}
 		}
+	}
+	if err := runner.Handle(ReviewJobKind, s.runReviews, jobs.KindOptions{
+		Timeout: 2*reviewTimeout + time.Minute, AtOnce: reviewReadsAtOnce, Lease: lease, MaxRetry: retryMax,
+	}); err != nil {
+		return err
 	}
 	return runner.Handle(JobKind, s.run, jobs.KindOptions{
 		Timeout: readTimeout + againFor + time.Minute, AtOnce: readsAtOnce, Lease: lease, MaxRetry: retryMax,
@@ -189,6 +208,7 @@ func (s *Reader) Run(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		s.sweep()
+		s.sweepReviews()
 		select {
 		case <-ctx.Done():
 			return
@@ -199,26 +219,15 @@ func (s *Reader) Run(ctx context.Context) {
 
 // sweep queues reads of the repos due, until queued wait to be run.
 func (s *Reader) sweep() {
-	stored, err := s.store.JobsOfKind(JobKind)
+	except, limit, err := s.toQueue(JobKind)
 	if err != nil {
 		log.Error().Err(err).Msg("pulls: cannot list the reads queued")
 		return
 	}
-	now := s.now()
-	limit := queued
-	except := make([]int64, 0, len(stored))
-	for _, job := range stored {
-		if id, err := strconv.ParseInt(job.Key, 10, 64); err == nil {
-			except = append(except, id)
-		}
-		if job.State == model.JobPending && job.RunAt <= now.UnixMilli() {
-			limit-- // not one that runs, or waits to be tried again
-		}
-	}
 	if limit <= 0 {
 		return
 	}
-	due, err := s.store.PullSyncsDue(now.Unix(), except, limit)
+	due, err := s.store.PullSyncsDue(s.now().Unix(), except, limit)
 	if err != nil {
 		log.Error().Err(err).Msg("pulls: cannot list the repos to read the pull requests of")
 		return
@@ -229,6 +238,27 @@ func (s *Reader) sweep() {
 			return
 		}
 	}
+}
+
+// toQueue tells how many reads of the kind are to be queued for queued to wait
+// to be run, and the repos that have one already.
+func (s *Reader) toQueue(kind string) (except []int64, limit int, err error) {
+	stored, err := s.store.JobsOfKind(kind)
+	if err != nil {
+		return nil, 0, err
+	}
+	now := s.now().UnixMilli()
+	limit = queued
+	except = make([]int64, 0, len(stored))
+	for _, job := range stored {
+		if id, err := strconv.ParseInt(job.Key, 10, 64); err == nil {
+			except = append(except, id)
+		}
+		if job.State == model.JobPending && job.RunAt <= now {
+			limit-- // not one that runs, or waits to be tried again
+		}
+	}
+	return except, limit, nil
 }
 
 func (s *Reader) enqueue(repoID int64, delay time.Duration) error {
@@ -255,12 +285,17 @@ func (s *Reader) Changed(ask model.PullAsk) {
 	}
 }
 
-// Hooked takes what a webhook of the repo told of a pull request. One it tells
+// Hooked takes what a webhook of the repo told of a pull request, of one with no
+// Pull only that its review changed where the forge tells of reviews. One it tells
 // all of is written at once, unless what is kept is newer; only what does not
 // settle how it is, or fails to be written, is asked of the forge.
 func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	ask := model.PullAsk{RepoID: repo.ID, Number: hook.Number}
 	told := hook.Pull
+	if told == nil && s.tellsReviews(repo) {
+		s.reviewed(repo, hook.Number)
+		return
+	}
 	if told == nil || told.State == "" {
 		s.Changed(ask)
 		return
@@ -276,7 +311,7 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 		row.UnlistedAt = 0 // no word of the forge
 		return row.Rev != 0 && change(&row)
 	}
-	_, err := s.writer.Apply(repo, hook.Number, nil, func(row *model.Pull) bool {
+	wrote, err := s.writer.Apply(repo, hook.Number, nil, func(row *model.Pull) bool {
 		// two changes of one second: the forge tells which was the last
 		doubtful = told.UpdatedAt == row.ForgeUpdatedAt && differs(*row)
 		return !unproven(row, told) && change(row)
@@ -287,14 +322,21 @@ func (s *Reader) Hooked(repo *model.Repo, hook *forge_types.PullRequestHook) {
 	if err != nil || doubtful {
 		s.Changed(ask)
 	}
+	if wrote {
+		s.askReviews(repo, reviewSettle)
+	}
 }
 
 // BasePushed takes a push to a branch of the repo: whether the open pull
 // requests into it merge is not known any more.
 func (s *Reader) BasePushed(repo *model.Repo, branch string) {
-	_, err := s.store.PullsBasePushed(repo, branch)
+	reset, err := s.store.PullsBasePushed(repo, branch, s.now().Unix())
 	if err != nil {
 		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write that the base of pull requests was pushed to")
+	}
+	if reset > 0 {
+		s.writer.tell(repo.ID)
+		s.askReviews(repo, mergeSettle)
 	}
 }
 
@@ -602,7 +644,7 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 			return outcome{failed: errors.Join(failed, err)}, nil
 		}
 	}
-	if err := r.keep(listed); err != nil {
+	if err := r.keep(listed, began); err != nil {
 		return out, err
 	}
 	if failed != nil {
@@ -614,9 +656,11 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 	}
 	out.listed = true
 	r.then = max(r.then, 1)
-	out.failed, out.more, err = r.lookup(ctx, listed, asks, began)
+	if out.failed, out.more, err = r.lookup(ctx, listed, asks, began); err != nil {
+		return out, err
+	}
 	out.behind = r.behind
-	return out, err
+	return out, s.reviewsAfterRead(repo, src.forge)
 }
 
 // reading is one read of a repo as it goes.
@@ -629,7 +673,7 @@ type reading struct {
 	// then is when the last list before this one was read
 	then int64
 	// open are the open ones kept, by number; doubtful those listed as open
-	// that ended, the list not newer
+	// that ended, the list not newer, and those written while it was read
 	open     map[int64]*model.Pull
 	doubtful []int64
 	// behind tells the forge told of one as it was before a webhook
@@ -647,7 +691,7 @@ func (r *reading) answers(ask *model.PullAsk, told *forge_types.PullRequest) boo
 }
 
 // keep writes the pull requests listed open.
-func (r *reading) keep(listed map[int64]*forge_types.PullRequest) error {
+func (r *reading) keep(listed map[int64]*forge_types.PullRequest, began time.Time) error {
 	for number, told := range listed {
 		row := r.open[number]
 		if row == nil {
@@ -660,11 +704,20 @@ func (r *reading) keep(listed map[int64]*forge_types.PullRequest) error {
 				continue
 			}
 		}
-		change := merge(told, r.now)
+		change, over := merge(told, r.now), false
 		if _, err := r.writer.Apply(r.src.repo, number, row, func(row *model.Pull) bool {
-			return !unproven(row, told) && change(row)
+			over = overtaken(row, told, began)
+			return !over && !unproven(row, told) && change(row)
 		}); err != nil {
 			return err
+		}
+		if !over {
+			continue
+		}
+		if _, ok := r.src.forge.(forge.PullRequestReader); ok {
+			r.doubtful = append(r.doubtful, number)
+		} else {
+			r.Changed(model.PullAsk{RepoID: r.src.repo.ID, Number: number, UpdatedAt: told.UpdatedAt})
 		}
 	}
 	return nil
@@ -728,6 +781,8 @@ func (r *reading) lookup(ctx context.Context, listed map[int64]*forge_types.Pull
 	var gone []*model.Pull
 asking:
 	for i, number := range numbers[:len(numbers)-len(waiting)] {
+		// a webhook of the second of the call may be what it is asked for
+		asked := r.Reader.now().Add(time.Second)
 		told, callErr := r.src.one(ctx, number)
 		row := r.open[number]
 		switch {
@@ -750,8 +805,16 @@ asking:
 			}
 			continue
 		default:
-			if _, err := r.writer.Apply(r.src.repo, number, row, merge(told, r.now)); err != nil {
+			change, over := merge(told, r.now), false
+			if _, err := r.writer.Apply(r.src.repo, number, row, func(row *model.Pull) bool {
+				over = overtaken(row, told, asked)
+				return !over && change(row)
+			}); err != nil {
 				return failed, false, err
+			}
+			if over {
+				r.Changed(model.PullAsk{RepoID: r.src.repo.ID, Number: number, UpdatedAt: told.UpdatedAt})
+				continue
 			}
 			if told.State == model.PullOpen && listed[number] == nil {
 				// open, though not listed: told of now

@@ -87,6 +87,30 @@ func exec(sess *xorm.Session, query string, args ...any) error {
 	return err
 }
 
+// lockStep locks the row of a step, before all that is written of its outputs,
+// and gives the attempt it is at: 0 if there is no such step. The end of the
+// attempt, and the deletion of its pipeline, which has the step first too, wait,
+// or are seen.
+func (s storage) lockStep(sess *xorm.Session, id int64) (int, error) {
+	var attempt int
+	_, err := sess.SQL("SELECT attempt FROM steps WHERE id = ?"+s.lockRows(), id).Get(&attempt)
+	return attempt, err
+}
+
+// lockAttempt is lockStep for what is written of the attempt of a step.
+func (s storage) lockAttempt(sess *xorm.Session, step int64, attempt int) error {
+	at, err := s.lockStep(sess, step)
+	switch {
+	case err != nil:
+		return err
+	case at == 0:
+		return fmt.Errorf("step %d: %w", step, types.ErrRecordNotExist)
+	case at != attempt:
+		return fmt.Errorf("step %d: %w: %d, now %d", step, types.ErrStepAttemptOver, attempt, at)
+	}
+	return nil
+}
+
 func (s storage) OutputsDeclare(outputs []*model.StepOutput) error {
 	return s.outputsTx(context.Background(), func(sess *xorm.Session) error {
 		steps := make([]int64, len(outputs))
@@ -95,11 +119,14 @@ func (s storage) OutputsDeclare(outputs []*model.StepOutput) error {
 		}
 		slices.Sort(steps)
 		had := make(map[int64][]*model.StepOutput)
+		at := make(map[int64]int)
 		for _, id := range slices.Compact(steps) {
 			// who declares the same, or publishes, waits
-			if err := sess.SQL("SELECT id FROM steps WHERE id = ?"+s.lockRows(), id).Find(new([]int64)); err != nil {
+			attempt, err := s.lockStep(sess, id)
+			if err != nil {
 				return err
 			}
+			at[id] = attempt
 			var rows []*model.StepOutput
 			if err := sess.Where("step_id = ?", id).Find(&rows); err != nil {
 				return err
@@ -108,6 +135,9 @@ func (s storage) OutputsDeclare(outputs []*model.StepOutput) error {
 		}
 		var added []*model.StepOutput
 		for _, o := range outputs {
+			if o.Attempt != at[o.StepID] {
+				continue // nobody would tell of it
+			}
 			i := slices.IndexFunc(had[o.StepID], func(h *model.StepOutput) bool { return h.Attempt == o.Attempt && h.Name == o.Name })
 			if i < 0 {
 				o.ID = 0
@@ -147,15 +177,8 @@ func (s storage) OutputsPublish(ctx context.Context, scope model.BlobScope, step
 	var missing []string
 	err := s.outputsTx(ctx, func(sess *xorm.Session) error {
 		missing = nil
-		// the step's row is locked until the commit: the deletion of its
-		// pipeline, which deletes the step first, waits, then finds the rows
-		var step int64
-		exist, err := sess.SQL("SELECT id FROM steps WHERE id = ?"+s.lockRows(), stepID).Get(&step)
-		if err != nil {
+		if err := s.lockAttempt(sess, stepID, attempt); err != nil {
 			return err
-		}
-		if !exist {
-			return fmt.Errorf("step %d: %w", stepID, types.ErrRecordNotExist)
 		}
 		var declared []*model.StepOutput
 		if err := sess.Where("step_id = ? AND attempt = ?", stepID, attempt).Find(&declared); err != nil {
@@ -450,6 +473,32 @@ func (s storage) FileSetsExpire(ctx context.Context, now int64, limit int) (bool
 	return found, err
 }
 
+// outputsAttemptOver fails the outputs of the steps, which are locked and at
+// their next attempt, that nobody told of before.
+func (s storage) outputsAttemptOver(sess *xorm.Session, steps []*model.Step, now int64) error {
+	ids := make([]int64, len(steps))
+	for i, step := range steps {
+		ids[i] = step.ID
+	}
+	var pending []int64
+	for chunk := range slices.Chunk(ids, outputsIDs) {
+		var found []int64
+		if err := sess.SQL("SELECT o.id FROM step_outputs o INNER JOIN steps s ON s.id = o.step_id WHERE o.step_id IN "+inList(len(chunk))+
+			" AND o.attempt < s.attempt AND o.state = 'pending'", anySlice(chunk)...).Find(&found); err != nil {
+			return err
+		}
+		pending = append(pending, found...)
+	}
+	slices.Sort(pending) // as the sweep has them
+	for chunk := range slices.Chunk(pending, outputsIDs) {
+		if err := exec(sess, "UPDATE step_outputs SET state = 'failed', reason = ?, updated = ? WHERE id IN "+inList(len(chunk)),
+			append([]any{model.OutputAttemptOver, now}, anySlice(chunk)...)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // outputsDelete deletes the outputs of the pipeline, whose steps are deleted,
 // and has their files expire.
 func outputsDelete(sess *xorm.Session, pipelineID int64) error {
@@ -538,12 +587,8 @@ func (s storage) BlobsCreate(blobs []*model.Blob, limit model.BlobLimit) error {
 	step, attempt := blobs[0].StepID, blobs[0].Attempt
 	return s.outputsTx(context.Background(), func(sess *xorm.Session) error {
 		// two calls of a step are counted one after the other
-		exist, err := sess.SQL("SELECT id FROM steps WHERE id = ?"+s.lockRows(), step).Get(new(int64))
-		if err != nil {
+		if err := s.lockAttempt(sess, step, attempt); err != nil {
 			return err
-		}
-		if !exist {
-			return fmt.Errorf("step %d: %w", step, types.ErrRecordNotExist)
 		}
 		var given struct {
 			Files int   `xorm:"'files'"`
@@ -584,7 +629,7 @@ func (s storage) BlobsAbandon(before, endedBefore int64, limit int) (int64, erro
 	var late []int64
 	if err := s.engine.SQL(`SELECT b.id FROM blobs b LEFT JOIN steps s ON s.id = b.step_id
 LEFT JOIN workflows w ON w.pipeline_id = s.pipeline_id AND w.pid = s.ppid
-WHERE b.state = 'pending' AND (w.id IS NULL OR (w.finished > 0 AND w.finished < ?)) ORDER BY b.created, b.id LIMIT ?`,
+WHERE b.state = 'pending' AND (w.id IS NULL OR b.attempt < s.attempt OR (w.finished > 0 AND w.finished < ?)) ORDER BY b.created, b.id LIMIT ?`,
 		endedBefore, limit).Find(&late); err != nil {
 		return 0, err
 	}

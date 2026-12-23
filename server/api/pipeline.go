@@ -37,6 +37,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -283,7 +284,7 @@ func deleteStoredLogs(ctx context.Context, _store store.Store, pipelineID int64)
 
 	var errs error
 	for _, step := range steps {
-		errs = errors.Join(errs, server.Config.Services.LogStore.LogDelete(ctx, step))
+		errs = errors.Join(errs, service_log.DeleteAll(ctx, server.Config.Services.LogStore, step))
 	}
 	return errs
 }
@@ -476,7 +477,7 @@ func DeleteStepLogs(c *gin.Context) {
 		return
 	}
 
-	err := server.Config.Services.LogStore.LogDelete(c, _step)
+	err := service_log.DeleteAll(c, server.Config.Services.LogStore, _step)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -838,7 +839,7 @@ func DeletePipelineLogs(c *gin.Context) {
 	}
 
 	for _, step := range steps {
-		if lErr := server.Config.Services.LogStore.LogDelete(c, step); lErr != nil {
+		if lErr := service_log.DeleteAll(c, server.Config.Services.LogStore, step); lErr != nil {
 			err = errors.Join(err, lErr)
 		}
 	}

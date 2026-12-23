@@ -42,10 +42,11 @@ func (e *local) execPlugin(ctx context.Context, step *types.Step, state *workflo
 	cmd.Stderr = cmd.Stdout
 
 	// Save state
-	state.stepState.Store(step.UUID, &stepState{
+	started := &stepState{
 		cmd:    cmd,
 		output: reader,
-	})
+	}
+	state.stepState.Store(step.UUID, started)
 
-	return cmd.Start()
+	return started.start()
 }

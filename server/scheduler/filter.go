@@ -24,9 +24,15 @@ import (
 )
 
 // createFilterFunc builds a FilterFn that matches queue tasks against the
-// labels an agent advertises in its poll filter.
-func createFilterFunc(agentFilter rpc.Filter) FilterFn {
+// labels an agent advertises in its poll filter, and whether it may run the
+// attempt they stand for.
+func createFilterFunc(agentID int64, agentFilter rpc.Filter) FilterFn {
 	return func(task *model.Task) (bool, int) {
+		// one to skip runs on no agent
+		if task.ShouldRun() && !task.MayRun(agentID, agentFilter.Attempts) {
+			return false, 0
+		}
+
 		// Create a copy of the labels for filtering to avoid modifying the original task
 		labels := maps.Clone(task.Labels)
 

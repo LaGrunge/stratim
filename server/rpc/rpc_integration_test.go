@@ -151,7 +151,7 @@ func TestRPCUpdate(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{
 			StepUUID: "step-uuid-123",
 			Started:  100,
 			Exited:   false,
@@ -182,7 +182,7 @@ func TestRPCUpdate(t *testing.T) {
 
 		// the step's state is written; the error is told, as a tree that
 		// could not be read was, and the agent reports it again
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123", Started: 100})
 		assert.ErrorIs(t, err, broken)
 		mockStore.AssertCalled(t, "StepReport", mock.Anything, mock.Anything)
 	})
@@ -213,10 +213,10 @@ func TestRPCUpdate(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100}))
+		require.NoError(t, rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123", Started: 100}))
 		assert.Equal(t, model.StatusRunning, step.State)
 		require.NoError(t, allowAppendingLogs(pipeline, step), "a running finalizer may log")
-		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
+		require.NoError(t, rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
 		assert.Equal(t, model.StatusSuccess, step.State)
 	})
 
@@ -248,9 +248,9 @@ func TestRPCUpdate(t *testing.T) {
 		rpcInst.stepJobs = queue
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100}))
+		require.NoError(t, rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123", Started: 100}))
 		assert.Empty(t, queue.keys, "not while it runs")
-		require.NoError(t, rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
+		require.NoError(t, rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
 		assert.Equal(t, []string{fmt.Sprintf("ended %d", step.ID)}, queue.keys)
 		assert.Equal(t, []int{0, 1}, queue.atWrite, "queued before the end was written")
 	})
@@ -299,7 +299,7 @@ func TestRPCUpdate(t *testing.T) {
 			ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
 			c.state.StepUUID = "step-uuid-123"
-			err := rpcInst.Update(ctx, "30", c.state)
+			err := rpcInst.Update(ctx, "30", 0, c.state)
 			if c.queued || c.err == nil {
 				require.NoError(t, err)
 			}
@@ -346,7 +346,7 @@ func TestRPCUpdate(t *testing.T) {
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
 		// Step reports exit → it will transition to success/failure (terminal)
-		err := rpcInst.Update(ctx, "30", rpc.StepState{
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{
 			StepUUID: "step-uuid-123",
 			Exited:   true,
 			ExitCode: 0,
@@ -374,7 +374,7 @@ func TestRPCUpdate(t *testing.T) {
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
 		// Step reports started but not exited → still running (non-terminal)
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 	})
 
@@ -395,7 +395,7 @@ func TestRPCUpdate(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 	})
 
@@ -415,12 +415,13 @@ func TestRPCUpdate(t *testing.T) {
 		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
+		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "does not belong to current pipeline")
 	})
@@ -443,7 +444,7 @@ func TestRPCUpdate(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(2))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not allowed to interact")
 	})
@@ -451,58 +452,52 @@ func TestRPCUpdate(t *testing.T) {
 	t.Run("reject invalid workflow ID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+		mockStore.On("StepByUUID", "step-uuid-123").Return(defaultStep(model.StatusRunning), nil)
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "not-a-number", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "not-a-number", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		assert.Error(t, err)
 	})
 
 	t.Run("reject nonexistent workflow", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+		mockStore.On("StepByUUID", "step-uuid-123").Return(defaultStep(model.StatusRunning), nil)
 		mockStore.On("WorkflowLoad", int64(999)).Return(nil, errors.New("not found"))
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "999", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "999", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		assert.Error(t, err)
 	})
 
 	t.Run("reject nonexistent step UUID", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
-		agent := defaultAgent()
-		pipeline := defaultPipeline(model.StatusRunning)
-		workflow := defaultWorkflow(model.StatusRunning)
-
-		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
-		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
-		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("StepByUUID", "nonexistent").Return(nil, errors.New("not found"))
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "nonexistent"})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "nonexistent"})
 		assert.Error(t, err)
 	})
 
 	t.Run("reject missing agent metadata", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
-		pipeline := defaultPipeline(model.StatusRunning)
 		workflow := defaultWorkflow(model.StatusRunning)
 
+		mockStore.On("StepByUUID", "step-uuid-123").Return(defaultStep(model.StatusRunning), nil)
 		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
-		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		// no agent_id in metadata
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs())
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123"})
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123"})
 		assert.Error(t, err)
 	})
 }
@@ -532,7 +527,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100})
+		err := rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100})
 		assert.NoError(t, err)
 	})
 
@@ -555,7 +550,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100})
+		err := rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100})
 		assert.NoError(t, err)
 	})
 
@@ -586,7 +581,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		require.NoError(t, rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100}))
+		require.NoError(t, rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100}))
 		mockStore.AssertNotCalled(t, "UpdatePipeline", mock.Anything)
 		mockStore.AssertNotCalled(t, "WorkflowUpdate", mock.Anything)
 		assert.Equal(t, 2, reads, "the pipeline killed meanwhile is read again for its subscribers")
@@ -607,7 +602,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100})
+		err := rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 	})
 
@@ -626,7 +621,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100})
+		err := rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowRun)
 	})
 
@@ -645,7 +640,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(2))
 
-		err := rpcInst.Init(ctx, "30", rpc.WorkflowState{Started: 100})
+		err := rpcInst.Init(ctx, "30", 0, rpc.WorkflowState{Started: 100})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not allowed to interact")
 	})
@@ -656,7 +651,7 @@ func TestRPCInit(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Init(ctx, "not-a-number", rpc.WorkflowState{})
+		err := rpcInst.Init(ctx, "not-a-number", 0, rpc.WorkflowState{})
 		assert.Error(t, err)
 	})
 }
@@ -732,7 +727,7 @@ func TestRPCDoneQueueStatus(t *testing.T) {
 			rpcInst := newTestRPC(t, mockStore, mockQueue)
 			ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-			require.NoError(t, rpcInst.Done(ctx, "30", tt.state))
+			require.NoError(t, rpcInst.Done(ctx, "30", 0, tt.state))
 		})
 	}
 }
@@ -767,7 +762,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, mockQueue)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200})
 		assert.NoError(t, err)
 	})
 
@@ -801,7 +796,7 @@ func TestRPCDone(t *testing.T) {
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
 		// skipped workflows report neither a start nor a finish time
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{})
 		require.NoError(t, err)
 
 		mockStore.AssertCalled(t, "PipelineFinish", mock.MatchedBy(func(p *model.Pipeline) bool {
@@ -826,7 +821,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, queue.NewMemoryQueue(t.Context()))
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Finished: 200})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Finished: 200})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 		mockStore.AssertNotCalled(t, "PipelineFinish", mock.Anything)
 	})
@@ -867,7 +862,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst.stepJobs = jobs
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200})
 		assert.True(t, transient.Is(err), "the store failing again: the agent tries again, got %v", err)
 		assert.Contains(t, jobs.keys, "ended 7", "a step the workflow's end ended has its jobs too")
 		mockStore.AssertCalled(t, "StepFinish", mock.MatchedBy(func(s *model.Step) bool {
@@ -876,7 +871,7 @@ func TestRPCDone(t *testing.T) {
 
 		finish.Unset()
 		mockStore.On("PipelineFinish", mock.Anything).Return(true, nil)
-		err = rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200})
+		err = rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 		mockStore.AssertCalled(t, "PipelineFinish", mock.MatchedBy(func(p *model.Pipeline) bool {
 			return p.Status == model.StatusSuccess && p.Finished == 200
@@ -905,7 +900,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, queue.NewMemoryQueue(t.Context()))
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowReRunStateChange)
 		mockStore.AssertNotCalled(t, "PipelineFinish", mock.Anything)
 	})
@@ -926,7 +921,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Finished: 200})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Finished: 200})
 		assert.ErrorIs(t, err, ErrAgentIllegalWorkflowRun)
 	})
 
@@ -938,7 +933,6 @@ func TestRPCDone(t *testing.T) {
 		workflow := defaultWorkflow(model.StatusRunning)
 
 		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
-		mockStore.On("StepListFromWorkflowFind", mock.Anything).Return([]*model.Step{}, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("AgentFind", int64(2)).Return(agent, nil)
@@ -946,7 +940,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(2))
 
-		err := rpcInst.Done(ctx, "30", rpc.WorkflowState{Finished: 200})
+		err := rpcInst.Done(ctx, "30", 0, rpc.WorkflowState{Finished: 200})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not allowed to interact")
 	})
@@ -957,7 +951,7 @@ func TestRPCDone(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Done(ctx, "invalid", rpc.WorkflowState{})
+		err := rpcInst.Done(ctx, "invalid", 0, rpc.WorkflowState{})
 		assert.Error(t, err)
 	})
 }
@@ -992,7 +986,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1006,7 +999,7 @@ func TestRPCLog(t *testing.T) {
 			{StepUUID: "step-uuid-123", Line: 0, Data: []byte("hello")},
 			{StepUUID: "step-uuid-123", Line: 1, Data: []byte("world")},
 		}
-		err := rpcInst.Log(ctx, "step-uuid-123", entries)
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, entries)
 		assert.NoError(t, err)
 	})
 
@@ -1031,7 +1024,6 @@ func TestRPCLog(t *testing.T) {
 
 				mockStore.On("StepByUUID", "step-uuid-123").Return(defaultStep(model.StatusRunning), nil)
 				mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-				mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 				mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 				mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
 				mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1040,7 +1032,7 @@ func TestRPCLog(t *testing.T) {
 
 				rpcInst := newTestRPC(t, mockStore, nil)
 				ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-				err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{{StepUUID: "step-uuid-123", Line: 0, Data: []byte("x")}})
+				err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{{StepUUID: "step-uuid-123", Line: 0, Data: []byte("x")}})
 				if tc.transient {
 					assert.True(t, transient.Is(err), "got %v", err)
 				} else {
@@ -1064,7 +1056,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1076,7 +1067,7 @@ func TestRPCLog(t *testing.T) {
 
 		jobs := &recordedJobs{}
 		rpcInst.stepJobs = jobs
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("late log")},
 		})
 		assert.NoError(t, err)
@@ -1097,7 +1088,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1107,7 +1097,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("running log")},
 		})
 		assert.NoError(t, err)
@@ -1127,7 +1117,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1137,7 +1126,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("drain log")},
 		})
 		assert.NoError(t, err)
@@ -1152,7 +1141,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1160,7 +1148,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("test")},
 		})
 		require.Error(t, err)
@@ -1177,7 +1165,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1185,7 +1172,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("test")},
 		})
 		require.Error(t, err)
@@ -1201,7 +1188,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1209,7 +1195,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("test")},
 		})
 		require.Error(t, err)
@@ -1226,7 +1212,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1234,7 +1219,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("test")},
 		})
 		require.Error(t, err)
@@ -1250,7 +1235,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1258,7 +1242,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("test")},
 		})
 		require.Error(t, err)
@@ -1279,7 +1263,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1293,7 +1276,7 @@ func TestRPCLog(t *testing.T) {
 			{StepUUID: "step-uuid-123", Line: 0, Data: []byte("ok")},
 			{StepUUID: "DIFFERENT-UUID", Line: 1, Data: []byte("injected!")},
 		}
-		err := rpcInst.Log(ctx, "step-uuid-123", entries)
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, entries)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "expected step UUID")
 	})
@@ -1307,7 +1290,6 @@ func TestRPCLog(t *testing.T) {
 
 		mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 		mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
-		mockStore.On("WorkflowLoad", int64(30)).Return(defaultWorkflow(model.StatusRunning), nil)
 		mockStore.On("AgentFind", int64(2)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1315,7 +1297,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(2))
 
-		err := rpcInst.Log(ctx, "step-uuid-123", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "step-uuid-123", 0, []*rpc.LogEntry{
 			{StepUUID: "step-uuid-123", Data: []byte("test")},
 		})
 		require.Error(t, err)
@@ -1330,7 +1312,7 @@ func TestRPCLog(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Log(ctx, "nonexistent", []*rpc.LogEntry{
+		err := rpcInst.Log(ctx, "nonexistent", 0, []*rpc.LogEntry{
 			{StepUUID: "nonexistent", Data: []byte("test")},
 		})
 		assert.Error(t, err)
@@ -1339,7 +1321,7 @@ func TestRPCLog(t *testing.T) {
 }
 
 func TestRPCExtend(t *testing.T) {
-	t.Run("reject agent wrong org via permission check", func(t *testing.T) {
+	t.Run("reject agent wrong org the queue does not know as the holder", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		agent := orgAgent999()
@@ -1347,16 +1329,17 @@ func TestRPCExtend(t *testing.T) {
 		pipeline := defaultPipeline(model.StatusRunning)
 
 		mockStore.On("AgentFind", int64(2)).Return(agent, nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
-		// checkAgentPermissionByWorkflow with nil pipeline/repo -> loads from store
+		// lease loads from store
 		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 
-		rpcInst := newTestRPC(t, mockStore, nil)
+		q := queue_mocks.NewMockQueue(t)
+		q.EXPECT().Extend(mock.Anything, queue.Holder{AgentID: 2}, "30").Return(queue.ErrAgentMissMatch).Once()
+		rpcInst := newTestRPC(t, mockStore, q)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(2))
 
-		err := rpcInst.Extend(ctx, "30")
+		err := rpcInst.Extend(ctx, "30", 0)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not allowed to interact")
 	})
@@ -1371,7 +1354,7 @@ func TestRPCWait(t *testing.T) {
 		pipeline := defaultPipeline(model.StatusRunning)
 
 		mockStore.On("AgentFind", int64(2)).Return(agent, nil)
-		// checkAgentPermissionByWorkflow loads from store
+		// lease loads from store
 		mockStore.On("WorkflowLoad", int64(30)).Return(workflow, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
@@ -1379,7 +1362,7 @@ func TestRPCWait(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(2))
 
-		_, err := rpcInst.Wait(ctx, "30")
+		_, err := rpcInst.Wait(ctx, "30", 0)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not allowed to interact")
 	})
@@ -1434,7 +1417,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{
 			StepUUID: "step-uuid-commands",
 			Exited:   true,
 			Finished: 200,
@@ -1497,7 +1480,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{
 			StepUUID: "step-uuid-service",
 			Exited:   true,
 			Finished: 200,
@@ -1560,7 +1543,7 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
-		err := rpcInst.Update(ctx, "30", rpc.StepState{
+		err := rpcInst.Update(ctx, "30", 0, rpc.StepState{
 			StepUUID: "step-uuid-success",
 			Exited:   true,
 			Finished: 200,

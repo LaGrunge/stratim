@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { keys } from '../api/client';
 import type { PipelineEvent, PipelineSummary } from '../api/types';
 import { CLOSED, createLiveStream, type LiveDeps, type Source } from './stream';
@@ -145,6 +145,60 @@ describe('createLiveStream', () => {
     const p = qc.getQueryData<PipelineSummary>(keys.pipeline(7))!;
     expect(p.event_id).toBe(101);
     expect(p.workflows[0]!.steps[0]!.status).toBe('success');
+  });
+
+  it('a workflow that runs again takes the causes, logs and tests of its steps with it', () => {
+    for (const known of [true, false]) {
+      const { qc, live, sources, flush } = setup();
+      if (known) {
+        const other = workflow(2, [step(21, 'failure')], 'failure');
+        qc.setQueryData(keys.pipeline(7), summary([workflow(1, [step(11, 'failure')], 'running'), other]));
+      }
+      const of = (id: number) => [
+        keys.explain(id),
+        keys.logMeta(id),
+        keys.logPage(id, 0),
+        keys.logAround(id),
+        keys.tests(id, 'failed'),
+      ];
+      for (const k of [...of(11), ...of(21), keys.pipelineTests(7), keys.pipelineTests(8)]) qc.setQueryData(k, {});
+      live.start(100);
+      sources[0]!.send(event(101, 'workflow.requeued', { workflow_id: 1, status: 'pending', attempt: 2 }));
+      flush();
+      for (const k of [...of(11), keys.pipelineTests(7)]) expect(qc.getQueryData(k), k.join()).toBeUndefined();
+      for (const k of of(21)) expect(qc.getQueryData(k), k.join()).toEqual(known ? {} : undefined);
+      expect(qc.getQueryData(keys.pipelineTests(8))).toEqual({});
+    }
+  });
+
+  it('a log shown is read again once for a batch of its workflows, and not for a pipeline not known', async () => {
+    const { qc, live, sources, flush } = setup({ maxPending: 100 });
+    const steps = Array.from({ length: 20 }, (_, i) => workflow(i + 1, [step(100 + i, 'failure')], 'running'));
+    qc.setQueryData(keys.pipeline(7), summary(steps));
+    const reads = { log: 0, tests: 0 };
+    const watch = (queryKey: readonly unknown[], read: () => number) =>
+      new QueryObserver<number>(qc, { queryKey, queryFn: () => Promise.resolve(read()) }).subscribe(() => {});
+    const stop = [watch(keys.logPage(100, 0), () => ++reads.log), watch(keys.pipelineTests(7), () => ++reads.tests)];
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+    await settle();
+    expect(reads).toEqual({ log: 1, tests: 1 });
+    qc.setQueryData(keys.explain(100), {});
+    live.start(100);
+
+    const other = { ...event(101, 'workflow.requeued', { workflow_id: 90, status: 'pending' }), pipeline_id: 8 };
+    sources[0]!.send(other);
+    flush();
+    expect(qc.getQueryData(keys.logPage(100, 0))).toBe(1);
+    expect(qc.getQueryData(keys.explain(100)), 'kept unshown').toBeUndefined();
+    await settle();
+    expect(reads).toEqual({ log: 1, tests: 1 });
+
+    for (let i = 0; i < 20; i++)
+      sources[0]!.send(event(102 + i, 'workflow.requeued', { workflow_id: i + 1, status: 'pending' }));
+    flush();
+    await settle();
+    expect(reads).toEqual({ log: 2, tests: 2 });
+    stop.forEach((s) => s());
   });
 
   it('reads a summary again when an event names a step it does not have', () => {

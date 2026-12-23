@@ -84,3 +84,35 @@ type PullRequestReader interface {
 	// there is none. A token the forge limits is types.ErrRateLimited.
 	PullRequest(ctx context.Context, u *model.User, r *model.Repo, number int64) (*types.PullRequest, error)
 }
+
+// PullSnapshotter is a forge that tells the reviews of pull requests, and
+// whether they merge into their bases. Of the pull requests of a forge without
+// it only CI is told.
+//
+// Its calls may have a limit of their own, that Forge's do not count for: the
+// budget tells of that one, as does types.ErrRateLimited.
+type PullSnapshotter interface {
+	// PullSnapshots are the pull requests of the repo with the numbers. A
+	// failure to tell of one is in the answer. The error is of the calls: the
+	// token, its limit, the repo, no answer; what was told before it comes with
+	// it, those in none of the answer's fields were not asked for.
+	PullSnapshots(ctx context.Context, u *model.User, r *model.Repo, numbers []int64) (*types.PullSnapshots, types.CallBudget, error)
+	// PullMerges tells of each open pull request of the repo whether it
+	// merges, but for one the forge fails to tell that of. Asking has the forge
+	// compute what is unknown. The error is of the calls, too.
+	PullMerges(ctx context.Context, u *model.User, r *model.Repo) ([]types.PullMergeOf, types.CallBudget, error)
+}
+
+// HookUpdater is a forge whose webhooks have to ask for each event they are
+// to tell of.
+type HookUpdater interface {
+	// HookEvents names all those events, of any repo: another text once the
+	// server takes others.
+	HookEvents() string
+	// EnsureHookEvents has the webhook of the repo to link, the server's
+	// webhook URL as Activate took it, tell of all events the server takes,
+	// and changes nothing else of it: nothing at all if it does already.
+	// types.ErrHookNotFound when the repo has no such webhook,
+	// types.ErrHookForbidden when the user may not change it.
+	EnsureHookEvents(ctx context.Context, u *model.User, r *model.Repo, link string) (added []string, err error)
+}

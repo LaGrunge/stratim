@@ -69,9 +69,10 @@ func TestSilentAgentIsReaped(t *testing.T) {
 	cfg.AgentInactivityTimeout = time.Minute
 	h := newHarness(t, cfg, dockerAMD64)
 	agent := h.addConnectedAgent(t, "pool-e2e-agent-silent", dockerAMD64)
-	agent.LastContact = time.Now().Add(-2 * time.Minute).Unix()
+	agent.LastContact = time.Now().Add(-3 * time.Minute).Unix()
 	h.woodpecker.put(agent)
 
+	h.answeredForLong(t)
 	h.reconcile(t)
 
 	require.Empty(t, h.provider.deployed)
@@ -146,6 +147,9 @@ func TestCleanupRetainsInFlightWork(t *testing.T) {
 				h.woodpecker.put(agent)
 			}
 			h.woodpecker.queue.Running = []woodpecker.Task{runningOn(realWorkflowTask("busy", test.capability.Platform), agent.ID)}
+			if test.stale {
+				h.answeredForLong(t)
+			}
 			h.reconcile(t)
 			require.Contains(t, h.provider.deployed, agent.Name)
 			require.Contains(t, h.woodpecker.agents, agent.ID)

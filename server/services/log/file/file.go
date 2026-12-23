@@ -62,8 +62,13 @@ func NewLogStore(base string) (service_log.Service, error) {
 	return logStore{base: base, appends: new([appendLocks]sync.Mutex)}, nil
 }
 
-func (l logStore) filePath(id int64) string {
-	return filepath.Join(l.base, fmt.Sprintf("%d.json", id))
+// filePath is the file of the log of the attempt of the step; that of a first
+// one names no attempt.
+func (l logStore) filePath(step *model.Step) string {
+	if step.Attempt > 1 {
+		return filepath.Join(l.base, fmt.Sprintf("%d.%d.json", step.ID, step.Attempt))
+	}
+	return filepath.Join(l.base, fmt.Sprintf("%d.json", step.ID))
 }
 
 func (l logStore) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntry, error) {
@@ -156,7 +161,7 @@ func (l logStore) LogMeta(_ context.Context, step *model.Step) (service_log.Meta
 // open opens the step's log file and gives its size now; no file when the
 // step has none.
 func (l logStore) open(step *model.Step) (*os.File, int64, error) {
-	file, err := os.Open(l.filePath(step.ID))
+	file, err := os.Open(l.filePath(step))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, 0, nil
@@ -348,7 +353,7 @@ func scanWrittenLines(data []byte, atEOF bool) (int, []byte, error) {
 // the file is dropped, as the database refuses a line it has: a batch sent
 // again, or the output of a workflow run again from line 0, adds nothing.
 func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*model.LogEntry) error {
-	path := l.filePath(step.ID)
+	path := l.filePath(step)
 	lock := &l.appends[uint64(step.ID)%appendLocks]
 	lock.Lock()
 	defer lock.Unlock()
@@ -400,7 +405,7 @@ func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*m
 }
 
 func (l logStore) LogDelete(_ context.Context, step *model.Step) error {
-	err := os.Remove(l.filePath(step.ID))
+	err := os.Remove(l.filePath(step))
 	if os.IsNotExist(err) {
 		// a step that never wrote a log has nothing to delete
 		return nil

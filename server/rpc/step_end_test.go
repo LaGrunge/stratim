@@ -112,13 +112,13 @@ func TestUpdateStepEndAgain(t *testing.T) {
 			r := newTestRPC(t, s, nil)
 			ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 			state := rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true, ExitCode: 1}
-			err := r.Update(ctx, "30", state)
+			err := r.Update(ctx, "30", 0, state)
 			if c.first == nil {
 				require.NoError(t, err, "the agent does not report again")
 			} else {
 				require.ErrorIs(t, err, c.first)
 				first = false
-				require.NoError(t, r.Update(ctx, "30", state))
+				require.NoError(t, r.Update(ctx, "30", 0, state))
 				assert.Equal(t, model.StatusFailure, stored.State)
 			}
 			assert.InDelta(t, c.failures, testutil.ToFloat64(failures.WithLabelValues("test-workflow", defaultRepo().FullName, stored.Name, string(stored.Type))), 0)
@@ -147,8 +147,8 @@ func TestUpdateSkipAgain(t *testing.T) {
 	r := newTestRPC(t, s, nil)
 	ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 	state := rpc.StepState{StepUUID: "step-uuid-123", Skipped: true}
-	require.ErrorIs(t, r.Update(ctx, "30", state), mysql.ErrInvalidConn)
-	require.NoError(t, r.Update(ctx, "30", state))
+	require.ErrorIs(t, r.Update(ctx, "30", 0, state), mysql.ErrInvalidConn)
+	require.NoError(t, r.Update(ctx, "30", 0, state))
 	assert.Equal(t, model.StatusSkipped, stored.State)
 }
 
@@ -168,7 +168,7 @@ func TestUpdateStepEndAfterWorkflowEnd(t *testing.T) {
 	s.EXPECT().GetRepo(int64(10)).Return(defaultRepo(), nil)
 	r := newTestRPC(t, s, nil)
 	ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-	require.NoError(t, r.Update(ctx, "30", rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
+	require.NoError(t, r.Update(ctx, "30", 0, rpc.StepState{StepUUID: "step-uuid-123", Started: 100, Finished: 110, Exited: true}))
 }
 
 // The end of a pipeline was written, the answer of the store lost: the Done
@@ -190,5 +190,5 @@ func TestDoneAgainTellsTheEnd(t *testing.T) {
 	r := newTestRPC(t, s, nil)
 	r.scheduler = sched
 	ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
-	assert.ErrorIs(t, r.Done(ctx, "30", rpc.WorkflowState{Started: 100, Finished: 200}), ErrAgentIllegalWorkflowReRunStateChange)
+	assert.ErrorIs(t, r.Done(ctx, "30", 0, rpc.WorkflowState{Started: 100, Finished: 200}), ErrAgentIllegalWorkflowReRunStateChange)
 }

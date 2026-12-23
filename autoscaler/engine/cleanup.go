@@ -102,7 +102,9 @@ func (a *Autoscaler) cleanupStaleAgents(ctx context.Context) error {
 			}
 		}
 
-		if time.Since(time.Unix(lastContact, 0)) > timeout {
+		// one that did report is gone only if the server was there to report to
+		gone := agent.LastContact == 0 || a.silent(agent)
+		if gone && time.Since(time.Unix(lastContact, 0)) > timeout {
 			err := a.removeAgent(ctx, agent, "hasn't connected to the server for a while")
 			if err != nil {
 				return err

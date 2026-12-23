@@ -31,6 +31,7 @@ import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { PullDetails } from './PullDetails';
+import { BaseMark, Reviewers, ThreadsMark } from './ReviewMarks';
 
 /** Checks that fit in their column; the worst are first, the title tells the others. */
 const CHECKS_SHOWN = 7;
@@ -84,8 +85,11 @@ export const PullsRow = memo(function PullsRow({
             <div className="nm" title={it.author}>
               {it.author}
             </div>
-            <div className="ag" title={SORT_META[sort].column}>
-              {age}
+            <div className="un">
+              <span className="ag" title={SORT_META[sort].column}>
+                {age}
+              </span>
+              {!!p.reviewers?.length && <Reviewers of={p.reviewers} me={me} />}
             </div>
           </div>
         </div>
@@ -100,6 +104,7 @@ export const PullsRow = memo(function PullsRow({
               {title}
             </Link>
             {p.draft && <span className="df">draft</span>}
+            <ThreadsMark n={p.threads_open} />
           </div>
           <div className="s">
             <RepoName repo={p.repo} names={names} />
@@ -109,8 +114,9 @@ export const PullsRow = memo(function PullsRow({
         <div className="br">
           <div title={it.source}>{it.source}</div>
           {it.target && (
-            <div className="to" title={'into ' + it.target}>
-              → {it.target}
+            <div className="to">
+              <span title={'into ' + it.target}>→ {it.target}</span>
+              <BaseMark p={p} />
             </div>
           )}
         </div>

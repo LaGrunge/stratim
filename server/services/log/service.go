@@ -16,6 +16,7 @@ package log
 
 import (
 	"context"
+	"errors"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -141,4 +142,15 @@ func StreamFound(ctx context.Context, find func(context.Context, *model.Step) ([
 		}
 	}
 	return nil
+}
+
+// DeleteAll deletes the logs of all the attempts of the step.
+func DeleteAll(ctx context.Context, s Service, step *model.Step) error {
+	var errs error
+	for attempt := 1; attempt <= max(step.Attempt, 1); attempt++ {
+		past := *step
+		past.Attempt = attempt
+		errs = errors.Join(errs, s.LogDelete(ctx, &past))
+	}
+	return errs
 }

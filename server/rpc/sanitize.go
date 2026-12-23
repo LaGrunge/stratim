@@ -16,6 +16,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -25,67 +26,89 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 )
 
 const logStreamDelayAllowed = 5 * time.Minute
 
-func (s *RPC) checkAgentPermissionByWorkflow(_ context.Context, agent *model.Agent, strWorkflowID string, p *model.Pipeline, repo *model.Repo) error {
-	workflowID, err := strconv.ParseInt(strWorkflowID, 10, 64)
-	if err != nil {
-		return err
-	}
-
-	workflow, err := s.store.WorkflowLoad(workflowID)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find workflow with id %d", workflowID)
-		return err
-	}
-
-	if repo == nil && p == nil {
-		p, err = s.store.GetPipeline(workflow.PipelineID)
-		if err != nil {
-			log.Error().Err(err).Msgf("cannot find pipeline with id %d", workflow.PipelineID)
-			return err
-		}
-	}
-
-	if repo == nil {
-		repo, err = s.store.GetRepo(p.RepoID)
-		if err != nil {
-			log.Error().Err(err).Msgf("cannot find repo with id %d", p.RepoID)
-			return err
-		}
-	}
-
-	if !agent.CanAccessRepo(repo) {
-		log.Error().Err(ErrAgentIllegalRepo).Int64("agentID", agent.ID).Int64("repoId", repo.ID).Send()
-		return fmt.Errorf("%w: agentId=%d repoID=%d", ErrAgentIllegalRepo, agent.ID, repo.ID)
-	}
-
-	if workflow.AgentID != agent.ID {
-		log.Error().Err(ErrAgentIllegalWorkflowAgentID).Int64("agentID", agent.ID).Int64("workflowAgentId", workflow.AgentID).Send()
-		return fmt.Errorf("%w: agentId=%d workflowAgentId=%d", ErrAgentIllegalWorkflowAgentID, agent.ID, workflow.AgentID)
-	}
-
-	return nil
+// leased is what an agent's call about a workflow is checked against.
+type leased struct {
+	agent    *model.Agent
+	workflow *model.Workflow
+	pipeline *model.Pipeline
+	repo     *model.Repo
 }
 
-func (s *RPC) lockAgentToWorkflow(_ context.Context, agent *model.Agent, strWorkflowID string) error {
+// holder is who called, naming attempt.
+func (l *leased) holder(attempt int) queue.Holder {
+	return queue.Holder{AgentID: l.agent.ID, Attempt: attempt}
+}
+
+// lease gives what the agent's call about the attempt of the workflow is on,
+// if it is the agent's: rpc.ErrAttemptOver if that attempt is over, or was
+// never its own. An attempt of 0 is the one it holds, of an agent that names
+// none (see model.Workflow.NamesAttempt).
+//
+// It is the one check of all calls, also of those that follow the workflow's
+// end: whether the workflow ended is the caller's to check. What it tells may
+// be over as soon as it is told: a write that follows names the attempt too
+// (see store.Store.WorkflowFinish), a step's own as it was read before this
+// check.
+func (s *RPC) lease(ctx context.Context, strWorkflowID string, attempt int) (*leased, error) {
 	workflowID, err := strconv.ParseInt(strWorkflowID, 10, 64)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
 	workflow, err := s.store.WorkflowLoad(workflowID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot find workflow with id %d", workflowID)
-		return err
+		return nil, err
 	}
+	held, err := s.leaseOf(ctx, workflow, attempt)
+	if errors.Is(err, rpc.ErrAttemptOver) {
+		log.Warn().Err(err).Int64("workflow_id", workflowID).Msg("refused a call of an agent about a workflow")
+	}
+	return held, err
+}
 
-	workflow.AgentID = agent.ID
-	// kept with it: the agent may be gone when it ended
-	workflow.Platform = agent.Platform
-	return s.store.WorkflowUpdate(workflow)
+// leaseOf is lease of a workflow just read, a refusal not logged: an agent that
+// comes back sends all it logged since.
+func (s *RPC) leaseOf(ctx context.Context, workflow *model.Workflow, attempt int) (*leased, error) {
+	agent, err := s.getAgentFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.store.GetPipeline(workflow.PipelineID)
+	if err != nil {
+		log.Error().Err(err).Msgf("cannot find pipeline with id %d", workflow.PipelineID)
+		return nil, err
+	}
+	repo, err := s.store.GetRepo(p.RepoID)
+	if err != nil {
+		log.Error().Err(err).Msgf("cannot find repo with id %d", p.RepoID)
+		return nil, err
+	}
+	if !agent.CanAccessRepo(repo) {
+		log.Error().Err(ErrAgentIllegalRepo).Int64("agentID", agent.ID).Int64("repoId", repo.ID).Send()
+		return nil, fmt.Errorf("%w: agentId=%d repoID=%d", ErrAgentIllegalRepo, agent.ID, repo.ID)
+	}
+	if err := checkHolder(workflow, queue.Holder{AgentID: agent.ID, Attempt: attempt}); err != nil {
+		return nil, err
+	}
+	return &leased{agent: agent, workflow: workflow, pipeline: p, repo: repo}, nil
+}
+
+// checkHolder checks that the attempt of the workflow, as stored, is the
+// holder's.
+func checkHolder(workflow *model.Workflow, holder queue.Holder) error {
+	switch {
+	case workflow.AgentID != holder.AgentID:
+		return fmt.Errorf("%w: %w: agentId=%d workflowAgentId=%d", rpc.ErrAttemptOver, ErrAgentIllegalWorkflowAgentID,
+			holder.AgentID, workflow.AgentID)
+	case !holder.Named(workflow.Attempt, workflow.NamesAttempt):
+		return fmt.Errorf("%w: attempt=%d workflowAttempt=%d", rpc.ErrAttemptOver, holder.Attempt, workflow.Attempt)
+	}
+	return nil
 }
 
 // isActiveState returns true for states where work is in progress or not yet started.

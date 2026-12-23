@@ -143,9 +143,9 @@ func TestDeleteStepLogs(t *testing.T) {
 	}
 
 	t.Run("deletes through the log store", func(t *testing.T) {
-		step := &model.Step{ID: 3, State: model.StatusSuccess}
+		step := &model.Step{ID: 3, State: model.StatusSuccess, Attempt: 1}
 		mockLogStore := setLogStore(t)
-		mockLogStore.On("LogDelete", mock.Anything, step).Return(nil)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(step)).Return(nil)
 
 		// the store must not be used to delete logs, the configured log store may not be the database
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -158,9 +158,9 @@ func TestDeleteStepLogs(t *testing.T) {
 	})
 
 	t.Run("returns the log store error", func(t *testing.T) {
-		step := &model.Step{ID: 3, State: model.StatusFailure}
+		step := &model.Step{ID: 3, State: model.StatusFailure, Attempt: 1}
 		mockLogStore := setLogStore(t)
-		mockLogStore.On("LogDelete", mock.Anything, step).Return(assert.AnError)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(step)).Return(assert.AnError)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Set("store", store_mocks.NewMockStore(t))
@@ -188,7 +188,7 @@ func TestDeleteStepLogs(t *testing.T) {
 func TestDeletePipeline(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	steps := []*model.Step{{ID: 3, PipelineID: fakePipeline.ID}, {ID: 4, PipelineID: fakePipeline.ID}}
+	steps := []*model.Step{{ID: 3, PipelineID: fakePipeline.ID, Attempt: 1}, {ID: 4, PipelineID: fakePipeline.ID, Attempt: 1}}
 
 	setLogStore := func(t *testing.T) *log_mocks.MockService {
 		mockLogStore := log_mocks.NewMockService(t)
@@ -207,8 +207,8 @@ func TestDeletePipeline(t *testing.T) {
 
 		// the logs may live outside the database, so they are deleted through the log store
 		mockLogStore := setLogStore(t)
-		mockLogStore.On("LogDelete", mock.Anything, steps[0]).Return(nil)
-		mockLogStore.On("LogDelete", mock.Anything, steps[1]).Return(nil)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[0])).Return(nil)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[1])).Return(nil)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Set("store", mockStore)
@@ -225,8 +225,8 @@ func TestDeletePipeline(t *testing.T) {
 		mockStore.On("StepList", fakePipeline.ID).Return(steps, nil)
 
 		mockLogStore := setLogStore(t)
-		mockLogStore.On("LogDelete", mock.Anything, steps[0]).Return(assert.AnError)
-		mockLogStore.On("LogDelete", mock.Anything, steps[1]).Return(nil)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[0])).Return(assert.AnError)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[1])).Return(nil)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Set("store", mockStore)
@@ -742,15 +742,15 @@ func TestDeletePipelineLogs(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	pipeline := &model.Pipeline{ID: 2, Status: model.StatusFailure}
-	steps := []*model.Step{{ID: 3, PipelineID: 2}, {ID: 4, PipelineID: 2}}
+	steps := []*model.Step{{ID: 3, PipelineID: 2, Attempt: 1}, {ID: 4, PipelineID: 2, Attempt: 1}}
 
 	run := func(t *testing.T, firstErr, secondErr error) int {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.On("StepList", pipeline.ID).Return(steps, nil)
 
 		mockLogStore := log_mocks.NewMockService(t)
-		mockLogStore.On("LogDelete", mock.Anything, steps[0]).Return(firstErr)
-		mockLogStore.On("LogDelete", mock.Anything, steps[1]).Return(secondErr)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[0])).Return(firstErr)
+		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[1])).Return(secondErr)
 		originalLogStore := server.Config.Services.LogStore
 		server.Config.Services.LogStore = mockLogStore
 		t.Cleanup(func() {
@@ -901,4 +901,9 @@ func TestRestartEnvs(t *testing.T) {
 
 	assert.Equal(t, map[string]string{"FOO": "bar"}, restartEnvs(c),
 		"the options of the restart endpoints never become pipeline variables")
+}
+
+// atAttempt matches the step at its attempt.
+func atAttempt(step *model.Step) any {
+	return mock.MatchedBy(func(s *model.Step) bool { return s.ID == step.ID && s.Attempt == step.Attempt })
 }

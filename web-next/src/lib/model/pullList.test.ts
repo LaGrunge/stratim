@@ -238,22 +238,26 @@ describe('the URL', () => {
 
 describe('a list that is not whole', () => {
   it('tells its repositories by why, an unknown code as not listed', () => {
-    const errors = ['warming', 'stale', 'forge_unavailable', 'new_code', 'inactive'].map((code, i) => ({
-      repo: 'o/' + i,
-      code,
-    }));
+    const errors = ['warming', 'stale', 'forge_unavailable', 'new_code', 'inactive', 'reviews_stale'].map(
+      (code, i) => ({
+        repo: 'o/' + i,
+        code,
+      }),
+    );
     expect(listTroubles({ errors })).toEqual({
       warming: ['o/0'],
       stale: ['o/1'],
+      reviews_stale: ['o/5'],
       inactive: ['o/4'],
       down: ['o/2', 'o/3'],
     });
-    expect(listTroubles(undefined)).toEqual({ warming: [], stale: [], inactive: [], down: [] });
+    expect(listTroubles(undefined)).toEqual({ warming: [], stale: [], reviews_stale: [], inactive: [], down: [] });
   });
 
   it('is whole when only read a while ago', () => {
     expect(isWhole({})).toBe(true);
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'stale' }] })).toBe(true);
+    expect(isWhole({ errors: [{ repo: 'o/r', code: 'reviews_stale' }] })).toBe(true);
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'warming' }] })).toBe(false);
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'forge_unavailable' }] })).toBe(false);
     expect(isWhole({ errors: [{ repo: 'o/r', code: 'inactive' }] })).toBe(false);

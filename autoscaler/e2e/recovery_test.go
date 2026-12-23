@@ -222,6 +222,9 @@ func TestFailedTeardownCanBeRetried(t *testing.T) {
 				agent.NoSchedule = true
 			}
 			h.woodpecker.put(agent)
+			if test.stale {
+				h.answeredForLong(t)
+			}
 			failure := errors.New("teardown failed")
 			*test.fault(h) = failure
 

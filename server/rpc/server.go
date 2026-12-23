@@ -17,6 +17,7 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -44,18 +45,19 @@ type WoodpeckerServer struct {
 func NewWoodpeckerServer(scheduler scheduler.Scheduler, logger logging.Log, store store.Store, end pipeline.WorkflowEnd,
 	stepJobs StepJobs, kept *outputs.Service,
 ) proto.WoodpeckerServer {
-	peer := RPC{
+	s := &WoodpeckerServer{peer: RPC{
 		store:     store,
 		scheduler: scheduler,
 		logger:    logger,
 		end:       end,
 		stepJobs:  stepJobs,
 		outputs:   kept,
-	}
+	}}
 	if scheduler != nil {
-		scheduler.SetCanceledExpiredHandler(peer.settleCanceledWorkflow)
+		scheduler.SetCanceledExpiredHandler(s.peer.settleWorkflow)
+		scheduler.SetAttemptEndedHandler(s.peer.attemptEnded)
 	}
-	return &WoodpeckerServer{peer: peer}
+	return s
 }
 
 // finalizeDeadline is when the finalizers' time ends that lasts leftMs
@@ -75,7 +77,8 @@ func (s *WoodpeckerServer) Version(_ context.Context, _ *proto.Empty) (*proto.Ve
 // Next blocks until it provides the next workflow to execute from the queue.
 func (s *WoodpeckerServer) Next(c context.Context, req *proto.NextRequest) (*proto.NextResponse, error) {
 	filter := rpc.Filter{
-		Labels: req.GetFilter().GetLabels(),
+		Labels:   req.GetFilter().GetLabels(),
+		Attempts: req.GetAttempts(),
 	}
 
 	res := new(proto.NextResponse)
@@ -87,6 +90,7 @@ func (s *WoodpeckerServer) Next(c context.Context, req *proto.NextRequest) (*pro
 	res.Workflow = new(proto.Workflow)
 	res.Workflow.Id = pipeline.ID
 	res.Workflow.Timeout = pipeline.Timeout
+	res.Workflow.Attempt = int32(pipeline.Attempt)
 	res.Workflow.Payload, err = json.Marshal(pipeline.Config)
 
 	return res, err
@@ -100,7 +104,7 @@ func (s *WoodpeckerServer) Init(c context.Context, req *proto.InitRequest) (*pro
 		Error:    req.GetState().GetError(),
 	}
 	res := new(proto.Empty)
-	err := s.peer.Init(c, req.GetId(), state)
+	err := s.peer.Init(c, req.GetId(), int(req.GetAttempt()), state)
 	return res, err
 }
 
@@ -120,7 +124,7 @@ func (s *WoodpeckerServer) Update(c context.Context, req *proto.UpdateRequest) (
 		BuiltCommit: req.GetState().GetBuiltCommit(),
 	}
 	res := new(proto.Empty)
-	err := s.peer.Update(c, req.GetId(), state)
+	err := s.peer.Update(c, req.GetId(), int(req.GetAttempt()), state)
 	return res, err
 }
 
@@ -134,7 +138,7 @@ func (s *WoodpeckerServer) Done(c context.Context, req *proto.DoneRequest) (*pro
 		TimedOut: req.GetState().GetTimedOut(),
 	}
 	res := new(proto.Empty)
-	err := s.peer.Done(c, req.GetId(), state)
+	err := s.peer.Done(c, req.GetId(), int(req.GetAttempt()), state)
 	return res, err
 }
 
@@ -148,7 +152,7 @@ func (s *WoodpeckerServer) Wait(c context.Context, req *proto.WaitRequest) (*pro
 		// one never asks
 		wait = s.peer.WaitKilled
 	}
-	canceled, err := wait(c, req.GetId())
+	canceled, err := wait(c, req.GetId(), int(req.GetAttempt()))
 	res.Canceled = canceled
 	return res, err
 }
@@ -159,15 +163,22 @@ func (s *WoodpeckerServer) Extend(c context.Context, req *proto.ExtendRequest) (
 	if req.FinalizeLeftMs != nil {
 		// an agent of this release whose finalizers run; an older one never
 		// tells. How long they last, counted from the server's clock.
-		return res, s.peer.ExtendFinalizing(c, req.GetId(), finalizeDeadline(req.GetFinalizeLeftMs(), time.Now()))
+		return res, s.peer.ExtendFinalizing(c, req.GetId(), int(req.GetAttempt()), finalizeDeadline(req.GetFinalizeLeftMs(), time.Now()))
 	}
-	err := s.peer.Extend(c, req.GetId())
+	err := s.peer.Extend(c, req.GetId(), int(req.GetAttempt()))
 	return res, err
 }
 
 func (s *WoodpeckerServer) Log(c context.Context, req *proto.LogRequest) (*proto.Empty, error) {
 	err := writeLogBatch(req, time.Now(), func(stepUUID string, entries []*rpc.LogEntry) error {
-		if err := s.peer.Log(c, stepUUID, entries); err != nil {
+		err := s.peer.Log(c, stepUUID, entries[0].Attempt, entries)
+		if errors.Is(err, rpc.ErrAttemptOver) {
+			// dropped: refused, the agent would take the lines of the other
+			// workflows in the batch for lost too
+			log.Debug().Err(err).Msg("dropped the log entries of an attempt that is over")
+			return nil
+		}
+		if err != nil {
 			log.Error().Err(err).Msg("could not write log entries")
 			return err
 		}
@@ -177,7 +188,7 @@ func (s *WoodpeckerServer) Log(c context.Context, req *proto.LogRequest) (*proto
 }
 
 // writeLogBatch writes the entries of req, received then, with write, step
-// by step, in order: all of them, returning the first error. The agent sends
+// by step (and attempt), in order: all of them, returning the first error. The agent sends
 // the whole batch again on an error: the lines written already are dropped
 // then.
 //
@@ -206,8 +217,9 @@ func writeLogBatch(req *proto.LogRequest, received time.Time, write func(stepUUI
 			StepUUID: reqEntry.GetStepUuid(),
 			Type:     int(reqEntry.GetType()),
 			Taken:    takenOnServer(reqEntry.GetTaken(), req.GetSent(), received),
+			Attempt:  int(reqEntry.GetAttempt()),
 		}
-		if entry.StepUUID != stepUUID {
+		if entry.StepUUID != stepUUID || len(entries) > 0 && entries[0].Attempt != entry.Attempt {
 			flush()
 			stepUUID = entry.StepUUID
 			entries = nil

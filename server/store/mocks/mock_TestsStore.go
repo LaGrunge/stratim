@@ -172,20 +172,29 @@ func (_c *MockTestsStore_StepTestsOfStep_Call) RunAndReturn(run func(stepID int6
 }
 
 // StepTestsSave provides a mock function for the type MockTestsStore
-func (_mock *MockTestsStore) StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error {
-	ret := _mock.Called(ctx, stepID, tests, results)
+func (_mock *MockTestsStore) StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (bool, error) {
+	ret := _mock.Called(ctx, stepID, attempt, tests, results)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StepTestsSave")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, []*model.StepTests, []*model.TestResult) error); ok {
-		r0 = returnFunc(ctx, stepID, tests, results)
-	} else {
-		r0 = ret.Error(0)
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int, []*model.StepTests, []*model.TestResult) (bool, error)); ok {
+		return returnFunc(ctx, stepID, attempt, tests, results)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int, []*model.StepTests, []*model.TestResult) bool); ok {
+		r0 = returnFunc(ctx, stepID, attempt, tests, results)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int, []*model.StepTests, []*model.TestResult) error); ok {
+		r1 = returnFunc(ctx, stepID, attempt, tests, results)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockTestsStore_StepTestsSave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepTestsSave'
@@ -196,13 +205,14 @@ type MockTestsStore_StepTestsSave_Call struct {
 // StepTestsSave is a helper method to define mock.On call
 //   - ctx context.Context
 //   - stepID int64
+//   - attempt int
 //   - tests []*model.StepTests
 //   - results []*model.TestResult
-func (_e *MockTestsStore_Expecter) StepTestsSave(ctx any, stepID any, tests any, results any) *MockTestsStore_StepTestsSave_Call {
-	return &MockTestsStore_StepTestsSave_Call{Call: _e.mock.On("StepTestsSave", ctx, stepID, tests, results)}
+func (_e *MockTestsStore_Expecter) StepTestsSave(ctx any, stepID any, attempt any, tests any, results any) *MockTestsStore_StepTestsSave_Call {
+	return &MockTestsStore_StepTestsSave_Call{Call: _e.mock.On("StepTestsSave", ctx, stepID, attempt, tests, results)}
 }
 
-func (_c *MockTestsStore_StepTestsSave_Call) Run(run func(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult)) *MockTestsStore_StepTestsSave_Call {
+func (_c *MockTestsStore_StepTestsSave_Call) Run(run func(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult)) *MockTestsStore_StepTestsSave_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -212,30 +222,35 @@ func (_c *MockTestsStore_StepTestsSave_Call) Run(run func(ctx context.Context, s
 		if args[1] != nil {
 			arg1 = args[1].(int64)
 		}
-		var arg2 []*model.StepTests
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].([]*model.StepTests)
+			arg2 = args[2].(int)
 		}
-		var arg3 []*model.TestResult
+		var arg3 []*model.StepTests
 		if args[3] != nil {
-			arg3 = args[3].([]*model.TestResult)
+			arg3 = args[3].([]*model.StepTests)
+		}
+		var arg4 []*model.TestResult
+		if args[4] != nil {
+			arg4 = args[4].([]*model.TestResult)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *MockTestsStore_StepTestsSave_Call) Return(err error) *MockTestsStore_StepTestsSave_Call {
-	_c.Call.Return(err)
+func (_c *MockTestsStore_StepTestsSave_Call) Return(saved bool, err error) *MockTestsStore_StepTestsSave_Call {
+	_c.Call.Return(saved, err)
 	return _c
 }
 
-func (_c *MockTestsStore_StepTestsSave_Call) RunAndReturn(run func(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error) *MockTestsStore_StepTestsSave_Call {
+func (_c *MockTestsStore_StepTestsSave_Call) RunAndReturn(run func(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (bool, error)) *MockTestsStore_StepTestsSave_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -96,7 +96,7 @@ func deletedLogs(t *testing.T, s *storage, steps []*model.Step) []bool {
 // Deleting a log clears the lines kept from it, those of a step or of all of
 // its pipeline, and none comes back by a cause that was being found then.
 func TestDeletedLogKeepsNoLines(t *testing.T) {
-	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.LogEntry), new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.StepTests), new(model.TestResult), new(model.StepOutput))[0]
+	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.LogEntry), new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput))[0]
 	gin.SetMode(gin.TestMode)
 	original := server.Config.Services.LogStore
 	t.Cleanup(func() { server.Config.Services.LogStore = original })
@@ -169,10 +169,10 @@ func TestStepLogForgetConcurrent(t *testing.T) {
 	}
 	for id := int64(1); id <= count; id++ {
 		if id%2 == 0 { // one it had already
-			require.NoError(t, servers[1].StepCauseSave(t.Context(), cause(id)))
+			require.NoError(t, errOf(servers[1].StepCauseSave(t.Context(), 1, cause(id))))
 		}
 		var wg sync.WaitGroup
-		wg.Go(func() { assert.NoError(t, servers[1].StepCauseSave(t.Context(), cause(id))) })
+		wg.Go(func() { assert.NoError(t, errOf(servers[1].StepCauseSave(t.Context(), 1, cause(id)))) })
 		wg.Go(func() { assert.NoError(t, servers[0].StepLogForget(t.Context(), id)) })
 		wg.Wait()
 	}
@@ -190,7 +190,7 @@ func TestStepLogForgetConcurrent(t *testing.T) {
 
 	require.NoError(t, servers[0].StepUpdate(&model.Step{ID: 1, PipelineID: 1, PPID: 1, PID: 1, UUID: "1", State: model.StatusFailure}))
 	given := cause(1)
-	require.NoError(t, servers[1].StepCauseSave(t.Context(), given))
+	require.NoError(t, errOf(servers[1].StepCauseSave(t.Context(), 1, given)))
 	assert.Zero(t, left())
 	assert.Len(t, given.Excerpt, 1, "what is told of it is not changed")
 }

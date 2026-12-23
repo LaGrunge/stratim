@@ -49,8 +49,12 @@ const (
 	actionUnlabeled        = "unlabeled"
 	actionUnlocked         = "unlocked"
 
-	// The event of the webhooks of a pull request.
-	hookPull = "pull_request"
+	// The events of the webhooks of a pull request, and of what is said of it.
+	hookPull          = "pull_request"
+	hookReview        = "pull_request_review"
+	hookReviewComment = "pull_request_review_comment"
+	hookReviewThread  = "pull_request_review_thread"
+	hookIssueComment  = "issue_comment"
 
 	labelCleared = "label_cleared"
 	labelUpdated = "label_updated"
@@ -101,14 +105,20 @@ func parseHookPayload(webhookType string, raw []byte, merge bool) (_ *github.Pul
 		repo, pipeline := parseReleaseHook(hook)
 		return nil, repo, pipeline, "", "", nil
 	default:
-		return nil, nil, nil, "", "", &types.ErrIgnoreEvent{Event: github.Stringify(hook)}
+		return nil, nil, nil, "", "", &types.ErrIgnoreEvent{Event: webhookType}
 	}
 }
 
 // PullRequestHook is what a webhook tells of a pull request, whatever happened
-// to it (forge.PullRequestHooker).
+// to it (forge.PullRequestHooker): one of a review, of a thread or of a comment
+// only which one it is of.
 func (c *client) PullRequestHook(r *http.Request) (*types.PullRequestHook, error) {
-	if github.WebHookType(r) != hookPull {
+	event := github.WebHookType(r)
+	switch event {
+	case hookPull:
+	case hookReview, hookReviewComment, hookReviewThread, hookIssueComment:
+		return reviewHook(r, event)
+	default:
 		return nil, nil
 	}
 	raw, err := hookPayload(r)
@@ -124,6 +134,37 @@ func (c *client) PullRequestHook(r *http.Request) (*types.PullRequestHook, error
 		return nil, fmt.Errorf("a webhook of a pull request without one: %T", payload)
 	}
 	return &types.PullRequestHook{Number: int64(hook.GetPullRequest().GetNumber()), Pull: toPullRequest(hook.GetPullRequest())}, nil
+}
+
+// reviewHook is the pull request a webhook of the event, one of what is said
+// of it, is of; nil for a comment of an issue.
+func reviewHook(r *http.Request, event string) (*types.PullRequestHook, error) {
+	raw, err := hookPayload(r)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := github.ParseWebHook(event, raw)
+	if err != nil {
+		return nil, err
+	}
+	number := 0
+	switch hook := payload.(type) {
+	case *github.PullRequestReviewEvent:
+		number = hook.GetPullRequest().GetNumber()
+	case *github.PullRequestReviewCommentEvent:
+		number = hook.GetPullRequest().GetNumber()
+	case *github.PullRequestReviewThreadEvent:
+		number = hook.GetPullRequest().GetNumber()
+	case *github.IssueCommentEvent:
+		if !hook.GetIssue().IsPullRequest() {
+			return nil, nil
+		}
+		number = hook.GetIssue().GetNumber()
+	}
+	if number == 0 {
+		return nil, fmt.Errorf("a webhook of a review without a pull request: %T", payload)
+	}
+	return &types.PullRequestHook{Number: int64(number)}, nil
 }
 
 // parsePushHook parses a push hook and returns the Repo and Pipeline details.

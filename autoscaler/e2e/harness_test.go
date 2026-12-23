@@ -83,6 +83,14 @@ func (h *harness) reconcile(t *testing.T) {
 	require.NoError(t, h.autoscaler.Reconcile(t.Context()))
 }
 
+// answeredForLong has the server answer for longer than an agent may be silent.
+func (h *harness) answeredForLong(t *testing.T) {
+	t.Helper()
+	h.autoscaler.SetClock(func() time.Time { return time.Now().Add(-3 * time.Minute) })
+	h.reconcile(t)
+	h.autoscaler.SetClock(time.Now)
+}
+
 // connectAgents simulates every freshly deployed agent registering with the
 // server and reporting the capability it was deployed for.
 func (h *harness) connectAgents(t *testing.T) {

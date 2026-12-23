@@ -16,12 +16,15 @@ package rpc
 
 import (
 	"context"
+	"errors"
 
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
 )
 
@@ -29,17 +32,25 @@ import (
 // while: it tries the same call again.
 const errStoreUnavailable = "the store is unavailable for now, try again"
 
-// unavailableOnTransientStoreError answers codes.Unavailable for a call
+// answerStoreErrors answers codes.Unavailable for a call
 // that failed on the store being unavailable for a while (see
 // transient.Is), which agents try again until it succeeds;
 // any other error would reach them as codes.Unknown, which they give up on,
-// losing the step's or the workflow's end it reported.
-func unavailableOnTransientStoreError(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+// losing the step's or the workflow's end it reported. A call about an
+// attempt that is over is answered so that the agent knows it (see
+// proto.IsAttemptOver).
+func answerStoreErrors(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	resp, err := handler(ctx, req)
-	if err == nil || !transient.Is(err) {
+	if err == nil {
 		return resp, err
 	}
 	if _, isStatus := status.FromError(err); isStatus {
+		return resp, err
+	}
+	if errors.Is(err, rpc.ErrAttemptOver) {
+		return nil, proto.AttemptOverStatus(err.Error())
+	}
+	if !transient.Is(err) {
 		return resp, err
 	}
 	log.Warn().Err(err).Str("method", info.FullMethod).Msg("store unavailable: the agent tries again")

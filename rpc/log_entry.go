@@ -38,6 +38,8 @@ type LogEntry struct {
 	// Taken is when the agent took the line, in unix milliseconds; 0 if not
 	// known.
 	Taken int64 `json:"taken,omitempty"`
+	// Attempt is that of the workflow the step runs in.
+	Attempt int `json:"attempt,omitempty"`
 }
 
 func (l *LogEntry) String() string {

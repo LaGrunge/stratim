@@ -28,7 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 )
 
-func (r *Runner) createLogger(_logger zerolog.Logger, workflow *rpc.Workflow) logging.Logger {
+func (r *Runner) createLogger(_logger zerolog.Logger, workflow *rpc.Workflow, run attemptRun) logging.Logger {
 	return func(step *backend_types.Step, rc io.ReadCloser) error {
 		defer rc.Close()
 
@@ -43,7 +43,7 @@ func (r *Runner) createLogger(_logger zerolog.Logger, workflow *rpc.Workflow) lo
 
 		logger.Debug().Msg("log stream opened")
 
-		logStream := shared.NewSecretsReplaceWriter(log.NewLineWriter(r.client, step.UUID), secrets)
+		logStream := shared.NewSecretsReplaceWriter(log.NewLineWriter(r.client, run.stepUUID(step), workflow.Attempt), secrets)
 		if err := pipeline_utils.CopyLineByLine(logStream, rc, pipeline.MaxLogLineLength); err != nil {
 			logger.Error().Err(err).Msg("copy limited logStream part")
 		}

@@ -106,6 +106,27 @@ func (t *InfoT) String() string {
 	return sb.String()
 }
 
+// Holder is who runs a task: its agent, and the attempt it runs, 0 for an
+// agent that does not name one. An agent that names none holds a workflow
+// once (see model.Task.MayRun), so who it is tells the attempt.
+type Holder struct {
+	AgentID int64
+	Attempt int
+}
+
+// holds tells that the task was given to the holder, and is not given to
+// another since.
+// Named tells that it names the attempt, of an agent that names its attempts
+// or not: 0 is only of one that does not, and holds a workflow once.
+func (h Holder) Named(attempt int, namesAttempt bool) bool {
+	return h.Attempt == attempt || h.Attempt == 0 && !namesAttempt
+}
+
+// holds tells that the task is given to it.
+func (h Holder) holds(task *model.Task) bool {
+	return task.AgentID == h.AgentID && h.Named(task.Attempt, task.NamesAttempt)
+}
+
 // Queue defines a task queue for scheduling tasks among
 // a pool of workers.
 type Queue interface {
@@ -115,16 +136,20 @@ type Queue interface {
 	// Poll retrieves and removes a task head of this queue. The filter is
 	// applied to each candidate: returning false skips the task, the int is a
 	// match score (higher is better). The named scheduler.FilterFn wraps this
-	// signature for callers.
-	Poll(c context.Context, agentID int64, f func(*model.Task) (bool, int)) (*model.Task, error)
+	// signature for callers. namesAttempt tells that the agent names the
+	// attempt in what it reports (see model.Workflow.NamesAttempt). A task not
+	// to run (see model.Task.ShouldRun) is given to no agent: the caller ends
+	// it, and if it does not, it is given again once its lease expired.
+	Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error)
 
-	// Extend extends the deadline for a task.
-	Extend(c context.Context, agentID int64, workflowID string) error
+	// Extend extends the deadline for a task its holder runs still:
+	// ErrAgentMissMatch if it does not.
+	Extend(c context.Context, holder Holder, workflowID string) error
 
 	// ExtendFinalizing extends the deadline for a task, its agent telling
 	// when its finalizers' time ends: a canceled task is held until then,
 	// and a grace, within a bound.
-	ExtendFinalizing(c context.Context, agentID int64, workflowID string, finalizeDeadline time.Time) error
+	ExtendFinalizing(c context.Context, holder Holder, workflowID string, finalizeDeadline time.Time) error
 
 	// Done signals the task is complete.
 	Done(c context.Context, id string, exitStatus model.StatusValue) error
@@ -157,18 +182,23 @@ type Queue interface {
 	// canceled. For a task the queue does not have, as after a server
 	// restart, it waits until c ends: the server checks the workflow's stored
 	// state meanwhile (see rpc.RPC.WaitKilled).
-	WaitKilled(c context.Context, id string) error
+	WaitKilled(c context.Context, holder Holder, id string) error
 
 	// SetCanceledExpiredHandler sets what settles a running task whose
 	// lease expired before its Done or Error that is not run again: one
-	// canceled, or one adopted without its config (see WithTaskStore). Its
-	// agent is gone.
+	// canceled, one adopted without its config (see WithTaskStore), or one
+	// that lost its agents too often (see model.Task.RunsAgain). Its agent is gone.
 	SetCanceledExpiredHandler(handler func(task *model.Task))
 
 	// Wait waits until the task is complete.
 	// Also signals via error ErrCancel if workflow got canceled, and
-	// ErrNotFound for a task it does not hold running.
-	Wait(c context.Context, id string) error
+	// ErrNotFound for a task it does not hold running, by its holder.
+	Wait(c context.Context, holder Holder, id string) error
+
+	// SetAttemptEndedHandler sets what follows the end of an attempt of a
+	// workflow whose agent is gone and that runs again: given its task and as it is stored
+	// then: called before it may be given to another agent.
+	SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow))
 
 	// Info returns internal queue information.
 	Info(c context.Context) InfoT

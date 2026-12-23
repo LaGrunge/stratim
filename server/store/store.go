@@ -193,9 +193,6 @@ type Store interface {
 	// TaskSetQueued sets when the stored task of id was queued, if it was
 	// not set yet (0).
 	TaskSetQueued(id string, queued int64) error
-	// TaskSetAgent sets the agent the stored task of id is handed out to, 0
-	// for none: types.ErrRecordNotExist if it is not stored.
-	TaskSetAgent(id string, agentID int64) error
 
 	// ServerConfig
 	ServerConfigGet(string) (string, error)
@@ -272,13 +269,30 @@ type Store interface {
 	// tells that the step had not ended before. A workflow that has another
 	// commit already, or whose step ended before without one, has run again,
 	// its steps maybe on both: it gets model.BuiltCommitUnknown, which stays.
-	// The same commit told again changes nothing.
-	WorkflowBuiltCommit(id int64, commit string, first bool) error
+	// The same commit told again changes nothing, nor does one of an attempt
+	// that is over.
+	WorkflowBuiltCommit(id int64, attempt int, commit string, first bool) error
 	// The conditional writes below write only the columns they name, and
 	// only if the row still is in the state they name; each reports whether
 	// it did. Of two writes at once one wins; an object read before never
-	// overwrites what another write wrote meanwhile.
+	// overwrites what another write wrote meanwhile. Those of a workflow or a
+	// step write only the attempt it was read at too.
 	//
+	// WorkflowHandOut gives the attempt of a workflow to the agent, its task
+	// too, in one transaction, if no agent has it and the workflow did not end:
+	// it reports whether it did, types.ErrRecordNotExist if its task is not
+	// stored. An attempt has one agent. namesAttempt tells that the agent names
+	// the attempt in what it reports.
+	WorkflowHandOut(workflowID int64, attempt int, agentID int64, namesAttempt bool) (bool, error)
+	// WorkflowAttemptEnd ends the attempt of a workflow that is to run again,
+	// in one transaction: it is kept as a WorkflowAttempt, and the workflow, its
+	// steps and its task are at the next attempt, as before they ran, held by
+	// no agent. It gives the workflow with its steps as they are stored then:
+	// one ended meanwhile, or at the next attempt already, is left as it is.
+	WorkflowAttemptEnd(workflowID int64, attempt int, reason model.AttemptEnd) (*model.Workflow, error)
+	// WorkflowAttempts lists the attempts that ended, and ran again, of the
+	// workflows of the pipeline, by workflow and attempt.
+	WorkflowAttempts(pipelineID int64) ([]*model.WorkflowAttempt, error)
 	// WorkflowFinish writes a workflow's end (state, finished, error) if it
 	// still is pending or running.
 	WorkflowFinish(*model.Workflow) (bool, error)
@@ -392,8 +406,9 @@ type Store interface {
 	// StepCause
 	// StepCauseSave keeps the cause of a failed step, replacing the one it
 	// had; nothing for a step that is gone, and no excerpt for one whose log
-	// was deleted.
-	StepCauseSave(context.Context, *model.StepCause) error
+	// was deleted. It is found for an attempt of the step: false, and nothing
+	// kept, if the step runs again since.
+	StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, err error)
 	// StepLogForget clears the lines kept from the log of a step that is
 	// deleted, and has none kept later; the rest of its cause stays.
 	StepLogForget(ctx context.Context, stepID int64) error
@@ -482,10 +497,17 @@ type PullStore interface {
 	// for what follows from it, also when nothing else changed: it tells whether
 	// it changed the row, and is held to the same.
 	PullApply(repo *model.Repo, number, read int64, change, settle func(*model.Pull) bool) (was, is *model.Pull, err error)
-	// PullsBasePushed takes a push to the branch: of the open pull requests of
-	// the repo into it, whether they merge is unknown then. It counts those of
-	// which it was known.
-	PullsBasePushed(repo *model.Repo, branch string) (int64, error)
+	// PullApplyReview is PullApply of a read of the review of a pull request,
+	// which stores its threads too: those change gives in place of those kept,
+	// which stay when it gives nil.
+	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull) bool) (was, is *model.Pull, err error)
+	// PullThreads gives the threads kept of the pull requests of the repo with
+	// the numbers, by pull request in the order the forge told them.
+	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
+	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
+	// pull requests of the repo into it, whether they merge is unknown since. It
+	// counts them.
+	PullsBasePushed(repo *model.Repo, branch string, at int64) (int64, error)
 	// PullDelete deletes the row, unless its forge told of it anew since it was
 	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)
@@ -537,14 +559,39 @@ type PullStore interface {
 	PullDownProbe(limit *model.PullLimit, until int64) (bool, error)
 	// PullDownClear keeps that it answers again.
 	PullDownClear(userID int64) error
+	// PullReviewSync tells how the reads of the reviews of the repo stand:
+	// nothing is due when nothing is kept.
+	PullReviewSync(repoID int64) (*model.PullReviewSync, error)
+	// PullReviewAsk has the reviews of the repo read at due (unix seconds) at
+	// the latest, or, after a read that failed, when they are to be then.
+	PullReviewAsk(repoID, due int64) error
+	// PullReviewReread is PullReviewAsk of all that were read before at (unix
+	// seconds), once for each at: nothing when it was asked for already, or
+	// their reviews are not read.
+	PullReviewReread(repoID, at, due int64) (bool, error)
+	// PullsEndedUnread gives the pull requests of the repo that are not open
+	// whose review changed since it was read, as they were told to after since
+	// (unix seconds).
+	PullsEndedUnread(repoID, since int64) ([]*model.Pull, error)
+	// PullReviewSyncSave stores how a read of the reviews of the repo went.
+	// Asked for since sync was read, they are due at once, but for a read that
+	// failed.
+	PullReviewSyncSave(repo *model.Repo, sync *model.PullReviewSync, now int64) error
+	// PullReviewsDue lists at most limit active repos whose reviews are due to
+	// be read at now (unix seconds), the longest due first: none of except.
+	PullReviewsDue(now int64, except []int64, limit int) ([]int64, error)
+	// PullReviewLimitSave keeps what the forge told of the limit of the calls
+	// that tell of reviews with the token of the user: limit's Review fields.
+	PullReviewLimitSave(limit *model.PullLimit) error
 }
 
 // TestsStore keeps the tests read of the steps' logs.
 type TestsStore interface {
 	// StepTestsSave keeps the tests read of a step, one of each framework,
 	// replacing those it had: none of them, tests empty, when it ran none;
-	// nothing for a step that is gone.
-	StepTestsSave(ctx context.Context, stepID int64, tests []*model.StepTests, results []*model.TestResult) error
+	// nothing for a step that is gone. They are read of an attempt of the step:
+	// false, and nothing changed, if the step runs again since.
+	StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, err error)
 	// StepTestsOfStep gives the tests read of the step, without their
 	// durations.
 	StepTestsOfStep(stepID int64) ([]*model.StepTests, error)
@@ -655,6 +702,7 @@ type OutputStore interface {
 	// OutputsDeclare keeps the outputs steps declare, all of them or none. Of
 	// those it has, one that failed as model.OutputAgentTooOld is pending again
 	// if it is declared so, and one pending is failed if it is declared failed.
+	// Those of an attempt that is not the step's current one are left out.
 	OutputsDeclare(outputs []*model.StepOutput) error
 	// OutputsOfStep are the outputs of all attempts of the step, OutputsOfPipeline
 	// those of its steps: by step, attempt and name.
@@ -665,7 +713,8 @@ type OutputStore interface {
 	// from then on. It gives the SHA-256 of the files none of the blobs in scope
 	// has: then nothing is kept. An output already told so is left as it is. It
 	// gives types.ErrRecordNotExist for a step or an output there is none of,
-	// types.ErrOutputSettled for one told otherwise.
+	// types.ErrOutputSettled for one told otherwise, types.ErrStepAttemptOver if
+	// the step is at another attempt.
 	OutputsPublish(ctx context.Context, scope model.BlobScope, stepID int64, attempt int, results []*model.OutputResult, now int64) (missing []string, err error)
 	// OutputsPending are at most limit outputs not told of, with ids above
 	// afterID, by id. One whose step is gone has no StepState.
@@ -689,14 +738,16 @@ type OutputStore interface {
 	BlobsFind(scope model.BlobScope, sums []string, since int64) ([]*model.Blob, error)
 	BlobGet(id int64) (*model.Blob, error)
 	// BlobsCreate gives a run of a step, all blobs have the same, more to write:
-	// types.ErrBlobLimit, and none, if that is more than the limit.
+	// types.ErrBlobLimit, and none, if that is more than the limit, and
+	// types.ErrStepAttemptOver if the step is at another attempt.
 	BlobsCreate(blobs []*model.Blob, limit model.BlobLimit) error
 	// BlobsStored tells that pending blobs are in the store of blobs. It gives
 	// those that were pending until then.
 	BlobsStored(ids []int64) ([]int64, error)
 	// BlobsAbandon marks at most limit blobs dead that nothing came to refer to:
 	// those created before then, and those pending whose workflow ended before
-	// endedBefore, or is gone. It tells how many.
+	// endedBefore, or is gone, or whose step is at a later attempt. It tells how
+	// many.
 	BlobsAbandon(before, endedBefore int64, limit int) (int64, error)
 	// BlobsDead are at most limit dead blobs of a store of blobs, BlobDeleted tells that the object
 	// of one was deleted. BlobsDeleted are at most limit of these created before

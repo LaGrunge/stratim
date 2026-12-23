@@ -107,15 +107,16 @@ func (e *local) execClone(ctx context.Context, step *types.Step, state *workflow
 	}
 
 	// Save state
-	state.stepState.Store(step.UUID, &stepState{
+	started := &stepState{
 		cmd:    cmd,
 		output: reader,
-	})
+	}
+	state.stepState.Store(step.UUID, started)
 
 	// Get output and redirect Stderr to Stdout
 	cmd.Stderr = cmd.Stdout
 
-	return cmd.Start()
+	return started.start()
 }
 
 // builtCommit is the commit a clone step left checked out in the workspace.

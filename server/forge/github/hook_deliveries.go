@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,32 +61,36 @@ func (c *client) HookDeliveries(ctx context.Context, u *model.User, r *model.Rep
 		// the webhook was replaced
 		hookIDs.Delete(key)
 	}
-	hookID, err := findHook(ctx, client, r, link)
-	if err != nil || hookID == 0 {
+	hook, err := findHook(ctx, client, r, link)
+	if err != nil || hook == nil {
 		return nil, rateLimited(nil, err)
 	}
+	hookID := hook.GetID()
 	hookIDs.Store(key, hookID)
 	deliveries, err := listDeliveries(ctx, client, r, hookID, since)
 	return deliveries, rateLimited(nil, err)
 }
 
-// findHook finds the ID of the repo's webhook to link, 0 if it has none.
-func findHook(ctx context.Context, client *github.Client, r *model.Repo, link string) (int64, error) {
+// findHook finds the repo's webhook to link, nil if it has none.
+func findHook(ctx context.Context, client *github.Client, r *model.Repo, link string) (*github.Hook, error) {
 	opts := &github.ListOptions{PerPage: deliveriesPerPage}
 	for range hooksMaxPages {
 		hooks, resp, err := client.Repositories.ListHooks(ctx, r.Owner, r.Name, opts)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		if hook := matchingHooks(hooks, link); hook != nil {
-			return hook.GetID(), nil
+		// not another tool's on the same host
+		for _, hook := range hooks {
+			if isServerHook(hook) && matchingHooks([]*github.Hook{hook}, link) != nil {
+				return hook, nil
+			}
 		}
 		if resp == nil || resp.NextPage == 0 {
-			return 0, nil
+			return nil, nil
 		}
 		opts.Page = resp.NextPage
 	}
-	return 0, nil
+	return nil, nil
 }
 
 // listDeliveries lists the deliveries of the webhook since then.
@@ -106,6 +111,7 @@ func listDeliveries(ctx context.Context, client *github.Client, r *model.Repo, h
 				ID:          fmt.Sprintf("%d/%d", hookID, d.GetID()),
 				GUID:        d.GetGUID(),
 				Event:       d.GetEvent(),
+				Review:      slices.Contains(reviewEvents, d.GetEvent()),
 				DeliveredAt: at,
 				StatusCode:  d.GetStatusCode(),
 			})

@@ -302,7 +302,19 @@ func (e WorkflowEnd) endTakers(c context.Context, logger zerolog.Logger, repo *m
 // KillAndEnd kills a running workflow no agent stops any more (see
 // KillWorkflow) and, if it did, follows its end.
 func (e WorkflowEnd) KillAndEnd(c context.Context, logger zerolog.Logger, workflow *model.Workflow) error {
-	won, err := KillWorkflow(e.Store, workflow)
+	return e.endBy(c, logger, workflow, KillWorkflow)
+}
+
+// FailLostAndEnd is KillAndEnd of a workflow that lost its agents too often
+// to run again: it fails.
+func (e WorkflowEnd) FailLostAndEnd(c context.Context, logger zerolog.Logger, workflow *model.Workflow) error {
+	return e.endBy(c, logger, workflow, failLost)
+}
+
+func (e WorkflowEnd) endBy(c context.Context, logger zerolog.Logger, workflow *model.Workflow,
+	end func(store.Store, *model.Workflow) (bool, error),
+) error {
+	won, err := end(e.Store, workflow)
 	if err != nil || !won {
 		return err
 	}

@@ -177,6 +177,10 @@ func (r *OutputResult) Size() int64 {
 // again.
 const OutputAgentTooOld = "the agent is of a version that keeps no outputs"
 
+// OutputAttemptOver is the Reason of an output not told of before its attempt
+// ended without its end: the step runs again, and has another one for that.
+const OutputAttemptOver = "the agent was lost before it sent the files, the step runs again"
+
 // BlobScope tells which blobs a step may use without writing them: those ready
 // in the store that its repo has written or has in a set, or any with AnyRepo;
 // those stored that its repo wrote; and those pending that the step was given.

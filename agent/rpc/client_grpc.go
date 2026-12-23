@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -264,6 +265,9 @@ func classifyRPCErr(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
+	if proto.IsAttemptOver(err) {
+		return backoff.Permanent(fmt.Errorf("%w: %w", rpc.ErrAttemptOver, err))
+	}
 	switch status.Code(err) {
 	case codes.Canceled:
 		// If our own ctx is dead, surface that as the cause so Retry's
@@ -298,7 +302,7 @@ func (c *client) Version(ctx context.Context) (*rpc.Version, error) {
 
 // Next returns the next workflow in the queue.
 func (c *client) Next(ctx context.Context, filter rpc.Filter) (*rpc.Workflow, error) {
-	req := &proto.NextRequest{Filter: &proto.Filter{Labels: filter.Labels}}
+	req := &proto.NextRequest{Filter: &proto.Filter{Labels: filter.Labels}, Attempts: filter.Attempts}
 
 	res, err := retryLongPoll(ctx, c, "next", func() (*proto.NextResponse, error) {
 		if !c.IsConnected() {
@@ -317,6 +321,7 @@ func (c *client) Next(ctx context.Context, filter rpc.Filter) (*rpc.Workflow, er
 	w := &rpc.Workflow{
 		ID:      res.GetWorkflow().GetId(),
 		Timeout: res.GetWorkflow().GetTimeout(),
+		Attempt: int(res.GetWorkflow().GetAttempt()),
 		Config:  new(backend_types.Config),
 	}
 	if err := json.Unmarshal(res.GetWorkflow().GetPayload(), w.Config); err != nil {
@@ -326,14 +331,14 @@ func (c *client) Next(ctx context.Context, filter rpc.Filter) (*rpc.Workflow, er
 }
 
 // Wait blocks until the workflow with the given ID is marked as completed or canceled by the server.
-func (c *client) Wait(ctx context.Context, workflowID string) (canceled bool, err error) {
-	return c.wait(ctx, &proto.WaitRequest{Id: workflowID})
+func (c *client) Wait(ctx context.Context, workflowID string, attempt int) (canceled bool, err error) {
+	return c.wait(ctx, &proto.WaitRequest{Id: workflowID, Attempt: int32(attempt)})
 }
 
 // WaitKilled blocks, for a workflow canceled, until its finalizers are to be
 // stopped too.
-func (c *client) WaitKilled(ctx context.Context, workflowID string) (killed bool, err error) {
-	return c.wait(ctx, &proto.WaitRequest{Id: workflowID, AfterCancel: true})
+func (c *client) WaitKilled(ctx context.Context, workflowID string, attempt int) (killed bool, err error) {
+	return c.wait(ctx, &proto.WaitRequest{Id: workflowID, Attempt: int32(attempt), AfterCancel: true})
 }
 
 func (c *client) wait(ctx context.Context, req *proto.WaitRequest) (bool, error) {
@@ -354,9 +359,10 @@ func (c *client) wait(ctx context.Context, req *proto.WaitRequest) (bool, error)
 }
 
 // Init signals the workflow is initialized.
-func (c *client) Init(ctx context.Context, workflowID string, state rpc.WorkflowState) error {
+func (c *client) Init(ctx context.Context, workflowID string, attempt int, state rpc.WorkflowState) error {
 	req := &proto.InitRequest{
-		Id: workflowID,
+		Id:      workflowID,
+		Attempt: int32(attempt),
 		State: &proto.WorkflowState{
 			Started:  state.Started,
 			Finished: state.Finished,
@@ -376,9 +382,10 @@ func (c *client) Init(ctx context.Context, workflowID string, state rpc.Workflow
 }
 
 // Done let agent signal to server the workflow has stopped.
-func (c *client) Done(ctx context.Context, workflowID string, state rpc.WorkflowState) error {
+func (c *client) Done(ctx context.Context, workflowID string, attempt int, state rpc.WorkflowState) error {
 	req := &proto.DoneRequest{
-		Id: workflowID,
+		Id:      workflowID,
+		Attempt: int32(attempt),
 		State: &proto.WorkflowState{
 			Started:  state.Started,
 			Finished: state.Finished,
@@ -399,16 +406,16 @@ func (c *client) Done(ctx context.Context, workflowID string, state rpc.Workflow
 }
 
 // Extend extends the workflow deadline.
-func (c *client) Extend(ctx context.Context, workflowID string) error {
-	return c.extend(ctx, &proto.ExtendRequest{Id: workflowID})
+func (c *client) Extend(ctx context.Context, workflowID string, attempt int) error {
+	return c.extend(ctx, &proto.ExtendRequest{Id: workflowID, Attempt: int32(attempt)})
 }
 
 // ExtendFinalizing extends the lease, telling when the finalizers' time ends,
 // as how long it still lasts (see finalizeLeft).
-func (c *client) ExtendFinalizing(ctx context.Context, workflowID string, finalizeDeadline time.Time) error {
+func (c *client) ExtendFinalizing(ctx context.Context, workflowID string, attempt int, finalizeDeadline time.Time) error {
 	return c.extendWith(ctx, func() *proto.ExtendRequest {
 		left := finalizeLeft(finalizeDeadline, time.Now())
-		return &proto.ExtendRequest{Id: workflowID, FinalizeLeftMs: &left}
+		return &proto.ExtendRequest{Id: workflowID, Attempt: int32(attempt), FinalizeLeftMs: &left}
 	})
 }
 
@@ -435,14 +442,15 @@ func (c *client) extendWith(ctx context.Context, newReq func() *proto.ExtendRequ
 }
 
 // Update let agent updates the step state at the server.
-func (c *client) Update(ctx context.Context, workflowID string, state rpc.StepState) error {
+func (c *client) Update(ctx context.Context, workflowID string, attempt int, state rpc.StepState) error {
 	if state.Exited {
 		// the server reads the log of a step that ended, e.g. for why it
 		// failed: it gets all of it first
 		c.flushLogs(ctx)
 	}
 	req := &proto.UpdateRequest{
-		Id: workflowID,
+		Id:      workflowID,
+		Attempt: int32(attempt),
 		State: &proto.StepState{
 			StepUuid: state.StepUUID,
 			Started:  state.Started,
@@ -477,6 +485,7 @@ func (c *client) EnqueueLog(logEntry *rpc.LogEntry) {
 		Time:     logEntry.Time,
 		Type:     int32(logEntry.Type),
 		Taken:    logEntry.Taken,
+		Attempt:  int32(logEntry.Attempt),
 	}
 }
 

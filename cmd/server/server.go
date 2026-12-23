@@ -199,7 +199,7 @@ func run(ctx context.Context, c *cli.Command) error {
 	// the deliveries that did not reach the server asked again; waited for
 	// too, its calls write tokens
 	if every := c.Duration("webhook-reconcile-interval"); every > 0 {
-		reconciler := webhook.NewReconciler(_store, webhook.ReconcilerOptions{Every: every, Inbox: inbox})
+		reconciler := webhook.NewReconciler(_store, webhook.ReconcilerOptions{Every: every, Inbox: inbox, Reviews: pullSync})
 		serviceWaitingGroup.Go(func() error {
 			reconciler.Run(ctx)
 			return nil

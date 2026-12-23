@@ -54,7 +54,7 @@ func pollOrder(ctx context.Context, t *testing.T, q Queue, n int) []string {
 	t.Helper()
 	var order []string
 	for range n {
-		task, err := q.Poll(ctx, 1, filterFnTrue)
+		task, err := q.Poll(ctx, 1, false, filterFnTrue)
 		require.NoError(t, err)
 		order = append(order, task.ID)
 		require.NoError(t, q.Done(ctx, task.ID, model.StatusSuccess))
@@ -232,11 +232,11 @@ func TestFifoPriorityKeepsLabelMatching(t *testing.T) {
 		{ID: "amd", RepoID: 1},
 	}))
 	amdOnly := func(task *model.Task) (bool, int) { return task.Labels["platform"] == "", 1 }
-	got, err := q.Poll(ctx, 1, amdOnly)
+	got, err := q.Poll(ctx, 1, false, amdOnly)
 	require.NoError(t, err)
 	assert.Equal(t, "amd", got.ID)
 
-	got, err = q.Poll(ctx, 2, filterFnTrue)
+	got, err = q.Poll(ctx, 2, false, filterFnTrue)
 	require.NoError(t, err)
 	assert.Equal(t, "arm", got.ID)
 }
@@ -250,7 +250,7 @@ func TestFifoPriorityWaitsOnDeps(t *testing.T) {
 		{ID: "deploy", RepoID: 1, Priority: 5, Dependencies: []string{"build"}, DepStatus: make(map[string]model.StatusValue)},
 		{ID: "other", RepoID: 1},
 	}))
-	first, err := q.Poll(ctx, 1, filterFnTrue)
+	first, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	assert.Equal(t, "build", first.ID, "deploy waits on build")
 
@@ -305,7 +305,7 @@ func TestFifoPrioritizeRunningAndWaiting(t *testing.T) {
 		{ID: "other", RepoID: 2, PipelineID: 2},
 		{ID: "deploy", RepoID: 1, PipelineID: 1, Dependencies: []string{"build"}, DepStatus: make(map[string]model.StatusValue)},
 	}))
-	running, err := q.Poll(ctx, 1, filterFnTrue)
+	running, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, "build", running.ID)
 	waitForProcess()
@@ -332,7 +332,7 @@ func TestFifoPrioritizeRunningExpires(t *testing.T) {
 		{ID: "test", RepoID: 1, PipelineID: 1},
 		{ID: "other", RepoID: 2, PipelineID: 2},
 	}))
-	running, err := q.Poll(ctx, 1, filterFnTrue)
+	running, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, "build", running.ID)
 
@@ -484,7 +484,7 @@ func TestFifoReleasedGoesToTail(t *testing.T) {
 		{ID: "build", RepoID: 1},
 		{ID: "deploy", RepoID: 1, Dependencies: []string{"build"}, DepStatus: make(map[string]model.StatusValue)},
 	}))
-	first, err := q.Poll(ctx, 1, filterFnTrue)
+	first, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	require.Equal(t, "build", first.ID)
 	waitForProcess()

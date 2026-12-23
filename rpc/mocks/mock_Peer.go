@@ -49,16 +49,16 @@ func (_m *MockPeer) EXPECT() *MockPeer_Expecter {
 }
 
 // Done provides a mock function for the type MockPeer
-func (_mock *MockPeer) Done(c context.Context, workflowID string, state rpc.WorkflowState) error {
-	ret := _mock.Called(c, workflowID, state)
+func (_mock *MockPeer) Done(c context.Context, workflowID string, attempt int, state rpc.WorkflowState) error {
+	ret := _mock.Called(c, workflowID, attempt, state)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Done")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, rpc.WorkflowState) error); ok {
-		r0 = returnFunc(c, workflowID, state)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, rpc.WorkflowState) error); ok {
+		r0 = returnFunc(c, workflowID, attempt, state)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -73,12 +73,13 @@ type MockPeer_Done_Call struct {
 // Done is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
+//   - attempt int
 //   - state rpc.WorkflowState
-func (_e *MockPeer_Expecter) Done(c any, workflowID any, state any) *MockPeer_Done_Call {
-	return &MockPeer_Done_Call{Call: _e.mock.On("Done", c, workflowID, state)}
+func (_e *MockPeer_Expecter) Done(c any, workflowID any, attempt any, state any) *MockPeer_Done_Call {
+	return &MockPeer_Done_Call{Call: _e.mock.On("Done", c, workflowID, attempt, state)}
 }
 
-func (_c *MockPeer_Done_Call) Run(run func(c context.Context, workflowID string, state rpc.WorkflowState)) *MockPeer_Done_Call {
+func (_c *MockPeer_Done_Call) Run(run func(c context.Context, workflowID string, attempt int, state rpc.WorkflowState)) *MockPeer_Done_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -88,14 +89,19 @@ func (_c *MockPeer_Done_Call) Run(run func(c context.Context, workflowID string,
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
-		var arg2 rpc.WorkflowState
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].(rpc.WorkflowState)
+			arg2 = args[2].(int)
+		}
+		var arg3 rpc.WorkflowState
+		if args[3] != nil {
+			arg3 = args[3].(rpc.WorkflowState)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -106,7 +112,7 @@ func (_c *MockPeer_Done_Call) Return(err error) *MockPeer_Done_Call {
 	return _c
 }
 
-func (_c *MockPeer_Done_Call) RunAndReturn(run func(c context.Context, workflowID string, state rpc.WorkflowState) error) *MockPeer_Done_Call {
+func (_c *MockPeer_Done_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int, state rpc.WorkflowState) error) *MockPeer_Done_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -152,16 +158,16 @@ func (_c *MockPeer_EnqueueLog_Call) RunAndReturn(run func(logEntry *rpc.LogEntry
 }
 
 // Extend provides a mock function for the type MockPeer
-func (_mock *MockPeer) Extend(c context.Context, workflowID string) error {
-	ret := _mock.Called(c, workflowID)
+func (_mock *MockPeer) Extend(c context.Context, workflowID string, attempt int) error {
+	ret := _mock.Called(c, workflowID, attempt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Extend")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
-		r0 = returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) error); ok {
+		r0 = returnFunc(c, workflowID, attempt)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -176,11 +182,12 @@ type MockPeer_Extend_Call struct {
 // Extend is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
-func (_e *MockPeer_Expecter) Extend(c any, workflowID any) *MockPeer_Extend_Call {
-	return &MockPeer_Extend_Call{Call: _e.mock.On("Extend", c, workflowID)}
+//   - attempt int
+func (_e *MockPeer_Expecter) Extend(c any, workflowID any, attempt any) *MockPeer_Extend_Call {
+	return &MockPeer_Extend_Call{Call: _e.mock.On("Extend", c, workflowID, attempt)}
 }
 
-func (_c *MockPeer_Extend_Call) Run(run func(c context.Context, workflowID string)) *MockPeer_Extend_Call {
+func (_c *MockPeer_Extend_Call) Run(run func(c context.Context, workflowID string, attempt int)) *MockPeer_Extend_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -190,9 +197,14 @@ func (_c *MockPeer_Extend_Call) Run(run func(c context.Context, workflowID strin
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -203,22 +215,22 @@ func (_c *MockPeer_Extend_Call) Return(err error) *MockPeer_Extend_Call {
 	return _c
 }
 
-func (_c *MockPeer_Extend_Call) RunAndReturn(run func(c context.Context, workflowID string) error) *MockPeer_Extend_Call {
+func (_c *MockPeer_Extend_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int) error) *MockPeer_Extend_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ExtendFinalizing provides a mock function for the type MockPeer
-func (_mock *MockPeer) ExtendFinalizing(c context.Context, workflowID string, finalizeDeadline time.Time) error {
-	ret := _mock.Called(c, workflowID, finalizeDeadline)
+func (_mock *MockPeer) ExtendFinalizing(c context.Context, workflowID string, attempt int, finalizeDeadline time.Time) error {
+	ret := _mock.Called(c, workflowID, attempt, finalizeDeadline)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ExtendFinalizing")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, time.Time) error); ok {
-		r0 = returnFunc(c, workflowID, finalizeDeadline)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, time.Time) error); ok {
+		r0 = returnFunc(c, workflowID, attempt, finalizeDeadline)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -233,12 +245,13 @@ type MockPeer_ExtendFinalizing_Call struct {
 // ExtendFinalizing is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
+//   - attempt int
 //   - finalizeDeadline time.Time
-func (_e *MockPeer_Expecter) ExtendFinalizing(c any, workflowID any, finalizeDeadline any) *MockPeer_ExtendFinalizing_Call {
-	return &MockPeer_ExtendFinalizing_Call{Call: _e.mock.On("ExtendFinalizing", c, workflowID, finalizeDeadline)}
+func (_e *MockPeer_Expecter) ExtendFinalizing(c any, workflowID any, attempt any, finalizeDeadline any) *MockPeer_ExtendFinalizing_Call {
+	return &MockPeer_ExtendFinalizing_Call{Call: _e.mock.On("ExtendFinalizing", c, workflowID, attempt, finalizeDeadline)}
 }
 
-func (_c *MockPeer_ExtendFinalizing_Call) Run(run func(c context.Context, workflowID string, finalizeDeadline time.Time)) *MockPeer_ExtendFinalizing_Call {
+func (_c *MockPeer_ExtendFinalizing_Call) Run(run func(c context.Context, workflowID string, attempt int, finalizeDeadline time.Time)) *MockPeer_ExtendFinalizing_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -248,14 +261,19 @@ func (_c *MockPeer_ExtendFinalizing_Call) Run(run func(c context.Context, workfl
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
-		var arg2 time.Time
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].(time.Time)
+			arg2 = args[2].(int)
+		}
+		var arg3 time.Time
+		if args[3] != nil {
+			arg3 = args[3].(time.Time)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -266,22 +284,22 @@ func (_c *MockPeer_ExtendFinalizing_Call) Return(err error) *MockPeer_ExtendFina
 	return _c
 }
 
-func (_c *MockPeer_ExtendFinalizing_Call) RunAndReturn(run func(c context.Context, workflowID string, finalizeDeadline time.Time) error) *MockPeer_ExtendFinalizing_Call {
+func (_c *MockPeer_ExtendFinalizing_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int, finalizeDeadline time.Time) error) *MockPeer_ExtendFinalizing_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Init provides a mock function for the type MockPeer
-func (_mock *MockPeer) Init(c context.Context, workflowID string, state rpc.WorkflowState) error {
-	ret := _mock.Called(c, workflowID, state)
+func (_mock *MockPeer) Init(c context.Context, workflowID string, attempt int, state rpc.WorkflowState) error {
+	ret := _mock.Called(c, workflowID, attempt, state)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Init")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, rpc.WorkflowState) error); ok {
-		r0 = returnFunc(c, workflowID, state)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, rpc.WorkflowState) error); ok {
+		r0 = returnFunc(c, workflowID, attempt, state)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -296,12 +314,13 @@ type MockPeer_Init_Call struct {
 // Init is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
+//   - attempt int
 //   - state rpc.WorkflowState
-func (_e *MockPeer_Expecter) Init(c any, workflowID any, state any) *MockPeer_Init_Call {
-	return &MockPeer_Init_Call{Call: _e.mock.On("Init", c, workflowID, state)}
+func (_e *MockPeer_Expecter) Init(c any, workflowID any, attempt any, state any) *MockPeer_Init_Call {
+	return &MockPeer_Init_Call{Call: _e.mock.On("Init", c, workflowID, attempt, state)}
 }
 
-func (_c *MockPeer_Init_Call) Run(run func(c context.Context, workflowID string, state rpc.WorkflowState)) *MockPeer_Init_Call {
+func (_c *MockPeer_Init_Call) Run(run func(c context.Context, workflowID string, attempt int, state rpc.WorkflowState)) *MockPeer_Init_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -311,14 +330,19 @@ func (_c *MockPeer_Init_Call) Run(run func(c context.Context, workflowID string,
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
-		var arg2 rpc.WorkflowState
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].(rpc.WorkflowState)
+			arg2 = args[2].(int)
+		}
+		var arg3 rpc.WorkflowState
+		if args[3] != nil {
+			arg3 = args[3].(rpc.WorkflowState)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -329,7 +353,7 @@ func (_c *MockPeer_Init_Call) Return(err error) *MockPeer_Init_Call {
 	return _c
 }
 
-func (_c *MockPeer_Init_Call) RunAndReturn(run func(c context.Context, workflowID string, state rpc.WorkflowState) error) *MockPeer_Init_Call {
+func (_c *MockPeer_Init_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int, state rpc.WorkflowState) error) *MockPeer_Init_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -615,16 +639,16 @@ func (_c *MockPeer_UnregisterAgent_Call) RunAndReturn(run func(ctx context.Conte
 }
 
 // Update provides a mock function for the type MockPeer
-func (_mock *MockPeer) Update(c context.Context, workflowID string, state rpc.StepState) error {
-	ret := _mock.Called(c, workflowID, state)
+func (_mock *MockPeer) Update(c context.Context, workflowID string, attempt int, state rpc.StepState) error {
+	ret := _mock.Called(c, workflowID, attempt, state)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Update")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, rpc.StepState) error); ok {
-		r0 = returnFunc(c, workflowID, state)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, rpc.StepState) error); ok {
+		r0 = returnFunc(c, workflowID, attempt, state)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -639,12 +663,13 @@ type MockPeer_Update_Call struct {
 // Update is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
+//   - attempt int
 //   - state rpc.StepState
-func (_e *MockPeer_Expecter) Update(c any, workflowID any, state any) *MockPeer_Update_Call {
-	return &MockPeer_Update_Call{Call: _e.mock.On("Update", c, workflowID, state)}
+func (_e *MockPeer_Expecter) Update(c any, workflowID any, attempt any, state any) *MockPeer_Update_Call {
+	return &MockPeer_Update_Call{Call: _e.mock.On("Update", c, workflowID, attempt, state)}
 }
 
-func (_c *MockPeer_Update_Call) Run(run func(c context.Context, workflowID string, state rpc.StepState)) *MockPeer_Update_Call {
+func (_c *MockPeer_Update_Call) Run(run func(c context.Context, workflowID string, attempt int, state rpc.StepState)) *MockPeer_Update_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -654,14 +679,19 @@ func (_c *MockPeer_Update_Call) Run(run func(c context.Context, workflowID strin
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
-		var arg2 rpc.StepState
+		var arg2 int
 		if args[2] != nil {
-			arg2 = args[2].(rpc.StepState)
+			arg2 = args[2].(int)
+		}
+		var arg3 rpc.StepState
+		if args[3] != nil {
+			arg3 = args[3].(rpc.StepState)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -672,7 +702,7 @@ func (_c *MockPeer_Update_Call) Return(err error) *MockPeer_Update_Call {
 	return _c
 }
 
-func (_c *MockPeer_Update_Call) RunAndReturn(run func(c context.Context, workflowID string, state rpc.StepState) error) *MockPeer_Update_Call {
+func (_c *MockPeer_Update_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int, state rpc.StepState) error) *MockPeer_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -740,8 +770,8 @@ func (_c *MockPeer_Version_Call) RunAndReturn(run func(c context.Context) (*rpc.
 }
 
 // Wait provides a mock function for the type MockPeer
-func (_mock *MockPeer) Wait(c context.Context, workflowID string) (bool, error) {
-	ret := _mock.Called(c, workflowID)
+func (_mock *MockPeer) Wait(c context.Context, workflowID string, attempt int) (bool, error) {
+	ret := _mock.Called(c, workflowID, attempt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Wait")
@@ -749,16 +779,16 @@ func (_mock *MockPeer) Wait(c context.Context, workflowID string) (bool, error) 
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (bool, error)); ok {
-		return returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) (bool, error)); ok {
+		return returnFunc(c, workflowID, attempt)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) bool); ok {
-		r0 = returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) bool); ok {
+		r0 = returnFunc(c, workflowID, attempt)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = returnFunc(c, workflowID, attempt)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -773,11 +803,12 @@ type MockPeer_Wait_Call struct {
 // Wait is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
-func (_e *MockPeer_Expecter) Wait(c any, workflowID any) *MockPeer_Wait_Call {
-	return &MockPeer_Wait_Call{Call: _e.mock.On("Wait", c, workflowID)}
+//   - attempt int
+func (_e *MockPeer_Expecter) Wait(c any, workflowID any, attempt any) *MockPeer_Wait_Call {
+	return &MockPeer_Wait_Call{Call: _e.mock.On("Wait", c, workflowID, attempt)}
 }
 
-func (_c *MockPeer_Wait_Call) Run(run func(c context.Context, workflowID string)) *MockPeer_Wait_Call {
+func (_c *MockPeer_Wait_Call) Run(run func(c context.Context, workflowID string, attempt int)) *MockPeer_Wait_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -787,9 +818,14 @@ func (_c *MockPeer_Wait_Call) Run(run func(c context.Context, workflowID string)
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -800,14 +836,14 @@ func (_c *MockPeer_Wait_Call) Return(canceled bool, err error) *MockPeer_Wait_Ca
 	return _c
 }
 
-func (_c *MockPeer_Wait_Call) RunAndReturn(run func(c context.Context, workflowID string) (bool, error)) *MockPeer_Wait_Call {
+func (_c *MockPeer_Wait_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int) (bool, error)) *MockPeer_Wait_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // WaitKilled provides a mock function for the type MockPeer
-func (_mock *MockPeer) WaitKilled(c context.Context, workflowID string) (bool, error) {
-	ret := _mock.Called(c, workflowID)
+func (_mock *MockPeer) WaitKilled(c context.Context, workflowID string, attempt int) (bool, error) {
+	ret := _mock.Called(c, workflowID, attempt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WaitKilled")
@@ -815,16 +851,16 @@ func (_mock *MockPeer) WaitKilled(c context.Context, workflowID string) (bool, e
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (bool, error)); ok {
-		return returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) (bool, error)); ok {
+		return returnFunc(c, workflowID, attempt)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) bool); ok {
-		r0 = returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) bool); ok {
+		r0 = returnFunc(c, workflowID, attempt)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(c, workflowID)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = returnFunc(c, workflowID, attempt)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -839,11 +875,12 @@ type MockPeer_WaitKilled_Call struct {
 // WaitKilled is a helper method to define mock.On call
 //   - c context.Context
 //   - workflowID string
-func (_e *MockPeer_Expecter) WaitKilled(c any, workflowID any) *MockPeer_WaitKilled_Call {
-	return &MockPeer_WaitKilled_Call{Call: _e.mock.On("WaitKilled", c, workflowID)}
+//   - attempt int
+func (_e *MockPeer_Expecter) WaitKilled(c any, workflowID any, attempt any) *MockPeer_WaitKilled_Call {
+	return &MockPeer_WaitKilled_Call{Call: _e.mock.On("WaitKilled", c, workflowID, attempt)}
 }
 
-func (_c *MockPeer_WaitKilled_Call) Run(run func(c context.Context, workflowID string)) *MockPeer_WaitKilled_Call {
+func (_c *MockPeer_WaitKilled_Call) Run(run func(c context.Context, workflowID string, attempt int)) *MockPeer_WaitKilled_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -853,9 +890,14 @@ func (_c *MockPeer_WaitKilled_Call) Run(run func(c context.Context, workflowID s
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -866,7 +908,7 @@ func (_c *MockPeer_WaitKilled_Call) Return(killed bool, err error) *MockPeer_Wai
 	return _c
 }
 
-func (_c *MockPeer_WaitKilled_Call) RunAndReturn(run func(c context.Context, workflowID string) (bool, error)) *MockPeer_WaitKilled_Call {
+func (_c *MockPeer_WaitKilled_Call) RunAndReturn(run func(c context.Context, workflowID string, attempt int) (bool, error)) *MockPeer_WaitKilled_Call {
 	_c.Call.Return(run)
 	return _c
 }

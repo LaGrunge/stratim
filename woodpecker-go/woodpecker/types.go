@@ -324,6 +324,8 @@ type (
 		DepStatus    map[string]string `json:"dep_status"`
 		AgentID      int64             `json:"agent_id"`
 		Priority     int               `json:"priority"`
+		// Holders are the agents that ran it before and do not get it again.
+		Holders []int64 `json:"holders,omitempty"`
 	}
 
 	// Org is the JSON data for an organization.

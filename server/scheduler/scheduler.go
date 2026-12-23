@@ -43,17 +43,17 @@ type Scheduler interface {
 	// caller can finalize them), and returns the runnable workflow.
 	// TODO: markSkipped is a callback helper that is only needed as we use the rpc.Done to mark skipped workflows as done
 	// this is a hack for another refactor later.
-	Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(taskID string) error) (*rpc.Workflow, error)
-	Extend(c context.Context, agentID int64, workflowID string) error
+	Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error)
+	Extend(c context.Context, holder queue.Holder, workflowID string) error
 	// ExtendFinalizing is Extend from an agent telling when the finalizers'
 	// time of the workflow ends (see queue.Queue.ExtendFinalizing).
-	ExtendFinalizing(c context.Context, agentID int64, workflowID string, finalizeDeadline time.Time) error
+	ExtendFinalizing(c context.Context, holder queue.Holder, workflowID string, finalizeDeadline time.Time) error
 	Done(c context.Context, id string, exitStatus model.StatusValue) error
 	Error(c context.Context, id string, err error) error
-	Wait(c context.Context, id string) error
+	Wait(c context.Context, holder queue.Holder, id string) error
 	// WaitKilled waits, for a workflow its agent was told canceled, until
 	// its finalizers are to be stopped too (see queue.Queue.WaitKilled).
-	WaitKilled(c context.Context, id string) error
+	WaitKilled(c context.Context, holder queue.Holder, id string) error
 	Info(c context.Context) queue.InfoT
 	Pause()
 	Resume()
@@ -86,8 +86,14 @@ type Scheduler interface {
 
 	// SetCanceledExpiredHandler sets what settles a running workflow whose
 	// lease expired before its agent reported it done that is not run
-	// again: canceled, or adopted by the queue without its config.
+	// again: canceled, adopted by the queue without its config, or having lost
+	// its agents too often.
 	SetCanceledExpiredHandler(handler func(task *model.Task))
+
+	// SetAttemptEndedHandler sets what follows the end of an attempt of a
+	// workflow whose agent is gone and that runs again (see
+	// queue.Queue.SetAttemptEndedHandler).
+	SetAttemptEndedHandler(handler func(lost *model.Task, workflow *model.Workflow))
 }
 
 // PipelineObserver takes every pipeline snapshot the scheduler publishes,
