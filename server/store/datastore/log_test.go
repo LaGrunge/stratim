@@ -17,12 +17,15 @@ package datastore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/contexts"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
@@ -396,3 +399,45 @@ func TestLogMeta(t *testing.T) {
 	assert.Equal(t, service_log.Meta{Lines: 5, Bytes: 5, Time: 5}, m)
 	var _ service_log.MetaReader = store
 }
+
+// Entries of which a part cannot be stored: none after it is, and they are all
+// there once they are sent again.
+func TestLogAppendStopsAtAPartThatFails(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.LogEntry), new(model.LogEntryRetried))
+	defer closer()
+	for _, attempt := range []int{1, 2} {
+		step := &model.Step{ID: 1, Attempt: attempt}
+		entries := make([]*model.LogEntry, 0, 3*pgBatchSize)
+		for i := range 3 * pgBatchSize {
+			entries = append(entries, &model.LogEntry{StepID: step.ID, Line: i, Data: []byte("x")})
+		}
+		// the second part is refused once
+		fails := &failingInserts{at: 2}
+		store.engine.AddHook(fails)
+		require.ErrorIs(t, store.LogAppend(t.Context(), step, entries), errInsertFails)
+		last, err := store.LogLastLine(t.Context(), step)
+		require.NoError(t, err)
+		require.Equal(t, pgBatchSize-1, last)
+
+		_ = store.LogAppend(t.Context(), step, entries) // it has the first part
+		got, err := store.LogFind(t.Context(), step)
+		require.NoError(t, err)
+		require.Len(t, got, len(entries))
+	}
+}
+
+var errInsertFails = errors.New("the insert fails")
+
+// failingInserts fails the insert that is the at-th.
+type failingInserts struct{ at, inserts int }
+
+func (f *failingInserts) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	if strings.HasPrefix(strings.ToUpper(c.SQL), "INSERT") {
+		if f.inserts++; f.inserts == f.at {
+			return c.Ctx, errInsertFails
+		}
+	}
+	return c.Ctx, nil
+}
+
+func (f *failingInserts) AfterProcess(c *contexts.ContextHook) error { return c.Err }

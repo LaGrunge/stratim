@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"syscall"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/lib/pq"
@@ -40,9 +41,11 @@ import (
 // for longer, as an agent does, gets past a lock wait timeout too.
 var mysqlErrors = map[uint16]bool{
 	1020: true, // a row changed since the transaction's snapshot
+	1021: true, // the disk is full
 	1040: true, // too many connections
 	1047: true, // Galera node not ready
 	1053: true, // server shutdown in progress
+	1114: true, // the table is full, as its disk is
 	1205: true, // lock wait timeout
 	1213: true, // deadlock
 	1290: true, // running with read_only (a primary being switched)
@@ -60,11 +63,13 @@ var pqErrors = map[pqerror.Code]bool{
 	"40001": true, // serialization failure
 	"40P01": true, // deadlock
 	"25006": true, // read-only transaction
+	"53100": true, // disk full
 }
 
 // Is reports whether err is the store being unavailable for a while (a
 // connection lost or refused, the database restarting or switching
-// primaries, a lock conflict) rather than the request being wrong: the
+// primaries, a lock conflict, a disk that is full until somebody frees it, also
+// that of the log files) rather than the request being wrong: the
 // same request may succeed once tried again.
 func Is(err error) bool {
 	if err == nil {
@@ -75,6 +80,11 @@ func Is(err error) bool {
 		errors.Is(err, mysql.ErrInvalidConn) ||
 		errors.Is(err, sql.ErrConnDone) {
 		return true
+	}
+	for _, passes := range []error{syscall.ENOSPC, syscall.EDQUOT, syscall.EMFILE, syscall.ENFILE} {
+		if errors.Is(err, passes) {
+			return true
+		}
 	}
 	if myErr, ok := errors.AsType[*mysql.MySQLError](err); ok {
 		return mysqlErrors[myErr.Number]
@@ -89,7 +99,7 @@ func Is(err error) bool {
 	if _, ok := errors.AsType[*net.OpError](err); ok {
 		return true
 	}
-	// SQLite reports its locks only as text
+	// SQLite reports its locks, and that its disk is full, only as text
 	msg := err.Error()
-	return strings.Contains(msg, "database is locked") || strings.Contains(msg, "database table is locked")
+	return strings.Contains(msg, "database or disk is full") || strings.Contains(msg, "database is locked") || strings.Contains(msg, "database table is locked")
 }

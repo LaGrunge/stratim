@@ -5,7 +5,7 @@ local s = import 'stratim.libsonnet';
 local paths = ci.config(std.thisFile) + [ci.retryScript] + ci.paths.go;
 local onChange = [{ path: paths }];  // any event the workflow runs on
 // what the blob store is made of, and what writes by its links
-local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'server/outputs/**', 'agent/outputs/**', 'pipeline/snapshot/**', 'e2e/**', 'go.*'] }];
+local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'server/outputs/**', 'server/services/log/file/**', 'agent/outputs/**', 'pipeline/snapshot/**', 'e2e/**', 'go.*'] }];
 local onPullRequest = [s.when.pull_request() + { path: paths }];
 local waitForMariadb = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep 1; done'";
 local waitForS3 = "timeout 120 bash -c 'until (exec 3<>/dev/tcp/s3/7070) 2>/dev/null; do sleep 1; done'";
@@ -153,7 +153,7 @@ local afterVendor = { depends_on: ['vendor'] };
     // the 64 MiB a container has as /dev/shm
     'test-blob-s3': goStep([
       waitForS3,
-      'go test -race -timeout 120s -tags test ./server/blob/... ./server/outputs/...',
+      'go test -race -timeout 120s -tags test ./server/blob/... ./server/outputs/... ./server/services/log/file',
       // agents that write by links
       "go test -race -timeout 300s -tags test -run '^TestOutputs' ./e2e/scenarios/",
     ], afterVendor {

@@ -23,6 +23,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // Maximum number of records to store in one PostgreSQL statement.
@@ -170,6 +171,9 @@ func (s storage) logStream(ctx context.Context, step *model.Step, from int, fn f
 	}
 }
 
+// LogAppend stores the entries a part at a time, each whole or not at all. It
+// stops at a part that fails, so that no lines are missing before others: the
+// entries are sent again then. A part it has already is no reason to stop.
 func (s storage) LogAppend(ctx context.Context, step *model.Step, logEntries []*model.LogEntry) error {
 	var errs error
 
@@ -185,6 +189,9 @@ func (s storage) LogAppend(ctx context.Context, step *model.Step, logEntries []*
 		if err := wrapInsert(s.engine.Context(ctx).Insert(rows)); err != nil {
 			log.Error().Err(err).Msg("could not store log entries to db")
 			errs = errors.Join(errs, err)
+			if !errors.Is(err, types.ErrInsertDuplicateDetected) {
+				break
+			}
 		}
 	}
 

@@ -18,7 +18,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1012,7 +1014,8 @@ func TestRPCLog(t *testing.T) {
 			transient bool
 		}{
 			{"transient", mysql.ErrInvalidConn, true},
-			{"other", errors.New("disk full"), false},
+			{"disk full", &os.PathError{Op: "write", Path: "1.json", Err: syscall.ENOSPC}, true},
+			{"other", errors.New("not a log"), false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				mockStore := store_mocks.NewMockStore(t)

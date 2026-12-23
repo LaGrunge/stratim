@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os"
 	"syscall"
 	"testing"
 
@@ -60,6 +61,12 @@ func TestIs(t *testing.T) {
 		{"lock wait timeout", &mysql.MySQLError{Number: 1205}, true},
 		{"sqlite locked", types.ErrDatabaseLocked, true},
 		{"sqlite locked text", errors.New("database is locked (5) (SQLITE_BUSY)"), true},
+		{"disk full", &os.PathError{Op: "write", Path: "a", Err: syscall.ENOSPC}, true},
+		{"mariadb disk full", &mysql.MySQLError{Number: 1021}, true},
+		{"mariadb table full", &mysql.MySQLError{Number: 1114}, true},
+		{"postgres disk full", &pq.Error{Code: "53100"}, true},
+		{"sqlite disk full", errors.New("database or disk is full"), true},
+		{"a file that is not there", &os.PathError{Op: "open", Path: "a", Err: syscall.ENOENT}, false},
 		{"duplicate entry", &mysql.MySQLError{Number: 1062}, false},
 		{"syntax", &mysql.MySQLError{Number: 1064}, false},
 		{"not found", types.ErrRecordNotExist, false},
