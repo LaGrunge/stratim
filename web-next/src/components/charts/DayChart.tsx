@@ -253,12 +253,14 @@ const ofDays = (k: Week) => (k.days && k.days < WEEK ? `in ${k.days}d` : '');
 
 /** The sum of a week over it, and its days under it: with an axis. */
 function Over({ dates, week: k, last, format, x, foot, brief }: CaptionProps & { brief: boolean }) {
-  const words = ofDays(k) || (k.days && last && !brief ? 'last 7 days' : '');
+  const part = ofDays(k);
+  // 49h/3d where it is narrow
+  const words = brief ? part.replace('in ', '/') : part || (k.days && last ? 'last 7 days' : '');
   return (
     <g>
       <text className="w" x={x} y="14">
         {k.days ? <tspan>{format(k.sum)}</tspan> : brief ? '–' : 'not counted'}
-        {words && ' ' + words}
+        {words && (brief ? '' : ' ') + words}
       </text>
       <text x={x} y={foot}>
         {brief ? dayName(dates[k.first]!) : daysOf(dates[k.first]!, dates[k.first + WEEK - 1]!)}
