@@ -80,7 +80,8 @@ func PipelineOutputsV2(c *gin.Context) {
 // StepOutputsV2 tells the outputs of a step.
 //
 //	@Summary		Get the outputs of a step
-//	@Description	The files the step declares to keep, each output with what became of it.
+//	@Description	The files the step declares to keep, each output with what became of it. An attempt that waits for
+//	@Description	an agent has none yet: what an earlier one kept is told by its number.
 //	@Router			/v2/steps/{step_id}/outputs [get]
 //	@Produce		json
 //	@Success		200	{object}	view.OutputsPage
@@ -93,12 +94,12 @@ func PipelineOutputsV2(c *gin.Context) {
 //	@Param			step_id			path	int		true	"the id of the step"
 //	@Param			attempt			query	int		false	"the attempt of the step, the current one by default"
 func StepOutputsV2(c *gin.Context) {
-	rows, err := outputsOfStep(c)
+	rows, attempt, err := outputsOfStep(c)
 	if err != nil {
 		writeV2Error(c, err)
 		return
 	}
-	writeOutputs(c, rows)
+	writeOutputs(c, ofAttempt(rows, attempt))
 }
 
 // StepOutputV2 tells of an output of a step and its files.
@@ -274,39 +275,52 @@ func writeOutputs(c *gin.Context, rows []*model.StepOutput) {
 	writeTagged(c, page, view.ETagOf(page))
 }
 
-// outputsOfStep gives the outputs of the step a request is about, that its
-// user may read, of the attempt it asks for or the current one.
-func outputsOfStep(c *gin.Context) ([]*model.StepOutput, error) {
+// outputsOfStep gives the outputs of all attempts of the step a request is
+// about, that its user may read, and the attempt it asks for or the current one.
+func outputsOfStep(c *gin.Context) ([]*model.StepOutput, int, error) {
 	id, err := strconv.ParseInt(c.Param("step_id"), 10, 64)
 	if err != nil || id <= 0 {
-		return nil, badRequest("step_id: want a step id")
+		return nil, 0, badRequest("step_id: want a step id")
 	}
 	attempt := 0
 	if s := c.Query("attempt"); s != "" {
 		if attempt, err = strconv.Atoi(s); err != nil || attempt <= 0 {
-			return nil, badRequest("attempt: want a number above 0")
+			return nil, 0, badRequest("attempt: want a number above 0")
 		}
 	}
 	step, err := readableStep(c.Request.Context(), c, id)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if attempt == 0 {
 		attempt = step.Attempt
 	}
 	rows, err := store.FromContext(c).OutputsOfStep(id)
-	return slices.DeleteFunc(rows, func(o *model.StepOutput) bool { return o.Attempt != attempt }), err
+	return rows, attempt, err
+}
+
+func ofAttempt(rows []*model.StepOutput, attempt int) []*model.StepOutput {
+	return slices.DeleteFunc(rows, func(o *model.StepOutput) bool { return o.Attempt != attempt })
 }
 
 // outputOfStep gives the output of the name a request is about.
 func outputOfStep(c *gin.Context) (*model.StepOutput, error) {
-	rows, err := outputsOfStep(c)
+	rows, attempt, err := outputsOfStep(c)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(rows, func(o *model.StepOutput) bool { return o.Name == c.Param("output") })
-	if i < 0 {
-		return nil, view.Errorf(view.NotFound, "the step declares no output of the name")
+	other := 0 // the last of the other attempts that has it
+	for _, o := range rows {
+		switch {
+		case o.Name != c.Param("output"):
+		case o.Attempt == attempt:
+			return o, nil
+		default:
+			other = max(other, o.Attempt)
+		}
 	}
-	return rows[i], nil
+	if other > 0 {
+		return nil, view.Errorf(view.NotFound, "attempt %d of the step has no output of the name; attempt=%d has", attempt, other)
+	}
+	return nil, view.Errorf(view.NotFound, "the step declares no output of the name")
 }

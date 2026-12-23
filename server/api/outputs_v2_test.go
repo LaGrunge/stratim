@@ -256,7 +256,6 @@ func TestOutputsV2OfAttempts(t *testing.T) {
 	step, err := env.store.StepLoad(env.mine.PipelineID, env.mine.ID)
 	require.NoError(t, err)
 	require.Equal(t, 2, step.Attempt)
-	env.keep(t, step, "logs", time.Hour)
 
 	outputs := func(path string) (states []string) {
 		status, body := env.get(t, path, true)
@@ -269,12 +268,24 @@ func TestOutputsV2OfAttempts(t *testing.T) {
 		return states
 	}
 	of := fmt.Sprintf("steps/%d/outputs", step.ID)
+
+	// no agent took the next attempt yet, so nothing of it is declared
+	assert.Empty(t, outputs(of))
+	for _, path := range []string{"/logs", "/logs/files/first"} {
+		status, body := env.get(t, of+path, true)
+		assert.Equal(t, http.StatusNotFound, status)
+		assert.Contains(t, body, "attempt 2 of the step has no output of the name; attempt=1 has")
+	}
+	_, body := env.get(t, of+"/none", true)
+	assert.Contains(t, body, "the step declares no output of the name")
+
+	env.keep(t, step, "logs", time.Hour)
 	assert.Equal(t, []string{"2 pending"}, outputs(of))
 	assert.Equal(t, []string{"1 kept"}, outputs(of+"?attempt=1"))
 	assert.Equal(t, []string{"1 kept", "2 pending"}, outputs(fmt.Sprintf("pipelines/%d/outputs", step.PipelineID)))
 	status, _ := env.get(t, of+"/logs/files/first", true)
 	assert.Equal(t, http.StatusNotFound, status)
-	status, body := env.get(t, of+"/logs/files/first?attempt=1", true)
+	status, body = env.get(t, of+"/logs/files/first?attempt=1", true)
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, "first", body)
 }

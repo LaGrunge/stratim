@@ -6971,7 +6971,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/outputs": {
             "get": {
-                "description": "The files the step declares to keep, each output with what became of it.",
+                "description": "The files the step declares to keep, each output with what became of it. An attempt that waits for\nan agent has none yet: what an earlier one kept is told by its number.",
                 "produces": [
                     "application/json"
                 ],
