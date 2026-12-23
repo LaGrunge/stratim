@@ -38,7 +38,11 @@ func TestScopePathsRandom(t *testing.T) {
 		{false, 60, 0, 1600},
 		{false, 400, 0.93, 15},
 	} {
-		for seed := range of.runs {
+		runs := of.runs
+		if testing.CoverMode() != "" {
+			runs = max(1, runs/10) // the counters make it many times slower
+		}
+		for seed := range runs {
 			b := newRandomBranch(seed, of.tells, of.fails)
 			for range of.steps {
 				b.step()
