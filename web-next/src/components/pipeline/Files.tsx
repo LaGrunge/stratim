@@ -563,10 +563,10 @@ export function AllFiles({
         <label className="grep">
           <Icon name="search" size={14} />
           <input
-            placeholder="Find an output, a step or a file"
+            placeholder="Find an output or a step"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            aria-label="Find an output, a step or a file"
+            aria-label="Find an output or a step"
             spellCheck={false}
           />
         </label>
@@ -635,7 +635,9 @@ export function AllFiles({
       })}
       {taken.length > 0 && <Taken workflows={taken} repo={p.repo} />}
       {!groups.length && !taken.length && (
-        <p className="of-none">{t ? 'Nothing has this in its name.' : 'No files here.'}</p>
+        <p className="of-none">
+          {t ? 'No output or step has this in its name. Open an output to find a file in it.' : 'No files here.'}
+        </p>
       )}
     </div>
   );

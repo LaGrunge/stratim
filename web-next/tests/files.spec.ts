@@ -18,6 +18,7 @@
 // the Files tab with what became of each output, the list of all files, and
 // all of them in the window of a phone.
 import { test, expect, type Page } from '@playwright/test';
+import type { Output, OutputsPage } from '../src/lib/api/types.ts';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine/p/';
 const P4518 = REPO + 4518;
@@ -188,23 +189,140 @@ test('what an attempt kept before its agent was lost is asked for by its number'
   await expect(earlier.locator('.of-fr a').first()).toHaveAttribute('href', /\?attempt=1$/);
 });
 
+test('the files of an attempt come though the one after it was stopped before it had any', async ({ page }) => {
+  await page.goto(`${P4518}?step=${stepOf(9118, 4, 11)}&tab=files`);
+  // the only output with files is open
+  const logs = output(page, 'test-logs');
+  await logs.locator('.of-d button').first().click();
+  const link = logs.locator('.of-fr a').first();
+  await expect(link).toHaveAttribute('href', /\?attempt=1$/);
+  const downloaded = page.waitForEvent('download');
+  await link.click();
+  expect(await (await downloaded).failure()).toBeNull();
+  // as the server has it, too
+  const href = (await link.getAttribute('href'))!;
+  expect((await page.request.get(href.replace(/\?.*/, ''))).status()).toBe(404);
+});
+
+const made = (o: Partial<Output>): Output => ({
+  step_id: UNIT,
+  attempt: 1,
+  name: 'packages',
+  when: 'always',
+  state: 'kept',
+  file_count: 1,
+  size: 7,
+  expires_at: '2100-01-01T00:00:00Z',
+  ...o,
+});
+/** What the pipeline has instead, asked for anew each time. */
+const outputs = (page: Page, id: number, told: () => OutputsPage) =>
+  page.route(`**/api/v2/pipelines/${id}/outputs`, (route) => route.fulfill({ json: told() }));
+
 test('files on their way come by themselves, and are asked for only till then', async ({ page }) => {
   let asked = 0;
-  let state = 'pending';
-  await page.route('**/api/v2/pipelines/9118/outputs', (route) => {
+  let sent = false;
+  await page.clock.install();
+  await outputs(page, 9118, () => {
     asked++;
-    const o = { step_id: UNIT, attempt: 1, name: 'packages', when: 'always', file_count: 0, size: 0, state };
-    const kept = { ...o, file_count: 1, size: 7, path: 'a.rpm', expires_at: '2100-01-01T00:00:00Z' };
-    return route.fulfill({ json: { outputs: [state === 'kept' ? kept : o] } });
+    return { outputs: [sent ? made({ path: 'a.rpm' }) : made({ state: 'pending', file_count: 0, size: 0 })] };
   });
   await page.goto(`${P4518}?step=${UNIT}&tab=files`);
+  await page.clock.runFor(100);
   await expect(page.getByRole('tab', { name: /Files/ })).toContainText('sending');
   await expect(output(page, 'packages')).toContainText('Being sent');
-  state = 'kept';
-  await expect(output(page, 'packages')).toContainText('a.rpm', { timeout: 15_000 });
+  const before = asked;
+  await page.clock.runFor(10_000);
+  await expect.poll(() => asked).toBe(before + 1);
+  sent = true;
+  await page.clock.runFor(10_000);
+  await expect(output(page, 'packages')).toContainText('a.rpm');
   const then = asked;
-  await page.waitForTimeout(3000);
+  await page.clock.runFor(5 * 60_000);
+  await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
   expect(asked).toBe(then);
+});
+
+test('the outputs are read again after an agent takes a workflow, which declares them', async ({ page }) => {
+  let taken = false;
+  await page.clock.install();
+  await page.route('**/api/v2/pipelines/9119', async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    if (taken) p.workflows[5].started_at = '2026-12-01T00:00:00Z';
+    await route.fulfill({ response: res, json: p });
+  });
+  await outputs(page, 9119, () => ({ outputs: taken ? [made({ step_id: stepOf(9119, 0, 0) })] : [] }));
+  const read = page.waitForResponse('**/9119/outputs');
+  await page.goto(REPO + 4519);
+  await page.clock.runFor(100);
+  await read;
+  taken = true;
+  // the question reads the pipeline again
+  await page.getByTestId('cancel').click();
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(page.getByTestId('files-entry')).toHaveText('Files 1 · 7 B', { timeout: 500 });
+  }).toPass();
+});
+
+test('a core that expired is not told at its cause, nor counted', async ({ page }) => {
+  await page.goto(REPO + '4509');
+  await expect(page.getByTestId('files-entry')).toHaveText(/^Files 2\s007 · 89 MB$/);
+  await expect(page.getByTestId('crash-files')).not.toContainText('Core');
+  await page.goto(`${REPO}4509?step=${ODD}&tab=files`);
+  await expect(page.getByRole('tab', { name: /Files/ })).toHaveText(/^Files2\s007$/);
+  await expect(output(page, 'cores')).toContainText(/Expired \w+ \d+1 file, 700 MB, deleted/);
+});
+
+test('more cores than there is room for are told as a number, which leads to all', async ({ page }) => {
+  await outputs(page, 9118, () => ({
+    outputs: [1, 2, 3, 4, 5].map((n) => made({ step_id: MTR, name: `w${n}-core`, when: 'failure', path: `core.${n}` })),
+  }));
+  await page.goto(P4518);
+  const card = page.getByTestId('first-cause').getByTestId('crash-files');
+  await expect(card.locator('.r')).toHaveCount(4);
+  await card.getByRole('button', { name: '1 more core', exact: true }).click();
+  await expect(page).toHaveURL(P4518 + '?view=files');
+  await expect(page.getByTestId('all-files').locator('.of-o')).toHaveCount(5);
+});
+
+test('if nothing was kept, the button and the list of all begin with why', async ({ page }) => {
+  await outputs(page, 9118, () => ({
+    outputs: [made({ state: 'failed', reason: 'too much', file_count: 0, size: 0, expires_at: undefined })],
+  }));
+  await page.goto(P4518);
+  await expect(page.getByTestId('files-entry')).toHaveText('Files 1 not kept');
+  await page.getByTestId('files-entry').click();
+  await expect(page.getByTestId('all-files').locator('.of-o')).toContainText('Could not be keptToo much');
+});
+
+test('a list that could not be read says so, and is read again when asked', async ({ page }) => {
+  let fail = true;
+  let gone = false;
+  await page.route(`**/api/v2/steps/${MTR}/outputs/test-logs?*`, (route) => {
+    if (fail) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'it is away' } } });
+    return gone ? route.fulfill({ json: { ...made({}), files: [] } }) : route.continue();
+  });
+  const open = async () => {
+    await page.goto(`${P4518}?step=${MTR}&tab=files`);
+    await output(page, 'test-logs').locator('.of-tg').click();
+  };
+  await open();
+  const alert = output(page, 'test-logs').getByRole('alert');
+  await expect(alert).toContainText('The files could not be read: it is away', { timeout: 15_000 });
+  fail = false;
+  await alert.getByRole('button', { name: 'Try again' }).click();
+  await expect(output(page, 'test-logs').locator('.of-d')).toHaveCount(4);
+  gone = true;
+  await open();
+  await expect(output(page, 'test-logs')).toContainText('The files are not there any more.');
+});
+
+test('the list of all files says that it could not be read', async ({ page }) => {
+  await page.request.post('/__fixture/outputs?fail=1');
+  await page.goto(P4518 + '?view=files');
+  await expect(page.getByRole('alert')).toContainText('The files could not be read.', { timeout: 20_000 });
 });
 
 test('the files of a workflow taken over come after its end, sent later too', async ({ page }) => {
@@ -258,12 +376,20 @@ test('all files of a pipeline: cores and packages first, filters, and those of t
   await expect(all.locator('h3').nth(1)).toHaveText(/^packages/);
   await all.getByRole('button', { name: /^Failed steps/ }).click();
   await all.getByRole('button', { name: 'By workflow' }).click();
-  await expect(all.locator('h3')).toHaveText([/^rocky9-amd64/, /^rocky9-arm64/, /^ubuntu26.04-arm64/]);
+  await expect(all.locator('h3')).toHaveText([
+    /^rocky9-amd64/,
+    /^rocky9-arm64/,
+    /^ubuntu26.04-arm64/,
+    /^debian12-amd64/,
+  ]);
   await all.getByRole('button', { name: /^Not kept/ }).click();
   await expect(all.locator('.of-o')).toHaveText([/symbols build\s*Could not be kept/]);
   await all.getByRole('button', { name: /^All/ }).click();
-  await all.getByLabel('Find an output, a step or a file').fill('aarch64.rpm');
+  await all.getByLabel('Find an output or a step').fill('aarch64.rpm');
   await expect(all.locator('.of-o')).toHaveCount(1);
+  // what is in an output is not looked through: it says what is
+  await all.getByLabel('Find an output or a step').fill('server.1.err');
+  await expect(all).toContainText('No output or step has this in its name. Open an output to find a file in it.');
   await page.goBack();
   await expect(page.getByTestId('first-cause')).toBeVisible();
 

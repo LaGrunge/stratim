@@ -29,6 +29,8 @@ const SENDING_MS = 4000;
 interface Kept {
   o: Output;
   files: OutputFile[];
+  /** its step is at a later attempt, which ended before it had any output */
+  over?: boolean;
 }
 
 const rnd = (n: number) => {
@@ -58,6 +60,7 @@ interface Told {
   state?: string;
   reason?: string;
   attempt?: number;
+  over?: boolean;
   /** how long from now it is kept */
   left?: number;
 }
@@ -77,7 +80,7 @@ function kept(s: Step, now: number, name: string, files: OutputFile[], told: Tol
     created_at: new Date(now - HOUR).toISOString(),
   };
   if (state === 'kept' || state === 'expired') o.expires_at = new Date(now + left).toISOString();
-  return { o, files: state === 'kept' ? files : [] };
+  return { o, files: state === 'kept' ? files : [], over: told.over };
 }
 
 const SUITE = 'join_order union_charset having_alias window_range json_value cte_recursive spill decimal nulls'.split(
@@ -167,6 +170,8 @@ function outputsOf(p: PipelineSummary, now: number): Kept[] {
     });
     put('packaging', 'checksums', 'checksums', [file('dist/SHA256SUMS', 2.1 * KB)], { left: 30 * DAY });
     put('packaging', 'sbom', 'sbom', [file('dist/sbom.spdx.json', 3.4 * MB)], { left: 30 * DAY });
+    // its agent was lost, and it was stopped before another took it
+    put('debian12-amd64', 'mtr: columnstore/setup', 'test-logs', testLogs(5).slice(0, 12), { over: true });
     // it did not run
     put('packaging', 'announce', 'receipt', [], { state: 'skipped' });
   }
@@ -190,6 +195,11 @@ function outputsOf(p: PipelineSummary, now: number): Kept[] {
         file(`traces/request-${String(i).padStart(4, '0')}.json`, 900 + (rnd(i) % 90_000)),
       ),
     );
+    put(...failed, 'cores', [file('var/core.77', 700 * MB, '600')], {
+      when: 'failure',
+      state: 'expired',
+      left: -2 * HOUR,
+    });
     put(...failed, 'odd-names', [
       file("odd/it's (1) 100% + a#b?.log", 1200),
       file('odd/отчёт о прогоне.txt', 5300),
@@ -231,7 +241,8 @@ export function outputsPage(p: PipelineSummary, now: number): OutputsPage {
 export function outputPage(p: PipelineSummary, step: number, name: string, u: URL, now: number) {
   const attempt = Number(u.searchParams.get('attempt')) || undefined;
   const all = outputsOf(p, now).filter((k) => k.o.step_id === step && k.o.name === name);
-  const k = attempt ? all.find((k) => k.o.attempt === attempt) : all.at(-1);
+  // without its number, that of the attempt which is now: it may have none
+  const k = attempt ? all.find((k) => k.o.attempt === attempt) : all.filter((k) => !k.over).at(-1);
   if (!k) return undefined;
   const from = Number(u.searchParams.get('cursor')) || 0;
   const to = from + Number(u.searchParams.get('limit') || 100);

@@ -57,11 +57,11 @@ export function outputsOf(page: OutputsPage, p: PipelineSummary): PipelineOutput
     const told = kind === 'skip' ? own.filter((o) => o.state === 'kept') : own;
     if (!told.length) continue;
     const last = Math.max(...told.map((o) => o.attempt));
-    // it waits for an agent again: its outputs are declared once one takes it
-    const waits = kind === 'pend' && told.every((o) => o.attempt < last || o.state !== 'pending');
-    const now = waits ? [] : told.filter((o) => o.attempt === last);
+    // it waits for an agent again: its outputs are declared once one takes it. One skipped has kept none itself
+    const over = kind === 'skip' || (kind === 'pend' && told.every((o) => o.attempt < last || o.state !== 'pending'));
+    const now = over ? [] : told.filter((o) => o.attempt === last);
     const earlier = told
-      .filter((o) => (waits || o.attempt < last) && o.state === 'kept')
+      .filter((o) => (over || o.attempt < last) && o.state === 'kept')
       .map((o) => ({ ...o, earlier: true }));
     if (now.length || earlier.length)
       steps.set(s.id, { now: now.toSorted((a, b) => Number(core(b)) - Number(core(a))), earlier });
@@ -95,11 +95,16 @@ export const plain = (name: string) =>
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 /** core, core.4711, core.server.4711, server.core */
 const CORE_FILE = /^core([._-]|$)|\.core$/i;
+/** Not a core, whatever is before it: core_test.log, core-tests.xml, core.js. */
+const TEXT_FILE =
+  /\.(log|txt|out|err|xml|jsonl?|ya?ml|toml|ini|conf|cfg|csv|tsv|md|html?|css|[cm]?[jt]sx?|py|go|rs|rb|java|sh|sql|c|cc|cpp|cxx|h|hpp|diff|patch)$/i;
 const CORE_OUTPUT = /(^|[._-])(cores?|core-?dumps?)$/;
+
+const coreFile = (name: string) => CORE_FILE.test(name) && !TEXT_FILE.test(name);
 
 /** The core of a crash: kept only of a step that failed, and named so. */
 export const isCore = (o: Output) =>
-  o.when === 'failure' && ((!!o.path && CORE_FILE.test(baseName(o.path))) || CORE_OUTPUT.test(o.name));
+  o.when === 'failure' && ((!!o.path && coreFile(baseName(o.path))) || CORE_OUTPUT.test(o.name));
 
 export const totals = (outputs: readonly Output[]) => ({
   files: outputs.reduce((n, o) => n + o.file_count, 0),
@@ -144,19 +149,21 @@ const part = (s: string) =>
   encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 export const outputUrl = (o: Output) => `${API_ROOT}api/v2/steps/${o.step_id}/outputs/${part(o.name)}`;
 
-/** The attempt, unless there is one only. */
-export const attemptOf = (o: Output) => (o.attempt > 1 || o.earlier ? `attempt=${o.attempt}` : '');
+/**
+ * The attempt that has it, always: without it the server takes the one that is
+ * now, which may have been skipped or canceled before it had any output.
+ */
+export const attemptOf = (o: Output) => `attempt=${o.attempt}`;
 
 /** Where a file is, under the origin. */
 export const fileUrl = (o: Output, path: string) =>
-  `${outputUrl(o)}/files/${path.split('/').map(part).join('/')}${attemptOf(o) && '?' + attemptOf(o)}`;
+  `${outputUrl(o)}/files/${path.split('/').map(part).join('/')}?${attemptOf(o)}`;
 
 const quoted = (s: string) => (/^[\w./:%@+-]+$/.test(s) ? s : `'${s.replaceAll("'", String.raw`'\''`)}'`);
 
-/** The command that gets a file under its name. */
+/** The command that gets a file under its name, told: an older curl takes what is after the ? for a part of it. */
 export function curlOf(o: Output, path: string, origin: string): string {
   const url = origin + fileUrl(o, path);
   const name = baseName(path);
-  const to = part(name) === name ? '-O' : `-o ${quoted(name)}`;
-  return `curl -fL -H "Authorization: Bearer $STRATIM_TOKEN" ${to} ${quoted(url)}`;
+  return `curl -fL -H "Authorization: Bearer $STRATIM_TOKEN" -o ${quoted(name)} ${quoted(url)}`;
 }

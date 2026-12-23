@@ -188,27 +188,38 @@ const PAGE = 1000;
 
 /**
  * The commands that get all files of an output into the same directories, for
- * bash and zsh: `path` is no name for a variable, zsh ties it to PATH.
+ * bash and zsh: `path` is no name for a variable, zsh ties it to PATH. In a
+ * shell of their own, which ends with an error at the first file that did not
+ * come, and leaves the terminal as it was.
  */
 export function curlAll(o: Output, origin: string): string {
   const attempt = attemptOf(o);
-  const get = (indent: string, from: string) =>
-    [
-      `${from} |`,
-      `  jq -r '.files[].path | "\\(.)\\t\\(split("/") | map(@uri) | join("/"))"' |`,
-      `  while IFS=$'\\t' read -r f url; do`,
-      `    curl -fsSL -H "$A" --create-dirs -o "$f" "$U/files/$url${attempt && '?' + attempt}"`,
-      `  done`,
-    ]
-      .map((l) => indent + l)
-      .join('\n');
-  const head = `U=${origin}${outputUrl(o)}\nA="Authorization: Bearer $STRATIM_TOKEN"\n`;
-  const page = `"$U?limit=${PAGE}${attempt && '&' + attempt}`;
-  if (o.file_count <= PAGE) return head + get('', `curl -fsS -H "$A" ${page}"`);
-  return (
-    head +
-    `NEXT=\nwhile P=$(curl -fsS -H "$A" ${page}$NEXT"); do\n` +
-    get('  ', `printf '%s' "$P"`) +
-    `\n  NEXT=$(printf '%s' "$P" | jq -r '.next // empty | "&cursor=" + .')\n  [ -n "$NEXT" ] || break\ndone`
-  );
+  const get = (from: string) => [
+    `${from} |`,
+    `  jq -r '.files[].path | "\\(.)\\t\\(split("/") | map(@uri) | join("/"))"' |`,
+    `  while IFS=$'\\t' read -r f url; do`,
+    `    curl -fsSL --retry 3 -H "$A" --create-dirs -o "$f" "$U/files/$url?${attempt}" ||`,
+    `      { echo "Not received: $f" >&2; exit 1; }`,
+    `  done`,
+  ];
+  const page = `"$U?limit=${PAGE}&${attempt}`;
+  const all =
+    o.file_count <= PAGE
+      ? get(`curl -fsS -H "$A" ${page}"`)
+      : [
+          `NEXT=`,
+          `while P=$(curl -fsS -H "$A" ${page}$NEXT") || exit 1; do`,
+          ...get(`printf '%s' "$P"`).map((l) => '  ' + l),
+          `  [ $? = 0 ] || exit 1`,
+          `  NEXT=$(printf '%s' "$P" | jq -r '.next // empty | "&cursor=" + .')`,
+          `  [ -n "$NEXT" ] || break`,
+          `done`,
+        ];
+  return [
+    '(',
+    ...['set -o pipefail', `U=${origin}${outputUrl(o)}`, `A="Authorization: Bearer $STRATIM_TOKEN"`, ...all].map(
+      (l) => '  ' + l,
+    ),
+    ')',
+  ].join('\n');
 }

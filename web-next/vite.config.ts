@@ -138,6 +138,8 @@ export default defineConfig(({ command }) => ({
     rolldownOptions: { output: { postBanner: compileHint } },
   },
   test: {
+    // days in words are those of the zone
+    env: { TZ: 'UTC' },
     // unit tests only: tests/ holds the Playwright budget tests
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
   },

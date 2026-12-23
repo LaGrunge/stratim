@@ -189,12 +189,14 @@ test('a click on the number of a line leaves the lines where they are', async ({
 });
 
 test('Brief for an agent copies a Markdown brief, without a request', async ({ page }) => {
+  // the lines around the cause are read once the page is idle, after its excerpt is seen
+  const around = page.waitForResponse(/\/steps\/\d+\/log\?/);
   await page.goto(P4518);
   await page.getByTestId('first-cause').locator('.ex .hit').waitFor();
-  // the outputs are read after the rest
-  await page.getByTestId('crash-files').waitFor();
-  let requests = 0;
-  page.on('request', (r) => r.url().includes('/api/') && requests++);
+  await around;
+  // of the log and its cause: the page reads other things after them
+  const requests: string[] = [];
+  page.on('request', (r) => /\/steps\/|\/explain|\/log/.test(new URL(r.url()).pathname) && requests.push(r.url()));
   await page.getByTestId('brief').click();
   await expect(page.getByTestId('brief')).toContainText('Copied');
   const brief = await clipboard(page);
@@ -202,7 +204,7 @@ test('Brief for an agent copies a Markdown brief, without a request', async ({ p
   expect(brief).toContain('## Leading cause');
   expect(brief).toContain('mcol-5512.result');
   expect(brief).toContain('ci_status {"pipeline": 9118}');
-  expect(requests).toBe(0);
+  expect(requests).toEqual([]);
 });
 
 test('Runs of this pull request list its runs and the last one that passed', async ({ page }) => {

@@ -11,7 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -136,14 +136,15 @@ describe('the command that gets all files', () => {
   });
 
   const has = (cmd: string) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
-  for (const shell of ['bash', 'zsh'])
-    it.skipIf(!has(shell) || !has('jq'))(`gets every file in ${shell}, and leaves the terminal as it was`, () => {
-      const dir = mkdtempSync(join(tmpdir(), 'outputs-'));
-      // the server: two pages if asked for a cursor; a file has its address in it
+  /** Runs the commands in a directory of its own, with a curl of ours: two pages if asked for a cursor, a file has its address in it. */
+  function run(shell: string, count: number, look: (dir: string, ended: ReturnType<typeof spawnSync>) => void): void {
+    const dir = mkdtempSync(join(tmpdir(), 'outputs-'));
+    try {
       writeFileSync(
         join(dir, 'curl'),
         `#!/bin/sh
 for a; do [ "$to" = . ] && to=$a; [ "$a" = -o ] && to=.; url=$a; done
+case $url in *"$LOST"*) echo 'curl: (22) 404' >&2; exit 22 ;; esac
 if [ -n "$to" ]; then mkdir -p "$(dirname "$to")"; printf %s "$url" > "$to"; exit; fi
 case $url in
   *cursor=2) echo '{"files":[{"path":"b/3.log"}]}' ;;
@@ -151,18 +152,56 @@ case $url in
 esac`,
         { mode: 0o755 },
       );
-      for (const n of [2, 2000]) {
-        const told = execFileSync(shell, ['-c', `${curlAll(output({ file_count: n }), at)}\nprintf %s "$PATH"`], {
+      const cmd = curlAll(output({ file_count: count, attempt: 2 }), at);
+      look(
+        dir,
+        spawnSync(shell, ['-c', `${cmd}\ncode=$?\nprintf %s "$PATH"\nexit $code`], {
           cwd: dir,
-          env: { PATH: `${dir}:${process.env.PATH}` },
+          env: { PATH: `${dir}:${process.env.PATH}`, LOST: lost },
           encoding: 'utf8',
-        });
-        expect(told).toBe(`${dir}:${process.env.PATH}`);
-        expect(readFileSync(join(dir, "a b/it's 1.log"), 'utf8')).toBe(
-          `${at}/api/v2/steps/1/outputs/logs/files/a%20b/it%27s%201.log`,
-        );
-        if (n > 1000) expect(readFileSync(join(dir, 'b/3.log'), 'utf8')).toMatch(/3\.log$/);
-      }
-      rmSync(dir, { recursive: true });
+          timeout: 10_000,
+        }),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  let lost = 'nothing';
+
+  for (const shell of ['bash', 'zsh'])
+    describe.skipIf(!has(shell) || !has('jq'))(`in ${shell}`, () => {
+      it('gets every file of the attempt, and leaves the terminal as it was', () => {
+        lost = 'nothing';
+        for (const n of [2, 2000])
+          run(shell, n, (dir, ended) => {
+            expect(ended).toMatchObject({ status: 0, stdout: `${dir}:${process.env.PATH}`, stderr: '' });
+            expect(readFileSync(join(dir, "a b/it's 1.log"), 'utf8')).toBe(
+              `${at}/api/v2/steps/1/outputs/logs/files/a%20b/it%27s%201.log?attempt=2`,
+            );
+            if (n > 1000) expect(readFileSync(join(dir, 'b/3.log'), 'utf8')).toMatch(/3\.log\?attempt=2$/);
+          });
+      });
+
+      it('ends with an error if a file or the list did not come, and tells which', () => {
+        for (const [n, what] of [
+          [2, 'b/2.log'],
+          [2000, 'b/2.log'],
+          [2000, 'b/3.log'],
+        ] as const) {
+          lost = what;
+          run(shell, n, (_, ended) => {
+            expect(ended.status).toBe(1);
+            expect(ended.stderr).toContain('Not received: ' + what);
+          });
+        }
+        for (const [n, what] of [
+          [2, 'limit='],
+          [2000, 'limit='],
+          [2000, 'cursor=2'],
+        ] as const) {
+          lost = what;
+          run(shell, n, (_, ended) => expect(ended.status, what).not.toBe(0));
+        }
+      });
     });
 });

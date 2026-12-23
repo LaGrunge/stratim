@@ -13,7 +13,18 @@
 // limitations under the License.
 import { describe, expect, it } from 'vitest';
 import type { Output, PipelineSummary, Step } from '../api/types';
-import { bytes, curlOf, fileUrl, isCore, outputsOf, outputsPoll, outputState, plain, untilText } from './outputs';
+import {
+  bytes,
+  curlOf,
+  fileUrl,
+  isCore,
+  outputsOf,
+  outputsPoll,
+  outputState,
+  plain,
+  untilText,
+  totals,
+} from './outputs';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
 const later = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
@@ -79,6 +90,12 @@ describe('the outputs of a pipeline', () => {
     expect(all.steps.get(3)!.now).toHaveLength(1);
   });
 
+  it('takes what a step has that was skipped now for that of the attempt before', () => {
+    const p = pipeline(step({ status: 'skipped' }));
+    const all = outputsOf({ outputs: [output({ attempt: 1 }), output({ attempt: 2, state: 'skipped' })] }, p);
+    expect(all.steps.get(1)).toMatchObject({ now: [], earlier: [{ name: 'logs', attempt: 1 }] });
+  });
+
   it('is read again only while files of a step that ended are sent', () => {
     const poll = (state: string, s: Partial<Step>) => {
       const p = pipeline(step(s));
@@ -98,11 +115,24 @@ describe('the outputs of a pipeline', () => {
     const core = (o: Partial<Output>) => isCore(output({ when: 'failure', name: 'crash', ...o }));
     for (const path of ['core', 'a/core.4711', 'build/core.unit-tests.4711', 'server.core'])
       expect(core({ path })).toBe(true);
+    for (const path of ['core.4711.zst', 'core.py3.11']) expect(core({ path })).toBe(true);
     for (const path of ['a/core/x.log', 'corelib.a', 'score', 'hardcore']) expect(core({ path })).toBe(false);
+    for (const path of ['core_test.log', 'a/core-tests.xml', 'core.js', 'core.c', 'core.yml', 'Core.HTML'])
+      expect(core({ path })).toBe(false);
     for (const name of ['core', 'cores', 'server-cores', 'coredump']) expect(core({ name })).toBe(true);
     expect(core({ name: 'scores' })).toBe(false);
     expect(isCore(output({ name: 'cores', path: 'core.1' }))).toBe(false);
     expect(isCore(output({ name: 'cores', when: undefined }))).toBe(false);
+  });
+});
+
+describe('the sums', () => {
+  it('counts the files and their size', () => {
+    expect(totals([output({ file_count: 2, size: 10 }), output({ file_count: 3, size: 0.5 * 2 ** 30 })])).toEqual({
+      files: 5,
+      size: 10 + 0.5 * 2 ** 30,
+    });
+    expect(totals([])).toEqual({ files: 0, size: 0 });
   });
 });
 
@@ -141,9 +171,9 @@ describe('a name', () => {
 
 describe('the addresses and the commands', () => {
   const at = 'https://ci.example.com';
-  it('has every letter of a path, and the attempt unless there is one', () => {
+  it('has every letter of a path, and the attempt that has it', () => {
     expect(fileUrl(output(), "a b/it's (1)#?%+ü.log")).toBe(
-      '/api/v2/steps/1/outputs/logs/files/a%20b/it%27s%20%281%29%23%3F%25%2B%C3%BC.log',
+      '/api/v2/steps/1/outputs/logs/files/a%20b/it%27s%20%281%29%23%3F%25%2B%C3%BC.log?attempt=1',
     );
     expect(fileUrl(output({ attempt: 2 }), 'a')).toBe('/api/v2/steps/1/outputs/logs/files/a?attempt=2');
     expect(fileUrl(output({ earlier: true }), 'a')).toBe('/api/v2/steps/1/outputs/logs/files/a?attempt=1');
@@ -151,7 +181,7 @@ describe('the addresses and the commands', () => {
 
   it('saves a file under its own name', () => {
     expect(curlOf(output(), 'a/core.1', at)).toBe(
-      'curl -fL -H "Authorization: Bearer $STRATIM_TOKEN" -O https://ci.example.com/api/v2/steps/1/outputs/logs/files/a/core.1',
+      'curl -fL -H "Authorization: Bearer $STRATIM_TOKEN" -o core.1 \'https://ci.example.com/api/v2/steps/1/outputs/logs/files/a/core.1?attempt=1\'',
     );
     expect(curlOf(output({ attempt: 2 }), "it's", at)).toContain(
       `-o 'it'\\''s' 'https://ci.example.com/api/v2/steps/1/outputs/logs/files/it%27s?attempt=2'`,
