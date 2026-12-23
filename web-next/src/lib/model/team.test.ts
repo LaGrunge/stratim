@@ -65,7 +65,7 @@ const review = (author: string, ...of: [string, number, string?][]) =>
   });
 
 const team = (pulls: PullView[], people: string[] = [], me?: string) =>
-  teamOf(pulls, { items: people.map((login) => ({ login })) }, me);
+  teamOf(pulls, { items: people.map((login) => ({ login, forge_id: 1 })) }, me);
 const of = (t: ReturnType<typeof team>, login: string) => t.people.find((p) => p.login === login)!;
 
 describe('who has the move and who waits for whom', () => {
@@ -298,4 +298,7 @@ it('a login is one person in any case; on another forge it may be another', () =
   expect(personKey('Dagny')).toBe(personKey('DAGNY'));
   expect(personKey('Dagny', 1)).toBe(personKey('dagny', 1));
   expect(personKey('dagny', 1)).not.toBe(personKey('dagny', 2));
+  // the pull requests do not tell the forge: the two of the list are one
+  const items = [1, 2].map((forge_id) => ({ login: 'dagny', forge_id }));
+  expect(teamOf([], { items }, undefined).free).toHaveLength(1);
 });

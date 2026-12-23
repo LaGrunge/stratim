@@ -666,7 +666,7 @@ export function peopleList(
   return {
     items: [...logins]
       .sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1))
-      .map((login) => ({ login, avatar: picture(login) })),
+      .map((login) => ({ login, forge_id: 1, avatar: picture(login) })),
     since: new Date(now - 90 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
     errors: history ? [...repos].slice(0, 1).map((repo) => ({ repo, code: 'history_reading' })) : undefined,
   };
