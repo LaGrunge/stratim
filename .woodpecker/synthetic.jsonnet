@@ -74,7 +74,7 @@ workflows {
   // reads this very pipeline from the API once the others are done, whatever
   // their outcome, and fails when one of them broke a budget
   'synthetic-check': s.workflow([
-    s.step('check', ci.images.golang, ['go run ./tools/synthetic-check -budgets .woodpecker/synthetic/budgets.json'], {
+    ci.goStep('check', ['go run ./tools/synthetic-check -budgets .woodpecker/synthetic/budgets.json'], {
       environment: {
         STRATIM_API_URL: { from_secret: 'stratim_api_url' },
         STRATIM_API_TOKEN: { from_secret: 'stratim_api_token' },

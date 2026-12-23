@@ -16,9 +16,12 @@ steps:
   - mkdir -p web/dist/ web-next/dist/
   - echo "test" > web/dist/index.html
   - echo "test" > web-next/dist/index.html
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: dummy-web
 - commands:
+  - ./.woodpecker/retry.sh go test -tags 'test perf' -run '^$' ./e2e/perf/
   - timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep
     1; done'
   - go test -tags 'test perf' ./e2e/perf/ -run '^TestPerfLoad$' -count=1 -timeout
@@ -26,6 +29,7 @@ steps:
   depends_on:
   - dummy-web
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     PERF_OUT: perf-out
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/perf_test?parseTime=true
   image: docker.io/golang:1.27
@@ -66,6 +70,7 @@ when:
   - .woodpecker/perf.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
+  - .woodpecker/retry.sh
   - scripts/perf-*.sh
   - tools/perfreport/**
   - server/**

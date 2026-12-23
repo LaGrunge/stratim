@@ -18,7 +18,9 @@ steps:
   image: docker.io/node:26-alpine
   name: build-web-next
 - commands:
-  - go mod vendor
+  - ./.woodpecker/retry.sh go mod vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: vendor
 - commands:
@@ -42,6 +44,8 @@ steps:
   - vendor
   - build-web
   - build-web-next
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: build-tarball
 - commands:
@@ -50,6 +54,8 @@ steps:
   - make release-agent
   depends_on:
   - vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: build-agent
 - commands:
@@ -58,6 +64,8 @@ steps:
   - make release-cli
   depends_on:
   - vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: build-cli
 - commands:
@@ -66,6 +74,8 @@ steps:
   - cross-compile-server
   - build-agent
   - build-cli
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: build-deb-rpm
 - commands:
@@ -76,6 +86,8 @@ steps:
   - build-cli
   - build-deb-rpm
   - build-tarball
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: checksums
 - commands:
@@ -83,6 +95,8 @@ steps:
   - cat dist/checksums.txt
   depends_on:
   - checksums
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: release-dryrun
 when:
@@ -96,3 +110,4 @@ when:
   - .woodpecker/binaries.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
+  - .woodpecker/retry.sh

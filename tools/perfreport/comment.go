@@ -32,8 +32,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/tools/perfreport/metric"
 )
 
-// marker is how the speed comment of a pull request is found again.
-const marker = "<!-- stratim-perf -->"
+// marker is how the speed comment of a pull request is found again. It ends in
+// -report, as the marker of any report of a CI: the server does not take the
+// comment for an answer in the review.
+const marker = "<!-- stratim-perf-report -->"
 
 const (
 	// A value from wholeFrom on is told without decimals.

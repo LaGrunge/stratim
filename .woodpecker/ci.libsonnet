@@ -19,10 +19,10 @@ local images = {
   // ---- helpers ----
 
   // config(file) is what a workflow's path filter needs to re-run it when
-  // its config changes: the config itself (pass std.thisFile) and this
-  // library and what it imports. So any change here re-runs every workflow
+  // its config changes: the config itself (pass std.thisFile), this library
+  // and what it imports, and the script its steps are retried with. So any change here re-runs every workflow
   // that filters on paths; the price of sharing it.
-  config(file):: [file, '.woodpecker/ci.libsonnet', '.woodpecker/secrets.libsonnet'],
+  config(file):: [file, '.woodpecker/ci.libsonnet', '.woodpecker/secrets.libsonnet', '.woodpecker/retry.sh'],
 
   // ordered(byName, order) lists steps (or services) given by name, in
   // order: jsonnet writes an object's fields sorted, and the order of steps
@@ -36,9 +36,17 @@ local images = {
     'export PATH="$PNPM_HOME/bin:$PATH"',
   ] + commands,
 
+  // retry(command) is a command that downloads, run again when it fails.
+  retry(command):: './.woodpecker/retry.sh ' + command,
+
+  // withGo(step) is a step that runs go. A module the proxy does not give, for
+  // any reason ("|"; after a "," only when it has none), comes from its own
+  // repository: go.sum tells the two are the same.
+  withGo(step):: step { environment: { GOPROXY: 'https://proxy.golang.org|direct' } + std.get(step, 'environment', {}) },
+
   // goStep and pnpmStep are steps in this project's Go and node images;
   // extra adds any other step keys.
-  goStep(name, commands, extra={}):: s.step(name, images.golang, commands, extra),
+  goStep(name, commands, extra={}):: self.withGo(s.step(name, images.golang, commands, extra)),
   pnpmStep(name, dir, commands, extra={}):: s.step(name, images.node, self.pnpm(commands), { directory: dir } + extra),
 
   // secretStep(step, withSecret, secret, events, otherName) is step on the

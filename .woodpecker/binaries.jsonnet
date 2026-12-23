@@ -15,7 +15,7 @@ local goStep(name, depends_on, commands) = ci.goStep(name, commands, if depends_
     ci.pnpmStep('build-web', 'web/', ['pnpm install --frozen-lockfile', 'pnpm build']),
     // the new UI, embedded beside the old one and served at the root
     ci.pnpmStep('build-web-next', 'web-next/', ['pnpm install --frozen-lockfile', 'pnpm build']),
-    goStep('vendor', null, ['go mod vendor']),
+    goStep('vendor', null, [ci.retry('go mod vendor')]),
     {
       name: 'cross-compile-server',
       depends_on: ['vendor', 'build-web', 'build-web-next'],

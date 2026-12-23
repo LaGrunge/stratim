@@ -5,8 +5,12 @@ crons:
       PERF_SCALE: full
 steps:
 - commands:
+  - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
+  - ./.woodpecker/retry.sh go list -deps -test -tags test ./tools/perfreport/ ./server/...
+    ./pipeline/frontend/... >/dev/null
   - ./scripts/perf-bases.sh perf-bases
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     PERF_CRON: perf-bench/nightly
     PERF_NIGHT: "1"
     STRATIM_API_TOKEN:
@@ -19,13 +23,19 @@ steps:
   - event:
     - cron
 - commands:
+  - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
+  - ./.woodpecker/retry.sh go list -deps -test -tags test ./tools/perfreport/ ./server/...
+    ./pipeline/frontend/... >/dev/null
   - ./scripts/perf-bases.sh perf-bases
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: base
   when:
   - event:
     - pull_request
 - commands:
+  - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
   - ./scripts/perf-bench.sh
   depends_on:
   - name: base
@@ -34,6 +44,7 @@ steps:
     optional: true
   environment:
     BASES_DIR: perf-bases
+    GOPROXY: https://proxy.golang.org|direct
     PERF_OUT: perf-out
   image: docker.io/golang:1.27
   name: bench
@@ -81,6 +92,7 @@ when:
   - .woodpecker/perf.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
+  - .woodpecker/retry.sh
   - scripts/perf-*.sh
   - tools/perfreport/**
   - .golangci.yaml
