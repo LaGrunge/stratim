@@ -1,5 +1,6 @@
 // What Stratim's own workflows share. The first part is helpers any project
 // could keep; the second is this project's data.
+// cspell:words GOPROXY
 local s = import 'stratim.libsonnet';
 local secrets = import 'secrets.libsonnet';
 
@@ -36,9 +37,23 @@ local images = {
     'export PATH="$PNPM_HOME/bin:$PATH"',
   ] + commands,
 
+  // retry(command) is a command that downloads, run again when it fails. A
+  // workflow that uses it and filters on paths has retryScript among them.
+  retry(command):: './' + self.retryScript + ' ' + command,
+  retryScript:: '.woodpecker/retry.sh',
+
+  // goModules(packages, tags) downloads the modules of packages, for a step
+  // that has no vendor directory: what it then runs is run once.
+  goModules(packages, tags='test'):: self.retry("go list -deps -test -tags '" + tags + "' " + packages + ' >/dev/null'),
+
+  // withGo(step) is a step that runs go. A module the proxy does not give, for
+  // any reason ("|"; after a "," only when it has none), comes from its own
+  // repository: go.sum tells the two are the same.
+  withGo(step):: step { environment: { GOPROXY: 'https://proxy.golang.org|direct' } + std.get(step, 'environment', {}) },
+
   // goStep and pnpmStep are steps in this project's Go and node images;
   // extra adds any other step keys.
-  goStep(name, commands, extra={}):: s.step(name, images.golang, commands, extra),
+  goStep(name, commands, extra={}):: self.withGo(s.step(name, images.golang, commands, extra)),
   pnpmStep(name, dir, commands, extra={}):: s.step(name, images.node, self.pnpm(commands), { directory: dir } + extra),
 
   // secretStep(step, withSecret, secret, events, otherName) is step on the
