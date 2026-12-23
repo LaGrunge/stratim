@@ -505,6 +505,38 @@ test.describe('stats', () => {
   });
 });
 
+test.describe('the map of time', () => {
+  test('into the steps of a workflow ≤ 100 ms, and the cells glide', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('stratim.stats', 'map'));
+    await page.goto('/stats?days=84');
+    const cell = page.locator('[data-key="2/rocky9-arm64"]');
+    const read = page.waitForResponse((r) => r.url().includes('/api/v2/stats/steps'));
+    await cell.hover();
+    await read;
+    await page.waitForTimeout(500);
+    // from the click to the frame with the cells on their way
+    const took = await cell.evaluate(
+      (el) =>
+        new Promise<number>((done) => {
+          const start = performance.now();
+          const look = () =>
+            document.querySelector('[data-key="build"]')
+              ? setTimeout(() => done(performance.now() - start), 0)
+              : requestAnimationFrame(look);
+          (el as HTMLElement).click();
+          requestAnimationFrame(look);
+        }),
+    );
+    report('stats-map-in', took, 100, 'ms', GATE_AT_4X);
+    const back = await frames(page, async () => {
+      await page.goBack();
+      await page.waitForTimeout(600);
+    });
+    console.log(`  gliding: p95 ${back.p95.toFixed(0)} ms, the longest frame ${back.worst.toFixed(0)} ms`);
+    expect(took).toBeLessThanOrEqual(GATE_AT_4X);
+  });
+});
+
 test.describe('flakes', () => {
   test('one request before content, painted in time', async ({ page }) => {
     await page.goto('/flakes?days=84&view=map');

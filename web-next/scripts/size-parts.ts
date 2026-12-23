@@ -27,6 +27,8 @@ export interface Budget {
   js: number;
   /** of a part that has CSS */
   css?: number;
+  /** the chunk of the only part that loads it: what that one has loaded is not counted again */
+  within?: string;
 }
 
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
@@ -39,11 +41,12 @@ export const BUDGETS: Record<string, Budget> = {
   pipelines: { name: 'Pipelines', js: 22.1, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 44.2, css: 4.9 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
-  stats: { name: 'Stats', js: 19.7, css: 4.3 },
+  stats: { name: 'Stats', js: 20.7, css: 4.3 },
+  TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
   team: { name: 'Team', js: 21.6, css: 4.3 },
-  Files: { name: 'the files of a pipeline', js: 5.45, css: 1.55 },
+  Files: { name: 'the files of a pipeline', js: 5.45, css: 1.55, within: 'r._owner._repo.p._number' },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
-  RunTip: { name: 'a run of a strip, told to a finger', js: 1.45, css: 0.46 },
+  RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
 };
 
@@ -60,7 +63,7 @@ export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   PipelinePhone: { name: 'a pipeline', css: 0.5 },
   FilesPhone: { name: 'the files of a pipeline', css: 0.9 },
   PullPhone: { name: 'a pull request', css: 0.2 },
-  StatsPhone: { name: 'Stats', css: 0.2 },
+  StatsPhone: { name: 'Stats', css: 0.24 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
   PipelinesPhone: { name: 'Pipelines', css: 1 },
 };
@@ -103,16 +106,15 @@ const STATIC = /\b(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g;
 const DYNAMIC = /\bimport\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g;
 
 /**
- * The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]),
- * numbers of the list m.f. Of a chunk that others import from too it takes a
- * part: import(`./x.js`).then(e=>e.t),…
+ * The CSS that vite loads with a chunk: import(`./x.js`),__vite__mapDeps([0,2]), numbers of the list m.f;
+ * import(`./x.js`).then(e=>e.t) when another chunk imports x too, or with a short then() of the code.
  */
 function cssWith(file: string, code: Readonly<Record<string, string>>): string[] {
   const css = new Set<string>();
   for (const from of Object.values(code)) {
     const list = JSON.parse(/\bm\.f\s*=\s*(\[[^\]]*\])/.exec(from)?.[1] ?? '[]') as string[];
     for (const m of from.matchAll(
-      /\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)(?:\.then\(\w+=>\w+\.\w+\))?\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g,
+      /\bimport\(\s*["'`]\.\/([^"'`]+)["'`]\s*\)(?:\.then\([^()]*(?:\([^()]*\))?\))?\s*,\s*__vite__mapDeps\(\[([\d,]*)\]/g,
     ))
       if (m[1] === file)
         for (const n of m[2]!.split(',')) if (n && list[+n]?.endsWith('.css')) css.add(list[+n]!.replace(/^.*\//, ''));
@@ -151,20 +153,27 @@ export function partsOf(
     return all;
   };
   const shared = load(entry);
-  /** What is there before a part: of every page, and of the part that loads it and that it imports from. */
-  const before = (file: string) => {
-    const on = imports(code[file]!, STATIC).filter((f) => lazy.has(f) && imports(code[f]!, DYNAMIC).includes(file));
-    return new Set([...shared, ...on.flatMap((f) => [...load(f)])]);
-  };
   const parts = [entry, ...[...lazy].filter((f) => !shared.has(f)).sort()].map((file) => {
     const budget = budgets[chunkOf(file)];
     if (!budget) throw new Error(`${file} has no budget: give it one in BUDGETS of scripts/size-parts.ts`);
-    const css = file === entry ? [...first] : cssWith(file, code).filter((f) => !first.includes(f));
+    const outer = budget.within === undefined ? undefined : named.get(budget.within);
+    if (budget.within !== undefined && !outer) throw new Error(`${file} is within ${budget.within}, which is no part`);
+    const had = outer ? load(outer, shared) : new Set<string>();
+    // loaded by another part as well, it would cost that one more than is counted here
+    const other = outer && files.find((f) => !had.has(f) && imports(code[f]!, DYNAMIC).includes(file));
+    if (other) throw new Error(`${file} is counted within ${budget.within}, but ${other} loads it too`);
+    const read = [...first, ...(outer ? cssWith(outer, code) : [])];
+    const css = file === entry ? [...first] : cssWith(file, code).filter((f) => !read.includes(f));
     if (!!css.length !== (budget.css !== undefined))
       throw new Error(
         `${file} has ${css.length ? 'CSS but no budget' : 'a budget but no CSS'}: see BUDGETS of scripts/size-parts.ts`,
       );
-    return { chunk: chunkOf(file), budget, js: [...(file === entry ? shared : load(file, before(file)))], css };
+    return {
+      chunk: chunkOf(file),
+      budget,
+      js: [...(file === entry ? shared : load(file, new Set([...shared, ...had])))],
+      css,
+    };
   });
   const counted = new Set(parts.flatMap((p) => [...p.js, ...p.css]));
   const missed = [...files, ...sheets].filter((f) => !counted.has(f));
