@@ -203,6 +203,17 @@ func TestTrackersAPI(t *testing.T) {
 	}
 
 	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":`+tracker+`}}`, http.StatusOK)
+	// the list tells what was found as the pull request was written
+	_, _, err = env.store.PullApply(env.mine, 6, 0, func(row *model.Pull) bool {
+		row.State, row.Title, row.HeadSHA = model.PullOpen, "Sort", "d"
+		row.Tickets = []model.Ticket{{Key: "ABC-12", URL: "https://jira.example.com/browse/ABC-12"}}
+		return true
+	}, nil)
+	require.NoError(t, err)
+	at := time.Now().Unix()
+	_, err = env.store.PullSyncSave(env.mine, &model.PullSync{SeededAt: at, ListSyncedAt: at})
+	require.NoError(t, err)
+	assert.Contains(t, call(http.MethodGet, fmt.Sprintf("/api/v2/pulls?repo=%d", env.mine.ID), "", http.StatusOK), link)
 	for _, path := range places {
 		assert.Contains(t, call(http.MethodGet, path, "", http.StatusOK), link, "%s, also of one merged before", path)
 	}
