@@ -114,7 +114,7 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 		}).
 		Return(nil).Maybe()
 	peer.On("EnqueueLog", mock.Anything).Maybe()
-	peer.EXPECT().Wait(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string, _ int) (bool, error) {
+	wait := peer.EXPECT().Wait(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string, _ int) (bool, error) {
 		if cancelAfter == 0 {
 			<-ctx.Done()
 			return false, nil
@@ -126,6 +126,10 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 			return false, nil
 		}
 	})
+	if cancelAfter == 0 {
+		// a short run may end before the agent waits for a cancel
+		wait.Maybe()
+	}
 	peer.EXPECT().WaitKilled(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ string, _ int) (bool, error) {
 		select {
 		case <-time.After(cancelAfter):
