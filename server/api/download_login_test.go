@@ -133,11 +133,11 @@ func TestDownloadLoginNames(t *testing.T) {
 		"dir/ü ä+.log":              "ü ä&#43;.log",
 		strings.Repeat("я", 300):    strings.Repeat("я", maxFileNameShown) + "…",
 	} {
-		_, page := env.visit(t, "steps/1/outputs/logs/files/"+url.PathEscape(name), browserAccepts, false)
+		_, page := env.visit(t, "steps/1/outputs/logs/files/"+url.PathEscape(name), browserAccepts, false) //nolint:bodyclose // visit closes it
 		assert.Contains(t, page, "<bdi>"+want+"</bdi>")
 		assert.NotContains(t, page, "<script")
 	}
-	_, page := env.visit(t, "steps/1/outputs/logs/files/a", browserAccepts, false)
+	_, page := env.visit(t, "steps/1/outputs/logs/files/a", browserAccepts, false) //nolint:bodyclose // visit closes it
 	for _, name := range []string{"one.example.com", "two.example.com", "forge 3"} {
 		assert.Contains(t, page, "Log in with "+name)
 	}
