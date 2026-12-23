@@ -27,9 +27,9 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-// maxSameCommit is how many pipelines of the commits, the newest, restarts are
-// looked for in. One older is as good as unknown.
-const maxSameCommit = 2000
+// commitPage is how many pipelines of the commits are read at once. All are: one
+// not read would be taken for deleted.
+const commitPage = 2000
 
 // Store is what the restarts are read from.
 type Store interface {
@@ -48,14 +48,29 @@ func Later(s Store, p *model.Pipeline, restartedIn []int64) (later, unplaced []*
 	if len(restartedIn) == 0 {
 		return nil, nil, nil
 	}
-	same, err := s.PipelineFind(p.RepoID, &model.PipelineQuery{
-		Commits: []string{p.Commit}, Events: []model.WebhookEvent{p.Event}, After: p.ID, Limit: maxSameCommit,
-	})
+	same, err := madeAfter(s, p.RepoID, &model.PipelineQuery{Commits: []string{p.Commit}, Events: []model.WebhookEvent{p.Event}, After: p.ID})
 	if err != nil {
 		return nil, nil, err
 	}
-	slices.Reverse(same)
 	return descendants(s, p, restartedIn, same)
+}
+
+// madeAfter are all pipelines the query selects, the oldest first.
+func madeAfter(s Store, repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
+	q.Limit = commitPage
+	var all []*model.Pipeline
+	for {
+		page, err := s.PipelineFind(repoID, q)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if len(page) < commitPage {
+			slices.Reverse(all)
+			return all, nil
+		}
+		q.Before = page[len(page)-1].ID
+	}
 }
 
 // descendants are Later of the pipelines made after p, the oldest first. One is
@@ -182,18 +197,17 @@ func Read(s Store, pipelines ...*model.Pipeline) (map[int64]State, error) {
 		}
 	}
 	for repoID, ps := range restarted {
-		q := &model.PipelineQuery{After: ps[0].ID, Limit: maxSameCommit}
+		q := &model.PipelineQuery{After: ps[0].ID}
 		for _, p := range ps {
 			q.After = min(q.After, p.ID)
 			if !slices.Contains(q.Commits, p.Commit) {
 				q.Commits = append(q.Commits, p.Commit)
 			}
 		}
-		found, err := s.PipelineFind(repoID, q)
+		found, err := madeAfter(s, repoID, q)
 		if err != nil {
 			return nil, err
 		}
-		slices.Reverse(found)
 		for _, p := range ps {
 			made := slices.DeleteFunc(slices.Clone(found), func(c *model.Pipeline) bool { return c.ID <= p.ID })
 			later, _, err := descendants(s, p, restartedIn(p, rows), made)

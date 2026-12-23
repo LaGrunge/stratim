@@ -36,7 +36,7 @@ func (r *rows) PipelineFind(_ int64, q *model.PipelineQuery) ([]*model.Pipeline,
 	r.finds++
 	var found []*model.Pipeline
 	for _, p := range slices.Backward(r.pipelines) {
-		if p.ID > q.After {
+		if p.ID > q.After && (q.Before == 0 || p.ID < q.Before) && (q.Limit == 0 || len(found) < q.Limit) {
 			found = append(found, p)
 		}
 	}
@@ -171,4 +171,23 @@ func TestAnnotate(t *testing.T) {
 	third.Status, third.CancelInfo = model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}
 	Annotate(r, first)
 	assert.Equal(t, map[int64]int64{10: 2}, first.Restarted)
+}
+
+// Of a commit with more pipelines than are read at once, none is taken for
+// deleted.
+func TestLaterOfMany(t *testing.T) {
+	first := &model.Pipeline{ID: 1, Number: 1, Status: model.StatusFailure, Workflows: []*model.Workflow{wf(10, model.StatusFailure, 3)}}
+	other := &model.Pipeline{ID: 2, Number: 2, Status: model.StatusFailure}
+	second := &model.Pipeline{ID: 3, Number: 3, Parent: 1, PartialRestart: true, Status: model.StatusFailure}
+	r := &rows{pipelines: []*model.Pipeline{first, other, second}}
+	for id := int64(4); id < commitPage+100; id++ {
+		r.pipelines = append(r.pipelines, &model.Pipeline{ID: id, Number: id, Status: model.StatusSuccess})
+	}
+	ofOther := &model.Pipeline{ID: 9000, Number: 9000, Parent: 2, PartialRestart: true, Status: model.StatusRunning}
+	third := &model.Pipeline{ID: 9001, Number: 9001, Parent: 3, PartialRestart: true, Status: model.StatusRunning}
+	r.pipelines = append(r.pipelines, ofOther, third)
+	later, unplaced, err := Later(r, first, []int64{3})
+	require.NoError(t, err)
+	assert.Equal(t, []*model.Pipeline{second, third}, later)
+	assert.Empty(t, unplaced)
 }
