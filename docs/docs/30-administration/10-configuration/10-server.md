@@ -950,7 +950,7 @@ Also see [security boundaries](../../20-usage/17-security-boundaries.md#approval
 - Name: `WOODPECKER_DEFAULT_CANCEL_PREVIOUS_PIPELINE_EVENTS`
 - Default: `pull_request, push`
 
-List of event names that will be canceled when a new pipeline for the same context (tag, branch) is created.
+List of event names that will be canceled when a new pipeline for the same context (tag, branch) is created. `push` cancels none of the default branch, unless [the repository asks for it](../../20-usage/75-project-settings.md#cancel-previous-pipelines).
 
 ---
 

@@ -295,6 +295,9 @@ func PatchRepo(c *gin.Context) {
 	if in.CancelPreviousPipelineEvents != nil {
 		repo.CancelPreviousPipelineEvents = *in.CancelPreviousPipelineEvents
 	}
+	if in.CancelPreviousDefaultBranch != nil {
+		repo.CancelPreviousDefaultBranch = *in.CancelPreviousDefaultBranch
+	}
 	if in.NetrcTrusted != nil {
 		repo.NetrcTrustedPlugins = *in.NetrcTrusted
 	}

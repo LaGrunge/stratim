@@ -78,6 +78,9 @@ export interface Repo {
   // Events that will cancel running pipelines before starting a new one
   cancel_previous_pipeline_events: string[];
 
+  // Whether a push cancels those of the default branch too
+  cancel_previous_default_branch: boolean;
+
   netrc_trusted: string[];
 
   // Endpoint for config extensions
@@ -133,6 +136,7 @@ export type RepoSettings = Pick<
   | 'allow_pr'
   | 'allow_deploy'
   | 'cancel_previous_pipeline_events'
+  | 'cancel_previous_default_branch'
   | 'netrc_trusted'
 >;
 

@@ -58,3 +58,36 @@ func TestHTTPFetchSendsRestart(t *testing.T) {
 		assert.Equal(t, restart, *got.Restart)
 	}
 }
+
+// TestHTTPFetchSendsOpenPushes: a service that filters by path itself gets the
+// files that the path filters count beside those of the push.
+func TestHTTPFetchSendsOpenPushes(t *testing.T) {
+	_, privEd25519Key, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	var got map[string]json.RawMessage
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = nil
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer ts.Close()
+	client, err := utils.NewHTTPClient(privEd25519Key, "loopback")
+	require.NoError(t, err)
+	fetcher := config.NewHTTP(ts.URL, client, false)
+
+	p := &model.Pipeline{Number: 1, ChangedFiles: []string{"b"}}
+	_, err = fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, p, nil, false)
+	require.NoError(t, err)
+	assert.NotContains(t, got, "open_pushes")
+
+	p.OpenPushes = &model.OpenPushes{ChangedFiles: []string{"a"}, NoFiles: true, Messages: []string{"feat: a"}}
+	_, err = fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, p, nil, false)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"changed_files": ["a"], "no_files": true}`, string(got["open_pushes"]))
+	var sent model.Pipeline
+	require.NoError(t, json.Unmarshal(got["pipeline"], &sent))
+	assert.Equal(t, []string{"b"}, sent.ChangedFiles)
+}
