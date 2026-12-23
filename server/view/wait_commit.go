@@ -115,24 +115,35 @@ type commitState struct {
 	id      int64
 	status  model.StatusValue
 	outcome events.Outcome
-	// superseded: restarts ran all of it again that did not pass, and tell
-	// how that went.
-	superseded bool
+	// by is the restart to go on with, if restarts ran all of it again that did
+	// not pass: that one tells how it went.
+	by int64
+}
+
+// unlisted tells whether a restart to go on with is not among the pipelines.
+func unlisted(states []commitState) bool {
+	return slices.ContainsFunc(states, func(st commitState) bool { return st.by != 0 && !listed(states, st.by) })
+}
+
+func listed(states []commitState, id int64) bool {
+	return slices.ContainsFunc(states, func(st commitState) bool { return st.id == id })
 }
 
 // decideCommit is the outcome of a wait for the pipelines of a commit in
 // the states given, oldest first: of until=finished done once every one
 // ended; else done once one met the condition, or every one can no longer.
 // Status is the status that matters most once every one ended; metBy the
-// pipeline that met a condition other than finished. One superseded counts for
-// neither, unless all are.
+// pipeline that met a condition other than finished. One whose restart is among
+// them counts for neither; one whose restart is not, as it was made since they
+// were listed, has not ended.
 func decideCommit(until events.Until, states []commitState) (outcome events.Outcome, status model.StatusValue, metBy int64) {
 	if len(states) == 0 {
 		return events.Outcome{}, "", 0
 	}
-	if count := slices.DeleteFunc(slices.Clone(states), func(st commitState) bool { return st.superseded }); len(count) > 0 {
-		states = count // superseded ones ended
+	if unlisted(states) {
+		return events.Outcome{}, "", 0
 	}
+	states = slices.DeleteFunc(slices.Clone(states), func(st commitState) bool { return st.by != 0 })
 	ended, done := true, true
 	rank := events.StatusRank("")
 	var met, notMet *commitState
@@ -178,7 +189,7 @@ func (r *CommitWaitResult) Decide(until events.Until) {
 	states := make([]commitState, 0, len(r.Pipelines))
 	for _, p := range r.Pipelines {
 		states = append(states, commitState{
-			id: p.Pipeline.ID, status: model.StatusValue(p.Pipeline.Status), superseded: p.Pipeline.SupersededBy != 0,
+			id: p.Pipeline.ID, status: model.StatusValue(p.Pipeline.Status), by: p.Pipeline.SupersededByID,
 			outcome: events.Outcome{Done: p.Done, Met: p.Met, Reason: p.Reason, StepStatus: model.StatusValue(p.StepStatus)},
 		})
 	}
@@ -286,7 +297,7 @@ func (s *Service) WaitCommit(ctx context.Context, a *Access, repoRef, commit str
 			}
 			list = false
 		}
-		snapshots, err := cw.load(seen)
+		snapshots, err := cw.loadListed(seen)
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +321,7 @@ func (s *Service) WaitCommit(ctx context.Context, a *Access, repoRef, commit str
 				// no more reads of the store: it is closed after the requests
 				return cw.stopping(snapshots)
 			case <-deadline.C:
-				if snapshots, err = cw.load(seen); err != nil {
+				if snapshots, err = cw.loadListed(seen); err != nil {
 					return nil, err
 				}
 				outcome := cw.check(snapshots, nil)
@@ -407,6 +418,24 @@ func (cw *commitWaiter) ofCommit(id int64) bool {
 	return false
 }
 
+// maxLists is how often the pipelines are listed again for restarts made while
+// they are read. More than that wake the wait by their events.
+const maxLists = 3
+
+// loadListed is load, and lists the pipelines again when one turns out to have
+// been restarted since they were listed.
+func (cw *commitWaiter) loadListed(seen int64) ([]*model.Pipeline, error) {
+	for n := 0; ; n++ {
+		snapshots, err := cw.load(seen)
+		if err != nil || n == maxLists || !unlisted(cw.states(snapshots, nil)) {
+			return snapshots, err
+		}
+		if err := cw.list(); err != nil {
+			return nil, err
+		}
+	}
+}
+
 // load reads each pipeline of the commit, as Wait does.
 func (cw *commitWaiter) load(seen int64) ([]*model.Pipeline, error) {
 	snapshots := make([]*model.Pipeline, 0, len(cw.waiters))
@@ -429,7 +458,10 @@ func (cw *commitWaiter) states(snapshots []*model.Pipeline, trigger *events.Reco
 		if trigger != nil && trigger.Event.PipelineID == p.ID {
 			own = trigger
 		}
-		states[i] = commitState{id: p.ID, status: p.Status, outcome: cw.waiters[i].check(p, own), superseded: cw.waiters[i].restarted[p.ID].By != nil}
+		states[i] = commitState{id: p.ID, status: p.Status, outcome: cw.waiters[i].check(p, own)}
+		if by := cw.waiters[i].restarted[p.ID].By; by != nil {
+			states[i].by = by.ID
+		}
 	}
 	return states
 }
