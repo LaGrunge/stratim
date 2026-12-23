@@ -148,10 +148,13 @@ func (e *pathScopes) status(p *model.Pipeline) string {
 }
 
 // TestPathsSinceCanceled: a push that touches the docs cancels the run of the one
-// before it, of the web: it runs that one's workflows too.
+// before it, of the web, where the repo asks for it: it runs that one's workflows
+// too.
 func TestPathsSinceCanceled(t *testing.T) {
 	hold := make(chan struct{})
 	e := newPathScopes(t, setup.WithHold(hold))
+	e.env.Fixtures.Repo.CancelPreviousDefaultBranch = true
+	require.NoError(t, e.env.Store.UpdateRepo(e.env.Fixtures.Repo))
 	web := e.push("web", "web/a.ts")
 	setup.WaitForStepRunning(t, e.env.Store, web.ID, "held")
 	docs := e.push("docs", "docs/a.md")
@@ -169,6 +172,25 @@ func TestPathsSinceCanceled(t *testing.T) {
 	assert.Equal(t, []string{"lint", "server"}, e.ended(server, model.StatusSuccess))
 	assert.NotContains(t, e.steps(server), "spelling")
 	assert.NotContains(t, e.status(server), "path filters")
+}
+
+// TestPathsOfFrequentPushes: pushes that come faster than the slow workflow of the
+// first ends do not keep it from ending.
+func TestPathsOfFrequentPushes(t *testing.T) {
+	hold := make(chan struct{})
+	e := newPathScopes(t, setup.WithHold(hold))
+	web := e.push("web", "web/a.ts")
+	setup.WaitForStepRunning(t, e.env.Store, web.ID, "held")
+	var docs []*model.Pipeline
+	for range 4 {
+		docs = append(docs, e.push("docs", "docs/a.md"))
+	}
+	close(hold)
+	assert.Equal(t, []string{"lint", "web"}, e.ended(web, model.StatusSuccess))
+	for _, p := range docs {
+		assert.Equal(t, []string{"lint", "web"}, e.ended(p, model.StatusSuccess))
+	}
+	assert.Equal(t, []string{"lint"}, e.ended(e.push("docs", "docs/b.md"), model.StatusSuccess))
 }
 
 // TestPathsSinceFailed: the tests of a push failed: they run with each later

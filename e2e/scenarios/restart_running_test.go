@@ -76,6 +76,7 @@ func failedWhileRunning(t *testing.T, vars map[string]string, extra ...*forge_ty
 	agent := setup.StartAgent(t, env.GRPCAddr, setup.WithCapacity(4))
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 	env.Fixtures.Repo.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventPush}
+	env.Fixtures.Repo.CancelPreviousDefaultBranch = true
 	require.NoError(t, env.Store.UpdateRepo(env.Fixtures.Repo))
 
 	draft := env.DummyPipeline(model.EventPush)

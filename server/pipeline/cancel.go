@@ -230,6 +230,10 @@ func cancelPreviousPipelines(
 	if !eventIncluded {
 		return nil
 	}
+	// each push to the default branch is to end, unless the repo asks otherwise
+	if pipeline.Event == model.EventPush && pipeline.Branch == repo.Branch && !repo.CancelPreviousDefaultBranch {
+		return nil
+	}
 
 	// get all active activeBuilds
 	activeBuilds, err := _store.GetActivePipelineList(repo)

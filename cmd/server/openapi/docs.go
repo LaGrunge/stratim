@@ -11043,6 +11043,10 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
+                "cancel_previous_default_branch": {
+                    "description": "a push cancels those of the default branch too",
+                    "type": "boolean"
+                },
                 "cancel_previous_pipeline_events": {
                     "type": "array",
                     "items": {
@@ -11174,6 +11178,10 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
+                "cancel_previous_default_branch": {
+                    "description": "a push cancels those of the default branch too",
+                    "type": "boolean"
+                },
                 "cancel_previous_pipeline_events": {
                     "type": "array",
                     "items": {
@@ -11300,6 +11308,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "cancel_previous_default_branch": {
+                    "type": "boolean"
                 },
                 "cancel_previous_pipeline_events": {
                     "type": "array",
