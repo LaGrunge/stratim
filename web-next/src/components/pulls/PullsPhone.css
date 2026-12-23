@@ -49,6 +49,11 @@
     margin-block: -12px;
     border-block: 12px solid transparent;
   }
+  /* a title that has no place beside its tickets goes under them */
+  .pulls .it .a:has(.tks) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
   .pulls .ln {
     height: 44px;
   }
@@ -61,6 +66,9 @@
   }
 
   @media (700px <= width < 1000px) {
+    .pulls .it .m:has(.tks) {
+      padding-block: 6px;
+    }
     .pulls .rw {
       grid-template-columns: 64px 18px 84px minmax(0, 1fr) 46px 44px;
     }

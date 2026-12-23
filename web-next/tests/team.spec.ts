@@ -548,7 +548,7 @@ test.describe('on a phone', () => {
       if (v === 'people') await person(page, 'lagrunge').locator('.xp').tap();
       const small = await page.locator('.team :is(a, button, label)').evaluateAll((all) =>
         all
-          .filter((e) => !e.matches('.lnk, .tks a, .ln .tt, .lc .tt')) // a taller place, or the row, takes its tap
+          .filter((e) => !e.matches('.lnk, .tks a')) // a taller place takes its tap
           .map((e) => ({ is: e.className, r: e.getBoundingClientRect() }))
           .filter(({ r }) => r.height > 0 && (r.height < 44 || r.width < 44))
           .map(({ is, r }) => `${is} ${r.width}×${r.height}`),
